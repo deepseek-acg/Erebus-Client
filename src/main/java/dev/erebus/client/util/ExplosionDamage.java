@@ -138,9 +138,14 @@ public final class ExplosionDamage {
 
     /** Upper bound ignoring blocks (full exposure) with the reduction already worked out. */
     public static float maxDamage(LivingEntity target, Vec3 center, float power, Reduction reduction) {
+        return maxDamage(target, Vec3.ZERO, center, power, reduction);
+    }
+
+    /** Upper bound ignoring blocks (full exposure) for a target moved by {@code offset} (a prediction). */
+    public static float maxDamage(LivingEntity target, Vec3 offset, Vec3 center, float power, Reduction reduction) {
         if (target == null || reduction == null) return 0;
         double radius = power * 2;
-        double dist = Math.sqrt(target.distanceToSqr(center)) / radius;
+        double dist = Math.sqrt(target.position().add(offset).distanceToSqr(center)) / radius;
         if (dist > 1) return 0;
         double impact = 1 - dist;
         return reduction.apply((float) ((impact * impact + impact) / 2.0 * 7.0 * radius + 1));

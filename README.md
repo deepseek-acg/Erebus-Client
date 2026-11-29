@@ -211,6 +211,11 @@ crystal on top of a block also hits the crystal standing on it, so once the came
 nothing has to turn: it breaks a crystal the tick it appears and places the next the tick the old
 one is gone, about one crystal per round trip to the server. Delays all default to 0.
 
+A hit lifts the opponent a tick or two before the client sees them move, and until then they still
+stand at the height of the block, where a crystal does much less. Spots are rated where the lift
+will carry them, so the aura starts the block and the crystal on the hit instead of waiting for
+them to be in the air.
+
 It only moves to another spot when the current one genuinely stops working, instead of chasing the
 best spot every crystal (an opponent knocked up above you otherwise drags it around the whole time):
 

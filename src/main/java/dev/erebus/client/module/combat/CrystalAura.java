@@ -26,6 +26,7 @@ import net.minecraft.world.InteractionResult;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -194,6 +195,9 @@ public final class CrystalAura extends Module {
     private LivingEntity pendingTarget;
     private static boolean hooked;
     private static final Direction[] DIRECTIONS = Direction.values();
+    /** The upward speed a weapon hit gives a target that's standing on the ground, before gravity. */
+    private static final double KNOCKBACK_RISE = 0.4;
+    private static final double GRAVITY = 0.08;
 
     // ---- input ----
     private int originalSlot = -1;
@@ -382,11 +386,13 @@ public final class CrystalAura extends Module {
         hitObsidianPlaced = false;
     }
 
+    /**
+     * Whether the opponent we last hit is being knocked up. The hit is the prediction: the server applies the lift a
+     * tick or two later and the client only sees it after that, so the whole hit window counts - the aura has to
+     * start on the hit, not once the opponent is already in the air.
+     */
     private boolean knockup(LivingEntity t) {
-        if (t == null || t != lastHit || !t.isAlive() || t.isDeadOrDying()) return false;
-        int since = ticks - lastHitTick;
-        if (since > hitWindow.intValue()) return false;
-        return !t.onGround() || since <= 5; // the knockback reaches us a tick or more after the hit
+        return t != null && t == lastHit && t.isAlive() && !t.isDeadOrDying() && ticks - lastHitTick <= hitWindow.intValue();
     }
 
     @Override
@@ -755,15 +761,17 @@ public final class CrystalAura extends Module {
         Vec3 top = new Vec3(base.getX() + 0.5, base.getY() + 1.0, base.getZ() + 0.5);
         if (top.distanceTo(eyes) > placeRange.get() + 0.25 || !inBreakReach(eyes, base)) return "unreachable";
         Vec3 c = crystalCenter(base);
+        // where the crystal goes off, which isn't where an opponent who has only just been hit still is
+        Vec3 ahead = aheadOf(t, Math.max(1, predictTicks.intValue()));
         float power = ExplosionDamage.CRYSTAL_POWER;
         ExplosionDamage.Reduction theirs = ExplosionDamage.reduction(t);
         float hp = t.getHealth() + t.getAbsorptionAmount();
         float floor = stickToSpot.get() ? keepAbove.floatValue() : minDamageFor(t);
         boolean lethalAllowed = lethalOverride.get();
         // the full-exposure bound costs no raycasts: when even that is too low, the exact damage can't be higher
-        float bound = ExplosionDamage.maxDamage(t, c, power, theirs);
+        float bound = ExplosionDamage.maxDamage(t, ahead, c, power, theirs);
         if (bound < floor && !(lethalAllowed && bound >= hp)) return "weak";
-        float dealt = ExplosionDamage.damageIfMortal(t, c, power, null, null, theirs);
+        float dealt = ExplosionDamage.damageIfMortal(t, ahead, c, power, null, null, theirs);
         boolean lethal = lethalAllowed && dealt >= hp;
         if (dealt < floor && !lethal) return "weak";
         Vec3 toward = t.getBoundingBox().getCenter().subtract(eyes);
@@ -790,12 +798,49 @@ public final class CrystalAura extends Module {
     private boolean worthSwitching(Spot other) {
         if (!stickToSpot.get()) return other.score() > 0;
         LivingEntity t = target;
-        float current = t == null ? 0 : ExplosionDamage.damageIfMortal(t, crystalCenter(base), ExplosionDamage.CRYSTAL_POWER, null, null,
-                ExplosionDamage.reduction(t));
+        float current = t == null ? 0 : ExplosionDamage.damageIfMortal(t, aheadOf(t, Math.max(1, predictTicks.intValue())),
+                crystalCenter(base), ExplosionDamage.CRYSTAL_POWER, null, null, ExplosionDamage.reduction(t));
         boolean otherLethal = t != null && other.score() >= 100;
         boolean currentLethal = t != null && lethalOverride.get() && current >= t.getHealth() + t.getAbsorptionAmount();
         if (otherLethal && !currentLethal) return true;
         return other.dealt() - current >= switchGain.floatValue();
+    }
+
+    /**
+     * Where the opponent is predicted to be, relative to where they are now, in {@code ticks} ticks: their walking
+     * carried on, plus (when they're being knocked up) the peak of the lift, see {@link #predictedRise}.
+     */
+    private Vec3 aheadOf(LivingEntity t, int ticks) {
+        return new Vec3((t.getX() - t.xo) * ticks, predictedRise(t, ticks), (t.getZ() - t.zo) * ticks);
+    }
+
+    /** The knock-up part of {@link #aheadOf}, for a blast whose horizontal position is already fixed. */
+    private Vec3 riseOf(LivingEntity t, int ticks) {
+        return new Vec3(0, predictedRise(t, ticks), 0);
+    }
+
+    /**
+     * How high above their feet a knock-up is predicted to carry the opponent within {@code ticks} ticks, or 0 when
+     * they aren't being lifted. Someone already in the air is followed by their own vertical speed. Someone still on
+     * the ground has only just been hit: the knockback hasn't reached the client yet, so the rise it is about to give
+     * them is predicted from the game's gravity and drag. The peak inside the window is what counts, because the
+     * crystal goes off somewhere in it and a spot only pays off if it catches them while they're up.
+     */
+    private double predictedRise(LivingEntity t, int ticks) {
+        if (ticks <= 0) return 0;
+        double vy = t.getY() - t.yo;
+        // the lift is on its way: the knockback hasn't reached the client yet. A target that resists knockback isn't lifted.
+        if (knockup(t) && ticks - lastHitTick <= 5 && vy <= 0.05) {
+            vy = KNOCKBACK_RISE * Math.max(0, 1 - t.getAttributeValue(Attributes.KNOCKBACK_RESISTANCE));
+        }
+        if (vy <= 0) return 0;
+        double y = 0, peak = 0;
+        for (int i = 0; i < ticks; i++) {
+            vy = (vy - GRAVITY) * 0.98;
+            y += vy;
+            peak = Math.max(peak, y);
+        }
+        return peak;
     }
 
     /**
@@ -865,6 +910,12 @@ public final class CrystalAura extends Module {
         float selfHp = mc.player.getHealth() + mc.player.getAbsorptionAmount();
         Vec3 eyes = mc.player.getEyePosition();
         Vec3 targetCenter = t.getBoundingBox().getCenter();
+        // where a crystal goes off: enough for a click and the server's answer. A hit that just landed lifts them,
+        // and the client hasn't seen it yet, so their position is predicted instead of read.
+        int aheadTicks = Math.max(1, predictTicks.intValue());
+        Vec3 ahead = aheadOf(t, aheadTicks);
+        Vec3 lift = riseOf(t, aheadTicks);
+        boolean lifted = lift.y > 0.25; // knocked up: rated where the lift carries them, not where they stand
         // Max angle measures every candidate against this one line: work it out once, not once per block
         Vec3 toward = targetCenter.subtract(eyes);
         double towardLen = toward.length();
@@ -887,7 +938,7 @@ public final class CrystalAura extends Module {
             if (eyes.distanceTo(body) > breakReach + 0.5) continue;
             if (Crosshair.turnTo(body) > maxTurn.get()) continue;
             if (!withinSpotAngle(eyes, under, toward, towardLen, angleLimit)) continue; // the locked spot would drop it
-            float dealt = ExplosionDamage.damageIfMortal(t, c.position(), power, null, null, theirReduction);
+            float dealt = ExplosionDamage.damageIfMortal(t, lift, c.position(), power, null, null, theirReduction);
             boolean lethal = lethalOverride.get() && dealt >= hp;
             if (dealt < min && !lethal) continue;
             float taken = ExplosionDamage.damage(mc.player, c.position(), power, null, null, myReduction);
@@ -912,10 +963,9 @@ public final class CrystalAura extends Module {
         float margin = safetyMargin.floatValue();
         double weight = selfWeight.get();
         Vec3 motion = new Vec3(t.getX() - t.xo, 0, t.getZ() - t.zo);
-        Vec3 ahead = motion.scale(predictTicks.intValue());
         // a new block takes longer: obsidian, then the crystal, then the break
-        Vec3 aheadObsidian = motion.scale(predictTicks.intValue() + 3 + obsidianDelay.intValue() + breakDelay.intValue());
-        BlockPos origin = BlockPos.containing(t.position().add(ahead));
+        Vec3 aheadObsidian = aheadOf(t, aheadTicks + 3 + obsidianDelay.intValue() + breakDelay.intValue());
+        BlockPos origin = BlockPos.containing(t.position().add(motion.scale(aheadTicks)));
         int r = (int) Math.ceil(reach);
         double eyeX = eyes.x, eyeY = eyes.y, eyeZ = eyes.z;
         // one entity snapshot serves every candidate's space and blockage check: a level query per block is the
@@ -939,7 +989,8 @@ public final class CrystalAura extends Module {
             if (!current && turn > turnLimit) continue;
             if (!inBreakReach(eyes, cursor)) continue; // the crystal has to be hit by hand afterwards
             Vec3 c = new Vec3(cx, cy, cz);
-            float bound = ExplosionDamage.maxDamage(t, c, power, theirReduction); // cheap bound before the raycasts
+            // cheap bound before the raycasts, at the height the crystal will catch them
+            float bound = ExplosionDamage.maxDamage(t, ahead, c, power, theirReduction);
             if (bound < min && !(lethalAllowed && bound >= hp)) continue;
             if (!current && !crystalSpaceFree(cursor, nearby)) continue;
             if (!isBase) {
@@ -957,7 +1008,8 @@ public final class CrystalAura extends Module {
                 if (dealt < min && !(lethalAllowed && dealt >= hp)) continue; // the smallest of the three can only be lower
                 dealt = Math.min(dealt, ExplosionDamage.damageIfMortal(t, aheadObsidian, c, power, extra, null, theirReduction));
                 if (dealt < min && !(lethalAllowed && dealt >= hp)) continue;
-                dealt = Math.min(dealt, ExplosionDamage.damageIfMortal(t, c, power, extra, null, theirReduction));
+                // a lifted opponent is rated where the lift carries them; otherwise the block has to pay off right here too
+                if (!lifted) dealt = Math.min(dealt, ExplosionDamage.damageIfMortal(t, c, power, extra, null, theirReduction));
             }
             boolean lethal = lethalAllowed && dealt >= hp;
             if (dealt < min && !lethal) continue;
