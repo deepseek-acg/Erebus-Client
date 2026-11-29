@@ -757,7 +757,8 @@ public final class CrystalAura extends Module {
         float dealt = ExplosionDamage.damage(t, c, power, null, null, theirs);
         boolean lethal = lethalAllowed && dealt >= hp;
         if (dealt < floor && !lethal) return "weak";
-        if (stickToSpot.get() && angleBetween(crystalBody(base), t.getBoundingBox().getCenter()) > maxAngle.get()) return "angle";
+        Vec3 toward = t.getBoundingBox().getCenter().subtract(eyes);
+        if (!withinSpotAngle(eyes, base, toward, toward.length(), angleLimitCos())) return "angle";
         ExplosionDamage.Reduction mine = ExplosionDamage.reduction(mc.player);
         float limit = maxSelfDamage.floatValue();
         float selfHp = mc.player.getHealth() + mc.player.getAbsorptionAmount();
@@ -788,10 +789,26 @@ public final class CrystalAura extends Module {
         return other.dealt() - current >= switchGain.floatValue();
     }
 
-    private static double angleBetween(Vec3 a, Vec3 b) {
-        Vec3 eye = mc.player.getEyePosition();
-        Vec3 u = a.subtract(eye).normalize(), v = b.subtract(eye).normalize();
-        return Math.toDegrees(Math.acos(Math.max(-1, Math.min(1, u.dot(v)))));
+    /**
+     * The one Max-angle rule: whether the opponent is still within Max angle of a crystal on {@code base}, as seen
+     * from {@code eyes}. {@code toward} is the eye-to-opponent ray and {@code towardLen} its length, so a search
+     * works that line out once for every candidate; {@code limitCos} is {@link #angleLimitCos()}. The spot search and
+     * the locked-spot check both call this, so a spot can't be picked by one and dropped by the other a tick later.
+     */
+    private static boolean withinSpotAngle(Vec3 eyes, BlockPos base, Vec3 toward, double towardLen, double limitCos) {
+        if (limitCos < 0) return true; // Stick to spot off: there's no angle to keep
+        // the middle of a crystal standing on the base, the point Max angle is measured to
+        double bx = base.getX() + 0.5 - eyes.x;
+        double by = base.getY() + 1.5 - eyes.y;
+        double bz = base.getZ() + 0.5 - eyes.z;
+        double bl = Math.sqrt(bx * bx + by * by + bz * bz);
+        if (bl < 1e-6 || towardLen < 1e-6) return true; // nothing to measure from
+        return (bx * toward.x + by * toward.y + bz * toward.z) / (bl * towardLen) >= limitCos;
+    }
+
+    /** cos of Max angle, or -1 when Stick to spot (and with it the angle rule) is off. */
+    private double angleLimitCos() {
+        return stickToSpot.get() ? Math.cos(Math.toRadians(maxAngle.get())) : -1;
     }
 
     // =====================================================================================================
@@ -839,6 +856,10 @@ public final class CrystalAura extends Module {
         float selfHp = mc.player.getHealth() + mc.player.getAbsorptionAmount();
         Vec3 eyes = mc.player.getEyePosition();
         Vec3 targetCenter = t.getBoundingBox().getCenter();
+        // Max angle measures every candidate against this one line: work it out once, not once per block
+        Vec3 toward = targetCenter.subtract(eyes);
+        double towardLen = toward.length();
+        double angleLimit = angleLimitCos();
         float power = ExplosionDamage.CRYSTAL_POWER;
         // armor, protection, resistance and difficulty are the same for every block checked against this target:
         // work them out once instead of once per candidate
@@ -856,6 +877,7 @@ public final class CrystalAura extends Module {
             Vec3 body = c.getBoundingBox().getCenter();
             if (eyes.distanceTo(body) > breakReach + 0.5) continue;
             if (Crosshair.turnTo(body) > maxTurn.get()) continue;
+            if (!withinSpotAngle(eyes, under, toward, towardLen, angleLimit)) continue; // the locked spot would drop it
             float dealt = ExplosionDamage.damage(t, c.position(), power, null, null, theirReduction);
             boolean lethal = lethalOverride.get() && dealt >= hp;
             if (dealt < min && !lethal) continue;
@@ -873,9 +895,6 @@ public final class CrystalAura extends Module {
         List<Spot> fresh = new ArrayList<>();
         double reach = placeRange.get();
         double reachSq = reach * reach;
-        double angleLimit = stickToSpot.get() ? maxAngle.get() : 180;
-        boolean checkAngle = angleLimit < 179.9;
-        double cosLimit = Math.cos(Math.toRadians(angleLimit));
         double turnLimit = maxTurn.get();
         boolean avoid = avoidPath.get();
         boolean lethalAllowed = lethalOverride.get();
@@ -890,8 +909,6 @@ public final class CrystalAura extends Module {
         BlockPos origin = BlockPos.containing(t.position().add(ahead));
         int r = (int) Math.ceil(reach);
         double eyeX = eyes.x, eyeY = eyes.y, eyeZ = eyes.z;
-        double toTargetX = targetCenter.x - eyeX, toTargetY = targetCenter.y - eyeY, toTargetZ = targetCenter.z - eyeZ;
-        double toTargetLen = Math.sqrt(toTargetX * toTargetX + toTargetY * toTargetY + toTargetZ * toTargetZ);
         // one entity snapshot serves every candidate's space and blockage check: a level query per block is the
         // whole cost of a search otherwise
         AABB scan = new AABB(origin.getX() - r - 2, origin.getY() - 6, origin.getZ() - r - 2,
@@ -908,11 +925,7 @@ public final class CrystalAura extends Module {
             double cx = cursor.getX() + 0.5, cy = cursor.getY() + 1.0, cz = cursor.getZ() + 0.5;
             double dx = cx - eyeX, dy = cy - eyeY, dz = cz - eyeZ;
             if (dx * dx + dy * dy + dz * dz > reachSq) continue;
-            if (checkAngle && !current && toTargetLen > 1e-6) { // a spot it would leave again straight away
-                double bx = cx - eyeX, by = cursor.getY() + 1.5 - eyeY, bz = cz - eyeZ;
-                double bl = Math.sqrt(bx * bx + by * by + bz * bz);
-                if (bl > 1e-6 && (bx * toTargetX + by * toTargetY + bz * toTargetZ) / (bl * toTargetLen) < cosLimit) continue;
-            }
+            if (!withinSpotAngle(eyes, cursor, toward, towardLen, angleLimit)) continue; // a spot it would leave again straight away
             double turn = Crosshair.turnTo(cx, cy, cz);
             if (!current && turn > turnLimit) continue;
             if (!inBreakReach(eyes, cursor)) continue; // the crystal has to be hit by hand afterwards
@@ -1179,11 +1192,6 @@ public final class CrystalAura extends Module {
 
     private static Vec3 crystalCenter(BlockPos base) {
         return new Vec3(base.getX() + 0.5, base.getY() + 1.0, base.getZ() + 0.5);
-    }
-
-    /** The middle of a crystal standing on {@code base}, which is what "how far off from the opponent" is measured to. */
-    private static Vec3 crystalBody(BlockPos base) {
-        return new Vec3(base.getX() + 0.5, base.getY() + 1.5, base.getZ() + 0.5);
     }
 
     private static boolean canPlaceBlockAt(BlockState state) {
