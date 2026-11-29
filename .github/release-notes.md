@@ -2,6 +2,14 @@ Erebus for Minecraft **1.21.11** (Fabric).
 
 **Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11. Requires Fabric Loader 0.20+ and Java 21. Open the dashboard with Right Shift.
 
+### New in 0.7.7
+- **Crystal Aura: much less work per tick.** The spot search asked the world for entities around every candidate block twice (free space and line of sight), which at place range meant over a thousand queries per search and a full exposure estimate on every candidate. It now takes one entity snapshot per search, rejects spots cheapest-first (already parked, block state, reach, view angle) before touching anything expensive, and only runs the 45-ray exposure estimate for the few spots that can still beat the minimum damage. A search that can no longer reach the minimum damage stops early instead of walking the rest of the list.
+- **Obsidian placement no longer gives up.** A click the server drops is retried on the next support face (rotating through all four) for a few ticks before the spot is dropped, and an unreachable fresh-crystal position no longer abandons the obsidian already placed: the existing support is kept and used.
+- **The standing crystal is broken first** when a spot is re-searched, so a crystal already sitting on the obsidian can't eat the tick meant for the next placement.
+- **Shared explosion math is cheaper.** Enchantment lookups are cached per registry, and damage math takes a precomputed `Reduction` (armor, toughness, resistance, protection, difficulty), so repeated checks in one tick don't redo the same work. Anchor Aura and Auto Safe Anchor use the same path.
+- **Smaller hot-path costs.** Target rejection no longer formats a description string for every nearby entity (only the nearest rejected one is described), the ignore-name list is parsed once per setting value, the Crystal Aura HUD label is built when the spot is locked rather than every frame, and parked spots are pruned past 64 entries.
+- **Also included:** the text and UI overlap fixes that landed just after the 0.7.6 tag (HUD elements, dashboard pages, notifications, world tags and module action buttons no longer draw over each other).
+
 ### New in 0.7.6
 - **No more text running into other text**: every dashboard page, every module's settings at every scroll position, the HUD at GUI scales 2, 3 and 4, the HUD editor and the map were checked for text drawn over other text or controls. Fixed:
   - HUD elements no longer overlap each other or the hotbar, hearts, food bar, potion icons or chat box: one that would slides out of the way (Keep HUD elements apart, on the Client page), and back when there's room.

@@ -207,9 +207,23 @@ public final class Crosshair {
     public static double turnTo(Vec3 point) {
         LocalPlayer p = Minecraft.getInstance().player;
         Vec3 to = point.subtract(p.getEyePosition(1f));
-        float yaw = (float) Math.toDegrees(Math.atan2(-to.x, to.z));
-        float pitch = (float) Math.toDegrees(-Math.atan2(to.y, Math.sqrt(to.x * to.x + to.z * to.z)));
-        return Math.hypot(Mth.wrapDegrees(yaw - p.getYRot()), pitch - p.getXRot());
+        return turnTo(to.x, to.y, to.z, p.getYRot(), p.getXRot());
+    }
+
+    /**
+     * Degrees the camera has to turn to look at this point, without building a vector for it: a spot search calls
+     * this once per block it looks at, so hundreds of times a tick.
+     */
+    public static double turnTo(double x, double y, double z) {
+        LocalPlayer p = Minecraft.getInstance().player;
+        Vec3 eye = p.getEyePosition(1f);
+        return turnTo(x - eye.x, y - eye.y, z - eye.z, p.getYRot(), p.getXRot());
+    }
+
+    private static double turnTo(double dx, double dy, double dz, float curYaw, float curPitch) {
+        float yaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
+        float pitch = (float) Math.toDegrees(-Math.atan2(dy, Math.sqrt(dx * dx + dz * dz)));
+        return Math.hypot(Mth.wrapDegrees(yaw - curYaw), pitch - curPitch);
     }
 
     /** Rounds a turn to whole mouse counts, which is the only kind of turn the camera can make. */

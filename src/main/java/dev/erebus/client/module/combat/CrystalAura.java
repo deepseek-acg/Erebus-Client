@@ -154,12 +154,15 @@ public final class CrystalAura extends Module {
     private Stage stage = Stage.IDLE;
     private LivingEntity target;
     private float visualDealt, visualTaken;
+    private String visualLabel;
     private BlockPos base;
     private int ticks;
     private int stageTicks;
     private int wait;
     private boolean obsidianClicked;
     private int obsidianClickTick;
+    private int obsidianFailures;
+    private int obsidianSide;
     private int nextRecheck;
     private int pausedTicks;
     private int blockedTicks;
@@ -187,6 +190,7 @@ public final class CrystalAura extends Module {
     private int lastHitTick = -10_000;
     private LivingEntity pendingTarget;
     private static boolean hooked;
+    private static final Direction[] DIRECTIONS = Direction.values();
 
     // ---- input ----
     private int originalSlot = -1;
@@ -537,6 +541,9 @@ public final class CrystalAura extends Module {
         attackTick = -100;
         nextRecheck = ticks + recheckInterval.intValue();
         aim = null;
+        obsidianFailures = 0;
+        obsidianSide = 0;
+        visualLabel = String.format(java.util.Locale.ROOT, "%.1f to them \u00b7 %.1f to you", visualDealt, visualTaken);
         if (spot.needsObsidian()) {
             stage = Stage.OBSIDIAN;
             obsidianClicked = false;
@@ -579,7 +586,17 @@ public final class CrystalAura extends Module {
             return;
         }
         if (obsidianClicked) {
-            if (stageTicks - obsidianClickTick > retryTicks.intValue() + 4) unlock(60); // never showed up
+            if (stageTicks - obsidianClickTick < retryTicks.intValue()) return; // the server hasn't answered yet
+            // the click was dropped: try again on another face instead of giving the spot up for a second
+            obsidianClicked = false;
+            obsidianSide++;
+            if (++obsidianFailures > 2) {
+                unlock(40);
+                return;
+            }
+        }
+        if (targetGone()) {
+            unlock(0);
             return;
         }
         if (stageTicks > 40 || !canPlaceBlockAt(state) || blockedByEntity(base) || !crystalSpaceFree(base)) {
@@ -594,17 +611,20 @@ public final class CrystalAura extends Module {
         Action a = Action.REFUSED;
         if (state.canBeReplaced() && !state.isAir() && !state.getShape(mc.level, base).isEmpty()) a = useOn(slot, base, null);
         if (a == Action.REFUSED) {
-            for (Direction side : supportSides(base)) {
+            List<Direction> sides = supportSides(base);
+            int start = sides.isEmpty() ? 0 : Math.floorMod(obsidianSide, sides.size());
+            for (int i = 0; i < sides.size(); i++) {
+                Direction side = sides.get((start + i) % sides.size());
                 a = useOn(slot, base.relative(side), side.getOpposite());
                 if (a != Action.REFUSED) break;
             }
         }
         switch (a) {
-            case REFUSED -> unlock(60);
+            case REFUSED -> unlock(40);
             case CLICKED -> {
                 obsidianClicked = true;
                 obsidianClickTick = stageTicks;
-                obsidianTicks.addLast(ticks);
+                if (obsidianFailures == 0) obsidianTicks.addLast(ticks); // a retry isn't a second block
             }
             default -> {
             }
@@ -621,6 +641,12 @@ public final class CrystalAura extends Module {
             unlock(why.equals("unsafe") || why.equals("unreachable") ? 40 : 0);
             return;
         }
+        // a crystal that's already standing is damage waiting to be dealt: break it before a spot search can cost a tick
+        EndCrystal crystal = findCrystalOn(base);
+        if (crystal != null) {
+            breakCrystal(crystal);
+            return;
+        }
         // now and then: is there a spot so much better it's worth moving?
         if (!stickToSpot.get() || ticks >= nextRecheck) {
             nextRecheck = ticks + (stickToSpot.get() ? recheckInterval.intValue() : 1);
@@ -629,11 +655,6 @@ public final class CrystalAura extends Module {
                 lockOn(better);
                 return;
             }
-        }
-        EndCrystal crystal = findCrystalOn(base);
-        if (crystal != null) {
-            breakCrystal(crystal);
-            return;
         }
         if (crystalSeenTick >= 0) { // it was there and now it's gone
             crystalSeenTick = -1;
@@ -713,27 +734,47 @@ public final class CrystalAura extends Module {
     /** Why the locked spot shouldn't be used any more, or null if it's still good. */
     private String lockProblem() {
         LivingEntity t = target;
-        if (t == null || !t.isAlive() || t.isDeadOrDying() || t.isSpectator() || mc.player.distanceTo(t) > targetRange.get()) return "target";
+        if (targetGone()) return "target";
         Vec3 eyes = mc.player.getEyePosition();
         Vec3 top = new Vec3(base.getX() + 0.5, base.getY() + 1.0, base.getZ() + 0.5);
         if (top.distanceTo(eyes) > placeRange.get() + 0.25 || !inBreakReach(eyes, base)) return "unreachable";
         Vec3 c = crystalCenter(base);
-        float dealt = ExplosionDamage.damage(t, c, ExplosionDamage.CRYSTAL_POWER, null, null);
+        float power = ExplosionDamage.CRYSTAL_POWER;
+        ExplosionDamage.Reduction theirs = ExplosionDamage.reduction(t);
         float hp = t.getHealth() + t.getAbsorptionAmount();
-        boolean lethal = lethalOverride.get() && dealt >= hp;
         float floor = stickToSpot.get() ? keepAbove.floatValue() : minDamageFor(t);
+        boolean lethalAllowed = lethalOverride.get();
+        // the full-exposure bound costs no raycasts: when even that is too low, the exact damage can't be higher
+        float bound = ExplosionDamage.maxDamage(t, c, power, theirs);
+        if (bound < floor && !(lethalAllowed && bound >= hp)) return "weak";
+        float dealt = ExplosionDamage.damage(t, c, power, null, null, theirs);
+        boolean lethal = lethalAllowed && dealt >= hp;
         if (dealt < floor && !lethal) return "weak";
         if (stickToSpot.get() && angleBetween(crystalBody(base), t.getBoundingBox().getCenter()) > maxAngle.get()) return "angle";
-        float taken = ExplosionDamage.damage(mc.player, c, ExplosionDamage.CRYSTAL_POWER, null, null);
-        if (taken > maxSelfDamage.floatValue()) return "unsafe";
-        if (antiSuicide.get() && taken > 0 && taken + safetyMargin.floatValue() >= mc.player.getHealth() + mc.player.getAbsorptionAmount()) return "unsafe";
+        ExplosionDamage.Reduction mine = ExplosionDamage.reduction(mc.player);
+        float limit = maxSelfDamage.floatValue();
+        float selfHp = mc.player.getHealth() + mc.player.getAbsorptionAmount();
+        float selfBound = ExplosionDamage.maxDamage(mc.player, c, power, mine);
+        boolean risky = selfBound > limit || (antiSuicide.get() && selfBound > 0 && selfBound + safetyMargin.floatValue() >= selfHp);
+        if (risky) { // only now does the precise exposure matter
+            float taken = ExplosionDamage.damage(mc.player, c, power, null, null, mine);
+            if (taken > limit) return "unsafe";
+            if (antiSuicide.get() && taken > 0 && taken + safetyMargin.floatValue() >= selfHp) return "unsafe";
+        }
         return null;
+    }
+
+    /** The cheapest check there is: the opponent is still there and still close enough to matter. */
+    private boolean targetGone() {
+        LivingEntity t = target;
+        return t == null || !t.isAlive() || t.isDeadOrDying() || t.isSpectator() || mc.player.distanceTo(t) > targetRange.get();
     }
 
     private boolean worthSwitching(Spot other) {
         if (!stickToSpot.get()) return other.score() > 0;
         LivingEntity t = target;
-        float current = t == null ? 0 : ExplosionDamage.damage(t, crystalCenter(base), ExplosionDamage.CRYSTAL_POWER, null, null);
+        float current = t == null ? 0 : ExplosionDamage.damage(t, crystalCenter(base), ExplosionDamage.CRYSTAL_POWER, null, null,
+                ExplosionDamage.reduction(t));
         boolean otherLethal = t != null && other.score() >= 100;
         boolean currentLethal = t != null && lethalOverride.get() && current >= t.getHealth() + t.getAbsorptionAmount();
         if (otherLethal && !currentLethal) return true;
@@ -754,6 +795,7 @@ public final class CrystalAura extends Module {
     private String idleReason;
 
     private Spot plan() {
+        if (parked.size() > 64) parked.values().removeIf(until -> ticks >= until); // forget spots nobody has used for a while
         List<LivingEntity> targets = targets();
         idleReason = targets.isEmpty() ? noTargetWhy : "no good spot";
         if (targets.isEmpty()) {
@@ -790,19 +832,27 @@ public final class CrystalAura extends Module {
         float selfHp = mc.player.getHealth() + mc.player.getAbsorptionAmount();
         Vec3 eyes = mc.player.getEyePosition();
         Vec3 targetCenter = t.getBoundingBox().getCenter();
+        float power = ExplosionDamage.CRYSTAL_POWER;
+        // armor, protection, resistance and difficulty are the same for every block checked against this target:
+        // work them out once instead of once per candidate
+        ExplosionDamage.Reduction theirReduction = ExplosionDamage.reduction(t);
+        ExplosionDamage.Reduction myReduction = ExplosionDamage.reduction(mc.player);
 
         // 1) a crystal already standing near them: breaking it costs one click
         Spot breakSpot = null;
-        for (Entity e : mc.level.getEntities((Entity) null, t.getBoundingBox().inflate(12), e -> e instanceof EndCrystal && e.isAlive())) {
+        double breakReach = mc.player.entityInteractionRange();
+        for (Entity e : mc.level.getEntities((Entity) null, mc.player.getBoundingBox().inflate(breakReach + 1.0),
+                e -> e instanceof EndCrystal && e.isAlive())) {
             EndCrystal c = (EndCrystal) e;
             BlockPos under = c.blockPosition().below();
             if (breakMode.is("Own") && !ownCrystals.contains(under)) continue;
-            if (eyes.distanceTo(c.getBoundingBox().getCenter()) > mc.player.entityInteractionRange() + 0.5) continue;
-            if (Crosshair.turnTo(c.getBoundingBox().getCenter()) > maxTurn.get()) continue;
-            float dealt = ExplosionDamage.damage(t, c.position(), ExplosionDamage.CRYSTAL_POWER, null, null);
+            Vec3 body = c.getBoundingBox().getCenter();
+            if (eyes.distanceTo(body) > breakReach + 0.5) continue;
+            if (Crosshair.turnTo(body) > maxTurn.get()) continue;
+            float dealt = ExplosionDamage.damage(t, c.position(), power, null, null, theirReduction);
             boolean lethal = lethalOverride.get() && dealt >= hp;
             if (dealt < min && !lethal) continue;
-            float taken = ExplosionDamage.damage(mc.player, c.position(), ExplosionDamage.CRYSTAL_POWER, null, null);
+            float taken = ExplosionDamage.damage(mc.player, c.position(), power, null, null, myReduction);
             if (taken > maxSelfDamage.floatValue() || (antiSuicide.get() && taken > 0 && taken + safetyMargin.floatValue() >= selfHp)) continue;
             double score = dealt - taken * selfWeight.get() + (lethal ? 100 : 0) + 1; // a free crystal beats placing one
             if ((breakSpot == null || score > breakSpot.score()) && Crosshair.solve(c, aimMode()) != null) {
@@ -815,57 +865,85 @@ public final class CrystalAura extends Module {
         List<Spot> existing = new ArrayList<>();
         List<Spot> fresh = new ArrayList<>();
         double reach = placeRange.get();
+        double reachSq = reach * reach;
+        double angleLimit = stickToSpot.get() ? maxAngle.get() : 180;
+        boolean checkAngle = angleLimit < 179.9;
+        double cosLimit = Math.cos(Math.toRadians(angleLimit));
+        double turnLimit = maxTurn.get();
+        boolean avoid = avoidPath.get();
+        boolean lethalAllowed = lethalOverride.get();
+        float maxSelf = maxSelfDamage.floatValue();
+        boolean anti = antiSuicide.get();
+        float margin = safetyMargin.floatValue();
+        double weight = selfWeight.get();
         Vec3 motion = new Vec3(t.getX() - t.xo, 0, t.getZ() - t.zo);
         Vec3 ahead = motion.scale(predictTicks.intValue());
         // a new block takes longer: obsidian, then the crystal, then the break
         Vec3 aheadObsidian = motion.scale(predictTicks.intValue() + 3 + obsidianDelay.intValue() + breakDelay.intValue());
         BlockPos origin = BlockPos.containing(t.position().add(ahead));
         int r = (int) Math.ceil(reach);
-        double angleLimit = stickToSpot.get() ? maxAngle.get() : 180;
+        double eyeX = eyes.x, eyeY = eyes.y, eyeZ = eyes.z;
+        double toTargetX = targetCenter.x - eyeX, toTargetY = targetCenter.y - eyeY, toTargetZ = targetCenter.z - eyeZ;
+        double toTargetLen = Math.sqrt(toTargetX * toTargetX + toTargetY * toTargetY + toTargetZ * toTargetZ);
+        // one entity snapshot serves every candidate's space and blockage check: a level query per block is the
+        // whole cost of a search otherwise
+        AABB scan = new AABB(origin.getX() - r - 2, origin.getY() - 6, origin.getZ() - r - 2,
+                origin.getX() + r + 3, origin.getY() + 5, origin.getZ() + r + 3);
+        List<Entity> nearby = mc.level.getEntities((Entity) null, scan, Entity::isAlive);
         for (BlockPos cursor : BlockPos.betweenClosed(origin.offset(-r, -3, -r), origin.offset(r, 1, r))) {
-            BlockPos pos = cursor.immutable();
-            Vec3 top = new Vec3(pos.getX() + 0.5, pos.getY() + 1.0, pos.getZ() + 0.5);
-            if (top.distanceTo(eyes) > reach) continue;
-            Integer until = parked.get(pos);
+            // cheapest culls first: of the six hundred-odd blocks in range only a handful ever needs a raycast
+            Integer until = parked.get(cursor);
             if (until != null && ticks < until) continue;
-            BlockState state = mc.level.getBlockState(pos);
+            BlockState state = mc.level.getBlockState(cursor);
             boolean isBase = isCrystalBase(state);
             if (!isBase && !obsidianAllowed) continue;
-            boolean current = pos.equals(base);
-            if (!current && !crystalSpaceFree(pos)) continue;
+            boolean current = cursor.equals(base);
+            double cx = cursor.getX() + 0.5, cy = cursor.getY() + 1.0, cz = cursor.getZ() + 0.5;
+            double dx = cx - eyeX, dy = cy - eyeY, dz = cz - eyeZ;
+            if (dx * dx + dy * dy + dz * dz > reachSq) continue;
+            if (checkAngle && !current && toTargetLen > 1e-6) { // a spot it would leave again straight away
+                double bx = cx - eyeX, by = cursor.getY() + 1.5 - eyeY, bz = cz - eyeZ;
+                double bl = Math.sqrt(bx * bx + by * by + bz * bz);
+                if (bl > 1e-6 && (bx * toTargetX + by * toTargetY + bz * toTargetZ) / (bl * toTargetLen) < cosLimit) continue;
+            }
+            double turn = Crosshair.turnTo(cx, cy, cz);
+            if (!current && turn > turnLimit) continue;
+            if (!inBreakReach(eyes, cursor)) continue; // the crystal has to be hit by hand afterwards
+            Vec3 c = new Vec3(cx, cy, cz);
+            float bound = ExplosionDamage.maxDamage(t, c, power, theirReduction); // cheap bound before the raycasts
+            if (bound < min && !(lethalAllowed && bound >= hp)) continue;
+            if (!current && !crystalSpaceFree(cursor, nearby)) continue;
             if (!isBase) {
                 if (state.is(Blocks.SNOW) && state.getValue(BlockStateProperties.LAYERS) > 1) continue;
                 if (!canPlaceBlockAt(state)) continue;
-                boolean replace = state.canBeReplaced() && !state.isAir() && !state.getShape(mc.level, pos).isEmpty();
-                if (!replace && supportSides(pos).isEmpty()) continue;
-                if (blockedByEntity(pos)) continue;
-                if (avoidPath.get() && inPath(t, pos)) continue;
+                boolean replace = state.canBeReplaced() && !state.isAir() && !state.getShape(mc.level, cursor).isEmpty();
+                if (!replace && !hasSupport(cursor)) continue;
+                if (blocked(cursor, nearby)) continue;
+                if (avoid && inPath(t, cursor)) continue;
             }
-            if (!current && Crosshair.turnTo(top) > maxTurn.get()) continue;
-            if (angleBetween(crystalBody(pos), targetCenter) > angleLimit) continue; // a spot it would leave again straight away
-            if (!inBreakReach(eyes, pos)) continue; // the crystal has to be hit by hand afterwards
-            Vec3 c = crystalCenter(pos);
-            float bound = ExplosionDamage.maxDamage(t, c, ExplosionDamage.CRYSTAL_POWER); // cheap bound before the raycasts
-            if (bound < min && !(lethalOverride.get() && bound >= hp)) continue;
+            BlockPos pos = cursor.immutable();
             BlockPos extra = isBase ? null : pos;
-            float dealt = ExplosionDamage.damage(t, ahead, c, ExplosionDamage.CRYSTAL_POWER, extra, null);
+            float dealt = ExplosionDamage.damage(t, ahead, c, power, extra, null, theirReduction);
             if (!isBase) { // a new block has to pay off where they'll be once the crystal is down, too
-                dealt = Math.min(dealt, ExplosionDamage.damage(t, aheadObsidian, c, ExplosionDamage.CRYSTAL_POWER, extra, null));
-                dealt = Math.min(dealt, ExplosionDamage.damage(t, c, ExplosionDamage.CRYSTAL_POWER, extra, null));
+                if (dealt < min && !(lethalAllowed && dealt >= hp)) continue; // the smallest of the three can only be lower
+                dealt = Math.min(dealt, ExplosionDamage.damage(t, aheadObsidian, c, power, extra, null, theirReduction));
+                if (dealt < min && !(lethalAllowed && dealt >= hp)) continue;
+                dealt = Math.min(dealt, ExplosionDamage.damage(t, c, power, extra, null, theirReduction));
             }
-            boolean lethal = lethalOverride.get() && dealt >= hp;
+            boolean lethal = lethalAllowed && dealt >= hp;
             if (dealt < min && !lethal) continue;
-            float taken = ExplosionDamage.maxDamage(mc.player, c, ExplosionDamage.CRYSTAL_POWER) > 0
-                    ? ExplosionDamage.damage(mc.player, c, ExplosionDamage.CRYSTAL_POWER, extra, null) : 0;
-            if (taken > maxSelfDamage.floatValue()) continue;
-            if (antiSuicide.get() && taken > 0 && taken + safetyMargin.floatValue() >= selfHp) continue;
-            double score = dealt - taken * selfWeight.get() - Crosshair.turnTo(top) * 0.004 + (lethal ? 100 : 0);
+            float taken = ExplosionDamage.maxDamage(mc.player, c, power, myReduction) > 0
+                    ? ExplosionDamage.damage(mc.player, c, power, extra, null, myReduction) : 0;
+            if (taken > maxSelf) continue;
+            if (anti && taken > 0 && taken + margin >= selfHp) continue;
+            double score = dealt - taken * weight - turn * 0.004 + (lethal ? 100 : 0);
             (isBase ? existing : fresh).add(new Spot(pos, !isBase, null, dealt, taken, score));
         }
         Spot bestExisting = pick(existing);
         Spot bestFresh = null;
         if (!fresh.isEmpty() && findSlot(Items.OBSIDIAN) >= 0) {
             fresh.sort(Comparator.comparingDouble(Spot::score).reversed());
+            int tried = 0;
             for (Spot s : fresh) {
                 // only worth a block if it clearly beats what's already there
                 if (bestExisting != null && s.dealt() < bestExisting.dealt() + obsidianGain.floatValue() && s.score() < 100) break;
@@ -873,6 +951,8 @@ public final class CrystalAura extends Module {
                     bestFresh = s;
                     break;
                 }
+                // a spot behind the opponent doesn't mean there's no reachable one: try the next
+                if (++tried >= 8) break;
             }
         }
         Spot best = bestFresh != null ? bestFresh : bestExisting;
@@ -1111,6 +1191,37 @@ public final class CrystalAura extends Module {
         return mc.level.getEntities((Entity) null, box, Entity::isAlive).isEmpty();
     }
 
+    /** The same check against an entity snapshot already in hand, so a spot search costs one level query, not six hundred. */
+    private boolean crystalSpaceFree(BlockPos base, List<Entity> nearby) {
+        BlockPos above = base.above();
+        if (!mc.level.isEmptyBlock(above)) return false;
+        AABB box = new AABB(above.getX(), above.getY(), above.getZ(), above.getX() + 1, above.getY() + 2, above.getZ() + 1);
+        for (int i = 0, n = nearby.size(); i < n; i++) {
+            if (nearby.get(i).getBoundingBox().intersects(box)) return false;
+        }
+        return true;
+    }
+
+    /** Whether a block can be placed at {@code pos} against one of its neighbours; stops at the first that works. */
+    private boolean hasSupport(BlockPos pos) {
+        for (Direction side : DIRECTIONS) {
+            BlockState state = mc.level.getBlockState(pos.relative(side));
+            if (state.isAir() || state.canBeReplaced() || !state.getFluidState().isEmpty() || AnchorSequence.isClickable(state)) continue;
+            return true;
+        }
+        return false;
+    }
+
+    /** {@link #blockedByEntity(BlockPos)} against an entity snapshot already in hand. */
+    private static boolean blocked(BlockPos pos, List<Entity> nearby) {
+        AABB box = new AABB(pos);
+        for (int i = 0, n = nearby.size(); i < n; i++) {
+            Entity e = nearby.get(i);
+            if ((e instanceof LivingEntity || e instanceof EndCrystal) && !e.isSpectator() && e.getBoundingBox().intersects(box)) return true;
+        }
+        return false;
+    }
+
     private EndCrystal findCrystalOn(BlockPos base) {
         if (base == null) return null;
         BlockPos above = base.above();
@@ -1132,7 +1243,7 @@ public final class CrystalAura extends Module {
     private List<Direction> supportSides(BlockPos pos) {
         Vec3 eyes = mc.player.getEyePosition();
         List<Direction> out = new ArrayList<>();
-        for (Direction side : Direction.values()) {
+        for (Direction side : DIRECTIONS) {
             BlockState state = mc.level.getBlockState(pos.relative(side));
             if (state.isAir() || state.canBeReplaced() || !state.getFluidState().isEmpty() || AnchorSequence.isClickable(state)) continue;
             out.add(side);
@@ -1204,7 +1315,7 @@ public final class CrystalAura extends Module {
                     dev.erebus.client.render.font.Icon.PLUS, "Obsidian", "for a better spot", 0xFFA5B4FC);
             return;
         }
-        String dmg = String.format(java.util.Locale.ROOT, "%.1f to them \u00b7 %.1f to you", visualDealt, visualTaken);
+        String dmg = visualLabel != null ? visualLabel : "";
         dev.erebus.client.render.Visuals.label(ui, crystalCenter().add(0, 1.1, 0), dev.erebus.client.render.font.Icon.TARGET,
                 target != null ? target.getName().getString() : "Crystal", dmg, 0xFFC084FC);
     }

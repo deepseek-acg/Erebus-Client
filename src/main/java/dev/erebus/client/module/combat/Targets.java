@@ -28,8 +28,7 @@ final class Targets {
 
     static Found find(double range, boolean mobs, boolean ignoreNaked, String ignoreNames) {
         Minecraft mc = Minecraft.getInstance();
-        Set<String> ignored = Arrays.stream(ignoreNames.split(","))
-                .map(s -> s.trim().toLowerCase(Locale.ROOT)).filter(s -> !s.isEmpty()).collect(Collectors.toSet());
+        Set<String> ignored = ignoredNames(ignoreNames);
         List<LivingEntity> found = new ArrayList<>();
         String nearestWhy = null;
         double nearestDist = Double.MAX_VALUE;
@@ -37,12 +36,12 @@ final class Targets {
             if (!(e instanceof LivingEntity le) || e == mc.player || !le.isAlive() || le.isDeadOrDying()) continue;
             if (!(le instanceof Player) && !(mobs && le instanceof Enemy)) continue;
             double dist = mc.player.distanceTo(le);
-            String why = skipReason(le, dist, range, ignoreNaked, ignored);
-            if (why == null) {
+            if (!skipped(le, dist, range, ignoreNaked, ignored)) {
                 found.add(le);
             } else if (dist < nearestDist) {
+                // only the closest one gets a message, and building one costs several strings and a format
                 nearestDist = dist;
-                nearestWhy = why;
+                nearestWhy = describe(le, dist, range, ignoreNaked, ignored);
             }
         }
         String whyNone = null;
@@ -50,8 +49,33 @@ final class Targets {
         return new Found(found, whyNone);
     }
 
-    /** Why this one isn't a target, or null if it is. */
-    private static String skipReason(LivingEntity le, double dist, double range, boolean ignoreNaked, Set<String> ignored) {
+    /** The Ignore names list, parsed once per distinct setting value instead of once per scan. */
+    private static String ignoredSetting;
+    private static Set<String> ignoredParsed = Set.of();
+
+    private static Set<String> ignoredNames(String names) {
+        String key = names == null ? "" : names;
+        if (key.equals(ignoredSetting)) return ignoredParsed;
+        Set<String> parsed = Arrays.stream(key.split(","))
+                .map(s -> s.trim().toLowerCase(Locale.ROOT)).filter(s -> !s.isEmpty()).collect(Collectors.toSet());
+        ignoredSetting = key;
+        ignoredParsed = parsed;
+        return parsed;
+    }
+
+    /** Whether this one isn't a target, with no message built. */
+    private static boolean skipped(LivingEntity le, double dist, double range, boolean ignoreNaked, Set<String> ignored) {
+        if (le.isSpectator()) return true;
+        if (le instanceof Player p) {
+            if (p.isCreative()) return true;
+            if (!ignored.isEmpty() && ignored.contains(p.getGameProfile().name().toLowerCase(Locale.ROOT))) return true;
+        }
+        if (ignoreNaked && naked(le)) return true;
+        return dist > range;
+    }
+
+    /** Why this one isn't a target. Only called for the one nearest candidate that wasn't one. */
+    private static String describe(LivingEntity le, double dist, double range, boolean ignoreNaked, Set<String> ignored) {
         String name = le.getName().getString();
         if (le.isSpectator()) return name + " is spectating";
         if (le instanceof Player p) {
