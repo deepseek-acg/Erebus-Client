@@ -168,6 +168,7 @@ public final class CrystalAura extends Module {
     private int blockedTicks;
     // place/break loop
     private int placeTick = -100;
+    private int placeAnsweredTick = -100;
     private int placesUnanswered;
     private int crystalSeenTick = -1;
     private int crystalGoneTick = -100;
@@ -579,10 +580,12 @@ public final class CrystalAura extends Module {
 
     private void obsidianStage() {
         BlockState state = mc.level.getBlockState(base);
-        if (isCrystalBase(state)) { // it's down: crystals from here on
+        if (isCrystalBase(state)) { // it's down: crystals from here on, in this same tick
             stage = Stage.SPAM;
             stageTicks = 0;
             wait = obsidianClicked ? delay(obsidianDelay) : 0;
+            placeTick = -100; // the server answered this placement by putting the block there
+            if (wait == 0) spam();
             return;
         }
         if (obsidianClicked) {
@@ -667,7 +670,8 @@ public final class CrystalAura extends Module {
             return;
         }
         if (ticks - crystalGoneTick < delay(placeDelay)) return;
-        if (ticks - placeTick < retryTicks.intValue()) return; // waiting for the server to spawn it
+        // wait for the server to answer the last placement, but a crystal that appeared since then is that answer
+        if (ticks - placeTick < retryTicks.intValue() && placeAnsweredTick < placeTick) return;
         if (!crystalSpaceFree(base)) { // someone or something standing in it: wait a little, then move on
             if (++blockedTicks > 10) unlock(20);
             return;
@@ -682,7 +686,9 @@ public final class CrystalAura extends Module {
             unlock(0);
             return;
         }
-        Action a = useOn(slot, base, Direction.UP);
+        // any face will do (the server puts the crystal on top regardless), so the camera that just placed the block
+        // doesn't have to turn to its top face before the crystal can go down
+        Action a = useOn(slot, base, null);
         if (a == Action.REFUSED) unlock(40);
         else if (a == Action.CLICKED) {
             placeTick = ticks;
@@ -696,6 +702,7 @@ public final class CrystalAura extends Module {
         if (crystal.getId() != crystalId) {
             crystalId = crystal.getId();
             crystalSeenTick = ticks;
+            placeAnsweredTick = ticks;
             hitsOnCrystal = 0;
             placesUnanswered = 0;
         }

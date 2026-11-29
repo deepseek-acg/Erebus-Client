@@ -174,14 +174,17 @@ public final class ExplosionDamage {
         double ox = (1 - Math.floor(1.0 / sx) * sx) / 2;
         double oz = (1 - Math.floor(1.0 / sz) * sz) / 2;
         if (sx < 0 || sy < 0 || sz < 0) return 0;
+        // a crystal sits with its blast centre exactly on the top face of the block it is placed on, so rays end on that
+        // block's boundary: only rays that really cross its interior count as shielded
         AABB solid = extraSolid == null ? null : new AABB(extraSolid);
+
         int seen = 0, total = 0;
         for (double x = 0; x <= 1; x += sx) {
             for (double y = 0; y <= 1; y += sy) {
                 for (double z = 0; z <= 1; z += sz) {
                     Vec3 p = new Vec3(lerp(x, box.minX, box.maxX) + ox, lerp(y, box.minY, box.maxY), lerp(z, box.minZ, box.maxZ) + oz);
                     total++;
-                    if (solid != null && solid.clip(p, source).isPresent()) continue;
+                    if (solid != null && crosses(p, source, solid)) continue;
                     HitResult hit = mc.level.clip(new ClipContext(p, source, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mc.player));
                     if (hit.getType() == HitResult.Type.MISS) seen++;
                     else if (ignoredSolid != null && hit instanceof BlockHitResult b && b.getBlockPos().equals(ignoredSolid)) seen++;
@@ -189,6 +192,29 @@ public final class ExplosionDamage {
             }
         }
         return total == 0 ? 0 : (double) seen / total;
+    }
+
+    /** Whether the segment {@code a -> b} passes through the interior of {@code box} (boundary touches don't count). */
+    private static boolean crosses(Vec3 a, Vec3 b, AABB box) {
+        double t0 = 0, t1 = 1;
+        double[] dir = {b.x - a.x, b.y - a.y, b.z - a.z};
+        double[] start = {a.x, a.y, a.z};
+        double[] lo = {box.minX, box.minY, box.minZ};
+        double[] hi = {box.maxX, box.maxY, box.maxZ};
+        for (int i = 0; i < 3; i++) {
+            if (Math.abs(dir[i]) < 1e-9) {
+                if (start[i] <= lo[i] || start[i] >= hi[i]) return false;
+                continue;
+            }
+            double ta = (lo[i] - start[i]) / dir[i], tb = (hi[i] - start[i]) / dir[i];
+            if (ta > tb) { double t = ta; ta = tb; tb = t; }
+            t0 = Math.max(t0, ta);
+            t1 = Math.min(t1, tb);
+            if (t0 >= t1) return false;
+        }
+        // the blast centre lies on the top face of the block it was placed on: a ray that only touches that face must not
+        // count. Rounding makes that touch look a hair long, so ask for a real length inside the block
+        return t1 - t0 > 1e-4;
     }
 
     private static float clamp(float v, float lo, float hi) {
