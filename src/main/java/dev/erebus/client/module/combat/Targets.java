@@ -26,7 +26,7 @@ final class Targets {
     record Found(List<LivingEntity> list, String whyNone) {
     }
 
-    static Found find(double range, boolean mobs, boolean ignoreNaked, String ignoreNames) {
+    static Found find(double range, boolean mobs, boolean creative, boolean ignoreNaked, String ignoreNames) {
         Minecraft mc = Minecraft.getInstance();
         Set<String> ignored = ignoredNames(ignoreNames);
         List<LivingEntity> found = new ArrayList<>();
@@ -36,12 +36,12 @@ final class Targets {
             if (!(e instanceof LivingEntity le) || e == mc.player || !le.isAlive() || le.isDeadOrDying()) continue;
             if (!(le instanceof Player) && !(mobs && le instanceof Enemy)) continue;
             double dist = mc.player.distanceTo(le);
-            if (!skipped(le, dist, range, ignoreNaked, ignored)) {
+            if (!skipped(le, dist, range, creative, ignoreNaked, ignored)) {
                 found.add(le);
             } else if (dist < nearestDist) {
                 // only the closest one gets a message, and building one costs several strings and a format
                 nearestDist = dist;
-                nearestWhy = describe(le, dist, range, ignoreNaked, ignored);
+                nearestWhy = describe(le, dist, range, creative, ignoreNaked, ignored);
             }
         }
         String whyNone = null;
@@ -64,10 +64,10 @@ final class Targets {
     }
 
     /** Whether this one isn't a target, with no message built. */
-    private static boolean skipped(LivingEntity le, double dist, double range, boolean ignoreNaked, Set<String> ignored) {
+    private static boolean skipped(LivingEntity le, double dist, double range, boolean creative, boolean ignoreNaked, Set<String> ignored) {
         if (le.isSpectator()) return true;
         if (le instanceof Player p) {
-            if (p.isCreative()) return true;
+            if (p.isCreative() && !creative) return true;
             if (!ignored.isEmpty() && ignored.contains(p.getGameProfile().name().toLowerCase(Locale.ROOT))) return true;
         }
         if (ignoreNaked && naked(le)) return true;
@@ -75,11 +75,11 @@ final class Targets {
     }
 
     /** Why this one isn't a target. Only called for the one nearest candidate that wasn't one. */
-    private static String describe(LivingEntity le, double dist, double range, boolean ignoreNaked, Set<String> ignored) {
+    private static String describe(LivingEntity le, double dist, double range, boolean creative, boolean ignoreNaked, Set<String> ignored) {
         String name = le.getName().getString();
         if (le.isSpectator()) return name + " is spectating";
         if (le instanceof Player p) {
-            if (p.isCreative()) return name + " is in creative (explosions can't hurt them)";
+            if (p.isCreative() && !creative) return name + " is in creative (explosions can't hurt them)";
             if (ignored.contains(p.getGameProfile().name().toLowerCase(Locale.ROOT))) return name + " is on Ignore names";
         }
         if (ignoreNaked && naked(le)) return name + " has no armor (Ignore naked is on)";

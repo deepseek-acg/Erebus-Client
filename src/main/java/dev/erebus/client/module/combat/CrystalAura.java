@@ -83,6 +83,7 @@ public final class CrystalAura extends Module {
     private final BoolSetting ignoreNaked;
     private final TextSetting ignoreNames;
     private final BoolSetting targetMobs;
+    private final BoolSetting targetCreative;
     // spot
     private final BoolSetting stickToSpot;
     private final NumberSetting keepAbove;
@@ -189,6 +190,7 @@ public final class CrystalAura extends Module {
     private BlockPos lastBase;
     private LivingEntity lastHit;
     private int lastHitTick = -10_000;
+    private boolean hitObsidianPlaced;
     private LivingEntity pendingTarget;
     private static boolean hooked;
     private static final Direction[] DIRECTIONS = Direction.values();
@@ -233,6 +235,8 @@ public final class CrystalAura extends Module {
         ignoreNaked = add(new BoolSetting("Ignore naked", "Skip players wearing no armor.", false));
         ignoreNames = add(new TextSetting("Ignore names", "Players never to target, separated by commas.", "", 256));
         targetMobs = add(new BoolSetting("Target mobs", "Also go for hostile mobs. Handy for trying settings out on a dummy.", false));
+        targetCreative = add(new BoolSetting("Target creative", "Also go for players in creative mode. Explosions can't hurt them, so they're "
+                + "rated as if they could be: crystals are still placed and detonated at them.", false));
 
         group("Spot");
         stickToSpot = add(new BoolSetting("Stick to spot", "Keep placing and breaking at one spot, so the camera doesn't have to move between "
@@ -263,7 +267,8 @@ public final class CrystalAura extends Module {
                 + "someone you just knocked up. When needed: whenever no existing base is good enough.", "After a hit", "Never", "After a hit", "When needed"));
         obsidianGain = add(new NumberSetting("Min gain", "A new obsidian block is only placed if its crystal would do at least this much more damage "
                 + "(half hearts) than the best existing base.", 2, 0, 20, 0.5).visibleWhen(() -> !obsidianMode.is("Never")));
-        obsidianLimit = add(new NumberSetting("Obsidian limit", "Most obsidian blocks to place within the window below.", 3, 1, 10, 1)
+        obsidianLimit = add(new NumberSetting("Obsidian limit", "Most obsidian blocks to place within the window below, when it places one on "
+                + "its own. A hit you just landed always gets one block, which never waits and isn't counted.", 3, 1, 10, 1)
                 .visibleWhen(() -> !obsidianMode.is("Never")));
         obsidianWindow = add(new NumberSetting("Limit window", "Seconds the obsidian limit counts over.", 10, 1, 60, 1)
                 .visibleWhen(() -> !obsidianMode.is("Never")));
@@ -353,6 +358,7 @@ public final class CrystalAura extends Module {
         lastBase = null;
         parked.clear();
         lastHit = null;
+        hitObsidianPlaced = false;
     }
 
     @Override
@@ -373,6 +379,7 @@ public final class CrystalAura extends Module {
         if (!isEnabled() || !(entity instanceof LivingEntity le) || entity instanceof EndCrystal || !holdingWeapon(mc.player.getMainHandItem())) return;
         lastHit = le;
         lastHitTick = ticks;
+        hitObsidianPlaced = false;
     }
 
     private boolean knockup(LivingEntity t) {
@@ -627,7 +634,9 @@ public final class CrystalAura extends Module {
             case CLICKED -> {
                 obsidianClicked = true;
                 obsidianClickTick = stageTicks;
-                if (obsidianFailures == 0) obsidianTicks.addLast(ticks); // a retry isn't a second block
+                // a retry isn't a second block; the block a hit gets is never made to wait for the cap, so it doesn't count
+                if (target != null && knockup(target)) hitObsidianPlaced = true;
+                else if (obsidianFailures == 0) obsidianTicks.addLast(ticks);
             }
             default -> {
             }
@@ -754,7 +763,7 @@ public final class CrystalAura extends Module {
         // the full-exposure bound costs no raycasts: when even that is too low, the exact damage can't be higher
         float bound = ExplosionDamage.maxDamage(t, c, power, theirs);
         if (bound < floor && !(lethalAllowed && bound >= hp)) return "weak";
-        float dealt = ExplosionDamage.damage(t, c, power, null, null, theirs);
+        float dealt = ExplosionDamage.damageIfMortal(t, c, power, null, null, theirs);
         boolean lethal = lethalAllowed && dealt >= hp;
         if (dealt < floor && !lethal) return "weak";
         Vec3 toward = t.getBoundingBox().getCenter().subtract(eyes);
@@ -781,7 +790,7 @@ public final class CrystalAura extends Module {
     private boolean worthSwitching(Spot other) {
         if (!stickToSpot.get()) return other.score() > 0;
         LivingEntity t = target;
-        float current = t == null ? 0 : ExplosionDamage.damage(t, crystalCenter(base), ExplosionDamage.CRYSTAL_POWER, null, null,
+        float current = t == null ? 0 : ExplosionDamage.damageIfMortal(t, crystalCenter(base), ExplosionDamage.CRYSTAL_POWER, null, null,
                 ExplosionDamage.reduction(t));
         boolean otherLethal = t != null && other.score() >= 100;
         boolean currentLethal = t != null && lethalOverride.get() && current >= t.getHealth() + t.getAbsorptionAmount();
@@ -878,7 +887,7 @@ public final class CrystalAura extends Module {
             if (eyes.distanceTo(body) > breakReach + 0.5) continue;
             if (Crosshair.turnTo(body) > maxTurn.get()) continue;
             if (!withinSpotAngle(eyes, under, toward, towardLen, angleLimit)) continue; // the locked spot would drop it
-            float dealt = ExplosionDamage.damage(t, c.position(), power, null, null, theirReduction);
+            float dealt = ExplosionDamage.damageIfMortal(t, c.position(), power, null, null, theirReduction);
             boolean lethal = lethalOverride.get() && dealt >= hp;
             if (dealt < min && !lethal) continue;
             float taken = ExplosionDamage.damage(mc.player, c.position(), power, null, null, myReduction);
@@ -943,12 +952,12 @@ public final class CrystalAura extends Module {
             }
             BlockPos pos = cursor.immutable();
             BlockPos extra = isBase ? null : pos;
-            float dealt = ExplosionDamage.damage(t, ahead, c, power, extra, null, theirReduction);
+            float dealt = ExplosionDamage.damageIfMortal(t, ahead, c, power, extra, null, theirReduction);
             if (!isBase) { // a new block has to pay off where they'll be once the crystal is down, too
                 if (dealt < min && !(lethalAllowed && dealt >= hp)) continue; // the smallest of the three can only be lower
-                dealt = Math.min(dealt, ExplosionDamage.damage(t, aheadObsidian, c, power, extra, null, theirReduction));
+                dealt = Math.min(dealt, ExplosionDamage.damageIfMortal(t, aheadObsidian, c, power, extra, null, theirReduction));
                 if (dealt < min && !(lethalAllowed && dealt >= hp)) continue;
-                dealt = Math.min(dealt, ExplosionDamage.damage(t, c, power, extra, null, theirReduction));
+                dealt = Math.min(dealt, ExplosionDamage.damageIfMortal(t, c, power, extra, null, theirReduction));
             }
             boolean lethal = lethalAllowed && dealt >= hp;
             if (dealt < min && !lethal) continue;
@@ -1019,7 +1028,9 @@ public final class CrystalAura extends Module {
 
     private boolean obsidianAllowed(LivingEntity t) {
         if (obsidianMode.is("Never")) return false;
-        if (obsidianMode.is("After a hit") && !knockup(t)) return false;
+        // a hit is time-critical: it gets one block at once, and waiting out the cap would miss the chance
+        if (knockup(t)) return !hitObsidianPlaced;
+        if (obsidianMode.is("After a hit")) return false;
         int window = obsidianWindow.intValue() * 20;
         while (!obsidianTicks.isEmpty() && ticks - obsidianTicks.peekFirst() > window) obsidianTicks.pollFirst();
         return obsidianTicks.size() < obsidianLimit.intValue();
@@ -1034,7 +1045,7 @@ public final class CrystalAura extends Module {
     private String noTargetWhy;
 
     private List<LivingEntity> targets() {
-        Targets.Found f = Targets.find(targetRange.get(), targetMobs.get(), ignoreNaked.get(), ignoreNames.get());
+        Targets.Found f = Targets.find(targetRange.get(), targetMobs.get(), targetCreative.get(), ignoreNaked.get(), ignoreNames.get());
         List<LivingEntity> found = f.list();
         noTargetWhy = f.whyNone();
         Comparator<LivingEntity> byDistance = Comparator.comparingDouble(p -> mc.player.distanceToSqr(p));

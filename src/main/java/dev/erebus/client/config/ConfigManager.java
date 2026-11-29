@@ -92,6 +92,8 @@ public final class ConfigManager {
         o.addProperty("textShadow", t.textShadow);
         o.addProperty("animations", t.animations);
         o.addProperty("customFont", t.customFont);
+        o.addProperty("backdrop", t.backdrop.id);
+        o.addProperty("backdropSpeed", t.backdropSpeed);
         return o;
     }
 
@@ -112,6 +114,8 @@ public final class ConfigManager {
         t.textShadow = bool(o, "textShadow", t.textShadow);
         t.setAnimations(bool(o, "animations", true));
         t.customFont = bool(o, "customFont", true);
+        t.backdrop = dev.erebus.client.theme.MenuBackdrop.byId(str(o, "backdrop", t.backdrop.id));
+        t.backdropSpeed = (float) Math.max(0.25, Math.min(2.0, dbl(o, "backdropSpeed", t.backdropSpeed)));
         t.setModified(bool(o, "modified", false));
     }
 

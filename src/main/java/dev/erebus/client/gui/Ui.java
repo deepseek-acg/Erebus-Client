@@ -174,12 +174,14 @@ public final class Ui {
     /** Draws text with each character colored along a gradient; kerning is kept by measuring prefixes. */
     public int gradientText(String s, int x, int y, int from, int to, boolean bold) {
         int n = Math.max(1, s.length() - 1);
+        int cx = x;
         for (int i = 0; i < s.length(); i++) {
-            int cx = x + Text.width(s.substring(0, i), bold);
+            String ch = String.valueOf(s.charAt(i));
             int color = dev.erebus.client.util.Colors.lerp(from, to, i / (float) n);
-            if (!invisible(color)) Text.draw(g, String.valueOf(s.charAt(i)), cx, y, fade(color), bold, theme.textShadow);
+            if (!invisible(color)) Text.draw(g, ch, cx, y, fade(color), bold, theme.textShadow);
+            cx += Text.width(ch, bold);
         }
-        return Text.width(s, bold);
+        return cx - x;
     }
 
     /** Draws an icon whose box is {@code size} units tall with its top-left at (x, y). */

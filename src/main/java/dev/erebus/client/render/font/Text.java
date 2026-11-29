@@ -30,18 +30,37 @@ public final class Text {
         return width(s, false);
     }
 
+    /** Measured widths, so the same labels and wrapped lines aren't re-measured every frame. */
+    private static final java.util.HashMap<String, Integer> WIDTHS = new java.util.HashMap<>();
+    private static final java.util.HashMap<String, Integer> BOLD_WIDTHS = new java.util.HashMap<>();
+    private static final int WIDTH_CACHE_LIMIT = 4096;
+    /** Which font the cached widths were measured with (switching fonts invalidates them). */
+    private static boolean widthsForCustomFont;
+
     public static int width(String s, boolean bold) {
         if (s == null || s.isEmpty()) return 0;
-        if (custom()) return (int) Math.ceil(ErebusFont.width(s, bold));
-        return bold ? mcFont().width(Component.literal(s).withStyle(ChatFormatting.BOLD)) : mcFont().width(s);
+        boolean custom = custom();
+        if (custom != widthsForCustomFont) {
+            widthsForCustomFont = custom;
+            WIDTHS.clear();
+            BOLD_WIDTHS.clear();
+        }
+        java.util.HashMap<String, Integer> cache = bold ? BOLD_WIDTHS : WIDTHS;
+        Integer cached = cache.get(s);
+        if (cached != null) return cached;
+        int w = custom
+                ? (int) Math.ceil(ErebusFont.width(s, bold))
+                : bold ? mcFont().width(Component.literal(s).withStyle(ChatFormatting.BOLD)) : mcFont().width(s);
+        if (cache.size() >= WIDTH_CACHE_LIMIT) cache.clear(); // mostly dynamic text: keep the map bounded
+        cache.put(s, w);
+        return w;
     }
 
     /** Draws text with the line box's top-left at (x, y); returns the width drawn. */
     public static int draw(GuiGraphics g, String s, int x, int y, int color, boolean bold, boolean shadow) {
         if (s == null || s.isEmpty()) return 0;
         if (custom()) {
-            ErebusFont.draw(g, s, x, y, color, bold, shadow);
-            return width(s, bold);
+            return Math.round(ErebusFont.draw(g, s, x, y, color, bold, shadow));
         }
         if (bold) {
             Component c = Component.literal(s).withStyle(ChatFormatting.BOLD);
@@ -80,17 +99,24 @@ public final class Text {
     /** Word-wraps text to lines no wider than {@code maxWidth}. */
     public static List<String> wrap(String s, int maxWidth) {
         List<String> lines = new ArrayList<>();
+        int space = width(" ", false);
         for (String paragraph : s.split("\n", -1)) {
             StringBuilder line = new StringBuilder();
+            int lineWidth = 0;
             for (String word : paragraph.split(" ")) {
-                String candidate = line.isEmpty() ? word : line + " " + word;
-                if (width(candidate) <= maxWidth || line.isEmpty()) {
-                    line.setLength(0);
-                    line.append(candidate);
-                } else {
+                int wordWidth = width(word, false);
+                if (line.length() > 0 && lineWidth + space + wordWidth > maxWidth) {
                     lines.add(line.toString());
                     line.setLength(0);
                     line.append(word);
+                    lineWidth = wordWidth;
+                } else {
+                    if (line.length() > 0) {
+                        line.append(' ');
+                        lineWidth += space;
+                    }
+                    line.append(word);
+                    lineWidth += wordWidth;
                 }
             }
             lines.add(line.toString());

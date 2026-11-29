@@ -12,6 +12,7 @@ import dev.erebus.client.gui.widget.SettingsBuilder;
 import dev.erebus.client.gui.widget.Slider;
 import dev.erebus.client.gui.widget.Switch;
 import dev.erebus.client.notify.Notifications;
+import dev.erebus.client.theme.MenuBackdrop;
 import dev.erebus.client.theme.Theme;
 import dev.erebus.client.theme.ThemeColor;
 import dev.erebus.client.theme.ThemePreset;
@@ -117,6 +118,29 @@ public final class ThemePage extends Page {
         });
         py = toggle(pane, px, py, pw, "Animations", () -> t.animations, t::setAnimations);
         py += 10;
+
+        py = SettingsBuilder.section(pane, "Menu backdrop", px, py, pw);
+        MenuBackdrop[] styles = MenuBackdrop.values();
+        int bw = (pw - 8) / 3;
+        for (int i = 0; i < styles.length; i++) {
+            MenuBackdrop style = styles[i];
+            int bx = px + (i % 3) * (bw + 4);
+            int by = py + (i / 3) * 21;
+            pane.add(new Button(bx, by, bw, 18, style.label, Button.Style.SECONDARY, () -> {
+                t.backdrop = style;
+                t.markModified();
+            }).active(() -> t.backdrop == style));
+        }
+        py += (styles.length + 2) / 3 * 21 + 4;
+        py = slider(pane, px, py, pw, "Backdrop speed", () -> Math.round(t.backdropSpeed * 100) + "%",
+                () -> (t.backdropSpeed - 0.25) / 1.75, f -> {
+                    float v = Math.round((0.25f + (float) f * 1.75f) * 20f) / 20f;
+                    if (v != t.backdropSpeed) {
+                        t.backdropSpeed = v;
+                        t.markModified();
+                    }
+                });
+        py += 4;
 
         pane.add(new Button(px, py, 140, 18, () -> "Reset to " + t.base().label, Button.Style.SECONDARY,
                 () -> apply(t, t.base())));

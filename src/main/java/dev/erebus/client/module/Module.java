@@ -139,6 +139,11 @@ public abstract class Module {
         return info;
     }
 
+    /** A short warning shown under this module's description (for costs users should know about), or null. */
+    public String warning() {
+        return null;
+    }
+
     /** A message from this module: a toast, and kept on the dashboard's Messages page. */
     protected void chat(String message, dev.erebus.client.notify.Notifications.Action... actions) {
         Chat.info(name, message, actions);

@@ -45,6 +45,9 @@ To start a development client:
 - **Theme** starts from a preset (Void, Abyss, Ember, Mono). You can then change every color with an
   HSV picker or hex code, plus corner radius, panel opacity, drop shadow, background blur, text
   shadow and animations. Changes apply live.
+- **Menu backdrop** picks the animation drawn inside the dashboard behind the content: Flow, Pulse,
+  Aurora, Sparks or Grid (or None), colored from your theme, with its own speed. Animations off
+  freezes it.
 - The dashboard remembers where you were: the page, the module (or HUD element, or message filter)
   picked on each page and how far each list and settings pane is scrolled, until the game closes.
 - It opens with a fade and a little spring and fades away when closed; pages crossfade, the

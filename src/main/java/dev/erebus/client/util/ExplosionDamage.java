@@ -97,9 +97,31 @@ public final class ExplosionDamage {
     /** Like {@link #damage(LivingEntity, Vec3, Vec3, float, BlockPos, BlockPos)} with the reduction already worked out. */
     public static float damage(LivingEntity target, Vec3 offset, Vec3 center, float power, BlockPos extraSolid, BlockPos ignoredSolid,
                                Reduction reduction) {
+        return rate(target, offset, center, power, extraSolid, ignoredSolid, reduction, false);
+    }
+
+    /**
+     * Like {@link #damage(LivingEntity, Vec3, float, BlockPos, BlockPos, Reduction)}, but a creative target is rated as if
+     * it could be hurt. For a target an aura was told to go for anyway (Target creative): the blast really does
+     * nothing to them, but the spot search still needs damage numbers.
+     */
+    public static float damageIfMortal(LivingEntity target, Vec3 center, float power, BlockPos extraSolid, BlockPos ignoredSolid,
+                                       Reduction reduction) {
+        return damageIfMortal(target, Vec3.ZERO, center, power, extraSolid, ignoredSolid, reduction);
+    }
+
+    /** Like {@link #damage(LivingEntity, Vec3, Vec3, float, BlockPos, BlockPos, Reduction)}, but a creative target is
+     * rated as if it could be hurt. */
+    public static float damageIfMortal(LivingEntity target, Vec3 offset, Vec3 center, float power, BlockPos extraSolid,
+                                       BlockPos ignoredSolid, Reduction reduction) {
+        return rate(target, offset, center, power, extraSolid, ignoredSolid, reduction, true);
+    }
+
+    private static float rate(LivingEntity target, Vec3 offset, Vec3 center, float power, BlockPos extraSolid, BlockPos ignoredSolid,
+                              Reduction reduction, boolean ifMortal) {
         Minecraft mc = Minecraft.getInstance();
         if (target == null || reduction == null || mc.level == null) return 0;
-        if (target instanceof Player p && (p.isCreative() || p.isSpectator())) return 0;
+        if (!ifMortal && target instanceof Player p && (p.isCreative() || p.isSpectator())) return 0;
         double radius = power * 2;
         double dist = Math.sqrt(target.position().add(offset).distanceToSqr(center)) / radius;
         if (dist > 1) return 0;
