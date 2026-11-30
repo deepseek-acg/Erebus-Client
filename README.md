@@ -206,10 +206,14 @@ Ported from Mist's CrystalAura, which places obsidian for anyone you knock up an
 obsidian near an opponent. Breaking uses the attack key on the crosshair, so a crystal is only
 placed where you could hit it afterwards (entity reach, 3 blocks in survival).
 
-It locks onto one spot and keeps placing and breaking crystals there. The view that places a
-crystal on top of a block also hits the crystal standing on it, so once the camera is on the spot
-nothing has to turn: it breaks a crystal the tick it appears and places the next the tick the old
-one is gone, about one crystal per round trip to the server. Delays all default to 0.
+It locks onto one spot and keeps placing and breaking crystals there from one view, looking down onto
+the top of the spot. While the base is still air that view lands on the block underneath, which is the
+click that places the obsidian; once the block is there it lands on the block (the crystal
+placement), and with a crystal up it meets the crystal's side first (the break). So the camera turns
+to a spot once, in a single movement, and every click after that goes out from the same view: it
+breaks a crystal as soon as it appears and places the next the tick the old one is gone, with no
+turning or settling between the clicks: one crystal every 4 ticks (5 a second) with the default
+4-tick retry wait, as measured in the harness. Place and break delays default to 0.
 
 A hit lifts the opponent a tick or two before the client sees them move, and until then they still
 stand at the height of the block, where a crystal does much less. Spots are rated where the lift

@@ -56,9 +56,12 @@ import java.util.function.Supplier;
  * movement, the use key to place and the attack key to break, each only once the game's own crosshair raycast is
  * on the right block face or crystal and the camera has been still long enough for the server to have the view.
  *
- * <p>It locks onto one spot and keeps placing and breaking crystals there. The view that places a crystal on the
- * top of a block also hits the crystal standing on it, so once the camera is on the spot every place and every
- * break goes out without turning at all: a crystal per round trip to the server. It only moves to another spot
+ * <p>It locks onto one spot and keeps placing and breaking crystals there, from one view. That view looks down onto
+ * the top of the spot: while the base is still air it lands on the block underneath (the click that places the
+ * obsidian), once the block is there it lands on the block (the click that places the crystal), and with a crystal
+ * up it meets the crystal's side first (the click that breaks it). So the camera turns to a spot once, in one direct
+ * movement, and every click after that goes out from the same view: a crystal every retry wait (4 ticks by default),
+ * with no further turning or settling between the clicks. It only moves to another spot
  * when the current one genuinely stops working (little damage, the opponent far off from it, unsafe, out of reach)
  * or another spot is much better, instead of chasing the best spot as the opponent moves around above it.
  *
@@ -211,6 +214,9 @@ public final class CrystalAura extends Module {
     private int swapTick = -100;
     private Crosshair.Aim aim;
     private Object aimKey;
+    /** The view the locked spot is worked from; see {@link #spotView()}. */
+    private Crosshair.Aim spotAim;
+    private BlockPos spotAimBase;
 
     public CrystalAura() {
         super("Crystal Aura", "Places and breaks end crystals on nearby opponents, sticking to one spot and placing obsidian only when it's "
@@ -555,6 +561,8 @@ public final class CrystalAura extends Module {
         attackTick = -100;
         nextRecheck = ticks + recheckInterval.intValue();
         aim = null;
+        spotAim = null;
+        spotAimBase = null;
         obsidianFailures = 0;
         obsidianSide = 0;
         visualLabel = String.format(java.util.Locale.ROOT, "%.1f to them \u00b7 %.1f to you", visualDealt, visualTaken);
@@ -594,6 +602,9 @@ public final class CrystalAura extends Module {
     private void obsidianStage() {
         BlockState state = mc.level.getBlockState(base);
         if (isCrystalBase(state)) { // it's down: crystals from here on, in this same tick
+            // the view that placed the block lands on the block underneath, which is below a crystal standing here:
+            // from now on the spot's view has to be down onto the block's top face, which also meets the crystal
+            spotAim = null;
             stage = Stage.SPAM;
             stageTicks = 0;
             wait = obsidianClicked ? delay(obsidianDelay) : 0;
@@ -625,7 +636,10 @@ public final class CrystalAura extends Module {
             return;
         }
         Action a = Action.REFUSED;
-        if (state.canBeReplaced() && !state.isAir() && !state.getShape(mc.level, base).isEmpty()) a = useOn(slot, base, null);
+        // the view the crystal and the break will use: down onto the spot's top, which lands on the block underneath
+        // while the base is still air. The camera then never has to turn again for this spot.
+        Crosshair.Aim view = spotView();
+        if (view != null) a = placeBlock(slot, view);
         if (a == Action.REFUSED) {
             List<Direction> sides = supportSides(base);
             int start = sides.isEmpty() ? 0 : Math.floorMod(obsidianSide, sides.size());
@@ -701,9 +715,9 @@ public final class CrystalAura extends Module {
             unlock(0);
             return;
         }
-        // any face will do (the server puts the crystal on top regardless), so the camera that just placed the block
-        // doesn't have to turn to its top face before the crystal can go down
-        Action a = useOn(slot, base, null);
+        // the spot's one view already lands on the base (and on the crystal it puts there), so the crystal goes down
+        // without the camera turning away from the view that will break it
+        Action a = useOn(slot, base, null, spotView());
         if (a == Action.REFUSED) unlock(40);
         else if (a == Action.CLICKED) {
             placeTick = ticks;
@@ -745,7 +759,8 @@ public final class CrystalAura extends Module {
                 }
             }
         }
-        Action a = click(slot, crystal, hit -> Crosshair.hits(hit, crystal), () -> Crosshair.solve(crystal, aimMode()), mc.options.keyAttack);
+        Action a = click(slot, crystal, hit -> Crosshair.hits(hit, crystal), () -> Crosshair.solve(crystal, aimMode()),
+                spotView(), mc.options.keyAttack);
         if (a == Action.REFUSED) unlock(20);
         else if (a == Action.CLICKED) {
             attackTick = ticks;
@@ -1131,16 +1146,77 @@ public final class CrystalAura extends Module {
     // =====================================================================================================
 
     private Action useOn(int slot, BlockPos block, Direction face) {
+        return useOn(slot, block, face, null);
+    }
+
+    /** As above, clicking from {@code view} (the spot's one view) whenever it still lands on the same target. */
+    private Action useOn(int slot, BlockPos block, Direction face, Crosshair.Aim view) {
         return click(slot, block.asLong() * 7 + (face == null ? 6 : face.ordinal()),
-                hit -> Crosshair.hits(hit, block, face), () -> Crosshair.solve(block, face, aimMode(), edgeMargin.get()), mc.options.keyUse);
+                hit -> Crosshair.hits(hit, block, face), () -> Crosshair.solve(block, face, aimMode(), edgeMargin.get()),
+                view, mc.options.keyUse);
+    }
+
+    /**
+     * Clicks the one place a spot is worked from: the floor's top face (or a replaceable block already there), which
+     * puts the obsidian exactly under the crystal without turning away from the view that will place and break it.
+     */
+    private Action placeBlock(int slot, Crosshair.Aim view) {
+        return click(slot, base.asLong() * 7 + 7, this::placesBlock, () -> topView(base), view, mc.options.keyUse);
+    }
+
+    /**
+     * The one view a spot is worked from. Aimed at the top of the base, the same ray lands on the block underneath
+     * while the base is still air (the click that places the obsidian), on the base once the block is there (the
+     * click that places the crystal) and on the crystal's side once one stands on it (the click that breaks it).
+     *
+     * <p>Holding it is what keeps the camera still: re-solving from wherever the last click left it had the camera
+     * drop to the block's side to place the crystal and pitch up at the crystal to break it, turning three times for
+     * one spot with a settle pause between each turn.
+     */
+    private Crosshair.Aim spotView() {
+        if (base == null) return null;
+        if (spotAim != null && base.equals(spotAimBase)) return spotAim;
+        Crosshair.Aim a = topView(base);
+        if (a != null) {
+            spotAim = a;
+            spotAimBase = base;
+        }
+        return a;
+    }
+
+    /** A view down onto the top of {@code spot} that works whatever state the spot is in; see {@link #spotView()}. */
+    private Crosshair.Aim topView(BlockPos spot) {
+        Crosshair.Aim a = null;
+        // still air: the view has to land on the block underneath, which is the click that places the block
+        if (!isCrystalBase(mc.level.getBlockState(spot)) && canPlaceAgainst(spot.below())) {
+            a = Crosshair.solve(spot.below(), Direction.UP, aimMode(), edgeMargin.get());
+        }
+        if (a == null) a = Crosshair.solve(spot, Direction.UP, aimMode(), edgeMargin.get());
+        if (a == null) a = Crosshair.solve(spot, null, aimMode(), edgeMargin.get());
+        return a;
+    }
+
+    /** Whether a click now puts a block down at the spot: the floor's top face, or a replaceable block already there. */
+    private boolean placesBlock(HitResult hit) {
+        if (canPlaceAgainst(base.below()) && Crosshair.hits(hit, base.below(), Direction.UP)) return true;
+        BlockState here = mc.level.getBlockState(base);
+        return !here.isAir() && here.canBeReplaced() && Crosshair.hits(hit, base, null);
+    }
+
+    /** Solid, not replaceable, and its right-click doesn't do something else, so a block can be placed against it. */
+    private boolean canPlaceAgainst(BlockPos pos) {
+        BlockState state = mc.level.getBlockState(pos);
+        return !state.isAir() && !state.canBeReplaced() && state.getFluidState().isEmpty() && !AnchorSequence.isClickable(state);
     }
 
     /**
      * Selects {@code slot} (unless it's -1), turns the camera until the predicted crosshair satisfies {@code onTarget},
      * and presses {@code key} once the camera has been still for the settle time and the slot has been held for the
      * swap delay. When the crosshair is already on target and the camera hasn't moved, the click goes out at once.
+     * {@code preferred} is the view to click from (the spot's one view) while it lands on this target too.
      */
-    private Action click(int slot, Object key, Predicate<HitResult> onTarget, Supplier<Crosshair.Aim> solver, KeyMapping keyMapping) {
+    private Action click(int slot, Object key, Predicate<HitResult> onTarget, Supplier<Crosshair.Aim> solver,
+                         Crosshair.Aim preferred, KeyMapping keyMapping) {
         if (mc.player.isUsingItem()) return Action.AIMING;
         if (slot >= 0 && InputSim.selectedSlot() != slot) {
             InputSim.selectSlot(slot);
@@ -1150,7 +1226,13 @@ public final class CrystalAura extends Module {
         boolean onIt = onTarget.test(Crosshair.current());
         if (!onIt || MouseSim.overshooting()) {
             if (aim == null || !key.equals(aimKey) || !onTarget.test(Crosshair.predict(aim.yaw(), aim.pitch()))) {
-                aim = solver.get();
+                // the spot's view while it lands on this click too, otherwise a fresh one from where the camera is
+                Crosshair.Aim view = preferred != null && onTarget.test(Crosshair.predict(preferred.yaw(), preferred.pitch()))
+                        ? preferred : solver.get();
+
+                // turned to it and the camera came to rest a hair short of it: solve one that is reachable from here
+                if (view != null && view.equals(aim) && key.equals(aimKey) && !onIt && stillTicks > 0) view = solver.get();
+                aim = view;
                 aimKey = key;
             }
             if (aim == null) return onIt ? Action.AIMING : Action.REFUSED;
