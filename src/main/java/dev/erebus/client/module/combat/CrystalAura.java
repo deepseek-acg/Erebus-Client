@@ -65,8 +65,9 @@ import java.util.function.Supplier;
  * when the current one genuinely stops working (little damage, the opponent far off from it, unsafe, out of reach)
  * or another spot is much better, instead of chasing the best spot as the opponent moves around above it.
  *
- * <p>Obsidian is placed sparingly: an existing base wins unless a new block does clearly more damage, a new block
- * must still pay off where the opponent will be by the time the crystal is down, there's a per-window cap, and
+ * <p>Obsidian is placed sparingly: a base already right next to the opponent is used as it is, without weighing a
+ * new block against it; otherwise an existing base wins unless a new block does clearly more damage; a new block
+ * must still pay off where the opponent will be by the time the crystal is down; there's a per-window cap; and
  * since the aura sticks to a spot, one block serves many crystals.
  */
 public final class CrystalAura extends Module {
@@ -988,52 +989,71 @@ public final class CrystalAura extends Module {
         AABB scan = new AABB(origin.getX() - r - 2, origin.getY() - 6, origin.getZ() - r - 2,
                 origin.getX() + r + 3, origin.getY() + 5, origin.getZ() + r + 3);
         List<Entity> nearby = mc.level.getEntities((Entity) null, scan, Entity::isAlive);
+        Search search = new Search(eyes, ahead, toward, towardLen, angleLimit, reachSq, turnLimit, theirReduction,
+                myReduction, power, min, hp, lethalAllowed, maxSelf, anti, margin, selfHp, weight);
+        // a base that's already there, right next to them, is used as it is, before a new block is weighed up at all:
+        // nothing has to be placed or waited for, and deciding between the two costs the crystals it could be placing
+        // on this base right now. With no block to place there's no decision to shortcut, so the best base wins
+        if (obsidianAllowed) {
+            // the locked spot is dropped as weak under Keep above the tick it's locked: one that weak isn't worth
+            // taking off the table in place of a new block
+            float usable = stickToSpot.get() ? Math.max(min, keepAbove.floatValue()) : min;
+            List<Spot> close = new ArrayList<>();
+            for (BlockPos cursor : BlockPos.betweenClosed(origin.offset(-2, -3, -2), origin.offset(2, 1, 2))) {
+                Integer until = parked.get(cursor);
+                if (until != null && ticks < until) continue;
+                if (!isCrystalBase(mc.level.getBlockState(cursor))) continue;
+                Spot s = rateBase(t, cursor, search, nearby);
+                if (s != null && (s.dealt() >= usable || (lethalAllowed && s.dealt() >= hp))) close.add(s);
+            }
+            Spot here = pick(close);
+            if (here != null) return breakSpot != null && breakSpot.score() >= here.score() - 1 ? breakSpot : here;
+        }
         for (BlockPos cursor : BlockPos.betweenClosed(origin.offset(-r, -3, -r), origin.offset(r, 1, r))) {
             // cheapest culls first: of the six hundred-odd blocks in range only a handful ever needs a raycast
             Integer until = parked.get(cursor);
             if (until != null && ticks < until) continue;
             BlockState state = mc.level.getBlockState(cursor);
-            boolean isBase = isCrystalBase(state);
-            if (!isBase && !obsidianAllowed) continue;
-            boolean current = cursor.equals(base);
+            if (isCrystalBase(state)) {
+                Spot s = rateBase(t, cursor, search, nearby);
+                if (s != null) existing.add(s);
+                continue;
+            }
+            if (!obsidianAllowed) continue;
             double cx = cursor.getX() + 0.5, cy = cursor.getY() + 1.0, cz = cursor.getZ() + 0.5;
             double dx = cx - eyeX, dy = cy - eyeY, dz = cz - eyeZ;
             if (dx * dx + dy * dy + dz * dz > reachSq) continue;
             if (!withinSpotAngle(eyes, cursor, toward, towardLen, angleLimit)) continue; // a spot it would leave again straight away
             double turn = Crosshair.turnTo(cx, cy, cz);
-            if (!current && turn > turnLimit) continue;
+            if (turn > turnLimit) continue;
             if (!inBreakReach(eyes, cursor)) continue; // the crystal has to be hit by hand afterwards
             Vec3 c = new Vec3(cx, cy, cz);
             // cheap bound before the raycasts, at the height the crystal will catch them
             float bound = ExplosionDamage.maxDamage(t, ahead, c, power, theirReduction);
             if (bound < min && !(lethalAllowed && bound >= hp)) continue;
-            if (!current && !crystalSpaceFree(cursor, nearby)) continue;
-            if (!isBase) {
-                if (state.is(Blocks.SNOW) && state.getValue(BlockStateProperties.LAYERS) > 1) continue;
-                if (!canPlaceBlockAt(state)) continue;
-                boolean replace = state.canBeReplaced() && !state.isAir() && !state.getShape(mc.level, cursor).isEmpty();
-                if (!replace && !hasSupport(cursor)) continue;
-                if (blocked(cursor, nearby)) continue;
-                if (avoid && inPath(t, cursor)) continue;
-            }
+            if (!crystalSpaceFree(cursor, nearby)) continue;
+            if (state.is(Blocks.SNOW) && state.getValue(BlockStateProperties.LAYERS) > 1) continue;
+            if (!canPlaceBlockAt(state)) continue;
+            boolean replace = state.canBeReplaced() && !state.isAir() && !state.getShape(mc.level, cursor).isEmpty();
+            if (!replace && !hasSupport(cursor)) continue;
+            if (blocked(cursor, nearby)) continue;
+            if (avoid && inPath(t, cursor)) continue;
             BlockPos pos = cursor.immutable();
-            BlockPos extra = isBase ? null : pos;
-            float dealt = ExplosionDamage.damageIfMortal(t, ahead, c, power, extra, null, theirReduction);
-            if (!isBase) { // a new block has to pay off where they'll be once the crystal is down, too
-                if (dealt < min && !(lethalAllowed && dealt >= hp)) continue; // the smallest of the three can only be lower
-                dealt = Math.min(dealt, ExplosionDamage.damageIfMortal(t, aheadObsidian, c, power, extra, null, theirReduction));
-                if (dealt < min && !(lethalAllowed && dealt >= hp)) continue;
-                // a lifted opponent is rated where the lift carries them; otherwise the block has to pay off right here too
-                if (!lifted) dealt = Math.min(dealt, ExplosionDamage.damageIfMortal(t, c, power, extra, null, theirReduction));
-            }
+            float dealt = ExplosionDamage.damageIfMortal(t, ahead, c, power, pos, null, theirReduction);
+            // a new block has to pay off where they'll be once the crystal is down, too
+            if (dealt < min && !(lethalAllowed && dealt >= hp)) continue; // the smallest of the three can only be lower
+            dealt = Math.min(dealt, ExplosionDamage.damageIfMortal(t, aheadObsidian, c, power, pos, null, theirReduction));
+            if (dealt < min && !(lethalAllowed && dealt >= hp)) continue;
+            // a lifted opponent is rated where the lift carries them; otherwise the block has to pay off right here too
+            if (!lifted) dealt = Math.min(dealt, ExplosionDamage.damageIfMortal(t, c, power, pos, null, theirReduction));
             boolean lethal = lethalAllowed && dealt >= hp;
             if (dealt < min && !lethal) continue;
             float taken = ExplosionDamage.maxDamage(mc.player, c, power, myReduction) > 0
-                    ? ExplosionDamage.damage(mc.player, c, power, extra, null, myReduction) : 0;
+                    ? ExplosionDamage.damage(mc.player, c, power, pos, null, myReduction) : 0;
             if (taken > maxSelf) continue;
             if (anti && taken > 0 && taken + margin >= selfHp) continue;
             double score = dealt - taken * weight - turn * 0.004 + (lethal ? 100 : 0);
-            (isBase ? existing : fresh).add(new Spot(pos, !isBase, null, dealt, taken, score));
+            fresh.add(new Spot(pos, true, null, dealt, taken, score));
         }
         Spot bestExisting = pick(existing);
         Spot bestFresh = null;
@@ -1054,6 +1074,43 @@ public final class CrystalAura extends Module {
         Spot best = bestFresh != null ? bestFresh : bestExisting;
         if (breakSpot != null && (best == null || breakSpot.score() >= best.score() - 1)) return breakSpot;
         return best;
+    }
+
+    /** The parts of a spot search that are the same for every block checked against one opponent. */
+    private record Search(Vec3 eyes, Vec3 ahead, Vec3 toward, double towardLen, double angleLimit, double reachSq,
+                          double turnLimit, ExplosionDamage.Reduction theirs, ExplosionDamage.Reduction mine, float power,
+                          float min, float hp, boolean lethalAllowed, float maxSelf, boolean anti, float margin,
+                          float selfHp, double weight) {
+    }
+
+    /**
+     * Rates an existing obsidian or bedrock base against the opponent; null when it isn't a spot worth working. The
+     * spot search and the nearby-base shortcut both come through here, so a base can't be taken by one and dropped by
+     * the other a tick later.
+     */
+    private Spot rateBase(LivingEntity t, BlockPos pos, Search s, List<Entity> nearby) {
+        BlockPos at = pos.immutable();
+        boolean current = at.equals(base); // the locked spot is spam()'s to check, not a search's
+        double cx = at.getX() + 0.5, cy = at.getY() + 1.0, cz = at.getZ() + 0.5;
+        double dx = cx - s.eyes().x, dy = cy - s.eyes().y, dz = cz - s.eyes().z;
+        if (dx * dx + dy * dy + dz * dz > s.reachSq()) return null;
+        if (!withinSpotAngle(s.eyes(), at, s.toward(), s.towardLen(), s.angleLimit())) return null; // a spot it would leave again straight away
+        double turn = Crosshair.turnTo(cx, cy, cz);
+        if (!current && turn > s.turnLimit()) return null;
+        if (!inBreakReach(s.eyes(), at)) return null; // the crystal has to be hit by hand afterwards
+        Vec3 c = new Vec3(cx, cy, cz);
+        // cheap bound before the raycasts, at the height the crystal will catch them
+        float bound = ExplosionDamage.maxDamage(t, s.ahead(), c, s.power(), s.theirs());
+        if (bound < s.min() && !(s.lethalAllowed() && bound >= s.hp())) return null;
+        if (!current && !crystalSpaceFree(at, nearby)) return null;
+        float dealt = ExplosionDamage.damageIfMortal(t, s.ahead(), c, s.power(), null, null, s.theirs());
+        boolean lethal = s.lethalAllowed() && dealt >= s.hp();
+        if (dealt < s.min() && !lethal) return null;
+        float taken = ExplosionDamage.maxDamage(mc.player, c, s.power(), s.mine()) > 0
+                ? ExplosionDamage.damage(mc.player, c, s.power(), null, null, s.mine()) : 0;
+        if (taken > s.maxSelf()) return null;
+        if (s.anti() && taken > 0 && taken + s.margin() >= s.selfHp()) return null;
+        return new Spot(at, false, null, dealt, taken, dealt - taken * s.weight() - turn * 0.004 + (lethal ? 100 : 0));
     }
 
     /** The best of these whose top face the crosshair can actually reach, staying on the last base when it's about as good. */

@@ -233,7 +233,12 @@ Turning **Stick to spot** off goes back to the best spot every crystal.
 
 Places less obsidian:
 
-- An existing obsidian or bedrock base always wins unless a new block's crystal would do at least
+- A base that's already there and close to the opponent (two blocks either way, three below their
+  feet to one above) is used straight away, without weighing a new block against it at all: there's
+  nothing to place or wait for, and deciding between the two only costs the crystals it could be
+  placing now. With no block to weigh (Place obsidian on Never, or the limit reached), the best base
+  is picked as before.
+- Otherwise an existing obsidian or bedrock base wins unless a new block's crystal would do at least
   **Min gain** more damage (2 by default).
 - A new block is only placed if the crystal still does enough damage where the opponent will be by
   the time it goes down (their movement is extrapolated over the whole obsidian, crystal and break
