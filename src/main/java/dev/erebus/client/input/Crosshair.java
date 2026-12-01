@@ -97,6 +97,17 @@ public final class Crosshair {
      * {@code margin} (0..0.45, as a fraction of the face) away from its edges.
      */
     public static Aim solve(BlockPos pos, Direction face, AimPoint mode, double margin) {
+        return solve(pos, face, mode, margin, 0);
+    }
+
+    /**
+     * Like {@link #solve(BlockPos, Direction, AimPoint, double)}, but aimed {@code lift} blocks above the point on the
+     * face (only meaningful for {@link Direction#UP}). The ray still lands on the block, while a crystal standing on it
+     * takes the ray first: one view places the block, places the crystal on it and then hits that crystal, so the
+     * camera never turns between them. The hit is still checked against the face, so a point that would miss it is
+     * never handed out.
+     */
+    public static Aim solve(BlockPos pos, Direction face, AimPoint mode, double margin, double lift) {
         margin = Math.max(0.02, Math.min(0.45, margin));
         java.util.List<Aim> valid = mode == AimPoint.RANDOM ? new java.util.ArrayList<>() : null;
         Minecraft mc = Minecraft.getInstance();
@@ -135,7 +146,10 @@ public final class Crosshair {
                             case Y -> new Vec3(Mth.lerp(u, b.minX, b.maxX), plane, Mth.lerp(v, b.minZ, b.maxZ));
                             case Z -> new Vec3(Mth.lerp(u, b.minX, b.maxX), Mth.lerp(v, b.minY, b.maxY), plane);
                         };
-                        Vec3 to = pt.subtract(eye);
+                        // the lift is a nudge up a block's top face, where a crystal's box starts; any other face is
+                        // left as it is, so a caller can never be handed a view that misses by aiming off the face
+                        Vec3 aimAt = d == Direction.UP && lift != 0 ? pt.add(0, lift, 0) : pt;
+                        Vec3 to = aimAt.subtract(eye);
                         float yaw = (float) Math.toDegrees(Math.atan2(-to.x, to.z));
                         float pitch = (float) Math.toDegrees(-Math.atan2(to.y, Math.sqrt(to.x * to.x + to.z * to.z)));
                         double cost = mode == AimPoint.CENTER ? Math.hypot(u - 0.5, v - 0.5) * 100 + Math.hypot(Mth.wrapDegrees(yaw - curYaw), pitch - curPitch) * 0.01
@@ -146,10 +160,10 @@ public final class Crosshair {
                         float qPitch = Mth.clamp(curPitch + quantize(pitch - curPitch), -90f, 90f);
                         if (!hits(qYaw, qPitch, pos, face == null ? null : d)) continue;
                         if (valid != null) {
-                            valid.add(new Aim(qYaw, qPitch, pt));
+                            valid.add(new Aim(qYaw, qPitch, aimAt));
                             continue;
                         }
-                        best = new Aim(qYaw, qPitch, pt);
+                        best = new Aim(qYaw, qPitch, aimAt);
                         bestCost = cost;
                     }
                 }
