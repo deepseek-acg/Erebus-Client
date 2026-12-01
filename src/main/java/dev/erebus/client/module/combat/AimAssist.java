@@ -12,7 +12,6 @@ import dev.erebus.client.setting.ModeSetting;
 import dev.erebus.client.setting.NumberSetting;
 import dev.erebus.client.setting.TextSetting;
 import net.minecraft.gizmos.Gizmos;
-import net.minecraft.tags.ItemTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -22,16 +21,12 @@ import net.minecraft.world.item.BowItem;
 import net.minecraft.world.item.CrossbowItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.AABB;
-import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
-import java.util.Arrays;
 import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
-import java.util.stream.Collectors;
 
 /**
  * Helps your aim along: while you aim near an opponent, the view is pulled towards them. It never takes the mouse
@@ -164,8 +159,8 @@ public final class AimAssist extends Module {
         pointSmooth = add(new NumberSetting("Point smoothness", "How slowly the aim point drifts around the hitbox.", 450, 50, 3000, 10)
                 .unit(" ms"));
         group("Activation");
-        weaponsOnly = add(new BoolSetting("Weapons only", "Only with a sword, axe, mace or trident in hand (or a bow or crossbow, with "
-                + "projectile aim).", true));
+        weaponsOnly = add(new BoolSetting("Weapons only", "Only with a sword, axe, spear, mace or trident in hand (or a bow or crossbow, "
+                + "with projectile aim).", true));
         attackHeld = add(new BoolSetting("Only while attacking", "Only while the attack button is held.", false));
         needMouse = add(new BoolSetting("Only while aiming", "Only while you're moving the mouse yourself: it helps your aim rather "
                 + "than aiming for you.", true));
@@ -216,10 +211,9 @@ public final class AimAssist extends Module {
         }
         long now = System.currentTimeMillis();
         double reach = projectile() > 0 ? projectileRange.get() : range.get();
-        Set<String> friendNames = Arrays.stream(friends.get().split(",")).map(s -> s.trim().toLowerCase(Locale.ROOT))
-                .filter(s -> !s.isEmpty()).collect(Collectors.toSet());
+        Set<String> friendNames = Targets.names(friends.get());
         // keep the current one while it's still fair game (a little beyond the cone, so it doesn't drop at the edge)
-        if (target != null && (!valid(target, reach, friendNames) || (sticky.get() ? angleTo(target) > fov.get() * 0.75 : false))) {
+        if (target != null && (!valid(target, reach, friendNames) || (sticky.get() ? Targets.angleTo(target) > fov.get() * 0.75 : false))) {
             target = null;
         }
         if (target != null && sticky.get()) {
@@ -234,7 +228,7 @@ public final class AimAssist extends Module {
             if (!(le instanceof Player) && !(mobs.get() && le instanceof Enemy)) continue;
             if (le == released && now < releasedUntil) continue;
             if (!valid(le, reach, friendNames)) continue;
-            double angle = angleTo(le);
+            double angle = Targets.angleTo(le);
             if (angle > fov.get() / 2) continue;
             inCone++;
             double score = switch (priority.get()) {
@@ -269,29 +263,7 @@ public final class AimAssist extends Module {
         }
         if (ignoreInvisible.get() && le.isInvisibleTo(mc.player)) return false;
         if (ignoreNaked.get() && Targets.naked(le)) return false;
-        return throughWalls.get() || visible(le);
-    }
-
-    /** Whether any of the head, middle or feet can be seen from your eyes. */
-    private boolean visible(LivingEntity le) {
-        Vec3 eye = mc.player.getEyePosition();
-        AABB b = le.getBoundingBox();
-        double cx = (b.minX + b.maxX) / 2, cz = (b.minZ + b.maxZ) / 2;
-        for (double f : new double[]{0.9, 0.5, 0.1}) {
-            Vec3 p = new Vec3(cx, b.minY + (b.maxY - b.minY) * f, cz);
-            if (mc.level.clip(new ClipContext(eye, p, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mc.player)).getType() == HitResult.Type.MISS) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /** Degrees between where you look and the target's middle. */
-    private double angleTo(LivingEntity le) {
-        Vec3 eye = mc.player.getEyePosition();
-        Vec3 to = le.getBoundingBox().getCenter().subtract(eye).normalize();
-        Vec3 look = mc.player.getViewVector(1f);
-        return Math.toDegrees(Math.acos(Mth.clamp(to.dot(look), -1, 1)));
+        return throughWalls.get() || Targets.visible(le);
     }
 
     // =====================================================================================================
@@ -376,13 +348,9 @@ public final class AimAssist extends Module {
         if (MouseSim.active()) return false; // another module is turning the camera
         if (attackHeld.get() && !mc.options.keyAttack.isDown()) return false;
         int proj = projectile();
-        if (weaponsOnly.get() && proj == 0 && !weapon(mc.player.getMainHandItem())) return false;
+        if (weaponsOnly.get() && proj == 0 && !Targets.weapon(mc.player.getMainHandItem())) return false;
         if (pauseEating.get() && mc.player.isUsingItem() && proj == 0) return false;
         return true;
-    }
-
-    private static boolean weapon(ItemStack s) {
-        return s.is(ItemTags.SWORDS) || s.is(ItemTags.AXES) || s.is(Items.MACE) || s.is(Items.TRIDENT);
     }
 
     /** One step of an Ornstein-Uhlenbeck process with spread 1 and time constant {@code tau} seconds. */

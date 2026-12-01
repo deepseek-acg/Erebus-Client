@@ -1,11 +1,19 @@
 package dev.erebus.client.module.combat;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.tags.ItemTags;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -15,8 +23,10 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * Who Crystal Aura and Anchor Aura may go for, and, when that's nobody, why: the nearest player (or hostile mob, with
- * Target mobs) is named with the reason it was left out, so "nobody in range" never hides an obvious opponent.
+ * Target helpers shared by the combat modules: who Crystal Aura and Anchor Aura may go for, and, when that's nobody,
+ * why (the nearest candidate is named with the reason it was left out, so "nobody in range" never hides an obvious
+ * opponent), plus the small pieces Aim Assist, Trigger Bot and the auras all need: name lists, line of sight and the
+ * angle from the crosshair.
  */
 final class Targets {
     private Targets() {
@@ -28,7 +38,7 @@ final class Targets {
 
     static Found find(double range, boolean mobs, boolean creative, boolean ignoreNaked, String ignoreNames) {
         Minecraft mc = Minecraft.getInstance();
-        Set<String> ignored = ignoredNames(ignoreNames);
+        Set<String> ignored = names(ignoreNames);
         List<LivingEntity> found = new ArrayList<>();
         String nearestWhy = null;
         double nearestDist = Double.MAX_VALUE;
@@ -49,18 +59,53 @@ final class Targets {
         return new Found(found, whyNone);
     }
 
-    /** The Ignore names list, parsed once per distinct setting value instead of once per scan. */
-    private static String ignoredSetting;
-    private static Set<String> ignoredParsed = Set.of();
-
-    private static Set<String> ignoredNames(String names) {
-        String key = names == null ? "" : names;
-        if (key.equals(ignoredSetting)) return ignoredParsed;
+    /** A name list (Friends, Ignore names), parsed once per distinct setting value instead of once per scan. */
+    static Set<String> names(String list) {
+        String key = list == null ? "" : list;
+        if (key.equals(namesSetting)) return namesParsed;
         Set<String> parsed = Arrays.stream(key.split(","))
                 .map(s -> s.trim().toLowerCase(Locale.ROOT)).filter(s -> !s.isEmpty()).collect(Collectors.toSet());
-        ignoredSetting = key;
-        ignoredParsed = parsed;
+        namesSetting = key;
+        namesParsed = parsed;
         return parsed;
+    }
+
+    private static String namesSetting;
+    private static Set<String> namesParsed = Set.of();
+
+    /** Whether this player is on the list. */
+    static boolean named(String list, Player p) {
+        return names(list).contains(p.getGameProfile().name().toLowerCase(Locale.ROOT));
+    }
+
+    /** Whether this is a melee weapon: sword, axe, spear, mace or trident. */
+    static boolean weapon(ItemStack s) {
+        return s.is(ItemTags.SWORDS) || s.is(ItemTags.AXES) || s.is(ItemTags.SPEARS) || s.is(Items.MACE) || s.is(Items.TRIDENT);
+    }
+
+    /** Whether any of the head, middle or feet can be seen from your eyes. */
+    static boolean visible(LivingEntity le) {
+        Minecraft mc = Minecraft.getInstance();
+        Vec3 eye = mc.player.getEyePosition();
+        AABB b = le.getBoundingBox();
+        double cx = (b.minX + b.maxX) / 2, cz = (b.minZ + b.maxZ) / 2;
+        for (double f : new double[]{0.9, 0.5, 0.1}) {
+            Vec3 p = new Vec3(cx, b.minY + (b.maxY - b.minY) * f, cz);
+            if (mc.level.clip(new ClipContext(eye, p, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mc.player)).getType()
+                    == HitResult.Type.MISS) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Degrees between where you look and the target's middle. */
+    static double angleTo(LivingEntity le) {
+        Minecraft mc = Minecraft.getInstance();
+        Vec3 eye = mc.player.getEyePosition();
+        Vec3 to = le.getBoundingBox().getCenter().subtract(eye).normalize();
+        Vec3 look = mc.player.getViewVector(1f);
+        return Math.toDegrees(Math.acos(Mth.clamp(to.dot(look), -1, 1)));
     }
 
     /** Whether this one isn't a target, with no message built. */

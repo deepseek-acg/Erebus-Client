@@ -140,6 +140,8 @@ Effects and Hunger; Travel adds Compass, Rotation and Speed graph; Base adds Com
 | Auto Safe Anchor | Combat | One press: places a respawn anchor where you look, charges it, puts a shield block between you and the blast, detonates it, then turns off. Ported from Mist. |
 | Crystal Aura | Combat | Places and breaks end crystals on nearby opponents as fast as the server answers, sticking to one spot and placing obsidian only when it clearly pays off. Ported from Mist. |
 | Aim Assist | Combat | Pulls your view towards the opponent you're aiming near, on top of your own mouse movement: variable speed with a cap, Gaussian speed and aim-point randomness, friend/team/bot filters, prediction and projectile drop compensation. |
+| Trigger Bot | Combat | Clicks attack for you while your crosshair is on an opponent inside a distance window, after a random reaction time and with adjustable miss and early-swing chances. Real attack clicks only; it never aims for you. Auto Clicker stands down while it has a target (with Auto Clicker's Pause for Trigger Bot on). |
+| Auto Clicker | Combat | Clicks attack for you while you hold left click, at a click speed that wanders between two values with Gaussian jitter on every gap; leaves block breaking to the game and stands down while Trigger Bot has a target (with Pause for Trigger Bot on). |
 | Anchor Aura | Combat | Runs the same sequence by itself at whichever nearby spot hurts an opponent most, never inside anyone's hitbox and never at a spot that could kill you. Ported from Mist. |
 
 Map, Stash ESP, Player Blocks, Old Chunks and Logout Spots are ported from Nyx and adapted to
@@ -151,23 +153,29 @@ navigator integration and editable block lists were not ported.
 
 ## Combat modules and simulated input
 
-Auto Safe Anchor, Anchor Aura, Crystal Aura and Aim Assist never build interactions or packets themselves. Everything they do
-is simulated input that the game then handles exactly like a player's:
+Auto Safe Anchor, Anchor Aura, Crystal Aura, Aim Assist, Trigger Bot and Auto Clicker never build interactions or
+packets themselves. Everything they do is simulated input that the game then handles exactly like a player's:
 
 - the hotbar slot is picked by pressing its number key (`input/InputSim`),
 - the camera turns through synthetic mouse movement fed into Minecraft's own mouse handling, so
   the turn goes through your sensitivity, comes in whole mouse steps and respects inverted mouse
   settings (`input/MouseSim`, `mixin/MouseHandlerMixin`),
 - crouching is the sneak key held down,
-- every click is the use key (or, to break a crystal, the attack key), so the game sends its own
+- every click is the use key (or, to break a crystal or take a hit, the attack key), so the game sends its own
   packet for whatever its own crosshair hits.
 
-Before clicking they predict the crosshair with the same raycast the game uses (`input/Crosshair`)
-and pick a point on the block face that the crosshair can actually reach, so a snow layer, plant,
-berry bush, item frame or crystal in the way is aimed around instead of being clicked by mistake.
-A click only goes out once the camera has been still long enough that the server already has the
-view the click is made with. Blocks whose right-click does something else (containers, doors,
-crafting stations, berry bushes, cake, beds...) are never used as a support to place against.
+The anchor and crystal modules turn the camera, so before clicking they predict the crosshair with
+the same raycast the game uses (`input/Crosshair`) and pick a point on the block face that the
+crosshair can actually reach, so a snow layer, plant, berry bush, item frame or crystal in the way is
+aimed around instead of being clicked by mistake. A click only goes out once the camera has been
+still long enough that the server already has the view the click is made with. Blocks whose
+right-click does something else (containers, doors, crafting stations, berry bushes, cake, beds...)
+are never used as a support to place against.
+
+Aim Assist never clicks at all, and Trigger Bot never turns the camera: every tick it asks the game
+for that same raycast on the view it already has (`LocalPlayer.raycastHitResult`, what the attack
+step will see when the click lands) and only presses attack, so neither picks a block face or waits
+for a camera settle.
 
 Both share one sequence (`module/combat/AnchorSequence`): place, charge, shield, detonate, check it
 went off. Every part of it can be tuned:
@@ -201,7 +209,8 @@ glowstone in your hotbar", "no good spot"...).
 
 The three share the camera, hotbar and keys through one lock (`input/InputLock`): only one of them
 clicks at a time, the automatic ones wait for each other, and pressing Auto Safe Anchor's key takes
-over from whatever is running.
+over from whatever is running. Trigger Bot and Auto Clicker only click while that lock is free, and
+Auto Clicker stands down while Trigger Bot has a target (with its Pause for Trigger Bot on).
 
 ### Crystal Aura
 
@@ -305,7 +314,7 @@ It never holds the camera, and it steps aside while another module is turning it
   color), players missing from the tab list (**Ignore bots**: NPCs and the fake players some
   anticheats spawn to catch aim helpers), creative players, optionally invisible or naked ones, and
   anyone behind blocks unless **Through walls** is on.
-- **Activation.** **Weapons only** (sword, axe, mace, trident, or a ready bow/crossbow), **Only while
+- **Activation.** **Weapons only** (sword, axe, spear, mace, trident, or a ready bow/crossbow), **Only while
   attacking**, and **Only while aiming**: it only helps while you're moving the mouse yourself, above
   **Mouse threshold**. **Flick to release** lets go of a target when you whip the mouse away from
   them. It pauses while eating, in menus and in Freecam.
@@ -723,7 +732,59 @@ Keeps a totem in your offhand, as you would by hand (ported from Nyx's Smarter A
 - **Where from.** Inventory first keeps hotbar totems for emergencies; **Keep hotbar slot** keeps a spare
   in a chosen slot, refilled while it's safe (nobody within 12 blocks, standing still), so the fast way
   is ready when it matters.
+- **The cursor is held while it works.** In your inventory the cursor is locked to the spot it moved to and your
+  own mouse movement is pulled back until the swap is pressed (and, if it opened the inventory itself, until it
+  closes it), so a twitch can't drag the hover onto another slot and have swap-hands land on the wrong item. If it
+  was your own inventory that was already open, the cursor goes back where you had it afterwards. If something ends
+  up on the cursor mid-swap (you clicked a slot), it backs out and closes the inventory it opened instead of pressing.
 - **Pop alerts** say how many totems are left.
+
+## Trigger Bot
+
+Clicks attack for you while your crosshair is on an opponent inside a distance window:
+
+- **What a click is.** Each one is rolled as a hit, an early swing or a miss. A **hit** waits until your weapon is
+  charged, so it lands at full damage. An **early** shot goes out the moment the crosshair is on them, before the
+  charge is full: the weak hit a real early swing gives, or nothing at all when they're beyond reach. A **miss** is a
+  swing sent while the crosshair is beside them (within the Miss cone of their body) or on them but past your reach,
+  so it goes past them. A miss needs your crosshair off them: if it stays on them for **Miss wait**, that click is
+  given up rather than landing as a hit, so a rolled miss is never turned into one. Miss is rolled first, then Early,
+  and whatever is left is a hit.
+- **Nothing else gets hit.** A miss or an early swing at air only goes out when the game's crosshair has nothing under
+  it (asked of the game itself, `LocalPlayer.raycastHitResult`), so a rolled miss can't start mining the block behind
+  them or hit whoever is in front of them.
+- **Range.** Only for opponents between Min and Max distance (default 0–3 blocks). Your real reach is about three
+  blocks, so above that early and miss clicks can't land; that is what turns Max distance into a way to swing early.
+- **Real input only.** It presses your attack key; the game's own attack step does the rest with the view and
+  crosshair you already have. It never turns the camera, and it steps aside while another module has the hands or is
+  turning the view.
+- **Reaction.** A fresh random time (Min to Max reaction) before each click, a Miss wait for a rolled miss to find its
+  moment, and a click gap in ticks between clicks (the game's own pause after a swing at nothing is always waited out).
+  Filters skip friends, teammates, invisible players, bots, creative players and, unless Target mobs is on, mobs;
+  Weapon only and Pause while eating keep it out of builds and meals.
+- **With Auto Clicker.** Auto Clicker's clicks pause while Trigger Bot has a target (its **Pause for Trigger Bot**,
+  on by default), so a spam click never cuts a charged hit short. With both on, Trigger Bot takes the hits that count.
+
+## Auto Clicker
+
+Presses attack for you while you hold left click, at a click speed that doesn't sit still:
+
+- **Rhythm.** The speed drifts between **Min CPS** and **Max CPS** (default 8–12), picking a new value to drift
+  towards every **Speed change** seconds (0.9 by default), and every gap gets Gaussian **Jitter** (16 ms standard
+  deviation by default). Neither side of a gap runs away: no gap is shorter than one click at **Max CPS**, and clicks
+  land on game ticks (at most one every 50 ms), so the real rate never goes above **Max CPS**. The module list shows
+  the speed it is clicking at.
+- **Block breaking is untouched.** In survival the key you hold does the breaking: the game ignores an extra click on
+  the block it is already destroying, so its progress never restarts and a block in reach keeps breaking at its normal
+  speed. In creative a click would break the block at once, so it holds back while your crosshair is on a block. Either
+  way you can leave the clicker on while you mine.
+- **It works with Trigger Bot.** **Pause for Trigger Bot** (on by default) makes it stand down while Trigger Bot has
+  someone in its sights, so Trigger Bot's charged hit lands instead of being cut short by a spam click; the module
+  list says `trigger bot` while it waits. With both on, Trigger Bot handles the hits that count and Auto Clicker
+  covers everything else you hold left click on.
+- **Real input only.** It presses your attack key; the game's own attack step does the rest. It pauses in menus, in
+  Freecam, while another module has the hands, and while you're eating or blocking. A short pause resumes one gap
+  later; after a stall of over 250 ms it starts again with a click.
 
 ## X-Ray
 

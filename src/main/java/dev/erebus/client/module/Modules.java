@@ -29,6 +29,8 @@ public final class Modules {
         modules.register(new dev.erebus.client.module.combat.CrystalAura());
         modules.register(new dev.erebus.client.module.combat.AimAssist());
         modules.register(new dev.erebus.client.module.combat.AutoTotem());
+        modules.register(new dev.erebus.client.module.combat.TriggerBot());
+        modules.register(new dev.erebus.client.module.combat.AutoClicker()); // after Trigger Bot, so its pause reads this tick's target
         modules.register(new dev.erebus.client.module.player.XpOptimizer());
     }
 }

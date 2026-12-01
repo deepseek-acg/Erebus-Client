@@ -100,6 +100,7 @@ public final class InputSim {
     public static void moveCursorGui(double gx, double gy) {
         var w = mc().getWindow();
         double x = gx * w.getScreenWidth() / w.getGuiScaledWidth(), y = gy * w.getScreenHeight() / w.getGuiScaledHeight();
+        CursorLock.moved(x, y); // a locked cursor follows the module that put it there, not the player
         org.lwjgl.glfw.GLFW.glfwSetCursorPos(w.handle(), x, y);
         ((dev.erebus.client.mixin.MouseHandlerAccess) mc().mouseHandler).erebus$onMove(w.handle(), x, y);
     }
