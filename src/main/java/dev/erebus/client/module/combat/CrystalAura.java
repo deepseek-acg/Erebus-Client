@@ -36,6 +36,7 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.VoxelShape;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -65,10 +66,10 @@ import java.util.function.Supplier;
  * when the current one genuinely stops working (little damage, the opponent far off from it, unsafe, out of reach)
  * or another spot is much better, instead of chasing the best spot as the opponent moves around above it.
  *
- * <p>Obsidian is placed sparingly: a base already right next to the opponent is used as it is, without weighing a
- * new block against it; otherwise an existing base wins unless a new block does clearly more damage; a new block
- * must still pay off where the opponent will be by the time the crystal is down; there's a per-window cap; and
- * since the aura sticks to a spot, one block serves many crystals.
+ * <p>Obsidian is placed sparingly: a base already right next to the opponent at the fight's level is used as it is,
+ * without weighing a new block against it; otherwise an existing base wins unless a new block does clearly more
+ * damage; a new block must still pay off where the opponent will be by the time the crystal is down; there's a
+ * per-window cap; and since the aura sticks to a spot, one block serves many crystals.
  */
 public final class CrystalAura extends Module {
     // activation
@@ -773,6 +774,7 @@ public final class CrystalAura extends Module {
     private String lockProblem() {
         LivingEntity t = target;
         if (targetGone()) return "target";
+        if (base.getY() > fightOrigin(t, Math.max(1, predictTicks.intValue())).getY()) return "above";
         Vec3 eyes = mc.player.getEyePosition();
         Vec3 top = new Vec3(base.getX() + 0.5, base.getY() + 1.0, base.getZ() + 0.5);
         if (top.distanceTo(eyes) > placeRange.get() + 0.25 || !inBreakReach(eyes, base)) return "unreachable";
@@ -833,6 +835,29 @@ public final class CrystalAura extends Module {
     /** The knock-up part of {@link #aheadOf}, for a blast whose horizontal position is already fixed. */
     private Vec3 riseOf(LivingEntity t, int ticks) {
         return new Vec3(0, predictedRise(t, ticks), 0);
+    }
+
+    /**
+     * The height of the floor the opponent is fighting on: their feet, or the first solid block under them when a
+     * knock-up has them in the air. Anchors throw players up over obsidian placed above the fight; a search centred
+     * on the airborne body picks that obsidian and leaves the camera looking up at it. The scan is deep enough that a
+     * long anchor launch still lands on the floor.
+     */
+    private double fightFloorY(LivingEntity t) {
+        double feet = t.getY();
+        for (int i = 0; i < 32; i++) {
+            BlockPos pos = BlockPos.containing(new Vec3(t.getX(), feet - i - 1.0e-3, t.getZ()));
+            VoxelShape shape = mc.level.getBlockState(pos).getCollisionShape(mc.level, pos);
+            if (!shape.isEmpty()) return pos.getY() + shape.max(Direction.Axis.Y);
+        }
+        return feet;
+    }
+
+    /** The block a search is centred on: the opponent where they'll be in {@code ahead} ticks, at the floor they
+     * are fighting on. */
+    private BlockPos fightOrigin(LivingEntity t, int ahead) {
+        return BlockPos.containing(new Vec3(t.getX() + (t.getX() - t.xo) * ahead, fightFloorY(t),
+                t.getZ() + (t.getZ() - t.zo) * ahead));
     }
 
     /**
@@ -932,6 +957,10 @@ public final class CrystalAura extends Module {
         Vec3 ahead = aheadOf(t, aheadTicks);
         Vec3 lift = riseOf(t, aheadTicks);
         boolean lifted = lift.y > 0.25; // knocked up: rated where the lift carries them, not where they stand
+        // the fight is at the floor under them, not wherever a knock-up has put them: anchors throw players up over
+        // obsidian placed above the fight, and a search centred on the airborne body picks that obsidian, leaving the
+        // camera looking up at it while the fight goes on below
+        BlockPos origin = fightOrigin(t, aheadTicks);
         // Max angle measures every candidate against this one line: work it out once, not once per block
         Vec3 toward = targetCenter.subtract(eyes);
         double towardLen = toward.length();
@@ -949,6 +978,7 @@ public final class CrystalAura extends Module {
                 e -> e instanceof EndCrystal && e.isAlive())) {
             EndCrystal c = (EndCrystal) e;
             BlockPos under = c.blockPosition().below();
+            if (under.getY() > origin.getY()) continue; // above the fight: the camera would look up at it
             if (breakMode.is("Own") && !ownCrystals.contains(under)) continue;
             Vec3 body = c.getBoundingBox().getCenter();
             if (eyes.distanceTo(body) > breakReach + 0.5) continue;
@@ -978,10 +1008,8 @@ public final class CrystalAura extends Module {
         boolean anti = antiSuicide.get();
         float margin = safetyMargin.floatValue();
         double weight = selfWeight.get();
-        Vec3 motion = new Vec3(t.getX() - t.xo, 0, t.getZ() - t.zo);
         // a new block takes longer: obsidian, then the crystal, then the break
         Vec3 aheadObsidian = aheadOf(t, aheadTicks + 3 + obsidianDelay.intValue() + breakDelay.intValue());
-        BlockPos origin = BlockPos.containing(t.position().add(motion.scale(aheadTicks)));
         int r = (int) Math.ceil(reach);
         double eyeX = eyes.x, eyeY = eyes.y, eyeZ = eyes.z;
         // one entity snapshot serves every candidate's space and blockage check: a level query per block is the
@@ -990,16 +1018,17 @@ public final class CrystalAura extends Module {
                 origin.getX() + r + 3, origin.getY() + 5, origin.getZ() + r + 3);
         List<Entity> nearby = mc.level.getEntities((Entity) null, scan, Entity::isAlive);
         Search search = new Search(eyes, ahead, toward, towardLen, angleLimit, reachSq, turnLimit, theirReduction,
-                myReduction, power, min, hp, lethalAllowed, maxSelf, anti, margin, selfHp, weight);
-        // a base that's already there, right next to them, is used as it is, before a new block is weighed up at all:
-        // nothing has to be placed or waited for, and deciding between the two costs the crystals it could be placing
-        // on this base right now. With no block to place there's no decision to shortcut, so the best base wins
+                myReduction, power, min, hp, lethalAllowed, maxSelf, anti, margin, selfHp, weight, origin.getY());
+        // a base that's already there, right next to them and at the fight's level, is used as it is, before a new
+        // block is weighed up at all: nothing has to be placed or waited for, and deciding between the two costs the
+        // crystals it could be placing on this base right now. With no block to place there's no decision to shortcut,
+        // so the best base wins
         if (obsidianAllowed) {
             // the locked spot is dropped as weak under Keep above the tick it's locked: one that weak isn't worth
             // taking off the table in place of a new block
             float usable = stickToSpot.get() ? Math.max(min, keepAbove.floatValue()) : min;
             List<Spot> close = new ArrayList<>();
-            for (BlockPos cursor : BlockPos.betweenClosed(origin.offset(-2, -3, -2), origin.offset(2, 1, 2))) {
+            for (BlockPos cursor : BlockPos.betweenClosed(origin.offset(-2, -3, -2), origin.offset(2, 0, 2))) {
                 Integer until = parked.get(cursor);
                 if (until != null && ticks < until) continue;
                 if (!isCrystalBase(mc.level.getBlockState(cursor))) continue;
@@ -1009,7 +1038,7 @@ public final class CrystalAura extends Module {
             Spot here = pick(close);
             if (here != null) return breakSpot != null && breakSpot.score() >= here.score() - 1 ? breakSpot : here;
         }
-        for (BlockPos cursor : BlockPos.betweenClosed(origin.offset(-r, -3, -r), origin.offset(r, 1, r))) {
+        for (BlockPos cursor : BlockPos.betweenClosed(origin.offset(-r, -3, -r), origin.offset(r, 0, r))) {
             // cheapest culls first: of the six hundred-odd blocks in range only a handful ever needs a raycast
             Integer until = parked.get(cursor);
             if (until != null && ticks < until) continue;
@@ -1080,7 +1109,7 @@ public final class CrystalAura extends Module {
     private record Search(Vec3 eyes, Vec3 ahead, Vec3 toward, double towardLen, double angleLimit, double reachSq,
                           double turnLimit, ExplosionDamage.Reduction theirs, ExplosionDamage.Reduction mine, float power,
                           float min, float hp, boolean lethalAllowed, float maxSelf, boolean anti, float margin,
-                          float selfHp, double weight) {
+                          float selfHp, double weight, int floorY) {
     }
 
     /**
@@ -1090,6 +1119,7 @@ public final class CrystalAura extends Module {
      */
     private Spot rateBase(LivingEntity t, BlockPos pos, Search s, List<Entity> nearby) {
         BlockPos at = pos.immutable();
+        if (at.getY() > s.floorY()) return null; // above the fight: the camera would look up at obsidian above them
         boolean current = at.equals(base); // the locked spot is spam()'s to check, not a search's
         double cx = at.getX() + 0.5, cy = at.getY() + 1.0, cz = at.getZ() + 0.5;
         double dx = cx - s.eyes().x, dy = cy - s.eyes().y, dz = cz - s.eyes().z;

@@ -227,17 +227,21 @@ best spot every crystal (an opponent knocked up above you otherwise drags it aro
 - the opponent is more than **Max angle** away from it as seen from you (45°),
 - another spot does at least **Switch if better by** more damage (5), checked every
   **Recheck every** ticks (10),
-- or it becomes unsafe, out of reach, or blocked.
+- or it becomes unsafe, out of reach, blocked, or ends up above the level the opponent is fighting on.
 
 Turning **Stick to spot** off goes back to the best spot every crystal.
 
 Places less obsidian:
 
 - A base that's already there and close to the opponent (two blocks either way, three below their
-  feet to one above) is used straight away, without weighing a new block against it at all: there's
-  nothing to place or wait for, and deciding between the two only costs the crystals it could be
-  placing now. With no block to weigh (Place obsidian on Never, or the limit reached), the best base
-  is picked as before.
+  feet up to their feet) is used straight away, without weighing a new block against it at all:
+  there's nothing to place or wait for, and deciding between the two only costs the crystals it
+  could be placing now. With no block to weigh (Place obsidian on Never, or the limit reached), the
+  best base is picked as before.
+- Bases above the opponent aren't used, however close a knock-up puts them: anchors and explosions
+  throw players up over obsidian placed above the fight, and following them there leaves the camera
+  looking up at that obsidian. Spots are searched for around the floor they're fighting on, and an
+  airborne opponent is still rated where the crystal will catch them.
 - Otherwise an existing obsidian or bedrock base wins unless a new block's crystal would do at least
   **Min gain** more damage (2 by default).
 - A new block is only placed if the crystal still does enough damage where the opponent will be by
