@@ -47,9 +47,10 @@ public final class AutoSafeAnchor extends AnchorSequence {
         if (anchorPos == null) return true;
         BlockPos feet = mc.player.blockPosition();
         if (anchorPos.getY() <= feet.getY()) return true; // at your feet or below: a shield can still go between
-        double dx = anchorPos.getX() + 0.5 - mc.player.getX();
-        double dz = anchorPos.getZ() + 0.5 - mc.player.getZ();
-        return dx * dx + dz * dz > 2.25; // over or right beside you: nowhere between it and you to place one
+        // above you and within a block of your column: there is no free cell between it and you for a block to go,
+        // wherever in your own block you're standing. Block distance, not distance to the anchor's centre, or a
+        // player hugging a corner reads as far enough away to shield an anchor that is right over them.
+        return Math.abs(anchorPos.getX() - feet.getX()) > 1 || Math.abs(anchorPos.getZ() - feet.getZ()) > 1;
     }
 
     @Override

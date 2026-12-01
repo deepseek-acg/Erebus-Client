@@ -160,13 +160,24 @@ public final class MouseSim {
      * away from it (or sideways past it) does.
      */
     public static boolean userMovedAway(double degrees, long millis) {
+        LocalPlayer p = Minecraft.getInstance().player;
+        if (!active || p == null) return true;
+        float goalYaw = overshooting ? finalYaw : targetYaw, goalPitch = overshooting ? finalPitch : targetPitch;
+        return userMovedAway(degrees, millis, goalYaw, goalPitch);
+    }
+
+    /**
+     * Like {@link #userMovedAway(double, long)}, measured against an explicit view instead of the current turn: for a
+     * caller that gives the mouse back between turns but still holds a spot, so a flick towards it doesn't count as
+     * a flick away.
+     */
+    public static boolean userMovedAway(double degrees, long millis, float viewYaw, float viewPitch) {
         double[] n = userNet(millis);
         double len = Math.hypot(n[0], n[1]);
         if (len <= degrees) return false;
         LocalPlayer p = Minecraft.getInstance().player;
-        if (!active || p == null) return true;
-        float goalYaw = overshooting ? finalYaw : targetYaw, goalPitch = overshooting ? finalPitch : targetPitch;
-        double ty = Mth.wrapDegrees(goalYaw - p.getYRot()), tp = goalPitch - p.getXRot();
+        if (p == null) return true;
+        double ty = Mth.wrapDegrees(viewYaw - p.getYRot()), tp = viewPitch - p.getXRot();
         double tl = Math.hypot(ty, tp);
         if (tl < 1e-3) return true; // already there: any big move is leaving it
         return (n[0] * ty + n[1] * tp) / (len * tl) < 0.5; // not mostly towards it

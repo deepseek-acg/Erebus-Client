@@ -182,6 +182,8 @@ public final class CrystalAura extends Module {
     private int crystalId = -1;
     private int hitsOnCrystal;
     private int attackTick = -100;
+    /** The last tick a click went out on the locked spot, so one that can't be clicked can't hold it forever. */
+    private int lastClickTick = -100;
 
     // ---- idle ----
     private int idleTicks;
@@ -422,7 +424,7 @@ public final class CrystalAura extends Module {
             idle();
             return;
         }
-        if (yieldToMouse.get() && !MouseSim.returning() && MouseSim.userMovedAway(yieldThreshold(), 150)) {
+        if (yieldToMouse.get() && !MouseSim.returning() && flickedAway()) {
             yieldTicks = yieldPause.intValue();
             if (MouseSim.active()) MouseSim.stop();
             unlock(0);
@@ -433,8 +435,15 @@ public final class CrystalAura extends Module {
             if (pausedTicks > 40) unlock(0);
             return;
         }
+        if (pausedTicks > 0) lastClickTick = ticks; // eating, using an item...: not the spot's fault, so don't count it
         pausedTicks = 0;
         stageTicks++;
+        // no click has gone out for a long while: the spot can't be worked (nothing to aim at, something blocking
+        // every view of it), so drop it instead of turning at it forever. Long retries on a laggy server get longer.
+        if (ticks - lastClickTick > Math.max(60, retryTicks.intValue() * 4)) {
+            unlock(60);
+            return;
+        }
         if (wait > 0) {
             wait--;
             return;
@@ -449,6 +458,18 @@ public final class CrystalAura extends Module {
      */
     private double yieldThreshold() {
         return yieldAmount.get() * (knockup(lastHit) ? 1.5 : 1);
+    }
+
+    /**
+     * Whether the player has flicked away from where the aura is working, rather than following the opponent towards
+     * it. Between clicks there is no turn running (the mouse goes back to the player as each click goes out), so the
+     * spot's own view is what "away" is measured from; with a turn running, the turn's target is.
+     */
+    private boolean flickedAway() {
+        double amount = yieldThreshold();
+        if (MouseSim.active()) return MouseSim.userMovedAway(amount, 150);
+        Crosshair.Aim view = spotView();
+        return view != null && MouseSim.userMovedAway(amount, 150, view.yaw(), view.pitch());
     }
 
     private void trackStillness() {
@@ -564,6 +585,7 @@ public final class CrystalAura extends Module {
         crystalGoneTick = ticks - 100;
         placeTick = -100;
         attackTick = -100;
+        lastClickTick = ticks;
         nextRecheck = ticks + recheckInterval.intValue();
         aim = null;
         spotAim = null;
@@ -660,6 +682,7 @@ public final class CrystalAura extends Module {
             case CLICKED -> {
                 obsidianClicked = true;
                 obsidianClickTick = stageTicks;
+                lastClickTick = ticks;
                 // a retry isn't a second block; the block a hit gets is never made to wait for the cap, so it doesn't count
                 if (target != null && knockup(target)) hitObsidianPlaced = true;
                 else if (obsidianFailures == 0) obsidianTicks.addLast(ticks);
@@ -728,6 +751,7 @@ public final class CrystalAura extends Module {
         else if (a == Action.CLICKED) {
             placeTick = ticks;
             placesUnanswered++;
+            lastClickTick = ticks;
             ownCrystals.add(base);
             trim(ownCrystals, 16);
         }
@@ -771,6 +795,7 @@ public final class CrystalAura extends Module {
         else if (a == Action.CLICKED) {
             attackTick = ticks;
             hitsOnCrystal++;
+            lastClickTick = ticks;
         }
     }
 
@@ -844,17 +869,20 @@ public final class CrystalAura extends Module {
     /**
      * The height of the floor the opponent is fighting on: their feet, or the first solid block under them when a
      * knock-up has them in the air. Anchors throw players up over obsidian placed above the fight; a search centred
-     * on the airborne body picks that obsidian and leaves the camera looking up at it. The scan is deep enough that a
-     * long anchor launch still lands on the floor.
+     * on the airborne body picks that obsidian and leaves the camera looking up at it. The look-down only reaches a
+     * few blocks, for a target stepping over a hole, water or a cliff edge: a deep scan would put the fight's level
+     * far below them, where nothing is in reach, and every spot near them would read as above the fight,
+     * leaving the aura idle until they walked back over solid ground. With nothing under them at all, the fight is
+     * at the player's level.
      */
     private double fightFloorY(LivingEntity t) {
         double feet = t.getY();
-        for (int i = 0; i < 32; i++) {
+        for (int i = 0; i < 5; i++) {
             BlockPos pos = BlockPos.containing(new Vec3(t.getX(), feet - i - 1.0e-3, t.getZ()));
             VoxelShape shape = mc.level.getBlockState(pos).getCollisionShape(mc.level, pos);
             if (!shape.isEmpty()) return pos.getY() + shape.max(Direction.Axis.Y);
         }
-        return feet;
+        return mc.player.getY();
     }
 
     /** The block a search is centred on: the opponent where they'll be in {@code ahead} ticks, at the floor they
