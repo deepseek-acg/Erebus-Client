@@ -623,12 +623,14 @@ public final class CrystalAura extends Module {
             info = idleReason;
             return;
         }
-        // while the hit is in the air and its crystal hasn't gone off, the base it was planned on is the only one: a
-        // different base is a different turn, and a turn plus its settle is longer than what is left of the knock-up.
-        // Staying on the same one costs nothing and gives the click another tick; changing it costs the crystal the
-        // first spot was working towards. Once that crystal is off the camera is the player's again, and the rest of
-        // the window is free to work a spot where they came down.
-        if (knockup(lastHit) && !hitBroken && hitBase != null && !hitBase.equals(spot.base())) {
+        // while the hit is in the air and its crystal hasn't gone off, the base it was planned on is the only one for
+        // that opponent: a different base is a different turn, and a turn plus its settle is longer than what is left
+        // of the knock-up. Staying on the same one costs nothing and gives the click another tick; changing it costs
+        // the crystal the first spot was working towards. Once that crystal has been swung at the camera is the
+        // player's again, and the rest of the window is free to work a spot where they came down. A spot for someone
+        // else is a different fight - a hit's own spot being gone must not hold the aura off a working one.
+        if (knockup(lastHit) && !hitBroken && hitBase != null && pendingTarget == lastHit
+                && !hitBase.equals(spot.base())) {
             info = "holding the hit's spot";
             return;
         }
