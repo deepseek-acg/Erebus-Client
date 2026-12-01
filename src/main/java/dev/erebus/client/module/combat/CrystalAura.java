@@ -67,13 +67,17 @@ import java.util.function.Supplier;
  * or another spot is much better, instead of chasing the best spot as the opponent moves around above it.
  *
  * <p>Obsidian is placed sparingly: a base already right next to the opponent at the fight's level is used as it is,
- * without weighing a new block against it; otherwise an existing base wins unless a new block does clearly more
- * damage; a new block must still pay off where the opponent will be by the time the crystal is down; there's a
+ * without weighing a new block against it (a hit is the exception, because its block can go down before the lift, so
+ * it competes with the base on the turn it saves); otherwise an existing base wins unless a new block does clearly
+ * more damage; a new block must still pay off where the opponent will be by the time the crystal is down; there's a
  * per-window cap; and since the aura sticks to a spot, one block serves many crystals.
  *
  * <p>Right after a hit that lifts the opponent and brings them back down on the level it caught them at, the choice
  * is made by mouse movement instead: the crystal has to be on them before they land, so the spot needing the
  * smallest turn is taken, existing obsidian or a block it places, as long as the click can actually be made.
+ * That spot is worked until its crystal has been swung at: it is not re-judged against where the knockback carries them, and
+ * no other base is turned to while it is pending, because the only thing a second choice can do inside the airtime
+ * is turn the camera again. A failure parks the base as anywhere else, which is what spaces out its retries.
  */
 public final class CrystalAura extends Module {
     // activation
@@ -205,8 +209,16 @@ public final class CrystalAura extends Module {
     /** The floor the last hit was landed from; NaN when they were already off it, or nothing was under them. */
     private double lastHitFloor = Double.NaN;
     private boolean hitObsidianPlaced;
-    /** Whether the hit's crystal has gone off: the camera is held only until then, and the player's aim is theirs after. */
+    /** Whether the hit's crystal has been swung at: the camera is held only until then, and the player's aim is theirs after. */
     private boolean hitBroken;
+    /**
+     * The base the current hit's spot was locked on. While that hit is in the air no other base is turned to: a second
+     * choice is a second turn, and the airtime the first one is working in can't pay for it.
+     */
+    private BlockPos hitBase;
+    /** A hit landed on someone other than the spot's opponent, so the next check switches to their spot whatever the
+     * gain. A repeat hit on the same opponent is the same knock-up and leaves the spot alone. */
+    private boolean hitReplan;
     private LivingEntity pendingTarget;
     private static boolean hooked;
     private static final Direction[] DIRECTIONS = Direction.values();
@@ -226,10 +238,24 @@ public final class CrystalAura extends Module {
     /**
      * What a block that still has to be placed costs on top of the turn, in degrees: one more aim and settle for the
      * obsidian click, and two server answers (the block, then the crystal) before the break. Weighed as turn so one
-     * comparison covers both. It's high because a new block is never faster than a base already there: even a 60°
-     * turn costs less than the click and the round trips.
+     * comparison covers both. It's high because, outside a hit, a new block is not faster than a base already there:
+     * even a 60° turn costs less than the click and the round trips.
      */
     private static final double OBSIDIAN_TURN = 60;
+    /**
+     * What a new block costs during a hit, in degrees of turn. The block goes down before the lift and the crystal
+     * can't follow it into the column any sooner than an existing base's, so what it really costs is the click and the
+     * block's own server answer - both of which usually land while the aura would still be waiting for the opponent to
+     * clear the column. It isn't free, though: on a spot whose column is already clear the base clicks a tick or two
+     * sooner, so the block still has to save more than a third of a second of turn to win.
+     */
+    private static final double HIT_OBSIDIAN_TURN = 35;
+    /**
+     * How long a hit's spot is held for the opponent's own body to leave its column before another spot is tried. It
+     * has to be long enough for a knock-up to carry them out (two to three ticks from the block beside them) and short
+     * enough that a body which never clears can't spend the window: the per-spot budget usually fires first.
+     */
+    private static final int LIFT_WAIT = 5;
     private static final double GRAVITY = 0.08;
 
     // ---- input ----
@@ -400,6 +426,8 @@ public final class CrystalAura extends Module {
         parked.clear();
         lastHit = null;
         hitObsidianPlaced = false;
+        hitReplan = false;
+        hitBase = null;
     }
 
     @Override
@@ -423,10 +451,21 @@ public final class CrystalAura extends Module {
         // Require weapon would have thrown the hit away. Everything else the setting names (building, eating) is left
         // to it.
         if (requireWeapon.get() && !holdingWeapon(handItem()) && !ownSwapHeld()) return;
+        // another hit on the same lift is the same knock-up: the spot it is working stays where it is
+        boolean sameLift = le == lastHit && knockup(lastHit);
         lastHit = le;
         lastHitTick = ticks;
         hitObsidianPlaced = false;
         hitBroken = false;
+        // only a hit on someone else makes the spot change: another hit on the opponent already being worked is the
+        // same knock-up (the window just refreshes), and re-planning it turned the camera to a second spot inside the
+        // airtime the first one needed
+        hitReplan = le != target;
+        if (!sameLift) hitBase = null; // a new lift chooses its own spot
+        // a hit on the opponent the spot is already being worked for is worked from that spot: the camera is on it and
+        // the plan that chose it was made for this fight. Remember it, so a failure can't turn the camera mid-air even
+        // when the previous lift's window had already run out.
+        if (le == target && base != null) hitBase = base;
         double floor = floorAt(le.getX(), le.getZ(), le.getY());
         lastHitFloor = Double.isNaN(floor) || le.getY() - floor > 0.5 ? Double.NaN : floor; // already off it: not this rule
         nextRecheck = ticks; // the hit is the point of this module: look again now, not at the next recheck
@@ -434,6 +473,7 @@ public final class CrystalAura extends Module {
         searchWait = 0;
         cooldown = 0;
         yieldTicks = 0;
+        blockedTicks = 0; // a column held for someone else's body starts its wait over for this hit's spot
     }
 
     /**
@@ -467,7 +507,9 @@ public final class CrystalAura extends Module {
         }
         if (stage == Stage.IDLE) {
             idle();
-            return;
+            // a spot found this tick is worked in this same tick: on a hit the turn is the whole race, and a tick spent
+            // waiting for the next one is a tick of the knock-up gone
+            if (stage == Stage.IDLE) return;
         }
         // not while a hit is live: the module is only running because of that hit, and following the opponent up is the
         // player's aim, not a flick away from the spot (idle() makes the same exemption for starting on the hit)
@@ -581,6 +623,15 @@ public final class CrystalAura extends Module {
             info = idleReason;
             return;
         }
+        // while the hit is in the air and its crystal hasn't gone off, the base it was planned on is the only one: a
+        // different base is a different turn, and a turn plus its settle is longer than what is left of the knock-up.
+        // Staying on the same one costs nothing and gives the click another tick; changing it costs the crystal the
+        // first spot was working towards. Once that crystal is off the camera is the player's again, and the rest of
+        // the window is free to work a spot where they came down.
+        if (knockup(lastHit) && !hitBroken && hitBase != null && !hitBase.equals(spot.base())) {
+            info = "holding the hit's spot";
+            return;
+        }
         if (!InputLock.tryClaim(this)) return;
         if (originalSlot < 0) originalSlot = InputSim.selectedSlot();
         if (!lookPending && !MouseSim.returning()) {
@@ -638,6 +689,7 @@ public final class CrystalAura extends Module {
         target = pendingTarget;
         base = spot.base();
         lastBase = base;
+        if (knockup(target)) hitBase = base; // the base this hit's spot is on: no other is turned to while they're up
         stageTicks = 0;
         pausedTicks = 0;
         blockedTicks = 0;
@@ -655,6 +707,7 @@ public final class CrystalAura extends Module {
         spotAimBase = null;
         obsidianFailures = 0;
         obsidianSide = 0;
+        hitReplan = false;
         visualLabel = String.format(java.util.Locale.ROOT, "%.1f to them \u00b7 %.1f to you", visualDealt, visualTaken);
         if (spot.needsObsidian()) {
             stage = Stage.OBSIDIAN;
@@ -697,9 +750,10 @@ public final class CrystalAura extends Module {
             // hit gets, or the rest of the knock-up has nowhere to put a crystal
             if (knockup(target)) hitObsidianPlaced = true;
             else obsidianTicks.addLast(ticks);
-            // the view that placed the block lands on the block underneath, which is below a crystal standing here:
-            // from now on the spot's view has to be down onto the block's top face, which also meets the crystal
-            spotAim = null;
+            // the view that placed the block is kept: it was aimed a hair above the top of the block underneath, so the
+            // same ray now meets the new block's top face (and the crystal standing on it). Re-solving here turned the
+            // camera up by the block's own height - a second turn and settle in the middle of the knock-up, which is
+            // the one thing the one view exists to avoid. If that view doesn't land on the block, click() solves one.
             stage = Stage.SPAM;
             stageTicks = 0;
             wait = obsidianClicked ? delay(obsidianDelay) : 0;
@@ -721,8 +775,13 @@ public final class CrystalAura extends Module {
             unlock(0);
             return;
         }
-        if (stageTicks > 40 || !canPlaceBlockAt(state) || blockedByEntity(base) || blockedByTarget(base)
-                || !crystalSpaceFreeNow(base)) {
+        // on a hit only the block's own cell has to be clear: the two blocks above it are where the crystal goes a
+        // few ticks later, once the knock-up has taken the opponent out of them. Waiting for the crystal's space here
+        // was what held the block back until after take-off - the one step that could be done before the lift was left
+        // to the airtime, and the crystal followed it out of the window. Outside a hit, a body in the crystal's column
+        // still means the spot can't be worked, so it isn't given a block it would only sit out
+        boolean columnBlocked = !knockup(target) && !crystalSpaceFreeNow(base);
+        if (stageTicks > 40 || !canPlaceBlockAt(state) || blockedByEntity(base) || blockedByTarget(base) || columnBlocked) {
             unlock(knockup(target) ? 5 : 40); // on a hit the next spot is the answer, not a wait
             return;
         }
@@ -779,14 +838,20 @@ public final class CrystalAura extends Module {
             unlock(why.equals("unsafe") || why.equals("unreachable") ? 40 : 0);
             return;
         }
-        // now and then: is there a spot so much better it's worth moving?
+        // now and then: is there a spot so much better it's worth moving? Not while the opponent this spot is for is
+        // still in the air: the plan that matters was made when the hit landed, and a second turn plus its settle is
+        // longer than what is left of the knock-up, so re-planning here only ever traded a working spot for a turn. A
+        // hit on someone else moves lastHit, so their spot is free to be replaced.
+        boolean fromHit = hitReplan;
+        hitReplan = false;
         if (!stickToSpot.get() || ticks >= nextRecheck) {
             nextRecheck = ticks + (stickToSpot.get() ? recheckInterval.intValue() : 1);
-            Spot better = plan();
-            // a hit just landed: the spot that matters is the one for it, not the one being worked
-            if (better != null && !better.base().equals(base) && (knockup(lastHit) || worthSwitching(better))) {
-                lockOn(better);
-                return;
+            if (!knockup(target)) { // no new plan while they are still in the air; see above
+                Spot better = plan();
+                if (better != null && !better.base().equals(base) && (fromHit || worthSwitching(better))) {
+                    lockOn(better);
+                    return;
+                }
             }
         }
         if (crystalSeenTick >= 0) { // it was there and now it's gone
@@ -803,8 +868,12 @@ public final class CrystalAura extends Module {
         // wait for the server to answer the last placement, but a crystal that appeared since then is that answer
         if (ticks - placeTick < retryTicks.intValue() && placeAnsweredTick < placeTick) return;
         if (!crystalSpaceFreeNow(base)) { // someone in it, or the opponent's knockback about to put them there
-            if (knockup(target)) { // a hit's few ticks are the chance: the next spot is the answer, not a wait
-                unlock(5);
+            if (knockup(target)) {
+                // the opponent's own body is the one thing the knock-up moves: they were hit beside this spot and are
+                // being carried out of its column, so the spot is held - not parked - and the crystal goes out the
+                // tick the column is clear. Anything else in it, or them coming down into it, is not a wait.
+                if (leaveRoom(base)) return;
+                unlock(5); // a hit's few ticks are the chance: the next spot is the answer, not a wait
                 return;
             }
             if (++blockedTicks > 10) unlock(20); // wait a little, then move on
@@ -873,7 +942,7 @@ public final class CrystalAura extends Module {
             attackTick = ticks;
             hitsOnCrystal++;
             lastClickTick = ticks;
-            if (knockup(target)) hitBroken = true; // the hit's own crystal is off: the camera is the player's from here
+            if (knockup(target)) hitBroken = true; // the break has been sent: the camera is the player's from here
         }
     }
 
@@ -881,26 +950,37 @@ public final class CrystalAura extends Module {
     private String lockProblem() {
         LivingEntity t = target;
         if (targetGone()) return "target";
-        if (base.getY() > fightOrigin(t, Math.max(1, predictTicks.intValue())).getY()) return "above";
+        // a knock-off can carry them off a ledge: the spot at the level the hit was landed on is still the one the
+        // crystal goes on, even though the floor under them has moved down since
+        if (!knockup(t) && base.getY() > fightOrigin(t, Math.max(1, predictTicks.intValue())).getY()) return "above";
         Vec3 eyes = mc.player.getEyePosition();
         Vec3 c = crystalCenter(base); // where the crystal goes off: the blast's origin
         if (c.distanceTo(eyes) > placeRange.get() + 0.25 || !inBreakReach(eyes, base)) return "unreachable";
         // where the crystal goes off, which isn't where an opponent who has only just been hit still is
         Vec3 ahead = aheadOf(t, Math.max(1, predictTicks.intValue()));
-        if (!nextTo(t, ahead, base)) return "far"; // they've left the spot: another crystal here does little and wastes itself
+        // a knock-up carries them several blocks from the spot during the airtime, and a crystal on the old spot still
+        // lands on them (the blast is twelve blocks wide): the three-block rule is for choosing a spot, not for giving
+        // up the one a hit is being worked from halfway through the flight
+        if (!knockup(t) && !nextTo(t, ahead, base)) return "far"; // they've left the spot: another crystal here does little and wastes itself
         float power = ExplosionDamage.CRYSTAL_POWER;
-        ExplosionDamage.Reduction theirs = ExplosionDamage.reduction(t);
-        float hp = t.getHealth() + t.getAbsorptionAmount();
-        float floor = stickToSpot.get() ? keepAbove.floatValue() : minDamageFor(t);
-        boolean lethalAllowed = lethalOverride.get();
-        // the full-exposure bound costs no raycasts: when even that is too low, the exact damage can't be higher
-        float bound = ExplosionDamage.maxDamage(t, ahead, c, power, theirs);
-        if (bound < floor && !(lethalAllowed && bound >= hp)) return "weak";
-        float dealt = ExplosionDamage.damageIfMortal(t, ahead, c, power, null, null, theirs);
-        boolean lethal = lethalAllowed && dealt >= hp;
-        if (dealt < floor && !lethal) return "weak";
-        Vec3 toward = t.getBoundingBox().getCenter().subtract(eyes);
-        if (!withinSpotAngle(eyes, base, toward, toward.length(), angleLimitCos())) return "angle";
+        if (!knockup(t)) {
+            // a knock-up's spot was rated for this flight when the hit landed, against where they stood. Re-reading its
+            // damage and its angle from where the knockback has carried them only ever decides to move the camera
+            // mid-air - the turn the hit's crystal needed - so the moving-target checks are skipped for the flight.
+            // Only what the flight can't change drops the spot now: out of reach and unsafe, below.
+            ExplosionDamage.Reduction theirs = ExplosionDamage.reduction(t);
+            float hp = t.getHealth() + t.getAbsorptionAmount();
+            float floor = stickToSpot.get() ? keepAbove.floatValue() : minDamageFor(t);
+            boolean lethalAllowed = lethalOverride.get();
+            // the full-exposure bound costs no raycasts: when even that is too low, the exact damage can't be higher
+            float bound = ExplosionDamage.maxDamage(t, ahead, c, power, theirs);
+            if (bound < floor && !(lethalAllowed && bound >= hp)) return "weak";
+            float dealt = ExplosionDamage.damageIfMortal(t, ahead, c, power, null, null, theirs);
+            boolean lethal = lethalAllowed && dealt >= hp;
+            if (dealt < floor && !lethal) return "weak";
+            Vec3 toward = t.getBoundingBox().getCenter().subtract(eyes);
+            if (!withinSpotAngle(eyes, base, toward, toward.length(), angleLimitCos())) return "angle";
+        }
         ExplosionDamage.Reduction mine = ExplosionDamage.reduction(mc.player);
         float limit = maxSelfDamage.floatValue();
         float selfHp = mc.player.getHealth() + mc.player.getAbsorptionAmount();
@@ -921,6 +1001,7 @@ public final class CrystalAura extends Module {
     }
 
     private boolean worthSwitching(Spot other) {
+        if (knockup(target)) return false; // the hit's spot was chosen as the fastest one: don't trade it mid-flight
         if (!stickToSpot.get()) return other.score() > 0;
         LivingEntity t = target;
         float current = t == null ? 0 : ExplosionDamage.damageIfMortal(t, aheadOf(t, Math.max(1, predictTicks.intValue())),
@@ -1107,7 +1188,9 @@ public final class CrystalAura extends Module {
                 pendingTarget = lastHit;
                 return s;
             }
-            idleReason = "no spot on the hit"; // the hit is the moment: say why nothing came of it
+            // the hit is the moment: say why nothing came of it. A safety cap is the common one at sword range and
+            // "no spot" alone hides it, so the rating's own reason goes in the status line
+            idleReason = rejectWhy != null ? "no spot on the hit: " + rejectWhy : "no spot on the hit";
         }
         Spot best = null;
         LivingEntity bestTarget = null;
@@ -1126,6 +1209,7 @@ public final class CrystalAura extends Module {
     }
 
     private Spot planFor(LivingEntity t) {
+        rejectWhy = null;
         float hp = t.getHealth() + t.getAbsorptionAmount();
         float min = minDamageFor(t);
         float selfHp = mc.player.getHealth() + mc.player.getAbsorptionAmount();
@@ -1207,8 +1291,10 @@ public final class CrystalAura extends Module {
         // a base that's already there, right next to them and at the fight's level, is used as it is, before a new
         // block is weighed up at all: nothing has to be placed or waited for, and deciding between the two costs the
         // crystals it could be placing on this base right now. With no block to place there's no decision to shortcut,
-        // so the best base wins
-        if (obsidianAllowed) {
+        // so the best base wins. A hit is the exception: its block can go down before the lift (see obsidianStage), so
+        // a new block beside the opponent competes with an existing one on the turn it saves, and leastTurn below has
+        // to see both.
+        if (obsidianAllowed && !hitDrop) {
             // the locked spot is dropped as weak under Keep above the tick it's locked: one that weak isn't worth
             // taking off the table in place of a new block
             float usable = stickToSpot.get() ? Math.max(min, keepAbove.floatValue()) : min;
@@ -1220,8 +1306,7 @@ public final class CrystalAura extends Module {
                 Spot s = rateBase(t, cursor, search, nearby);
                 if (s != null && (s.dealt() >= usable || (lethalAllowed && s.dealt() >= hp))) close.add(s);
             }
-            // on a hit the fastest click wins, not the best score: this is the branch a hit normally takes
-            Spot here = hitDrop ? leastTurn(close, List.of()) : pick(close);
+            Spot here = pick(close);
             if (here != null) return preferBreak(t, breakSpot, here);
         }
         for (BlockPos cursor : BlockPos.betweenClosed(origin.offset(-r, -3, -r), origin.offset(r, 0, r))) {
@@ -1247,7 +1332,7 @@ public final class CrystalAura extends Module {
             // cheap bound before the raycasts, at the height the crystal will catch them
             float bound = ExplosionDamage.maxDamage(t, ahead, c, power, theirReduction);
             if (bound < min && !(lethalAllowed && bound >= hp)) continue;
-            if (!crystalSpaceFree(cursor, nearby, search.targetSpace())) continue;
+            if (!columnFreeFor(t, cursor, nearby, search.targetSpace(), aheadTicks + 1)) continue;
             if (state.is(Blocks.SNOW) && state.getValue(BlockStateProperties.LAYERS) > 1) continue;
             if (!canPlaceBlockAt(state)) continue;
             boolean replace = state.canBeReplaced() && !state.isAir() && !state.getShape(mc.level, cursor).isEmpty();
@@ -1266,17 +1351,24 @@ public final class CrystalAura extends Module {
             if (dealt < min && !lethal) continue;
             float taken = ExplosionDamage.maxDamage(mc.player, c, power, myReduction) > 0
                     ? ExplosionDamage.damage(mc.player, c, power, pos, null, myReduction) : 0;
-            if (taken > maxSelf) continue;
-            if (anti && taken > 0 && taken + margin >= selfHp) continue;
+            if (taken > maxSelf) {
+                rejectWhy = "too much self damage";
+                continue;
+            }
+            if (anti && taken > 0 && taken + margin >= selfHp) {
+                rejectWhy = "could kill you";
+                continue;
+            }
             double score = dealt - taken * weight - turn * 0.004 + (lethal ? 100 : 0);
             fresh.add(new Spot(pos, true, dealt, taken, score));
         }
         // hit-crystalling: the hit has lifted them and will put them back down on the level it caught them at, so the
         // spot worth having is the one that costs the least mouse movement before they land. The search has already
-        // thrown out every block that can't be placed (a hitbox in the way, no support, out of reach); among what's
-        // left, the smallest turn to a view that can be aimed wins instead of the biggest hit.
+        // thrown out every block that can't be placed or clicked, and left the opponent's own body out of the column
+        // it is about to leave (columnFreeFor); among what's left, the smallest turn to a view that can be aimed wins
+        // instead of the biggest hit.
         if (hitDrop) {
-            Spot least = leastTurn(existing, fresh);
+            Spot least = leastTurn(t, existing, fresh);
             if (least != null) return preferBreak(t, breakSpot, least);
         }
         Spot bestExisting = pick(existing);
@@ -1327,14 +1419,20 @@ public final class CrystalAura extends Module {
         // cheap bound before the raycasts, at the height the crystal will catch them
         float bound = ExplosionDamage.maxDamage(t, s.ahead(), c, s.power(), s.theirs());
         if (bound < s.min() && !(s.lethalAllowed() && bound >= s.hp())) return null;
-        if (!current && !crystalSpaceFree(at, nearby, s.targetSpace())) return null;
+        if (!current && !columnFreeFor(t, at, nearby, s.targetSpace(), Math.max(1, predictTicks.intValue()) + 1)) return null;
         float dealt = ExplosionDamage.damageIfMortal(t, s.ahead(), c, s.power(), null, null, s.theirs());
         boolean lethal = s.lethalAllowed() && dealt >= s.hp();
         if (dealt < s.min() && !lethal) return null;
         float taken = ExplosionDamage.maxDamage(mc.player, c, s.power(), s.mine()) > 0
                 ? ExplosionDamage.damage(mc.player, c, s.power(), null, null, s.mine()) : 0;
-        if (taken > s.maxSelf()) return null;
-        if (s.anti() && taken > 0 && taken + s.margin() >= s.selfHp()) return null;
+        if (taken > s.maxSelf()) {
+            rejectWhy = "too much self damage";
+            return null;
+        }
+        if (s.anti() && taken > 0 && taken + s.margin() >= s.selfHp()) {
+            rejectWhy = "could kill you";
+            return null;
+        }
         return new Spot(at, false, dealt, taken, dealt - taken * s.weight() - turn * 0.004 + (lethal ? 100 : 0));
     }
 
@@ -1367,18 +1465,23 @@ public final class CrystalAura extends Module {
         return null;
     }
 
+    /** What a new block costs against a base that's already there, in degrees of turn; see {@link #HIT_OBSIDIAN_TURN}. */
+    private double obsidianTurn(LivingEntity t) {
+        return knockup(t) ? HIT_OBSIDIAN_TURN : OBSIDIAN_TURN;
+    }
+
     /**
      * The spot that needs the least mouse movement to click, for hit-crystalling: the turn to the point the click
-     * will aim at, plus what a block that still has to be placed costs (see {@link #OBSIDIAN_TURN}). The search has
-     * already thrown out every block that can't be placed or clicked, so only a view that can actually be aimed at
-     * counts here.
+     * will aim at, plus what a block that still has to be placed costs ({@link #obsidianTurn}). The search has already
+     * thrown out every block that can't be placed or clicked, so only a view that can actually be aimed at counts.
      */
-    private Spot leastTurn(List<Spot> existing, List<Spot> fresh) {
+    private Spot leastTurn(LivingEntity t, List<Spot> existing, List<Spot> fresh) {
         List<Spot> all = new ArrayList<>(existing);
         if (findSlot(Items.OBSIDIAN) >= 0) all.addAll(fresh);
+        double extraBlock = obsidianTurn(t);
         // nearest by that cost first, then the honest aim of the few closest: a solve is up to 150 raycasts
         all.sort(Comparator.comparingDouble(s -> Crosshair.turnTo(s.base().getX() + 0.5, s.base().getY() + 1.0, s.base().getZ() + 0.5)
-                + (s.needsObsidian() ? OBSIDIAN_TURN : 0)));
+                + (s.needsObsidian() ? extraBlock : 0)));
         Spot best = null;
         double bestCost = Double.MAX_VALUE;
         int checked = 0;
@@ -1388,7 +1491,7 @@ public final class CrystalAura extends Module {
             if (view == null) continue;
             double turn = Crosshair.turnTo(view.point());
             if (turn > maxTurn.get()) continue; // Max turn is the camera's budget, measured on the honest aim
-            double cost = turn + (s.needsObsidian() ? OBSIDIAN_TURN : 0);
+            double cost = turn + (s.needsObsidian() ? extraBlock : 0);
             if (cost < bestCost) {
                 best = s;
                 bestCost = cost;
@@ -1448,6 +1551,8 @@ public final class CrystalAura extends Module {
 
     /** Why {@link #targets()} last came back empty. */
     private String noTargetWhy;
+    /** Why the last spot that got as far as being rated was turned down, for the hit's status line. */
+    private String rejectWhy;
 
     private List<LivingEntity> targets() {
         Targets.Found f = Targets.find(targetRange.get(), targetMobs.get(), targetCreative.get(), ignoreNaked.get(), ignoreNames.get());
@@ -1712,16 +1817,63 @@ public final class CrystalAura extends Module {
         return (theirs == null || !theirs.intersects(space)) && crystalSpaceFree(base);
     }
 
-    /** The snapshot check with a box that isn't an entity's yet (the opponent where they're about to be) counted too. */
-    private boolean crystalSpaceFree(BlockPos base, List<Entity> nearby, AABB extra) {
+    /**
+     * Whether the only thing in the crystal's column is the hit's opponent, on their way out of it. A knock-up carries
+     * them out of the column within a few ticks; until then it reads as occupied, and dropping the spot for it threw
+     * away the base the obsidian had just gone down on. The spot is held and the crystal clicked the tick the column
+     * is clear. A body coming back down into it, anything else in it, or a hit that isn't lifting them is not a wait.
+     */
+    private boolean leaveRoom(BlockPos base) {
+        LivingEntity t = target;
+        if (t == null || blockedTicks >= LIFT_WAIT || liftSpeed(t) <= 0.05) return false;
+        if (!mc.level.isEmptyBlock(base.above())) return false; // a block, not a body: waiting won't clear it
+        AABB space = column(base);
+        // the same horizon the spot was chosen with, so a spot the search took can't be dropped on its own lock tick
+        if (futureSpace(t, Math.max(1, predictTicks.intValue()) + 1).intersects(space)) return false; // they land in it
+        for (Entity e : mc.level.getEntities((Entity) null, space, CrystalAura::inTheWay)) {
+            if (e != t) return false; // somebody else, or something left behind: waiting won't clear it
+        }
+        blockedTicks++; // so a body that never clears can't hold the spot for the whole window
+        return true;
+    }
+
+    /** The opponent's body where it will be in {@code ticks} ticks, moved rather than swept: "will they be out by then". */
+    private AABB futureSpace(LivingEntity t, int ticks) {
+        Vec3 offset = carryOf(t, ticks);
+        return t.getBoundingBox().move(offset.x, offset.y, offset.z);
+    }
+
+    /**
+     * The snapshot check: the two blocks above a base are air, no body other than {@code except} is in them, and a box
+     * that isn't an entity's yet (the opponent where they're about to be) isn't either.
+     */
+    private boolean columnFree(BlockPos base, List<Entity> nearby, AABB sweep, Entity except) {
         if (!mc.level.isEmptyBlock(base.above())) return false;
         AABB box = column(base);
-        if (extra != null && extra.intersects(box)) return false;
+        if (sweep != null && sweep.intersects(box)) return false;
         for (int i = 0, n = nearby.size(); i < n; i++) {
             Entity e = nearby.get(i);
-            if (inTheWay(e) && e.getBoundingBox().intersects(box)) return false;
+            if (e != except && inTheWay(e) && e.getBoundingBox().intersects(box)) return false;
         }
         return true;
+    }
+
+    /**
+     * The column a hit's spot is chosen against. While the opponent is being knocked up their own body is left out of
+     * it - that body is the thing about to leave - but only there and then: every tick of the path they are about to
+     * take has to keep clear of the column too. A column they will be carried into or land in is one the click would
+     * refuse a tick later, which costs the turn the plan was made for; the current body is checked again at the click
+     * ({@link #crystalSpaceFreeNow}) and held for ({@link #leaveRoom}).
+     */
+    private boolean columnFreeFor(LivingEntity t, BlockPos base, List<Entity> nearby, AABB sweep, int horizon) {
+        // only a hit that is actually lifting them gets the exemption: knockback resistance, or a hit that never
+        // leaves the ground, would otherwise spend a turn on a column their body is going to stay in
+        if (!knockup(t) || liftSpeed(t) <= 0.05) return columnFree(base, nearby, sweep, null);
+        AABB space = column(base);
+        for (int i = 1; i <= horizon; i++) {
+            if (futureSpace(t, i).intersects(space)) return false; // in it on the way, or in it when they land
+        }
+        return columnFree(base, nearby, null, t); // and nobody else in it, and the blocks above it air
     }
 
     /** Whether a block can be placed at {@code pos} against one of its neighbours; stops at the first that works. */
@@ -1897,6 +2049,9 @@ public final class CrystalAura extends Module {
 
     @Override
     public String suffix() {
+        // while idle the status is the point: "no spot on the hit: too much self damage" is what tells a user why
+        // nothing moved, and the name of the opponent it could not help would hide it
+        if (stage == Stage.IDLE && info != null) return info;
         return target != null ? target.getName().getString() : info; // why it's idle when there's no one
     }
 }
