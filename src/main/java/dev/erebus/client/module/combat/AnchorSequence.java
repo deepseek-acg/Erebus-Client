@@ -105,7 +105,7 @@ public abstract class AnchorSequence extends Module {
     protected NumberSetting overshootAmount;
     protected ModeSetting aimPoint;
     protected NumberSetting edgeMargin;
-    protected BoolSetting holdCamera;
+    protected NumberSetting pull;
     protected BoolSetting lookBack;
     protected NumberSetting lookBackDelay;
     protected NumberSetting lookBackSpeed;
@@ -147,6 +147,8 @@ public abstract class AnchorSequence extends Module {
     private ShieldPlan pendingShield;
     private int wait;
     protected int ticksRunning;
+    /** Extra ticks a weak Pull spends turning, credited back to the timeout so a slow pull isn't cut off mid-turn. */
+    private double turnCredit;
     private boolean actedThisTick;
     private boolean pressedSneak;
     private boolean forcedStand;
@@ -202,7 +204,8 @@ public abstract class AnchorSequence extends Module {
                 + "The sequence ends as soon as the anchor is gone.", 5, 2, 20, 1));
         chargeRetries = add(new NumberSetting("Charge attempts", "How many times to try charging before giving up.", 3, 1, 6, 1));
         detonateRetries = add(new NumberSetting("Detonate attempts", "How many detonate clicks before giving up.", 3, 1, 6, 1));
-        timeout = add(new NumberSetting("Timeout", "Give up if a sequence takes longer than this many ticks.", 80, 20, 200, 5));
+        timeout = add(new NumberSetting("Timeout", "Give up if a sequence takes longer than this many ticks. The extra time a weak "
+                + "Pull spends turning is added to this, so a slow pull isn't cut off mid-turn.", 80, 20, 200, 5));
 
         group("Camera");
         aimSpeed = add(new NumberSetting("Max speed", "Fastest the camera turns, in degrees per second.", 1500, 120, 3000, 30));
@@ -215,7 +218,9 @@ public abstract class AnchorSequence extends Module {
         aimPoint = add(new ModeSetting("Aim point", "Where on a block face to aim. Nearest: the smallest turn. Center: the middle of the face. "
                 + "Random: anywhere that works.", "Nearest", "Nearest", "Center", "Random"));
         edgeMargin = add(new NumberSetting("Edge margin", "How far from a face's edges the aim point stays, as a fraction of the face.", 0.12, 0.05, 0.45, 0.01));
-        holdCamera = add(new BoolSetting("Hold camera", "Ignore your own mouse while it's turning, so it doesn't have to fight you.", true));
+        pull = add(new NumberSetting("Pull", "How strongly the camera is pulled to the target. Low is a weak pull you can steer "
+                + "through; 100 is a full-speed turn, essentially direct control. The settle before a click is held still "
+                + "so the click lands.", 100, 5, 100, 1).unit("%"));
         lookBack = add(new BoolSetting("Look back", "Turn back to where you were looking when it's done. Moving the mouse cancels it.", true));
         lookBackDelay = add(new NumberSetting("Look back delay", "Ticks to wait before turning back.", 0, 0, 40, 1).visibleWhen(lookBack::get));
         lookBackSpeed = add(new NumberSetting("Look back speed", "Fastest the turn back goes, in degrees per second.", 600, 120, 2400, 30).visibleWhen(lookBack::get));
@@ -317,6 +322,7 @@ public abstract class AnchorSequence extends Module {
         pendingShield = null;
         wait = 0;
         ticksRunning = 0;
+        turnCredit = 0;
         pressedSneak = false;
         forcedStand = false;
         standTick = -100;
@@ -359,7 +365,10 @@ public abstract class AnchorSequence extends Module {
             if (!InputLock.heldByOther(this)) idleTick();
             return;
         }
-        if (++ticksRunning > timeout.intValue()) {
+        // a weak pull turns for longer: credit back the extra time each turning tick takes, so lowering Pull can't
+        // make the sequence give up halfway through a turn (Pull 100 adds nothing)
+        if (MouseSim.active() && !MouseSim.returning()) turnCredit += (100.0 - pull.get()) / 100.0;
+        if (++ticksRunning > timeout.intValue() + (int) turnCredit) {
             abort("timed out");
             return;
         }
@@ -695,11 +704,13 @@ public abstract class AnchorSequence extends Module {
                 aimFace = face;
             }
             if (aim == null) return onIt ? Action.AIMING : Action.REFUSED;
-            MouseSim.aim(aim.yaw(), aim.pitch(), profile(), holdCamera.get());
+            // a pull, not a takeover: the player's own movement adds to the turn, and the settle below is the only
+            // moment the camera is held (so the server has the view the click is made from)
+            MouseSim.aim(aim.yaw(), aim.pitch(), profile(), false, pull.get() / 100.0);
             return Action.AIMING;
         }
         // on target: stop turning, then wait until the server has this view, the slot and the crouch state
-        MouseSim.aim(mc.player.getYRot(), mc.player.getXRot(), profile(), holdCamera.get());
+        MouseSim.aim(mc.player.getYRot(), mc.player.getXRot(), profile(), true, pull.get() / 100.0);
         if (stillTicks < settleTicks.intValue()) return Action.AIMING;
         if (swapDelay.intValue() > 0 && (InputSim.selectedSlot() != slot || ticksRunning - swapTick < swapDelay.intValue())) return Action.AIMING;
         if (sneaking ? ticksRunning - sneakTick < sneakDelay.intValue() : ticksRunning - standTick < standDelay.intValue()) return Action.AIMING;
@@ -808,6 +819,8 @@ public abstract class AnchorSequence extends Module {
         candidates.sort((a, b) -> Double.compare(Vec3.atCenterOf(a).distanceToSqr(anchorCenter), Vec3.atCenterOf(b).distanceToSqr(anchorCenter)));
         Crosshair.AimPoint mode = aimMode();
         double margin = edgeMargin.get();
+        // a shield can only take views away: if the anchor can't be clicked now, no spot can be a shield spot
+        if (Crosshair.solve(anchorPos, null, mode, margin) == null) return null;
         for (BlockPos pos : candidates) {
             BlockState existing = mc.level.getBlockState(pos);
             if (!existing.canBeReplaced() && Block.isShapeFullBlock(existing.getCollisionShape(mc.level, pos))) {
@@ -817,21 +830,33 @@ public abstract class AnchorSequence extends Module {
             if (existing.is(Blocks.SNOW) && existing.getValue(BlockStateProperties.LAYERS) > 1) continue; // thick snow can't be replaced
             if (!canPlaceBlockAt(existing) || blockedByEntity(pos)) continue;
             if (existing.canBeReplaced() && !existing.isAir() && !existing.getShape(mc.level, pos).isEmpty()) {
-                if (Crosshair.solve(pos, null, mode, margin) != null) return new ShieldPlan(pos, null, false, true);
+                if (Crosshair.solve(pos, null, mode, margin) != null && detonatableWith(pos)) return new ShieldPlan(pos, null, false, true);
                 continue;
             }
             for (Direction support : supportSides(pos)) {
-                if (Crosshair.solve(pos.relative(support), support.getOpposite(), mode, margin) != null) return new ShieldPlan(pos, support, false, false);
+                if (Crosshair.solve(pos.relative(support), support.getOpposite(), mode, margin) != null && detonatableWith(pos)) {
+                    return new ShieldPlan(pos, support, false, false);
+                }
             }
             if (crouchPlace.get()) { // only the anchor is adjacent: crouch and place against the anchor itself
                 for (Direction d : Direction.values()) {
-                    if (pos.relative(d).equals(anchorPos) && Crosshair.solve(anchorPos, d.getOpposite(), mode, margin) != null) {
+                    if (pos.relative(d).equals(anchorPos) && Crosshair.solve(anchorPos, d.getOpposite(), mode, margin) != null
+                            && detonatableWith(pos)) {
                         return new ShieldPlan(pos, d, true, false);
                     }
                 }
             }
         }
         return null;
+    }
+
+    /**
+     * Whether the anchor can still be clicked once a block sits at {@code pos}. A shield spot that covers the last
+     * view of the anchor leaves the sequence with a charged anchor it can't set off, so it isn't a shield spot at
+     * all: better to detonate without a shield than to spend the click and cancel.
+     */
+    private boolean detonatableWith(BlockPos pos) {
+        return Crosshair.solve(anchorPos, null, aimMode(), edgeMargin.get(), 0, pos) != null;
     }
 
     private boolean isShielded(BlockPos pos) {

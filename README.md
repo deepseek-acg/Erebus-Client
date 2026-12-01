@@ -174,16 +174,18 @@ went off. Every part of it can be tuned:
 
 | Group | Settings |
 | --- | --- |
-| Timing | Start delay; delays after placing, charging and shielding; delay when no shield is placed; swap delay (or click in the same tick as the slot switch); settle time before a click; crouch and stand delays; random extra ticks with a uniform or Gaussian spread; detonate retry; charge and detonate attempts; timeout. Delays default to 0 and the sequence ends the moment the anchor is gone. |
-| Camera | Max and min turn speed, easing, how much the path curves, overshoot chance and amount, aim point on a face (nearest, center or random) and edge margin, holding the camera against your own mouse, looking back afterwards with its own delay and speed. |
+| Timing | Start delay; delays after placing, charging and shielding; delay when no shield is placed; swap delay (or click in the same tick as the slot switch); settle time before a click; crouch and stand delays; random extra ticks with a uniform or Gaussian spread; detonate retry; charge and detonate attempts; timeout (a weak Pull adds its extra turning time). Delays default to 0 and the sequence ends the moment the anchor is gone. |
+| Camera | Max and min turn speed, easing, how much the path curves, overshoot chance and amount, aim point on a face (nearest, center or random) and edge margin, the Pull strength (5–100%; only the settle before a click holds your mouse still), looking back afterwards with its own delay and speed. |
 | Shield | Always, only when the blast would reach you (with a damage threshold), or never; shield block (glowstone, obsidian, or any full block in your hotbar); crouch-placing against the anchor; how far to search for a shield spot; retries; whether to detonate when the shield never went down. |
 | Items | Detonate with an empty slot, a safe item or a fixed slot; swap back to your slot. |
 | Safety | Anti suicide with a health margin (checked with an explosion damage estimate right before detonating); wait or cancel while you're eating or blocking; only start on the ground; warnings. |
 | Render | Outline the anchor and shield spots while it runs, with their colors. |
 
 Auto Safe Anchor adds using an anchor you're looking at and repeating (with a delay) while its key
-is held. An anchor placed just above you (over you or right beside you at head height) is detonated
-without a shield: there's no block between it and you to place one in. Anchor Aura adds target range, place range, target priority (closest, lowest health, most
+is held. An anchor above your feet is detonated without a shield, however far to the side: the
+shield search is skipped for it. A shield is also never placed where it would sit in the only view
+of the anchor: with the block in place the charged anchor has to still be clickable, so the
+sequence doesn't shield itself out of the detonation. Anchor Aura adds target range, place range, target priority (closest, lowest health, most
 damage), ignoring unarmored players or names, min damage, max self damage, how much self damage
 counts against a spot, a lethal override, a lower min damage against low-health opponents, re-arm
 delay and randomness, per-spot cooldown, search interval, an optional key to hold for it to run,
@@ -264,9 +266,9 @@ Less annoying to use:
   weapon, an end crystal or nothing, so it never fires while you build.
 - Flicking the mouse away from where it's aiming (net, over 150 ms) makes it drop the crystal and stay
   out of the way briefly. Following the opponent doesn't count: movement towards the spot is ignored,
-  and back-and-forth tracking cancels out. Right after you hit someone it takes half as much again,
-  and the turn to the spot holds the camera even with Hold camera off, so the click lands while
-  you're still following them.
+  and back-and-forth tracking cancels out. While a hit's own crystal is still to be swung at it doesn't
+  yield at all: following the knock-up is your aim, not a flick away, and the yield applies again once
+  that crystal has gone off. The turn to the spot is a pull at the Pull setting (your own mouse adds to it); only the settle before a click holds the view still, so the click lands while you're still following them.
 - It can run always, only for a moment after you hit someone with a weapon, or only while a key
   is held.
 - It breaks crystals already standing near the opponent when that's worth it (one click instead of

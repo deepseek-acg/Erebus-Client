@@ -108,6 +108,15 @@ public final class Crosshair {
      * never handed out.
      */
     public static Aim solve(BlockPos pos, Direction face, AimPoint mode, double margin, double lift) {
+        return solve(pos, face, mode, margin, lift, null);
+    }
+
+    /**
+     * Like {@link #solve(BlockPos, Direction, AimPoint, double, double)}, with {@code extraSolid} treated as a solid
+     * block as well: a view whose ray would cross it is not handed out. Used before a shield goes down, so the block
+     * that is about to be placed can't take away the last view of the anchor it has to detonate.
+     */
+    public static Aim solve(BlockPos pos, Direction face, AimPoint mode, double margin, double lift, BlockPos extraSolid) {
         margin = Math.max(0.02, Math.min(0.45, margin));
         java.util.List<Aim> valid = mode == AimPoint.RANDOM ? new java.util.ArrayList<>() : null;
         Minecraft mc = Minecraft.getInstance();
@@ -116,6 +125,7 @@ public final class Crosshair {
         VoxelShape shape = state.getShape(p.level(), pos);
         List<AABB> boxes = shape.isEmpty() ? List.of(new AABB(0, 0, 0, 1, 1, 1)) : shape.toAabbs();
         Vec3 eye = p.getEyePosition(1f);
+        AABB extra = extraSolid == null ? null : new AABB(extraSolid);
         float curYaw = p.getYRot(), curPitch = p.getXRot();
         Aim best = null;
         double bestCost = Double.MAX_VALUE;
@@ -158,7 +168,11 @@ public final class Crosshair {
                         // pull the view onto the nearest whole-yaw step the camera can reach from here
                         float qYaw = curYaw + quantize(Mth.wrapDegrees(yaw - curYaw));
                         float qPitch = Mth.clamp(curPitch + quantize(pitch - curPitch), -90f, 90f);
-                        if (!hits(qYaw, qPitch, pos, face == null ? null : d)) continue;
+                        HitResult hit = predict(qYaw, qPitch);
+                        if (!hits(hit, pos, face == null ? null : d)) continue;
+                        // the view the click would actually be made from, up to where it lands: a block that only
+                        // grazes the last view would still take that click
+                        if (extra != null && hit instanceof BlockHitResult blockHit && extra.clip(eye, blockHit.getLocation()).isPresent()) continue;
                         if (valid != null) {
                             valid.add(new Aim(qYaw, qPitch, aimAt));
                             continue;
@@ -215,6 +229,18 @@ public final class Crosshair {
         }
         if (valid != null) return valid.isEmpty() ? null : valid.get(java.util.concurrent.ThreadLocalRandom.current().nextInt(valid.size()));
         return best;
+    }
+
+    /**
+     * The view that looks straight at {@code point} from the player's eyes. Cheap, with no raycast: for comparing the
+     * player's own mouse movement with where a click would go.
+     */
+    public static Aim viewTo(Vec3 point) {
+        LocalPlayer p = Minecraft.getInstance().player;
+        Vec3 to = point.subtract(p.getEyePosition(1f));
+        float yaw = (float) Math.toDegrees(Math.atan2(-to.x, to.z));
+        float pitch = (float) Math.toDegrees(-Math.atan2(to.y, Math.sqrt(to.x * to.x + to.z * to.z)));
+        return new Aim(yaw, pitch, point);
     }
 
     /** Degrees the camera has to turn to look at {@code point}. */

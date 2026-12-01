@@ -5,6 +5,7 @@ import dev.erebus.client.module.Category;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.NumberSetting;
 import net.minecraft.core.BlockPos;
+import net.minecraft.util.Mth;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
@@ -23,7 +24,7 @@ public final class AutoSafeAnchor extends AnchorSequence {
 
     public AutoSafeAnchor() {
         super("Auto Safe Anchor", "One press: places a respawn anchor where you look, charges it, shields the blast and detonates it. "
-                + "An anchor just above you is detonated without a shield. "
+                + "An anchor above you is detonated without a shield. "
                 + "Done entirely with simulated mouse and key input, never with crafted packets.", Category.COMBAT);
         group("General");
         useExisting = add(new BoolSetting("Use existing", "If you look at an anchor that's already there, charge and detonate that one.", true));
@@ -45,12 +46,13 @@ public final class AutoSafeAnchor extends AnchorSequence {
     @Override
     protected boolean shieldHelps() {
         if (anchorPos == null) return true;
-        BlockPos feet = mc.player.blockPosition();
-        if (anchorPos.getY() <= feet.getY()) return true; // at your feet or below: a shield can still go between
-        // above you and within a block of your column: there is no free cell between it and you for a block to go,
-        // wherever in your own block you're standing. Block distance, not distance to the anchor's centre, or a
-        // player hugging a corner reads as far enough away to shield an anchor that is right over them.
-        return Math.abs(anchorPos.getX() - feet.getX()) > 1 || Math.abs(anchorPos.getZ() - feet.getZ()) > 1;
+        // Only an anchor at or below your feet leaves a cell between the blast and you for a shield to go in. An
+        // anchor above your feet blasts down at you: for one over you or at head height the cells in the blast's way
+        // are your own body and the air above your head, so the search can only turn the camera, spend the click and
+        // cancel. The rule is vertical on purpose, with no horizontal allowance: an anchor above you is detonated
+        // straight away even when it is further out and a cell might exist, because the shield search for an anchor
+        // above you is what kept the sequence aiming and placing instead of detonating.
+        return anchorPos.getY() <= Mth.floor(mc.player.getY());
     }
 
     @Override

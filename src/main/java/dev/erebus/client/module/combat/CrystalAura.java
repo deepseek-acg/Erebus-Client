@@ -75,9 +75,12 @@ import java.util.function.Supplier;
  * <p>Right after a hit that lifts the opponent and brings them back down on the level it caught them at, the choice
  * is made by mouse movement instead: the crystal has to be on them before they land, so the spot needing the
  * smallest turn is taken, existing obsidian or a block it places, as long as the click can actually be made.
- * That spot is worked until its crystal has been swung at: it is not re-judged against where the knockback carries them, and
- * no other base is turned to while it is pending, because the only thing a second choice can do inside the airtime
- * is turn the camera again. A failure parks the base as anywhere else, which is what spaces out its retries.
+ * That spot is worked until its crystal has been swung at: it is not re-judged against where the knockback carries
+ * them, and the same base is preferred for as long as it still rates, because the only thing a second choice can do
+ * inside the airtime is turn the camera again. A base that can't be worked any more (parked after a failure, out of
+ * reach, unsafe) is not held: the best other spot is taken instead, so a hit's airtime is never spent doing nothing.
+ * The crystal's column is spam()'s to hold for the opponent's own body leaving, not a reason to drop the base. A
+ * failure parks the base as anywhere else, which is what spaces out its retries.
  */
 public final class CrystalAura extends Module {
     // activation
@@ -144,7 +147,7 @@ public final class CrystalAura extends Module {
     private final NumberSetting overshootAmount;
     private final ModeSetting aimPoint;
     private final NumberSetting edgeMargin;
-    private final BoolSetting holdCamera;
+    private final NumberSetting pull;
     private final BoolSetting lookBack;
     private final NumberSetting lookBackAfter;
     private final NumberSetting lookBackSpeed;
@@ -209,11 +212,12 @@ public final class CrystalAura extends Module {
     /** The floor the last hit was landed from; NaN when they were already off it, or nothing was under them. */
     private double lastHitFloor = Double.NaN;
     private boolean hitObsidianPlaced;
-    /** Whether the hit's crystal has been swung at: the camera is held only until then, and the player's aim is theirs after. */
+    /** Whether the hit's crystal has been swung at: only until then is the player's aim following the knock-up rather than flicking away. */
     private boolean hitBroken;
     /**
-     * The base the current hit's spot was locked on. While that hit is in the air no other base is turned to: a second
-     * choice is a second turn, and the airtime the first one is working in can't pay for it.
+     * The base the current hit's spot was locked on. While that hit is in the air and this base still rates, it is
+     * preferred over every other: a second choice is a second turn, and the airtime the first one is working in can't
+     * pay for it. If it can't be worked any more, the best other spot is taken instead.
      */
     private BlockPos hitBase;
     /** A hit landed on someone other than the spot's opponent, so the next check switches to their spot whatever the
@@ -376,8 +380,9 @@ public final class CrystalAura extends Module {
         aimPoint = add(new ModeSetting("Aim point", "Where on the block or crystal to aim. Nearest: the smallest turn. Center: the middle. "
                 + "Random: anywhere that works.", "Nearest", "Nearest", "Center", "Random"));
         edgeMargin = add(new NumberSetting("Edge margin", "How far from a face's edges the aim point stays, as a fraction of the face.", 0.15, 0.05, 0.45, 0.01));
-        holdCamera = add(new BoolSetting("Hold camera", "Ignore your own mouse while it's turning. Off: your movement adds to the turn (except "
-                + "right after a hit, when the turn always holds it so the click lands; flicking away still lets go).", false));
+        pull = add(new NumberSetting("Pull", "How strongly the camera is pulled to the spot. Low is a weak pull you can steer "
+                + "through; 100 is a full-speed turn, essentially direct control. The settle before a click is held still "
+                + "so the click lands.", 100, 5, 100, 1).unit("%"));
         lookBack = add(new BoolSetting("Look back", "Turn back to where you were looking once the fight pauses. Moving the mouse cancels it.", false));
         lookBackAfter = add(new NumberSetting("Look back after", "Ticks with no crystal before turning back.", 10, 0, 60, 1).visibleWhen(lookBack::get));
         lookBackSpeed = add(new NumberSetting("Look back speed", "Fastest the turn back goes, in degrees per second.", 600, 120, 2400, 30).visibleWhen(lookBack::get));
@@ -485,8 +490,11 @@ public final class CrystalAura extends Module {
         return t != null && t == lastHit && t.isAlive() && !t.isDeadOrDying() && ticks - lastHitTick <= hitWindow.intValue();
     }
 
-    /** Whether the hit still owns the camera: from its first turn until its crystal has gone off. */
-    private boolean hitOwnsCamera() {
+    /**
+     * Whether the last hit is still the reason the module is running: from the hit until its crystal has gone off.
+     * While it is, the player's aim is following the knock-up rather than flicking away from the spot.
+     */
+    private boolean hitLive() {
         return knockup(lastHit) && !hitBroken;
     }
 
@@ -514,7 +522,7 @@ public final class CrystalAura extends Module {
         // not while a hit is live: the module is only running because of that hit, and following the opponent up is the
         // player's aim, not a flick away from the spot (idle() makes the same exemption for starting on the hit)
         // once the hit's crystal has gone off the player's own aim is theirs again, so a flick away stops the module
-        if (yieldToMouse.get() && !MouseSim.returning() && !hitOwnsCamera() && flickedAway()) {
+        if (yieldToMouse.get() && !MouseSim.returning() && !hitLive() && flickedAway()) {
             yieldTicks = yieldPause.intValue();
             if (MouseSim.active()) MouseSim.stop();
             unlock(0);
@@ -531,12 +539,12 @@ public final class CrystalAura extends Module {
         // no click has gone out for a long while: the spot can't be worked (nothing to aim at, something blocking
         // every view of it), so drop it instead of turning at it forever. Long retries on a laggy server get longer;
         // on a hit the budget is the hit window, because a spot that can't click its first crystal is the wrong spot.
-        int budget = Math.max(60, retryTicks.intValue() * 4);
+        // how long the turn to the spot can take at this Max speed and Pull, in ticks, so a slow camera isn't cut off mid-turn
+        int turn = (int) Math.ceil(maxTurn.get() / Math.max(1.0, aimSpeed.floatValue() * pull.get() / 2000.0));
+        int budget = Math.max(60, retryTicks.intValue() * 4 + turn);
         if (knockup(target)) {
             // one click, the server's answer, then the next click, plus the delays the spot may legitimately sit out:
             // on a hit a spot that can't click inside the window is the wrong spot
-            // how long the turn to the spot can take at this Max speed, in ticks, so a slow camera isn't cut off mid-turn
-            int turn = (int) Math.ceil(maxTurn.get() / Math.max(1.0, aimSpeed.floatValue() / 20.0));
             int gap = retryTicks.intValue() + settleTicks.intValue() + 3 + turn + Math.max(obsidianDelay.intValue(),
                     Math.max(placeDelay.intValue(), breakDelay.intValue())) + swapDelay.intValue() + randomExtra.intValue();
             budget = Math.min(budget, gap);
@@ -606,10 +614,6 @@ public final class CrystalAura extends Module {
             info = why;
             return;
         }
-        // the player is aiming: the camera is theirs. Only a settled mouse starts a spot, or a hit that needs the
-        // crystal, or a key they're holding on purpose
-        if (!activation.is("Hold key") && yieldToMouse.get() && !knockup(lastHit)
-                && MouseSim.userMoved(2, 200) && !MouseSim.returning()) return;
         if (--searchWait > 0) return;
         searchWait = searchInterval.intValue();
         if (!haveCrystals()) {
@@ -623,16 +627,20 @@ public final class CrystalAura extends Module {
             info = idleReason;
             return;
         }
-        // while the hit is in the air and its crystal hasn't gone off, the base it was planned on is the only one for
-        // that opponent: a different base is a different turn, and a turn plus its settle is longer than what is left
-        // of the knock-up. Staying on the same one costs nothing and gives the click another tick; changing it costs
-        // the crystal the first spot was working towards. Once that crystal has been swung at the camera is the
-        // player's again, and the rest of the window is free to work a spot where they came down. A spot for someone
-        // else is a different fight - a hit's own spot being gone must not hold the aura off a working one.
-        if (knockup(lastHit) && !hitBroken && hitBase != null && pendingTarget == lastHit
-                && !hitBase.equals(spot.base())) {
-            info = "holding the hit's spot";
-            return;
+        // The player aiming is not a reason to stay idle when the spot is where they are already looking: only a
+        // flick away from it gives the camera back, the same rule the locked spot is held to every tick. Measuring
+        // any movement here meant the module never started while its owner tracked the opponent, which is most of a
+        // fight. The measure is the spot's own point - where the crystal goes, or stands - for every kind of spot,
+        // so a standing crystal is not judged against the top face of the block under it.
+        if (!activation.is("Hold key") && yieldToMouse.get() && !knockup(lastHit) && !MouseSim.returning()
+                && MouseSim.userMoved(2, 200)) {
+            EndCrystal standing = findCrystalOn(spot.base());
+            Vec3 point = standing != null ? standing.getBoundingBox().getCenter() : crystalCenter(spot.base());
+            Crosshair.Aim view = Crosshair.viewTo(point);
+            if (MouseSim.userMovedAway(yieldAmount.get(), 150, view.yaw(), view.pitch())) {
+                info = "yielding to your mouse";
+                return;
+            }
         }
         if (!InputLock.tryClaim(this)) return;
         if (originalSlot < 0) originalSlot = InputSim.selectedSlot();
@@ -944,7 +952,7 @@ public final class CrystalAura extends Module {
             attackTick = ticks;
             hitsOnCrystal++;
             lastClickTick = ticks;
-            if (knockup(target)) hitBroken = true; // the break has been sent: the camera is the player's from here
+            if (knockup(target)) hitBroken = true; // the break has been sent: the hit's exemption from yielding ends here
         }
     }
 
@@ -1184,7 +1192,9 @@ public final class CrystalAura extends Module {
             return null;
         }
         // someone you just knocked up comes first
+        boolean hitTried = false;
         if (lastHit != null && knockup(lastHit) && targets.contains(lastHit)) {
+            hitTried = true;
             Spot s = planFor(lastHit);
             if (s != null) {
                 pendingTarget = lastHit;
@@ -1205,6 +1215,7 @@ public final class CrystalAura extends Module {
             }
             if (!all && s != null) break;
         }
+        if (best == null && !hitTried) idleReason = rejectWhy != null ? "no good spot: " + rejectWhy : "no good spot";
         if (stage == Stage.IDLE) target = bestTarget != null ? bestTarget : targets.get(0);
         pendingTarget = bestTarget;
         return best;
@@ -1296,7 +1307,7 @@ public final class CrystalAura extends Module {
         // so the best base wins. A hit is the exception: its block can go down before the lift (see obsidianStage), so
         // a new block beside the opponent competes with an existing one on the turn it saves, and leastTurn below has
         // to see both.
-        if (obsidianAllowed && !hitDrop) {
+        if (obsidianAllowed && !hitDrop && !(knockup(t) && !hitBroken && hitBase != null)) {
             // the locked spot is dropped as weak under Keep above the tick it's locked: one that weak isn't worth
             // taking off the table in place of a new block
             float usable = stickToSpot.get() ? Math.max(min, keepAbove.floatValue()) : min;
@@ -1363,6 +1374,15 @@ public final class CrystalAura extends Module {
             }
             double score = dealt - taken * weight - turn * 0.004 + (lethal ? 100 : 0);
             fresh.add(new Spot(pos, true, dealt, taken, score));
+        }
+        // The hit's spot was chosen once, when the hit landed. While that hit is still in the air and its crystal
+        // hasn't been swung at, work that same base as long as it still passes the rating it passed when it was
+        // chosen: another base is another turn, and the turn plus its settle is what the knock-up doesn't have. If
+        // it can't be worked any more (gone, out of reach, unsafe), fall through to the normal search: a spot that
+        // can be clicked now is worth more than no click at all.
+        if (knockup(t) && !hitBroken && hitBase != null) {
+            Spot held = heldSpot(t, hitBase, search, nearby);
+            if (held != null) return preferBreak(t, breakSpot, held);
         }
         // hit-crystalling: the hit has lifted them and will put them back down on the level it caught them at, so the
         // spot worth having is the one that costs the least mouse movement before they land. The search has already
@@ -1436,6 +1456,40 @@ public final class CrystalAura extends Module {
             return null;
         }
         return new Spot(at, false, dealt, taken, dealt - taken * s.weight() - turn * 0.004 + (lethal ? 100 : 0));
+    }
+
+    /**
+     * The base the hit chose, while the hit is still in the air and its crystal hasn't been swung at. It is rated
+     * the way the locked spot is held for the flight: reach, placement and self damage, but not the moving-target
+     * damage, angle or floor change a knock-up brings, because it was rated against where they would land when it
+     * was chosen. The crystal's column belongs to spam(), which holds it for the opponent's own body leaving
+     * ({@link #leaveRoom}) instead of dropping the base over a wait. Null when the base can't be worked any more
+     * (parked after a failure, gone, out of reach, unsafe), which lets the normal search take over instead of idling
+     * or re-locking a dead base.
+     */
+    private Spot heldSpot(LivingEntity t, BlockPos at, Search s, List<Entity> nearby) {
+        Integer until = parked.get(at);
+        if (until != null && ticks < until) return null;
+        double cx = at.getX() + 0.5, cy = at.getY() + 1.0, cz = at.getZ() + 0.5;
+        Vec3 c = new Vec3(cx, cy, cz);
+        if (c.distanceToSqr(s.eyes()) > s.reachSq() || !inBreakReach(s.eyes(), at)) return null;
+        BlockState state = mc.level.getBlockState(at);
+        boolean baseThere = isCrystalBase(state);
+        if (!baseThere) { // a block that still has to go down has to still be placeable now
+            if (!obsidianAllowed(t)) return null;
+            if (state.is(Blocks.SNOW) && state.getValue(BlockStateProperties.LAYERS) > 1) return null;
+            if (!canPlaceBlockAt(state)) return null;
+            boolean replace = state.canBeReplaced() && !state.isAir() && !state.getShape(mc.level, at).isEmpty();
+            if (!replace && !hasSupport(at)) return null;
+            if (blocked(at, nearby, s.targetSpace())) return null;
+        }
+        float dealt = ExplosionDamage.damageIfMortal(t, s.ahead(), c, s.power(), baseThere ? null : at, null, s.theirs());
+        float taken = ExplosionDamage.maxDamage(mc.player, c, s.power(), s.mine()) > 0
+                ? ExplosionDamage.damage(mc.player, c, s.power(), baseThere ? null : at, null, s.mine()) : 0;
+        if (taken > s.maxSelf()) return null;
+        if (s.anti() && taken > 0 && taken + s.margin() >= s.selfHp()) return null;
+        boolean lethal = s.lethalAllowed() && dealt >= s.hp();
+        return new Spot(at, !baseThere, dealt, taken, dealt - taken * s.weight() + (lethal ? 100 : 0));
     }
 
     /**
@@ -1681,16 +1735,13 @@ public final class CrystalAura extends Module {
                 aimKey = key;
             }
             if (aim == null) return onIt ? Action.AIMING : Action.REFUSED;
-            // right after a hit the turn holds the camera whatever the setting: the player is still following the opponent,
-            // and that movement added on top would keep the crosshair from ever settling on the spot (a flick away still
-            // lets go, it's measured before the hold)
-            // the hit holds the camera until its crystal has gone off, then the player's aim is theirs: a spot that
-            // still needs a turn after that can be lost to their tracking rather than pinning the camera
-            MouseSim.aim(aim.yaw(), aim.pitch(), profile(), holdCamera.get() || hitOwnsCamera());
+            // a pull, not a takeover: the player's own movement adds to the turn, and the settle below is the only
+            // moment the camera is held (so the server has the view the click is made from)
+            MouseSim.aim(aim.yaw(), aim.pitch(), profile(), false, pull.get() / 100.0);
             return Action.AIMING;
         }
         if (stillTicks < settleTicks.intValue()) { // just arrived: hold it here until the server has this view
-            MouseSim.aim(mc.player.getYRot(), mc.player.getXRot(), profile(), true);
+            MouseSim.aim(mc.player.getYRot(), mc.player.getXRot(), profile(), true, pull.get() / 100.0);
             return Action.AIMING;
         }
         if (slot >= 0 && swapDelay.intValue() > 0 && ticks - swapTick < swapDelay.intValue()) return Action.AIMING;

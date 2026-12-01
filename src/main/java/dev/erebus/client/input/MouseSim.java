@@ -38,6 +38,8 @@ public final class MouseSim {
     private static boolean holdCamera;
     /** A "look back" turn: ends by itself on arrival, and the player's own mouse movement cancels it. */
     private static boolean returning;
+    /** How much of the turn is applied each frame: 1 is the profile's full speed, lower is a weaker pull. */
+    private static double pull = 1;
     private static long lastFrame;
     /** When a turn was last asked for, so one nobody is refreshing can let the camera go. */
     private static long lastAimAt;
@@ -54,10 +56,20 @@ public final class MouseSim {
     private MouseSim() {
     }
 
-    /** Starts (or retargets) a turn towards this view. */
+    /** Starts (or retargets) a turn towards this view at full pull. */
     public static void aim(float yaw, float pitch, Profile p, boolean hold) {
+        aim(yaw, pitch, p, hold, 1);
+    }
+
+    /**
+     * Starts (or retargets) a turn towards this view. {@code pull} (0.01..1) scales how much of the profile's turn
+     * is applied each frame: 1 is the full-speed turn, lower turns the same path into a weaker pull the player's own
+     * mouse can steer against. The settle hold ({@code hold}) is a separate, brief freeze before a click.
+     */
+    public static void aim(float yaw, float pitch, Profile p, boolean hold, double pull) {
         pitch = Mth.clamp(pitch, -90f, 90f);
         lastAimAt = System.nanoTime();
+        MouseSim.pull = Mth.clamp((float) pull, 0.01f, 1f);
         holdCamera = hold;
         returning = false;
         profile = p;
@@ -197,6 +209,7 @@ public final class MouseSim {
         holdCamera = false;
         returning = false;
         overshooting = false;
+        pull = 1;
         carryX = carryY = 0;
     }
 
@@ -253,7 +266,7 @@ public final class MouseSim {
             return new double[]{0, 0};
         }
         double move = Math.max(dist * (1 - Math.exp(-profile.ease() * dt)), profile.minSpeed() * dt);
-        move = Math.min(Math.min(move, profile.maxSpeed() * dt), dist);
+        move = Math.min(Math.min(move, profile.maxSpeed() * dt), dist) * pull;
         // direction: straight at the target, bent sideways by an amount that fades as the turn finishes
         double ux = dYaw / dist, uy = dPitch / dist;
         double bend = profile.curve() * bendSign * Math.min(1.0, dist / turnStart);
