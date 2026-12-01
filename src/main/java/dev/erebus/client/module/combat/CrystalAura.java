@@ -375,8 +375,9 @@ public final class CrystalAura extends Module {
 
     @Override
     protected void onDisable() {
+        // the mouse goes back to the player even if another module took the hands over before this tick
+        if (MouseSim.active() && !MouseSim.returning() && (stage != Stage.IDLE || !InputLock.heldByOther(this))) MouseSim.stop();
         if (mc.player != null && !InputLock.heldByOther(this)) {
-            if (stage != Stage.IDLE && MouseSim.active() && !MouseSim.returning()) MouseSim.stop();
             if (swapBack.get() && originalSlot >= 0 && InputSim.selectedSlot() == ourSlot) InputSim.selectSlot(originalSlot);
         }
         InputLock.release(this);
@@ -408,6 +409,7 @@ public final class CrystalAura extends Module {
         if (mc.player == null || mc.level == null) {
             stage = Stage.IDLE;
             InputLock.release(this);
+            MouseSim.stop(); // a turn left running would keep holding the camera on the next world
             return;
         }
         ticks++;
@@ -427,7 +429,8 @@ public final class CrystalAura extends Module {
             return;
         }
         if (mc.player.isDeadOrDying() || mc.screen != null || pauseReason() != null) { // eating, holding use...: hold the spot for a bit
-            if (++pausedTicks > 40) unlock(0);
+            if (++pausedTicks == 1 && MouseSim.active() && !MouseSim.returning()) MouseSim.stop(); // don't pin the mouse while nothing can be clicked
+            if (pausedTicks > 40) unlock(0);
             return;
         }
         pausedTicks = 0;
@@ -590,8 +593,9 @@ public final class CrystalAura extends Module {
         cooldown = 0;
     }
 
-    /** Another module took the input over: stop without touching the slot or the camera. */
+    /** Another module took the input over: stop without touching the slot, and give the mouse back. */
     private void dropLock() {
+        if (MouseSim.active() && !MouseSim.returning()) MouseSim.stop(); // a held camera would stay held with nobody driving it
         stage = Stage.IDLE;
         base = null;
         aim = null;

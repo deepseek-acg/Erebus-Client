@@ -287,6 +287,11 @@ public abstract class AnchorSequence extends Module {
         return false;
     }
 
+    /** Whether a shield block between the blast and the player could help here; subclasses may rule it out. */
+    protected boolean shieldHelps() {
+        return true;
+    }
+
     // =====================================================================================================
     // Lifecycle
     // =====================================================================================================
@@ -502,7 +507,7 @@ public abstract class AnchorSequence extends Module {
                             return;
                         }
                     }
-                    if (!needsShield()) {
+                    if (!shieldHelps() || !needsShield()) {
                         stage = Stage.DETONATE;
                         wait = delay(noShieldDelay);
                         continue;
@@ -670,6 +675,7 @@ public abstract class AnchorSequence extends Module {
     private Action useOn(int slot, BlockPos block, Direction face, boolean sneaking) {
         if (slot < 0) return Action.REFUSED;
         if (mc.player.isUsingItem()) {
+            if (MouseSim.active() && !MouseSim.returning()) MouseSim.stop(); // nothing can be clicked: don't keep the mouse pinned
             if (usingItem.is("Cancel")) {
                 abort("you're using an item");
                 return Action.REFUSED;
@@ -701,6 +707,7 @@ public abstract class AnchorSequence extends Module {
             abort("the use key isn't bound");
             return Action.REFUSED;
         }
+        if (MouseSim.active() && !MouseSim.returning()) MouseSim.stop(); // the turn is over: the mouse is the player's until the next stage turns it
         actedThisTick = true;
         aim = null;
         return Action.CLICKED;
@@ -900,8 +907,8 @@ public abstract class AnchorSequence extends Module {
     /** Swaps back to the player's slot and turns back to their view, as the settings say. */
     protected final void restoreView() {
         if (!restorePending || mc.player == null) return;
+        if (InputLock.heldByOther(this)) return; // keep it owed: idleTick retries once the hands are free
         restorePending = false;
-        if (InputLock.heldByOther(this)) return;
         if (swapBack.get() && originalSlot >= 0) InputSim.selectSlot(originalSlot);
         if (lookBack.get()) {
             MouseSim.Profile p = profile();
@@ -917,9 +924,9 @@ public abstract class AnchorSequence extends Module {
         return false;
     }
 
-    /** Ends the sequence without touching the slot or camera, which another module is now driving. */
+    /** Ends the sequence without touching the slot; the camera goes back to the player, since another module is driving now. */
     private void dropSequence() {
-        restorePending = false;
+        MouseSim.stop(); // an aim left running would keep holding the camera with nobody driving it
         releaseSneak();
         forcedStand = false;
         pendingShield = null;

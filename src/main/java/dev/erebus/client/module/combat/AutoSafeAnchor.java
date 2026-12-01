@@ -23,6 +23,7 @@ public final class AutoSafeAnchor extends AnchorSequence {
 
     public AutoSafeAnchor() {
         super("Auto Safe Anchor", "One press: places a respawn anchor where you look, charges it, shields the blast and detonates it. "
+                + "An anchor just above you is detonated without a shield. "
                 + "Done entirely with simulated mouse and key input, never with crafted packets.", Category.COMBAT);
         group("General");
         useExisting = add(new BoolSetting("Use existing", "If you look at an anchor that's already there, charge and detonate that one.", true));
@@ -39,6 +40,28 @@ public final class AutoSafeAnchor extends AnchorSequence {
     @Override
     protected boolean announcesToggle() {
         return false;
+    }
+
+    @Override
+    protected boolean shieldHelps() {
+        if (anchorPos == null) return true;
+        BlockPos feet = mc.player.blockPosition();
+        if (anchorPos.getY() <= feet.getY()) return true; // at your feet or below: a shield can still go between
+        double dx = anchorPos.getX() + 0.5 - mc.player.getX();
+        double dz = anchorPos.getZ() + 0.5 - mc.player.getZ();
+        return dx * dx + dz * dz > 2.25; // over or right beside you: nowhere between it and you to place one
+    }
+
+    @Override
+    protected boolean deferRestore() {
+        // while held, a sequence is followed by another: keep the pre-sequence slot and view for the final look back
+        return repeatWhileHeld.get();
+    }
+
+    @Override
+    protected void onDisable() {
+        super.onDisable();
+        restoreView(); // look back / swap back now that the sequence (or the whole held streak) is over
     }
 
     @Override

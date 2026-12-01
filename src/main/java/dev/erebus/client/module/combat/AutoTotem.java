@@ -171,6 +171,7 @@ public final class AutoTotem extends Module {
     public void onPreTick() {
         if (mc.player == null || mc.level == null) {
             reset();
+            InputLock.release(this);
             return;
         }
         long pop = Pops.selfPopAt();

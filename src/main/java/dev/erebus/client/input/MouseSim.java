@@ -39,6 +39,8 @@ public final class MouseSim {
     /** A "look back" turn: ends by itself on arrival, and the player's own mouse movement cancels it. */
     private static boolean returning;
     private static long lastFrame;
+    /** When a turn was last asked for, so one nobody is refreshing can let the camera go. */
+    private static long lastAimAt;
     private static double carryX;
     private static double carryY;
 
@@ -55,6 +57,7 @@ public final class MouseSim {
     /** Starts (or retargets) a turn towards this view. */
     public static void aim(float yaw, float pitch, Profile p, boolean hold) {
         pitch = Mth.clamp(pitch, -90f, 90f);
+        lastAimAt = System.nanoTime();
         holdCamera = hold;
         returning = false;
         profile = p;
@@ -233,6 +236,9 @@ public final class MouseSim {
                 return new double[]{0, 0};
             }
             if (returning) stop();
+            // landed, and nobody has asked for this turn in a while: a caller that forgot to stop can't pin the camera.
+            // A caller that still needs the settle hold re-aims every tick, so its hold is never stale.
+            if (now - lastAimAt > 200_000_000L) stop();
             return new double[]{0, 0};
         }
         double move = Math.max(dist * (1 - Math.exp(-profile.ease() * dt)), profile.minSpeed() * dt);

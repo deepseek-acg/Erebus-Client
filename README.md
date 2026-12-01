@@ -182,7 +182,8 @@ went off. Every part of it can be tuned:
 | Render | Outline the anchor and shield spots while it runs, with their colors. |
 
 Auto Safe Anchor adds using an anchor you're looking at and repeating (with a delay) while its key
-is held. Anchor Aura adds target range, place range, target priority (closest, lowest health, most
+is held. An anchor placed just above you (over you or right beside you at head height) is detonated
+without a shield: there's no block between it and you to place one in. Anchor Aura adds target range, place range, target priority (closest, lowest health, most
 damage), ignoring unarmored players or names, min damage, max self damage, how much self damage
 counts against a spot, a lethal override, a lower min damage against low-health opponents, re-arm
 delay and randomness, per-spot cooldown, search interval, an optional key to hold for it to run,
