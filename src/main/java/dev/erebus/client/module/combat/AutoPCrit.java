@@ -156,7 +156,18 @@ public final class AutoPCrit extends Module {
         // that can't happen must not keep Trigger Bot from hitting back for the whole airtime.
         return m != null && m.isEnabled() && m.armed && mc.player != null && !mc.player.onGround() && !m.falling()
                 && m.canCrit() && (!m.weaponsOnly.get() || Targets.weapon(mc.player.getMainHandItem()))
-                && System.nanoTime() - m.armedAt <= 600_000_000L;
+                && System.nanoTime() - m.armedAt <= 600_000_000L && m.chargedByFall();
+    }
+
+    /**
+     * Whether the weapon will be charged enough by the time you start falling: the rest of the rise, at the weapon's
+     * own charge rate. If not, the p-crit can't happen this airtime and holding Trigger Bot back only loses its hit.
+     */
+    private boolean chargedByFall() {
+        double vy = mc.player.getDeltaMovement().y;
+        int ticks = vy > 0 ? (int) Math.ceil(vy / 0.08) + 1 : 1;
+        float perTick = 1f / Math.max(1f, mc.player.getCurrentItemAttackStrengthDelay());
+        return charge() + perTick * ticks >= CHARGED;
     }
 
     /** Whether the hands and the view are free for the click right now. */
