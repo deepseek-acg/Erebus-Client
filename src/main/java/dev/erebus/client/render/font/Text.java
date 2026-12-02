@@ -31,27 +31,44 @@ public final class Text {
     }
 
     /** Measured widths, so the same labels and wrapped lines aren't re-measured every frame. */
-    private static final java.util.HashMap<String, Integer> WIDTHS = new java.util.HashMap<>();
-    private static final java.util.HashMap<String, Integer> BOLD_WIDTHS = new java.util.HashMap<>();
     private static final int WIDTH_CACHE_LIMIT = 4096;
-    /** Which font the cached widths were measured with (switching fonts invalidates them). */
+    private static final java.util.Map<String, Integer> WIDTHS = lru();
+    private static final java.util.Map<String, Integer> BOLD_WIDTHS = lru();
+    /** What the cached widths were measured with: the font in use and vanilla's Unicode-font option. */
     private static boolean widthsForCustomFont;
+    private static boolean widthsForUnicode;
+
+    /** Least-recently-used first out, so text that changes every frame (coords, timers) doesn't push out the labels. */
+    private static java.util.Map<String, Integer> lru() {
+        return new java.util.LinkedHashMap<>(256, 0.75f, true) {
+            @Override
+            protected boolean removeEldestEntry(java.util.Map.Entry<String, Integer> eldest) {
+                return size() > WIDTH_CACHE_LIMIT;
+            }
+        };
+    }
+
+    /** Forget measured widths, for when the font itself changes (a resource reload). */
+    public static void clearWidths() {
+        WIDTHS.clear();
+        BOLD_WIDTHS.clear();
+    }
 
     public static int width(String s, boolean bold) {
         if (s == null || s.isEmpty()) return 0;
         boolean custom = custom();
-        if (custom != widthsForCustomFont) {
+        boolean unicode = !custom && Minecraft.getInstance().options.forceUnicodeFont().get();
+        if (custom != widthsForCustomFont || unicode != widthsForUnicode) {
             widthsForCustomFont = custom;
-            WIDTHS.clear();
-            BOLD_WIDTHS.clear();
+            widthsForUnicode = unicode;
+            clearWidths();
         }
-        java.util.HashMap<String, Integer> cache = bold ? BOLD_WIDTHS : WIDTHS;
+        java.util.Map<String, Integer> cache = bold ? BOLD_WIDTHS : WIDTHS;
         Integer cached = cache.get(s);
         if (cached != null) return cached;
         int w = custom
                 ? (int) Math.ceil(ErebusFont.width(s, bold))
                 : bold ? mcFont().width(Component.literal(s).withStyle(ChatFormatting.BOLD)) : mcFont().width(s);
-        if (cache.size() >= WIDTH_CACHE_LIMIT) cache.clear(); // mostly dynamic text: keep the map bounded
         cache.put(s, w);
         return w;
     }
@@ -60,7 +77,8 @@ public final class Text {
     public static int draw(GuiGraphics g, String s, int x, int y, int color, boolean bold, boolean shadow) {
         if (s == null || s.isEmpty()) return 0;
         if (custom()) {
-            return Math.round(ErebusFont.draw(g, s, x, y, color, bold, shadow));
+            ErebusFont.draw(g, s, x, y, color, bold, shadow);
+            return width(s, bold); // the same rounding as width(), so drawn and measured runs add up alike
         }
         if (bold) {
             Component c = Component.literal(s).withStyle(ChatFormatting.BOLD);

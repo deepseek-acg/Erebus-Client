@@ -20,6 +20,10 @@ public final class RangeSetting extends Setting<RangeSetting.Range> {
     private String unit = "";
     private String legacyLow = "";
     private String legacyHigh = "";
+    /** The slider spreads values by ratio instead of evenly, for ranges spanning orders of magnitude. */
+    private boolean log;
+    private Range formattedFor;
+    private String formatted;
 
     public RangeSetting(String name, String description, double low, double high,
                         double min, double max, double step) {
@@ -38,7 +42,29 @@ public final class RangeSetting extends Setting<RangeSetting.Range> {
 
     public RangeSetting unit(String unit) {
         this.unit = unit;
+        this.formattedFor = null;
         return this;
+    }
+
+    /**
+     * Spread the slider by ratio (each doubling the same distance), so the low values of a wide range like 5 – 3000
+     * get as much of the track as the high ones. Needs min above 0.
+     */
+    public RangeSetting logScale() {
+        this.log = min > 0;
+        return this;
+    }
+
+    private double toFraction(double v) {
+        if (max == min) return 0;
+        if (log) return Math.log(v / min) / Math.log(max / min);
+        return (v - min) / (max - min);
+    }
+
+    private double fromFraction(double f) {
+        f = clamp(f);
+        if (log) return min * Math.pow(max / min, f);
+        return min + f * (max - min);
     }
 
     public double low() {
@@ -67,27 +93,32 @@ public final class RangeSetting extends Setting<RangeSetting.Range> {
 
     /** Normalized position of the low end between min and max. */
     public double lowFraction() {
-        return max == min ? 0 : (value.low() - min) / (max - min);
+        return toFraction(value.low());
     }
 
     /** Normalized position of the high end between min and max. */
     public double highFraction() {
-        return max == min ? 0 : (value.high() - min) / (max - min);
+        return toFraction(value.high());
     }
 
     /** Moves the low end; it stops at the high one instead of crossing it. */
     public void setLowFraction(double f) {
-        set(new Range(Math.min(snap(min + clamp(f) * (max - min)), value.high()), value.high()));
+        set(new Range(Math.min(snap(fromFraction(f)), value.high()), value.high()));
     }
 
     /** Moves the high end; it stops at the low one instead of crossing it. */
     public void setHighFraction(double f) {
-        set(new Range(value.low(), Math.max(snap(min + clamp(f) * (max - min)), value.low())));
+        set(new Range(value.low(), Math.max(snap(fromFraction(f)), value.low())));
     }
 
+    /** The range as text; rebuilt only when it changes, since sliders show it every frame. */
     public String format() {
-        if (Math.abs(value.low() - value.high()) < 1e-9) return number(value.low()) + unit;
-        return number(value.low()) + " – " + number(value.high()) + unit;
+        Range v = value;
+        if (v.equals(formattedFor)) return formatted;
+        formatted = Math.abs(v.low() - v.high()) < 1e-9 ? number(v.low()) + unit
+                : number(v.low()) + " – " + number(v.high()) + unit;
+        formattedFor = v;
+        return formatted;
     }
 
     @Override

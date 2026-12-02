@@ -88,7 +88,18 @@ public final class AutoSafeAnchor extends AnchorSequence {
             startFromLook();
             return;
         }
+        if (owedRestore()) return; // another module has the hands: stay on until the look back can go out
         setEnabled(false, false);
+    }
+
+    /**
+     * Whether the swap back and look back are still owed and can't go out yet (another module has the hands). Turning
+     * off now would lose them, so the module stays on and {@link #idleTick} retries.
+     */
+    private boolean owedRestore() {
+        if (!restorePending()) return false;
+        restoreView();
+        return restorePending();
     }
 
     @Override
@@ -102,6 +113,7 @@ public final class AutoSafeAnchor extends AnchorSequence {
             cooldown = delay(repeatDelay);
             return;
         }
+        if (owedRestore()) return;
         setEnabled(false, false);
     }
 

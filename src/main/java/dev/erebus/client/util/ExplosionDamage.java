@@ -161,8 +161,10 @@ public final class ExplosionDamage {
             int known = 0;
             if (protection != null) known += EnchantmentHelper.getItemEnchantmentLevel(protection, stack);
             if (blastProtection != null) known += EnchantmentHelper.getItemEnchantmentLevel(blastProtection, stack) * 2;
-            // enchanted, but the server hid which enchantment: assume Protection IV, the common case
-            if (known == 0 && stack.isEnchanted()) known = 4;
+            // an opponent's armor that glints but shows no protection: the server hid which enchantment, so assume
+            // Protection IV, the common case. Never for your own armor: the client knows it exactly, and guessing high
+            // there under-rates self damage (Anti suicide, Max self damage) for Mending-only gear.
+            if (known == 0 && target != mc.player && (stack.isEnchanted() || stack.hasFoil())) known = 4;
             points += known;
         }
         return points;

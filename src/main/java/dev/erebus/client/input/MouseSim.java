@@ -247,6 +247,12 @@ public final class MouseSim {
             return null;
         }
         if (returning && now < returnAt) return new double[]{0, 0};
+        // a screen or a free cursor: these counts would move the cursor, not the camera. A turn nobody has asked for
+        // in a while ends here, so it can't swing to an old target once the screen closes.
+        if (mc.screen != null || !mc.mouseHandler.isMouseGrabbed()) {
+            if (!returning && now - lastAimAt > 500_000_000L) stop();
+            return null;
+        }
         double perCount = degreesPerCount();
         double dYaw = Mth.wrapDegrees(targetYaw - p.getYRot());
         double dPitch = targetPitch - p.getXRot();
@@ -279,10 +285,19 @@ public final class MouseSim {
         // a mouse reports whole counts: keep the remainder for the next frame
         double cx = Math.abs(dYaw) <= perCount / 2 ? 0 : Math.rint(sx);
         double cy = Math.abs(dPitch) <= perCount / 2 ? 0 : Math.rint(sy);
-        if (cx == 0 && Math.abs(dYaw) > perCount / 2 && Math.abs(dYaw) < perCount * 3) cx = Math.signum(dYaw);
-        if (cy == 0 && Math.abs(dPitch) > perCount / 2 && Math.abs(dPitch) < perCount * 3) cy = Math.signum(dPitch);
-        carryX = sx - cx;
-        carryY = sy - cy;
+        boolean forcedX = false, forcedY = false;
+        if (cx == 0 && Math.abs(dYaw) > perCount / 2 && Math.abs(dYaw) < perCount * 3) {
+            cx = Math.signum(dYaw);
+            forcedX = true;
+        }
+        if (cy == 0 && Math.abs(dPitch) > perCount / 2 && Math.abs(dPitch) < perCount * 3) {
+            cy = Math.signum(dPitch);
+            forcedY = true;
+        }
+        // a forced last count already overshoots the fraction it stood for: carrying the rest would step back the
+        // other way next frame and the camera would wobble a count either side before landing
+        carryX = forcedX ? 0 : sx - cx;
+        carryY = forcedY ? 0 : sy - cy;
         if (mc.options.invertMouseX().get()) cx = -cx;
         if (mc.options.invertMouseY().get()) cy = -cy;
         return new double[]{cx, cy};

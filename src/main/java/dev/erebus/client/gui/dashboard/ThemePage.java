@@ -127,8 +127,8 @@ public final class ThemePage extends Page {
             int bx = px + (i % 3) * (bw + 4);
             int by = py + (i / 3) * 21;
             pane.add(new Button(bx, by, bw, 18, style.label, Button.Style.SECONDARY, () -> {
-                t.backdrop = style;
-                t.markModified();
+                t.backdrop = style; // a preference like Animations, not part of the color preset
+
             }).active(() -> t.backdrop == style));
         }
         py += (styles.length + 2) / 3 * 21 + 4;
@@ -137,7 +137,6 @@ public final class ThemePage extends Page {
                     float v = Math.round((0.25f + (float) f * 1.75f) * 20f) / 20f;
                     if (v != t.backdropSpeed) {
                         t.backdropSpeed = v;
-                        t.markModified();
                     }
                 });
         py += 4;

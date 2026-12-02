@@ -19,6 +19,9 @@ public final class InputSim {
 
     /** One press of a binding (handled by the game later this tick). False if the binding has no key. */
     public static boolean click(KeyMapping mapping) {
+        // the game only reads key presses with no screen open; one queued now would fire whenever the screen closes,
+        // at whatever is in hand and under the crosshair by then
+        if (mc().screen != null) return false;
         InputConstants.Key key = KeyBindingHelper.getBoundKeyOf(mapping);
         if (key == null || key.equals(InputConstants.UNKNOWN)) return false;
         KeyMapping.click(key);
@@ -35,7 +38,7 @@ public final class InputSim {
      * wheel does. Either way the game sends the slot change itself.
      */
     public static void selectSlot(int slot) {
-        if (mc().player == null || mc().player.getInventory().getSelectedSlot() == slot) return;
+        if (mc().player == null || mc().screen != null || mc().player.getInventory().getSelectedSlot() == slot) return;
         if (!click(mc().options.keyHotbarSlots[slot])) mc().player.getInventory().setSelectedSlot(slot);
     }
 

@@ -42,7 +42,9 @@ final class Targets {
         List<LivingEntity> found = new ArrayList<>();
         String nearestWhy = null;
         double nearestDist = Double.MAX_VALUE;
-        for (Entity e : mc.level.entitiesForRendering()) {
+        // players only (the usual case) is a short list; every loaded entity is walked only when mobs count too
+        Iterable<? extends Entity> pool = mobs ? mc.level.entitiesForRendering() : mc.level.players();
+        for (Entity e : pool) {
             if (!(e instanceof LivingEntity le) || e == mc.player || !le.isAlive() || le.isDeadOrDying()) continue;
             if (!(le instanceof Player) && !(mobs && le instanceof Enemy)) continue;
             double dist = mc.player.distanceTo(le);
@@ -62,16 +64,17 @@ final class Targets {
     /** A name list (Friends, Ignore names), parsed once per distinct setting value instead of once per scan. */
     static Set<String> names(String list) {
         String key = list == null ? "" : list;
-        if (key.equals(namesSetting)) return namesParsed;
+        Set<String> cached = NAMES.get(key);
+        if (cached != null) return cached;
         Set<String> parsed = Arrays.stream(key.split(","))
                 .map(s -> s.trim().toLowerCase(Locale.ROOT)).filter(s -> !s.isEmpty()).collect(Collectors.toSet());
-        namesSetting = key;
-        namesParsed = parsed;
+        if (NAMES.size() >= 32) NAMES.clear(); // edits while typing leave old values behind
+        NAMES.put(key, parsed);
         return parsed;
     }
 
-    private static String namesSetting;
-    private static Set<String> namesParsed = Set.of();
+    /** One entry per list (Friends and each module's Ignore names), so they don't keep re-parsing each other's. */
+    private static final java.util.Map<String, Set<String>> NAMES = new java.util.HashMap<>();
 
     /** Whether this player is on the list. */
     static boolean named(String list, Player p) {

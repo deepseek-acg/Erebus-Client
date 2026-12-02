@@ -101,9 +101,10 @@ public final class AutoClicker extends Module {
             stop("bind attack");
             return;
         }
-        // From the click just made, never earlier than one click at the high end of the CPS range and never from a due
-        // time in the past: clicks land on game ticks, so this is what keeps the real rate at or below that end.
-        nextClick = Math.max(now + floorNanos(), nextClick + gapNanos(now));
+        // On the schedule's own timeline, not from the tick the click went out on: clicks land on 50 ms ticks, and
+        // measuring from the tick held every setting under 20 CPS to two ticks a click, at most 10 CPS. Each gap is
+        // still no shorter than one click at the high end, so the rate averages out at the set speed.
+        nextClick += gapNanos(now);
     }
 
     /** Whether it may click right now; if not, the schedule is cleared (with the reason, when there is one). */
@@ -140,11 +141,6 @@ public final class AutoClicker extends Module {
     private void stop(String reason) {
         why = reason;
         nextClick = 0;
-    }
-
-    /** The shortest gap between two clicks: one click at the fastest speed. */
-    private long floorNanos() {
-        return (long) (1000.0 / Math.max(cpsRange.high(), 1) * 1e6);
     }
 
     /** The gap before the next click: a speed that drifts between the two ends of the CPS range, plus Gaussian jitter. */

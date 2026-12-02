@@ -191,6 +191,10 @@ public final class AutoTotem extends Module {
         }
         switch (phase) {
             case HOTBAR_SWAP -> {
+                if (mc.screen != null) { // opened in between: a swap queued now would fire on whatever is held at close
+                    finish();
+                    return;
+                }
                 // the slot change reaches the server at the end of the tick it was made: swap one tick later, or the server
                 // would swap whatever was held before
                 if (InputSim.selectedSlot() != hotbarUsed || !mc.player.getInventory().getItem(hotbarUsed).is(Items.TOTEM_OF_UNDYING)) {
@@ -207,6 +211,10 @@ public final class AutoTotem extends Module {
             }
             case HOTBAR_BACK -> {
                 if (--wait > 0) return;
+                if (mc.screen != null) { // the slot key can't go in now; leave the totem slot selected
+                    settle();
+                    return;
+                }
                 if (swapBack.get() && originalSlot >= 0 && InputSim.selectedSlot() == hotbarUsed) InputSim.selectSlot(originalSlot);
                 settle();
             }
@@ -329,7 +337,8 @@ public final class AutoTotem extends Module {
             if (mc.player.getDeltaMovement().horizontalDistanceSqr() > 1e-4 || !mc.player.onGround()) return;
             for (Player p : mc.level.players()) if (p != mc.player && p.distanceTo(mc.player) < 12) return;
         }
-        InputLock.take(this);
+        // a refill can wait: it never takes the hands from a sequence that's running (only the offhand swap does)
+        if (!InputLock.tryClaim(this)) return;
         startInventory(inv, Goal.HOTBAR, false);
     }
 

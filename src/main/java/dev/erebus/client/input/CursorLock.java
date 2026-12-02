@@ -44,6 +44,12 @@ public final class CursorLock {
      */
     public static boolean hold(long window, double windowX, double windowY) {
         if (owner == null) return false;
+        // only a module working in a container screen pins the cursor: in game (or any other screen) the mouse is
+        // always the player's, so a lock that outlives its screen can never freeze the camera or a menu
+        Minecraft mc = Minecraft.getInstance();
+        if (!(mc.screen instanceof net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?>) || mc.mouseHandler.isMouseGrabbed()) {
+            return false;
+        }
         if (Math.abs(windowX - x) < 0.01 && Math.abs(windowY - y) < 0.01) return false;
         if (window != Minecraft.getInstance().getWindow().handle()) return false;
         GLFW.glfwSetCursorPos(window, x, y);

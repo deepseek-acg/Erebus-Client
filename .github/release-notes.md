@@ -2,6 +2,57 @@ Erebus for Minecraft **1.21.11** (Fabric).
 
 **Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11. Requires Fabric Loader 0.20+ and Java 21. Open the dashboard with Right Shift.
 
+### New in 0.8.18
+A review pass over everything since 0.7.6: bugs fixed, lighter per-tick work, and modules that say why they're waiting.
+
+- **Auto Clicker reaches its set speed.** Every CPS below 20 was held to at most 10 clicks a second, because each gap was measured from the tick the last click went out on. Clicks now keep their own schedule, so 12–16 CPS gives 12–16.
+- **Trigger Bot:**
+  - **Distance is measured like reach:** from your eyes to their hitbox, as the game does. Feet to feet turned away opponents 3.0–3.3 blocks away that a sword still reaches.
+  - **Auto Clicker stays paused through the whole click gap.** During the gap Trigger Bot looked inactive, so a spam click could spend the charge it was waiting for.
+  - **No more lost clicks.** It never clicks while you use an item, or during the game's pause after a swing at nothing while left click is held; the game threw those clicks away. **Pause while eating** is gone because it's now always the case.
+  - **Its target scan is one pass over the entities near you.** It used to be two passes over every loaded entity, with line-of-sight rays only for the best candidate.
+  - **The module list says why it's waiting.**
+- **Auto P Crit:**
+  - **Doesn't click while you're sprinting.** Being hit doesn't stop your sprint, so that click was a plain hit that used up the charge.
+  - **Skips Trigger Bot's Friends.**
+  - **Waits while the game would drop its click.**
+  - **Trigger Bot holds its click while a p-crit is armed in the air.**
+- **W Tap:**
+  - **Only taps after a charged hit.** It used to tap after every attack.
+  - **Brings sprint back with the sprint key** instead of setting the sprint flag. The game's own sprint checks now apply.
+- **Crystal Aura:**
+  - **Sword combos:** a hit after the opponent has landed counts as a new knock-up. Before, a combo kept the first base and its free obsidian block for the whole fight.
+  - **Keep above vs Min damage:** a spot the search picked was dropped as too weak on the same tick and picked again, forever, whenever Keep above was higher than the Min damage in use (for example with Low health below). Keep above can no longer be stricter than Min damage.
+  - **A crystal it gave up on stays given up**, instead of being swung at forever when the server won't remove it.
+  - **Spears and tridents count for Require weapon.**
+  - **Nothing carries over between dimensions or servers.**
+  - **The module list says why it left a spot** ("left the spot: they moved away") and **which module has the controls** while it waits.
+  - **Less repeated work per tick:** it no longer searches the opponent you just hit twice, and it no longer re-solves a view that already failed that tick.
+  - **Self damage is never underestimated.** Your own enchanted armor without Protection is no longer assumed to have Protection IV.
+  - **Predict** starts at 1 tick. 0 was never used.
+- **Anchor sequences:**
+  - **The crouch is checked before the shield click.** If a menu opened or Shift was let go mid-sequence, the click could go out standing and set off the charged anchor with no shield.
+  - **Timeout means what it says again.** The settle hold no longer adds turn time.
+  - **Auto Safe Anchor stays on until its look-back can go out**, instead of losing it while another module had the hands.
+- **Input:**
+  - **No key click is queued while a menu is open.** It would have fired when the menu closed, for example an Auto Totem swap knocking the totem back out of the offhand.
+  - **Auto Totem's hotbar refill waits** instead of taking the hands from a running sequence.
+  - **The cursor lock only applies inside an inventory screen.**
+  - **Cursor movement in menus no longer counts as a camera flick.**
+  - **A turn that's no longer wanted ends while a menu is open**, instead of finishing once the menu closes.
+  - **The camera no longer wobbles one mouse step before landing.**
+- **Aim Assist:**
+  - **Doesn't pull while another module's sequence has the hands**, so the crosshair isn't dragged off the block it's about to click.
+  - **Checks the cone before casting line-of-sight rays.**
+  - **The module list says why it isn't pulling.**
+- **Targeting** looks at the player list instead of every loaded entity when mobs are off.
+- **Interface:**
+  - **Turn speed's slider is spread by ratio**, so 100–300 °/s gets as much of the track as 1000–3000.
+  - **A two-ended slider hands the drag to the other end when you push past it**, so an end can't get stuck against the other one.
+  - **Gradient text (the watermark and the dashboard title) is spaced like normal text again**, so it fits its box.
+  - **Text widths:** they're kept between frames without being thrown away all at once, and they're re-measured when the Unicode font option changes.
+  - **Choosing a menu backdrop no longer marks the theme as edited.**
+
 ### New in 0.8.17
 - **Min and Max are one slider now.** Every module setting that took a minimum and a maximum of the same value is now a single slider with two ends: drag either handle to set the range, the value at the right shows the whole range (for example `2.5 – 3.0 blocks`), each end snaps to the setting's step, and neither end can be dragged past the other. It covers Trigger Bot's **Distance** and **Reaction**, Auto Clicker's and XP Optimizer's **CPS**, Auto Totem's **Delay**, **After a pop**, **Open pause** and **Close pause**, and the camera's **Turn speed** on Crystal Aura and the shared anchor sequence (Auto Safe Anchor and Anchor Aura), now one 5–3000 °/s range. Settings with only one end (a lone Min or Max) and pairs that mean different things (Crystal Aura's and Anchor Aura's Min damage and Max self damage) stay as they were. A config saved before this version loads its old Min and Max values into the range, and the next save writes the one setting.
 - **Trigger Bot answers someone entering the range.** The tick an opponent first comes into the distance range with your crosshair on them, the next click is a hit attempt due at once, with no reaction time: walking into the range is always answered. Like every hit it still waits for the weapon to be charged (and for Wait for crit in the air), and the click gap still applies, so the click goes out as soon as both allow. While they stay inside, the usual rolls and reactions continue; someone who was already inside when Trigger Bot was turned on or when they became your target, or who you simply re-aim at, doesn't get the entry hit. After each click the next one is rolled straight away, and the click gap no longer throws that roll away: it is a minimum spacing between clicks, while the reaction and the charge wait as before.

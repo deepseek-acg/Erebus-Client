@@ -71,10 +71,11 @@ public final class RangeSlider extends Widget {
         double f = clamp((mx - x) / width);
         double lo = lowFraction.getAsDouble(), hi = highFraction.getAsDouble();
         double dl = Math.abs(f - lo), dh = Math.abs(f - hi);
-        boolean collapsed = Math.abs(lo - hi) < 0.02;
+        double together = 5.0 / Math.max(1, width); // ends closer than half a knob look like one
+        boolean collapsed = Math.abs(lo - hi) < together;
         // with both ends together under the click, the drag direction picks the end, so a collapsed range opens
         // whichever way it is dragged; otherwise the nearer end moves
-        choosing = collapsed && Math.abs(f - lo) < 0.02;
+        choosing = collapsed && Math.abs(f - lo) < together;
         highEnd = collapsed ? f >= lo : dh < dl;
         dragging = true;
         pressX = mx;
@@ -91,7 +92,11 @@ public final class RangeSlider extends Widget {
             highEnd = mx > pressX;
             choosing = false;
         }
-        update(clamp((mx - x) / width));
+        double f = clamp((mx - x) / width);
+        // dragged past the other end: carry on with that one, so a grabbed end never pins against the other
+        if (!highEnd && f > highFraction.getAsDouble()) highEnd = true;
+        else if (highEnd && f < lowFraction.getAsDouble()) highEnd = false;
+        update(f);
     }
 
     @Override

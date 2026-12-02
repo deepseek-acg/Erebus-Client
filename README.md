@@ -167,12 +167,8 @@ player's:
 - crouching is the sneak key held down,
 - every click is the use key (or, to break a crystal or take a hit, the attack key), so the game sends its own
   packet for whatever its own crosshair hits,
-- W Tap holds and releases the forward key and restarts the sprint after the tap, which the game's own movement handling
-  turns into a sprint reset.
-
-W Tap is the one exception to "simulated input": after re-pressing the forward key it sets your client-side
-sprinting state back on, so a sprint you started by double-tapping W comes back. That is a player-state call, not a
-key press; the game still reports the sprint change itself, and nothing here builds a packet by hand.
+- W Tap holds and releases the forward key, then holds the sprint key for a moment after the tap, which the game's
+  own movement handling turns into a sprint reset (with its own checks for starting a sprint).
 
 The anchor and crystal modules turn the camera, so before clicking they predict the crosshair with
 the same raycast the game uses (`input/Crosshair`) and pick a point on the block face that the
@@ -222,7 +218,7 @@ The three share the camera, hotbar and keys through one lock (`input/InputLock`)
 clicks at a time, the automatic ones wait for each other, and pressing Auto Safe Anchor's key takes
 over from whatever is running. Trigger Bot, Auto P Crit and Auto Clicker only click while that lock is free, and
 Auto Clicker stands down while Trigger Bot has a target (with its Pause for Trigger Bot on). W Tap
-doesn't need the lock: it only lifts and presses the forward key and restarts the sprint after the tap.
+doesn't need the lock: it only lifts and presses the forward key and holds the sprint key after the tap.
 
 ### Crystal Aura
 
@@ -776,9 +772,9 @@ Clicks attack for you while your crosshair is on an opponent inside a distance r
   it (asked of the game itself, `LocalPlayer.raycastHitResult`), so a rolled miss can't start mining the block behind
   them or hit whoever is in front of them.
 - **Range.** One **Distance** slider with two ends (defaults 0–3 blocks, in 0.1-block steps): the low end is how
-  close someone may be to count, the high end how far. Distance is feet to feet in 3D, so height counts; the game's
-  reach runs from your eyes to their hitbox (about 3 for a sword or axe, a spear has its own, 5 in creative), so above
-  that early and miss clicks can't land.
+  close someone may be to count, the high end how far. Distance runs from your eyes to the nearest point of their
+  hitbox, the way the game measures reach (3 for a sword or axe, a spear has its own, 5 in creative), so the default
+  high end of 3 is exactly melee reach, and above it early and miss clicks can't land.
 - **Entering the range always gets a click.** The tick someone first comes inside the distance range with your
   crosshair on them, the next click is a hit attempt due at once, with no reaction time, so walking into the range is
   always answered (it still waits for the weapon to be charged, like every hit). While they stay inside, the usual
@@ -788,9 +784,11 @@ Clicks attack for you while your crosshair is on an opponent inside a distance r
   turning the view.
 - **Reaction and gaps.** A fresh random time between the two ends of the **Reaction** slider (rounded up to the next
   game tick) before each attempt after the entry one; a **Miss wait** (also rounded up to the next game tick) for a
-  rolled miss to find its moment; and a **Click gap** in ticks between clicks (a swing at nothing always waits the
-  game's own 10-tick pause plus one). Filters skip friends, teammates, invisible players, bots, creative players and,
-  unless Target mobs is on, mobs; Weapon only and Pause while eating keep it out of builds and meals.
+  rolled miss to find its moment; and a **Click gap** in ticks between clicks. It never clicks while you're using an
+  item (the game drops those clicks), or during the game's own pause after a swing at nothing while you hold left
+  click. Filters skip friends, teammates, invisible players, bots, creative players and, unless Target mobs is on,
+  mobs; Weapon only keeps it out of builds. The module list says why it's waiting (menu open, camera busy, using an
+  item, another module has the hands).
 - **Tuning example.** For "only click while they're in a 2.8–3 band, take a full hit at the entry, and crit as you
   fall": Distance 2.8–3, Miss chance 0, Early chance 0, Reaction 0–0 (the band lasts less than a tick at walking
   speed; a wider 2.5–3 band can take 0–40), Click gap 2. Let go of sprint: sprinting can't crit. A full hit only goes
@@ -811,11 +809,12 @@ goes through the game's own attack step and reach.
 - **Chance.** Each upward knockback (an opponent's hit, an explosion, a wind charge) rolls Chance once (default
   100%). A failed roll sits that knock-up out.
 - **When it waits.** It only clicks while you are actually falling (not still rising), your attack is at 95%
-  charge (past the game's 90% crit gate), and your crosshair is on a player within Max distance (never a teammate or a creative player). A crit cannot
-  happen in water, on a ladder, while blind, riding or in creative flight; an elytra descent can still crit, so it
-  waits through those and gives the p-crit up when you land or after 3 seconds. The hit itself stops your sprint on the server, so a held
-  sprint key doesn't stop the p-crit; a knock-up that didn't hurt you (an explosion or wind charge) doesn't reset
-  it, and a sprint that is still running on the server is a normal hit.
+  charge (past the game's 90% crit gate), and your crosshair is on a player within Max distance (never a teammate, a
+  name on Trigger Bot's Friends list or a creative player). A crit cannot happen in water, on a ladder, while
+  sprinting, blind, riding or in creative flight; an elytra descent can still crit, so it waits through those and
+  gives the p-crit up when you land or after 3 seconds. Being hit doesn't stop your sprint (only your own sprint hit
+  does), so while you're still sprinting it doesn't click: that would be a plain hit that spends the charge. While a
+  p-crit is armed and you're in the air, Trigger Bot holds its own click, so it doesn't spend the charge on the way up.
 - **Real clicks only.** It never turns the camera; the game's own crosshair decides who the click reaches, and its
   own reach still applies. Weapon only (on by default) waits for a sword, axe, spear, mace or trident in hand.
 - **With the other modules.** It takes the hands for its click, so Trigger Bot and Auto Clicker stand down for
@@ -835,9 +834,10 @@ and on the ground; a hit in the air leaves your movement alone.
 - **Only a real sprint reset.** It checks that you are actually holding W and sprinting when the hit lands, and
   it won't press W back if you let go while it taps. It pauses in screens and Freecam, and turning it off puts W
   back if you are still holding it.
-- **It brings sprint back.** After the tap it starts your sprint again, so a sprint you began by double-tapping W
-  comes back too; you don't need to hold the sprint key. A tap already on its way isn't postponed by more hits:
-  it finishes first, then the next hit can queue another, so Auto Clicker's fast clicks can't starve it.
+- **It brings sprint back.** After the tap it holds the sprint key for a couple of ticks, so a sprint you began by
+  double-tapping W comes back too; you don't need to hold the sprint key. With toggle sprint on, the game's own toggle
+  already brings it back. Only a charged hit (over 90%, the one with a sprint hit's knockback) gets a tap, so Auto
+  Clicker's spam clicks don't tap W every few ticks; a tap already on its way isn't postponed by more hits.
 - **With the other modules.** Trigger Bot and Auto Clicker's real attack clicks count as hits too, so they also
   reset your sprint after a grounded click. The module list shows `queued` while it waits and `tap` while W is up.
 

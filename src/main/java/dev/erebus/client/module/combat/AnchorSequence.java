@@ -210,7 +210,7 @@ public abstract class AnchorSequence extends Module {
         group("Camera");
         turnSpeed = add(new RangeSetting("Turn speed", "How fast the camera turns, in degrees per second: it starts at the high end and "
                 + "eases down to the low end as it lines up, so the last few degrees don't crawl.", 150, 1500, 5, 3000, 5)
-                .unit("°/s").legacy("min_speed", "max_speed"));
+                .unit("°/s").logScale().legacy("min_speed", "max_speed"));
         easing = add(new NumberSetting("Easing", "How quickly a turn closes in. Higher snaps, lower glides.", 26, 2, 50, 1));
         curve = add(new NumberSetting("Curve", "How much the path bows sideways instead of a straight line, like a hand moving a mouse.", 0.08, 0, 0.6, 0.05));
         overshootChance = add(new NumberSetting("Overshoot chance", "Chance a larger turn goes a little past the target and comes back.", 0, 0, 1, 0.05));
@@ -368,7 +368,8 @@ public abstract class AnchorSequence extends Module {
         }
         // a weak pull turns for longer: credit back the extra time each turning tick takes, so lowering Pull can't
         // make the sequence give up halfway through a turn (Pull 100 adds nothing)
-        if (MouseSim.active() && !MouseSim.returning()) turnCredit += (100.0 - pull.get()) / 100.0;
+        // only while actually turning: the settle hold (camera held still) isn't a slow turn and earns no extra time
+        if (MouseSim.active() && !MouseSim.returning() && !MouseSim.holdingCamera()) turnCredit += (100.0 - pull.get()) / 100.0;
         if (++ticksRunning > timeout.intValue() + (int) turnCredit) {
             abort("timed out");
             return;
@@ -714,6 +715,15 @@ public abstract class AnchorSequence extends Module {
         MouseSim.aim(mc.player.getYRot(), mc.player.getXRot(), profile(), true, pull.get() / 100.0);
         if (stillTicks < settleTicks.intValue()) return Action.AIMING;
         if (swapDelay.intValue() > 0 && (InputSim.selectedSlot() != slot || ticksRunning - swapTick < swapDelay.intValue())) return Action.AIMING;
+        if (sneaking) {
+            // the crouch has to still be there: a screen opening (which lets go of every key) or the player letting go
+            // of Shift would turn this click into a standing one, which sets the charged anchor off without its shield
+            if (!InputSim.sneakKeyDown()) {
+                pressSneak(); // the delay starts over from the new press
+                return Action.AIMING;
+            }
+            if (!mc.player.isShiftKeyDown()) return Action.AIMING; // pressed, not crouching yet
+        }
         if (sneaking ? ticksRunning - sneakTick < sneakDelay.intValue() : ticksRunning - standTick < standDelay.intValue()) return Action.AIMING;
         if (!InputSim.use()) {
             abort("the use key isn't bound");

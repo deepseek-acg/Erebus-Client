@@ -1,5 +1,6 @@
 package dev.erebus.client.module.combat;
 
+import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.MouseSim;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
@@ -196,7 +197,9 @@ public final class AimAssist extends Module {
 
     @Override
     public String suffix() {
-        return target != null ? target.getName().getString() : why;
+        if (target == null) return why;
+        String paused = pausedWhy; // set by the frame that last tried to pull
+        return paused != null ? target.getName().getString() + " · " + paused : target.getName().getString();
     }
 
     // =====================================================================================================
@@ -227,9 +230,9 @@ public final class AimAssist extends Module {
             if (!(e instanceof LivingEntity le) || e == mc.player) continue;
             if (!(le instanceof Player) && !(mobs.get() && le instanceof Enemy)) continue;
             if (le == released && now < releasedUntil) continue;
-            if (!valid(le, reach, friendNames)) continue;
             double angle = Targets.angleTo(le);
-            if (angle > fov.get() / 2) continue;
+            if (angle > fov.get() / 2) continue; // the cheap cone check first: valid() casts line-of-sight rays
+            if (!valid(le, reach, friendNames)) continue;
             inCone++;
             double score = switch (priority.get()) {
                 case "Distance" -> mc.player.distanceTo(le);
@@ -343,14 +346,25 @@ public final class AimAssist extends Module {
 
     /** Whether helping is allowed right now (hands free, right item, no screen...). */
     private boolean allowed() {
-        if (mc.player == null || mc.screen != null || !mc.mouseHandler.isMouseGrabbed()) return false;
-        if (dev.erebus.client.module.render.Freecam.active() != null) return false;
-        if (MouseSim.active()) return false; // another module is turning the camera
-        if (attackHeld.get() && !mc.options.keyAttack.isDown()) return false;
+        pausedWhy = pauseReason();
+        return pausedWhy == null;
+    }
+
+    /** Why the pull is held back this frame (for the module list), or null when it may pull. */
+    private volatile String pausedWhy;
+
+    private String pauseReason() {
+        if (mc.player == null || mc.screen != null || !mc.mouseHandler.isMouseGrabbed()) return "menu open";
+        if (dev.erebus.client.module.render.Freecam.active() != null) return "freecam";
+        if (MouseSim.active()) return "camera busy"; // another module is turning the camera
+        // a sequence (Crystal Aura, Anchor Aura...) between its turns: pulling now drags the crosshair off the block
+        // it is about to click, and its next stage has to turn back
+        if (InputLock.heldByOther(this)) return InputLock.holderName() + " working";
+        if (attackHeld.get() && !mc.options.keyAttack.isDown()) return "hold attack";
         int proj = projectile();
-        if (weaponsOnly.get() && proj == 0 && !Targets.weapon(mc.player.getMainHandItem())) return false;
-        if (pauseEating.get() && mc.player.isUsingItem() && proj == 0) return false;
-        return true;
+        if (weaponsOnly.get() && proj == 0 && !Targets.weapon(mc.player.getMainHandItem())) return "no weapon";
+        if (pauseEating.get() && mc.player.isUsingItem() && proj == 0) return "using an item";
+        return null;
     }
 
     /** One step of an Ornstein-Uhlenbeck process with spread 1 and time constant {@code tau} seconds. */
@@ -438,10 +452,11 @@ public final class AimAssist extends Module {
         ItemStack use = mc.player.getUseItem();
         if (mc.player.isUsingItem() && use.getItem() instanceof BowItem) return 1;
         if (mc.player.isUsingItem() && use.is(Items.TRIDENT)) return 2;
-        for (ItemStack s : new ItemStack[]{mc.player.getMainHandItem(), mc.player.getOffhandItem()}) {
-            if (s.getItem() instanceof CrossbowItem && CrossbowItem.isCharged(s)) return 1;
-        }
-        return 0;
+        return charged(mc.player.getMainHandItem()) || charged(mc.player.getOffhandItem()) ? 1 : 0;
+    }
+
+    private static boolean charged(ItemStack s) {
+        return s.getItem() instanceof CrossbowItem && CrossbowItem.isCharged(s);
     }
 
     /** Launch speed of the projectile ready to fire, in blocks per tick, or 0. */

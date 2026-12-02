@@ -29,6 +29,13 @@ public final class InputLock {
     }
 
     /** True if someone else holds the lock. */
+    /** Who has the hands right now, by name when it's a module, for status lines; null when nobody. */
+    public static String holderName() {
+        Object o = owner;
+        if (o == null) return null;
+        return o instanceof dev.erebus.client.module.Module m ? m.name : o.getClass().getSimpleName();
+    }
+
     public static boolean heldByOther(Object who) {
         return owner != null && owner != who;
     }

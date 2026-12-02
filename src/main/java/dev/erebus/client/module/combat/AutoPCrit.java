@@ -18,16 +18,14 @@ import java.util.concurrent.ThreadLocalRandom;
 
 /**
  * P-crits (punish crits): the opponent's hit knocks you into the air, and while you fall this clicks attack at them
- * for the 1.5x crit. The hit that knocks you up also stops your sprint on the server, so a client that still thinks
- * it is sprinting doesn't hold the p-crit up; a p-crit wants them close, and the module waits for your weapon to
- * charge, your crosshair to be on them and your fall to begin.
+ * for the 1.5x crit. A p-crit wants them close, and the module waits for your weapon to charge, your crosshair to be
+ * on them and your fall to begin.
  *
  * <p>Real attack clicks only: it never aims, never turns the camera and never touches your sprint. A level or
- * downward knock-up, a hit that can't crit (water, climbing, blindness, riding or creative flight), a landed
- * player or a wait longer than 3 seconds gives that p-crit up; an elytra descent can still crit. The hit stops your
- * sprint on the server, so the client's own sprint flag doesn't hold the click up; a sprint that is still running on
- * the server is a normal hit. Chance decides per knock-up whether it tries; the game's own reach still limits the
- * click.
+ * downward knock-up, a hit that can't crit (water, climbing, sprinting, blindness, riding or creative flight), a
+ * landed player or a wait longer than 3 seconds gives that p-crit up; an elytra descent can still crit. Being hit
+ * doesn't stop your sprint (only your own sprint hit does), so while you sprint the click would be a plain hit and is
+ * not sent. Chance decides per knock-up whether it tries; the game's own reach still limits the click.
  */
 public final class AutoPCrit extends Module {
     private static AutoPCrit instance;
@@ -147,9 +145,21 @@ public final class AutoPCrit extends Module {
         reset(); // one p-crit per knock-up
     }
 
+    /**
+     * Whether a p-crit is armed and you're in the air for it: Trigger Bot holds its own click meanwhile, so it doesn't
+     * spend the charge on the way up that this fall's crit needs.
+     */
+    public static boolean waiting() {
+        AutoPCrit m = instance;
+        return m != null && m.isEnabled() && m.armed && mc.player != null && !mc.player.onGround();
+    }
+
     /** Whether the hands and the view are free for the click right now. */
     private boolean ready() {
         if (mc.screen != null || !mc.mouseHandler.isMouseGrabbed()) return false;
+        // the game drops attack clicks while an item is in use or right after a swing at nothing: the p-crit would
+        // be spent on a click that never went out
+        if (mc.player.isUsingItem() || ((dev.erebus.client.mixin.MinecraftAccess) mc).erebus$missTime() > 0) return false;
         if (mc.player.isSpectator() || mc.player.isDeadOrDying() || mc.player.isHandsBusy()) return false;
         if (Freecam.active() != null) return false;
         if (MouseSim.active()) return false; // another module is turning the view: the click would go at a view it is still moving
@@ -162,13 +172,12 @@ public final class AutoPCrit extends Module {
     }
 
     /**
-     * The game's crit rule, minus the fall itself and minus the client's sprint flag: the hit stops sprint on the
-     * server, so the client still showing a sprint must not give the p-crit up. A sprint that is really still running
-     * on the server turns the click into a normal hit instead.
+     * The game's crit rule minus the fall itself. Sprint counts: being hit doesn't stop it (the client's flag is the
+     * server's, and your own sprint hit clears both), and a sprinting click is a plain hit that spends the charge.
      */
     private boolean canCrit() {
         Player p = mc.player;
-        return !p.onClimbable() && !p.isInWater() && !p.isMobilityRestricted() && !p.isPassenger()
+        return !p.onClimbable() && !p.isInWater() && !p.isMobilityRestricted() && !p.isPassenger() && !p.isSprinting()
                 && !p.getAbilities().flying; // elytra flight can still crit: the game does not check isFallFlying
     }
 
@@ -178,7 +187,8 @@ public final class AutoPCrit extends Module {
         if (!(hit instanceof EntityHitResult e)) return null;
         if (!(e.getEntity() instanceof Player p) || p == mc.player) return null;
         if (!p.isAlive() || p.isDeadOrDying() || p.isRemoved() || p.isSpectator()) return null;
-        if (p.isCreative() || mc.player.isAlliedTo(p)) return null; // not an opponent: a creative player can't be hurt, a teammate shouldn't be hit
+        // not an opponent: a creative player can't be hurt; teammates and Trigger Bot's Friends aren't hit
+        if (p.isCreative() || TriggerBot.spared(p)) return null;
         return mc.player.distanceTo(p) <= maxDistance.get() ? p : null;
     }
 

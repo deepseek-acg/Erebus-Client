@@ -73,6 +73,9 @@ public final class WTap extends Module {
         WTap m = instance;
         if (m == null || !m.isEnabled() || player != mc.player || !(target instanceof LivingEntity)) return;
         if (!m.ready() || !m.canLift()) return; // only a grounded sprint with W held
+        // only a full hit's knockback is what a tap resets for: Auto Clicker's spam clicks would otherwise tap W
+        // every few ticks and just slow you down (this runs before the hit resets the charge)
+        if (player.getAttackStrengthScale(0.5f) <= 0.9f) return;
         switch (m.phase) {
             case PENDING, TAPPING -> {
                 return; // a tap is already on its way: more hits must not postpone it
@@ -136,6 +139,7 @@ public final class WTap extends Module {
         phase = Phase.TAPPING;
         dueAt = now + roll(tapHold.get(), 10);
         restoreTicks = 0; // the lift ends any restore: a sprint can't be put back while W is up
+        releaseSprint();
         mc.options.keyUp.setDown(false);
     }
 
@@ -158,12 +162,17 @@ public final class WTap extends Module {
      * finishes first, it carries on as {@link Phase#PENDING}.
      */
     private void restoring(long now) {
-        if (mc.player.onGround() && InputSim.heldPhysically(mc.options.keyUp) && canResumeSprint()) {
-            mc.player.setSprinting(true);
+        if (mc.player.onGround() && InputSim.heldPhysically(mc.options.keyUp) && canResumeSprint()
+                && !mc.options.toggleSprint().get()) {
+            // the sprint key, not the sprint flag: the game starts the sprint itself, with its own checks (a wall in
+            // front, moving too slowly). With toggle sprint the game keeps the sprint key's state already.
+            mc.options.keySprint.setDown(true);
+            sprintPressed = true;
             restoreTicks--;
         } else {
             restoreTicks = 0;
         }
+        if (restoreTicks <= 0) releaseSprint();
         if (dueAt != 0) {
             if (!canLift()) {
                 dueAt = 0; // the queued tap no longer makes sense; a restore still under way carries on
@@ -195,6 +204,16 @@ public final class WTap extends Module {
         return Freecam.active() == null;
     }
 
+    /** Whether the restore is holding the sprint key down. */
+    private boolean sprintPressed;
+
+    /** Lets go of the sprint key the restore pressed, unless you're holding it yourself. */
+    private void releaseSprint() {
+        if (!sprintPressed) return;
+        sprintPressed = false;
+        mc.options.keySprint.setDown(InputSim.heldPhysically(mc.options.keySprint));
+    }
+
     /** Back to doing nothing, without touching W. */
     private void reset() {
         phase = Phase.IDLE;
@@ -205,6 +224,7 @@ public final class WTap extends Module {
     /** Drops whatever the tap was doing and, if W is up, puts it back when you're still holding it. */
     private void cancel() {
         boolean wasTapping = phase == Phase.TAPPING;
+        releaseSprint();
         reset();
         if (wasTapping && mc.player != null && mc.screen == null && InputSim.heldPhysically(mc.options.keyUp)) {
             mc.options.keyUp.setDown(true);
