@@ -65,49 +65,69 @@ public final class HudEditorScreen extends UiScreen {
         List<String> presets = new ArrayList<>(HudManager.PRESETS.keySet());
         int bh = 16;
         int gap = 3;
-        int title = 74;
-        int total = title;
-        int[] widths = new int[presets.size()];
-        for (int i = 0; i < presets.size(); i++) {
-            widths[i] = font.width(presets.get(i)) + 14;
-            total += widths[i] + gap;
-        }
+        int margin = 6;
+        int titleW = font.width("HUD editor") + 16 <= width - 24 ? font.width("HUD editor") + 16 : 0;
         int resetW = font.width("Reset") + 14;
         int doneW = font.width("Done") + 18;
-        total += 6 + resetW + gap + doneW;
-        int x = (width - total) / 2;
-        int y = 6;
-        int barX = x - 6;
-        int barW = total + 12;
+        int maxRight = width - margin;
+        // presets, reset and done wrap onto another row instead of running off a narrow window
+        int count = presets.size() + 2;
+        int[] widths = new int[count];
+        int[] xs = new int[count];
+        int[] ys = new int[count];
+        for (int i = 0; i < presets.size(); i++) widths[i] = font.width(presets.get(i)) + 14;
+        widths[count - 2] = resetW;
+        widths[count - 1] = doneW;
+        int row = 0;
+        int contentRight = margin + titleW;
+        int x = margin + titleW;
+        for (int i = 0; i < count; i++) {
+            int w = widths[i];
+            if (x > margin + titleW && x + w > maxRight) {
+                row++;
+                x = margin + titleW;
+            }
+            w = Math.max(24, Math.min(w, maxRight - x));
+            // even a button wider than the whole window stays inside it
+            w = Math.min(w, Math.max(1, width));
+            if (x + w > width) x = Math.max(0, width - w);
+            xs[i] = x;
+            ys[i] = 6 + row * (bh + gap);
+            widths[i] = w;
+            contentRight = Math.max(contentRight, x + w);
+            x += w + gap;
+        }
+        // compact and centered when everything fits, wider only when the buttons had to wrap
+        int barW = Math.min(width, Math.max(24, contentRight + margin));
+        int barX = Math.max(0, (width - barW) / 2);
+        for (int i = 0; i < count; i++) xs[i] += barX;
+        int barY = 2;
+        int barH = (row + 1) * (bh + gap) - gap + 8;
         toolbar.clear();
-        toolbar.add(root.add(new Drawable(barX, y - 4, barW, bh + 8, (ui, self, mx, my) -> {
+        toolbar.add(root.add(new Drawable(barX, barY, barW, barH, (ui, self, mx, my) -> {
             int r = ui.theme.radius;
             if (ui.theme.shadow) Render2D.shadow(ui.g, self.x, self.y, self.width, self.height, r, 6, 0x80000000);
             ui.round(self.x, self.y, self.width, self.height, r, ui.theme.background());
             ui.border(self.x, self.y, self.width, self.height, r, ui.theme.border());
-            ui.textBold("HUD editor", self.x + 8, Ui.centerY(self.y, self.height), ui.theme.text());
+            if (titleW > 0) ui.textBold("HUD editor", self.x + 8, Ui.centerY(self.y, self.height), ui.theme.text());
         })));
-        int bx = x + title;
         for (int i = 0; i < presets.size(); i++) {
             String name = presets.get(i);
-            toolbar.add(root.add(new Button(bx, y, widths[i], bh, name, Button.Style.SECONDARY, () -> {
+            toolbar.add(root.add(new Button(xs[i], ys[i], widths[i], bh, name, Button.Style.SECONDARY, () -> {
                 hud.applyPreset(name);
                 selected = null;
             }).active(() -> name.equals(hud.preset()))));
-            bx += widths[i] + gap;
         }
-        bx += 6;
-        toolbar.add(root.add(new Button(bx, y, resetW, bh, "Reset", Button.Style.GHOST, () -> {
+        toolbar.add(root.add(new Button(xs[count - 2], ys[count - 2], widths[count - 2], bh, "Reset", Button.Style.GHOST, () -> {
             hud.resetLayout();
             Notifications.info("HUD", "layout reset");
         })));
-        bx += resetW + gap;
-        toolbar.add(root.add(new Button(bx, y, doneW, bh, "Done", Button.Style.PRIMARY, this::onClose)));
-        toolbarBottom = y + bh + 4;
+        toolbar.add(root.add(new Button(xs[count - 1], ys[count - 1], widths[count - 1], bh, "Done", Button.Style.PRIMARY, this::onClose)));
+        toolbarBottom = barY + barH;
 
         toolbar.add(root.add(new Drawable(0, toolbarBottom + 4, width, 10, (ui, self, mx, my) ->
-                ui.textCentered("Drag to move · Alt: free move · Arrows: nudge · Right-click: hide · H: toolbar",
-                        width / 2, self.y, Colors.mulAlpha(ui.theme.text(), 0.85f)))));
+                ui.textCentered(ui.ellipsize("Drag to move · Alt: free move · Arrows: nudge · Right-click: hide · H: toolbar",
+                        width - 16), width / 2, self.y, Colors.mulAlpha(ui.theme.text(), 0.85f)))));
     }
 
     @Override
@@ -145,17 +165,19 @@ public final class HudEditorScreen extends UiScreen {
             int outline = hot ? t.accent() : Colors.withAlpha(t.accent(), 0x90);
             Render2D.dashedOutline(ui.g, e.x - 2, e.y - 2, e.width + 4, e.height + 4, outline, 3);
             if (e == dragging) {
-                String info = "anchored " + e.anchorLabel() + " · " + e.offX + ", " + e.offY;
-                int iw = ui.width(info) + 8;
+                String info = ui.ellipsize("anchored " + e.anchorLabel() + " · " + e.offX + ", " + e.offY, Math.max(24, width - 8));
+                int iw = Math.min(width, ui.width(info) + 8);
                 int iy = e.y + e.height + 4 + 11 <= height ? e.y + e.height + 4 : e.y - 30;
+                iy = Math.max(0, Math.min(height - 11, iy));
                 int ix = Math.max(0, Math.min(width - iw, e.x - 2));
                 ui.round(ix, iy, iw, 11, 2, Colors.withAlpha(0x000000, 0xB0));
                 ui.text(info, ix + 4, iy + 2, t.text());
             }
             if (hot) {
-                String label = e.name;
-                int lw = ui.width(label) + 8;
+                String label = ui.ellipsize(e.name, Math.max(24, width - 8));
+                int lw = Math.min(width, ui.width(label) + 8);
                 int ly = e.y - 15 >= 0 ? e.y - 15 : e.y + e.height + 4;
+                ly = Math.max(0, Math.min(height - 11, ly));
                 int lx = Math.max(0, Math.min(width - lw, e.x - 2));
                 ui.round(lx, ly, lw, 11, 2, t.accent());
                 ui.text(label, lx + 4, ly + 2, t.onAccent());

@@ -19,6 +19,7 @@ import java.util.List;
 public final class HudPage extends Page {
     private HudElement selected;
     private String shownElement;
+    private boolean revealedSelection;
 
     public HudPage(DashboardScreen screen) {
         super(screen);
@@ -47,6 +48,12 @@ public final class HudPage extends Page {
     }
 
     @Override
+    public void onShown() {
+        // coming back to the page rebuilds the list at the top, so bring the remembered selection into view again
+        revealedSelection = false;
+    }
+
+    @Override
     public void build(Container root, int x, int y, int w, int h) {
         HudManager hud = Erebus.hud();
         if (selected == null) {
@@ -59,11 +66,17 @@ public final class HudPage extends Page {
         int lx = x + 6;
         int lw = DashboardScreen.LIST - 12;
         root.add(new Button(lx, y + 6, lw, 20, "Open HUD editor", Button.Style.PRIMARY, screen::openHudEditor));
-        int ry = y + 32;
-        dev.erebus.client.gui.widget.Glide glide = root.add(new dev.erebus.client.gui.widget.Glide("list:hud", lx, ry, lw, 20));
+        // the list is longer than the page on a full layout: keep it in its own clipped, scrolling column
+        ScrollPanel list = root.add(new ScrollPanel(lx, y + 32, lw, h - 34).key("hud:list"));
+        int ry = y + 34;
+        dev.erebus.client.gui.widget.Glide glide = list.add(new dev.erebus.client.gui.widget.Glide("list:hud", lx, ry, lw, 20));
+        int selectedY = -1;
         for (HudElement e : hud.all()) {
-            if (e == selected) glide.at(ry);
-            root.add(new ListRow(lx, ry, lw, 20, e.name, () -> e == selected, e::isEnabled,
+            if (e == selected) {
+                glide.at(ry);
+                selectedY = ry;
+            }
+            list.add(new ListRow(lx, ry, lw, 20, e.name, () -> e == selected, e::isEnabled,
                     () -> {
                         selected = e;
                         screen.rebuild();
@@ -71,15 +84,20 @@ public final class HudPage extends Page {
                     () -> hud.setEnabled(e, !e.isEnabled())).glided());
             ry += 21;
         }
+        // a remembered selection near the bottom of the list should be visible when the page opens
+        if (!revealedSelection) {
+            if (selectedY >= 0) list.ensureVisible(selectedY, 20);
+            revealedSelection = true;
+        }
         ry += 6;
-        ry = SettingsBuilder.section(root, "Layout presets", lx + 2, ry, lw - 4);
+        ry = SettingsBuilder.section(list, "Layout presets", lx + 2, ry, lw - 4);
         List<String> names = new ArrayList<>(HudManager.PRESETS.keySet());
         int bw = (lw - 4) / 2;
         for (int i = 0; i < names.size(); i++) {
             String name = names.get(i);
             int bx = lx + (i % 2) * (bw + 4);
             int by = ry + (i / 2) * 22;
-            root.add(new Button(bx, by, bw, 18, name, Button.Style.SECONDARY, () -> {
+            list.add(new Button(bx, by, bw, 18, name, Button.Style.SECONDARY, () -> {
                 hud.applyPreset(name);
                 Notifications.info("HUD", name + " preset applied");
             }).active(() -> name.equals(hud.preset())));

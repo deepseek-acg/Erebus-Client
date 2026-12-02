@@ -84,7 +84,10 @@ public final class DashboardScreen extends UiScreen {
     }
 
     public void show(Page page) {
-        if (page != current) pageIn.snap(0f);
+        if (page != current) {
+            pageIn.snap(0f);
+            page.onShown();
+        }
         pageIn.target(1f);
         current = page;
         lastPageId = page.id();
@@ -172,28 +175,37 @@ public final class DashboardScreen extends UiScreen {
 
         Page page = search.isBlank() ? current : searchPage;
         SlideIn content = root.add(new SlideIn());
+        content.bounds(SIDE, TOP, W - SIDE, H - TOP);
         page.build(content, SIDE, TOP, W - SIDE, H - TOP);
     }
 
     private final Anim pageIn = new Anim(1f, 11f);
 
-    /** Page content, fading in and sliding over a few pixels when the page changes. */
+    /**
+     * Page content, fading in and sliding over a few pixels when the page changes. Clipped to the window's content
+     * area, so a page that is longer than the window can never draw over the sidebar or past the frame.
+     */
     private final class SlideIn extends Container {
         @Override
         public void render(Ui ui, int mx, int my) {
-            float p = pageIn.update(ui.dt);
-            float off = (1f - p) * 14f;
-            if (off < 0.05f) {
-                super.render(ui, mx, my);
-                return;
+            ui.g.enableScissor(x, y, x + width, y + height);
+            try {
+                float p = pageIn.update(ui.dt);
+                float off = (1f - p) * 14f;
+                if (off < 0.05f) {
+                    super.render(ui, mx, my);
+                    return;
+                }
+                float before = ui.alpha;
+                ui.alpha *= p * p * (3 - 2 * p);
+                ui.g.pose().pushMatrix();
+                ui.g.pose().translate(off, 0);
+                super.render(ui, mx - Math.round(off), my);
+                ui.g.pose().popMatrix();
+                ui.alpha = before;
+            } finally {
+                ui.g.disableScissor();
             }
-            float before = ui.alpha;
-            ui.alpha *= p * p * (3 - 2 * p);
-            ui.g.pose().pushMatrix();
-            ui.g.pose().translate(off, 0);
-            super.render(ui, mx - Math.round(off), my);
-            ui.g.pose().popMatrix();
-            ui.alpha = before;
         }
     }
 
