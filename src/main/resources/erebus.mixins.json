@@ -24,6 +24,8 @@
     "XRayFluidMixin",
     "BlockUpdateMixin",
     "ActivityPacketsMixin",
+    "AttackMixin",
+    "KnockbackMixin",
     "MinecraftAccess"
   ],
   "injectors": {

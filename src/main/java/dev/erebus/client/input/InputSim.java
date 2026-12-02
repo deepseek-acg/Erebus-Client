@@ -59,6 +59,29 @@ public final class InputSim {
         return InputConstants.isKeyDown(mc().getWindow(), bound.getValue());
     }
 
+    /** Whether the player is physically holding a binding's key, whatever its simulated state says. */
+    public static boolean heldPhysically(KeyMapping mapping) {
+        InputConstants.Key key = KeyBindingHelper.getBoundKeyOf(mapping);
+        if (key == null || key.equals(InputConstants.UNKNOWN)) return false;
+        long window = mc().getWindow().handle();
+        if (key.getType() == InputConstants.Type.MOUSE) {
+            return org.lwjgl.glfw.GLFW.glfwGetMouseButton(window, key.getValue())
+                    == org.lwjgl.glfw.GLFW.GLFW_PRESS;
+        }
+        if (key.getType() == InputConstants.Type.SCANCODE) {
+            // GLFW has no query by scancode, so find the key token with that scancode and ask for its physical state.
+            for (int code = org.lwjgl.glfw.GLFW.GLFW_KEY_SPACE; code <= org.lwjgl.glfw.GLFW.GLFW_KEY_LAST; code++) {
+                if (org.lwjgl.glfw.GLFW.glfwGetKeyScancode(code) == key.getValue()
+                        && org.lwjgl.glfw.GLFW.glfwGetKey(window, code) == org.lwjgl.glfw.GLFW.GLFW_PRESS) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        if (key.getType() != InputConstants.Type.KEYSYM) return mapping.isDown();
+        return InputConstants.isKeyDown(mc().getWindow(), key.getValue());
+    }
+
     // ---------------------------------------------------------------- inside screens (inventory)
 
     /**

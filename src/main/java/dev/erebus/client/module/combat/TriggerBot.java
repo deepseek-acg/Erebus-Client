@@ -26,15 +26,23 @@ import java.util.concurrent.ThreadLocalRandom;
  * attack key is pressed and the game's own attack step does the rest, with the view and the crosshair it already has.
  * Nothing is aimed for you, so it never takes the camera.
  *
- * <p>Every click is rolled as one of three shots. A <b>hit</b> waits until your weapon is charged, so the click lands at
- * full damage. An <b>early</b> shot goes out before the charge is full (a weak hit), or at them past your reach (no hit
- * at all). A <b>miss</b> is a swing sent while your crosshair is beside them, inside the Miss cone of their body, or on
+ * <p>Every click is rolled as one of three shots. A <b>hit</b> waits until your weapon is at 95% charge, the module's
+ * charged threshold, so the click lands at near-full damage and clears the game's 90% crit gate. An <b>early</b> shot goes
+ * out on its reaction, usually before the charge is full (a weak hit), or at them past your reach (no hit at all). A
+ * <b>miss</b> is a swing sent while your crosshair is beside them, inside the Miss cone of their body, or on
  * them but past your reach, so it goes past them. A miss needs the game's own crosshair to be off them: if your aim
  * stays on them for the Miss wait, that click is given up rather than landing as a hit, so a rolled miss is never
  * turned into a hit. A miss or an early swing at air only goes out when the crosshair has nothing else under it (no
  * block to start mining, no other entity to hit), checked with the game's own raycast. The two chances are rolled in
  * that order, and whatever is left is a hit. The reaction to aiming at someone, and every click after, is a fresh
  * random time.
+ *
+ * <p>With Wait for crit on, a hit or an early swing that could land is also held while the player is in the air and
+ * the game could still count a crit: the click waits for the falling part of the jump and for the weapon to charge (the
+ * game's own rule), so it lands as a crit instead of a weak hit on the way up. Misses are never held. A crit that
+ * cannot happen this airtime (water, climbing, sprinting, blindness, riding or creative flight) does not hold the click.
+ * Sprinting can't crit, so let go of sprint before you jump; the hold gives up after 2 s without a crit (levitation),
+ * and riding doesn't hold at all.
  */
 public final class TriggerBot extends Module {
     private static TriggerBot instance;
@@ -44,14 +52,17 @@ public final class TriggerBot extends Module {
 
     /** Ticks the game ignores attack clicks after a swing at nothing: its own 10, plus one for the tick it lands on. */
     private static final int MISS_PENALTY = 11;
-    /** Attack charge at which a click is a full hit. */
+    /** Attack charge at which a click is held: above the game's 0.9 crit gate, at near-full damage. */
     private static final float CHARGED = 0.95f;
+    /** Ticks a held hit or early swing waits for a crit before going out without one (2 s). */
+    private static final int MAX_CRIT_WAIT = 40;
 
     private final NumberSetting minDistance;
     private final NumberSetting maxDistance;
     private final NumberSetting missChance;
     private final NumberSetting earlyChance;
     private final NumberSetting missCone;
+    private final BoolSetting waitForCrit;
     private final NumberSetting reactionMin;
     private final NumberSetting reactionMax;
     private final NumberSetting missWait;
@@ -78,6 +89,8 @@ public final class TriggerBot extends Module {
     private long rerollAt;
     /** Ticks left before another click: the Click gap, or the game's longer pause after a swing at nothing. */
     private int gapTicks;
+    /** Ticks spent holding a click for a crit this airtime; the hold gives up after {@link #MAX_CRIT_WAIT}. */
+    private int critWaitTicks;
     private String why;
 
     public TriggerBot() {
@@ -87,27 +100,35 @@ public final class TriggerBot extends Module {
                 + "Auto Clicker stands down while Trigger Bot has a target (with its Pause for Trigger Bot on).",
                 Category.COMBAT);
         group("Trigger");
-        minDistance = add(new NumberSetting("Min distance", "Don't click for anyone closer than this. 0 = no minimum.",
-                0, 0, 12, 0.5).unit(" blocks"));
-        maxDistance = add(new NumberSetting("Max distance", "Only click for opponents within this many blocks of you. Your real reach is about 3, "
-                + "so above that the swings go out too early to land.", 3, 0.5, 12, 0.5).unit(" blocks"));
-        missChance = add(new NumberSetting("Miss chance", "Chance that a click is a miss: a swing sent while your crosshair is beside them "
-                + "(inside the Miss cone) or on them but past your reach, so it goes past. A miss needs your crosshair off them; if it "
-                + "stays on them for Miss wait, that click is given up instead of landing as a hit.", 10, 0, 100, 5).unit("%"));
-        earlyChance = add(new NumberSetting("Early chance", "Chance that a click is early: it goes out the moment your crosshair is on them, before "
-                + "your weapon is charged (a weak hit), or beyond your reach (no hit at all).", 10, 0, 100, 5).unit("%"));
+        minDistance = add(new NumberSetting("Min distance", "Don't click for anyone closer than this, measured feet to feet in 3D (so height "
+                + "counts). 0 = no minimum.", 0, 0, 12, 0.1).unit(" blocks"));
+        maxDistance = add(new NumberSetting("Max distance", "Only click for opponents within this many blocks of you, feet to feet. A sword or axe "
+                + "reaches about 3 blocks from your eyes to their hitbox, so past that early and miss clicks can't land.", 3, 0.1, 12, 0.1)
+                .unit(" blocks"));
+        missChance = add(new NumberSetting("Miss chance", "Chance that a click is rolled as a miss: a swing beside their body inside the Miss cone, "
+                + "with nothing else under the crosshair. A miss is given up if your aim stays on them for Miss wait; it is never "
+                + "turned into a hit.", 10, 0, 100, 1).unit("%"));
+        earlyChance = add(new NumberSetting("Early chance", "Chance that a click is an early swing: as soon as the reaction has passed and your "
+                + "crosshair is on them, usually before the weapon is charged (a weak hit), or at them past your reach (no hit). "
+                + "With Wait for crit on in the air, it is held for the charged, falling crit instead.", 10, 0, 100, 1)
+                .unit("%"));
         missCone = add(new NumberSetting("Miss cone", "How far off their body your crosshair may be for a miss click: degrees outside the "
                 + "hitbox.", 8, 2, 40, 1).unit("°"));
+        waitForCrit = add(new BoolSetting("Wait for crit", "Hold a hit or an early swing while you're in the air and a crit is still possible, so a "
+                + "jump becomes a full crit when you're falling and the weapon is charged. Misses aren't held; a crit that can't happen this "
+                + "airtime (water, climbing, sprinting, blindness, riding or creative flight) doesn't hold the click. Sprinting can't crit, so "
+                + "let go of sprint before you jump; the hold gives up after 2 s without a crit (levitation), and riding doesn't hold at all.",
+                true));
         group("Timing");
-        reactionMin = add(new NumberSetting("Min reaction", "Shortest time between aiming at someone and the click.", 40, 0, 500, 5)
-                .unit(" ms"));
-        reactionMax = add(new NumberSetting("Max reaction", "Longest reaction time; a new one is picked for every click.", 120, 0, 500, 5)
-                .unit(" ms"));
+        reactionMin = add(new NumberSetting("Min reaction", "Shortest delay between picking someone and the click attempt. Clicks only go out on game "
+                + "ticks, so the delay is rounded up to the next 50 ms.", 40, 0, 500, 1).unit(" ms"));
+        reactionMax = add(new NumberSetting("Max reaction", "Longest reaction time; a new one is picked for every attempt (a new target, or after each "
+                + "click) and rounded up to the next game tick.", 120, 0, 500, 1).unit(" ms"));
         missWait = add(new NumberSetting("Miss wait", "How long a miss waits for your aim to move off them before the click is given up. "
-                + "It is never turned into a hit: keeping the crosshair on them just means that click doesn't go out.", 250, 0, 500, 25)
+                + "Clicks only go out on game ticks, so it is rounded up to the next 50 ms; it is never turned into a hit.", 250, 0, 500, 5)
                 .unit(" ms"));
-        clickGap = add(new NumberSetting("Click gap", "Ticks after a click before the next one can go out. The game's own pause after a "
-                + "swing at nothing is always waited out, one tick longer than the pause itself.", 2, 0, 20, 1).unit(" ticks"));
+        clickGap = add(new NumberSetting("Click gap", "Ticks after a click before the next one can go out. A swing at nothing always waits the "
+                + "game's own 10-tick pause plus one, whatever this says.", 2, 0, 20, 1).unit(" ticks"));
         group("Weapon");
         weaponsOnly = add(new BoolSetting("Weapon only", "Only click with a sword, axe, spear, mace or trident in hand.", true));
         pauseUsing = add(new BoolSetting("Pause while eating", "No clicks while you're eating, drinking, blocking or otherwise using an item.",
@@ -156,6 +177,7 @@ public final class TriggerBot extends Module {
         dueAt = 0;
         rerollAt = 0;
         gapTicks = 0;
+        critWaitTicks = 0;
         why = null;
     }
 
@@ -163,7 +185,10 @@ public final class TriggerBot extends Module {
     public String suffix() {
         if (mc.player == null) return null;
         LivingEntity t = target;
-        if (t != null) return String.format(Locale.ROOT, "%s %.1fm", t.getName().getString(), mc.player.distanceTo(t));
+        if (t != null) {
+            String s = String.format(Locale.ROOT, "%s %.1fm", t.getName().getString(), mc.player.distanceTo(t));
+            return holdingCrit() || waitingForCharge() ? s + " · crit" : s;
+        }
         return why;
     }
 
@@ -177,6 +202,7 @@ public final class TriggerBot extends Module {
             forget();
             return;
         }
+        if (mc.player.onGround()) critWaitTicks = 0; // only landing starts a new hold over
         long now = System.nanoTime();
         if (gapTicks > 0) gapTicks--;
         if (!ready()) {
@@ -196,6 +222,7 @@ public final class TriggerBot extends Module {
             roll(now);
         }
         targetTick = mc.player.tickCount;
+        if (holdingCrit() && aimedAt(aim)) critWaitTicks++; // the hold only grows while it is on them
         if (now < dueAt) return;
         if (fire(aim)) {
             click();
@@ -228,10 +255,12 @@ public final class TriggerBot extends Module {
     private boolean fire(LivingEntity aim) {
         boolean onAim = aimedAt(aim);
         return switch (shot) {
-            // a full hit: the game's own crosshair is on them (so the click reaches them) and the weapon is charged
-            case HIT -> onAim && charge() >= CHARGED;
-            // early: on them before the charge is full, or swung at them past your reach with nothing behind them to mine
-            case EARLY -> onAim || (freeSwing() && aimOff <= 0);
+            // a full hit: on them, charged (so the game counts the crit), and not held for it
+            case HIT -> onAim && charge() >= CHARGED && !holdingCrit();
+            // early: on them before the charge is full (or once the hold gives up), held for a crit too, or at them past your reach
+            case EARLY -> onAim && !holdingCrit()
+                    && (mc.player.onGround() || charge() >= CHARGED || !critPossible() || critWaitTicks >= MAX_CRIT_WAIT)
+                    || (freeSwing() && aimOff <= 0);
             // a miss: a swing beside their body, with nothing else under the crosshair for it to land on
             case MISS -> freeSwing() && aimOff <= missCone.get();
         };
@@ -355,5 +384,42 @@ public final class TriggerBot extends Module {
 
     private static float charge() {
         return mc.player.getAttackStrengthScale(0.5f);
+    }
+
+    /**
+     * Whether a click that could land is being held for a crit still to come: a hit or an early swing in the air, with the
+     * game still able to count one. It waits for the falling part of the jump and, in {@code fire}, for the charge.
+     */
+    private boolean holdingCrit() {
+        return waitForCrit.get() && shot != Shot.MISS && !mc.player.onGround()
+                && critWaitTicks < MAX_CRIT_WAIT && critPossible() && !critNow();
+    }
+
+    /** Whether a held click is also waiting for the weapon to charge, so it lands as a crit rather than a weak hit. */
+    private boolean waitingForCharge() {
+        return waitForCrit.get() && shot != Shot.MISS && !mc.player.onGround() && critPossible()
+                && charge() < CHARGED && !holdingCrit();
+    }
+
+    /**
+     * The game's own critical-hit rule, exactly as {@code Player.attack} checks it before the 1.5x damage. With
+     * {@code falling} false it drops the fall itself, which leaves whether a crit is still possible this airtime.
+     */
+    private boolean crit(boolean falling) {
+        Player p = mc.player;
+        return (!falling || p.fallDistance > 0) && !p.onClimbable() && !p.isInWater()
+                && !p.isMobilityRestricted() && !p.isPassenger() && !p.isSprinting();
+    }
+
+    private boolean critNow() {
+        return !mc.player.onGround() && crit(true);
+    }
+
+    /**
+     * Whether this airtime can still give a crit, so a click is never held for one that cannot happen. Creative flight
+     * is the one state the game clears the fall in, so a crit cannot happen there; an elytra descent can still crit.
+     */
+    private boolean critPossible() {
+        return crit(false) && !mc.player.getAbilities().flying;
     }
 }
