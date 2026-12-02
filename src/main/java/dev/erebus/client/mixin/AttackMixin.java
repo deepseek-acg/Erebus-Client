@@ -15,5 +15,6 @@ public abstract class AttackMixin {
     @Inject(method = "attack", at = @At("HEAD"))
     private void erebus$attack(Player player, Entity target, CallbackInfo ci) {
         WTap.attacked(player, target);
+        if (player == net.minecraft.client.Minecraft.getInstance().player) dev.erebus.client.module.combat.HitSelect.attacked(target);
     }
 }

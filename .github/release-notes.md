@@ -2,6 +2,28 @@ Erebus for Minecraft **1.21.11** (Fabric).
 
 **Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11. Requires Fabric Loader 0.20+ and Java 21. Open the dashboard with Right Shift.
 
+### New in 0.8.19
+- **Hit Select** (Combat). Holds back attack clicks that would be wasted. A held click doesn't reach the game's attack step, so nothing is swung or sent. It covers your clicks and the other combat modules' (Trigger Bot asks it before clicking).
+  - **Skip hurt targets** (on): holds a hit into the hurt window your own full hit opened. The server ignores that hit, but your charge resets anyway. It also holds in the moment before the window shows, and the release is compensated for your ping. Windows from fire, falls or weak hits aren't held. With Auto Clicker spamming 14–16 CPS, this gives one 92–100% charged hit every 11–12 ticks.
+  - **Min charge**: holds a hit until the weapon is charged this much.
+  - **Let them hit first**: in a new trade, waits for their swing while they're close and facing you, so your hit is the counter.
+  - **Buffer click**: sends the last held click the moment the hold ends.
+  - **Limits:** charged falling crits always go out (unless your last hit was a crit too), spear stabs are never held, and **Max hold** caps any held streak.
+- **Auto Sprint** (Movement). Holds the sprint key for you, so the game's own rules still decide when you sprint.
+  - Works with toggle sprint, including turning it off from a menu.
+  - **Swim** switch, and **Save food at**, which doesn't start a sprint at low food.
+  - W Tap keeps the key held through its tap.
+- **W Tap: S tap.** A tap can press S as well as lifting W, so you step back after a close hit.
+  - **S hold**, **S tap chance**, and **S tap within**, measured as the tap goes up.
+  - **Only in trades** (on): S taps only once they've hit you in the last second; while you're comboing, you get a W tap.
+- **Trigger Bot hits back in combos, and skips fewer players.**
+  - **Wait for crit is no longer held while a player is hitting you.** The new **Hit back first** setting (on) covers this: being knocked into the air no longer makes it wait for a falling crit, which handed them the next hit. The hit goes out as soon as the weapon is charged. In testing, a hit went out mid-air on the tick after being hit, every 12 ticks.
+  - **The crit hold is capped by Crit wait** (8 ticks by default) instead of 2 seconds.
+  - **Auto P Crit only holds Trigger Bot while its p-crit can still happen:** you're on the way up, not sprinting, with a weapon in hand. Since 0.8.18 it refused to click while you sprinted, yet kept Trigger Bot waiting for the whole airtime, so with Auto Sprint or a held sprint key you never hit back.
+  - **Ignore teammates only means your scoreboard team.** It used to skip everyone with the same name colour, which on most servers means everyone of your rank. This applies to Trigger Bot, Aim Assist and Auto P Crit.
+  - **The module list says why someone under your crosshair is skipped:** friend, teammate, not in tab, or out of range.
+- **W Tap taps again.** The sprint hit that queues a tap stops your sprint on the client. The tap still asked for a sprint before going up, so every tap was dropped. Now only the hit has to be a sprint hit.
+
 ### New in 0.8.18
 A review pass over everything since 0.7.6: bugs fixed, lighter per-tick work, and modules that say why they're waiting.
 

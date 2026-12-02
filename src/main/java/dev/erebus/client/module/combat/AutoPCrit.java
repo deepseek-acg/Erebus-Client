@@ -151,7 +151,12 @@ public final class AutoPCrit extends Module {
      */
     public static boolean waiting() {
         AutoPCrit m = instance;
-        return m != null && m.isEnabled() && m.armed && mc.player != null && !mc.player.onGround();
+        // only while the p-crit can still happen and is still to come: on the way up, with a crit possible (not
+        // sprinting, not in water...) and a weapon in hand. Once falling it clicks at once or not at all, and a p-crit
+        // that can't happen must not keep Trigger Bot from hitting back for the whole airtime.
+        return m != null && m.isEnabled() && m.armed && mc.player != null && !mc.player.onGround() && !m.falling()
+                && m.canCrit() && (!m.weaponsOnly.get() || Targets.weapon(mc.player.getMainHandItem()))
+                && System.nanoTime() - m.armedAt <= 600_000_000L;
     }
 
     /** Whether the hands and the view are free for the click right now. */

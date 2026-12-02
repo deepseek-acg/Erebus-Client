@@ -10,6 +10,7 @@
     "FreecamEntityMixin",
     "FreecamHandMixin",
     "FreecamInputMixin",
+    "HitSelectMixin",
     "HolderTagAccess$Reference",
     "JigsawAccess$Element",
     "JigsawAccess$Structure",

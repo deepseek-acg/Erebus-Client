@@ -58,14 +58,14 @@ public final class TriggerBot extends Module {
 
     /** Attack charge at which a click is held: above the game's 0.9 crit gate, at near-full damage. */
     private static final float CHARGED = 0.95f;
-    /** Ticks a held hit or early swing waits for a crit before going out without one (2 s). */
-    private static final int MAX_CRIT_WAIT = 40;
 
     private final RangeSetting distance;
     private final NumberSetting missChance;
     private final NumberSetting earlyChance;
     private final NumberSetting missCone;
     private final BoolSetting waitForCrit;
+    private final NumberSetting critWait;
+    private final BoolSetting hitBackFirst;
     private final RangeSetting reaction;
     private final NumberSetting missWait;
     private final NumberSetting clickGap;
@@ -97,7 +97,7 @@ public final class TriggerBot extends Module {
     private long rerollAt;
     /** Ticks left before another click: the Click gap, or the game's longer pause after a swing at nothing. */
     private int gapTicks;
-    /** Ticks spent holding a click for a crit this airtime; the hold gives up after {@link #MAX_CRIT_WAIT}. */
+    /** Ticks spent holding a click for a crit this airtime; the hold gives up after Crit wait. */
     private int critWaitTicks;
     private String why;
 
@@ -127,8 +127,14 @@ public final class TriggerBot extends Module {
         waitForCrit = add(new BoolSetting("Wait for crit", "Hold a hit or an early swing while you're in the air and a crit is still possible, so a "
                 + "jump becomes a full crit when you're falling and the weapon is charged. Misses aren't held; a crit that can't happen this "
                 + "airtime (water, climbing, sprinting, blindness, riding or creative flight) doesn't hold the click. Sprinting can't crit, so "
-                + "let go of sprint before you jump; the hold gives up after 2 s without a crit (levitation), and riding doesn't hold at all.",
+                + "let go of sprint before you jump; riding doesn't hold at all.",
                 true));
+        critWait = add(new NumberSetting("Crit wait", "The longest a click is held for a crit, from the moment it could have gone out. A "
+                + "jump falls within about 6 ticks; longer only keeps you from hitting.", 8, 2, 40, 1).unit(" ticks")
+                .visibleWhen(waitForCrit::get));
+        hitBackFirst = add(new BoolSetting("Hit back first", "Never hold for a crit while a player is hitting you (hurt in the last half "
+                + "second): you're in the air because they knocked you there, and waiting for the fall hands them the next hit. "
+                + "Hitting back at once is what breaks a combo.", true).visibleWhen(waitForCrit::get));
         group("Timing");
         reaction = add(new RangeSetting("Reaction", "How long after picking someone, or after a click, the next click attempt is due: a "
                 + "random time between the two ends, rounded up to the next game tick (50 ms). Someone entering the range under your "
@@ -145,7 +151,8 @@ public final class TriggerBot extends Module {
         group("Targets");
         mobs = add(new BoolSetting("Target mobs", "Hostile mobs count too (players always do).", false));
         friends = add(new TextSetting("Friends", "Names never clicked for, separated by commas.", "", 256));
-        ignoreTeam = add(new BoolSetting("Ignore teammates", "Skip players on your scoreboard team, or with the same name colour as you.", true));
+        ignoreTeam = add(new BoolSetting("Ignore teammates", "Skip players on your scoreboard team. Name colour isn't used: most servers "
+                + "colour names by rank, which would make everyone of your rank a teammate.", true));
         ignoreInvisible = add(new BoolSetting("Ignore invisible", "Skip players you can't see (invisibility).", false));
         ignoreBots = add(new BoolSetting("Ignore bots", "Skip players missing from the tab list: NPCs and the fake players some anticheats spawn "
                 + "around you.", true));
@@ -290,12 +297,13 @@ public final class TriggerBot extends Module {
         boolean onAim = aimedAt(aim);
         return switch (shot) {
             // a full hit: on them, charged (so the game counts the crit), and not held for it
-            case HIT -> onAim && charge() >= CHARGED && !holdingCrit();
+            case HIT -> onAim && charge() >= CHARGED && !holdingCrit() && HitSelect.allows(aim, false);
             // early: on them, held while Wait for crit holds the click or the swing still has to charge, or at them
             // past your reach
             case EARLY -> onAim && !holdingCrit()
                     && (mc.player.onGround() || !waitForCrit.get() || charge() >= CHARGED
-                            || !critPossible() || critWaitTicks >= MAX_CRIT_WAIT)
+                            || !critPossible() || critWaitTicks >= critWait.intValue() || comboed())
+                    && HitSelect.allows(aim, false) // Hit Select holds it: wait rather than spend the click
                     || (freeSwing() && aimOff <= 0);
             // a miss: a swing beside their body, with nothing else under the crosshair for it to land on
             case MISS -> freeSwing() && aimOff <= missCone.get();
@@ -370,7 +378,8 @@ public final class TriggerBot extends Module {
                 why = null;
                 return le;
             }
-            why = "crosshair busy"; // on something that isn't a target (a crystal, a friend, an item frame...)
+            // on something that isn't a target: say what, so a skipped player isn't a mystery
+            why = e.getEntity() instanceof LivingEntity le ? skipWhy(le) : "crosshair busy";
             return null;
         }
         if (hit.getType() != HitResult.Type.MISS) {
@@ -412,7 +421,7 @@ public final class TriggerBot extends Module {
         if (mc.player.isAlliedTo(p)) return true;
         if (bot == null) return false;
         if (Targets.named(bot.friends.get(), p)) return true;
-        return bot.ignoreTeam.get() && p.getTeamColor() == mc.player.getTeamColor() && p.getTeamColor() != 0xFFFFFF;
+        return false;
     }
 
     /** From your eyes to the nearest point of their hitbox: how the game measures attack reach. */
@@ -429,9 +438,7 @@ public final class TriggerBot extends Module {
             if (Targets.named(friends.get(), p)) return false;
             if (ignoreCreative.get() && p.isCreative()) return false;
             if (ignoreBots.get() && mc.getConnection() != null && mc.getConnection().getPlayerInfo(p.getUUID()) == null) return false;
-            if (ignoreTeam.get() && (mc.player.isAlliedTo(p) || (p.getTeamColor() == mc.player.getTeamColor() && p.getTeamColor() != 0xFFFFFF))) {
-                return false;
-            }
+            if (ignoreTeam.get() && mc.player.isAlliedTo(p)) return false;
         }
         return !(ignoreInvisible.get() && le.isInvisibleTo(mc.player));
     }
@@ -486,13 +493,33 @@ public final class TriggerBot extends Module {
      */
     private boolean holdingCrit() {
         if (AutoPCrit.waiting()) return true; // Auto P Crit has this fall's click: don't spend the charge on the way up
-        return waitForCrit.get() && shot != Shot.MISS && !mc.player.onGround()
-                && critWaitTicks < MAX_CRIT_WAIT && critPossible() && !critNow();
+        return waitForCrit.get() && shot != Shot.MISS && !mc.player.onGround() && !comboed()
+                && critWaitTicks < critWait.intValue() && critPossible() && !critNow();
+    }
+
+    /** Whether a player is hitting you right now (hurt within the last half second), with Hit back first on. */
+    private boolean comboed() {
+        if (!hitBackFirst.get() || mc.player.hurtTime <= 0) return false;
+        var src = mc.player.getLastDamageSource();
+        return src != null && src.getEntity() instanceof Player p && p != mc.player;
+    }
+
+    /** Why someone under the crosshair isn't a target, for the module list. */
+    private String skipWhy(LivingEntity le) {
+        if (!(le instanceof Player p)) return mobs.get() && le instanceof Enemy ? "out of range" : "not a player";
+        double dist = reachTo(le);
+        if (dist < distance.low() || dist > distance.high()) return String.format(Locale.ROOT, "%.1fm out of range", dist);
+        if (Targets.named(friends.get(), p)) return "friend";
+        if (ignoreCreative.get() && p.isCreative()) return "creative";
+        if (ignoreBots.get() && mc.getConnection() != null && mc.getConnection().getPlayerInfo(p.getUUID()) == null) return "not in tab (bot?)";
+        if (ignoreTeam.get() && mc.player.isAlliedTo(p)) return "teammate";
+        if (ignoreInvisible.get() && le.isInvisibleTo(mc.player)) return "invisible";
+        return "crosshair busy";
     }
 
     /** Whether a held click is also waiting for the weapon to charge, so it lands as a crit rather than a weak hit. */
     private boolean waitingForCharge() {
-        return waitForCrit.get() && shot != Shot.MISS && !mc.player.onGround() && critPossible()
+        return waitForCrit.get() && shot != Shot.MISS && !mc.player.onGround() && critPossible() && !comboed()
                 && charge() < CHARGED && !holdingCrit();
     }
 
