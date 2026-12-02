@@ -136,7 +136,7 @@ Effects and Hunger; Travel adds Compass, Rotation and Speed graph; Base adds Com
 | Logout Spots | Render | Marks where players were standing when they logged out, with name, health and how long ago. |
 | Player ESP | Render | Boxes, tracers and name tags on other players through walls, with health, distance, ping, held item, armor and totem pops. Ported from Nyx. |
 | X-Ray | Render | Shows only ores, spawners, storage and the blocks you pick; dims ores that are probably fakes on anti-xray servers and outlines the real ones; shades caves, lava and water. Ported from Nyx. |
-| Auto Sprint | Movement | Holds the sprint key for you, so you sprint whenever the game lets you, including straight after your own sprint hits. Works with toggle sprint; optional food saver and swim switch. |
+| Auto Sprint | Movement | Holds the sprint key for you, so you sprint whenever the game lets you. Works with toggle sprint; optional food saver and swim switch. |
 | XP Optimizer | Player | Throws experience bottles with a human click rhythm (wandering click speed, Gaussian jitter) and stops as soon as the XP on its way will finish repairing your mending gear. Hold right-click, or bind it to throw until repaired and turn off. |
 | Auto Totem | Combat | Keeps a totem in your offhand with a random, ping-adjusted delay, by real key presses and cursor moves; Smart mode reacts to crystals, anchors, beds, falls and maces, not just low health. Ported from Nyx. |
 | Auto Safe Anchor | Combat | One press: places a respawn anchor where you look, charges it, puts a shield block between you and the blast, detonates it, then turns off. Ported from Mist. |
@@ -145,7 +145,7 @@ Effects and Hunger; Travel adds Compass, Rotation and Speed graph; Base adds Com
 | Auto P Crit | Combat | P-crits the opponent after their hit knocks you into the air: while you fall with a charged weapon and your crosshair on them, it clicks attack for the 1.5x crit. Real attack clicks only; it never aims for you. |
 | Trigger Bot | Combat | Clicks attack for you while your crosshair is on an opponent inside a distance range; someone entering it under your crosshair is clicked at once, then after each random reaction time, with adjustable miss and early-swing chances. Real attack clicks only; it never aims for you. Auto Clicker stands down while it has a target (with Auto Clicker's Pause for Trigger Bot on). |
 | W Tap | Combat | Taps W after your hit to reset your sprint, so your next hit has a sprinting hit's knockback. Adjustable tap delay and hold with Gaussian jitter; optional S tap steps back after close hits; only after a sprint hit, holding forward and on the ground. |
-| Hit Select | Combat | Holds back attack clicks that would be wasted: a hit while the opponent is still in their hurt window (ignored by the server, but it resets your charge and sprint) or an uncharged hit; optionally lets them swing first in a new trade. Covers your clicks and the other combat modules'. |
+| Hit Select | Combat | Holds back attack clicks that would be wasted: a hit into the hurt window your own last hit opened (ignored by the server, but it resets your charge) or an uncharged hit; optionally lets them swing first in a new trade. A held click goes out the moment the hold ends. Covers your clicks and the other combat modules'. |
 | Auto Clicker | Combat | Clicks attack for you while you hold left click, at a click speed that wanders between two values with Gaussian jitter on every gap; leaves block breaking to the game and stands down while Trigger Bot has a target (with Pause for Trigger Bot on). |
 | Anchor Aura | Combat | Runs the same sequence by itself at whichever nearby spot hurts an opponent most, never inside anyone's hitbox and never at a spot that could kill you. Ported from Mist. |
 
@@ -844,9 +844,13 @@ and on the ground; a hit in the air leaves your movement alone.
 - **S tap.** With **S tap** on, a tap also presses S while W is up: you step back for a moment instead of only
   slowing down. It resets the sprint the same way and opens a gap after your hit, so their reply has to close it
   first. **S hold** (default 70 ms) is how long S is held, **S tap chance** (default 100%) mixes S taps with W taps,
-  and **S tap within** (default 2.6 blocks, eyes to hitbox) keeps S taps for close hits, where stepping back gives
-  you room; farther hits get a W tap, because stepping back would only take you out of reach. S is let go when the
-  tap ends, unless you're holding it yourself.
+  and **S tap within** (default 2.6 blocks, eyes to hitbox, measured as the tap goes up, after the knockback) keeps
+  S taps for close hits, where stepping back gives you room; farther hits get a W tap, because stepping back would
+  only take you out of reach. **Only in trades** (on) keeps S taps for when they've hit you in the last second: in a
+  trade a step back makes their next swing whiff, while you're comboing them a W tap keeps you on them. S is let go
+  when the tap ends, unless you're holding it yourself.
+- **It taps after every charged sprint hit.** The sprint hit itself stops your sprint on the client, so the tap no
+  longer asks for a sprint once it's queued (before 0.8.19 that check dropped every tap before W went up).
 - **With the other modules.** Trigger Bot and Auto Clicker's real attack clicks count as hits too, so they also
   reset your sprint after a grounded click. With Auto Sprint on, the sprint key stays held through the tap. The
   module list shows `queued` while it waits, and `tap` or `s tap` while W is up.
@@ -857,32 +861,42 @@ Only lets the attack clicks that do something go out. A held click is simply not
 doesn't run for it, so nothing is swung or sent. It covers your own clicks and the ones Trigger Bot, Auto Clicker
 and Auto P Crit make; Trigger Bot asks it first and waits instead of spending a click.
 
-- **Skip hurt targets** (on by default). After a hit, the opponent has a hurt window in which the server ignores
-  further hits (unless one is stronger), yet each of those clicks still resets your weapon's charge and your sprint.
-  While their hurt window is still running, your click is held. **Release early** (default 1 tick) and **Count your
-  ping** (on) let the hit go slightly before the window looks over, because you see it late and your click reaches
-  the server late, so the hit lands as the window ends on the server. With Auto Clicker spamming, this turns
-  14–16 clicks a second into one charged hit every 10–11 ticks.
+- **Skip hurt targets** (on by default). Your full hit gives the opponent a hurt window in which the server ignores
+  another hit that isn't stronger, yet each of those clicks still resets your weapon's charge. While the window your
+  own full hit opened is still running (and in the moment before it shows, while the server's answer is on its way),
+  your click is held. A window from fire, a fall or a weak hit isn't held, because a full hit still lands into it.
+  **Count your ping** (on) lets the hit go a round trip before the window looks over, because you see it late and your
+  click reaches the server late, so the hit lands as the window ends on the server; **Release early** (default 0)
+  adds ticks on top. With Auto Clicker spamming 14–16 clicks a second, this gives one 92–100% charged hit every 11–12
+  ticks.
 - **Min charge** (default off). Holds a hit until the weapon is charged at least this much.
-- **Let them hit first** (default off). When a new trade starts (nobody hurt for a moment and you haven't hit), your
-  first hit waits for theirs, so yours is the counter. **Counter wait** (default 600 ms) is the longest it waits.
-- **Limits.** **Always allow crits** (on) lets a charged falling crit through whatever else would hold it. **Max
-  hold** (default 700 ms) caps any streak of held clicks, so you're never left unable to hit (Min charge isn't capped:
-  the charge always comes). **Players only** (on) leaves mobs alone.
+- **Let them hit first** (default off). When a new trade starts (nobody hit for a moment), your first hit waits for
+  theirs, so yours is the counter, but only while they're within **Counter range** (default 3.6 blocks) and facing
+  you. **Counter wait** (default 600 ms, counted from the first held click of the trade) is the longest it waits.
+- **Buffer click** (on). The last held click is sent the moment the hold ends, if that's within **Buffer time**
+  (default 150 ms), so a click made a tick too early still lands.
+- **Limits.** **Always allow crits** (on) lets a charged falling crit through, unless your last hit was a crit too (an
+  equal hit into its window does nothing). Spear stabs are never held: their knockback lands even into a hurt window.
+  **Max hold** (default 700 ms) caps any streak of held clicks, so you're never left unable to hit (Min charge isn't
+  capped: the charge always comes). **Players only** (on) leaves mobs alone.
 - The module list shows why the last click was held (`they're hurt`, `charging`, `their hit first`).
 
 ## Auto Sprint
 
 Holds the sprint key for you. The game still decides when a sprint can start and stops it the same way (you have to
 be moving forward with enough food, and not using an item or sneaking), so it never sprints where you couldn't.
-After your own sprint hit, which stops your sprint, the held key starts it again on the next tick, just like
-holding it yourself.
 
-- **Toggle sprint.** With the game's toggle sprint option on, it switches the toggle on and, when turned off, back off.
-- **Swim** (on). Also holds sprint in water, which makes you swim. Off: lets go of it in water.
-- **Save food below** (default off). Stops sprinting when your food is at or below this value, to make it last. The
-  game itself stops sprinting at 6.
-- It pauses in screens and Freecam, and lets go of the key when turned off unless you're holding it yourself.
+- **It doesn't replace W Tap.** After your sprint hit, the held key turns your sprint back on within the same tick, so
+  the client never tells the server it stopped, while the server has stopped it on its side. A W tap is still what
+  makes your next hit a sprint hit. With both on, the key stays held through the tap.
+- **Toggle sprint.** With the game's toggle sprint option on, it switches the toggle on and, when turned off, back off,
+  including when you turn it off from a menu.
+- **Swim** (on). Also holds sprint in water, so you start swimming. Off: lets go of it in water.
+- **Save food at** (default 6, the game's own limit). Doesn't start a sprint when your food is at or below this, to
+  make it last.
+- Letting go of the key only stops a sprint from starting: one already running carries on until you stop moving
+  forward, the same as when you let go of the key yourself. It pauses in screens and Freecam, and lets go of the key
+  when turned off unless you're holding it yourself.
 
 ## Auto Clicker
 

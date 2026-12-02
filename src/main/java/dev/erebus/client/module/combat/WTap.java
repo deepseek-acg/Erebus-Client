@@ -37,8 +37,13 @@ public final class WTap extends Module {
     private final NumberSetting sHold;
     private final NumberSetting sChance;
     private final NumberSetting sRange;
-    /** Eyes to hitbox at the hit that queued the tap: S taps are for close hits. */
+    private final BoolSetting sTrades;
+    /** Who the hit that queued the tap was on, and how far (eyes to hitbox) they were then. */
+    private LivingEntity tapTarget;
     private double hitDistance;
+    /** The last tick a player hurt you, by your own tick count, for Only in trades. */
+    private int lastHurtByPlayer = -1000;
+    private int ownTicks;
     /** Whether the tap under way presses S (so S has to be let go when it ends). */
     private boolean sActive;
 
@@ -86,6 +91,8 @@ public final class WTap extends Module {
         sRange = add(new NumberSetting("S tap within", "Only S tap a hit on someone at most this far away (from your eyes to their "
                 + "hitbox): up close a step back gives you room, further out it would only take you out of reach.", 2.6, 0.5, 6, 0.1)
                 .unit(" blocks").visibleWhen(sTap::get));
+        sTrades = add(new BoolSetting("Only in trades", "Only S tap when they've hit you in the last second: in a trade a step back "
+                + "makes their next swing whiff, while you're comboing them a W tap keeps you on them.", true).visibleWhen(sTap::get));
         instance = this;
     }
 
@@ -112,6 +119,7 @@ public final class WTap extends Module {
             case IDLE -> m.phase = Phase.PENDING;
         }
         m.hitDistance = d;
+        m.tapTarget = (LivingEntity) target;
         m.dueAt = System.nanoTime() + m.roll(m.tapDelay.get(), 0);
     }
 
@@ -141,6 +149,9 @@ public final class WTap extends Module {
             cancel(); // a screen or Freecam: don't leave W up
             return;
         }
+        ownTicks++;
+        if (mc.player.hurtTime > 0 && mc.player.getLastDamageSource() != null
+                && mc.player.getLastDamageSource().getEntity() instanceof Player p && p != mc.player) lastHurtByPlayer = ownTicks;
         long now = System.nanoTime();
         switch (phase) {
             case IDLE -> {
@@ -164,13 +175,24 @@ public final class WTap extends Module {
     /** The tap itself: W goes up, and the sprint stops with it. */
     private void lift(long now) {
         phase = Phase.TAPPING;
-        sActive = sTap.get() && hitDistance <= sRange.get()
+        sActive = sTap.get() && distanceNow() <= sRange.get() && (!sTrades.get() || ownTicks - lastHurtByPlayer <= 20)
                 && ThreadLocalRandom.current().nextDouble() * 100 < sChance.get();
         dueAt = now + roll(sActive ? sHold.get() : tapHold.get(), 10);
         restoreTicks = 0; // the lift ends any restore: a sprint can't be put back while W is up
         releaseSprint();
         mc.options.keyUp.setDown(false);
         if (sActive) mc.options.keyDown.setDown(true); // the step back
+    }
+
+    /**
+     * How far the opponent is now, from your eyes to their hitbox: the tap goes up a little after the hit, when the
+     * knockback has already pushed them back, so that's the distance a step back changes. The hit's distance if
+     * they're gone.
+     */
+    private double distanceNow() {
+        LivingEntity t = tapTarget;
+        if (t == null || !t.isAlive() || t.level() != mc.level) return hitDistance;
+        return Math.sqrt(t.getBoundingBox().distanceToSqr(mc.player.getEyePosition()));
     }
 
     /** Lets go of S after an S tap, unless you're holding it yourself. */
@@ -260,6 +282,7 @@ public final class WTap extends Module {
 
     /** Back to doing nothing, without touching W. */
     private void reset() {
+        tapTarget = null;
         phase = Phase.IDLE;
         dueAt = 0;
         restoreTicks = 0;

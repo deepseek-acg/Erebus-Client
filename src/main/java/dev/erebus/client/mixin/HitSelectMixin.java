@@ -21,7 +21,7 @@ public abstract class HitSelectMixin {
 
     @Inject(method = "startAttack", at = @At("HEAD"), cancellable = true)
     private void erebus$hitSelect(CallbackInfoReturnable<Boolean> cir) {
-        if (hitResult instanceof EntityHitResult e && !HitSelect.allows(e.getEntity())) {
+        if (hitResult instanceof EntityHitResult e && !HitSelect.allows(e.getEntity(), true)) {
             cir.setReturnValue(false);
         }
     }

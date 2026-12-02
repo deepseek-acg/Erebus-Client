@@ -11,8 +11,12 @@ import net.minecraft.client.KeyMapping;
 /**
  * Keeps you sprinting by holding the sprint key for you, exactly as if you held it: the game still decides when a
  * sprint can start (moving forward, enough food, not using an item, not sneaking or blind) and stops it the same way,
- * so it never sprints where you couldn't. After your own sprint hit, the held key starts the sprint again on the next
- * tick, the same as holding it yourself. With the game's toggle sprint option on, it switches the toggle on instead.
+ * so it never sprints where you couldn't. With the game's toggle sprint option on, it switches the toggle on instead.
+ *
+ * <p>Letting go of the key only stops a sprint from starting: a sprint already running carries on until you stop
+ * moving forward, as it does when you let go of the key yourself. And it doesn't replace W Tap: after your sprint hit
+ * the held key turns the sprint straight back on within the same tick, so the server never sees it stop, while the
+ * server has stopped it on its side; a tap is what makes the next hit a sprint hit again.
  */
 public final class AutoSprint extends Module {
     private static AutoSprint instance;
@@ -26,11 +30,12 @@ public final class AutoSprint extends Module {
 
     public AutoSprint() {
         super("Auto Sprint", "Holds the sprint key for you, so you sprint whenever the game would let you: moving forward with "
-                + "enough food. The game's own rules still decide, and it starts again right after your sprint hits. Works "
-                + "with toggle sprint too.", Category.MOVEMENT);
-        swim = add(new BoolSetting("Swim", "Also hold sprint in water, which makes you swim. Off: let go of it in water.", true));
-        saveFood = add(new NumberSetting("Save food below", "Stop sprinting when your food is at or below this, to make it last (the game "
-                + "stops sprinting at 6 itself). 0 turns it off.", 0, 0, 20, 1));
+                + "enough food. The game's own rules still decide. Works with toggle sprint too. After a sprint hit, W Tap is "
+                + "still what makes your next hit a sprint hit on the server.", Category.MOVEMENT);
+        swim = add(new BoolSetting("Swim", "Also hold sprint in water, so you start swimming. Off: let go of it in water (a swim "
+                + "already going carries on).", true));
+        saveFood = add(new NumberSetting("Save food at", "Don't start sprinting when your food is at or below this, to make it last. "
+                + "6 is the game's own limit, so it does nothing more there.", 6, 6, 20, 1));
         instance = this;
     }
 
@@ -63,8 +68,10 @@ public final class AutoSprint extends Module {
             pressed = false;
             return;
         }
-        if (mc.screen != null) { // a screen lets go of every key; it's pressed again once you're back in game
-            pressed = false;
+        if (mc.screen != null) {
+            // a screen lets go of every key and it's pressed again once you're back in game; a toggle stays ours, since
+            // the game switches it back on by itself when the screen closes
+            if (!toggleSprint()) pressed = false;
             return;
         }
         why = blockedWhy();
@@ -86,7 +93,7 @@ public final class AutoSprint extends Module {
         if (Freecam.active() != null) return "freecam";
         if (!swim.get() && (mc.player.isInWater() || mc.player.isSwimming())) return "in water";
         int food = saveFood.intValue();
-        if (food > 0 && !mc.player.getAbilities().mayfly && mc.player.getFoodData().getFoodLevel() <= food) return "saving food";
+        if (food > 6 && !mc.player.getAbilities().mayfly && mc.player.getFoodData().getFoodLevel() <= food) return "saving food";
         return null;
     }
 
@@ -94,8 +101,14 @@ public final class AutoSprint extends Module {
     private void release() {
         if (!pressed) return;
         pressed = false;
-        if (mc.player == null || mc.screen != null) return;
+        if (mc.player == null) return;
         KeyMapping sprint = mc.options.keySprint;
+        if (mc.screen != null) {
+            // the screen already let go of it; with toggle sprint the game would switch it back on when the screen
+            // closes, so take that back (asking clears it)
+            if (sprint instanceof net.minecraft.client.ToggleKeyMapping t) t.shouldRestoreStateOnScreenClosed();
+            return;
+        }
         if (toggleSprint()) {
             if (sprint.isDown()) sprint.setDown(true); // a toggle: pressing it again switches it off
         } else {
