@@ -6,6 +6,7 @@ import dev.erebus.client.setting.ColorSetting;
 import dev.erebus.client.setting.KeybindSetting;
 import dev.erebus.client.setting.ModeSetting;
 import dev.erebus.client.setting.NumberSetting;
+import dev.erebus.client.setting.RangeSetting;
 import dev.erebus.client.setting.Setting;
 import dev.erebus.client.setting.TextSetting;
 
@@ -56,6 +57,12 @@ public final class SettingsBuilder {
             into.add(new Slider(x, y + 15, w, n::fraction, f -> n.setFraction(f)));
             return y + 31;
         }
+        if (s instanceof RangeSetting r) {
+            into.add(label(x, y + 3, w, s, r::format));
+            into.add(new RangeSlider(x, y + 15, w, r::lowFraction, r::highFraction,
+                    r::setLowFraction, r::setHighFraction));
+            return y + 31;
+        }
         into.add(label(x, y, w - CONTROL_W - 6, s, null));
         if (s instanceof BoolSetting b) {
             into.add(new Switch(x + w - Switch.W, y + (ROW - Switch.H) / 2 - 1, b::get, v -> {
@@ -80,9 +87,11 @@ public final class SettingsBuilder {
     private static Drawable label(int x, int y, int w, Setting<?> s, java.util.function.Supplier<String> value) {
         return new Drawable(x, y, w, value == null ? ROW : 12, (ui, self, mx, my) -> {
             int ty = Ui.centerY(self.y, value == null ? ROW : 10) + (value == null ? -1 : 0);
-            String name = ui.ellipsize(s.name, self.width - (value == null ? 0 : 40));
+            String shown = value == null ? null : value.get();
+            int room = shown == null ? 0 : ui.width(shown) + 8; // ranges are long: keep the name clear of the value
+            String name = ui.ellipsize(s.name, self.width - room);
             int tw = ui.text(name, self.x, ty, ui.theme.text());
-            if (value != null) ui.textRight(value.get(), self.right(), ty, ui.theme.accent());
+            if (shown != null) ui.textRight(shown, self.right(), ty, ui.theme.accent());
             if (!s.description.isBlank() && mx >= self.x && mx < self.x + tw + 4 && my >= self.y && my < self.bottom()) {
                 ui.tooltip(s, s.description);
             }

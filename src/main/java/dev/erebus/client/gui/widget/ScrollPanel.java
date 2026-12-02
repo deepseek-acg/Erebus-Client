@@ -63,10 +63,16 @@ public class ScrollPanel extends Container {
         ui.g.enableScissor(x, y, x + width, y + height);
         ui.g.pose().pushMatrix();
         ui.g.pose().translate(0, -off);
+        int top = y + off - 12;
+        int bottom = y + height + off + 12;
         if (revealStart < 0 || !dev.erebus.client.util.Anim.Animations.enabled()) {
-            super.render(ui, inside ? mx : -10000, inside ? my + off : -10000);
+            int cmx = inside ? mx : -10000;
+            int cmy = inside ? my + off : -10000;
+            for (Widget w : children) {
+                if (w.visible && w.bottom() >= top && w.y <= bottom) w.render(ui, cmx, cmy);
+            }
         } else {
-            renderRevealing(ui, inside ? mx : -10000, inside ? my + off : -10000, off);
+            renderRevealing(ui, inside ? mx : -10000, inside ? my + off : -10000, off, top, bottom);
         }
         ui.g.pose().popMatrix();
         ui.g.disableScissor();
@@ -82,12 +88,12 @@ public class ScrollPanel extends Container {
     }
 
     /** Each row fades in and drops into place a little after the one above it. */
-    private void renderRevealing(Ui ui, int mx, int my, int off) {
+    private void renderRevealing(Ui ui, int mx, int my, int off, int top, int bottom) {
         long t = System.currentTimeMillis() - revealStart;
         boolean done = true;
         float before = ui.alpha;
         for (Widget w : children) {
-            if (!w.visible) continue;
+            if (!w.visible || w.bottom() < top || w.y > bottom) continue;
             long delay = Math.min(220, Math.max(0, (w.y - y - off)) * 2L / 3);
             float p = Math.max(0f, Math.min(1f, (t - delay) / 200f));
             if (p < 1f) done = false;

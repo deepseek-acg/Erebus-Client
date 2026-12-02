@@ -97,6 +97,26 @@ public final class Crosshair {
      * {@code margin} (0..0.45, as a fraction of the face) away from its edges.
      */
     public static Aim solve(BlockPos pos, Direction face, AimPoint mode, double margin) {
+        return solve(pos, face, mode, margin, 0);
+    }
+
+    /**
+     * Like {@link #solve(BlockPos, Direction, AimPoint, double)}, but aimed {@code lift} blocks above the point on the
+     * face (only meaningful for {@link Direction#UP}). The ray still lands on the block, while a crystal standing on it
+     * takes the ray first: one view places the block, places the crystal on it and then hits that crystal, so the
+     * camera never turns between them. The hit is still checked against the face, so a point that would miss it is
+     * never handed out.
+     */
+    public static Aim solve(BlockPos pos, Direction face, AimPoint mode, double margin, double lift) {
+        return solve(pos, face, mode, margin, lift, null);
+    }
+
+    /**
+     * Like {@link #solve(BlockPos, Direction, AimPoint, double, double)}, with {@code extraSolid} treated as a solid
+     * block as well: a view whose ray would cross it is not handed out. Used before a shield goes down, so the block
+     * that is about to be placed can't take away the last view of the anchor it has to detonate.
+     */
+    public static Aim solve(BlockPos pos, Direction face, AimPoint mode, double margin, double lift, BlockPos extraSolid) {
         margin = Math.max(0.02, Math.min(0.45, margin));
         java.util.List<Aim> valid = mode == AimPoint.RANDOM ? new java.util.ArrayList<>() : null;
         Minecraft mc = Minecraft.getInstance();
@@ -105,6 +125,7 @@ public final class Crosshair {
         VoxelShape shape = state.getShape(p.level(), pos);
         List<AABB> boxes = shape.isEmpty() ? List.of(new AABB(0, 0, 0, 1, 1, 1)) : shape.toAabbs();
         Vec3 eye = p.getEyePosition(1f);
+        AABB extra = extraSolid == null ? null : new AABB(extraSolid);
         float curYaw = p.getYRot(), curPitch = p.getXRot();
         Aim best = null;
         double bestCost = Double.MAX_VALUE;
@@ -135,7 +156,10 @@ public final class Crosshair {
                             case Y -> new Vec3(Mth.lerp(u, b.minX, b.maxX), plane, Mth.lerp(v, b.minZ, b.maxZ));
                             case Z -> new Vec3(Mth.lerp(u, b.minX, b.maxX), Mth.lerp(v, b.minY, b.maxY), plane);
                         };
-                        Vec3 to = pt.subtract(eye);
+                        // the lift is a nudge up a block's top face, where a crystal's box starts; any other face is
+                        // left as it is, so a caller can never be handed a view that misses by aiming off the face
+                        Vec3 aimAt = d == Direction.UP && lift != 0 ? pt.add(0, lift, 0) : pt;
+                        Vec3 to = aimAt.subtract(eye);
                         float yaw = (float) Math.toDegrees(Math.atan2(-to.x, to.z));
                         float pitch = (float) Math.toDegrees(-Math.atan2(to.y, Math.sqrt(to.x * to.x + to.z * to.z)));
                         double cost = mode == AimPoint.CENTER ? Math.hypot(u - 0.5, v - 0.5) * 100 + Math.hypot(Mth.wrapDegrees(yaw - curYaw), pitch - curPitch) * 0.01
@@ -144,12 +168,16 @@ public final class Crosshair {
                         // pull the view onto the nearest whole-yaw step the camera can reach from here
                         float qYaw = curYaw + quantize(Mth.wrapDegrees(yaw - curYaw));
                         float qPitch = Mth.clamp(curPitch + quantize(pitch - curPitch), -90f, 90f);
-                        if (!hits(qYaw, qPitch, pos, face == null ? null : d)) continue;
+                        HitResult hit = predict(qYaw, qPitch);
+                        if (!hits(hit, pos, face == null ? null : d)) continue;
+                        // the view the click would actually be made from, up to where it lands: a block that only
+                        // grazes the last view would still take that click
+                        if (extra != null && hit instanceof BlockHitResult blockHit && extra.clip(eye, blockHit.getLocation()).isPresent()) continue;
                         if (valid != null) {
-                            valid.add(new Aim(qYaw, qPitch, pt));
+                            valid.add(new Aim(qYaw, qPitch, aimAt));
                             continue;
                         }
-                        best = new Aim(qYaw, qPitch, pt);
+                        best = new Aim(qYaw, qPitch, aimAt);
                         bestCost = cost;
                     }
                 }
@@ -203,13 +231,39 @@ public final class Crosshair {
         return best;
     }
 
-    /** Degrees the camera has to turn to look at {@code point}. */
-    public static double turnTo(Vec3 point) {
+    /**
+     * The view that looks straight at {@code point} from the player's eyes. Cheap, with no raycast: for comparing the
+     * player's own mouse movement with where a click would go.
+     */
+    public static Aim viewTo(Vec3 point) {
         LocalPlayer p = Minecraft.getInstance().player;
         Vec3 to = point.subtract(p.getEyePosition(1f));
         float yaw = (float) Math.toDegrees(Math.atan2(-to.x, to.z));
         float pitch = (float) Math.toDegrees(-Math.atan2(to.y, Math.sqrt(to.x * to.x + to.z * to.z)));
-        return Math.hypot(Mth.wrapDegrees(yaw - p.getYRot()), pitch - p.getXRot());
+        return new Aim(yaw, pitch, point);
+    }
+
+    /** Degrees the camera has to turn to look at {@code point}. */
+    public static double turnTo(Vec3 point) {
+        LocalPlayer p = Minecraft.getInstance().player;
+        Vec3 to = point.subtract(p.getEyePosition(1f));
+        return turnTo(to.x, to.y, to.z, p.getYRot(), p.getXRot());
+    }
+
+    /**
+     * Degrees the camera has to turn to look at this point, without building a vector for it: a spot search calls
+     * this once per block it looks at, so hundreds of times a tick.
+     */
+    public static double turnTo(double x, double y, double z) {
+        LocalPlayer p = Minecraft.getInstance().player;
+        Vec3 eye = p.getEyePosition(1f);
+        return turnTo(x - eye.x, y - eye.y, z - eye.z, p.getYRot(), p.getXRot());
+    }
+
+    private static double turnTo(double dx, double dy, double dz, float curYaw, float curPitch) {
+        float yaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
+        float pitch = (float) Math.toDegrees(-Math.atan2(dy, Math.sqrt(dx * dx + dz * dz)));
+        return Math.hypot(Mth.wrapDegrees(yaw - curYaw), pitch - curPitch);
     }
 
     /** Rounds a turn to whole mouse counts, which is the only kind of turn the camera can make. */

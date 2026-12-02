@@ -1,5 +1,6 @@
 package dev.erebus.client.mixin;
 
+import dev.erebus.client.input.CursorLock;
 import dev.erebus.client.input.MouseSim;
 import net.minecraft.client.MouseHandler;
 import org.spongepowered.asm.mixin.Mixin;
@@ -8,9 +9,19 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Feeds {@link MouseSim}'s synthetic mouse counts (and Aim Assist's pull) into the game's own mouse handling, once per frame. */
+/**
+ * Feeds {@link MouseSim}'s synthetic mouse counts (and Aim Assist's pull) into the game's own mouse handling, once per
+ * frame, and holds the cursor still for a module that moved it in a screen ({@link CursorLock}).
+ */
 @Mixin(MouseHandler.class)
 public abstract class MouseHandlerMixin {
+    @Inject(method = "onMove", at = @At("HEAD"), cancellable = true)
+    private void erebus$holdCursor(long window, double x, double y, CallbackInfo ci) {
+        // while a module is working in a screen, the player's own mouse must not drag the cursor off the slot it
+        // moved it to (the module's own moves follow the lock and pass through)
+        if (CursorLock.hold(window, x, y)) ci.cancel();
+    }
+
     @Shadow
     private double accumulatedDX;
     @Shadow
@@ -18,7 +29,10 @@ public abstract class MouseHandlerMixin {
 
     @Inject(method = "handleAccumulatedMovement", at = @At("HEAD"))
     private void erebus$syntheticMouse(CallbackInfo ci) {
-        MouseSim.noteUserMovement(accumulatedDX, accumulatedDY);
+        // only camera movement counts as the player's aim: in a screen these are cursor pixels (some of them a
+        // module's own cursor moves), and reading them as flicks made Crystal Aura give up its spot around an inventory
+        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+        if (mc.screen == null && mc.mouseHandler.isMouseGrabbed()) MouseSim.noteUserMovement(accumulatedDX, accumulatedDY);
         if (!MouseSim.active()) { // nothing is turning the camera: Aim Assist may add its pull to the player's own movement
             double[] a = dev.erebus.client.module.combat.AimAssist.frameDelta(accumulatedDX, accumulatedDY);
             if (a != null) {

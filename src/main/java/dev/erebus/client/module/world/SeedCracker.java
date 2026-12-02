@@ -103,6 +103,12 @@ public final class SeedCracker extends Module {
         addTagSize();
     }
 
+    @Override
+    public String warning() {
+        return "Cracking is heavy: while it scans chunks and solves the seed it can severely tank FPS, especially on "
+                + "weaker systems. Leave it off when you don't need it.";
+    }
+
     /**
      * The world seed for where you are, if known: the real one in singleplayer, the Known seed setting, or the one
      * cracked for this server. Null otherwise.

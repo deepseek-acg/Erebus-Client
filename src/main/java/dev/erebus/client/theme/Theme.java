@@ -27,6 +27,10 @@ public final class Theme {
     public boolean animations = true;
     /** Use Erebus Sans instead of Minecraft's font. */
     public boolean customFont = true;
+    /** Animated backdrop drawn behind the dashboard. */
+    public MenuBackdrop backdrop = MenuBackdrop.FLOW;
+    /** Playback speed of the backdrop. */
+    public float backdropSpeed = 1f;
 
     public Theme() {
         apply(ThemePreset.VOID);

@@ -38,7 +38,11 @@ public final class MouseSim {
     private static boolean holdCamera;
     /** A "look back" turn: ends by itself on arrival, and the player's own mouse movement cancels it. */
     private static boolean returning;
+    /** How much of the turn is applied each frame: 1 is the profile's full speed, lower is a weaker pull. */
+    private static double pull = 1;
     private static long lastFrame;
+    /** When a turn was last asked for, so one nobody is refreshing can let the camera go. */
+    private static long lastAimAt;
     private static double carryX;
     private static double carryY;
 
@@ -52,9 +56,20 @@ public final class MouseSim {
     private MouseSim() {
     }
 
-    /** Starts (or retargets) a turn towards this view. */
+    /** Starts (or retargets) a turn towards this view at full pull. */
     public static void aim(float yaw, float pitch, Profile p, boolean hold) {
+        aim(yaw, pitch, p, hold, 1);
+    }
+
+    /**
+     * Starts (or retargets) a turn towards this view. {@code pull} (0.01..1) scales how much of the profile's turn
+     * is applied each frame: 1 is the full-speed turn, lower turns the same path into a weaker pull the player's own
+     * mouse can steer against. The settle hold ({@code hold}) is a separate, brief freeze before a click.
+     */
+    public static void aim(float yaw, float pitch, Profile p, boolean hold, double pull) {
         pitch = Mth.clamp(pitch, -90f, 90f);
+        lastAimAt = System.nanoTime();
+        MouseSim.pull = Mth.clamp((float) pull, 0.01f, 1f);
         holdCamera = hold;
         returning = false;
         profile = p;
@@ -157,13 +172,24 @@ public final class MouseSim {
      * away from it (or sideways past it) does.
      */
     public static boolean userMovedAway(double degrees, long millis) {
+        LocalPlayer p = Minecraft.getInstance().player;
+        if (!active || p == null) return true;
+        float goalYaw = overshooting ? finalYaw : targetYaw, goalPitch = overshooting ? finalPitch : targetPitch;
+        return userMovedAway(degrees, millis, goalYaw, goalPitch);
+    }
+
+    /**
+     * Like {@link #userMovedAway(double, long)}, measured against an explicit view instead of the current turn: for a
+     * caller that gives the mouse back between turns but still holds a spot, so a flick towards it doesn't count as
+     * a flick away.
+     */
+    public static boolean userMovedAway(double degrees, long millis, float viewYaw, float viewPitch) {
         double[] n = userNet(millis);
         double len = Math.hypot(n[0], n[1]);
         if (len <= degrees) return false;
         LocalPlayer p = Minecraft.getInstance().player;
-        if (!active || p == null) return true;
-        float goalYaw = overshooting ? finalYaw : targetYaw, goalPitch = overshooting ? finalPitch : targetPitch;
-        double ty = Mth.wrapDegrees(goalYaw - p.getYRot()), tp = goalPitch - p.getXRot();
+        if (p == null) return true;
+        double ty = Mth.wrapDegrees(viewYaw - p.getYRot()), tp = viewPitch - p.getXRot();
         double tl = Math.hypot(ty, tp);
         if (tl < 1e-3) return true; // already there: any big move is leaving it
         return (n[0] * ty + n[1] * tp) / (len * tl) < 0.5; // not mostly towards it
@@ -183,6 +209,7 @@ public final class MouseSim {
         holdCamera = false;
         returning = false;
         overshooting = false;
+        pull = 1;
         carryX = carryY = 0;
     }
 
@@ -220,6 +247,12 @@ public final class MouseSim {
             return null;
         }
         if (returning && now < returnAt) return new double[]{0, 0};
+        // a screen or a free cursor: these counts would move the cursor, not the camera. A turn nobody has asked for
+        // in a while ends here, so it can't swing to an old target once the screen closes.
+        if (mc.screen != null || !mc.mouseHandler.isMouseGrabbed()) {
+            if (!returning && now - lastAimAt > 500_000_000L) stop();
+            return null;
+        }
         double perCount = degreesPerCount();
         double dYaw = Mth.wrapDegrees(targetYaw - p.getYRot());
         double dPitch = targetPitch - p.getXRot();
@@ -233,10 +266,13 @@ public final class MouseSim {
                 return new double[]{0, 0};
             }
             if (returning) stop();
+            // landed, and nobody has asked for this turn in a while: a caller that forgot to stop can't pin the camera.
+            // A caller that still needs the settle hold re-aims every tick, so its hold is never stale.
+            if (now - lastAimAt > 200_000_000L) stop();
             return new double[]{0, 0};
         }
         double move = Math.max(dist * (1 - Math.exp(-profile.ease() * dt)), profile.minSpeed() * dt);
-        move = Math.min(Math.min(move, profile.maxSpeed() * dt), dist);
+        move = Math.min(Math.min(move, profile.maxSpeed() * dt), dist) * pull;
         // direction: straight at the target, bent sideways by an amount that fades as the turn finishes
         double ux = dYaw / dist, uy = dPitch / dist;
         double bend = profile.curve() * bendSign * Math.min(1.0, dist / turnStart);
@@ -249,10 +285,19 @@ public final class MouseSim {
         // a mouse reports whole counts: keep the remainder for the next frame
         double cx = Math.abs(dYaw) <= perCount / 2 ? 0 : Math.rint(sx);
         double cy = Math.abs(dPitch) <= perCount / 2 ? 0 : Math.rint(sy);
-        if (cx == 0 && Math.abs(dYaw) > perCount / 2 && Math.abs(dYaw) < perCount * 3) cx = Math.signum(dYaw);
-        if (cy == 0 && Math.abs(dPitch) > perCount / 2 && Math.abs(dPitch) < perCount * 3) cy = Math.signum(dPitch);
-        carryX = sx - cx;
-        carryY = sy - cy;
+        boolean forcedX = false, forcedY = false;
+        if (cx == 0 && Math.abs(dYaw) > perCount / 2 && Math.abs(dYaw) < perCount * 3) {
+            cx = Math.signum(dYaw);
+            forcedX = true;
+        }
+        if (cy == 0 && Math.abs(dPitch) > perCount / 2 && Math.abs(dPitch) < perCount * 3) {
+            cy = Math.signum(dPitch);
+            forcedY = true;
+        }
+        // a forced last count already overshoots the fraction it stood for: carrying the rest would step back the
+        // other way next frame and the camera would wobble a count either side before landing
+        carryX = forcedX ? 0 : sx - cx;
+        carryY = forcedY ? 0 : sy - cy;
         if (mc.options.invertMouseX().get()) cx = -cx;
         if (mc.options.invertMouseY().get()) cy = -cy;
         return new double[]{cx, cy};

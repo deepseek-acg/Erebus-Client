@@ -39,12 +39,16 @@ To start a development client:
 
 - **Module categories** (Combat, Movement, Render, Player, World, Misc) list modules on the left
   and the selected module's settings on the right. Settings render automatically from the module's
-  setting definitions: switches, sliders, mode pickers, color pickers, text fields and keybinds.
+  setting definitions: switches, sliders, two-ended range sliders (one slider for every Min/Max pair
+  of the same value), mode pickers, color pickers, text fields and keybinds.
 - **HUD** turns elements on and off, applies layout presets (PvP, Travel, Base, All), edits each
   element's settings and opens the HUD editor.
 - **Theme** starts from a preset (Void, Abyss, Ember, Mono). You can then change every color with an
   HSV picker or hex code, plus corner radius, panel opacity, drop shadow, background blur, text
   shadow and animations. Changes apply live.
+- **Menu backdrop** picks the animation drawn inside the dashboard behind the content: Flow, Pulse,
+  Aurora, Sparks or Grid (or None), colored from your theme, with its own speed. Animations off
+  freezes it.
 - The dashboard remembers where you were: the page, the module (or HUD element, or message filter)
   picked on each page and how far each list and settings pane is scrolled, until the game closes.
 - It opens with a fade and a little spring and fades away when closed; pages crossfade, the
@@ -137,6 +141,10 @@ Effects and Hunger; Travel adds Compass, Rotation and Speed graph; Base adds Com
 | Auto Safe Anchor | Combat | One press: places a respawn anchor where you look, charges it, puts a shield block between you and the blast, detonates it, then turns off. Ported from Mist. |
 | Crystal Aura | Combat | Places and breaks end crystals on nearby opponents as fast as the server answers, sticking to one spot and placing obsidian only when it clearly pays off. Ported from Mist. |
 | Aim Assist | Combat | Pulls your view towards the opponent you're aiming near, on top of your own mouse movement: variable speed with a cap, Gaussian speed and aim-point randomness, friend/team/bot filters, prediction and projectile drop compensation. |
+| Auto P Crit | Combat | P-crits the opponent after their hit knocks you into the air: while you fall with a charged weapon and your crosshair on them, it clicks attack for the 1.5x crit. Real attack clicks only; it never aims for you. |
+| Trigger Bot | Combat | Clicks attack for you while your crosshair is on an opponent inside a distance range; someone entering it under your crosshair is clicked at once, then after each random reaction time, with adjustable miss and early-swing chances. Real attack clicks only; it never aims for you. Auto Clicker stands down while it has a target (with Auto Clicker's Pause for Trigger Bot on). |
+| W Tap | Combat | Taps W after your hit to reset your sprint, so your next hit has a sprinting hit's knockback. Adjustable tap delay and hold with Gaussian jitter; only while sprinting, holding forward and on the ground. |
+| Auto Clicker | Combat | Clicks attack for you while you hold left click, at a click speed that wanders between two values with Gaussian jitter on every gap; leaves block breaking to the game and stands down while Trigger Bot has a target (with Pause for Trigger Bot on). |
 | Anchor Aura | Combat | Runs the same sequence by itself at whichever nearby spot hurts an opponent most, never inside anyone's hitbox and never at a spot that could kill you. Ported from Mist. |
 
 Map, Stash ESP, Player Blocks, Old Chunks and Logout Spots are ported from Nyx and adapted to
@@ -148,38 +156,51 @@ navigator integration and editable block lists were not ported.
 
 ## Combat modules and simulated input
 
-Auto Safe Anchor, Anchor Aura, Crystal Aura and Aim Assist never build interactions or packets themselves. Everything they do
-is simulated input that the game then handles exactly like a player's:
+Auto Safe Anchor, Anchor Aura, Crystal Aura, Aim Assist, Trigger Bot, Auto P Crit, W Tap and Auto Clicker never build
+interactions or packets themselves. Almost everything they do is simulated input that the game then handles exactly like a
+player's:
 
 - the hotbar slot is picked by pressing its number key (`input/InputSim`),
 - the camera turns through synthetic mouse movement fed into Minecraft's own mouse handling, so
   the turn goes through your sensitivity, comes in whole mouse steps and respects inverted mouse
   settings (`input/MouseSim`, `mixin/MouseHandlerMixin`),
 - crouching is the sneak key held down,
-- every click is the use key (or, to break a crystal, the attack key), so the game sends its own
-  packet for whatever its own crosshair hits.
+- every click is the use key (or, to break a crystal or take a hit, the attack key), so the game sends its own
+  packet for whatever its own crosshair hits,
+- W Tap holds and releases the forward key, then holds the sprint key for a moment after the tap, which the game's
+  own movement handling turns into a sprint reset (with its own checks for starting a sprint).
 
-Before clicking they predict the crosshair with the same raycast the game uses (`input/Crosshair`)
-and pick a point on the block face that the crosshair can actually reach, so a snow layer, plant,
-berry bush, item frame or crystal in the way is aimed around instead of being clicked by mistake.
-A click only goes out once the camera has been still long enough that the server already has the
-view the click is made with. Blocks whose right-click does something else (containers, doors,
-crafting stations, berry bushes, cake, beds...) are never used as a support to place against.
+The anchor and crystal modules turn the camera, so before clicking they predict the crosshair with
+the same raycast the game uses (`input/Crosshair`) and pick a point on the block face that the
+crosshair can actually reach, so a snow layer, plant, berry bush, item frame or crystal in the way is
+aimed around instead of being clicked by mistake. A click only goes out once the camera has been
+still long enough that the server already has the view the click is made with. Blocks whose
+right-click does something else (containers, doors, crafting stations, berry bushes, cake, beds...)
+are never used as a support to place against.
+
+Aim Assist never clicks at all, and Trigger Bot and Auto P Crit never turn the camera: every tick
+Trigger Bot asks the game for that same raycast on the view it already has (`LocalPlayer.raycastHitResult`,
+what the attack step will see when the click lands) and only presses attack; Auto P Crit asks the
+game's crosshair (`input/Crosshair`) whether a player is under it. Neither picks a block face or waits
+for a camera settle.
 
 Both share one sequence (`module/combat/AnchorSequence`): place, charge, shield, detonate, check it
 went off. Every part of it can be tuned:
 
 | Group | Settings |
 | --- | --- |
-| Timing | Start delay; delays after placing, charging and shielding; delay when no shield is placed; swap delay (or click in the same tick as the slot switch); settle time before a click; crouch and stand delays; random extra ticks with a uniform or Gaussian spread; detonate retry; charge and detonate attempts; timeout. Delays default to 0 and the sequence ends the moment the anchor is gone. |
-| Camera | Max and min turn speed, easing, how much the path curves, overshoot chance and amount, aim point on a face (nearest, center or random) and edge margin, holding the camera against your own mouse, looking back afterwards with its own delay and speed. |
+| Timing | Start delay; delays after placing, charging and shielding; delay when no shield is placed; swap delay (or click in the same tick as the slot switch); settle time before a click; crouch and stand delays; random extra ticks with a uniform or Gaussian spread; detonate retry; charge and detonate attempts; timeout (a weak Pull adds its extra turning time). Delays default to 0 and the sequence ends the moment the anchor is gone. |
+| Camera | One turn-speed range (the camera starts at the high end and eases down to the low end), easing, how much the path curves, overshoot chance and amount, aim point on a face (nearest, center or random) and edge margin, the Pull strength (5–100%; only the settle before a click holds your mouse still), looking back afterwards with its own delay and speed. |
 | Shield | Always, only when the blast would reach you (with a damage threshold), or never; shield block (glowstone, obsidian, or any full block in your hotbar); crouch-placing against the anchor; how far to search for a shield spot; retries; whether to detonate when the shield never went down. |
 | Items | Detonate with an empty slot, a safe item or a fixed slot; swap back to your slot. |
 | Safety | Anti suicide with a health margin (checked with an explosion damage estimate right before detonating); wait or cancel while you're eating or blocking; only start on the ground; warnings. |
 | Render | Outline the anchor and shield spots while it runs, with their colors. |
 
 Auto Safe Anchor adds using an anchor you're looking at and repeating (with a delay) while its key
-is held. Anchor Aura adds target range, place range, target priority (closest, lowest health, most
+is held. An anchor above your feet is detonated without a shield, however far to the side: the
+shield search is skipped for it. A shield is also never placed where it would sit in the only view
+of the anchor: with the block in place the charged anchor has to still be clickable, so the
+sequence doesn't shield itself out of the detonation. Anchor Aura adds target range, place range, target priority (closest, lowest health, most
 damage), ignoring unarmored players or names, min damage, max self damage, how much self damage
 counts against a spot, a lethal override, a lower min damage against low-health opponents, re-arm
 delay and randomness, per-spot cooldown, search interval, an optional key to hold for it to run,
@@ -195,7 +216,9 @@ glowstone in your hotbar", "no good spot"...).
 
 The three share the camera, hotbar and keys through one lock (`input/InputLock`): only one of them
 clicks at a time, the automatic ones wait for each other, and pressing Auto Safe Anchor's key takes
-over from whatever is running.
+over from whatever is running. Trigger Bot, Auto P Crit and Auto Clicker only click while that lock is free, and
+Auto Clicker stands down while Trigger Bot has a target (with its Pause for Trigger Bot on). W Tap
+doesn't need the lock: it only lifts and presses the forward key and holds the sprint key after the tap.
 
 ### Crystal Aura
 
@@ -203,10 +226,19 @@ Ported from Mist's CrystalAura, which places obsidian for anyone you knock up an
 obsidian near an opponent. Breaking uses the attack key on the crosshair, so a crystal is only
 placed where you could hit it afterwards (entity reach, 3 blocks in survival).
 
-It locks onto one spot and keeps placing and breaking crystals there. The view that places a
-crystal on top of a block also hits the crystal standing on it, so once the camera is on the spot
-nothing has to turn: it breaks a crystal the tick it appears and places the next the tick the old
-one is gone, about one crystal per round trip to the server. Delays all default to 0.
+It locks onto one spot and keeps placing and breaking crystals there from one view, looking down onto
+the top of the spot. While the base is still air that view lands on the block underneath, which is the
+click that places the obsidian; once the block is there it lands on the block (the crystal
+placement), and with a crystal up it meets the crystal's side first (the break). So the camera turns
+to a spot once, in a single movement, and every click after that goes out from the same view: it
+breaks a crystal as soon as it appears and places the next the tick the old one is gone, with no
+turning or settling between the clicks: one crystal every 4 ticks (5 a second) with the default
+4-tick retry wait, as measured in the harness. Place and break delays default to 0.
+
+A hit lifts the opponent a tick or two before the client sees them move, and until then they still
+stand at the height of the block, where a crystal does much less. Spots are rated where the lift
+will carry them, so the aura starts the block and the crystal on the hit instead of waiting for
+them to be in the air.
 
 It only moves to another spot when the current one genuinely stops working, instead of chasing the
 best spot every crystal (an opponent knocked up above you otherwise drags it around the whole time):
@@ -215,13 +247,22 @@ best spot every crystal (an opponent knocked up above you otherwise drags it aro
 - the opponent is more than **Max angle** away from it as seen from you (45°),
 - another spot does at least **Switch if better by** more damage (5), checked every
   **Recheck every** ticks (10),
-- or it becomes unsafe, out of reach, or blocked.
+- or it becomes unsafe, out of reach, blocked, or ends up above the level the opponent is fighting on.
 
 Turning **Stick to spot** off goes back to the best spot every crystal.
 
 Places less obsidian:
 
-- An existing obsidian or bedrock base always wins unless a new block's crystal would do at least
+- A base that's already there and close to the opponent (two blocks either way, three below their
+  feet up to their feet) is used straight away, without weighing a new block against it at all:
+  there's nothing to place or wait for, and deciding between the two only costs the crystals it
+  could be placing now. With no block to weigh (Place obsidian on Never, or the limit reached), the
+  best base is picked as before.
+- Bases above the opponent aren't used, however close a knock-up puts them: anchors and explosions
+  throw players up over obsidian placed above the fight, and following them there leaves the camera
+  looking up at that obsidian. Spots are searched for around the floor they're fighting on, and an
+  airborne opponent is still rated where the crystal will catch them.
+- Otherwise an existing obsidian or bedrock base wins unless a new block's crystal would do at least
   **Min gain** more damage (2 by default).
 - A new block is only placed if the crystal still does enough damage where the opponent will be by
   the time it goes down (their movement is extrapolated over the whole obsidian, crystal and break
@@ -242,9 +283,9 @@ Less annoying to use:
   weapon, an end crystal or nothing, so it never fires while you build.
 - Flicking the mouse away from where it's aiming (net, over 150 ms) makes it drop the crystal and stay
   out of the way briefly. Following the opponent doesn't count: movement towards the spot is ignored,
-  and back-and-forth tracking cancels out. Right after you hit someone it takes half as much again,
-  and the turn to the spot holds the camera even with Hold camera off, so the click lands while
-  you're still following them.
+  and back-and-forth tracking cancels out. While a hit's own crystal is still to be swung at it doesn't
+  yield at all: following the knock-up is your aim, not a flick away, and the yield applies again once
+  that crystal has gone off. The turn to the spot is a pull at the Pull setting (your own mouse adds to it); only the settle before a click holds the view still, so the click lands while you're still following them.
 - It can run always, only for a moment after you hit someone with a weapon, or only while a key
   is held.
 - It breaks crystals already standing near the opponent when that's worth it (one click instead of
@@ -281,7 +322,7 @@ It never holds the camera, and it steps aside while another module is turning it
   color), players missing from the tab list (**Ignore bots**: NPCs and the fake players some
   anticheats spawn to catch aim helpers), creative players, optionally invisible or naked ones, and
   anyone behind blocks unless **Through walls** is on.
-- **Activation.** **Weapons only** (sword, axe, mace, trident, or a ready bow/crossbow), **Only while
+- **Activation.** **Weapons only** (sword, axe, spear, mace, trident, or a ready bow/crossbow), **Only while
   attacking**, and **Only while aiming**: it only helps while you're moving the mouse yourself, above
   **Mouse threshold**. **Flick to release** lets go of a target when you whip the mouse away from
   them. It pauses while eating, in menus and in Freecam.
@@ -664,9 +705,9 @@ Every bottle is a real press of the use key; looking down is simulated mouse mov
   holding longer throws nothing more. *While enabled* (bind it to a key) picks the bottles from your
   hotbar, looks straight down, throws until your gear is repaired, then puts your slot and view back
   and turns itself off, with a message saying how many it threw.
-- **Click rhythm**: the click speed wanders between **Min CPS** and **Max CPS**, picking a new value
-  to drift towards every **Speed change** seconds, and every gap gets **Jitter** (Gaussian, in ms) on
-  top. **Max per tick** caps how many bottles go in one game tick.
+- **Click rhythm**: the click speed wanders between the two ends of its **CPS** range (default 9–13),
+  picking a new value to drift towards every **Speed change** seconds, and every gap gets **Jitter**
+  (Gaussian, in ms) on top. **Max per tick** caps how many bottles go in one game tick.
 - **Stop when repaired** counts what's on its way two ways: the bottles and orbs it can see, and its
   own tally of what it threw (7 XP a bottle on average) minus what's been absorbed since. The
   orbs alone undercount, because the game merges orbs near each other and doesn't tell the client by
@@ -688,9 +729,10 @@ Keeps a totem in your offhand, as you would by hand (ported from Nyx's Smarter A
   the slot rather than its exact centre), your swap-hands key on it, and the inventory key again, each
   after its own short random pause. Keys go through the game's own key handler, so the inventory gets
   them exactly as from the keyboard.
-- **Timing.** A new random reaction time for every refill (min to max), with part of your ping taken
-  off (your key press reaches the server that much later anyway), a separate shorter one right after a
-  pop, and no delay at all below **Instant below**.
+- **Timing.** A new random reaction time for every refill, between the two ends of its **Delay** range,
+  with part of your ping taken off (your key press reaches the server that much later anyway), a
+  separate, shorter **After a pop** range right after a pop, and no delay at all below **Instant below**.
+  The inventory's own **Open pause** and **Close pause** are ranges too.
 - **Smart mode** only swaps a totem in when it's needed: an empty offhand, low health, a pop, or danger.
   Danger is an end crystal, a charged respawn anchor (outside the Nether) or a bed (outside the
   Overworld) close enough to take most of your health by the game's own explosion maths, a fall that
@@ -699,7 +741,126 @@ Keeps a totem in your offhand, as you would by hand (ported from Nyx's Smarter A
 - **Where from.** Inventory first keeps hotbar totems for emergencies; **Keep hotbar slot** keeps a spare
   in a chosen slot, refilled while it's safe (nobody within 12 blocks, standing still), so the fast way
   is ready when it matters.
+- **The cursor is held while it works.** In your inventory the cursor is locked to the spot it moved to and your
+  own mouse movement is pulled back until the swap is pressed (and, if it opened the inventory itself, until it
+  closes it), so a twitch can't drag the hover onto another slot and have swap-hands land on the wrong item. If it
+  was your own inventory that was already open, the cursor goes back where you had it afterwards. If something ends
+  up on the cursor mid-swap (you clicked a slot), it backs out and closes the inventory it opened instead of pressing.
 - **Pop alerts** say how many totems are left.
+
+## Trigger Bot
+
+Clicks attack for you while your crosshair is on an opponent inside a distance range:
+
+- **What a click is.** Each one is rolled as a hit, an early swing or a miss; the one exception is the attempt made
+  when someone comes into the range with your crosshair on them, which is always a hit due at once (below). A **hit**
+  waits until your weapon is at 95% charge (the module's charged threshold; the game can land a weaker click
+  earlier), so it lands at near-full damage and clears the game's 90% crit gate. An **early** shot goes out on the
+  first tick after the reaction while the crosshair is on them, usually before the charge is full: the weak hit a
+  real early swing gives, or nothing at all when they're beyond reach; with **Wait for crit** on in the air it is
+  held for the charged, falling crit instead. A **miss** is a swing sent while the crosshair is beside them (within
+  the Miss cone of their body) or on them but past your reach, so it goes past them. A miss needs your crosshair off
+  them: if it stays on them for **Miss wait**, that click is given up rather than landing as a hit, so a rolled miss
+  is never turned into one. Miss is rolled first, then Early, and whatever is left is a hit.
+- **Wait for crit.** While you're in the air and the game can still count a crit (not in water, climbing, sprinting,
+  blind, riding or flying), a hit or an early swing is held until you're falling and the weapon is charged — the
+  game's own rule — so a jump becomes a crit instead of a weak hit on the way up. Misses are never held; if a crit is
+  impossible this airtime nothing waits for the fall; sprinting can't crit, so let go of sprint before you jump; the
+  hold gives up after 2 seconds without a crit (levitation), and riding doesn't hold at all. A jumped full hit still
+  needs the weapon charged.
+- **Nothing else gets hit.** A miss or an early swing at air only goes out when the game's crosshair has nothing under
+  it (asked of the game itself, `LocalPlayer.raycastHitResult`), so a rolled miss can't start mining the block behind
+  them or hit whoever is in front of them.
+- **Range.** One **Distance** slider with two ends (defaults 0–3 blocks, in 0.1-block steps): the low end is how
+  close someone may be to count, the high end how far. Distance runs from your eyes to the nearest point of their
+  hitbox, the way the game measures reach (3 for a sword or axe, a spear has its own, 5 in creative), so the default
+  high end of 3 is exactly melee reach, and above it early and miss clicks can't land.
+- **Entering the range always gets a click.** The tick someone first comes inside the distance range with your
+  crosshair on them, the next click is a hit attempt due at once, with no reaction time, so walking into the range is
+  always answered (it still waits for the weapon to be charged, like every hit). While they stay inside, the usual
+  rolls and reactions continue; if the crosshair is only beside them when they come in, the usual roll applies.
+- **Real input only.** It presses your attack key; the game's own attack step does the rest with the view and
+  crosshair you already have. It never turns the camera, and it steps aside while another module has the hands or is
+  turning the view.
+- **Reaction and gaps.** A fresh random time between the two ends of the **Reaction** slider (rounded up to the next
+  game tick) before each attempt after the entry one; a **Miss wait** (also rounded up to the next game tick) for a
+  rolled miss to find its moment; and a **Click gap** in ticks between clicks. It never clicks while you're using an
+  item (the game drops those clicks), or during the game's own pause after a swing at nothing while you hold left
+  click. Filters skip friends, teammates, invisible players, bots, creative players and, unless Target mobs is on,
+  mobs; Weapon only keeps it out of builds. The module list says why it's waiting (menu open, camera busy, using an
+  item, another module has the hands).
+- **Tuning example.** For "only click while they're in a 2.8–3 band, take a full hit at the entry, and crit as you
+  fall": Distance 2.8–3, Miss chance 0, Early chance 0, Reaction 0–0 (the band lasts less than a tick at walking
+  speed; a wider 2.5–3 band can take 0–40), Click gap 2. Let go of sprint: sprinting can't crit. A full hit only goes
+  out when the weapon is charged, so it can't crit someone who walks through the band while you're recharging: keep
+  the weapon charged or widen the band. The entry click is always a hit, so Early chance only shapes the clicks after
+  it. For "as soon as they're within 3 and keep clicking as they close in", set the low end of Distance to 0. Leave
+  Auto Clicker off for a narrow band: its clicks reset your charge.
+- **With Auto Clicker.** Auto Clicker's clicks pause while Trigger Bot has a target (its **Pause for Trigger Bot**,
+  on by default), so a spam click never cuts a charged hit short. With both on, Trigger Bot takes the hits that count.
+
+## Auto P Crit
+
+Turns the opponent's hit into a punish crit. When the server knocks you upwards, it waits for you to start
+falling, for your weapon to be at 95% charge and for your crosshair to be on them, then presses attack for the
+game's 1.5x crit. It never turns the camera and never aims for you; it only presses your attack key, so the click
+goes through the game's own attack step and reach.
+
+- **Chance.** Each upward knockback (an opponent's hit, an explosion, a wind charge) rolls Chance once (default
+  100%). A failed roll sits that knock-up out.
+- **When it waits.** It only clicks while you are actually falling (not still rising), your attack is at 95%
+  charge (past the game's 90% crit gate), and your crosshair is on a player within Max distance (never a teammate, a
+  name on Trigger Bot's Friends list or a creative player). A crit cannot happen in water, on a ladder, while
+  sprinting, blind, riding or in creative flight; an elytra descent can still crit, so it waits through those and
+  gives the p-crit up when you land or after 3 seconds. Being hit doesn't stop your sprint (only your own sprint hit
+  does), so while you're still sprinting it doesn't click: that would be a plain hit that spends the charge. While a
+  p-crit is armed and you're in the air, Trigger Bot holds its own click, so it doesn't spend the charge on the way up.
+- **Real clicks only.** It never turns the camera; the game's own crosshair decides who the click reaches, and its
+  own reach still applies. Weapon only (on by default) waits for a sword, axe, spear, mace or trident in hand.
+- **With the other modules.** It takes the hands for its click, so Trigger Bot and Auto Clicker stand down for
+  that tick and never send a second swing; Auto Totem's swap has priority over the p-crit. The module list says
+  `p crit` while a knock-up is armed.
+
+## W Tap
+
+Resets your sprint after a hit with a W tap: just after your attack, it lifts W for a moment and presses it
+again, so your next hit has a sprinting hit's knockback. It only taps when you are sprinting, holding forward
+and on the ground; a hit in the air leaves your movement alone.
+
+- **Timing.** Tap delay (default 100 ms) is how long after the hit W is released; Tap hold (default 50 ms) is how
+  long it stays up. Jitter (default 15 ms) is a Gaussian standard deviation added to both, so taps don't land on
+  the same tick every time. The game reads input on ticks, so timings are rounded up to the next 50 ms; a 50 ms
+  hold is one tick.
+- **Only a real sprint reset.** It checks that you are actually holding W and sprinting when the hit lands, and
+  it won't press W back if you let go while it taps. It pauses in screens and Freecam, and turning it off puts W
+  back if you are still holding it.
+- **It brings sprint back.** After the tap it holds the sprint key for a couple of ticks, so a sprint you began by
+  double-tapping W comes back too; you don't need to hold the sprint key. With toggle sprint on, the game's own toggle
+  already brings it back. Only a charged hit (over 90%, the one with a sprint hit's knockback) gets a tap, so Auto
+  Clicker's spam clicks don't tap W every few ticks; a tap already on its way isn't postponed by more hits.
+- **With the other modules.** Trigger Bot and Auto Clicker's real attack clicks count as hits too, so they also
+  reset your sprint after a grounded click. The module list shows `queued` while it waits and `tap` while W is up.
+
+## Auto Clicker
+
+Presses attack for you while you hold left click, at a click speed that doesn't sit still:
+
+- **Rhythm.** The speed drifts between the two ends of its **CPS** slider (default 8–12), picking a new value to
+  drift towards every **Speed change** seconds (0.9 by default), and every gap gets Gaussian **Jitter** (16 ms
+  standard deviation by default). Neither side of a gap runs away: no gap is shorter than one click at the high end
+  of the range, and clicks land on game ticks (at most one every 50 ms), so the real rate never goes above it. The
+  module list shows the speed it is clicking at.
+- **Block breaking is untouched.** In survival the key you hold does the breaking: the game ignores an extra click on
+  the block it is already destroying, so its progress never restarts and a block in reach keeps breaking at its normal
+  speed. In creative a click would break the block at once, so it holds back while your crosshair is on a block. Either
+  way you can leave the clicker on while you mine.
+- **It works with Trigger Bot.** **Pause for Trigger Bot** (on by default) makes it stand down while Trigger Bot has
+  someone in its sights, so Trigger Bot's charged hit lands instead of being cut short by a spam click; the module
+  list says `trigger bot` while it waits. With both on, Trigger Bot handles the hits that count and Auto Clicker
+  covers everything else you hold left click on.
+- **Real input only.** It presses your attack key; the game's own attack step does the rest. It pauses in menus, in
+  Freecam, while another module has the hands, and while you're eating or blocking. A short pause resumes one gap
+  later; after a stall of over 250 ms it starts again with a click.
 
 ## X-Ray
 

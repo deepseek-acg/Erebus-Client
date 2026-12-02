@@ -19,6 +19,9 @@ public final class InputSim {
 
     /** One press of a binding (handled by the game later this tick). False if the binding has no key. */
     public static boolean click(KeyMapping mapping) {
+        // the game only reads key presses with no screen open; one queued now would fire whenever the screen closes,
+        // at whatever is in hand and under the crosshair by then
+        if (mc().screen != null) return false;
         InputConstants.Key key = KeyBindingHelper.getBoundKeyOf(mapping);
         if (key == null || key.equals(InputConstants.UNKNOWN)) return false;
         KeyMapping.click(key);
@@ -35,7 +38,7 @@ public final class InputSim {
      * wheel does. Either way the game sends the slot change itself.
      */
     public static void selectSlot(int slot) {
-        if (mc().player == null || mc().player.getInventory().getSelectedSlot() == slot) return;
+        if (mc().player == null || mc().screen != null || mc().player.getInventory().getSelectedSlot() == slot) return;
         if (!click(mc().options.keyHotbarSlots[slot])) mc().player.getInventory().setSelectedSlot(slot);
     }
 
@@ -57,6 +60,29 @@ public final class InputSim {
         InputConstants.Key bound = KeyBindingHelper.getBoundKeyOf(mc().options.keyShift);
         if (bound == null || bound.getType() != InputConstants.Type.KEYSYM) return false;
         return InputConstants.isKeyDown(mc().getWindow(), bound.getValue());
+    }
+
+    /** Whether the player is physically holding a binding's key, whatever its simulated state says. */
+    public static boolean heldPhysically(KeyMapping mapping) {
+        InputConstants.Key key = KeyBindingHelper.getBoundKeyOf(mapping);
+        if (key == null || key.equals(InputConstants.UNKNOWN)) return false;
+        long window = mc().getWindow().handle();
+        if (key.getType() == InputConstants.Type.MOUSE) {
+            return org.lwjgl.glfw.GLFW.glfwGetMouseButton(window, key.getValue())
+                    == org.lwjgl.glfw.GLFW.GLFW_PRESS;
+        }
+        if (key.getType() == InputConstants.Type.SCANCODE) {
+            // GLFW has no query by scancode, so find the key token with that scancode and ask for its physical state.
+            for (int code = org.lwjgl.glfw.GLFW.GLFW_KEY_SPACE; code <= org.lwjgl.glfw.GLFW.GLFW_KEY_LAST; code++) {
+                if (org.lwjgl.glfw.GLFW.glfwGetKeyScancode(code) == key.getValue()
+                        && org.lwjgl.glfw.GLFW.glfwGetKey(window, code) == org.lwjgl.glfw.GLFW.GLFW_PRESS) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        if (key.getType() != InputConstants.Type.KEYSYM) return mapping.isDown();
+        return InputConstants.isKeyDown(mc().getWindow(), key.getValue());
     }
 
     // ---------------------------------------------------------------- inside screens (inventory)
@@ -100,6 +126,7 @@ public final class InputSim {
     public static void moveCursorGui(double gx, double gy) {
         var w = mc().getWindow();
         double x = gx * w.getScreenWidth() / w.getGuiScaledWidth(), y = gy * w.getScreenHeight() / w.getGuiScaledHeight();
+        CursorLock.moved(x, y); // a locked cursor follows the module that put it there, not the player
         org.lwjgl.glfw.GLFW.glfwSetCursorPos(w.handle(), x, y);
         ((dev.erebus.client.mixin.MouseHandlerAccess) mc().mouseHandler).erebus$onMove(w.handle(), x, y);
     }

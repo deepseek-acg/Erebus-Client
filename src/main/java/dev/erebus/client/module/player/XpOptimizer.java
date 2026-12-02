@@ -9,6 +9,7 @@ import dev.erebus.client.module.Module;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.ModeSetting;
 import dev.erebus.client.setting.NumberSetting;
+import dev.erebus.client.setting.RangeSetting;
 import dev.erebus.client.util.Colors;
 import net.minecraft.core.Holder;
 import net.minecraft.world.entity.Entity;
@@ -40,8 +41,7 @@ public final class XpOptimizer extends Module {
     private final BoolSetting autoSwitch;
     private final BoolSetting stopWhenRepaired;
     private final NumberSetting extraBottles;
-    private final NumberSetting minCps;
-    private final NumberSetting maxCps;
+    private final RangeSetting cpsRange;
     private final NumberSetting jitter;
     private final NumberSetting drift;
     private final NumberSetting maxPerTick;
@@ -90,8 +90,9 @@ public final class XpOptimizer extends Module {
                 + "XP, 7 on average).", 0, 0, 8, 1).visibleWhen(stopWhenRepaired::get));
 
         group("Clicking");
-        minCps = add(new NumberSetting("Min CPS", "Slowest click speed (clicks per second).", 9, 1, 20, 0.5));
-        maxCps = add(new NumberSetting("Max CPS", "Fastest click speed. The speed wanders between the two.", 13, 1, 20, 0.5));
+        cpsRange = add(new RangeSetting("CPS", "Click speed range, in clicks per second: the speed wanders between the two ends. Drag "
+                + "either end of the slider to set the slowest and the fastest speed.", 9, 13, 1, 20, 0.5)
+                .legacy("min_cps", "max_cps"));
         jitter = add(new NumberSetting("Jitter", "Gaussian noise on every gap between clicks (standard deviation).", 16, 0, 60, 1)
                 .unit("ms"));
         drift = add(new NumberSetting("Speed change", "How often the click speed picks a new value to drift towards.", 0.9, 0.2, 3, 0.1)
@@ -242,10 +243,10 @@ public final class XpOptimizer extends Module {
         }
     }
 
-    /** The gap before the next click: from a click speed that drifts between Min and Max CPS, plus Gaussian jitter. */
+    /** The gap before the next click: from a click speed that drifts between the two ends of the CPS range, plus Gaussian jitter. */
     private long gapNanos(long now) {
         ThreadLocalRandom r = ThreadLocalRandom.current();
-        double lo = Math.min(minCps.get(), maxCps.get()), hi = Math.max(minCps.get(), maxCps.get());
+        double lo = cpsRange.low(), hi = cpsRange.high();
         if (cps <= 0) cps = lo + r.nextDouble() * (hi - lo);
         if (now >= nextDrift) {
             targetCps = lo + r.nextDouble() * (hi - lo);

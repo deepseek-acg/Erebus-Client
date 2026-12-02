@@ -3,8 +3,6 @@ package dev.erebus.client.setting;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonPrimitive;
 
-import java.util.Locale;
-
 public final class NumberSetting extends Setting<Double> {
     public final double min;
     public final double max;
@@ -47,16 +45,11 @@ public final class NumberSetting extends Setting<Double> {
     @Override
     protected Double sanitize(Double v) {
         if (v == null || v.isNaN()) return null;
-        double snapped = step > 0 ? Math.round((v - min) / step) * step + min : v;
-        snapped = Math.max(min, Math.min(max, snapped));
-        return Math.round(snapped * 1e6) / 1e6;
+        return Numbers.snap(v, min, max, step);
     }
 
     public String format() {
-        String num = step >= 1 && Math.abs(step - Math.rint(step)) < 1e-9
-                ? Integer.toString(intValue())
-                : String.format(Locale.ROOT, step >= 0.1 ? "%.1f" : "%.2f", value);
-        return num + unit;
+        return Numbers.number(value, step) + unit;
     }
 
     @Override

@@ -2,6 +2,7 @@ package dev.erebus.client.gui.dashboard;
 
 import com.mojang.blaze3d.platform.cursor.CursorTypes;
 import dev.erebus.client.Erebus;
+import dev.erebus.client.gui.MenuBackdropRenderer;
 import dev.erebus.client.gui.Ui;
 import dev.erebus.client.gui.UiScreen;
 import dev.erebus.client.gui.widget.Button;
@@ -276,6 +277,26 @@ public final class DashboardScreen extends UiScreen {
         return y + 26;
     }
 
+    /** An amber warning box under a module's description. */
+    public int warning(Container into, int x, int y, int w, String text) {
+        java.util.List<String> lines = ui.wrap(text, w - 34);
+        int h = lines.size() * 11 + 12;
+        int accent = Theme.WARN;
+        into.add(new Drawable(x, y, w, h, (ui, self, mx, my) -> {
+            int r = ui.smallRadius();
+            ui.round(self.x, self.y, self.width, self.height, r, Colors.withAlpha(accent, 0x20));
+            ui.border(self.x, self.y, self.width, self.height, r, Colors.withAlpha(accent, 0x66));
+            ui.icon(dev.erebus.client.render.font.Icon.INFO, self.x + 8, self.y + 6, 8, accent);
+            int ly = self.y + 6;
+            int color = Colors.lerp(ui.theme.text(), accent, 0.5f);
+            for (String line : lines) {
+                ui.text(line, self.x + 22, ly, color);
+                ly += 11;
+            }
+        }));
+        return y + h + 8;
+    }
+
     public int paragraph(Container into, int x, int y, int w, String text) {
         if (text == null || text.isBlank()) return y;
         TextBlock tb = into.add(new TextBlock(x, y, w, text, TextBlock.Tone.DIM));
@@ -348,6 +369,7 @@ public final class DashboardScreen extends UiScreen {
 
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float delta) {
+        MenuBackdropRenderer.begin(Erebus.theme());
         open.update(ui.dt);
         super.render(g, mouseX, mouseY, delta);
         if (closing && (open.get() < 0.03f || !Anim.Animations.enabled())) {
@@ -374,6 +396,10 @@ public final class DashboardScreen extends UiScreen {
         if (t.shadow) Render2D.shadow(ui.g, 0, 0, W, H, r, 10, ui.fade(0xA0000000));
         Render2D.roundRect(ui.g, 0, 0, W, H, r, ui.fade(t.background()));
         Render2D.roundRect(ui.g, 0, 0, W, TOP, r, ui.fade(t.header()), true, false);
+        // animated theme light inside the window, under all of the content
+        ui.g.enableScissor(0, 0, W, H);
+        MenuBackdropRenderer.draw(ui.g, t, W, H, ui.alpha * (0.35f + 0.55f * Math.min(1f, open.get())));
+        ui.g.disableScissor();
         ui.rect(0, TOP, W, 1, t.divider());
         ui.rect(SIDE, TOP + 1, 1, H - TOP - 1, t.divider());
         ui.rect(SIDE + LIST, TOP + 1, 1, H - TOP - 1, t.divider());

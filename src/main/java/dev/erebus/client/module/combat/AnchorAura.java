@@ -230,7 +230,7 @@ public final class AnchorAura extends AnchorSequence {
     private String noTargetWhy;
 
     private LivingEntity findTarget() {
-        Targets.Found f = Targets.find(targetRange.get(), targetMobs.get(), ignoreNaked.get(), ignoreNames.get());
+        Targets.Found f = Targets.find(targetRange.get(), targetMobs.get(), false, ignoreNaked.get(), ignoreNames.get());
         List<LivingEntity> found = f.list();
         noTargetWhy = f.whyNone();
         if (found.isEmpty()) return null;

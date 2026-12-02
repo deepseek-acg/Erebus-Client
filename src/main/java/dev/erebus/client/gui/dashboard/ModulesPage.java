@@ -99,6 +99,7 @@ public final class ModulesPage extends Page {
         int py = y + 12;
         py = screen.paneHeader(pane, px, py, pw, m.name, () -> m.category.label, m::isEnabled, m::setEnabled);
         py = screen.paragraph(pane, px, py, pw, m.description);
+        if (m.warning() != null) py = screen.warning(pane, px, py, pw, m.warning());
         if (!m.actions().isEmpty()) {
             int bx = px;
             for (Module.Action a : m.actions()) {

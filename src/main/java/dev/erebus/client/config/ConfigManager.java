@@ -8,6 +8,7 @@ import com.google.gson.JsonParser;
 import dev.erebus.client.Erebus;
 import dev.erebus.client.hud.HudElement;
 import dev.erebus.client.hud.elements.NotificationsElement;
+import dev.erebus.client.setting.RangeSetting;
 import dev.erebus.client.setting.Setting;
 import dev.erebus.client.theme.Theme;
 import dev.erebus.client.theme.ThemeColor;
@@ -92,6 +93,8 @@ public final class ConfigManager {
         o.addProperty("textShadow", t.textShadow);
         o.addProperty("animations", t.animations);
         o.addProperty("customFont", t.customFont);
+        o.addProperty("backdrop", t.backdrop.id);
+        o.addProperty("backdropSpeed", t.backdropSpeed);
         return o;
     }
 
@@ -112,6 +115,8 @@ public final class ConfigManager {
         t.textShadow = bool(o, "textShadow", t.textShadow);
         t.setAnimations(bool(o, "animations", true));
         t.customFont = bool(o, "customFont", true);
+        t.backdrop = dev.erebus.client.theme.MenuBackdrop.byId(str(o, "backdrop", t.backdrop.id));
+        t.backdropSpeed = (float) Math.max(0.25, Math.min(2.0, dbl(o, "backdropSpeed", t.backdropSpeed)));
         t.setModified(bool(o, "modified", false));
     }
 
@@ -165,7 +170,11 @@ public final class ConfigManager {
 
     private static void loadSettings(List<? extends Setting<?>> settings, JsonObject o) {
         for (Setting<?> s : settings) {
-            if (o.has(s.id)) s.fromJson(o.get(s.id));
+            if (o.has(s.id)) {
+                s.fromJson(o.get(s.id));
+            } else if (s instanceof RangeSetting r) {
+                r.fromLegacy(o); // a config from before the two sliders became one range
+            }
         }
     }
 

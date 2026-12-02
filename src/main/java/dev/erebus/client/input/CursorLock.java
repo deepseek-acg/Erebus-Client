@@ -1,0 +1,58 @@
+package dev.erebus.client.input;
+
+import net.minecraft.client.Minecraft;
+import org.lwjgl.glfw.GLFW;
+
+/**
+ * Who is keeping the mouse cursor in place. In a screen the cursor follows the player's mouse, which is a problem for a
+ * module that moves it to press a particular slot: a twitch between the move and the key press can drag the hover onto
+ * another slot, and the press then lands on the wrong item. A module that works in a screen takes the lock while it
+ * does; until it lets go, a move that would take the cursor off the spot it put it on is undone (the pointer is put
+ * back) and the game is not told about it, while the module's own moves follow the lock. The cursor can be put back
+ * where the player had it before the lock is released.
+ */
+public final class CursorLock {
+    private static Object owner;
+    private static double x, y; // window pixels, the units the mouse handler works in
+
+    private CursorLock() {
+    }
+
+    /** Keeps the cursor where it is now for {@code who}. */
+    public static void take(Object who) {
+        Minecraft mc = Minecraft.getInstance();
+        owner = who;
+        x = mc.mouseHandler.xpos();
+        y = mc.mouseHandler.ypos();
+    }
+
+    public static void release(Object who) {
+        if (owner == who) owner = null;
+    }
+
+    /** The lock's owner moved the cursor itself: the new spot is the one to keep. Called by {@link InputSim}. */
+    static void moved(double windowX, double windowY) {
+        if (owner == null) return;
+        x = windowX;
+        y = windowY;
+    }
+
+    /**
+     * Called by the mouse handler before it handles a move. While the lock is held, a move that would take the cursor
+     * off the locked spot is undone and not handled. False for the lock owner's own moves (and for tiny rounding
+     * differences), which go through as usual.
+     */
+    public static boolean hold(long window, double windowX, double windowY) {
+        if (owner == null) return false;
+        // only a module working in a container screen pins the cursor: in game (or any other screen) the mouse is
+        // always the player's, so a lock that outlives its screen can never freeze the camera or a menu
+        Minecraft mc = Minecraft.getInstance();
+        if (!(mc.screen instanceof net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?>) || mc.mouseHandler.isMouseGrabbed()) {
+            return false;
+        }
+        if (Math.abs(windowX - x) < 0.01 && Math.abs(windowY - y) < 0.01) return false;
+        if (window != Minecraft.getInstance().getWindow().handle()) return false;
+        GLFW.glfwSetCursorPos(window, x, y);
+        return true;
+    }
+}

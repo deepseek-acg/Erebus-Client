@@ -13,6 +13,7 @@ import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.ColorSetting;
 import dev.erebus.client.setting.ModeSetting;
 import dev.erebus.client.setting.NumberSetting;
+import dev.erebus.client.setting.RangeSetting;
 import dev.erebus.client.util.ExplosionDamage;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -97,15 +98,14 @@ public abstract class AnchorSequence extends Module {
     protected NumberSetting detonateRetries;
     protected NumberSetting timeout;
     // camera
-    protected NumberSetting aimSpeed;
-    protected NumberSetting minSpeed;
+    protected RangeSetting turnSpeed;
     protected NumberSetting easing;
     protected NumberSetting curve;
     protected NumberSetting overshootChance;
     protected NumberSetting overshootAmount;
     protected ModeSetting aimPoint;
     protected NumberSetting edgeMargin;
-    protected BoolSetting holdCamera;
+    protected NumberSetting pull;
     protected BoolSetting lookBack;
     protected NumberSetting lookBackDelay;
     protected NumberSetting lookBackSpeed;
@@ -147,6 +147,8 @@ public abstract class AnchorSequence extends Module {
     private ShieldPlan pendingShield;
     private int wait;
     protected int ticksRunning;
+    /** Extra ticks a weak Pull spends turning, credited back to the timeout so a slow pull isn't cut off mid-turn. */
+    private double turnCredit;
     private boolean actedThisTick;
     private boolean pressedSneak;
     private boolean forcedStand;
@@ -202,11 +204,13 @@ public abstract class AnchorSequence extends Module {
                 + "The sequence ends as soon as the anchor is gone.", 5, 2, 20, 1));
         chargeRetries = add(new NumberSetting("Charge attempts", "How many times to try charging before giving up.", 3, 1, 6, 1));
         detonateRetries = add(new NumberSetting("Detonate attempts", "How many detonate clicks before giving up.", 3, 1, 6, 1));
-        timeout = add(new NumberSetting("Timeout", "Give up if a sequence takes longer than this many ticks.", 80, 20, 200, 5));
+        timeout = add(new NumberSetting("Timeout", "Give up if a sequence takes longer than this many ticks. The extra time a weak "
+                + "Pull spends turning is added to this, so a slow pull isn't cut off mid-turn.", 80, 20, 200, 5));
 
         group("Camera");
-        aimSpeed = add(new NumberSetting("Max speed", "Fastest the camera turns, in degrees per second.", 1500, 120, 3000, 30));
-        minSpeed = add(new NumberSetting("Min speed", "Slowest it turns near the end of a turn, so the last few degrees don't crawl.", 150, 5, 400, 5));
+        turnSpeed = add(new RangeSetting("Turn speed", "How fast the camera turns, in degrees per second: it starts at the high end and "
+                + "eases down to the low end as it lines up, so the last few degrees don't crawl.", 150, 1500, 5, 3000, 5)
+                .unit("°/s").logScale().legacy("min_speed", "max_speed"));
         easing = add(new NumberSetting("Easing", "How quickly a turn closes in. Higher snaps, lower glides.", 26, 2, 50, 1));
         curve = add(new NumberSetting("Curve", "How much the path bows sideways instead of a straight line, like a hand moving a mouse.", 0.08, 0, 0.6, 0.05));
         overshootChance = add(new NumberSetting("Overshoot chance", "Chance a larger turn goes a little past the target and comes back.", 0, 0, 1, 0.05));
@@ -215,7 +219,9 @@ public abstract class AnchorSequence extends Module {
         aimPoint = add(new ModeSetting("Aim point", "Where on a block face to aim. Nearest: the smallest turn. Center: the middle of the face. "
                 + "Random: anywhere that works.", "Nearest", "Nearest", "Center", "Random"));
         edgeMargin = add(new NumberSetting("Edge margin", "How far from a face's edges the aim point stays, as a fraction of the face.", 0.12, 0.05, 0.45, 0.01));
-        holdCamera = add(new BoolSetting("Hold camera", "Ignore your own mouse while it's turning, so it doesn't have to fight you.", true));
+        pull = add(new NumberSetting("Pull", "How strongly the camera is pulled to the target. Low is a weak pull you can steer "
+                + "through; 100 is a full-speed turn, essentially direct control. The settle before a click is held still "
+                + "so the click lands.", 100, 5, 100, 1).unit("%"));
         lookBack = add(new BoolSetting("Look back", "Turn back to where you were looking when it's done. Moving the mouse cancels it.", true));
         lookBackDelay = add(new NumberSetting("Look back delay", "Ticks to wait before turning back.", 0, 0, 40, 1).visibleWhen(lookBack::get));
         lookBackSpeed = add(new NumberSetting("Look back speed", "Fastest the turn back goes, in degrees per second.", 600, 120, 2400, 30).visibleWhen(lookBack::get));
@@ -287,6 +293,11 @@ public abstract class AnchorSequence extends Module {
         return false;
     }
 
+    /** Whether a shield block between the blast and the player could help here; subclasses may rule it out. */
+    protected boolean shieldHelps() {
+        return true;
+    }
+
     // =====================================================================================================
     // Lifecycle
     // =====================================================================================================
@@ -312,6 +323,7 @@ public abstract class AnchorSequence extends Module {
         pendingShield = null;
         wait = 0;
         ticksRunning = 0;
+        turnCredit = 0;
         pressedSneak = false;
         forcedStand = false;
         standTick = -100;
@@ -354,7 +366,11 @@ public abstract class AnchorSequence extends Module {
             if (!InputLock.heldByOther(this)) idleTick();
             return;
         }
-        if (++ticksRunning > timeout.intValue()) {
+        // a weak pull turns for longer: credit back the extra time each turning tick takes, so lowering Pull can't
+        // make the sequence give up halfway through a turn (Pull 100 adds nothing)
+        // only while actually turning: the settle hold (camera held still) isn't a slow turn and earns no extra time
+        if (MouseSim.active() && !MouseSim.returning() && !MouseSim.holdingCamera()) turnCredit += (100.0 - pull.get()) / 100.0;
+        if (++ticksRunning > timeout.intValue() + (int) turnCredit) {
             abort("timed out");
             return;
         }
@@ -502,7 +518,7 @@ public abstract class AnchorSequence extends Module {
                             return;
                         }
                     }
-                    if (!needsShield()) {
+                    if (!shieldHelps() || !needsShield()) {
                         stage = Stage.DETONATE;
                         wait = delay(noShieldDelay);
                         continue;
@@ -650,7 +666,7 @@ public abstract class AnchorSequence extends Module {
     // =====================================================================================================
 
     private MouseSim.Profile profile() {
-        return new MouseSim.Profile(aimSpeed.floatValue(), minSpeed.floatValue(), easing.floatValue(), curve.floatValue(),
+        return new MouseSim.Profile(turnSpeed.highFloat(), turnSpeed.lowFloat(), easing.floatValue(), curve.floatValue(),
                 overshootChance.floatValue(), overshootAmount.floatValue(), 10f);
     }
 
@@ -670,6 +686,7 @@ public abstract class AnchorSequence extends Module {
     private Action useOn(int slot, BlockPos block, Direction face, boolean sneaking) {
         if (slot < 0) return Action.REFUSED;
         if (mc.player.isUsingItem()) {
+            if (MouseSim.active() && !MouseSim.returning()) MouseSim.stop(); // nothing can be clicked: don't keep the mouse pinned
             if (usingItem.is("Cancel")) {
                 abort("you're using an item");
                 return Action.REFUSED;
@@ -689,18 +706,30 @@ public abstract class AnchorSequence extends Module {
                 aimFace = face;
             }
             if (aim == null) return onIt ? Action.AIMING : Action.REFUSED;
-            MouseSim.aim(aim.yaw(), aim.pitch(), profile(), holdCamera.get());
+            // a pull, not a takeover: the player's own movement adds to the turn, and the settle below is the only
+            // moment the camera is held (so the server has the view the click is made from)
+            MouseSim.aim(aim.yaw(), aim.pitch(), profile(), false, pull.get() / 100.0);
             return Action.AIMING;
         }
         // on target: stop turning, then wait until the server has this view, the slot and the crouch state
-        MouseSim.aim(mc.player.getYRot(), mc.player.getXRot(), profile(), holdCamera.get());
+        MouseSim.aim(mc.player.getYRot(), mc.player.getXRot(), profile(), true, pull.get() / 100.0);
         if (stillTicks < settleTicks.intValue()) return Action.AIMING;
         if (swapDelay.intValue() > 0 && (InputSim.selectedSlot() != slot || ticksRunning - swapTick < swapDelay.intValue())) return Action.AIMING;
+        if (sneaking) {
+            // the crouch has to still be there: a screen opening (which lets go of every key) or the player letting go
+            // of Shift would turn this click into a standing one, which sets the charged anchor off without its shield
+            if (!InputSim.sneakKeyDown()) {
+                pressSneak(); // the delay starts over from the new press
+                return Action.AIMING;
+            }
+            if (!mc.player.isShiftKeyDown()) return Action.AIMING; // pressed, not crouching yet
+        }
         if (sneaking ? ticksRunning - sneakTick < sneakDelay.intValue() : ticksRunning - standTick < standDelay.intValue()) return Action.AIMING;
         if (!InputSim.use()) {
             abort("the use key isn't bound");
             return Action.REFUSED;
         }
+        if (MouseSim.active() && !MouseSim.returning()) MouseSim.stop(); // the turn is over: the mouse is the player's until the next stage turns it
         actedThisTick = true;
         aim = null;
         return Action.CLICKED;
@@ -801,6 +830,8 @@ public abstract class AnchorSequence extends Module {
         candidates.sort((a, b) -> Double.compare(Vec3.atCenterOf(a).distanceToSqr(anchorCenter), Vec3.atCenterOf(b).distanceToSqr(anchorCenter)));
         Crosshair.AimPoint mode = aimMode();
         double margin = edgeMargin.get();
+        // a shield can only take views away: if the anchor can't be clicked now, no spot can be a shield spot
+        if (Crosshair.solve(anchorPos, null, mode, margin) == null) return null;
         for (BlockPos pos : candidates) {
             BlockState existing = mc.level.getBlockState(pos);
             if (!existing.canBeReplaced() && Block.isShapeFullBlock(existing.getCollisionShape(mc.level, pos))) {
@@ -810,21 +841,33 @@ public abstract class AnchorSequence extends Module {
             if (existing.is(Blocks.SNOW) && existing.getValue(BlockStateProperties.LAYERS) > 1) continue; // thick snow can't be replaced
             if (!canPlaceBlockAt(existing) || blockedByEntity(pos)) continue;
             if (existing.canBeReplaced() && !existing.isAir() && !existing.getShape(mc.level, pos).isEmpty()) {
-                if (Crosshair.solve(pos, null, mode, margin) != null) return new ShieldPlan(pos, null, false, true);
+                if (Crosshair.solve(pos, null, mode, margin) != null && detonatableWith(pos)) return new ShieldPlan(pos, null, false, true);
                 continue;
             }
             for (Direction support : supportSides(pos)) {
-                if (Crosshair.solve(pos.relative(support), support.getOpposite(), mode, margin) != null) return new ShieldPlan(pos, support, false, false);
+                if (Crosshair.solve(pos.relative(support), support.getOpposite(), mode, margin) != null && detonatableWith(pos)) {
+                    return new ShieldPlan(pos, support, false, false);
+                }
             }
             if (crouchPlace.get()) { // only the anchor is adjacent: crouch and place against the anchor itself
                 for (Direction d : Direction.values()) {
-                    if (pos.relative(d).equals(anchorPos) && Crosshair.solve(anchorPos, d.getOpposite(), mode, margin) != null) {
+                    if (pos.relative(d).equals(anchorPos) && Crosshair.solve(anchorPos, d.getOpposite(), mode, margin) != null
+                            && detonatableWith(pos)) {
                         return new ShieldPlan(pos, d, true, false);
                     }
                 }
             }
         }
         return null;
+    }
+
+    /**
+     * Whether the anchor can still be clicked once a block sits at {@code pos}. A shield spot that covers the last
+     * view of the anchor leaves the sequence with a charged anchor it can't set off, so it isn't a shield spot at
+     * all: better to detonate without a shield than to spend the click and cancel.
+     */
+    private boolean detonatableWith(BlockPos pos) {
+        return Crosshair.solve(anchorPos, null, aimMode(), edgeMargin.get(), 0, pos) != null;
     }
 
     private boolean isShielded(BlockPos pos) {
@@ -900,8 +943,8 @@ public abstract class AnchorSequence extends Module {
     /** Swaps back to the player's slot and turns back to their view, as the settings say. */
     protected final void restoreView() {
         if (!restorePending || mc.player == null) return;
+        if (InputLock.heldByOther(this)) return; // keep it owed: idleTick retries once the hands are free
         restorePending = false;
-        if (InputLock.heldByOther(this)) return;
         if (swapBack.get() && originalSlot >= 0) InputSim.selectSlot(originalSlot);
         if (lookBack.get()) {
             MouseSim.Profile p = profile();
@@ -917,9 +960,9 @@ public abstract class AnchorSequence extends Module {
         return false;
     }
 
-    /** Ends the sequence without touching the slot or camera, which another module is now driving. */
+    /** Ends the sequence without touching the slot; the camera goes back to the player, since another module is driving now. */
     private void dropSequence() {
-        restorePending = false;
+        MouseSim.stop(); // an aim left running would keep holding the camera with nobody driving it
         releaseSneak();
         forcedStand = false;
         pendingShield = null;

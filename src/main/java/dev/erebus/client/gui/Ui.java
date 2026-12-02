@@ -175,9 +175,11 @@ public final class Ui {
     public int gradientText(String s, int x, int y, int from, int to, boolean bold) {
         int n = Math.max(1, s.length() - 1);
         for (int i = 0; i < s.length(); i++) {
-            int cx = x + Text.width(s.substring(0, i), bold);
             int color = dev.erebus.client.util.Colors.lerp(from, to, i / (float) n);
-            if (!invisible(color)) Text.draw(g, String.valueOf(s.charAt(i)), cx, y, fade(color), bold, theme.textShadow);
+            if (invisible(color)) continue;
+            // each letter goes where the whole string puts it (prefix width), so it lines up with width(s)
+            int cx = x + (i == 0 ? 0 : Text.width(s.substring(0, i), bold));
+            Text.draw(g, String.valueOf(s.charAt(i)), cx, y, fade(color), bold, theme.textShadow);
         }
         return Text.width(s, bold);
     }

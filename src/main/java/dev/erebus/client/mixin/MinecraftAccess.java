@@ -15,4 +15,8 @@ public interface MinecraftAccess {
 
     @Accessor("rightClickDelay")
     void erebus$setRightClickDelay(int ticks);
+
+    /** Ticks the game still ignores attack clicks after a swing at nothing (while left click stays held). */
+    @Accessor("missTime")
+    int erebus$missTime();
 }
