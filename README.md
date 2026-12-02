@@ -145,6 +145,7 @@ Effects and Hunger; Travel adds Compass, Rotation and Speed graph; Base adds Com
 | Auto P Crit | Combat | P-crits the opponent after their hit knocks you into the air: while you fall with a charged weapon and your crosshair on them, it clicks attack for the 1.5x crit. Real attack clicks only; it never aims for you. |
 | Trigger Bot | Combat | Clicks attack for you while your crosshair is on an opponent inside a distance range; someone entering it under your crosshair is clicked at once, then after each random reaction time, with adjustable miss and early-swing chances. Real attack clicks only; it never aims for you. Auto Clicker stands down while it has a target (with Auto Clicker's Pause for Trigger Bot on). |
 | W Tap | Combat | Taps W after your hit to reset your sprint, so your next hit has a sprinting hit's knockback. Adjustable tap delay and hold with Gaussian jitter; optional S tap steps back after close hits; only after a sprint hit, holding forward and on the ground. |
+| Jump Reset | Combat | Jumps on the tick a hit knocks you back while you sprint at the attacker: the sprint jump's push towards them cancels about half the knockback. Adjustable chance and delay; skips jumps that would only send you further. |
 | Hit Select | Combat | Holds back attack clicks that would be wasted: a hit into the hurt window your own last hit opened (ignored by the server, but it resets your charge) or an uncharged hit; optionally lets them swing first in a new trade. A held click goes out the moment the hold ends. Covers your clicks and the other combat modules'. |
 | Auto Clicker | Combat | Clicks attack for you while you hold left click, at a click speed that wanders between two values with Gaussian jitter on every gap; leaves block breaking to the game and stands down while Trigger Bot has a target (with Pause for Trigger Bot on). |
 | Anchor Aura | Combat | Runs the same sequence by itself at whichever nearby spot hurts an opponent most, never inside anyone's hitbox and never at a spot that could kill you. Ported from Mist. |
@@ -859,6 +860,22 @@ and on the ground; a hit in the air leaves your movement alone.
 - **With the other modules.** Trigger Bot and Auto Clicker's real attack clicks count as hits too, so they also
   reset your sprint after a grounded click. With Auto Sprint on, the sprint key stays held through the tap. The
   module list shows `queued` while it waits, and `tap` or `s tap` while W is up.
+
+## Jump Reset
+
+Presses jump on the tick a hit's knockback reaches you while you're on the ground, the way players time a jump to take
+less knockback. The game handles the knockback before the tick, so the jump goes out on the same tick.
+
+- **Why it only jumps sometimes.** What takes the knockback off is the sprint jump: jumping while you sprint pushes you
+  0.2 blocks a tick the way you face, and facing the attacker that cancels about half of a hit's 0.4. Any other jump
+  only lifts you higher, so you fly further: in testing, standing still, a jump-reset hit sent the player 2.13 blocks
+  instead of 1.99. **Only when it helps** (on) therefore jumps only while you're sprinting forward and facing into the
+  knockback (within 60 degrees).
+- **Chance** (default 100%) per knockback, and **Delay** (default 0–0 ticks): 0 is the same tick, the strongest
+  reset; a random 0–1 looks less perfect but a late jump resets less.
+- **Players only** (on) ignores mobs, explosions and arrows; **Min knockback** (default 0.15) ignores nudges.
+- The jump key is held for one tick and let go, unless you're holding it yourself. The module list shows jumps out of
+  knockbacks seen (`3/5`).
 
 ## Hit Select
 

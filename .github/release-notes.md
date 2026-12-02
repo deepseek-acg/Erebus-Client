@@ -2,6 +2,9 @@ Erebus for Minecraft **1.21.11** (Fabric).
 
 **Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11. Requires Fabric Loader 0.20+ and Java 21. Open the dashboard with Right Shift.
 
+### New in 0.8.20
+- **Jump Reset** (Combat). Presses jump on the tick a hit's knockback reaches you on the ground. A sprint jump towards the attacker cancels about half the knockback. Any other jump only sends you further: in testing, standing still, the hit sent you 2.13 blocks instead of 1.99. So by default (**Only when it helps**) it jumps only while you sprint forward and face into the knockback. Settings: **Chance**, **Delay** (0 ticks is the strongest), **Players only** and **Min knockback**. It uses real jump key presses.
+
 ### New in 0.8.19
 - **Hit Select** (Combat). Holds back attack clicks that would be wasted. A held click doesn't reach the game's attack step, so nothing is swung or sent. It covers your clicks and the other combat modules' (Trigger Bot asks it before clicking).
   - **Skip hurt targets** (on): holds a hit into the hurt window your own full hit opened. The server ignores that hit, but your charge resets anyway. It also holds in the moment before the window shows, and the release is compensated for your ping. Windows from fire, falls or weak hits aren't held. With Auto Clicker spamming 14–16 CPS, this gives one 92–100% charged hit every 11–12 ticks.

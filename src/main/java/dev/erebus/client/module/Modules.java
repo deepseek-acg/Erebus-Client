@@ -33,6 +33,7 @@ public final class Modules {
         modules.register(new dev.erebus.client.module.combat.HitSelect()); // before Trigger Bot: its tick count is this tick's
         modules.register(new dev.erebus.client.module.combat.TriggerBot());
         modules.register(new dev.erebus.client.module.combat.WTap());
+        modules.register(new dev.erebus.client.module.combat.JumpReset());
         modules.register(new dev.erebus.client.module.combat.AutoClicker()); // after Trigger Bot, so its pause reads this tick's target
         modules.register(new dev.erebus.client.module.player.XpOptimizer());
         modules.register(new dev.erebus.client.module.movement.AutoSprint());
