@@ -100,6 +100,11 @@ public final class TriggerBot extends Module {
     /** Ticks spent holding a click for a crit this airtime; the hold gives up after Crit wait. */
     private int critWaitTicks;
     private String why;
+    /** The last target and the tick the crosshair left them, so a flicker off and back doesn't re-roll the reaction. */
+    private LivingEntity lostTarget;
+    private int lostTick;
+    /** Ticks off them that still count as the same engagement: no new reaction when the crosshair comes back. */
+    private static final int REACQUIRE_TICKS = 8;
 
     public TriggerBot() {
         super("Trigger Bot", "Clicks attack for you while your crosshair is on an opponent within a distance range. Someone entering "
@@ -196,6 +201,7 @@ public final class TriggerBot extends Module {
         dueAt = 0;
         rerollAt = 0;
         gapTicks = 0;
+        lostTarget = null;
         critWaitTicks = 0;
         why = null;
     }
@@ -247,13 +253,22 @@ public final class TriggerBot extends Module {
         inRange.addAll(nowInRange);
         primed = true;
         if (aim == null) {
+            if (target != null) {
+                lostTarget = target;
+                lostTick = mc.player.tickCount;
+            }
             target = null;
             return;
         }
-        if (aim != target) { // someone new under the crosshair: a fresh reaction time and a fresh shot
+        if (aim != target) {
+            // back on the same opponent after a moment off them (a strafe, a knockback): the same engagement, so the
+            // click already rolled and its due time carry on; a fresh reaction here delayed every hit after a flicker
+            boolean back = aim == lostTarget && mc.player.tickCount - lostTick <= REACQUIRE_TICKS;
             target = aim;
-            if (entered && aimedAt(aim)) enter(now); // walking into the range under the crosshair: no reaction wait
-            else roll(now);
+            if (!back) {
+                if (entered && aimedAt(aim)) enter(now); // walking into the range under the crosshair: no reaction wait
+                else roll(now); // someone new under the crosshair: a fresh reaction time and a fresh shot
+            }
         }
         targetTick = mc.player.tickCount;
         if (holdingCrit() && aimedAt(aim)) critWaitTicks++; // the hold only grows while it is on them
@@ -494,7 +509,24 @@ public final class TriggerBot extends Module {
     private boolean holdingCrit() {
         if (AutoPCrit.waiting()) return true; // Auto P Crit has this fall's click: don't spend the charge on the way up
         return waitForCrit.get() && shot != Shot.MISS && !mc.player.onGround() && !comboed()
-                && critWaitTicks < critWait.intValue() && critPossible() && !critNow();
+                && critWaitTicks < critWait.intValue() && critPossible() && !critNow() && stillInReachAtFall();
+    }
+
+    /**
+     * Whether the target will still be in reach when the crit comes: the ticks left until you're falling, with them
+     * moving as they are relative to you. Holding a hit for a crit while they back out of reach loses the hit
+     * altogether, which is worse than a hit without the crit.
+     */
+    private boolean stillInReachAtFall() {
+        LivingEntity t = target;
+        if (t == null) return true;
+        double vy = mc.player.getDeltaMovement().y;
+        int ticks = vy > 0 ? (int) Math.ceil(vy / 0.08) + 1 : 1; // gravity 0.08 a tick: until the rise is used up
+        double rx = (t.getX() - t.xo) - (mc.player.getX() - mc.player.xo);
+        double rz = (t.getZ() - t.zo) - (mc.player.getZ() - mc.player.zo);
+        AABB later = t.getBoundingBox().move(rx * ticks, 0, rz * ticks);
+        double reach = Math.min(distance.high(), mc.player.entityInteractionRange());
+        return later.distanceToSqr(mc.player.getEyePosition()) <= reach * reach;
     }
 
     /** Whether a player is hitting you right now (hurt within the last half second), with Hit back first on. */

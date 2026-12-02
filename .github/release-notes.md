@@ -2,6 +2,16 @@ Erebus for Minecraft **1.21.11** (Fabric).
 
 **Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11. Requires Fabric Loader 0.20+ and Java 21. Open the dashboard with Right Shift.
 
+### New in 0.8.22
+- **Trigger Bot:**
+  - **It no longer holds a crit it can't land.** Wait for crit lets the hit go when, judging by how fast they're moving away, they'd be out of reach by the time you start falling.
+  - **A flicker doesn't restart the reaction.** If your crosshair slips off the same opponent and comes back within 8 ticks, the click already rolled carries on. Before, every flicker meant a fresh reaction time.
+- **Aim Assist:**
+  - **New Tracking setting (50%).** On top of the pull, it turns with the opponent as they cross your view, so it doesn't trail a strafing target. It eases in with Ramp up and stays under the Speed cap.
+  - **Prediction now leads by their movement relative to yours,** so strafing alongside them no longer over-leads.
+  - **The target scan only walks the player list** when mobs are off.
+- **Auto P Crit only holds Trigger Bot when its crit can happen.** That means the weapon will be charged by the fall; otherwise Trigger Bot keeps its hit.
+
 ### New in 0.8.21
 - **The HUD page fits its window.** The element list is taller than the page on a full layout (seventeen elements plus the four layout presets), so the rows and presets at the bottom were drawn past the frame. The list and the presets now scroll in their own column: the panel clips and scrolls what doesn't fit, draws a scrollbar, remembers where you were and brings the selected row into view when the page opens. The Messages page's **From** list, which grows with every module that notifies, scrolls the same way.
 - **No page draws outside the dashboard.** Page content is clipped to the window's content area, so a page or list longer than the window can't draw over the sidebar, the search field or the frame while it slides in.

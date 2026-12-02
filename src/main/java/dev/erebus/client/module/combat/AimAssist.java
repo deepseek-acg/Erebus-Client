@@ -98,6 +98,11 @@ public final class AimAssist extends Module {
     // per frame
     private long lastFrame;
     private double carryX, carryY;
+    /** How fast the target crosses your view (degrees per second, smoothed), for Tracking. */
+    private LivingEntity trackFor;
+    private boolean havePrev;
+    private double prevYaw, prevPitch, angYaw, angPitch;
+    private NumberSetting tracking;
     private double userSpeed; // the player's own mouse speed, degrees per second, smoothed
     private double speedNoise; // Ornstein-Uhlenbeck around 0, stationary spread = 1
     private double pointNoiseX, pointNoiseY;
@@ -146,6 +151,9 @@ public final class AimAssist extends Module {
         speedCap = add(new NumberSetting("Speed cap", "Never pulls faster than this.", 160, 5, 1000, 5).unit("°/s"));
         rampUp = add(new NumberSetting("Ramp up", "Eases the pull in over this long after picking a target, so it never snaps.", 200, 0,
                 1500, 25).unit(" ms"));
+        tracking = add(new NumberSetting("Tracking", "Also turn with the opponent as they cross your view (a strafe, a knockback), this "
+                + "share of their own movement across your screen. Without it the pull always trails a moving target; it still never "
+                + "goes over the Speed cap.", 50, 0, 100, 5).unit("%"));
         onTarget = add(new NumberSetting("On-target strength", "How much of the pull is left while your crosshair is already on them.",
                 40, 0, 100, 5).unit("%"));
         horizontal = add(new NumberSetting("Horizontal", "Strength of the sideways pull.", 100, 0, 100, 5).unit("%"));
@@ -226,7 +234,9 @@ public final class AimAssist extends Module {
         LivingEntity best = null;
         double bestScore = Double.MAX_VALUE;
         int inCone = 0;
-        for (Entity e : mc.level.entitiesForRendering()) {
+        // players only (the usual case) is a short list; every loaded entity only when mobs count too
+        Iterable<? extends Entity> pool = mobs.get() ? mc.level.entitiesForRendering() : mc.level.players();
+        for (Entity e : pool) {
             if (!(e instanceof LivingEntity le) || e == mc.player) continue;
             if (!(le instanceof Player) && !(mobs.get() && le instanceof Enemy)) continue;
             if (le == released && now < releasedUntil) continue;
@@ -298,10 +308,12 @@ public final class AimAssist extends Module {
         if (t == null || !allowed()) {
             lastAim = null;
             carryX = carryY = 0;
+            havePrev = false;
             return null;
         }
         float pt = mc.getDeltaTracker().getGameTimeDeltaPartialTick(false);
         Vec3 eye = mc.player.getEyePosition(pt);
+        trackAngles(t, eye, pt, dt);
         Vec3 aim = aimPoint(t, eye, pt);
         float[] rot = rotationTo(eye, aim, t);
         if (rot == null) {
@@ -323,16 +335,27 @@ public final class AimAssist extends Module {
             return null;
         }
         if (needMouse.get() && userSpeed < mouseThreshold.get()) return null;
+        // their own movement across your view, this frame: the part of the turn that keeps up with them
+        double share = tracking.get() / 100.0;
+        double fYaw = angYaw * dt * share, fPitch = angPitch * dt * share;
 
         double speed = Math.min(speedCap.get(), baseSpeed.get() + variableSpeed.get() * dist);
         speed *= Math.max(0, 1 + speedNoise * speedSigma.get() / 100.0);
         speed = Math.min(speed, speedCap.get());
         double ramp = rampUp.get() <= 0 ? 1 : Math.min(1, (now - acquiredAt) / (rampUp.get() * 1e6));
-        speed *= ramp * ramp * (3 - 2 * ramp); // eased
+        double eased = ramp * ramp * (3 - 2 * ramp);
+        speed *= eased;
+        fYaw *= eased; // tracking eases in with the pull, so a new target never gets a sudden turn
+        fPitch *= eased;
         if (onIt) speed *= onTarget.get() / 100.0;
         double move = Math.min(speed * dt, dist);
-        double mx = dYaw / dist * move * horizontal.get() / 100.0;
-        double my = dPitch / dist * move * vertical.get() / 100.0;
+        double mx = (dYaw / dist * move + fYaw) * horizontal.get() / 100.0;
+        double my = (dPitch / dist * move + fPitch) * vertical.get() / 100.0;
+        double total = Math.hypot(mx, my), cap = speedCap.get() * dt;
+        if (total > cap) { // the cap holds for the pull and the tracking together
+            mx *= cap / total;
+            my *= cap / total;
+        }
         double sx = mx / perCount + carryX, sy = my / perCount + carryY;
         double cx = Math.rint(sx), cy = Math.rint(sy); // a mouse reports whole counts: keep the rest for the next frame
         carryX = sx - cx;
@@ -411,8 +434,34 @@ public final class AimAssist extends Module {
         }
         // lead a moving target (their movement over the last tick)
         double ticks = prediction.get();
-        if (ticks > 0) p = p.add(new Vec3(t.getX() - t.xo, (t.getY() - t.yo) * 0.5, t.getZ() - t.zo).scale(ticks));
+        if (ticks > 0) {
+            // their movement relative to yours: that's what moves them across your view (you strafing with them cancels)
+            Vec3 rel = new Vec3((t.getX() - t.xo) - (mc.player.getX() - mc.player.xo), ((t.getY() - t.yo) - (mc.player.getY() - mc.player.yo)) * 0.5,
+                    (t.getZ() - t.zo) - (mc.player.getZ() - mc.player.zo));
+            p = p.add(rel.scale(ticks));
+        }
         return p;
+    }
+
+    /**
+     * Follows how fast the target's centre moves across your view, in degrees per second, smoothed over ~80 ms. The
+     * centre, not the aim point: the aim point depends on where you look, so it would chase your own turn.
+     */
+    private void trackAngles(LivingEntity t, Vec3 eye, float pt, double dt) {
+        Vec3 d = lerpedBox(t, pt).getCenter().subtract(eye);
+        double yaw = Math.toDegrees(Math.atan2(d.z, d.x)) - 90.0;
+        double pitch = -Math.toDegrees(Math.atan2(d.y, Math.hypot(d.x, d.z)));
+        if (t != trackFor || !havePrev) {
+            trackFor = t;
+            angYaw = angPitch = 0;
+        } else {
+            double a = 1 - Math.exp(-dt / 0.08);
+            angYaw += (Mth.wrapDegrees(yaw - prevYaw) / dt - angYaw) * a;
+            angPitch += ((pitch - prevPitch) / dt - angPitch) * a;
+        }
+        prevYaw = yaw;
+        prevPitch = pitch;
+        havePrev = true;
     }
 
     /**

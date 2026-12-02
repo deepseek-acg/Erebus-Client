@@ -310,12 +310,16 @@ It never holds the camera, and it steps aside while another module is turning it
   off and eases in as you close on them, never above **Speed cap**. It ramps in over **Ramp up**
   after picking a target so it never snaps, drops to **On-target strength** once your crosshair is on
   their hitbox, and has separate **Horizontal** and **Vertical** strength.
+- **Tracking** (default 50%). On top of the pull, it turns with the opponent as they cross your view (a strafe, a
+  knockback), at this share of their own movement across your screen, so the pull doesn't always trail a moving
+  target. It eases in with Ramp up and stays under the Speed cap.
 - **Gaussian.** The speed wanders around its value as a smooth Gaussian process
   (Ornstein–Uhlenbeck): **Speed spread** is its standard deviation, **Speed smoothness** how slowly
   it drifts. The point it aims at drifts inside the hitbox the same way (**Point spread**, **Point
   smoothness**), so it doesn't track one fixed pixel.
 - **Aim at.** The point of the hitbox nearest your crosshair (most natural), or head, chest, body or
-  legs. **Prediction** leads a moving target by a few ticks of their movement, to cover ping.
+  legs. **Prediction** leads a moving target by a few ticks of their movement relative to yours (you strafing
+  alongside them cancels out), to cover ping.
 - **Projectile aim.** With a bow being drawn, a charged crossbow or a trident being thrown, it aims
   where the shot will land: the arrow's drag and gravity are simulated to find the pitch, and the
   target's movement during the flight is led too. (In testing, a husk 22 blocks away was hit with a
@@ -773,7 +777,10 @@ Clicks attack for you while your crosshair is on an opponent inside a distance r
   doesn't hold at all. A jumped full hit still needs the weapon charged. **Crit wait** (default 8 ticks) is the longest
   a click is held for the crit; a jump falls within about 6. **Hit back first** (on) never holds while a player is
   hitting you (hurt in the last half second): you're in the air because they knocked you there, and waiting for the
-  fall would hand them the next hit, so the hit goes out as soon as the weapon is charged.
+  fall would hand them the next hit, so the hit goes out as soon as the weapon is charged. It also never holds when
+  they'd be out of reach by the time you fall (from how fast they're moving away): a crit you can't land loses the hit.
+- **Flickers don't restart the reaction.** If your crosshair slips off the same opponent and comes back within 8
+  ticks, the click already rolled carries on instead of a fresh reaction time.
 - **Nothing else gets hit.** A miss or an early swing at air only goes out when the game's crosshair has nothing under
   it (asked of the game itself, `LocalPlayer.raycastHitResult`), so a rolled miss can't start mining the block behind
   them or hit whoever is in front of them.
