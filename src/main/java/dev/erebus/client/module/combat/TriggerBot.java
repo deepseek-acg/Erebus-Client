@@ -257,9 +257,12 @@ public final class TriggerBot extends Module {
         return switch (shot) {
             // a full hit: on them, charged (so the game counts the crit), and not held for it
             case HIT -> onAim && charge() >= CHARGED && !holdingCrit();
-            // early: on them before the charge is full, held while Wait for crit holds the click, or at them past
-            // your reach
-            case EARLY -> (onAim && !holdingCrit()) || (freeSwing() && aimOff <= 0);
+            // early: on them, held while Wait for crit holds the click or the swing still has to charge, or at them
+            // past your reach
+            case EARLY -> onAim && !holdingCrit()
+                    && (mc.player.onGround() || !waitForCrit.get() || charge() >= CHARGED
+                            || !critPossible() || critWaitTicks >= MAX_CRIT_WAIT)
+                    || (freeSwing() && aimOff <= 0);
             // a miss: a swing beside their body, with nothing else under the crosshair for it to land on
             case MISS -> freeSwing() && aimOff <= missCone.get();
         };
