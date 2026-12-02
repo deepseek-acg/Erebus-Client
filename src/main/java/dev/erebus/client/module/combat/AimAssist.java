@@ -118,8 +118,8 @@ public final class AimAssist extends Module {
                 + "nearest, or the one with the least health.", "Crosshair", "Crosshair", "Distance", "Health"));
         mobs = add(new BoolSetting("Target mobs", "Hostile mobs count too (players always do).", false));
         friends = add(new TextSetting("Friends", "Names never targeted, separated by commas.", "", 256));
-        ignoreTeam = add(new BoolSetting("Ignore teammates", "Skip players on your scoreboard team, or with the same name color as you.",
-                true));
+        ignoreTeam = add(new BoolSetting("Ignore teammates", "Skip players on your scoreboard team. Name colour isn't used: most servers "
+                + "colour names by rank, which would make everyone of your rank a teammate.", true));
         ignoreInvisible = add(new BoolSetting("Ignore invisible", "Skip players you can't see (invisibility).", false));
         ignoreBots = add(new BoolSetting("Ignore bots", "Skip players missing from the tab list: NPCs and the fake players some "
                 + "anticheats spawn around you to catch aim helpers.", true));
@@ -260,9 +260,7 @@ public final class AimAssist extends Module {
             if (friendNames.contains(p.getGameProfile().name().toLowerCase(Locale.ROOT))) return false;
             if (ignoreCreative.get() && p.isCreative()) return false;
             if (ignoreBots.get() && mc.getConnection() != null && mc.getConnection().getPlayerInfo(p.getUUID()) == null) return false;
-            if (ignoreTeam.get() && (mc.player.isAlliedTo(p) || (p.getTeamColor() == mc.player.getTeamColor() && p.getTeamColor() != 0xFFFFFF))) {
-                return false;
-            }
+            if (ignoreTeam.get() && mc.player.isAlliedTo(p)) return false;
         }
         if (ignoreInvisible.get() && le.isInvisibleTo(mc.player)) return false;
         if (ignoreNaked.get() && Targets.naked(le)) return false;

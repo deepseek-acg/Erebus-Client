@@ -16,6 +16,12 @@ Erebus for Minecraft **1.21.11** (Fabric).
 - **W Tap: S tap.** A tap can press S as well as lifting W, so you step back after a close hit.
   - **S hold**, **S tap chance**, and **S tap within**, measured as the tap goes up.
   - **Only in trades** (on): S taps only once they've hit you in the last second; while you're comboing, you get a W tap.
+- **Trigger Bot hits back in combos, and skips fewer players.**
+  - **Wait for crit is no longer held while a player is hitting you.** The new **Hit back first** setting (on) covers this: being knocked into the air no longer makes it wait for a falling crit, which handed them the next hit. The hit goes out as soon as the weapon is charged. In testing, a hit went out mid-air on the tick after being hit, every 12 ticks.
+  - **The crit hold is capped by Crit wait** (8 ticks by default) instead of 2 seconds.
+  - **Auto P Crit only holds Trigger Bot while its p-crit can still happen:** you're on the way up, not sprinting, with a weapon in hand. Since 0.8.18 it refused to click while you sprinted, yet kept Trigger Bot waiting for the whole airtime, so with Auto Sprint or a held sprint key you never hit back.
+  - **Ignore teammates only means your scoreboard team.** It used to skip everyone with the same name colour, which on most servers means everyone of your rank. This applies to Trigger Bot, Aim Assist and Auto P Crit.
+  - **The module list says why someone under your crosshair is skipped:** friend, teammate, not in tab, or out of range.
 - **W Tap taps again.** The sprint hit that queues a tap stops your sprint on the client. The tap still asked for a sprint before going up, so every tap was dropped. Now only the hit has to be a sprint hit.
 
 ### New in 0.8.18

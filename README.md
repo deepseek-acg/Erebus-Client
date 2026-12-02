@@ -321,8 +321,8 @@ It never holds the camera, and it steps aside while another module is turning it
   plain draw and release.)
 - **Targets.** Players (and hostile mobs with **Target mobs**) within **Range**, picked by
   crosshair angle, distance or health, kept with **Sticky target** and switched no faster than
-  **Switch delay**. Skips **Friends** (a name list), teammates (scoreboard team or the same name
-  color), players missing from the tab list (**Ignore bots**: NPCs and the fake players some
+  **Switch delay**. Skips **Friends** (a name list), teammates (same scoreboard team; name colour isn't
+  used, since most servers colour names by rank), players missing from the tab list (**Ignore bots**: NPCs and the fake players some
   anticheats spawn to catch aim helpers), creative players, optionally invisible or naked ones, and
   anyone behind blocks unless **Through walls** is on.
 - **Activation.** **Weapons only** (sword, axe, spear, mace, trident, or a ready bow/crossbow), **Only while
@@ -768,9 +768,11 @@ Clicks attack for you while your crosshair is on an opponent inside a distance r
 - **Wait for crit.** While you're in the air and the game can still count a crit (not in water, climbing, sprinting,
   blind, riding or flying), a hit or an early swing is held until you're falling and the weapon is charged — the
   game's own rule — so a jump becomes a crit instead of a weak hit on the way up. Misses are never held; if a crit is
-  impossible this airtime nothing waits for the fall; sprinting can't crit, so let go of sprint before you jump; the
-  hold gives up after 2 seconds without a crit (levitation), and riding doesn't hold at all. A jumped full hit still
-  needs the weapon charged.
+  impossible this airtime nothing waits for the fall; sprinting can't crit, so let go of sprint before you jump; riding
+  doesn't hold at all. A jumped full hit still needs the weapon charged. **Crit wait** (default 8 ticks) is the longest
+  a click is held for the crit; a jump falls within about 6. **Hit back first** (on) never holds while a player is
+  hitting you (hurt in the last half second): you're in the air because they knocked you there, and waiting for the
+  fall would hand them the next hit, so the hit goes out as soon as the weapon is charged.
 - **Nothing else gets hit.** A miss or an early swing at air only goes out when the game's crosshair has nothing under
   it (asked of the game itself, `LocalPlayer.raycastHitResult`), so a rolled miss can't start mining the block behind
   them or hit whoever is in front of them.
@@ -789,9 +791,10 @@ Clicks attack for you while your crosshair is on an opponent inside a distance r
   game tick) before each attempt after the entry one; a **Miss wait** (also rounded up to the next game tick) for a
   rolled miss to find its moment; and a **Click gap** in ticks between clicks. It never clicks while you're using an
   item (the game drops those clicks), or during the game's own pause after a swing at nothing while you hold left
-  click. Filters skip friends, teammates, invisible players, bots, creative players and, unless Target mobs is on,
-  mobs; Weapon only keeps it out of builds. The module list says why it's waiting (menu open, camera busy, using an
-  item, another module has the hands).
+  click. Filters skip friends, teammates (same scoreboard team only, not name colour), invisible players, bots,
+  creative players and, unless Target mobs is on, mobs; Weapon only keeps it out of builds. The module list says why
+  it's waiting (menu open, camera busy, using an item, another module has the hands) and why someone under your
+  crosshair is skipped (friend, teammate, not in tab, out of range).
 - **Tuning example.** For "only click while they're in a 2.8–3 band, take a full hit at the entry, and crit as you
   fall": Distance 2.8–3, Miss chance 0, Early chance 0, Reaction 0–0 (the band lasts less than a tick at walking
   speed; a wider 2.5–3 band can take 0–40), Click gap 2. Let go of sprint: sprinting can't crit. A full hit only goes
@@ -817,7 +820,9 @@ goes through the game's own attack step and reach.
   sprinting, blind, riding or in creative flight; an elytra descent can still crit, so it waits through those and
   gives the p-crit up when you land or after 3 seconds. Being hit doesn't stop your sprint (only your own sprint hit
   does), so while you're still sprinting it doesn't click: that would be a plain hit that spends the charge. While a
-  p-crit is armed and you're in the air, Trigger Bot holds its own click, so it doesn't spend the charge on the way up.
+  p-crit is armed and still to come (you're rising, can crit and hold a weapon), Trigger Bot holds its own click, so it
+  doesn't spend the charge on the way up; once you're falling, or when the p-crit can't happen (sprinting, for one),
+  Trigger Bot is free to hit.
 - **Real clicks only.** It never turns the camera; the game's own crosshair decides who the click reaches, and its
   own reach still applies. Weapon only (on by default) waits for a sword, axe, spear, mace or trident in hand.
 - **With the other modules.** It takes the hands for its click, so Trigger Bot and Auto Clicker stand down for
