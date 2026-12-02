@@ -24,6 +24,13 @@ public abstract class Page {
         return null;
     }
 
+    /**
+     * Called when the dashboard switches to this page (not on every rebuild), so a page can reset one-shot view state
+     * such as "bring the remembered selection into view once".
+     */
+    public void onShown() {
+    }
+
     /** Adds this page's widgets for the content area (list column + settings pane). */
     public abstract void build(Container root, int x, int y, int w, int h);
 }

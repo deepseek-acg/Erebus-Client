@@ -4,8 +4,9 @@ import dev.erebus.client.util.Colors;
 import net.minecraft.client.gui.GuiGraphics;
 
 /**
- * Low-level 2D shape drawing on top of {@link GuiGraphics#fill}. Rounded shapes are drawn as
- * horizontal scanlines so they stay pixel-crisp at any GUI scale.
+ * Low-level 2D shape drawing. Shapes are snapped to whole screen pixels and curved edges are blended over one
+ * pixel, so they stay crisp and smooth at fractional GUI scales. {@link Shape2D} declines poses it cannot snap
+ * (rotated, skewed, very small), and the older scanline rendering below takes over for those.
  */
 public final class Render2D {
     private Render2D() {
@@ -13,7 +14,7 @@ public final class Render2D {
 
     public static void rect(GuiGraphics g, int x, int y, int w, int h, int color) {
         if (w <= 0 || h <= 0 || Colors.alpha(color) == 0) return;
-        g.fill(x, y, x + w, y + h, color);
+        if (!Shape2D.rect(g, x, y, w, h, color)) g.fill(x, y, x + w, y + h, color);
     }
 
     public static void gradientV(GuiGraphics g, int x, int y, int w, int h, int top, int bottom) {
@@ -27,6 +28,7 @@ public final class Render2D {
             rect(g, x, y, w, h, left);
             return;
         }
+        if (Shape2D.gradientH(g, x, y, w, h, left, right)) return;
         for (int i = 0; i < w; i++) {
             float t = w == 1 ? 0f : i / (float) (w - 1);
             g.fill(x + i, y, x + i + 1, y + h, Colors.lerp(left, right, t));
@@ -62,6 +64,7 @@ public final class Render2D {
     /** Filled rounded rectangle. {@code roundTop}/{@code roundBottom} choose which corners are rounded. */
     public static void roundRect(GuiGraphics g, int x, int y, int w, int h, int r, int color, boolean roundTop, boolean roundBottom) {
         if (w <= 0 || h <= 0 || Colors.alpha(color) == 0) return;
+        if (Shape2D.roundRect(g, x, y, w, h, r, color, roundTop, roundBottom)) return;
         r = Math.max(0, Math.min(r, Math.min(w, h) / 2));
         if (r == 0) {
             rect(g, x, y, w, h, color);
@@ -80,6 +83,7 @@ public final class Render2D {
     /** 1px rounded border that does not overdraw the interior, so it works on translucent panels. */
     public static void roundRectBorder(GuiGraphics g, int x, int y, int w, int h, int r, int color) {
         if (w <= 1 || h <= 1 || Colors.alpha(color) == 0) return;
+        if (Shape2D.roundBorder(g, x, y, w, h, r, color)) return;
         r = Math.max(0, Math.min(r, Math.min(w, h) / 2));
         if (r == 0) {
             outline(g, x, y, w, h, color);

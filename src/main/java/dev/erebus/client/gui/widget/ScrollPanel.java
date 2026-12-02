@@ -27,6 +27,15 @@ public class ScrollPanel extends Container {
     }
 
     private long revealStart = -1;
+    private int ensureTop = Integer.MIN_VALUE;
+    private int ensureHeight;
+
+    /** Scrolls just enough to bring this content row into view, once (after the panel is laid out). */
+    public ScrollPanel ensureVisible(int contentY, int contentHeight) {
+        this.ensureTop = contentY;
+        this.ensureHeight = Math.max(1, contentHeight);
+        return this;
+    }
 
     /** Cascade the content in from the top, row by row (a newly picked module's settings). */
     public ScrollPanel reveal() {
@@ -56,6 +65,14 @@ public class ScrollPanel extends Container {
     @Override
     public void render(Ui ui, int mx, int my) {
         target = Math.max(0, Math.min(maxScroll(), target));
+        if (ensureTop != Integer.MIN_VALUE) {
+            int above = ensureTop - y - 4;
+            int below = ensureTop + ensureHeight - (y + height) + 4;
+            if (above < target) target = above;
+            else if (below > target) target = below;
+            target = Math.max(0, Math.min(maxScroll(), target));
+            ensureTop = Integer.MIN_VALUE;
+        }
         scroll.target(target);
         float s = scroll.update(ui.dt);
         int off = Math.round(s);

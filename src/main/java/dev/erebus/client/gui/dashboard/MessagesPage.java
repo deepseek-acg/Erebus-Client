@@ -22,6 +22,7 @@ public final class MessagesPage extends Page {
     private static final int LINE_H = 11;
     /** Which source is shown (null = all of them). */
     private String source = DashboardScreen.PICKED.get("messages");
+    private boolean revealedSelection;
 
     public MessagesPage(DashboardScreen screen) {
         super(screen);
@@ -49,6 +50,11 @@ public final class MessagesPage extends Page {
     }
 
     @Override
+    public void onShown() {
+        revealedSelection = false;
+    }
+
+    @Override
     public void build(Container root, int x, int y, int w, int h) {
         Notifications.markRead();
         List<Notifications.Entry> all = Notifications.history();
@@ -65,10 +71,22 @@ public final class MessagesPage extends Page {
             source = null;
             screen.rebuild();
         }).icon(dev.erebus.client.render.font.Icon.TRASH));
-        int ry = y + 32;
-        ry = SettingsBuilder.section(root, "From", lx + 2, ry, lw - 4);
-        ry = row(root, lx, ry, lw, "Everything", null, all.size());
-        for (Map.Entry<String, Integer> s : sources.entrySet()) ry = row(root, lx, ry, lw, s.getKey(), s.getKey(), s.getValue());
+        // every module that ever notified adds a row here, so keep the source list scrollable inside the window
+        ScrollPanel list = root.add(new ScrollPanel(lx, y + 32, lw, h - 34).key("messages-list"));
+        int ry = y + 34;
+        ry = SettingsBuilder.section(list, "From", lx + 2, ry, lw - 4);
+        int selectedY = -1;
+        ry = row(list, lx, ry, lw, "Everything", null, all.size());
+        for (Map.Entry<String, Integer> s : sources.entrySet()) {
+            if (s.getKey().equals(source)) selectedY = ry;
+            ry = row(list, lx, ry, lw, s.getKey(), s.getKey(), s.getValue());
+        }
+        // a remembered filter near the bottom of a long list should be visible when the page opens, but the
+        // "Everything" row sits at the top and must not pull a restored scroll position back there
+        if (!revealedSelection) {
+            if (selectedY >= 0) list.ensureVisible(selectedY, 20);
+            revealedSelection = true;
+        }
 
         int paneX = x + DashboardScreen.LIST + 1;
         int paneW = w - DashboardScreen.LIST - 2;
