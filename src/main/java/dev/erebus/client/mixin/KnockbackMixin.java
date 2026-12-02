@@ -18,6 +18,9 @@ public abstract class KnockbackMixin {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || mc.player == null) return;
         Entity e = mc.level.getEntity(packet.getId());
-        if (e == mc.player) AutoPCrit.knockedUp(packet.getMovement());
+        if (e == mc.player) {
+            AutoPCrit.knockedUp(packet.getMovement());
+            dev.erebus.client.module.combat.JumpReset.knocked(packet.getMovement());
+        }
     }
 }
