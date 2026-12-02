@@ -10,6 +10,7 @@ import dev.erebus.client.notify.Notifications;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.ModeSetting;
 import dev.erebus.client.setting.NumberSetting;
+import dev.erebus.client.setting.RangeSetting;
 import dev.erebus.client.util.ExplosionDamage;
 import dev.erebus.client.util.Pops;
 import net.minecraft.client.KeyMapping;
@@ -58,17 +59,13 @@ public final class AutoTotem extends Module {
     private final BoolSetting swapBack;
     private final NumberSetting keepSlot;
     private final BoolSetting refillOnlySafe;
-    private final NumberSetting minDelay;
-    private final NumberSetting maxDelay;
-    private final NumberSetting popMin;
-    private final NumberSetting popMax;
+    private final RangeSetting delay;
+    private final RangeSetting afterPop;
     private final NumberSetting pingComp;
     private final NumberSetting instantHealth;
-    private final NumberSetting openMin;
-    private final NumberSetting openMax;
+    private final RangeSetting openPause;
     private final NumberSetting cursorTime;
-    private final NumberSetting closeMin;
-    private final NumberSetting closeMax;
+    private final RangeSetting closePause;
     private final BoolSetting notify;
 
     private enum Phase { IDLE, HOTBAR_SWAP, HOTBAR_BACK, OPENING, MOVING, PRESS, CLOSING, SETTLE }
@@ -115,21 +112,19 @@ public final class AutoTotem extends Module {
         refillOnlySafe = add(new BoolSetting("Refill only when safe", "Only refill that slot when nobody is within 12 blocks and you're "
                 + "standing still (opening the inventory stops you moving).", true).visibleWhen(() -> keepSlot.intValue() > 0));
         group("Timing");
-        minDelay = add(new NumberSetting("Min delay", "Shortest random reaction time before a refill.", 60, 0, 1000, 5).unit(" ms"));
-        maxDelay = add(new NumberSetting("Max delay", "Longest random reaction time; a new one is picked for every refill.", 160, 0, 1000, 5)
-                .unit(" ms"));
-        popMin = add(new NumberSetting("After a pop min", "Reaction time right after a totem pops (the next hit can kill).", 30, 0, 500, 5)
-                .unit(" ms"));
-        popMax = add(new NumberSetting("After a pop max", 90, 0, 500, 5).unit(" ms"));
+        delay = add(new RangeSetting("Delay", "Reaction time before a refill: a random time between the two ends, picked for every "
+                + "refill.", 60, 160, 0, 1000, 5).unit(" ms").legacy("min_delay", "max_delay"));
+        afterPop = add(new RangeSetting("After a pop", "Reaction time right after a totem pops (the next hit can kill): a random time "
+                + "between the two ends.", 30, 90, 0, 500, 5).unit(" ms").legacy("after_a_pop_min", "after_a_pop_max"));
         pingComp = add(new NumberSetting("Ping compensation", "How much of your ping is taken off the delay: your key press reaches the "
                 + "server that much later anyway.", 50, 0, 100, 5).unit("%"));
         instantHealth = add(new NumberSetting("Instant below", "At or below this health (half hearts), skip the delay. 0 = never.", 6, 0, 36, 1));
         group("Inventory");
-        openMin = add(new NumberSetting("Open pause min", "Pause after the inventory opens before the cursor moves.", 30, 0, 500, 5).unit(" ms"));
-        openMax = add(new NumberSetting("Open pause max", 90, 0, 500, 5).unit(" ms"));
+        openPause = add(new RangeSetting("Open pause", "Pause after the inventory opens before the cursor moves: a random time between "
+                + "the two ends.", 30, 90, 0, 500, 5).unit(" ms").legacy("open_pause_min", "open_pause_max"));
         cursorTime = add(new NumberSetting("Cursor time", "How long the cursor takes to reach the totem.", 80, 0, 400, 10).unit(" ms"));
-        closeMin = add(new NumberSetting("Close pause min", "Pause after the swap before the inventory closes.", 40, 0, 500, 5).unit(" ms"));
-        closeMax = add(new NumberSetting("Close pause max", 110, 0, 500, 5).unit(" ms"));
+        closePause = add(new RangeSetting("Close pause", "Pause after the swap before the inventory closes: a random time between the "
+                + "two ends.", 40, 110, 0, 500, 5).unit(" ms").legacy("close_pause_min", "close_pause_max"));
         notify = add(new BoolSetting("Pop alerts", "A notification when you pop a totem, with how many are left.", true));
     }
 
@@ -295,7 +290,7 @@ public final class AutoTotem extends Module {
         boolean urgent = danger || (instantHealth.get() > 0 && hp <= instantHealth.floatValue());
         if (!pending) {
             pending = true;
-            wait = popped ? roll(popMin.intValue(), popMax.intValue(), pingComp.intValue()) : roll(minDelay.intValue(), maxDelay.intValue(), pingComp.intValue());
+            wait = popped ? roll(afterPop.lowInt(), afterPop.highInt(), pingComp.intValue()) : roll(delay.lowInt(), delay.highInt(), pingComp.intValue());
             lastDelayMs = lastRollMs;
         }
         if (urgent) wait = 0;
@@ -356,7 +351,7 @@ public final class AutoTotem extends Module {
         openedByUs = true;
         openTicks = 0;
         phase = Phase.OPENING;
-        wait = urgent ? 1 : Math.max(1, roll(openMin.intValue(), openMax.intValue(), 0));
+        wait = urgent ? 1 : Math.max(1, roll(openPause.lowInt(), openPause.highInt(), 0));
     }
 
     private void startMove() {
@@ -397,7 +392,7 @@ public final class AutoTotem extends Module {
         phase = Phase.CLOSING;
         float hp = mc.player.getHealth() + mc.player.getAbsorptionAmount();
         boolean urgent = instantHealth.get() > 0 && hp <= instantHealth.floatValue();
-        wait = urgent ? 1 : Math.max(1, roll(closeMin.intValue(), closeMax.intValue(), 0));
+        wait = urgent ? 1 : Math.max(1, roll(closePause.lowInt(), closePause.highInt(), 0));
     }
 
     private void close() {

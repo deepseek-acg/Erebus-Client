@@ -8,6 +8,7 @@ import com.google.gson.JsonParser;
 import dev.erebus.client.Erebus;
 import dev.erebus.client.hud.HudElement;
 import dev.erebus.client.hud.elements.NotificationsElement;
+import dev.erebus.client.setting.RangeSetting;
 import dev.erebus.client.setting.Setting;
 import dev.erebus.client.theme.Theme;
 import dev.erebus.client.theme.ThemeColor;
@@ -169,7 +170,11 @@ public final class ConfigManager {
 
     private static void loadSettings(List<? extends Setting<?>> settings, JsonObject o) {
         for (Setting<?> s : settings) {
-            if (o.has(s.id)) s.fromJson(o.get(s.id));
+            if (o.has(s.id)) {
+                s.fromJson(o.get(s.id));
+            } else if (s instanceof RangeSetting r) {
+                r.fromLegacy(o); // a config from before the two sliders became one range
+            }
         }
     }
 

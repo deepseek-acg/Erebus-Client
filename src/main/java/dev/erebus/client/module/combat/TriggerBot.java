@@ -8,6 +8,7 @@ import dev.erebus.client.module.Module;
 import dev.erebus.client.module.render.Freecam;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.NumberSetting;
+import dev.erebus.client.setting.RangeSetting;
 import dev.erebus.client.setting.TextSetting;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -18,11 +19,13 @@ import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.HashSet;
 import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
 
 /**
- * Clicks attack for you while your crosshair is on an opponent inside a distance window, the way a player would: the
+ * Clicks attack for you while your crosshair is on an opponent inside a distance range, the way a player would: the
  * attack key is pressed and the game's own attack step does the rest, with the view and the crosshair it already has.
  * Nothing is aimed for you, so it never takes the camera.
  *
@@ -35,7 +38,8 @@ import java.util.concurrent.ThreadLocalRandom;
  * turned into a hit. A miss or an early swing at air only goes out when the crosshair has nothing else under it (no
  * block to start mining, no other entity to hit), checked with the game's own raycast. The two chances are rolled in
  * that order, and whatever is left is a hit. The reaction to aiming at someone, and every click after, is a fresh
- * random time.
+ * random time; someone entering the distance range with the crosshair on them is clicked at once, with no
+ * reaction wait.
  *
  * <p>With Wait for crit on, a hit or an early swing that could land is also held while the player is in the air and
  * the game could still count a crit: the click waits for the falling part of the jump and for the weapon to charge (the
@@ -57,14 +61,12 @@ public final class TriggerBot extends Module {
     /** Ticks a held hit or early swing waits for a crit before going out without one (2 s). */
     private static final int MAX_CRIT_WAIT = 40;
 
-    private final NumberSetting minDistance;
-    private final NumberSetting maxDistance;
+    private final RangeSetting distance;
     private final NumberSetting missChance;
     private final NumberSetting earlyChance;
     private final NumberSetting missCone;
     private final BoolSetting waitForCrit;
-    private final NumberSetting reactionMin;
-    private final NumberSetting reactionMax;
+    private final RangeSetting reaction;
     private final NumberSetting missWait;
     private final NumberSetting clickGap;
     private final BoolSetting weaponsOnly;
@@ -77,6 +79,13 @@ public final class TriggerBot extends Module {
     private final BoolSetting ignoreCreative;
 
     private LivingEntity target;
+    /** Ids of the opponents inside the distance range on the last tick it looked, so a real entry can be told from a
+     * switch or from the aim simply leaving them and coming back. */
+    private final Set<Integer> inRange = new HashSet<>();
+    private final Set<Integer> nowInRange = new HashSet<>();
+    /** Whether the range has been observed once since the module was turned on: the first scan is a baseline, not an
+     * entry, so turning the module on with someone already inside doesn't click them at once. */
+    private boolean primed;
     /** The player tick the target was picked on, so another module can tell a live target from a stale one. */
     private int targetTick;
     private Shot shot = Shot.HIT;
@@ -94,17 +103,19 @@ public final class TriggerBot extends Module {
     private String why;
 
     public TriggerBot() {
-        super("Trigger Bot", "Clicks attack for you while your crosshair is on an opponent within a distance window, after a random "
-                + "reaction time, with adjustable chances of a miss or an early swing. A miss is a real swing past them, so while "
-                + "your crosshair stays on them a rolled miss is a skipped click instead. Real attack clicks only: it never aims for you. "
-                + "Auto Clicker stands down while Trigger Bot has a target (with its Pause for Trigger Bot on).",
+        super("Trigger Bot", "Clicks attack for you while your crosshair is on an opponent within a distance range. Someone entering "
+                + "it under your crosshair is clicked at once; after that, clicks come after a random reaction time, with adjustable chances of a miss "
+                + "or an early swing. A miss is a real swing past them, so while your crosshair stays on them a rolled miss is a skipped "
+                + "click instead. Real attack clicks only: it never aims for you. Auto Clicker stands down while Trigger Bot has a target "
+                + "(with its Pause for Trigger Bot on).",
                 Category.COMBAT);
         group("Trigger");
-        minDistance = add(new NumberSetting("Min distance", "Don't click for anyone closer than this, measured feet to feet in 3D (so height "
-                + "counts). 0 = no minimum.", 0, 0, 12, 0.1).unit(" blocks"));
-        maxDistance = add(new NumberSetting("Max distance", "Only click for opponents within this many blocks of you, feet to feet. A sword or axe "
-                + "reaches about 3 blocks from your eyes to their hitbox, so past that early and miss clicks can't land.", 3, 0.1, 12, 0.1)
-                .unit(" blocks"));
+        distance = add(new RangeSetting("Distance", "The range where Trigger Bot works, feet to feet in 3D (so height counts): the low end "
+                + "is how close someone may be to count, the high end how far. Someone entering it under your crosshair gets a click "
+                + "attempt at once, with no reaction wait; while they stay inside, clicks keep coming after each reaction. A hit still "
+                + "waits for the weapon to be charged. A sword or axe reaches about 3 blocks from your eyes to their hitbox, so past "
+                + "that early and miss clicks can't land.",
+                0, 3, 0, 12, 0.1).unit(" blocks").legacy("min_distance", "max_distance"));
         missChance = add(new NumberSetting("Miss chance", "Chance that a click is rolled as a miss: a swing beside their body inside the Miss cone, "
                 + "with nothing else under the crosshair. A miss is given up if your aim stays on them for Miss wait; it is never "
                 + "turned into a hit.", 10, 0, 100, 1).unit("%"));
@@ -120,10 +131,11 @@ public final class TriggerBot extends Module {
                 + "let go of sprint before you jump; the hold gives up after 2 s without a crit (levitation), and riding doesn't hold at all.",
                 true));
         group("Timing");
-        reactionMin = add(new NumberSetting("Min reaction", "Shortest delay between picking someone and the click attempt. Clicks only go out on game "
-                + "ticks, so the delay is rounded up to the next 50 ms.", 40, 0, 500, 1).unit(" ms"));
-        reactionMax = add(new NumberSetting("Max reaction", "Longest reaction time; a new one is picked for every attempt (a new target, or after each "
-                + "click) and rounded up to the next game tick.", 120, 0, 500, 1).unit(" ms"));
+        reaction = add(new RangeSetting("Reaction", "How long after picking someone, or after a click, the next click attempt is due: a "
+                + "random time between the two ends, rounded up to the next game tick (50 ms). Someone entering the range under your "
+                + "crosshair gets a hit attempt due at once, without this wait; like every hit it still waits for the weapon to charge "
+                + "(and for Wait for crit).",
+                40, 120, 0, 500, 1).unit(" ms").legacy("min_reaction", "max_reaction"));
         missWait = add(new NumberSetting("Miss wait", "How long a miss waits for your aim to move off them before the click is given up. "
                 + "Clicks only go out on game ticks, so it is rounded up to the next 50 ms; it is never turned into a hit.", 250, 0, 500, 5)
                 .unit(" ms"));
@@ -170,6 +182,9 @@ public final class TriggerBot extends Module {
 
     private void forget() {
         target = null;
+        inRange.clear();
+        nowInRange.clear();
+        primed = false;
         targetTick = 0;
         shot = Shot.HIT;
         look = null;
@@ -204,7 +219,10 @@ public final class TriggerBot extends Module {
         }
         if (mc.player.onGround()) critWaitTicks = 0; // only landing starts a new hold over
         long now = System.nanoTime();
-        if (gapTicks > 0) gapTicks--;
+        if (gapTicks > 0) {
+            gapTicks--;
+            if (gapTicks > 0) return; // cooling down: keep the target and the click already rolled for it
+        }
         if (!ready()) {
             target = null;
             return;
@@ -212,14 +230,21 @@ public final class TriggerBot extends Module {
         // what the game's own attack step will see when the click lands: its own crosshair raycast, this tick
         Entity camera = mc.getCameraEntity();
         look = camera == null ? null : mc.player.raycastHitResult(1f, camera);
+        scanRange(distance.low(), distance.high());
         LivingEntity aim = pick();
+        // they were not inside the range last tick; the first scan after enabling only sets the baseline
+        boolean entered = primed && aim != null && !inRange.contains(aim.getId());
+        inRange.clear();
+        inRange.addAll(nowInRange);
+        primed = true;
         if (aim == null) {
             target = null;
             return;
         }
         if (aim != target) { // someone new under the crosshair: a fresh reaction time and a fresh shot
             target = aim;
-            roll(now);
+            if (entered && aimedAt(aim)) enter(now); // walking into the range under the crosshair: no reaction wait
+            else roll(now);
         }
         targetTick = mc.player.tickCount;
         if (holdingCrit() && aimedAt(aim)) critWaitTicks++; // the hold only grows while it is on them
@@ -242,7 +267,6 @@ public final class TriggerBot extends Module {
         if (Freecam.active() != null) return false; // attack clicks are blocked while the camera is out
         if (MouseSim.active()) return false; // another module is turning the view: the click would go at a view it is still moving
         if (InputLock.heldByOther(this)) return false; // another module has the hands
-        if (gapTicks > 0) return false;
         if (pauseUsing.get() && mc.player.isUsingItem()) return false;
         if (weaponsOnly.get() && !Targets.weapon(mc.player.getMainHandItem())) {
             why = "no weapon";
@@ -283,10 +307,29 @@ public final class TriggerBot extends Module {
         double miss = Math.max(0, missChance.get()), early = Math.max(0, earlyChance.get());
         double x = ThreadLocalRandom.current().nextDouble() * 100;
         shot = x < miss ? Shot.MISS : x < miss + early ? Shot.EARLY : Shot.HIT;
-        double lo = Math.min(reactionMin.get(), reactionMax.get()), hi = Math.max(reactionMin.get(), reactionMax.get());
+        double lo = reaction.low(), hi = reaction.high();
         double ms = lo + ThreadLocalRandom.current().nextDouble() * (hi - lo);
         dueAt = now + (long) (ms * 1_000_000L);
         rerollAt = dueAt + (long) (Math.max(0, missWait.get()) * 1_000_000L);
+        why = null;
+    }
+
+    /** Collects who is inside the distance range right now, by entity id, into {@link #nowInRange}. */
+    private void scanRange(double lo, double hi) {
+        nowInRange.clear();
+        for (Entity e : mc.level.entitiesForRendering()) {
+            if (e instanceof LivingEntity le && le != mc.player && valid(le, lo, hi)) nowInRange.add(le.getId());
+        }
+    }
+
+    /**
+     * The attempt for someone coming into the range under the crosshair: due at once, with no reaction time, so walking
+     * into the range is always answered. It is a hit, like every attempt with the crosshair on them, so it still waits
+     * for the weapon to charge. The clicks after it roll their kind and reaction as usual while they stay inside.
+     */
+    private void enter(long now) {
+        shot = Shot.HIT;
+        dueAt = now;
         why = null;
     }
 
@@ -296,7 +339,7 @@ public final class TriggerBot extends Module {
      * past your reach.
      */
     private LivingEntity pick() {
-        double lo = Math.min(minDistance.get(), maxDistance.get()), hi = Math.max(minDistance.get(), maxDistance.get());
+        double lo = distance.low(), hi = distance.high();
         HitResult hit = look;
         if (hit == null) {
             why = "no view";
@@ -372,7 +415,7 @@ public final class TriggerBot extends Module {
         AABB box = le.getBoundingBox().inflate(le.getPickRadius());
         Vec3 eye = mc.player.getEyePosition();
         Vec3 view = mc.player.getViewVector(1f);
-        double reach = Math.max(mc.player.entityInteractionRange(), Math.max(minDistance.get(), maxDistance.get())) + 2;
+        double reach = Math.max(mc.player.entityInteractionRange(), distance.high()) + 2;
         double lo = 0, hi = reach;
         for (int i = 0; i < 40; i++) {
             double a = lo + (hi - lo) / 3, b = hi - (hi - lo) / 3;

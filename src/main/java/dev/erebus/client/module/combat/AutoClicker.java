@@ -7,6 +7,7 @@ import dev.erebus.client.module.Module;
 import dev.erebus.client.module.render.Freecam;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.NumberSetting;
+import dev.erebus.client.setting.RangeSetting;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
@@ -19,8 +20,8 @@ import java.util.concurrent.ThreadLocalRandom;
  * jitter on every gap, so the rhythm looks like a hand rather than a metronome. Real attack clicks only: the game's own
  * attack step does the rest.
  *
- * <p>The gap is never shorter than one click at Max CPS, and clicks land on game ticks, so the real rate stays at or
- * below Max CPS. Block breaking is untouched. In survival the key you hold does the breaking, and the game ignores an
+ * <p>The gap is never shorter than one click at the high end of the CPS range, and clicks land on game ticks, so the
+ * real rate stays at or below that end. Block breaking is untouched. In survival the key you hold does the breaking, and the game ignores an
  * extra click on the block it is already destroying instead of restarting its progress, so a block in reach breaks at
  * its normal speed. In creative an extra click would break the block at once, so it holds back while your crosshair is
  * on a block. Trigger Bot is the other half: while it has someone in its sights, the clicker stands down (with Pause
@@ -30,8 +31,7 @@ public final class AutoClicker extends Module {
     /** A pause longer than this starts the rhythm fresh; a shorter one resumes one gap later. */
     private static final long PAUSE = 250_000_000L;
 
-    private final NumberSetting minCps;
-    private final NumberSetting maxCps;
+    private final RangeSetting cpsRange;
     private final NumberSetting jitter;
     private final NumberSetting drift;
     private final BoolSetting pauseForTrigger;
@@ -49,9 +49,9 @@ public final class AutoClicker extends Module {
                 + "target. Real attack clicks only.",
                 Category.COMBAT);
         group("Clicking");
-        minCps = add(new NumberSetting("Min CPS", "Slowest click speed (clicks per second).", 8, 1, 20, 0.5));
-        maxCps = add(new NumberSetting("Max CPS", "Fastest click speed. The speed wanders between the two, so it never holds one "
-                + "rate.", 12, 1, 20, 0.5));
+        cpsRange = add(new RangeSetting("CPS", "Click speed range, in clicks per second: the speed wanders between the two ends, so it "
+                + "never holds one rate. Drag either end of the slider to set the slowest and the fastest speed.", 8, 12, 1, 20, 0.5)
+                .legacy("min_cps", "max_cps"));
         jitter = add(new NumberSetting("Jitter", "Gaussian noise added to every gap between clicks (standard deviation).", 16, 0, 60, 1)
                 .unit(" ms"));
         drift = add(new NumberSetting("Speed change", "How often the click speed picks a new value to drift towards.", 0.9, 0.2, 3, 0.1)
@@ -101,8 +101,8 @@ public final class AutoClicker extends Module {
             stop("bind attack");
             return;
         }
-        // From the click just made, never earlier than one click at Max CPS and never from a due time in the past:
-        // clicks land on game ticks, so this is what keeps the real rate at or below Max CPS.
+        // From the click just made, never earlier than one click at the high end of the CPS range and never from a due
+        // time in the past: clicks land on game ticks, so this is what keeps the real rate at or below that end.
         nextClick = Math.max(now + floorNanos(), nextClick + gapNanos(now));
     }
 
@@ -144,13 +144,13 @@ public final class AutoClicker extends Module {
 
     /** The shortest gap between two clicks: one click at the fastest speed. */
     private long floorNanos() {
-        return (long) (1000.0 / Math.max(Math.max(minCps.get(), maxCps.get()), 1) * 1e6);
+        return (long) (1000.0 / Math.max(cpsRange.high(), 1) * 1e6);
     }
 
-    /** The gap before the next click: a speed that drifts between Min and Max CPS, plus Gaussian jitter. */
+    /** The gap before the next click: a speed that drifts between the two ends of the CPS range, plus Gaussian jitter. */
     private long gapNanos(long now) {
         ThreadLocalRandom r = ThreadLocalRandom.current();
-        double lo = Math.min(minCps.get(), maxCps.get()), hi = Math.max(minCps.get(), maxCps.get());
+        double lo = cpsRange.low(), hi = cpsRange.high();
         if (cps <= 0) cps = lo + r.nextDouble() * (hi - lo);
         if (now >= nextDrift) {
             targetCps = lo + r.nextDouble() * (hi - lo);
@@ -159,7 +159,7 @@ public final class AutoClicker extends Module {
         cps += (targetCps - cps) * 0.25;
         double base = 1000.0 / cps; // ms per click at the current speed
         double ms = base + r.nextGaussian() * jitter.get();
-        ms = Math.max(1000.0 / hi, Math.min(base * 2.5, ms)); // no faster than Max CPS, no wild pause either
+        ms = Math.max(1000.0 / hi, Math.min(base * 2.5, ms)); // no faster than the high end, no wild pause either
         return (long) (ms * 1e6);
     }
 }

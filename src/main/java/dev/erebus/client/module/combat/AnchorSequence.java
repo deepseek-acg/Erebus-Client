@@ -13,6 +13,7 @@ import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.ColorSetting;
 import dev.erebus.client.setting.ModeSetting;
 import dev.erebus.client.setting.NumberSetting;
+import dev.erebus.client.setting.RangeSetting;
 import dev.erebus.client.util.ExplosionDamage;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -97,8 +98,7 @@ public abstract class AnchorSequence extends Module {
     protected NumberSetting detonateRetries;
     protected NumberSetting timeout;
     // camera
-    protected NumberSetting aimSpeed;
-    protected NumberSetting minSpeed;
+    protected RangeSetting turnSpeed;
     protected NumberSetting easing;
     protected NumberSetting curve;
     protected NumberSetting overshootChance;
@@ -208,8 +208,9 @@ public abstract class AnchorSequence extends Module {
                 + "Pull spends turning is added to this, so a slow pull isn't cut off mid-turn.", 80, 20, 200, 5));
 
         group("Camera");
-        aimSpeed = add(new NumberSetting("Max speed", "Fastest the camera turns, in degrees per second.", 1500, 120, 3000, 30));
-        minSpeed = add(new NumberSetting("Min speed", "Slowest it turns near the end of a turn, so the last few degrees don't crawl.", 150, 5, 400, 5));
+        turnSpeed = add(new RangeSetting("Turn speed", "How fast the camera turns, in degrees per second: it starts at the high end and "
+                + "eases down to the low end as it lines up, so the last few degrees don't crawl.", 150, 1500, 5, 3000, 5)
+                .unit("°/s").legacy("min_speed", "max_speed"));
         easing = add(new NumberSetting("Easing", "How quickly a turn closes in. Higher snaps, lower glides.", 26, 2, 50, 1));
         curve = add(new NumberSetting("Curve", "How much the path bows sideways instead of a straight line, like a hand moving a mouse.", 0.08, 0, 0.6, 0.05));
         overshootChance = add(new NumberSetting("Overshoot chance", "Chance a larger turn goes a little past the target and comes back.", 0, 0, 1, 0.05));
@@ -664,7 +665,7 @@ public abstract class AnchorSequence extends Module {
     // =====================================================================================================
 
     private MouseSim.Profile profile() {
-        return new MouseSim.Profile(aimSpeed.floatValue(), minSpeed.floatValue(), easing.floatValue(), curve.floatValue(),
+        return new MouseSim.Profile(turnSpeed.highFloat(), turnSpeed.lowFloat(), easing.floatValue(), curve.floatValue(),
                 overshootChance.floatValue(), overshootAmount.floatValue(), 10f);
     }
 

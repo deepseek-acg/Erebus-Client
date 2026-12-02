@@ -13,6 +13,7 @@ import dev.erebus.client.setting.ColorSetting;
 import dev.erebus.client.setting.KeybindSetting;
 import dev.erebus.client.setting.ModeSetting;
 import dev.erebus.client.setting.NumberSetting;
+import dev.erebus.client.setting.RangeSetting;
 import dev.erebus.client.setting.TextSetting;
 import dev.erebus.client.util.ExplosionDamage;
 import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
@@ -139,8 +140,7 @@ public final class CrystalAura extends Module {
     private final NumberSetting searchInterval;
     // camera
     private final NumberSetting maxTurn;
-    private final NumberSetting aimSpeed;
-    private final NumberSetting minSpeed;
+    private final RangeSetting turnSpeed;
     private final NumberSetting easing;
     private final NumberSetting curve;
     private final NumberSetting overshootChance;
@@ -370,8 +370,9 @@ public final class CrystalAura extends Module {
 
         group("Camera");
         maxTurn = add(new NumberSetting("Max turn", "Skip new spots that need the camera to turn more than this (degrees) from where you look.", 75, 15, 180, 5));
-        aimSpeed = add(new NumberSetting("Max speed", "Fastest the camera turns, in degrees per second.", 1800, 120, 3000, 30));
-        minSpeed = add(new NumberSetting("Min speed", "Slowest it turns near the end of a turn, so the last degrees don't crawl.", 200, 5, 400, 5));
+        turnSpeed = add(new RangeSetting("Turn speed", "How fast the camera turns, in degrees per second: it starts at the high end and "
+                + "eases down to the low end as it lines up, so the last degrees don't crawl.", 200, 1800, 5, 3000, 5)
+                .unit("°/s").legacy("min_speed", "max_speed"));
         easing = add(new NumberSetting("Easing", "How quickly a turn closes in. Higher snaps, lower glides.", 30, 2, 50, 1));
         curve = add(new NumberSetting("Curve", "How much the path bows sideways instead of a straight line.", 0.05, 0, 0.6, 0.05));
         overshootChance = add(new NumberSetting("Overshoot chance", "Chance a larger turn goes a little past the target and comes back.", 0, 0, 1, 0.05));
@@ -539,8 +540,8 @@ public final class CrystalAura extends Module {
         // no click has gone out for a long while: the spot can't be worked (nothing to aim at, something blocking
         // every view of it), so drop it instead of turning at it forever. Long retries on a laggy server get longer;
         // on a hit the budget is the hit window, because a spot that can't click its first crystal is the wrong spot.
-        // how long the turn to the spot can take at this Max speed and Pull, in ticks, so a slow camera isn't cut off mid-turn
-        int turn = (int) Math.ceil(maxTurn.get() / Math.max(1.0, aimSpeed.floatValue() * pull.get() / 2000.0));
+        // how long the turn to the spot can take at this turn speed and Pull, in ticks, so a slow camera isn't cut off mid-turn
+        int turn = (int) Math.ceil(maxTurn.get() / Math.max(1.0, turnSpeed.highFloat() * pull.get() / 2000.0));
         int budget = Math.max(60, retryTicks.intValue() * 4 + turn);
         if (knockup(target)) {
             // one click, the server's answer, then the next click, plus the delays the spot may legitimately sit out:
@@ -1752,7 +1753,7 @@ public final class CrystalAura extends Module {
     }
 
     private MouseSim.Profile profile() {
-        return new MouseSim.Profile(aimSpeed.floatValue(), minSpeed.floatValue(), easing.floatValue(), curve.floatValue(),
+        return new MouseSim.Profile(turnSpeed.highFloat(), turnSpeed.lowFloat(), easing.floatValue(), curve.floatValue(),
                 overshootChance.floatValue(), overshootAmount.floatValue(), 10f);
     }
 
