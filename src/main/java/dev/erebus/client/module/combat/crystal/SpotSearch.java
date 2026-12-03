@@ -58,6 +58,12 @@ public final class SpotSearch {
         boolean current;
         double turn;
         double boundScore;
+        /** The entities that can touch this base's column or cell (the target left out); null = the full snapshot. */
+        List<Entity> ents;
+        /** Timing and validity, worked out once by the bound and reused by the exact rating (same tick, same world). */
+        Timing tm;
+        boolean needBlock;
+        Reject valid;
     }
 
     /** Timing of one candidate's actions (client ticks). */
@@ -85,7 +91,8 @@ public final class SpotSearch {
         List<Cand> cands = new ArrayList<>();
         Reject boundWhy = Reject.NO_BASE;
         Vec3 eye = p.getEyePosition(1f);
-        for (TargetTrack t : targets) collect(ctx, t, level, p, eye, cands);
+        List<EndCrystal> crystals = standingCrystals(ctx, eye, p.entityInteractionRange() - 0.1);
+        for (TargetTrack t : targets) collect(ctx, t, level, p, eye, crystals, cands);
 
         // 2. upper bounds
         List<Cand> live = new ArrayList<>();
@@ -145,8 +152,24 @@ public final class SpotSearch {
         };
     }
 
+    /**
+     * The crystals any target could have broken this search: alive, ours unless Break = Any, and within entity reach.
+     * Worked out once per search instead of once per target.
+     */
+    private List<EndCrystal> standingCrystals(SearchContext ctx, Vec3 eye, double entityReach) {
+        List<EndCrystal> out = new ArrayList<>();
+        for (Entity e : engine.entities()) {
+            if (!(e instanceof EndCrystal crystal) || crystal.isRemoved() || !crystal.isAlive()) continue;
+            if (!ctx.rules().breakAny() && (ctx.owned() == null || !ctx.owned().test(crystal))) continue;
+            if (Math.sqrt(crystal.getBoundingBox().distanceToSqr(eye)) > entityReach) continue;
+            out.add(crystal);
+        }
+        return out;
+    }
+
     /** The grid cells and standing crystals for one target that pass geometry (no rays, about 3 block reads a cell). */
-    private void collect(SearchContext ctx, TargetTrack t, Level level, LocalPlayer p, Vec3 eye, List<Cand> out) {
+    private void collect(SearchContext ctx, TargetTrack t, Level level, LocalPlayer p, Vec3 eye, List<EndCrystal> crystals,
+                         List<Cand> out) {
         Rules rules = ctx.rules();
         int now = ctx.now();
         Body b0 = engine.predict(t, now + 2 + (int) Math.ceil(engine.latency.answer()) + 1);
@@ -157,6 +180,11 @@ public final class SpotSearch {
         boolean obsidian = ctx.haveObsidian() && ctx.haveCrystals() && ctx.obsidianAllowed() != null && ctx.obsidianAllowed().test(t);
         double blockReach = p.blockInteractionRange() + 0.3, entityReach = p.entityInteractionRange() - 0.1;
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        // the snapshot cut down, once, to what can touch this grid's columns and cells, bucketed by column: a cell then
+        // scans a handful of entities instead of everything within 10 blocks (hundreds of drops after a kill)
+        Entity target = t.entity();
+        ColumnIndex<Entity> index = new ColumnIndex<>(cx - GRID_XZ, cz - GRID_XZ, 2 * GRID_XZ + 1, originY - GRID_DOWN, originY,
+                engine.entities(), Entity::getBoundingBox, e -> e != target && !e.isSpectator() && !e.isRemoved());
 
         if (ctx.haveCrystals()) {
             for (int y = originY - GRID_DOWN; y <= originY; y++) {
@@ -191,6 +219,7 @@ public final class SpotSearch {
                         c.t = t;
                         c.click = click;
                         c.face = face;
+                        c.ents = index.at(x, y, z);
                         c.current = isCurrent(ctx, base, kind, t);
                         if (c.current) c.view = ctx.current().view();
                         c.turn = turnFor(c, p);
@@ -202,11 +231,8 @@ public final class SpotSearch {
         }
 
         // crystals that already stand: break them where they are
-        for (Entity e : engine.entities()) {
-            if (!(e instanceof EndCrystal crystal) || crystal.isRemoved() || !crystal.isAlive()) continue;
-            if (!rules.breakAny() && (ctx.owned() == null || !ctx.owned().test(crystal))) continue;
+        for (EndCrystal crystal : crystals) {
             if (crystal.position().distanceToSqr(b0.feet()) > 13 * 13) continue;
-            if (Math.sqrt(crystal.getBoundingBox().distanceToSqr(eye)) > entityReach) continue;
             BlockPos base = crystal.blockPosition().below();
             if (ctx.parked() != null && ctx.parked().test(base)) continue;
             Cand c = new Cand();
@@ -215,6 +241,7 @@ public final class SpotSearch {
             c.t = t;
             c.standing = crystal;
             c.click = base;
+            c.ents = index.at(base.getX(), base.getY(), base.getZ());
             c.current = isCurrent(ctx, base, Kind.STANDING, t);
             if (c.current) c.view = ctx.current().view();
             c.turn = turnFor(c, p);
@@ -258,7 +285,8 @@ public final class SpotSearch {
         int answer = (int) Math.ceil(engine.latency.answer());
         int react = Math.max(0, rules.reactLow());
         int obs = now + turnT;
-        boolean confident = needBlock && engine.obsidianFitsNow(c.base, c.t, obs, true);
+        // obsidianFitsNow(base, t, obs, true), over the candidate's entities
+        boolean confident = needBlock && PlaceRules.obsidianUnobstructed(c.base, ents(c), c.t.entity(), engine.extraBoxes(c.t, obs), 0.25);
         int place = needBlock ? obs + (confident ? 1 : answer) : now + turnT;
         int earliestBreak = standing != null ? now + turnT + react : place + answer + react;
         return new Timing(turnT, needBlock, obs, place, earliestBreak, confident);
@@ -269,12 +297,11 @@ public final class SpotSearch {
      * floor even at full exposure). Sets {@code c.boundScore}.
      */
     private Reject bound(Cand c, SearchContext ctx) {
-        Level level = mc.level;
+        prepare(c, ctx);
+        if (c.valid != Reject.NONE) return c.valid;
         EndCrystal standing = c.standing;
-        boolean needBlock = c.kind == Kind.OBSIDIAN && !PlaceRules.isBase(level.getBlockState(c.base));
-        Timing tm = timing(c, ctx, standing, needBlock);
-        Reject valid = validity(c, level, standing, needBlock, tm);
-        if (valid != Reject.NONE) return valid;
+        boolean needBlock = c.needBlock;
+        Timing tm = c.tm;
         Rules rules = ctx.rules();
         Protection p = protectionFor(c.t, rules);
         Vec3 center = standing != null ? standing.position() : CrystalEngine.center(c.base);
@@ -296,9 +323,23 @@ public final class SpotSearch {
         return Reject.NONE;
     }
 
+    /** Works out the candidate's timing and validity once; the bound and the exact rating both read them. */
+    private void prepare(Cand c, SearchContext ctx) {
+        if (c.tm != null) return;
+        Level level = mc.level;
+        c.needBlock = c.kind == Kind.OBSIDIAN && !PlaceRules.isBase(level.getBlockState(c.base));
+        c.tm = timing(c, ctx, c.standing, c.needBlock);
+        c.valid = validity(c, level, c.standing, c.needBlock, c.tm);
+    }
+
+    /** The entities a check of this candidate scans: its column's bucket, or the whole snapshot outside the grid. */
+    private List<Entity> ents(Cand c) {
+        return c.ents != null ? c.ents : engine.entities();
+    }
+
     /** §3.2 for the candidate: BLOCKED when the server would refuse the obsidian or the crystal. */
     private Reject validity(Cand c, Level level, @Nullable EndCrystal standing, boolean needBlock, Timing tm) {
-        List<Entity> ents = engine.entities();
+        List<Entity> ents = ents(c);
         Entity target = c.t.entity();
         if (needBlock) {
             if (!PlaceRules.obsidianUnobstructed(c.base, ents, target, engine.extraBoxes(c.t, tm.obs()), 0)) return Reject.BLOCKED;
@@ -386,10 +427,10 @@ public final class SpotSearch {
         Rules rules = ctx.rules();
         int now = ctx.now();
         EndCrystal standing = c.standing;
-        boolean needBlock = c.kind == Kind.OBSIDIAN && !PlaceRules.isBase(level.getBlockState(c.base));
-        Timing tm = timing(c, ctx, standing, needBlock);
-        Reject valid = validity(c, level, standing, needBlock, tm);
-        if (valid != Reject.NONE) return new Rating(null, valid);
+        prepare(c, ctx);
+        if (c.valid != Reject.NONE) return new Rating(null, c.valid);
+        boolean needBlock = c.needBlock;
+        Timing tm = c.tm;
 
         Protection p = protectionFor(c.t, rules);
         Vec3 center = standing != null ? standing.position() : CrystalEngine.center(c.base);

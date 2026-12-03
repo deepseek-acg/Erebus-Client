@@ -144,13 +144,14 @@ public final class PlaceRules {
      */
     public static FlightModel.Floor floor(Level level) {
         Long2ObjectOpenHashMap<AABB[]> shapes = new Long2ObjectOpenHashMap<>();
+        // one cursor for the floor's life: it is called per simulated tick, and only from the game thread
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
         return (x, y, z) -> {
             double top = Double.NEGATIVE_INFINITY;
             double limit = y + 1e-3;
             int x0 = (int) Math.floor(x - FOOT), x1 = (int) Math.floor(x + FOOT - 1e-9);
             int z0 = (int) Math.floor(z - FOOT), z1 = (int) Math.floor(z + FOOT - 1e-9);
             int yTop = (int) Math.floor(limit);
-            BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
             for (int by = yTop; by >= yTop - FLOOR_DEPTH; by--) {
                 // fences and walls reach 0.5 into the block above, so a lower layer can't beat a top already found
                 // more than 1.5 above it
@@ -158,7 +159,12 @@ public final class PlaceRules {
                 for (int bx = x0; bx <= x1; bx++) {
                     for (int bz = z0; bz <= z1; bz++) {
                         m.set(bx, by, bz);
-                        AABB[] boxes = shapes.computeIfAbsent(m.asLong(), k -> boxesAt(level, BlockPos.of(k)));
+                        long key = m.asLong();
+                        AABB[] boxes = shapes.get(key);
+                        if (boxes == null) {
+                            boxes = boxesAt(level, m);
+                            shapes.put(key, boxes);
+                        }
                         for (AABB b : boxes) {
                             if (b.maxY > limit || b.maxY <= top) continue;
                             if (b.maxX <= x - FOOT || b.minX >= x + FOOT || b.maxZ <= z - FOOT || b.minZ >= z + FOOT) continue;
@@ -171,11 +177,16 @@ public final class PlaceRules {
         };
     }
 
+    private static final AABB[] NO_BOXES = new AABB[0];
+
     private static AABB[] boxesAt(Level level, BlockPos pos) {
-        if (!level.hasChunkAt(pos)) return new AABB[0];
+        if (!level.hasChunkAt(pos)) return NO_BOXES;
         VoxelShape shape = level.getBlockState(pos).getCollisionShape(level, pos);
-        if (shape.isEmpty()) return new AABB[0];
-        return shape.toAabbs().stream().map(b -> b.move(pos)).toArray(AABB[]::new);
+        if (shape.isEmpty()) return NO_BOXES;
+        List<AABB> boxes = shape.toAabbs();
+        AABB[] out = new AABB[boxes.size()];
+        for (int i = 0; i < out.length; i++) out[i] = boxes.get(i).move(pos);
+        return out;
     }
 
     /** The chunk is loaded and the block is inside the world border (the server refuses interactions outside it). */

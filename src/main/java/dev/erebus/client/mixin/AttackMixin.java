@@ -12,8 +12,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
  * Passes every entity attack on to {@link WTap}, Hit Select and Crystal Aura before the game sends its attack packet,
- * and to Crystal Aura again once it has: the packet goes out unconditionally in between, so the way out means the
- * attack really was sent.
+ * and to Crystal Aura again on the way out. The way out is reached only once the vanilla attack path has finished,
+ * send included, so it means the attack really was sent. The converse doesn't hold: a Fabric
+ * {@code AttackEntityCallback} from another mod can cancel the method at the send (sending the packet itself first on
+ * SUCCESS), and then the way out never runs.
  */
 @Mixin(MultiPlayerGameMode.class)
 public abstract class AttackMixin {

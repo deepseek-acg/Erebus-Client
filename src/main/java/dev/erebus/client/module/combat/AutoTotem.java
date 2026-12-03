@@ -266,6 +266,12 @@ public final class AutoTotem extends Module {
     }
 
     private void idle() {
+        // the hands taken last tick only to stop another module's next click: let go now, so a way out below (the
+        // totem arrived anyway, a screen opened) can't leave them held; the action below takes them again
+        if (deferred) {
+            deferred = false;
+            InputLock.release(this);
+        }
         why = null;
         if (mc.player.isCreative() || mc.player.isSpectator()) {
             why = "creative";
@@ -303,6 +309,15 @@ public final class AutoTotem extends Module {
         }
         if (urgent) wait = 0;
         if (wait-- > 0) return;
+        // the module that had the hands runs its tick before this one and may already have queued its use or attack:
+        // a slot or hand change now is handled first and would change what that click uses. Take the hands now, so it
+        // sees them lost on its next tick, and act one tick later.
+        if (InputLock.heldByOther(this) && clickQueued()) {
+            InputLock.take(this);
+            deferred = true;
+            wait = 0;
+            return;
+        }
         pending = false;
         popped = false;
         InputLock.take(this); // the hands are ours for a moment: staying alive comes first
@@ -325,6 +340,15 @@ public final class AutoTotem extends Module {
             return;
         }
         startInventory(inv >= 0 ? inv : hot, Goal.OFFHAND, urgent);
+    }
+
+    /** The hands were taken a tick ahead of acting (see {@link #clickQueued()}). */
+    private boolean deferred;
+
+    /** Whether a use or attack press is queued for this tick and not handled yet. */
+    private static boolean clickQueued() {
+        return ((dev.erebus.client.mixin.KeyMappingAccess) mc.options.keyUse).erebus$clickCount() != 0
+                || ((dev.erebus.client.mixin.KeyMappingAccess) mc.options.keyAttack).erebus$clickCount() != 0;
     }
 
     /** Keeps a spare totem in the chosen hotbar slot, while it's safe. */

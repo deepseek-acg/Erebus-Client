@@ -34,7 +34,8 @@ public final class BlockChanges {
      * Hears every server block update, including ones that change nothing on the client. A block the player placed
      * is shown at once by the client's own prediction, so the server accepting it arrives as an update whose state
      * is the one already there: {@link #listen} never sees it, and that acceptance is exactly what a caller waiting
-     * on its own placement needs.
+     * on its own placement needs. Some refusals (out of reach, a bad hit vector) send no update at all, only the
+     * acknowledgement that rolls the prediction back, which doesn't come through here: a caller needs a timeout too.
      */
     public static void listenVerified(VerifiedListener l) {
         VERIFIED.add(l);

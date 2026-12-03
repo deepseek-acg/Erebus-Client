@@ -51,6 +51,8 @@ public final class GhostTracker {
     private final Set<Integer> restored = new LinkedHashSet<>();
     private final List<Phantom> phantoms = new ArrayList<>();
     private final Deque<Strike> strikes = new ArrayDeque<>();
+    // bumped whenever the phantom list gains or loses boxes other than by expiry, so per-tick caches of it can tell
+    private int version;
 
     /** Forget everything (world change, disable after restoring). */
     public void clear() {
@@ -58,6 +60,7 @@ public final class GhostTracker {
         restored.clear();
         phantoms.clear();
         strikes.clear();
+        version++;
     }
 
     /** Record a local removal (Remove on hit). A record for an id restored before keeps {@code restoredOnce = true}. */
@@ -129,8 +132,14 @@ public final class GhostTracker {
         restored.remove(id);
         if (p != null) {
             phantoms.add(new Phantom(PlaceRules.crystalBox(p.base()), now + PHANTOM_TICKS));
+            version++;
             strikes.addLast(new Strike(id, now));
         }
+    }
+
+    /** Changes whenever {@link #phantoms} could give a different list for the same tick. */
+    int version() {
+        return version;
     }
 
     /** Boxes of abandoned ghosts that still stand on the server, as far as we know. */

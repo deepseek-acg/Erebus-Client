@@ -46,6 +46,11 @@ public final class CrystalEngine {
     private Protection self;
     private FlightModel.Floor floor;
     private final Map<TargetTrack, Map<Integer, Body>> predictions = new IdentityHashMap<>();
+    // extraBoxes per (target, click tick), for this tick and this phantom list: a search asks for the same few lists
+    // hundreds of times
+    private final Map<TargetTrack, Map<Integer, List<AABB>>> extraCache = new IdentityHashMap<>();
+    private List<AABB> phantomsCache;
+    private int phantomsVersion;
 
     /** Enable / world change: forget everything. */
     public void reset() {
@@ -55,6 +60,7 @@ public final class CrystalEngine {
         tracks.clear();
         cache.newTick();
         predictions.clear();
+        clearExtraCache();
         snapshot = null;
         self = null;
         floor = null;
@@ -66,6 +72,7 @@ public final class CrystalEngine {
         this.now = now;
         cache.newTick();
         predictions.clear();
+        clearExtraCache();
         snapshot = null;
         self = null;
         floor = null;
@@ -219,14 +226,28 @@ public final class CrystalEngine {
                 .computeIfAbsent(clickTick, c -> Predictor.atArrival(t, c, now, latency, floor()));
     }
 
-    /** The predicted body box of t at the click's arrival, plus the phantoms. */
+    /**
+     * The predicted body box of t at the click's arrival, plus the phantoms. Memoised for the tick (the prediction is too)
+     * and dropped when the phantom list changes; the list returned is shared and must not be modified.
+     */
     List<AABB> extraBoxes(@Nullable TargetTrack t, int clickTick) {
-        List<AABB> phantoms = ghosts.phantoms(now);
-        if (t == null) return phantoms;
-        List<AABB> out = new ArrayList<>(phantoms.size() + 1);
-        out.add(predict(t, clickTick).box());
-        out.addAll(phantoms);
-        return out;
+        if (phantomsCache == null || phantomsVersion != ghosts.version()) {
+            clearExtraCache();
+            phantomsVersion = ghosts.version();
+            phantomsCache = ghosts.phantoms(now);
+        }
+        if (t == null) return phantomsCache;
+        return extraCache.computeIfAbsent(t, k -> new HashMap<>()).computeIfAbsent(clickTick, c -> {
+            List<AABB> out = new ArrayList<>(phantomsCache.size() + 1);
+            out.add(predict(t, c).box());
+            out.addAll(phantomsCache);
+            return List.copyOf(out);
+        });
+    }
+
+    private void clearExtraCache() {
+        extraCache.clear();
+        phantomsCache = null;
     }
 
     /** The blast centre of a crystal on this base: the crystal's feet, {@code (x+.5, y+1, z+.5)}. */

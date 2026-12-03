@@ -17,13 +17,19 @@ public final class CrystalEvents {
         /** {@code MultiPlayerGameMode.attack} was entered: the attack packet is about to go out. */
         void attackStart(Player p, Entity target);
 
-        /** {@code MultiPlayerGameMode.attack} returned: the attack packet really was sent. */
+        /**
+         * {@code MultiPlayerGameMode.attack} returned: the attack packet really was sent. (Not every sent attack gets
+         * here: an {@code AttackEntityCallback} that cancels at the send skips the way out.)
+         */
         void attackSent(Player p, Entity target);
 
         /** The server removed these entities. */
         void removed(IntList ids);
 
-        /** One of the server's time packets (it sends one every 20 of its ticks). */
+        /**
+         * One of the server's time packets: one every 20 of its ticks, plus one on join, respawn and dimension change
+         * and on every /time command. Under /tick freeze they keep coming with the same game time.
+         */
         void time(long gameTime);
 
         /** The server moved the player (a teleport or a setback). */

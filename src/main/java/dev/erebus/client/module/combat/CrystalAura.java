@@ -43,6 +43,7 @@ import net.minecraft.gizmos.Gizmos;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
 import net.minecraft.world.entity.monster.Enemy;
@@ -173,8 +174,6 @@ public final class CrystalAura extends Module {
     /** The obsidian went down on the client's own prediction: the server's word on it is still to come. */
     private boolean awaitingBlock;
     private int blockT0;
-    /** That obsidian was the hit's one free block, so it isn't counted against Obsidian limit. */
-    private boolean blockIsFree;
     private int lastClickTick;
     private int lastPlaceTick = -1000;
     private int blockedTicks;
@@ -213,7 +212,13 @@ public final class CrystalAura extends Module {
     private boolean removedLocally;
     private boolean breakAnswered;
 
-    // ---- block confirmation, as it arrives ----
+    // ---- our last obsidian click, until the server's word on it. Kept apart from the spot so a block confirmed
+    // after the spot was let go of is still counted (the hit's one free block, Obsidian limit) ----
+    private BlockPos obsPos;
+    private int obsT0;
+    /** That obsidian was the hit's one free block, so it isn't counted against Obsidian limit. */
+    private boolean obsFree;
+    private boolean obsOpen;
     private BlockState verifiedState;
     private int verifiedAt;
 
@@ -221,9 +226,11 @@ public final class CrystalAura extends Module {
     private final Map<BlockPos, Integer> parked = new HashMap<>();
     private final Deque<Integer> obsidianTicks = new ArrayDeque<>();
     private final LinkedHashSet<Integer> ownIds = new LinkedHashSet<>();
-    /** Crystals Remove on hit took out of our world that the server hasn't confirmed yet: id → base. */
-    private final Map<Integer, BlockPos> ghostIds = new HashMap<>();
+    /** Crystals we put back ourselves: one seen again on its base is not the answer to a place click. */
+    private final LinkedHashSet<Integer> restoredIds = new LinkedHashSet<>();
     private int removeOnHitSuspendedUntil = -1;
+    /** When the server's last time packet came in (-1: none yet). A long gap is a lag spike, not a refused break. */
+    private int lastTimePacketTick = -1;
 
     // ---- input ----
     private int originalSlot = -1;
@@ -372,7 +379,9 @@ public final class CrystalAura extends Module {
 
             @Override
             public void time(long gameTime) {
-                if (isEnabled()) engine.clock.onTimePacket(gameTime, packetTick());
+                if (!isEnabled()) return;
+                engine.clock.onTimePacket(gameTime, packetTick());
+                lastTimePacketTick = packetTick();
             }
 
             @Override
@@ -407,7 +416,9 @@ public final class CrystalAura extends Module {
     private void reset() {
         engine.reset();
         engine.ghosts.clear();
-        ghostIds.clear();
+        restoredIds.clear();
+        lastTimePacketTick = -1;
+        obsOpen = false;
         mode = Mode.IDLE;
         spot = null;
         info = null;
@@ -448,7 +459,6 @@ public final class CrystalAura extends Module {
                 if (mc.level.getEntity(p.id()) == null) restore(p);
             }
         }
-        ghostIds.clear();
         engine.ghosts.clear();
         // the mouse goes back to the player even if another module took the hands over before this tick
         if (MouseSim.active() && !MouseSim.returning() && (mode != Mode.IDLE || !InputLock.heldByOther(this))) MouseSim.stop();
@@ -467,8 +477,8 @@ public final class CrystalAura extends Module {
     // =====================================================================================================
 
     /**
-     * The attack's HEAD: the server's view of the hit is captured before {@code player.attack} resets the charge and
-     * the sprint. Only a hit on a target with a weapon counts; the hit is committed at the TAIL, once the packet is out.
+     * The attack's HEAD: the server's view of the hit is captured before the game's attack clears the sprint
+     * ({@code player.attack}) and resets the charge (right after it). Only a hit on a target with a weapon counts; the hit is committed at the TAIL, once the packet is out.
      */
     private void onAttackStart(Player p, Entity target) {
         if (!isEnabled() || p != mc.player || mc.player == null) return;
@@ -531,7 +541,7 @@ public final class CrystalAura extends Module {
             int d = engine.ghosts.serverRemoved(id, now);
             if (d >= 0) {
                 engine.latency.sample(d);
-                ghostIds.remove(id);
+                restoredIds.remove(id);
                 dbg("answer", "kind", "break", "ticks", d);
             } else if (cycle == Cycle.BREAK_SENT && armed != null && id == armed.getId() && !removedLocally && !breakAnswered) {
                 // Remove on hit off: the server's own removal is the answer to the break
@@ -544,10 +554,8 @@ public final class CrystalAura extends Module {
 
     /** Every server block update, before the client's prediction decides whether to show it. */
     private void onVerified(BlockPos pos, BlockState after) {
-        if (!isEnabled() || spot == null || mode == Mode.IDLE) return;
-        if (!pos.equals(spot.base())) return;
-        if (cycle != Cycle.BLOCK_SENT && !awaitingBlock) return;
-        if (packetTick() <= blockT0) return; // from before our click
+        if (!isEnabled() || !obsOpen || !pos.equals(obsPos)) return;
+        if (packetTick() <= obsT0) return; // from before our click
         verifiedState = after;
         verifiedAt = packetTick();
     }
@@ -578,9 +586,15 @@ public final class CrystalAura extends Module {
         engine.latency.tpsFactor(20.0 / Math.max(1.0, engine.clock.tps()));
         ctx = null;
         ghostUpkeep();
+        obsidianUpkeep();
         blastLog();
         trackStillness();
-        if (ourSlot >= 0 && InputSim.selectedSlot() != ourSlot) ourSlot = -1; // the player has the hand back
+        if (ourSlot >= 0 && InputSim.selectedSlot() != ourSlot) {
+            // the player picked another slot: the hand is theirs again, and what they had before the aura took it no
+            // longer matters (Swap back would only undo their pick, Require weapon would judge the wrong item)
+            ourSlot = -1;
+            originalSlot = -1;
+        }
         if (mode != Mode.IDLE && InputLock.lost(this)) { // the player triggered something that took the hands over
             dropLock();
             return;
@@ -606,7 +620,8 @@ public final class CrystalAura extends Module {
     /**
      * Remove on hit: the attack went out this tick, so the crystal leaves our world now, at the end of the tick, and
      * the next tick's place click lands on an empty base. The server handles our packets in order (break, then place),
-     * so if the break took, the place does too. Client world only; nothing is sent.
+     * so if the break took, that crystal is out of the column by the time the place is handled (the place still has
+     * its own checks: reach, air above, nobody else in the column). Client world only; nothing is sent.
      */
     @Override
     public void onTick() {
@@ -616,8 +631,8 @@ public final class CrystalAura extends Module {
         if (!(e instanceof EndCrystal c) || c != armed || c.isRemoved()) return;
         BlockPos base = c.blockPosition().below();
         engine.ghosts.removed(c.getId(), c.getUUID(), c.position(), base, ticks);
-        ghostIds.put(c.getId(), base);
-        mc.level.removeEntity(c.getId(), Entity.RemovalReason.KILLED);
+        // the reason the game's own remove packet uses
+        mc.level.removeEntity(c.getId(), Entity.RemovalReason.DISCARDED);
         removedLocally = true;
     }
 
@@ -639,21 +654,15 @@ public final class CrystalAura extends Module {
 
     private void ghostUpkeep() {
         // back on its own (a re-pair or a late add packet): the server still has it, and the cycle sees it again
-        for (Iterator<Map.Entry<Integer, BlockPos>> it = ghostIds.entrySet().iterator(); it.hasNext(); ) {
-            Map.Entry<Integer, BlockPos> en = it.next();
-            GhostTracker.Pending p = engine.ghosts.pendingAt(en.getValue());
-            if (p == null || p.id() != en.getKey()) { // confirmed (a new crystal on the base) or given up
-                it.remove();
-                continue;
-            }
-            if (!p.restoredOnce() && mc.level.getEntity(p.id()) != null) {
-                engine.ghosts.resolved(p.id());
-                it.remove();
-            }
+        for (GhostTracker.Pending p : engine.ghosts.all()) {
+            if (!p.restoredOnce() && mc.level.getEntity(p.id()) != null) engine.ghosts.resolved(p.id());
         }
+        // in a lag spike the remove packets are only late: nothing is put back, or counted against Remove on hit,
+        // until the server is heard from again (its late packets are handled before the tick that follows)
+        if (serverStalled()) return;
         // no remove packet in time: the server kept it
         for (GhostTracker.Pending p : engine.ghosts.expired(ticks, engine.latency.timeout() + 2)) {
-            if (mc.level.getEntity(p.id()) != null) continue; // put back already and standing: the cycle breaks it again
+            if (mc.level.getEntity(p.id()) != null) continue; // standing again: the cycle breaks it again
             if (!p.restoredOnce()) {
                 if (!restore(p)) abandon(p);
             } else {
@@ -668,24 +677,42 @@ public final class CrystalAura extends Module {
     }
 
     /**
+     * No time packet for well over the usual 20 server ticks: the server (or the connection) has stalled, and every
+     * answer is late. Shorter stalls can't be told apart from a quiet server this way.
+     */
+    private boolean serverStalled() {
+        if (lastTimePacketTick < 0) return false;
+        double factor = 20.0 / Math.max(1.0, engine.clock.tps());
+        return ticks - lastTimePacketTick > 20 * factor + 10;
+    }
+
+    /**
      * Puts a crystal we removed back into our world, with the server's own id, so the server's later remove packet (if
      * the break did take) removes it again. Only on its base, and only where no other crystal now stands.
      */
     private boolean restore(GhostTracker.Pending p) {
         if (!PlaceRules.isBase(mc.level.getBlockState(p.base())) || crystalOn(p.base()) != null) return false;
-        EndCrystal e = new EndCrystal(mc.level, p.pos().x, p.pos().y, p.pos().z);
+        EndCrystal e = new EndCrystal(EntityType.END_CRYSTAL, mc.level);
+        // snapTo sets the old position too, as the game's own spawn does, so it isn't drawn sliding in from the origin
+        // before its first tick (a restore on disable runs outside a tick)
+        e.snapTo(p.pos().x, p.pos().y, p.pos().z);
         e.setId(p.id());
         e.setUUID(p.uuid());
         e.setShowBottom(false);
         mc.level.addEntity(e);
         engine.ghosts.markRestored(p.id());
+        restoredIds.add(p.id());
+        Iterator<Integer> it = restoredIds.iterator();
+        while (restoredIds.size() > 64 && it.hasNext()) {
+            it.next();
+            it.remove();
+        }
         dbg("ghost", "restore", "id", p.id(), "base", p.base().toShortString());
         return true;
     }
 
     private void abandon(GhostTracker.Pending p) {
         engine.ghosts.abandon(p.id(), ticks);
-        ghostIds.remove(p.id());
         parked.put(p.base(), ticks + 100);
         dbg("ghost", "abandon", "id", p.id(), "base", p.base().toShortString());
         if (spot != null && spot.base().equals(p.base()) && mode != Mode.IDLE) release("server refused", 100);
@@ -699,11 +726,16 @@ public final class CrystalAura extends Module {
         idleTicks++;
         if (!InputLock.heldByOther(this)) {
             if (originalSlot >= 0 && idleTicks >= RESTORE_AFTER) {
+                boolean queued = false;
                 if (swapBack.get() && InputSim.selectedSlot() == ourSlot && InputLock.tryClaim(this)) {
                     InputSim.selectSlot(originalSlot);
                     InputLock.release(this);
+                    queued = true;
                 }
                 originalSlot = -1;
+                // the key is only handled later this tick: an engage now would read the old slot as the player's and
+                // click with the one being restored
+                if (queued) return;
             }
             if (lookPending && idleTicks >= RESTORE_AFTER) {
                 lookPending = false;
@@ -733,7 +765,7 @@ public final class CrystalAura extends Module {
         if (removeOnHit.get() && ticks < removeOnHitSuspendedUntil) info = "remove on hit paused";
         if (--searchWait > 0) return;
         searchWait = anyHitLive() ? 1 : 2;
-        if (!haveCrystals()) {
+        if (!haveCrystals()) { // also when the offhand has some but no slot lets the use fall through to it
             info = "no crystals";
             return;
         }
@@ -767,7 +799,8 @@ public final class CrystalAura extends Module {
         }
         if (!InputLock.tryClaim(this)) return;
         info = null;
-        if (originalSlot < 0) originalSlot = InputSim.selectedSlot();
+        // the aura's own slot is never remembered as the player's: Swap back would "restore" to it
+        if (originalSlot < 0 && !ownSwapHeld()) originalSlot = InputSim.selectedSlot();
         if (!lookPending && !MouseSim.returning()) {
             startYaw = mc.player.getYRot();
             startPitch = mc.player.getXRot();
@@ -800,7 +833,6 @@ public final class CrystalAura extends Module {
         holdTicks = 0;
         holdLeft = 0;
         awaitingBlock = false;
-        verifiedState = null;
         armed = null;
         EndCrystal standing = crystalOn(s.base());
         if (standing != null) {
@@ -879,8 +911,6 @@ public final class CrystalAura extends Module {
         } else {
             pausedTicks = 0;
         }
-        // the block's confirmation, if it came in since the last tick
-        if (verifiedState != null && handleVerified()) return;
         // the current spot is rated again every tick by the same rule that chose it
         if (!finishing && cycle != Cycle.BREAK_SENT) {
             syncKind();
@@ -909,7 +939,10 @@ public final class CrystalAura extends Module {
                 return;
             }
         }
-        if (!paused && (viewDirty || (viewEye != null && viewEye.distanceTo(mc.player.getEyePosition()) > 0.25))) {
+        // not in BREAK_SENT: the crystal the view was solved on may already be out of our world (Remove on hit), and
+        // the state it moves to re-solves next tick if it still needs to
+        if (!paused && cycle != Cycle.BREAK_SENT
+                && (viewDirty || (viewEye != null && viewEye.distanceTo(mc.player.getEyePosition()) > 0.25))) {
             view = solveView();
             if (view == null) {
                 release(Reject.NO_VIEW.text, 20);
@@ -956,26 +989,38 @@ public final class CrystalAura extends Module {
         else if (cycle == Cycle.BLOCK_SENT && PlaceRules.isBase(mc.level.getBlockState(spot.base()))) spot = withKind(spot, Kind.BASE, null);
     }
 
-    /** The server answered our obsidian click. True when the spot was dropped. */
-    private boolean handleVerified() {
+    /** The server's word on our last obsidian click, counted even when the spot was let go of in between. */
+    private void obsidianUpkeep() {
+        if (!obsOpen) return;
         BlockState st = verifiedState;
         verifiedState = null;
-        boolean accepted = st.is(Blocks.OBSIDIAN);
-        if (accepted) {
-            engine.latency.sample(verifiedAt - blockT0);
-            dbg("answer", "kind", "block", "ticks", verifiedAt - blockT0);
-            countBlock();
-            awaitingBlock = false;
-            if (cycle == Cycle.BLOCK_SENT) toEmpty();
-            return false;
+        if (st == null) {
+            // some refusals come with no block update at all, only the prediction's rollback: stop waiting
+            if (ticks - obsT0 > 2 * engine.latency.timeout()) obsOpen = false;
+            return;
         }
+        obsOpen = false;
+        boolean onSpot = mode != Mode.IDLE && spot != null && spot.base().equals(obsPos);
+        if (st.is(Blocks.OBSIDIAN)) {
+            engine.latency.sample(verifiedAt - obsT0);
+            dbg("answer", "kind", "block", "ticks", verifiedAt - obsT0);
+            // a block is counted once the server has it: a refused click can't use up the hit's one block
+            if (obsFree) freeBlockUsed = true;
+            else obsidianTicks.addLast(ticks);
+            if (onSpot) {
+                awaitingBlock = false;
+                if (cycle == Cycle.BLOCK_SENT) toEmpty();
+            }
+            return;
+        }
+        if (!onSpot) return;
         boolean early = awaitingBlock && cycle != Cycle.BLOCK_SENT;
         awaitingBlock = false;
         if (early) { // we went ahead on the client's prediction and the server said no
             release("server refused", lift() ? 10 : 40);
-            return true;
+            return;
         }
-        return blockRefused();
+        if (cycle == Cycle.BLOCK_SENT) blockRefused();
     }
 
     private boolean blockRefused() {
@@ -985,12 +1030,6 @@ public final class CrystalAura extends Module {
         }
         cycle = Cycle.NEED_BLOCK;
         return false;
-    }
-
-    /** A block is counted once the server has it: a refused click can't use up the hit's one block. */
-    private void countBlock() {
-        if (blockIsFree) freeBlockUsed = true;
-        else obsidianTicks.addLast(ticks);
     }
 
     /** One tick of the cycle: at most one click. */
@@ -1025,7 +1064,11 @@ public final class CrystalAura extends Module {
                 net.minecraft.core.Direction face = spot.clickFace();
                 if (gate(mc.options.keyUse, hit -> Crosshair.hits(hit, click, face), slot == InputSim.selectedSlot() ? -1 : slot, paused)) {
                     blockT0 = ticks;
-                    blockIsFree = hitLive() && track.entity() == hitTarget && !freeBlockUsed;
+                    obsPos = spot.base();
+                    obsT0 = ticks;
+                    obsOpen = true;
+                    verifiedState = null;
+                    obsFree = hitLive() && track.entity() == hitTarget && !freeBlockUsed;
                     confident = engine.obsidianFitsNow(spot.base(), track, ticks, true);
                     cycle = Cycle.BLOCK_SENT;
                     t0 = ticks;
@@ -1072,8 +1115,11 @@ public final class CrystalAura extends Module {
                     return;
                 }
                 if (!engine.crystalFitsNow(spot.base(), track, ticks)) {
-                    // a knock-up carries the opponent out of the column within a few ticks; anything else gets longer
-                    if (++blockedTicks > (track.liftLive(ticks) ? 5 : 10)) release(Reject.BLOCKED.text, 20);
+                    // a knock-up carries the opponent out of the column within a few ticks, so when their body is the
+                    // only thing in it the wait is short; anything else in it gets the longer one
+                    boolean onlyThem = track.liftLive(ticks) && PlaceRules.crystalFits(mc.level, spot.base(), engine.entities(),
+                            track.entity(), engine.ghosts.phantoms(ticks));
+                    if (++blockedTicks > (onlyThem ? 5 : 10)) release(Reject.BLOCKED.text, 20);
                     return;
                 }
                 blockedTicks = 0;
@@ -1091,6 +1137,12 @@ public final class CrystalAura extends Module {
             }
             case PLACE_SENT -> {
                 EndCrystal c = crystalOn(spot.base());
+                if (c != null && restoredIds.contains(c.getId())) {
+                    // one we put back ourselves (its ghost expired while we waited): the place got no answer yet
+                    arm(c);
+                    step(paused, finishing);
+                    return;
+                }
                 if (c != null) {
                     own(c);
                     engine.latency.sample(ticks - t0);
@@ -1104,7 +1156,7 @@ public final class CrystalAura extends Module {
                 if (ticks - t0 > timeout) {
                     // the crystal we took out is still there on the server: that's why the place went nowhere
                     GhostTracker.Pending g = engine.ghosts.pendingAt(spot.base());
-                    if (g != null && mc.level.getEntity(g.id()) == null && !g.restoredOnce() && restore(g)) {
+                    if (g != null && !serverStalled() && mc.level.getEntity(g.id()) == null && !g.restoredOnce() && restore(g)) {
                         Entity back = mc.level.getEntity(g.id());
                         if (back instanceof EndCrystal bc) {
                             own(bc);
@@ -1180,6 +1232,9 @@ public final class CrystalAura extends Module {
             if (bt.clickTick() > ticks && holdTicks < HURT_HOLD_MAX) {
                 // inside their hurt time this blast would add little: hold it until the window is over
                 if (holdTicks == 0) dbg("hold", "ticks", bt.clickTick() - ticks);
+                // the break is timed to the tick: be on the crystal when the hold ends, not start turning then
+                if (!paused && (!Crosshair.hits(Crosshair.current(), c) || MouseSim.overshooting())) aim();
+                if (mode == Mode.IDLE) return;
                 holdTicks++;
                 holdLeft = bt.clickTick() - ticks;
                 freezeClocks();
@@ -1247,8 +1302,7 @@ public final class CrystalAura extends Module {
             return false;
         }
         // the player's own click is queued: ours waits a tick so two actions never share one
-        if (((KeyMappingAccess) mc.options.keyAttack).erebus$clickCount() != 0
-                || ((KeyMappingAccess) mc.options.keyUse).erebus$clickCount() != 0) {
+        if (userClickPending()) {
             dbg("skip", "why", "user click pending");
             return false;
         }
@@ -1273,6 +1327,24 @@ public final class CrystalAura extends Module {
         if (MouseSim.active() && !MouseSim.returning()) MouseSim.stop(); // the mouse is the player's again
         dbg("click", attack ? "attack" : "use", "cycle", cycle);
         return true;
+    }
+
+    /**
+     * Whether the player has a press queued that the game handles in the same key step as ours: attack and use, and
+     * the hotbar, swap-hands, drop and pick-block keys, which the game handles first and which would change what our
+     * click uses.
+     */
+    private boolean userClickPending() {
+        if (pending(mc.options.keyAttack) || pending(mc.options.keyUse) || pending(mc.options.keySwapOffhand)
+                || pending(mc.options.keyDrop) || pending(mc.options.keyPickItem)) return true;
+        for (KeyMapping k : mc.options.keyHotbarSlots) {
+            if (pending(k)) return true;
+        }
+        return false;
+    }
+
+    private static boolean pending(KeyMapping k) {
+        return ((KeyMappingAccess) k).erebus$clickCount() != 0;
     }
 
     /** Turns towards the spot's view; a view that won't land within its turn budget is solved once more, then dropped. */
@@ -1312,6 +1384,8 @@ public final class CrystalAura extends Module {
         viewEye = mc.player.getEyePosition();
         Spot s = spot;
         EndCrystal standing = cycle == Cycle.ARMED || cycle == Cycle.BREAK_SENT ? armed : null;
+        // gone from our world (Remove on hit, or someone else broke it): the view is the empty base's
+        if (standing != null && (standing.isRemoved() || mc.level.getEntity(standing.getId()) != standing)) standing = null;
         BlockPos click = cycle == Cycle.NEED_BLOCK || cycle == Cycle.BLOCK_SENT ? s.clickBlock() : s.base();
         net.minecraft.core.Direction face = cycle == Cycle.NEED_BLOCK || cycle == Cycle.BLOCK_SENT ? s.clickFace() : null;
         Crosshair.Aim a = views.solve(s.base(), click, face, standing);
@@ -1353,7 +1427,7 @@ public final class CrystalAura extends Module {
             dropTick = ticks;
             dbg("drop", "why", why);
         }
-        if (MouseSim.active() && !MouseSim.returning()) MouseSim.stop();
+        if (MouseSim.active() && !MouseSim.returning() && !InputLock.heldByOther(this)) MouseSim.stop();
         InputLock.release(this);
         mode = Mode.IDLE;
         spot = null;
@@ -1367,7 +1441,8 @@ public final class CrystalAura extends Module {
 
     /** Another module took the input over: stop without touching the slot, and give the mouse back. */
     private void dropLock() {
-        if (MouseSim.active() && !MouseSim.returning()) MouseSim.stop(); // a held camera would stay held with nobody driving it
+        // a held camera would stay held with nobody driving it; one the new holder is already turning is theirs
+        if (MouseSim.active() && !MouseSim.returning() && !InputLock.heldByOther(this)) MouseSim.stop();
         mode = Mode.IDLE;
         spot = null;
         armed = null;
@@ -1387,6 +1462,7 @@ public final class CrystalAura extends Module {
     private String pauseReason(boolean idle) {
         if (mc.player.isDeadOrDying()) return "dead";
         if (mc.screen != null) return "menu open";
+        if (mc.getOverlay() != null) return "loading"; // the game skips its key step: a queued click would fire later
         if (mc.player.isUsingItem()) return "using an item";
         if (pauseOnUse.get() && mc.options.keyUse.isDown()) return "use key held";
         if (mc.gameMode.isDestroying()) return "mining";
@@ -1442,9 +1518,9 @@ public final class CrystalAura extends Module {
         return t == null || !t.isAlive() || t.isRemoved() || t.isDeadOrDying() || t.isSpectator() || mc.player.distanceTo(t) > targetRange.get();
     }
 
-    /** The item the player would hit with: their own slot while a spot has it put away, the hand otherwise. */
+    /** The item the player would hit with: their own slot while the aura's swap is in hand, the hand otherwise. */
     private ItemStack handItem() {
-        return originalSlot >= 0 ? mc.player.getInventory().getItem(originalSlot) : mc.player.getMainHandItem();
+        return ownSwapHeld() && originalSlot >= 0 ? mc.player.getInventory().getItem(originalSlot) : mc.player.getMainHandItem();
     }
 
     /** Whether the hand is the aura's own hotbar swap, not the player's pick. */
@@ -1551,8 +1627,9 @@ public final class CrystalAura extends Module {
     // Items
     // =====================================================================================================
 
+    /** The same answer the place click gets: offhand crystals with no slot to fall through from don't count. */
     private boolean haveCrystals() {
-        return mc.player.getOffhandItem().is(Items.END_CRYSTAL) || findSlot(Items.END_CRYSTAL) >= 0;
+        return crystalSlot() != -2;
     }
 
     /**
