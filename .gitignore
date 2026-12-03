@@ -8,3 +8,4 @@ run/
 bin/
 remappedSrc/
 .DS_Store
+logs/
