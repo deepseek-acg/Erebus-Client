@@ -1,6 +1,434 @@
 package dev.erebus.client.module.combat.crystal;
+
+import dev.erebus.client.input.Crosshair;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+
+/**
+ * Candidates, rating, the keep rule and view selection (design §3). One rule, {@link #rate}, both picks a spot and keeps
+ * it. A search stays inside a hard budget: geometry and an upper bound with no rays for every cell, then exact rating in
+ * bound order (at most 8, branch and bound, at most {@link ExposureCache#RAY_BUDGET} rays), then at most 3 view solves.
+ */
 public final class SpotSearch {
-    public SpotSearch(CrystalEngine engine) {}
-    public SearchResult search(SearchContext ctx) { return new SearchResult(null, Reject.NO_TARGET, 0); }
-    public Rating rate(Spot candidate, SearchContext ctx, boolean current) { return new Rating(null, Reject.NO_TARGET); }
+    /** Most targets one search looks at. */
+    static final int MAX_TARGETS = 3;
+    /** Grid half-width around the predicted feet, and its depth below the feet's block. */
+    static final int GRID_XZ = 3, GRID_DOWN = 3;
+    /** Most candidates rated exactly per search. */
+    static final int MAX_EXACT = 8;
+    /** Most view solves per search. */
+    static final int MAX_SOLVES = 3;
+    /** A fresh obsidian spot must beat the best existing base by this much (outside a hit's free block). */
+    static final double OBSIDIAN_MARGIN = 2.0;
+    /** The crosshair tolerance a turn is timed to, and MouseSim's easing for the turn model. */
+    static final double TURN_TOLERANCE = 4, TURN_EASE = 30;
+    /** Longest hurt-time hold (ticks). */
+    static final int MAX_HOLD = 12;
+
+    private final CrystalEngine engine;
+    private final Minecraft mc = Minecraft.getInstance();
+
+    public SpotSearch(CrystalEngine engine) {
+        this.engine = engine;
+    }
+
+    /** One candidate spot before it is rated. */
+    private static final class Cand {
+        BlockPos base;
+        Kind kind;
+        TargetTrack t;
+        EndCrystal standing;
+        BlockPos click;
+        Direction face;
+        Crosshair.Aim view;
+        boolean current;
+        double turn;
+        double boundScore;
+    }
+
+    /** Timing of one candidate's actions (client ticks). */
+    private record Timing(int turnT, boolean needBlock, int obs, int place, int earliestBreak, boolean confident) {
+    }
+
+    /**
+     * The best spot over {@code ctx.targets()} (at most 3), with a solved view, or null and the most telling reason.
+     * {@code exactRated} counts the candidates rated with rays.
+     */
+    public SearchResult search(SearchContext ctx) {
+        LocalPlayer p = mc.player;
+        Level level = mc.level;
+        if (p == null || level == null) return new SearchResult(null, Reject.NO_TARGET, 0);
+        List<TargetTrack> targets = new ArrayList<>();
+        for (TargetTrack t : ctx.targets()) {
+            if (targets.size() >= MAX_TARGETS) break;
+            if (t == null || t.entity().isRemoved() || !t.entity().isAlive()) continue;
+            t.update(ctx.now(), engine.latency);
+            targets.add(t);
+        }
+        if (targets.isEmpty()) return new SearchResult(null, Reject.NO_TARGET, 0);
+
+        // 1. cells, with geometry and validity only
+        List<Cand> cands = new ArrayList<>();
+        Reject boundWhy = Reject.NO_BASE;
+        Vec3 eye = p.getEyePosition(1f);
+        for (TargetTrack t : targets) collect(ctx, t, level, p, eye, cands);
+
+        // 2. upper bounds
+        List<Cand> live = new ArrayList<>();
+        for (Cand c : cands) {
+            Reject r = bound(c, ctx);
+            if (r == Reject.NONE) live.add(c);
+            else boundWhy = pickWhy(boundWhy, r);
+        }
+        live.sort(Comparator.comparingDouble((Cand c) -> c.boundScore).reversed());
+
+        // 3. exact rating, in bound order
+        List<Spot> ok = new ArrayList<>();
+        Reject firstExact = null;
+        int exact = 0;
+        double best = Double.NEGATIVE_INFINITY;
+        for (Cand c : live) {
+            if (exact >= MAX_EXACT || best >= c.boundScore || engine.exposureCache().overBudget()) break;
+            Rating r = rateCand(c, ctx);
+            exact++;
+            if (r.ok()) {
+                ok.add(r.spot());
+                best = Math.max(best, r.spot().score());
+            } else if (firstExact == null) firstExact = r.reject();
+        }
+        if (ok.isEmpty()) {
+            Reject why = firstExact != null ? firstExact : boundWhy;
+            return new SearchResult(null, why, exact);
+        }
+        ok.sort(Comparator.comparingDouble(Spot::score).reversed());
+
+        // 4. views for the best ones
+        if (ctx.views() == null) return new SearchResult(ok.getFirst(), Reject.NONE, exact);
+        int solves = 0;
+        for (Spot s : ok) {
+            if (solves >= MAX_SOLVES) break;
+            solves++;
+            Crosshair.Aim v = ctx.views().solve(s.base(), s.clickBlock(), s.clickFace(), s.standing());
+            if (v != null) return new SearchResult(s.withView(v), Reject.NONE, exact);
+        }
+        return new SearchResult(null, Reject.NO_VIEW, exact);
+    }
+
+    /** The more telling of two reasons for an empty search: damage beats blockage beats "no base". */
+    private static Reject pickWhy(Reject a, Reject b) {
+        return rank(b) > rank(a) ? b : a;
+    }
+
+    private static int rank(Reject r) {
+        return switch (r) {
+            case NO_BASE, NONE, NO_TARGET -> 0;
+            case OUT_OF_REACH -> 1;
+            case BLOCKED -> 2;
+            case NO_VIEW -> 3;
+            case TOO_WEAK -> 4;
+            case SHIELDED -> 5;
+            default -> 6;
+        };
+    }
+
+    /** The grid cells and standing crystals for one target that pass geometry (no rays, about 3 block reads a cell). */
+    private void collect(SearchContext ctx, TargetTrack t, Level level, LocalPlayer p, Vec3 eye, List<Cand> out) {
+        Rules rules = ctx.rules();
+        int now = ctx.now();
+        Body b0 = engine.predict(t, now + 2 + (int) Math.ceil(engine.latency.answer()) + 1);
+        double ground = b0.airborne() ? engine.floor().below(b0.feet().x, b0.feet().y, b0.feet().z) : b0.feet().y;
+        if (Double.isInfinite(ground)) ground = p.getY();
+        int originY = Mth.floor(ground + 1e-3);
+        int cx = Mth.floor(b0.feet().x), cz = Mth.floor(b0.feet().z);
+        boolean obsidian = ctx.haveObsidian() && ctx.haveCrystals() && ctx.obsidianAllowed() != null && ctx.obsidianAllowed().test(t);
+        double blockReach = p.blockInteractionRange() + 0.3, entityReach = p.entityInteractionRange() - 0.1;
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+
+        if (ctx.haveCrystals()) {
+            for (int y = originY - GRID_DOWN; y <= originY; y++) {
+                if (!(eye.y > y + 1 + 0.03)) continue;
+                for (int x = cx - GRID_XZ; x <= cx + GRID_XZ; x++) {
+                    for (int z = cz - GRID_XZ; z <= cz + GRID_XZ; z++) {
+                        m.set(x, y, z);
+                        if (!reachable(m, eye, blockReach, entityReach)) continue;
+                        if (!PlaceRules.loadedAndInside(level, m)) continue;
+                        BlockState s = level.getBlockState(m);
+                        Kind kind;
+                        BlockPos click;
+                        Direction face = null;
+                        if (PlaceRules.isBase(s)) {
+                            kind = Kind.BASE;
+                            click = m.immutable();
+                        } else if (obsidian) {
+                            PlaceRules.BlockPlan plan = PlaceRules.obsidianPlan(level, m);
+                            if (plan == PlaceRules.BlockPlan.NONE) continue;
+                            kind = Kind.OBSIDIAN;
+                            if (plan == PlaceRules.BlockPlan.ON_SUPPORT) {
+                                click = m.below();
+                                face = Direction.UP;
+                            } else click = m.immutable();
+                        } else continue;
+                        if (!level.getBlockState(m.above()).isAir()) continue;
+                        BlockPos base = m.immutable();
+                        if (ctx.parked() != null && ctx.parked().test(base)) continue;
+                        Cand c = new Cand();
+                        c.base = base;
+                        c.kind = kind;
+                        c.t = t;
+                        c.click = click;
+                        c.face = face;
+                        c.current = isCurrent(ctx, base, kind, t);
+                        if (c.current) c.view = ctx.current().view();
+                        c.turn = turnFor(c, p);
+                        if (!c.current && c.turn > rules.maxTurn()) continue;
+                        out.add(c);
+                    }
+                }
+            }
+        }
+
+        // crystals that already stand: break them where they are
+        for (Entity e : engine.entities()) {
+            if (!(e instanceof EndCrystal crystal) || crystal.isRemoved() || !crystal.isAlive()) continue;
+            if (!rules.breakAny() && (ctx.owned() == null || !ctx.owned().test(crystal))) continue;
+            if (crystal.position().distanceToSqr(b0.feet()) > 13 * 13) continue;
+            if (Math.sqrt(crystal.getBoundingBox().distanceToSqr(eye)) > entityReach) continue;
+            BlockPos base = crystal.blockPosition().below();
+            if (ctx.parked() != null && ctx.parked().test(base)) continue;
+            Cand c = new Cand();
+            c.base = base;
+            c.kind = Kind.STANDING;
+            c.t = t;
+            c.standing = crystal;
+            c.click = base;
+            c.current = isCurrent(ctx, base, Kind.STANDING, t);
+            if (c.current) c.view = ctx.current().view();
+            c.turn = turnFor(c, p);
+            if (!c.current && c.turn > rules.maxTurn()) continue;
+            out.add(c);
+        }
+    }
+
+    private static boolean isCurrent(SearchContext ctx, BlockPos base, Kind kind, TargetTrack t) {
+        Spot cur = ctx.current();
+        return cur != null && cur.base().equals(base) && cur.kind() == kind && cur.target() == t;
+    }
+
+    /**
+     * Cheap reach, no rays: the eye is above the top face (it must be visible, Grim PositionPlace, and the one view
+     * needs it), the top centre is within block reach + 0.3, and the crystal box within entity reach − 0.1.
+     */
+    private static boolean reachable(BlockPos base, Vec3 eye, double blockReach, double entityReach) {
+        if (!(eye.y > base.getY() + 1 + 0.03)) return false;
+        double dx = base.getX() + 0.5 - eye.x, dy = base.getY() + 1 - eye.y, dz = base.getZ() + 0.5 - eye.z;
+        if (dx * dx + dy * dy + dz * dz > blockReach * blockReach) return false;
+        return PlaceRules.crystalBox(base).distanceToSqr(eye) <= entityReach * entityReach;
+    }
+
+    /** Degrees to turn: to the solved view when there is one, otherwise to the top centre (or the crystal). */
+    private static double turnFor(Cand c, LocalPlayer p) {
+        if (c.view != null) {
+            return Math.hypot(Mth.wrapDegrees(c.view.yaw() - p.getYRot()), c.view.pitch() - p.getXRot());
+        }
+        if (c.standing != null && !c.standing.isRemoved()) {
+            Vec3 at = c.standing.getBoundingBox().getCenter();
+            return Crosshair.turnTo(at.x, at.y, at.z);
+        }
+        return Crosshair.turnTo(c.base.getX() + 0.5, c.base.getY() + 1, c.base.getZ() + 0.5);
+    }
+
+    private Timing timing(Cand c, SearchContext ctx, @Nullable EndCrystal standing, boolean needBlock) {
+        Rules rules = ctx.rules();
+        int now = ctx.now();
+        int turnT = TurnModel.ticks(c.turn, TURN_TOLERANCE, rules.turnMaxSpeed(), rules.turnMinSpeed(), TURN_EASE, rules.pull());
+        int answer = (int) Math.ceil(engine.latency.answer());
+        int react = Math.max(0, rules.reactLow());
+        int obs = now + turnT;
+        boolean confident = needBlock && engine.obsidianFitsNow(c.base, c.t, obs, true);
+        int place = needBlock ? obs + (confident ? 1 : answer) : now + turnT;
+        int earliestBreak = standing != null ? now + turnT + react : place + answer + react;
+        return new Timing(turnT, needBlock, obs, place, earliestBreak, confident);
+    }
+
+    /**
+     * Upper bound score for a candidate with no rays, and its cheap rejects (validity, and damage that can't reach the
+     * floor even at full exposure). Sets {@code c.boundScore}.
+     */
+    private Reject bound(Cand c, SearchContext ctx) {
+        Level level = mc.level;
+        EndCrystal standing = c.standing;
+        boolean needBlock = c.kind == Kind.OBSIDIAN && !PlaceRules.isBase(level.getBlockState(c.base));
+        Timing tm = timing(c, ctx, standing, needBlock);
+        Reject valid = validity(c, level, standing, needBlock, tm);
+        if (valid != Reject.NONE) return valid;
+        Rules rules = ctx.rules();
+        Protection p = protectionFor(c.t, rules);
+        Vec3 center = standing != null ? standing.position() : CrystalEngine.center(c.base);
+        Vec3 feet = engine.predict(c.t, tm.earliestBreak()).feet();
+        float hp = c.t.hpTotal();
+        float b = engine.calc().bound(center, feet, p, hp);
+        // a break held for the hurt window meets the body somewhere else (mid-lift): bound that position too
+        int free = c.t.hurtWindow().freeClickTick();
+        if (rules.waitOutHurt() && free > tm.earliestBreak() && free - tm.earliestBreak() <= MAX_HOLD) {
+            b = Math.max(b, engine.calc().bound(center, engine.predict(c.t, free).feet(), p, hp));
+        }
+        boolean lethal = b > 0 && b >= hp;
+        float floor = damageFloor(c, ctx);
+        if (b < floor && !(rules.lethalOverride() && lethal)) return Reject.TOO_WEAK;
+        double eta = tm.earliestBreak() + engine.latency.up() - ctx.now();
+        Kind k = effectiveKind(needBlock, standing);
+        c.boundScore = Scoring.score(b, hp, lethal && !p.totem(), lethal && p.totem(), 0, eta, c.t.liftLive(ctx.now()), k, c.turn)
+                - obsidianMargin(k, c.t, ctx.now());
+        return Reject.NONE;
+    }
+
+    /** §3.2 for the candidate: BLOCKED when the server would refuse the obsidian or the crystal. */
+    private Reject validity(Cand c, Level level, @Nullable EndCrystal standing, boolean needBlock, Timing tm) {
+        List<Entity> ents = engine.entities();
+        Entity target = c.t.entity();
+        if (needBlock) {
+            if (!PlaceRules.obsidianUnobstructed(c.base, ents, target, engine.extraBoxes(c.t, tm.obs()), 0)) return Reject.BLOCKED;
+            if (!PlaceRules.crystalFits(level, c.base, ents, target, null, engine.extraBoxes(c.t, tm.place()), true)) return Reject.BLOCKED;
+            return Reject.NONE;
+        }
+        // a crystal on the base is the one to break first: rate the base as it will be once that crystal is gone
+        int placeTick = standing != null ? tm.earliestBreak() + 1 : tm.place();
+        if (!PlaceRules.crystalFits(level, c.base, ents, target, standing, engine.extraBoxes(c.t, placeTick), false)) return Reject.BLOCKED;
+        return Reject.NONE;
+    }
+
+    private static Kind effectiveKind(boolean needBlock, @Nullable EndCrystal standing) {
+        return needBlock ? Kind.OBSIDIAN : standing != null ? Kind.STANDING : Kind.BASE;
+    }
+
+    /** The 2.0 a fresh block must beat existing bases by, except in the hit's free block where time already prices it. */
+    private static double obsidianMargin(Kind k, TargetTrack t, int now) {
+        if (k != Kind.OBSIDIAN) return 0;
+        boolean freeBlock = t.hitTick() != TargetTrack.NEVER && t.liftLive(now);
+        return freeBlock ? 0 : OBSIDIAN_MARGIN;
+    }
+
+    /** Search floor Min damage; keeping the current spot: half of it in a lift, two-thirds otherwise. */
+    private static float damageFloor(Cand c, SearchContext ctx) {
+        float min = ctx.rules().minDamage();
+        if (!c.current) return min;
+        return c.t.liftLive(ctx.now()) ? 0.5f * min : 0.67f * min;
+    }
+
+    /** The target's protection, rated as mortal when Target creative is on. */
+    Protection protectionFor(TargetTrack t, Rules rules) {
+        Protection p = t.protection();
+        return rules.targetCreative() ? p.mortal() : p;
+    }
+
+    /**
+     * The one rule for choosing and keeping: {@code current = true} skips the Max turn cull and uses the keep floor.
+     * Re-reads the world: an obsidian spot whose block is there now is rated as a base, and a crystal standing on the
+     * base (ours, mid-cycle) is rated as the one to break. Does not solve views; keeps the spot's view.
+     */
+    public Rating rate(Spot candidate, SearchContext ctx, boolean current) {
+        LocalPlayer p = mc.player;
+        Level level = mc.level;
+        if (p == null || level == null || candidate == null) return new Rating(null, Reject.NO_TARGET);
+        TargetTrack t = candidate.target();
+        if (t == null || t.entity().isRemoved() || !t.entity().isAlive()) return new Rating(null, Reject.NO_TARGET);
+        t.update(ctx.now(), engine.latency);
+        Cand c = new Cand();
+        c.base = candidate.base();
+        c.kind = candidate.kind();
+        c.t = t;
+        c.click = candidate.clickBlock();
+        c.face = candidate.clickFace();
+        c.view = candidate.view();
+        c.current = current;
+        c.standing = candidate.standing() != null && !candidate.standing().isRemoved() ? candidate.standing() : crystalOn(c.base);
+        Vec3 eye = p.getEyePosition(1f);
+        if (c.standing != null) {
+            if (Math.sqrt(c.standing.getBoundingBox().distanceToSqr(eye)) > p.entityInteractionRange() - 0.1) return new Rating(null, Reject.OUT_OF_REACH);
+        } else if (!reachable(c.base, eye, p.blockInteractionRange() + 0.3, p.entityInteractionRange() - 0.1)) {
+            return new Rating(null, Reject.OUT_OF_REACH);
+        }
+        if (!PlaceRules.loadedAndInside(level, c.base)) return new Rating(null, Reject.OUT_OF_REACH);
+        c.turn = turnFor(c, p);
+        if (!current && c.turn > ctx.rules().maxTurn()) return new Rating(null, Reject.NO_VIEW);
+        if (c.kind == Kind.OBSIDIAN && !PlaceRules.isBase(level.getBlockState(c.base))
+                && (PlaceRules.obsidianPlan(level, c.base) == PlaceRules.BlockPlan.NONE || !ctx.haveObsidian())) {
+            return new Rating(null, Reject.BLOCKED);
+        }
+        return rateCand(c, ctx);
+    }
+
+    /** A crystal of this tick's snapshot standing on {@code base}, or null. */
+    private @Nullable EndCrystal crystalOn(BlockPos base) {
+        for (Entity e : engine.entities()) {
+            if (e instanceof EndCrystal crystal && !crystal.isRemoved() && crystal.blockPosition().below().equals(base)) return crystal;
+        }
+        return null;
+    }
+
+    /** Exact rating (§3.4): validity, the break timing with rays, the hard rejects in order, and the score. */
+    private Rating rateCand(Cand c, SearchContext ctx) {
+        Level level = mc.level;
+        Rules rules = ctx.rules();
+        int now = ctx.now();
+        EndCrystal standing = c.standing;
+        boolean needBlock = c.kind == Kind.OBSIDIAN && !PlaceRules.isBase(level.getBlockState(c.base));
+        Timing tm = timing(c, ctx, standing, needBlock);
+        Reject valid = validity(c, level, standing, needBlock, tm);
+        if (valid != Reject.NONE) return new Rating(null, valid);
+
+        Protection p = protectionFor(c.t, rules);
+        Vec3 center = standing != null ? standing.position() : CrystalEngine.center(c.base);
+        BlockPos extraSolid = needBlock ? c.base : null;
+        BreakTiming bt = breakTiming(c.t, p, center, tm.earliestBreak(), rules, extraSolid);
+        Blast blast = bt.blast();
+        float floor = damageFloor(c, ctx);
+        if (blast.damage() < floor && !(rules.lethalOverride() && blast.lethal())) {
+            boolean shielded = blast.f() == 0 && p.shieldUp() && !p.immune() && blast.damage() == 0
+                    && p.difficulty() != net.minecraft.world.Difficulty.PEACEFUL;
+            return new Rating(null, shielded ? Reject.SHIELDED : Reject.TOO_WEAK);
+        }
+        double eta = bt.clickTick() + engine.latency.up() - now;
+        float taken = engine.selfDamage(center, eta, extraSolid);
+        Reject self = engine.selfCheck(taken, rules);
+        if (self != Reject.NONE) return new Rating(null, self);
+
+        Kind k = effectiveKind(needBlock, standing);
+        double score = Scoring.score(blast.damage(), c.t.hpTotal(), blast.kills(), blast.pops(), taken, eta, c.t.liftLive(now), k, c.turn)
+                - obsidianMargin(k, c.t, now);
+        Spot s = new Spot(c.base, c.kind, c.t, standing, c.click, c.face, c.view, blast.damage(), taken, blast.lethal(),
+                blast.pops(), blast.kills(), bt.clickTick(), score);
+        return new Rating(s, Reject.NONE);
+    }
+
+    /**
+     * Design §2.5: the blast of a break clicked at {@code earliestClick}, or, when Wait out hurt time is on and the click
+     * would land inside the opponent's hurt window (ending within 12 ticks) for less than 0.8 of what a fresh hit would
+     * do and isn't lethal, the blast clicked at the window's end instead.
+     */
+    BreakTiming breakTiming(TargetTrack t, Protection p, Vec3 center, int earliestClick, Rules rules, @Nullable BlockPos extraSolid) {
+        HurtWindow w = t.hurtWindow();
+        float hp = t.hpTotal();
+        Body b = engine.predict(t, earliestClick);
+        Blast now = engine.calc().estimate(center, b.feet(), b.box(), p, w, earliestClick, hp, extraSolid);
+        if (!rules.waitOutHurt() || now.fresh() || w.freeClickTick() - earliestClick > MAX_HOLD) return new BreakTiming(earliestClick, now);
+        Body bl = engine.predict(t, w.freeClickTick());
+        Blast later = engine.calc().estimate(center, bl.feet(), bl.box(), p, w, w.freeClickTick(), hp, extraSolid);
+        if (now.lethal() || now.damage() >= 0.8f * later.damage()) return new BreakTiming(earliestClick, now);
+        return new BreakTiming(w.freeClickTick(), later);
+    }
 }

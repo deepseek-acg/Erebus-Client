@@ -1,18 +1,289 @@
 package dev.erebus.client.module.combat.crystal;
+
+import dev.erebus.client.util.Pops;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientPacketListener;
+import net.minecraft.client.multiplayer.PlayerInfo;
+import net.minecraft.world.entity.InterpolationHandler;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.phys.Vec3;
+
+import java.util.ArrayDeque;
+import java.util.Deque;
+
+/**
+ * One opponent as the server sees it (design §2.2-2.5): its latest server position and velocity, its hurt window, what
+ * it holds, a guess at its Resistance, and the lift our own hit gave it. Updated once per pre-tick; every tick value is
+ * the module's own counter.
+ */
 public final class TargetTrack {
-    private final net.minecraft.world.entity.LivingEntity e;
-    public TargetTrack(net.minecraft.world.entity.LivingEntity e) { this.e = e; }
-    public net.minecraft.world.entity.LivingEntity entity() { return e; }
-    public void update(int now, Latency lat) {}
-    public void ourHit(int tick, KnockbackPrior.Hit hit, float swordF, Latency lat) {}
-    public void ourBlast(int clickTick, float f, Latency lat) {}
-    public net.minecraft.world.phys.Vec3 serverFeet() { return e.position(); }
-    public net.minecraft.world.phys.Vec3 serverVelocity() { return net.minecraft.world.phys.Vec3.ZERO; }
-    public boolean onGround() { return e.onGround(); }
-    public float hpTotal() { return e.getHealth() + e.getAbsorptionAmount(); }
-    public HurtWindow hurtWindow() { return HurtWindow.NONE; }
-    public Protection protection() { throw new UnsupportedOperationException("stub"); }
-    public int victimRttTicks() { return 0; }
-    public boolean liftLive(int now) { return false; }
-    public int hitTick() { return Integer.MIN_VALUE; }
+    /** No hit of ours yet. */
+    public static final int NEVER = Integer.MIN_VALUE;
+    /** Server velocity is zeroed when no new position has arrived for longer than this. */
+    private static final int STALE_TICKS = 4;
+    /** An enchanted golden apple's Resistance I lasts 6000 ticks (MC world/item/component/Consumables.java:30-33). */
+    private static final int GAPPLE_RESISTANCE_TICKS = 6000;
+    /** Eating one takes 32 ticks; 30 seen in a row means it was eaten, not just raised. */
+    private static final int GAPPLE_EAT_TICKS = 30;
+    /** A totem gives Absorption II = 8; only an enchanted golden apple gives more (Absorption IV = 16). */
+    private static final float TOTEM_ABSORPTION = 8.01f;
+
+    private final LivingEntity e;
+    private int updatedAt = NEVER;
+
+    // server position: the interpolation target, which is the last move packet (MC InterpolationHandler.java:40-42)
+    private Vec3 serverFeet;
+    private int serverFeetTick;
+    private Vec3 serverVel = Vec3.ZERO;
+    private boolean onGround;
+    private float hpTotal;
+    private Protection protection;
+    private int victimRtt;
+
+    // hurt window, and our recent provisional actions to attribute observed hurts to
+    private HurtWindow window = HurtWindow.NONE;
+    private int lastInvulnerable = -1;
+    private record Action(int clickTick, float f) {
+    }
+    private final Deque<Action> actions = new ArrayDeque<>();
+
+    // Resistance guess
+    private int eatingTicks;
+    private int gappleEatenAt = NEVER;
+    private long guessSince = -1; // System.currentTimeMillis of the evidence, to compare with Pops
+    private int resistanceGuess = -1;
+
+    // our hit
+    private int hitTick = NEVER;
+    private Vec3 preHitFeet;
+    private Vec3 priorVelocity;
+    private int hitVictimRtt;
+    private boolean liftObserved;
+    private boolean seenAirborne;
+    private boolean landed;
+
+    public TargetTrack(LivingEntity e) {
+        this.e = e;
+        this.serverFeet = serverPosition(e);
+        this.onGround = e.onGround();
+        this.hpTotal = e.getHealth() + e.getAbsorptionAmount();
+    }
+
+    /** The tracked entity. */
+    public LivingEntity entity() {
+        return e;
+    }
+
+    /**
+     * Once per pre-tick (CrystalEngine calls it lazily; a second call in the same tick does nothing): the server
+     * sample, a fresh hurt ({@code invulnerableTime} jumped up, normally to 20: the client sets it on each damage event,
+     * MC LivingEntity.java:1947-1951, and counts it down in baseTick, :464-465), hands, the Resistance guess, landing
+     * and the victim's ping.
+     */
+    public void update(int now, Latency lat) {
+        if (updatedAt == now) return;
+        boolean first = updatedAt == NEVER;
+        updatedAt = now;
+
+        Vec3 pos = serverPosition(e);
+        if (first) {
+            serverFeet = pos;
+            serverFeetTick = now;
+        } else if (pos.distanceToSqr(serverFeet) > 1e-10) {
+            int dt = Math.max(1, Math.min(STALE_TICKS, now - serverFeetTick));
+            serverVel = pos.subtract(serverFeet).scale(1.0 / dt);
+            serverFeet = pos;
+            serverFeetTick = now;
+        } else if (now - serverFeetTick > STALE_TICKS) {
+            serverVel = Vec3.ZERO;
+        }
+        onGround = e.onGround();
+        hpTotal = e.getHealth() + e.getAbsorptionAmount();
+        victimRtt = victimPing(e);
+
+        // fresh hurt: the window ends 10 server ticks after the event, which is as of about now − down; a click at C
+        // arrives at C + up, so it is fresh from now + 10 − rtt
+        int inv = e.invulnerableTime;
+        boolean freshHurt = first ? inv == 20 : inv > lastInvulnerable;
+        lastInvulnerable = inv;
+        while (!actions.isEmpty() && now - actions.peekFirst().clickTick() > 40) actions.removeFirst();
+        if (freshHurt) {
+            float f = Float.NaN;
+            for (Action a : actions) {
+                double receipt = a.clickTick() + lat.answer();
+                if (receipt >= now - 2 && receipt <= now + 1) f = a.f();
+            }
+            window = new HurtWindow(now + 10 - (int) Math.round(lat.rtt()), f);
+        }
+
+        updateResistanceGuess(now);
+        protection = Protection.of(e, resistanceGuess, false);
+
+        if (hitTick != NEVER) {
+            if (!liftObserved && now - hitTick <= 40
+                    && (serverVel.y > 0.05 || serverFeet.y > preHitFeet.y + 0.1)) liftObserved = true;
+            if (!onGround) seenAirborne = true;
+            else if (seenAirborne) landed = true;
+        }
+    }
+
+    private void updateResistanceGuess(int now) {
+        boolean eating = e.isUsingItem() && e.getItemInHand(e.getUsedItemHand()).is(Items.ENCHANTED_GOLDEN_APPLE);
+        if (eating) eatingTicks++;
+        else {
+            if (eatingTicks >= GAPPLE_EAT_TICKS) {
+                gappleEatenAt = now;
+                guessSince = System.currentTimeMillis();
+            }
+            eatingTicks = 0;
+        }
+        boolean absorption = e.getAbsorptionAmount() > TOTEM_ABSORPTION;
+        if (absorption) guessSince = System.currentTimeMillis();
+        boolean apple = gappleEatenAt != NEVER && now - gappleEatenAt <= GAPPLE_RESISTANCE_TICKS;
+        // a totem pop clears every effect (DeathProtection, MC world/item/component/DeathProtection.java:25-36)
+        if (e instanceof Player p && guessSince >= 0) {
+            long since = Pops.sinceLast(p);
+            if (since >= 0 && System.currentTimeMillis() - since > guessSince) {
+                gappleEatenAt = NEVER;
+                apple = false;
+                guessSince = -1;
+            }
+        }
+        resistanceGuess = absorption || apple ? 0 : -1;
+    }
+
+    /**
+     * Our melee hit at client tick {@code tick} (committed at AttackMixin TAIL). Sets the hurt window provisionally and,
+     * when the hit lifts (a fresh hit, or one inside the window that beats lastHurt and carries extra knockback: only
+     * {@code causeExtraKnockback} runs then, MC LivingEntity.java:1268, Player.java:980-982), the lift prior.
+     */
+    public void ourHit(int tick, KnockbackPrior.Hit hit, float swordF, Latency lat) {
+        boolean fresh = window.freshAt(tick);
+        boolean extra = fresh || (!Float.isNaN(window.lastHurt()) && swordF > window.lastHurt());
+        provisional(tick, swordF);
+        Protection p = protection != null ? protection : Protection.of(e, resistanceGuess, false);
+        boolean newLift = hitTick == NEVER || landed || onGround;
+        hitTick = tick;
+        hitVictimRtt = victimRtt;
+        if (fresh || extra) {
+            preHitFeet = serverFeet;
+            Vec3 v0 = onGround ? Vec3.ZERO : serverVel;
+            priorVelocity = KnockbackPrior.velocity(serverFeet, v0, onGround, hit, p.knockbackResistance(), fresh, extra);
+        } else {
+            priorVelocity = null;
+            if (preHitFeet == null) preHitFeet = serverFeet;
+        }
+        if (newLift) {
+            liftObserved = false;
+            seenAirborne = !onGround;
+            landed = false;
+        }
+    }
+
+    /** Our crystal break, sent at client tick {@code clickTick}, with the blast's f: the same window rule as a hit. */
+    public void ourBlast(int clickTick, float f, Latency lat) {
+        provisional(clickTick, f);
+    }
+
+    private void provisional(int clickTick, float f) {
+        if (window.freshAt(clickTick)) window = new HurtWindow(clickTick + 10, f);
+        else if (f > window.lastHurt()) window = new HurtWindow(window.freeClickTick(), f);
+        actions.addLast(new Action(clickTick, f));
+        while (actions.size() > 8) actions.removeFirst();
+    }
+
+    /** The latest server position (the last move packet). */
+    public Vec3 serverFeet() {
+        return serverFeet;
+    }
+
+    /** Per-tick velocity between the last two distinct server positions; zero once they are more than 4 ticks old. */
+    public Vec3 serverVelocity() {
+        return serverVel;
+    }
+
+    /** Client tick at which {@link #serverFeet} last changed. */
+    public int serverFeetTick() {
+        return serverFeetTick;
+    }
+
+    /** The ground flag from the last move packet. */
+    public boolean onGround() {
+        return onGround;
+    }
+
+    /** Health + absorption. */
+    public float hpTotal() {
+        return hpTotal;
+    }
+
+    /** The hurt window as of this tick. */
+    public HurtWindow hurtWindow() {
+        return window;
+    }
+
+    /** This tick's protection (immune as the entity really is; see {@link Protection#mortal}). */
+    public Protection protection() {
+        if (protection == null) protection = Protection.of(e, resistanceGuess, false);
+        return protection;
+    }
+
+    /** The victim's round trip in ticks (tab ping / 50); 0 for mobs, which the server simulates itself. */
+    public int victimRttTicks() {
+        return victimRtt;
+    }
+
+    /**
+     * True while our hit's lift is still in the air (the prior exists, {@code now − H ≤ 15 + victimRtt + 1}, and the
+     * target hasn't landed since), or while the target is seen going up ({@code serverVel.y > 0.05}).
+     */
+    public boolean liftLive(int now) {
+        if (priorVelocity != null && hitTick != NEVER && now - hitTick <= 15 + hitVictimRtt + 1 && !landed) return true;
+        return !onGround && serverVel.y > 0.05;
+    }
+
+    /** Client tick of our last hit on this target, {@link #NEVER} if none. */
+    public int hitTick() {
+        return hitTick;
+    }
+
+    /** The lift prior's velocity right after our hit, or null when the hit didn't lift. */
+    Vec3 priorVelocity() {
+        return priorVelocity;
+    }
+
+    /** Server feet when we hit. */
+    Vec3 preHitFeet() {
+        return preHitFeet;
+    }
+
+    /** Victim round trip at the time of our hit. */
+    int hitVictimRtt() {
+        return hitVictimRtt;
+    }
+
+    /** A rise was seen on the server after our hit. */
+    boolean liftObserved() {
+        return liftObserved;
+    }
+
+    /** On the ground again after being seen airborne since our hit. */
+    boolean landed() {
+        return landed;
+    }
+
+    private static Vec3 serverPosition(LivingEntity e) {
+        InterpolationHandler h = e.getInterpolation();
+        return h == null ? e.position() : h.position();
+    }
+
+    private static int victimPing(LivingEntity e) {
+        if (!(e instanceof Player)) return 0;
+        ClientPacketListener conn = Minecraft.getInstance().getConnection();
+        if (conn == null) return 0;
+        PlayerInfo info = conn.getPlayerInfo(e.getUUID());
+        return info == null ? 0 : Math.max(0, Math.round(info.getLatency() / 50f));
+    }
 }
