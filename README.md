@@ -140,7 +140,7 @@ Effects and Hunger; Travel adds Compass, Rotation and Speed graph; Base adds Com
 | XP Optimizer | Player | Throws experience bottles with a human click rhythm (wandering click speed, Gaussian jitter) and stops as soon as the XP on its way will finish repairing your mending gear. Hold right-click, or bind it to throw until repaired and turn off. |
 | Auto Totem | Combat | Keeps a totem in your offhand with a random, ping-adjusted delay, by real key presses and cursor moves; Smart mode reacts to crystals, anchors, beds, falls and maces, not just low health. Ported from Nyx. |
 | Auto Safe Anchor | Combat | One press: places a respawn anchor where you look, charges it, puts a shield block between you and the blast, detonates it, then turns off. Ported from Mist. |
-| Crystal Aura | Combat | Places and breaks end crystals on nearby opponents as fast as the server answers, sticking to one spot and placing obsidian only when it clearly pays off. Ported from Mist. |
+| Crystal Aura | Combat | Places and breaks end crystals on nearby opponents from one view per spot, predicting where the server will have them when each click lands and timing breaks around their hurt time (double pops). Remove on hit places the next crystal without waiting for the server. |
 | Aim Assist | Combat | Pulls your view towards the opponent you're aiming near, on top of your own mouse movement: variable speed with a cap, Gaussian speed and aim-point randomness, friend/team/bot filters, prediction and projectile drop compensation. |
 | Auto P Crit | Combat | P-crits the opponent after their hit knocks you into the air: while you fall with a charged weapon and your crosshair on them, it clicks attack for the 1.5x crit. Real attack clicks only; it never aims for you. |
 | Trigger Bot | Combat | Clicks attack for you while your crosshair is on an opponent inside a distance range; someone entering it under your crosshair is clicked at once, then after each random reaction time, with adjustable miss and early-swing chances. Real attack clicks only; it never aims for you. Auto Clicker stands down while it has a target (with Auto Clicker's Pause for Trigger Bot on). |
@@ -178,8 +178,10 @@ player's:
 The anchor and crystal modules turn the camera, so before clicking they predict the crosshair with
 the same raycast the game uses (`input/Crosshair`) and pick a point on the block face that the
 crosshair can actually reach, so a snow layer, plant, berry bush, item frame or crystal in the way is
-aimed around instead of being clicked by mistake. A click only goes out once the camera has been
-still long enough that the server already has the view the click is made with. Blocks whose
+aimed around instead of being clicked by mistake. The anchor modules only click once the camera has
+been still for their settle time; Crystal Aura clicks as soon as the crosshair is on the target (its
+Settle time is 0 by default; the game and the server both use the rotation of the tick the click is
+made in). Blocks whose
 right-click does something else (containers, doors, crafting stations, berry bushes, cake, beds...)
 are never used as a support to place against.
 
@@ -214,8 +216,10 @@ you try settings out on a dummy. Like Crystal Aura it sticks to one spot (see be
 back and looks back only once no new anchor has followed for a moment, not after every anchor.
 
 **Trying them in singleplayer.** Crystal Aura and Anchor Aura only go for other players unless
-"Target mobs" is on, and a singleplayer world has none, so turn it on and use a hostile mob (a zombie
-with no AI makes a good dummy). Turning either on in singleplayer without it says so in a message, and
+"Target mobs" is on, and a singleplayer world has none, so turn it on and use a hostile mob as a
+dummy. For Crystal Aura's hit flow use a zombie with its AI on and its movement speed set to 0
+(`/attribute ... minecraft:movement_speed base set 0`): a mob with no AI never takes knockback, so it
+can't be knocked up. Turning either on in singleplayer without it says so in a message, and
 the module list shows why either is idle ("no players: turn on Target mobs", "no crystals", "no
 glowstone in your hotbar", "no good spot"...).
 
@@ -227,78 +231,116 @@ doesn't need the lock: it only lifts and presses the forward key and holds the s
 
 ### Crystal Aura
 
-Ported from Mist's CrystalAura, which places obsidian for anyone you knock up and crystals on any
-obsidian near an opponent. Breaking uses the attack key on the crosshair, so a crystal is only
-placed where you could hit it afterwards (entity reach, 3 blocks in survival).
+Places end crystals next to opponents and breaks them, on simulated input only: number keys for the
+hotbar, synthetic mouse movement for the camera, the use key to place and the attack key to break.
+Every click is made only while the game's own crosshair is on the block or crystal it is for (never on
+nothing, never on anything else), and never more than one use or attack in a tick.
 
-It locks onto one spot and keeps placing and breaking crystals there from one view, looking down onto
-the top of the spot. While the base is still air that view lands on the block underneath, which is the
-click that places the obsidian; once the block is there it lands on the block (the crystal
-placement), and with a crystal up it meets the crystal's side first (the break). So the camera turns
-to a spot once, in a single movement, and every click after that goes out from the same view: it
-breaks a crystal as soon as it appears and places the next the tick the old one is gone, with no
-turning or settling between the clicks: one crystal every 4 ticks (5 a second) with the default
-4-tick retry wait, as measured in the harness. Place and break delays default to 0.
+**One spot, one view.** It works one spot at a time: an obsidian or bedrock base next to the
+opponent. The view aims a hair above the base's top face. While the base is still air the ray lands on
+the block underneath (the click places obsidian), once the block is there it lands on the block (the
+click places a crystal), and with a crystal standing there the crystal takes the ray first (the click
+breaks it). So the camera turns once, and place → break → place goes on from the same view with no
+turning in between. A crystal on the spot is never walked away from: if the spot has to be given up
+while one of ours stands there (or a place or break is still on its way), that crystal is broken first.
 
-A hit lifts the opponent a tick or two before the client sees them move, and until then they still
-stand at the height of the block, where a crystal does much less. Spots are rated where the lift
-will carry them, so the aura starts the block and the crystal on the hit instead of waiting for
-them to be in the air.
+**Hit-crystalling (After a hit, the default).** For a moment after you hit someone with a weapon
+(**Hit window**, 15 ticks) it works on that opponent only. The hit's knockback is worked out the way
+the server does it (sprint and Knockback hits included, and the opponent's knockback resistance from
+their armor), so spots are rated where the opponent will be in the air when each crystal goes off. A
+spot that needs no turn, and existing obsidian, are preferred while they're up; the hit gets one free
+obsidian block when no existing base will do. In testing, the first crystal broke about 5 ticks after
+the sword hit.
 
-It only moves to another spot when the current one genuinely stops working, instead of chasing the
-best spot every crystal (an opponent knocked up above you otherwise drags it around the whole time):
+**Hurt time (double pops).** A crystal that lands while the opponent is still in the hurt time your
+sword hit started adds only the difference, so the first crystal goes at once (it nearly all lands),
+and the next one is placed straight away but its break is held until that hurt time is over, so it
+lands in full (**Wait out hurt time**). The label shows "in Nt" while a break is held.
 
-- the spot would do less than **Keep above** damage (4),
-- the opponent is more than **Max angle** away from it as seen from you (45°),
-- another spot does at least **Switch if better by** more damage (5), checked every
-  **Recheck every** ticks (10),
-- or it becomes unsafe, out of reach, blocked, or ends up above the level the opponent is fighting on.
+**Where the server has them.** Opponents are tracked by the position the server last sent (not where
+the client is still drawing them), their speed between updates, and when they were last hurt. Each
+click is rated for the moment it reaches the server, using your measured latency (below) and, for a
+player, their own ping from the tab list.
 
-Turning **Stick to spot** off goes back to the best spot every crystal.
+**Damage model.** The game's own explosion formula: exposure from the same ray grid the server uses,
+then difficulty (players only), a raised shield facing the blast, the hurt time, armor and toughness,
+Resistance and Protection enchantments, in the game's order. Totems count: a blast that would kill a
+player holding one is a pop, not a kill. Opponents' effects can't be seen, so Resistance is guessed
+(from more absorption than a totem gives, or from seeing them eat an enchanted golden apple). In
+testing the predicted damage was within 1–4% of the damage dealt.
 
-Places less obsidian:
+**Choosing and keeping a spot.** Every spot is rated by one rule, both to pick it and to keep it:
+damage to them (overkill counts for nothing, a kill or a pop for more), minus half the damage to you,
+minus a cost for every tick until the blast lands (much higher while they're in the air, so the
+quickest good spot wins a knock-up), minus a little for a fresh obsidian block. Placement follows the
+game exactly: the block above the base must be air, and nothing may stand in the crystal's space
+(players, items, XP orbs, arrows, another crystal on a neighbouring base). It only searches the floor
+they're on and the blocks just below it (never bases above their feet) and never further than the
+game's own reach. The spot in use is rated again every tick, kept down to two-thirds of **Min damage**
+(half while they're in the air), and swapped for another only when that one is better by **Switch if
+better by** or kills when this one doesn't, never during a hit's knock-up.
 
-- A base that's already there and close to the opponent (two blocks either way, three below their
-  feet up to their feet) is used straight away, without weighing a new block against it at all:
-  there's nothing to place or wait for, and deciding between the two only costs the crystals it
-  could be placing now. With no block to weigh (Place obsidian on Never, or the limit reached), the
-  best base is picked as before.
-- Bases above the opponent aren't used, however close a knock-up puts them: anchors and explosions
-  throw players up over obsidian placed above the fight, and following them there leaves the camera
-  looking up at that obsidian. Spots are searched for around the floor they're fighting on, and an
-  airborne opponent is still rated where the crystal will catch them.
-- Otherwise an existing obsidian or bedrock base wins unless a new block's crystal would do at least
-  **Min gain** more damage (2 by default).
-- A new block is only placed if the crystal still does enough damage where the opponent will be by
-  the time it goes down (their movement is extrapolated over the whole obsidian, crystal and break
-  sequence), and it's checked again right before the crystal is placed.
-- Because it sticks to a spot, one block is reused for many crystals.
-- A cap on blocks per time window (3 per 10 s by default), the choice between never, after a hit
-  and when needed, and avoiding the opponent's path and landing spot.
-- A spot where a placement failed is skipped for a while instead of retried.
+**Remove on hit, and ghosts.** With **Remove on hit** on (default), a crystal you hit is taken out of
+your own world as soon as the attack packet is sent, so the next crystal is placed the next tick
+instead of a round trip later. Nothing extra is sent; it only changes what your game shows. If the
+server didn't break it after all (a ghost: the hit was refused, or the crystal can't be hurt), it
+isn't sent again on its own, so the aura puts it back in your world once the server's answer is
+overdue, breaks it again, and if it ghosts a second time leaves that spot alone for a while. If
+crystals keep coming back (a second one within 10 s), Remove on hit pauses for 30 s with a message.
+Nothing is put back during a lag spike, when the answers are only late.
 
-Less annoying to use:
+**Latency.** Waiting times come from measuring your own clicks: the time from a place click to the
+crystal appearing, from a break to its removal, and from an obsidian click to the server's update. Until
+there are a few measurements, your tab-list ping is used. Timeouts grow with jitter, and with the
+server's tick rate when it lags (read from its time packets). It pauses with "server not responding"
+if the server goes quiet, and for a moment after a teleport or setback.
 
-- With crystals in the offhand it places them without switching away from your weapon.
-- It swaps back and (optionally) looks back only once there's been no crystal for a few ticks, not
-  after every crystal, so the hotbar and camera don't flick back and forth mid-fight.
-- It skips spots that need a big camera turn (75° by default), and gives the mouse back right
-  after each click.
-- It pauses while you eat or block, while you hold the use key, and (by default) unless you hold a
-  weapon, an end crystal or nothing, so it never fires while you build.
-- Flicking the mouse away from where it's aiming (net, over 150 ms) makes it drop the crystal and stay
-  out of the way briefly. Following the opponent doesn't count: movement towards the spot is ignored,
-  and back-and-forth tracking cancels out. While a hit's own crystal is still to be swung at it doesn't
-  yield at all: following the knock-up is your aim, not a flick away, and the yield applies again once
-  that crystal has gone off. The turn to the spot is a pull at the Pull setting (your own mouse adds to it); only the settle before a click holds the view still, so the click lands while you're still following them.
-- It can run always, only for a moment after you hit someone with a weapon, or only while a key
-  is held.
-- It breaks crystals already standing near the opponent when that's worth it (one click instead of
-  two), with Anti weakness switching to a sword when a fist wouldn't break them.
+**Safety.**
 
-Mist's silent rotations, burst/idle pacing, server presets and session fatigue were not ported.
-Timing, camera movement, damage limits and targeting have the same kind of settings as the anchor
-modules.
+- Self damage is estimated at where you are and where you're moving, and checked again right before
+  every break: a crystal that has become unsafe is never broken.
+- **Max self damage** caps it. With **Anti suicide**, nothing is placed or broken that could take you
+  within **Safety margin** of dying (a totem in your hand doesn't count), or knock you over the void.
+- With Weakness it works out from the item's damage and your effects whether your hand can still
+  break a crystal, and switches to one that can (**Anti weakness**); if nothing can, it says so.
+- It pauses (and gives the mouse back) while you eat or use an item, hold the use key, mine, hold a
+  spear, use Freecam, have a menu open, or (by default) hold something other than a weapon, an end
+  crystal, a totem or nothing. Your own clicks and hotbar keys always go first: its click waits a tick.
+- Flicking the mouse away from the spot (net, over 150 ms, more than **Yield above**) makes it let go
+  and stay out of the way briefly. Following the opponent or turning towards the spot doesn't count,
+  and while a hit's first crystal is still going out it doesn't yield at all.
+- It shares the hands with the other combat modules (Auto Totem and the anchor modules can take over;
+  it never takes over from them), and with crystals in the offhand it places without leaving your
+  weapon. **Swap back** and **Look back** happen half a second after it stops.
+
+**Settings** (defaults in brackets):
+
+| Group | Settings |
+| --- | --- |
+| Activation | **Activation** (After a hit; or Always, Hold key), **Hold key**, **Hit window** (15 ticks), **Require weapon** (on), **Pause on use key** (on), **Yield to mouse** (on), **Yield above** (15°) |
+| Targeting | **Target range** (8), **Priority** (Closest; or Lowest health, Most damage), **Ignore naked** (off), **Ignore names**, **Target mobs** (off), **Target creative** (off) |
+| Damage | **Min damage** (6), **Max self damage** (10), **Anti suicide** (on), **Safety margin** (2), **Lethal override** (on: a spot that kills or pops them may be under Min damage) |
+| Spot | **Switch if better by** (5), **Max turn** (75°: new spots needing a bigger turn are skipped), **Place obsidian** (After a hit: one block for the opponent you hit; Never; When needed: also when no existing base is good enough), **Obsidian limit** (3 per 10 s; the hit's block isn't counted) |
+| Breaking | **Break** (Any: also crystals already standing near them; Own), **Anti weakness** (on), **Break attempts** (3), **Remove on hit** (on) |
+| Timing | **Break reaction** (0–1 ticks, random each time), **Settle time** (0; 1 is gentler on strict anticheats such as NoCheatPlus), **Wait out hurt time** (on) |
+| Camera | **Turn speed** (200–1800°/s, starting fast and easing in), **Aim point** (Nearest; or Center, Random), **Pull** (100%), **Look back** (off) |
+| Items | **Prefer offhand** (on), **Swap back** (on) |
+| Render | **Show target** (on), **Crystal color**, **Obsidian color**, **Better visuals**, **Tag size** |
+
+**Limitations.**
+
+- Opponents' Resistance is only a guess, and damage to friends (players on Ignore names) near the
+  blast isn't checked.
+- Elytra flyers and riders are skipped: where they'll be is anyone's guess. A walking opponent's path
+  ignores walls.
+- A server stall shorter than about a second and a half can't be told from a refused break, so a
+  crystal the server did break can now and then be put back and hit once more.
+- Below about 10 FPS the camera turns slower than it plans for, and a spot can be given up as "can't
+  aim at it".
+- With Break on Own, a crystal someone else places on your base right after your own place click can
+  be taken for yours.
+- It doesn't put out fire left by crystals in the End, or place anchors when they'd be better (that's
+  Anchor Aura).
 
 ### Aim Assist
 
@@ -343,7 +385,9 @@ It never holds the camera, and it steps aside while another module is turning it
 ### Damage estimates
 
 Damage is estimated with vanilla's explosion formula, including block exposure, armor, toughness,
-Resistance and Protection/Blast Protection (`util/ExplosionDamage`). Mist's silent rotations,
+Resistance and Protection/Blast Protection (`util/ExplosionDamage`). Crystal Aura builds its own
+pipeline on the same exposure grid (`module/combat/crystal`), adding difficulty, shields, totems and
+hurt time (see above). Mist's silent rotations,
 session fatigue and server presets were not ported; these turn the real camera.
 
 ## Seed Cracker (proof of concept)
@@ -550,7 +594,7 @@ group). Both are on by default.
 | Module | What it adds |
 | --- | --- |
 | Auto Safe Anchor, Anchor Aura | The step the sequence is on, colour-coded at the anchor (placing, charging with its four charges lit up, shielding, detonating), the shield block still to come, the blast radius with a ripple as it goes off, an arc to where it's aiming, and the opponent it's for with the damage the spot should do. |
-| Crystal Aura | Brackets on the locked spot, the crystal with points circling it, the blast radius, the obsidian it's placing, and the opponent with the damage to them and to you. |
+| Crystal Aura | Brackets on the locked spot, the crystal with points circling it, the blast radius, the obsidian it's placing, and the opponent with the damage to them and to you ("kill" or "pop" when it would, and "in Nt" while a break waits out their hurt time). |
 | Stash ESP | A shape for each kind of find: brackets and a ring over the lid of chests and other storage, a spinning cage around spawners, sparks circling ender chests and enchanting tables, a pulsing ring on shulkers, halos over villagers, rising embers over furnaces. Beams and labels over each base or stash it marked. |
 | Player Blocks | The closest placed blocks glow softly instead of a flat fill. |
 | Aim Assist | Brackets around the target, the point it's aiming at, a guide line from your crosshair and a label with name, health and distance (and a projectile's flight time); pink while tracking, green on target. |

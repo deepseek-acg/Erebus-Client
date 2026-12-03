@@ -2,6 +2,23 @@ Erebus for Minecraft **1.21.11** (Fabric).
 
 **Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11. Requires Fabric Loader 0.20+ and Java 21. Open the dashboard with Right Shift.
 
+### New in 0.9.0
+- **Crystal Aura, rewritten.** Still simulated mouse and keys only, one spot worked from one view, and every click only on what the game's own crosshair is on, at most one action a tick.
+  - **It predicts where the server has the opponent** when each click arrives: their last server position (not where your client is still drawing them), your measured latency, their ping, and the knockback of your own hit, worked out the way the server does it (sprint and Knockback hits, their armor's knockback resistance).
+  - **Exact damage:** the game's explosion formula with difficulty, shields, totems (pop vs kill), hurt time, armor, Resistance and Protection. In testing, predictions were within 1–4% of the damage dealt.
+  - **Double pops:** a crystal that would land inside their hurt time and do little is placed at once but broken when the hurt time ends (**Wait out hurt time**, on).
+  - **Faster after a hit:** in testing, the first crystal broke about 5 ticks after the sword hit.
+  - **Placement follows the game exactly:** items, XP orbs, arrows and crystals on neighbouring bases block a spot; nothing is clicked that the server would refuse.
+  - **Waiting times come from your own measured latency** (and the server's tick rate) instead of a fixed retry; it pauses when the server stops responding or right after a setback.
+  - **Safer:** self damage is checked again right before every break (where you stand and where you're moving), and spots that could knock you into the void are refused. It never walks away from a crystal of its own: one left on a spot it gives up is broken first.
+  - **Better manners:** your own clicks and hotbar keys always go first, it waits a tick after Auto Totem takes the hands, and Hit Select no longer replays a held click while another module is clicking.
+- **Remove on hit** (Crystal Aura, on by default). A crystal you hit is taken out of your own world as soon as the hit is sent, so the next crystal goes down the next tick instead of after the server's answer (like crystal optimizer mods). Your game only, nothing extra is sent. If the server didn't break it, it's put back and hit again; one that comes back twice is left alone, and if crystals keep coming back Remove on hit pauses for 30 s with a message.
+- **Crystal Aura settings.** Old configs keep their values for every setting whose meaning is the same, including Max self damage and Settle time (new configs get 10 and 0).
+  - **Renamed:** Break delay is now **Break reaction**, a random range (0–1 ticks); your old delay becomes both ends.
+  - **New:** **Remove on hit**, **Wait out hurt time**.
+  - **Removed** (now automatic or fixed): Place range (the game's reach), Predict (from ping), Stick to spot (always), Keep above (two-thirds of Min damage), Max angle, Recheck every, Low health below and Low health min damage (Lethal override covers kills and pops), Min gain, Limit window (10 s), Avoid path and Path clearance (the opponent's predicted body), Place delay, Obsidian delay, Swap delay, Retry after (measured latency), Random extra, Random spread, Search interval, Easing, Curve, Overshoot chance, Overshoot amount, Edge margin, Look back after, Look back speed, Swap back after, Yield pause, Self damage weight.
+  - Place obsidian and Obsidian limit moved to the Spot group.
+
 ### New in 0.8.23
 - **Auto Clicker works on servers.** In survival, a swing at nothing locks your attacks for 10 ticks. A menu that was open locks them until you let go of the button. With the button held, neither lockout clears early, so clicks were thrown away. That held the real rate to about 2 clicks a second when opponents slipped out of the crosshair, and stopped it altogether after closing chat or the inventory with the button down. Now it lets go of the attack key for one tick when the lockout is on, the way a finger releases between clicks, and the game clears it. In testing, holding at the sky gave 40 real swings in 4 s with none thrown away, and clicking carried on right after chat closed.
 - **Shield Breaker** (Combat). When the player you aim at raises a shield towards you, it swaps to the axe in your hotbar, hits once (disabling the shield for 5 s), and swaps back. Settings: **Reaction**, **Swap back**, **Swap back after** and **Only facing you**. Trigger Bot holds its sword hit while a break is under way.
