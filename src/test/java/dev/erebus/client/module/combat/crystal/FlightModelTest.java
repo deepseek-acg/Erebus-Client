@@ -6,14 +6,18 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** Pure: vanilla flight order (move, then gravity and drag), research B8.2's table. */
+/**
+ * Pure: vanilla flight order (move, then gravity and drag, with the horizontal drag picked from the ground state before
+ * the move). Heights match research B8.2's table; its horizontal column used the air drag on the take-off tick, which
+ * vanilla doesn't (MC LivingEntity.java:2348-2349), so the distances here are vanilla's.
+ */
 class FlightModelTest {
     static final FlightModel.Floor FLAT = (x, y, z) -> y + 1e-3 >= 0 ? 0 : Double.NEGATIVE_INFINITY;
 
     @Test
     void sprintKnockUp() {
         double[] h = {0.40, 0.7136, 0.9425, 1.0884, 1.1530, 1.1379};
-        double[] x = {0.70, 1.337, 1.917};
+        double[] x = {0.70, 1.0822, 1.4300, 1.7465, 2.0345, 2.2966};
         FlightModel.State s = new FlightModel.State(0, 0, 0, 0.7, 0.4, 0, true);
         for (int i = 0; i < h.length; i++) {
             s = FlightModel.step(s, FLAT);
@@ -31,6 +35,8 @@ class FlightModelTest {
             }
         }
         assertEquals(11, landed);
+        // the landing tick starts in the air: air drag on it
+        assertEquals(3.2929, s.x(), 1e-3);
         assertEquals(0, s.y(), 1e-9);
         assertEquals(0, s.vy(), 1e-9);
     }
@@ -50,6 +56,14 @@ class FlightModelTest {
         FlightModel.State s = FlightModel.step(new FlightModel.State(0, 0, 0, 1, 0, 0, true), FLAT);
         assertTrue(s.onGround());
         assertEquals(0.546, s.vx(), 1e-9);
+        // take-off: starts on the ground, so ground drag although it ends in the air
+        FlightModel.State up = FlightModel.step(new FlightModel.State(0, 0, 0, 1, 0.4, 0, true), FLAT);
+        assertFalse(up.onGround());
+        assertEquals(0.546, up.vx(), 1e-9);
+        // landing: starts in the air, so air drag although it ends on the ground
+        FlightModel.State down = FlightModel.step(new FlightModel.State(0, 0.1, 0, 1, -0.5, 0, false), FLAT);
+        assertTrue(down.onGround());
+        assertEquals(0.91, down.vx(), 1e-9);
     }
 
     @Test

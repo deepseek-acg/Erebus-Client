@@ -17,7 +17,9 @@ import net.minecraft.world.item.enchantment.Enchantments;
 
 /**
  * The local player's weapon arithmetic (design §4.6). A crystal breaks on any hit whose damage or Sharpness bonus is
- * above 0, at any charge (MC Player.java:956, EndCrystal.hurtServer ignores the amount). Attack damage isn't synced
+ * above 0 (MC Player.java:956, EndCrystal.hurtServer ignores the amount), whatever the charge, unless the item carries
+ * MINIMUM_ATTACK_CHARGE: then the server drops the attack below that charge ({@code cannotAttackWithItem},
+ * MC ServerGamePacketListenerImpl.java:1782, Player.java:1800-1804). Attack damage isn't synced
  * (MC Attributes.java:14) and whether the client's attribute map reflects effects is unverified, so it is worked out
  * here from the item's modifiers and our own effects.
  */
@@ -57,9 +59,13 @@ public final class WeaponMath {
         return level > 0 ? 0.5 * level + 0.5 : 0;
     }
 
-    /** Not a spear ({@link #spear}), and {@code attackDamage > 0 || sharpnessBonus > 0}. */
+    /**
+     * Not a spear ({@link #spear}), no MINIMUM_ATTACK_CHARGE (vanilla gives it only to spears, MC Item.java:500, but any
+     * item can carry it; whether the charge would suffice isn't relied on), and {@code attackDamage > 0 || sharpnessBonus > 0}.
+     */
     public static boolean breaksCrystal(ItemStack main, LocalPlayer p) {
         if (spear(main)) return false;
+        if (main.getOrDefault(DataComponents.MINIMUM_ATTACK_CHARGE, 0f) > 0f) return false;
         return attackDamage(main, p) > 0 || sharpnessBonus(main, p) > 0;
     }
 

@@ -4,6 +4,7 @@ import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
 /** Pure: LivingEntity.knockback and Player.causeExtraKnockback. */
@@ -52,10 +53,28 @@ class KnockbackPriorTest {
     }
 
     @Test
-    void inWindowSprintStillLifts() {
+    void inWindowSprintServerVelocity() {
+        // what the server computes; it only moves a mob (see whoGetsLifted): a player's client never receives it
         Vec3 v = KnockbackPrior.velocity(FEET, Vec3.ZERO, true, hit(true), 0, false, true);
         assertEquals(0.4, v.y, 1e-9);
         assertEquals(0.5, v.z, 1e-9);
+    }
+
+    @Test
+    void whoGetsLifted() {
+        // fresh, unblocked: both calls, player or mob
+        assertEquals(new KnockbackPrior.Applies(true, true), KnockbackPrior.applies(true, true, false, false));
+        assertEquals(new KnockbackPrior.Applies(true, true), KnockbackPrior.applies(false, true, false, false));
+        // inside the window: a player isn't lifted even when the hit beats lastHurt (no motion packet to it)
+        assertEquals(KnockbackPrior.Applies.NONE, KnockbackPrior.applies(true, false, true, false));
+        // a mob, simulated on the server, gets the extra knockback
+        assertEquals(new KnockbackPrior.Applies(false, true), KnockbackPrior.applies(false, false, true, false));
+        assertEquals(KnockbackPrior.Applies.NONE, KnockbackPrior.applies(false, false, false, false));
+        // a raised shield taking the hit: nothing for a player; a mob keeps the server-side hurt knockback only
+        assertEquals(KnockbackPrior.Applies.NONE, KnockbackPrior.applies(true, true, false, true));
+        assertEquals(new KnockbackPrior.Applies(true, false), KnockbackPrior.applies(false, true, false, true));
+        assertEquals(KnockbackPrior.Applies.NONE, KnockbackPrior.applies(false, false, true, true));
+        assertFalse(KnockbackPrior.Applies.NONE.any());
     }
 
     @Test

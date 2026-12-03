@@ -92,7 +92,8 @@ public final class PlaceRules {
     /**
      * How obsidian could go into {@code cell}, following {@code BlockPlaceContext} (MC BlockPlaceContext.java:27-28,
      * 50-54): an air cell over a clickable solid block is placed by clicking that block's top; a replaceable cell is
-     * replaced by clicking it. Fluids never: a crystal needs air above its base anyway.
+     * replaced by clicking it. A fluid cell is refused, although vanilla would replace water like any replaceable block:
+     * a conservative choice (design §7 keeps fluid cells out of the candidates), not a vanilla rule.
      */
     public static BlockPlan obsidianPlan(Level level, BlockPos cell) {
         BlockState s = level.getBlockState(cell);
@@ -129,7 +130,9 @@ public final class PlaceRules {
 
     /**
      * A block an obsidian click can be placed against: not air, not replaceable (it would be replaced instead), no fluid,
-     * and not a block whose right-click does something else ({@link AnchorSequence#isClickable}).
+     * and not a block whose right-click does something else ({@link AnchorSequence#isClickable}). Conservative: a snow
+     * layer of 2-7 is "replaceable" in general yet a valid support for a block (MC SnowLayerBlock.java:114-117); it is
+     * refused here all the same.
      */
     public static boolean clickableSolid(BlockState s) {
         return !s.isAir() && !s.canBeReplaced() && s.getFluidState().isEmpty() && !AnchorSequence.isClickable(s);
