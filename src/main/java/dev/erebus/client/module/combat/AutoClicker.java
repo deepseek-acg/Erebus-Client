@@ -42,6 +42,8 @@ public final class AutoClicker extends Module {
     private double cps;
     private double targetCps;
     private String why;
+    /** Whether the attack key was let go of for a tick to clear the game's miss lockout (pressed again next tick). */
+    private boolean released;
 
     public AutoClicker() {
         super("Auto Clicker", "Clicks attack for you while you hold left click, at a click speed that wanders between two values "
@@ -71,8 +73,10 @@ public final class AutoClicker extends Module {
         reset();
     }
 
-    /** Starts over: no rhythm, no reason. */
+    /** Starts over: no rhythm, no reason, and the attack key back as your finger has it. */
     private void reset() {
+        if (released && mc.player != null && mc.screen == null) mc.options.keyAttack.setDown(InputSim.heldPhysically(mc.options.keyAttack));
+        released = false;
         stop(null);
         nextDrift = 0;
         cps = 0;
@@ -88,7 +92,12 @@ public final class AutoClicker extends Module {
     @Override
     public void onPreTick() {
         if (mc.player == null || mc.level == null) return;
+        if (released) { // the one-tick release is over: the key is down again, as your finger still holds it
+            released = false;
+            if (mc.screen == null) mc.options.keyAttack.setDown(InputSim.heldPhysically(mc.options.keyAttack));
+        }
         if (!ready()) return;
+        if (unstick()) return;
         long now = System.nanoTime();
         if (nextClick == 0) { // the press itself was a click: the next one comes one gap later
             nextDrift = now;
@@ -109,7 +118,8 @@ public final class AutoClicker extends Module {
 
     /** Whether it may click right now; if not, the schedule is cleared (with the reason, when there is one). */
     private boolean ready() {
-        if (!mc.options.keyAttack.isDown()) { // only while you hold left click
+        // only while you hold left click (your finger on it, not the key's state: the one-tick release lets it go)
+        if (!InputSim.heldPhysically(mc.options.keyAttack)) {
             stop(null);
             return false;
         }
@@ -127,6 +137,22 @@ public final class AutoClicker extends Module {
             stop(null); // in creative a click breaks the block at once: the held key does the breaking
             return false;
         }
+        return true;
+    }
+
+    /**
+     * Clears the game's attack lockout the way a finger does, by letting go of the button. A swing at nothing locks
+     * attacks for 10 ticks, and a menu that was open locks them until the button is released; held down, neither
+     * clears early, so every click into it is thrown away (a swing at air every few clicks held the real rate to about
+     * 2 a second, and closing a menu with the button held stopped it altogether). A human clicking fast releases the
+     * button between clicks and never sees either, so for one tick the key goes up and the game clears the lockout
+     * itself. Not while mining a block: letting go would stop the break.
+     */
+    private boolean unstick() {
+        int lock = ((dev.erebus.client.mixin.MinecraftAccess) mc).erebus$missTime();
+        if (lock <= 0 || onBlock()) return false;
+        mc.options.keyAttack.setDown(false); // this tick's attack step sees the button up and clears the lockout
+        released = true;
         return true;
     }
 

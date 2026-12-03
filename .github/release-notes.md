@@ -2,6 +2,10 @@ Erebus for Minecraft **1.21.11** (Fabric).
 
 **Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11. Requires Fabric Loader 0.20+ and Java 21. Open the dashboard with Right Shift.
 
+### New in 0.8.23
+- **Auto Clicker works on servers.** In survival, a swing at nothing locks your attacks for 10 ticks. A menu that was open locks them until you let go of the button. With the button held, neither lockout clears early, so clicks were thrown away. That held the real rate to about 2 clicks a second when opponents slipped out of the crosshair, and stopped it altogether after closing chat or the inventory with the button down. Now it lets go of the attack key for one tick when the lockout is on, the way a finger releases between clicks, and the game clears it. In testing, holding at the sky gave 40 real swings in 4 s with none thrown away, and clicking carried on right after chat closed.
+- **Shield Breaker** (Combat). When the player you aim at raises a shield towards you, it swaps to the axe in your hotbar, hits once (disabling the shield for 5 s), and swaps back. Settings: **Reaction**, **Swap back**, **Swap back after** and **Only facing you**. Trigger Bot holds its sword hit while a break is under way.
+
 ### New in 0.8.22
 - **Trigger Bot:**
   - **It no longer holds a crit it can't land.** Wait for crit lets the hit go when, judging by how fast they're moving away, they'd be out of reach by the time you start falling.

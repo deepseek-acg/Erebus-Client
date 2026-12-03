@@ -146,6 +146,7 @@ Effects and Hunger; Travel adds Compass, Rotation and Speed graph; Base adds Com
 | Trigger Bot | Combat | Clicks attack for you while your crosshair is on an opponent inside a distance range; someone entering it under your crosshair is clicked at once, then after each random reaction time, with adjustable miss and early-swing chances. Real attack clicks only; it never aims for you. Auto Clicker stands down while it has a target (with Auto Clicker's Pause for Trigger Bot on). |
 | W Tap | Combat | Taps W after your hit to reset your sprint, so your next hit has a sprinting hit's knockback. Adjustable tap delay and hold with Gaussian jitter; optional S tap steps back after close hits; only after a sprint hit, holding forward and on the ground. |
 | Jump Reset | Combat | Jumps on the tick a hit knocks you back while you sprint at the attacker: the sprint jump's push towards them cancels about half the knockback. Adjustable chance and delay; skips jumps that would only send you further. |
+| Shield Breaker | Combat | When the player you aim at raises a shield towards you, swaps to the axe in your hotbar, hits once to disable it for 5 seconds, and swaps back. Real hotbar and attack key presses. |
 | Hit Select | Combat | Holds back attack clicks that would be wasted: a hit into the hurt window your own last hit opened (ignored by the server, but it resets your charge) or an uncharged hit; optionally lets them swing first in a new trade. A held click goes out the moment the hold ends. Covers your clicks and the other combat modules'. |
 | Auto Clicker | Combat | Clicks attack for you while you hold left click, at a click speed that wanders between two values with Gaussian jitter on every gap; leaves block breaking to the game and stands down while Trigger Bot has a target (with Pause for Trigger Bot on). |
 | Anchor Aura | Combat | Runs the same sequence by itself at whichever nearby spot hurts an opponent most, never inside anyone's hitbox and never at a spot that could kill you. Ported from Mist. |
@@ -884,6 +885,21 @@ less knockback. The game handles the knockback before the tick, so the jump goes
 - The jump key is held for one tick and let go, unless you're holding it yourself. The module list shows jumps out of
   knockbacks seen (`3/5`).
 
+## Shield Breaker
+
+An axe hit on a raised shield disables it for 5 seconds, whatever the axe's charge. When the player under your
+crosshair holds a shield up towards you, it presses the hotbar key for the axe in your hotbar, hits once, and swaps
+back.
+
+- **Reaction** (default 60–140 ms) is the random time between the shield going up and the swap.
+- The swap reaches the server at the end of its tick, so the hit goes out the tick after, as the game needs from a
+  player; the hands are held meanwhile, and Trigger Bot doesn't send a sword hit into the shield (it would do nothing
+  and cost the charge).
+- **Swap back** (on) after **Swap back after** ticks (default 2). **Only facing you** (on): a shield only blocks hits
+  from in front. Friends and teammates (Trigger Bot's list) are left alone, and it gives up if they lower the shield or
+  you look away before the hit.
+- The module list says when there's no axe in your hotbar, and whose shield it last broke.
+
 ## Hit Select
 
 Only lets the attack clicks that do something go out. A held click is simply not made: the game's attack step
@@ -940,6 +956,13 @@ Presses attack for you while you hold left click, at a click speed that doesn't 
   the block it is already destroying, so its progress never restarts and a block in reach keeps breaking at its normal
   speed. In creative a click would break the block at once, so it holds back while your crosshair is on a block. Either
   way you can leave the clicker on while you mine.
+- **It never gets stuck in the game's attack lockout.** In survival a swing at nothing locks your attacks for 10
+  ticks, and a menu that was open locks them until you let go of the button; with the button held neither clears
+  early, so clicks into it are thrown away (on a server, where opponents slip out of the crosshair, that held the real
+  rate to about 2 clicks a second, and closing chat or the inventory with the button down stopped it altogether). A
+  finger clicking fast lets go between clicks and never sees either, so when the lockout is on it lets go of the
+  attack key for one tick, the game clears it, and clicking carries on. Swinging at nothing it lands a real swing every
+  other tick (10 a second); on someone, the full set speed.
 - **It works with Trigger Bot.** **Pause for Trigger Bot** (on by default) makes it stand down while Trigger Bot has
   someone in its sights, so Trigger Bot's charged hit lands instead of being cut short by a spam click; the module
   list says `trigger bot` while it waits. With both on, Trigger Bot handles the hits that count and Auto Clicker
