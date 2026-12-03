@@ -2,6 +2,11 @@ Erebus for Minecraft **1.21.11** (Fabric).
 
 **Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11. Requires Fabric Loader 0.20+ and Java 21. Open the dashboard with Right Shift.
 
+### New in 0.9.1
+- **Crystal Aura has a Speed setting.** One choice (Gentle, Normal, Fast or Max) sets Break reaction, Settle time, Wait out hurt time and Turn speed together. Max also breaks every crystal straight away instead of holding it for the opponent's hurt time: more crystals, slightly less damage each. If you change one of those four settings yourself, Speed shows Custom. Your saved values are kept, so Speed starts on Custom if they don't match a preset.
+- **Crystal Aura places obsidian when there's no other spot.** With Place obsidian on After a hit, it now also places a block whenever no existing obsidian or bedrock gives a usable spot. Those blocks count against Obsidian limit (3 per 10 s). When needed also asks a new block to beat existing spots by less than before.
+- **Obsidian on flat ground works.** A block placed on the floor at your feet couldn't share one camera view with the crystal that goes on it, so it was never offered. The block now gets its own view, and the crystal's view is worked out once the block is down. In testing on grass, a full cycle took 2 ticks, from the block click to the crystal broken.
+
 ### New in 0.9.0
 - **Crystal Aura, rewritten.** Still simulated mouse and keys only, one spot worked from one view, and every click only on what the game's own crosshair is on, at most one action a tick.
   - **It predicts where the server has the opponent** when each click arrives: their last server position (not where your client is still drawing them), your measured latency, their ping, and the knockback of your own hit, worked out the way the server does it (sprint and Knockback hits, their armor's knockback resistance).
