@@ -144,6 +144,9 @@ public final class HitSelect extends Module {
             return;
         }
         if (!(mc.hitResult instanceof EntityHitResult e) || holdReason(e.getEntity()) != null) return; // still held
+        // another module has the hands (Crystal Aura may have queued its own click this tick): a second action in the
+        // same tick, against a crosshair aimed for that one, is the one thing not to add. Kept until it expires.
+        if (dev.erebus.client.input.InputLock.heldByOther(this)) return;
         bufferedAt = 0;
         InputSim.click(mc.options.keyAttack); // goes through the game's attack step this tick, like the original click
     }

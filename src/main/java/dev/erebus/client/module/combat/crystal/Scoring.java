@@ -1,0 +1,40 @@
+package dev.erebus.client.module.combat.crystal;
+
+/**
+ * The spot score of design §3.4, in health points. One formula rates every spot, for choosing it and for keeping it:
+ * the time weight replaces the old "least turn" and hit-window special cases. In a knock-up every tick costs 1 HP, so
+ * the quickest good spot wins; on the ground damage dominates.
+ */
+public final class Scoring {
+    /** Bonus for a blast that kills. */
+    public static final double KILL_BONUS = 20;
+    /** Bonus for a blast that pops a totem. */
+    public static final double POP_BONUS = 6;
+    /** Weight of our own damage. */
+    public static final double SELF_WEIGHT = 0.5;
+    /** HP per tick of delay in a knock-up, and on the ground. */
+    public static final double TIME_WEIGHT_LIFT = 1.0, TIME_WEIGHT_GROUND = 0.2;
+    /** Cost of placing a fresh obsidian block, and the bonus for a crystal that already stands. */
+    public static final double OBSIDIAN_COST = 1.5, STANDING_BONUS = 1;
+    /** HP per degree of turn: a tie-breaker. */
+    public static final double TURN_WEIGHT = 0.01;
+
+    private Scoring() {
+    }
+
+    /**
+     * {@code min(dealt, hp + 2) + (kills ? 20 : pops ? 6 : 0) − 0.5·taken − timeW·eta − (OBSIDIAN ? 1.5 : 0)
+     * + (STANDING ? 1 : 0) − 0.01·turn}, with {@code timeW = liftLive ? 1.0 : 0.2}. Overkill is worth nothing.
+     *
+     * @param etaTicks ticks until the blast happens on the server
+     */
+    public static double score(float dealt, float hpTotal, boolean kills, boolean pops, float taken, double etaTicks,
+                               boolean liftLive, Kind kind, double turnDeg) {
+        double value = Math.min(dealt, hpTotal + 2);
+        double bonus = kills ? KILL_BONUS : pops ? POP_BONUS : 0;
+        double timeW = liftLive ? TIME_WEIGHT_LIFT : TIME_WEIGHT_GROUND;
+        return value + bonus - SELF_WEIGHT * taken - timeW * Math.max(0, etaTicks)
+                - (kind == Kind.OBSIDIAN ? OBSIDIAN_COST : 0) + (kind == Kind.STANDING ? STANDING_BONUS : 0)
+                - TURN_WEIGHT * turnDeg;
+    }
+}

@@ -1157,7 +1157,7 @@ public abstract class AnchorSequence extends Module {
      * crafting stations, beds, cake, berry bushes and glow berries (which get harvested), toggling redstone parts,
      * and anchors.
      */
-    protected static boolean isClickable(BlockState state) {
+    public static boolean isClickable(BlockState state) {
         Block b = state.getBlock();
         return b instanceof EntityBlock || b instanceof DoorBlock || b instanceof TrapDoorBlock || b instanceof FenceGateBlock
                 || b instanceof ButtonBlock || b instanceof LeverBlock || b instanceof RespawnAnchorBlock

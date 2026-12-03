@@ -1,6 +1,7 @@
 package dev.erebus.client.mixin;
 
 import dev.erebus.client.module.combat.WTap;
+import dev.erebus.client.util.CrystalEvents;
 import net.minecraft.client.multiplayer.MultiPlayerGameMode;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
@@ -9,12 +10,24 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Passes every entity attack on to {@link WTap}, before the game sends its attack packet. */
+/**
+ * Passes every entity attack on to {@link WTap}, Hit Select and Crystal Aura before the game sends its attack packet,
+ * and to Crystal Aura again on the way out. The way out is reached only once the vanilla attack path has finished,
+ * send included, so it means the attack really was sent. The converse doesn't hold: a Fabric
+ * {@code AttackEntityCallback} from another mod can cancel the method at the send (sending the packet itself first on
+ * SUCCESS), and then the way out never runs.
+ */
 @Mixin(MultiPlayerGameMode.class)
 public abstract class AttackMixin {
     @Inject(method = "attack", at = @At("HEAD"))
     private void erebus$attack(Player player, Entity target, CallbackInfo ci) {
         WTap.attacked(player, target);
         if (player == net.minecraft.client.Minecraft.getInstance().player) dev.erebus.client.module.combat.HitSelect.attacked(target);
+        CrystalEvents.attackStart(player, target);
+    }
+
+    @Inject(method = "attack", at = @At("TAIL"))
+    private void erebus$attacked(Player player, Entity target, CallbackInfo ci) {
+        CrystalEvents.attackSent(player, target);
     }
 }

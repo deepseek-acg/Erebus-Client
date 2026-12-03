@@ -1,0 +1,209 @@
+package dev.erebus.client.module.combat.crystal;
+
+import dev.erebus.client.module.combat.AnchorSequence;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.SnowLayerBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.List;
+
+/**
+ * The vanilla placement rules of design §3.2, exactly: what the server's {@code EndCrystalItem.useOn} and
+ * {@code BlockItem.canPlace} would accept, checked against the client's copy of the world.
+ */
+public final class PlaceRules {
+    /** Half the width of a player, for the footprint {@link #floor} stands on. */
+    private static final double FOOT = 0.3;
+    /** How far down {@link #floor} looks. */
+    private static final int FLOOR_DEPTH = 6;
+
+    private PlaceRules() {
+    }
+
+    /** How an obsidian block would go into a cell. */
+    public enum BlockPlan {
+        /** Not possible. */
+        NONE,
+        /** The cell is air: click the UP face of the solid block under it. */
+        ON_SUPPORT,
+        /** The cell holds something replaceable (short grass, one snow layer): click the cell itself, any face. */
+        REPLACE
+    }
+
+    /** OBSIDIAN or BEDROCK, the only blocks a crystal goes on (MC EndCrystalItem.java:25-28). */
+    public static boolean isBase(BlockState s) {
+        return s.is(Blocks.OBSIDIAN) || s.is(Blocks.BEDROCK);
+    }
+
+    /** The box the server checks for entities: {@code (x, y+1, z) .. (x+1, y+3, z+1)} (MC EndCrystalItem.java:34-39). */
+    public static AABB crystalColumn(BlockPos base) {
+        return new AABB(base.getX(), base.getY() + 1, base.getZ(), base.getX() + 1, base.getY() + 3, base.getZ() + 1);
+    }
+
+    /** A crystal's 2×2×2 bounding box on this base: {@code (x−.5, y+1, z−.5) .. (x+1.5, y+3, z+1.5)} (MC EntityType.java:418-426). */
+    public static AABB crystalBox(BlockPos base) {
+        return new AABB(base.getX() - 0.5, base.getY() + 1, base.getZ() - 0.5, base.getX() + 1.5, base.getY() + 3, base.getZ() + 1.5);
+    }
+
+    /**
+     * {@code EndCrystalItem.useOn}: the base is OBSIDIAN or BEDROCK, the block above is exactly air
+     * ({@code isEmptyBlock}, MC LevelReader.java:90-92: fire, snow, grass and water all fail), and the column meets no
+     * non-spectator, non-removed entity of {@code entities} except {@code ignore} (items, XP orbs, arrows, crystals and
+     * players all count, MC EntityGetter.java:29-31), nor any extra box. Intersection is strict, like the server's
+     * entity lookup.
+     */
+    public static boolean crystalFits(Level level, BlockPos base, List<Entity> entities, @Nullable Entity ignore, List<AABB> extraBoxes) {
+        return crystalFits(level, base, entities, ignore, extraBoxes, false);
+    }
+
+    /** {@link #crystalFits(Level, BlockPos, List, Entity, List)}, with the base allowed to be an obsidian block not placed yet. */
+    static boolean crystalFits(Level level, BlockPos base, List<Entity> entities, @Nullable Entity ignore, List<AABB> extraBoxes,
+                               boolean plannedBase) {
+        return crystalFits(level, base, entities, ignore, null, extraBoxes, plannedBase);
+    }
+
+    /** With two entities left out: a standing crystal being rated as already broken, and a target replaced by its prediction. */
+    static boolean crystalFits(Level level, BlockPos base, List<Entity> entities, @Nullable Entity ignore, @Nullable Entity ignore2,
+                               List<AABB> extraBoxes, boolean plannedBase) {
+        if (!plannedBase && !isBase(level.getBlockState(base))) return false;
+        if (!level.getBlockState(base.above()).isAir()) return false;
+        return columnClear(base, entities, ignore, ignore2, extraBoxes);
+    }
+
+    /** Rule 3 alone: the column meets no counted entity and no extra box. */
+    static boolean columnClear(BlockPos base, List<Entity> entities, @Nullable Entity ignore, @Nullable Entity ignore2,
+                               List<AABB> extraBoxes) {
+        AABB column = crystalColumn(base);
+        for (AABB b : extraBoxes) if (b.intersects(column)) return false;
+        for (Entity e : entities) {
+            if (e == ignore || e == ignore2 || e.isSpectator() || e.isRemoved()) continue;
+            if (e.getBoundingBox().intersects(column)) return false;
+        }
+        return true;
+    }
+
+    /**
+     * How obsidian could go into {@code cell}, following {@code BlockPlaceContext} (MC BlockPlaceContext.java:27-28,
+     * 50-54): an air cell over a clickable solid block is placed by clicking that block's top; a replaceable cell is
+     * replaced by clicking it. A fluid cell is refused, although vanilla would replace water like any replaceable block:
+     * a conservative choice (design §7 keeps fluid cells out of the candidates), not a vanilla rule.
+     */
+    public static BlockPlan obsidianPlan(Level level, BlockPos cell) {
+        BlockState s = level.getBlockState(cell);
+        if (s.isAir()) return clickableSolid(level.getBlockState(cell.below())) ? BlockPlan.ON_SUPPORT : BlockPlan.NONE;
+        if (!s.canBeReplaced() || !s.getFluidState().isEmpty()) return BlockPlan.NONE;
+        // a snow layer is "replaceable" in general but only replaced by a block while it is a single layer
+        // (SnowLayerBlock.canBeReplaced(state, context), MC SnowLayerBlock.java:114)
+        if (s.getBlock() instanceof SnowLayerBlock && s.getValue(SnowLayerBlock.LAYERS) != 1) return BlockPlan.NONE;
+        // it must be clickable at all: the crosshair has to land on it
+        if (s.getShape(level, cell).isEmpty()) return BlockPlan.NONE;
+        return BlockPlan.REPLACE;
+    }
+
+    /**
+     * {@code BlockItem.isUnobstructed} for a full cube (MC BlockItem.java:131-135, CollisionGetter.java:31-34,
+     * EntityGetter.java:33-47): no non-spectator, non-removed {@code blocksBuilding} entity (living entities, crystals,
+     * boats, minecarts, TNT, falling blocks; the local player included; items not) nor extra box intersects it.
+     * {@code margin} inflates every box (0.25 for a "confident" early crystal click).
+     */
+    public static boolean obsidianUnobstructed(BlockPos cell, List<Entity> entities, List<AABB> extraBoxes, double margin) {
+        return obsidianUnobstructed(cell, entities, null, extraBoxes, margin);
+    }
+
+    static boolean obsidianUnobstructed(BlockPos cell, List<Entity> entities, @Nullable Entity ignore, List<AABB> extraBoxes,
+                                        double margin) {
+        AABB box = new AABB(cell);
+        for (AABB b : extraBoxes) if (b.inflate(margin).intersects(box)) return false;
+        for (Entity e : entities) {
+            if (e == ignore || e.isSpectator() || e.isRemoved() || !e.blocksBuilding) continue;
+            if (e.getBoundingBox().inflate(margin).intersects(box)) return false;
+        }
+        return true;
+    }
+
+    /**
+     * A block an obsidian click can be placed against: not air, not replaceable (it would be replaced instead), no fluid,
+     * and not a block whose right-click does something else ({@link AnchorSequence#isClickable}). Conservative: a snow
+     * layer of 2-7 is "replaceable" in general yet a valid support for a block (MC SnowLayerBlock.java:114-117); it is
+     * refused here all the same.
+     */
+    public static boolean clickableSolid(BlockState s) {
+        return !s.isAir() && !s.canBeReplaced() && s.getFluidState().isEmpty() && !AnchorSequence.isClickable(s);
+    }
+
+    /**
+     * A {@link FlightModel.Floor} over the level's collision shapes, for a player-wide (0.6) footprint centred on (x, z):
+     * a body at a block's edge still stands on it. It memoises block shapes, so build one per tick and drop it.
+     */
+    public static FlightModel.Floor floor(Level level) {
+        Long2ObjectOpenHashMap<AABB[]> shapes = new Long2ObjectOpenHashMap<>();
+        // one cursor for the floor's life: it is called per simulated tick, and only from the game thread
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        return (x, y, z) -> {
+            double top = Double.NEGATIVE_INFINITY;
+            double limit = y + 1e-3;
+            int x0 = (int) Math.floor(x - FOOT), x1 = (int) Math.floor(x + FOOT - 1e-9);
+            int z0 = (int) Math.floor(z - FOOT), z1 = (int) Math.floor(z + FOOT - 1e-9);
+            int yTop = (int) Math.floor(limit);
+            for (int by = yTop; by >= yTop - FLOOR_DEPTH; by--) {
+                // fences and walls reach 0.5 into the block above, so a lower layer can't beat a top already found
+                // more than 1.5 above it
+                if (top > by + 1.5) break;
+                for (int bx = x0; bx <= x1; bx++) {
+                    for (int bz = z0; bz <= z1; bz++) {
+                        m.set(bx, by, bz);
+                        long key = m.asLong();
+                        AABB[] boxes = shapes.get(key);
+                        if (boxes == null) {
+                            boxes = boxesAt(level, m);
+                            shapes.put(key, boxes);
+                        }
+                        for (AABB b : boxes) {
+                            if (b.maxY > limit || b.maxY <= top) continue;
+                            if (b.maxX <= x - FOOT || b.minX >= x + FOOT || b.maxZ <= z - FOOT || b.minZ >= z + FOOT) continue;
+                            top = b.maxY;
+                        }
+                    }
+                }
+            }
+            return top;
+        };
+    }
+
+    private static final AABB[] NO_BOXES = new AABB[0];
+
+    private static AABB[] boxesAt(Level level, BlockPos pos) {
+        if (!level.hasChunkAt(pos)) return NO_BOXES;
+        VoxelShape shape = level.getBlockState(pos).getCollisionShape(level, pos);
+        if (shape.isEmpty()) return NO_BOXES;
+        List<AABB> boxes = shape.toAabbs();
+        AABB[] out = new AABB[boxes.size()];
+        for (int i = 0; i < out.length; i++) out[i] = boxes.get(i).move(pos);
+        return out;
+    }
+
+    /** The chunk is loaded and the block is inside the world border (the server refuses interactions outside it). */
+    public static boolean loadedAndInside(Level level, BlockPos pos) {
+        return level.hasChunkAt(pos) && level.getWorldBorder().isWithinBounds(pos);
+    }
+
+    /** Whether any block in the 64 under (x, y, z) has a collision shape: nothing to land on means the void. */
+    static boolean groundUnder(Level level, double x, double y, double z) {
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        int bx = (int) Math.floor(x), bz = (int) Math.floor(z), top = (int) Math.floor(y);
+        int bottom = Math.max(level.getMinY(), top - 64);
+        for (int by = top; by >= bottom; by--) {
+            m.set(bx, by, bz);
+            if (!level.hasChunkAt(m)) return true; // unknown: don't call it the void
+            if (!level.getBlockState(m).getCollisionShape(level, m).isEmpty()) return true;
+        }
+        return false;
+    }
+}

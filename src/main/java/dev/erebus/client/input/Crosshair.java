@@ -187,6 +187,82 @@ public final class Crosshair {
         return best;
     }
 
+    /**
+     * A view a crystal spot is worked from, start to finish: 5×5 points on the top face of {@code pointsOn} (the base,
+     * the block under a fresh block's cell, or a replaceable block's outline), lifted by {@code lift} and quantised to
+     * whole mouse counts from the current view. A view is handed out only when all of these hold:
+     * <ol>
+     *   <li>the game's crosshair raycast lands on {@code standing} when it is given, otherwise on {@code clickBlock}
+     *   ({@code clickFace} when given), so nothing else (the opponent, another crystal) takes the click;</li>
+     *   <li>a block-only outline clip within block reach lands on {@code clickBlock}: the same view still places once
+     *   the crystal standing there is gone (for a fresh block, it then lands on the new block, which any face of
+     *   takes a crystal);</li>
+     *   <li>the ray enters the box of a crystal standing on {@code base} within entity reach (less 0.05), so a crystal
+     *   that appears there is hit from this view too.</li>
+     * </ol>
+     * Chosen among the accepted ones by {@code mode}; null when none is. Game thread only (it raycasts the level).
+     */
+    public static Aim solveSpot(BlockPos base, BlockPos pointsOn, BlockPos clickBlock, Direction clickFace,
+                                net.minecraft.world.entity.Entity standing, AimPoint mode, double margin, double lift) {
+        margin = Math.max(0.02, Math.min(0.45, margin));
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer p = mc.player;
+        if (p == null) return null;
+        Vec3 eye = p.getEyePosition(1f);
+        BlockState state = p.level().getBlockState(pointsOn);
+        VoxelShape shape = state.getShape(p.level(), pointsOn);
+        // the face is the top of the outline: a full block's top, or a snow layer's or a slab's
+        AABB top = shape.isEmpty() ? new AABB(pointsOn) : shape.bounds().move(pointsOn);
+        double plane = top.maxY;
+        if (eye.y <= plane) return null; // the top face isn't turned towards the eye: no ray lands on it
+        double blockRange = p.blockInteractionRange();
+        double entityReach = p.entityInteractionRange() - 0.05;
+        AABB crystal = new AABB(base.getX() - 0.5, base.getY() + 1, base.getZ() - 0.5, base.getX() + 1.5, base.getY() + 3, base.getZ() + 1.5);
+        float curYaw = p.getYRot(), curPitch = p.getXRot();
+        java.util.List<Aim> valid = mode == AimPoint.RANDOM ? new java.util.ArrayList<>() : null;
+        Aim best = null;
+        double bestCost = Double.MAX_VALUE;
+        for (int i = 0; i < 5; i++) {
+            for (int j = 0; j < 5; j++) {
+                double u = margin + (1 - 2 * margin) * i / 4.0, v = margin + (1 - 2 * margin) * j / 4.0;
+                Vec3 aimAt = new Vec3(Mth.lerp(u, top.minX, top.maxX), plane + lift, Mth.lerp(v, top.minZ, top.maxZ));
+                Vec3 to = aimAt.subtract(eye);
+                float yaw = (float) Math.toDegrees(Math.atan2(-to.x, to.z));
+                float pitch = (float) Math.toDegrees(-Math.atan2(to.y, Math.sqrt(to.x * to.x + to.z * to.z)));
+                double turn = Math.hypot(Mth.wrapDegrees(yaw - curYaw), pitch - curPitch);
+                double cost = mode == AimPoint.CENTER ? Math.hypot(u - 0.5, v - 0.5) * 100 + turn * 0.01 : turn;
+                if (valid == null && cost >= bestCost) continue; // the raycasts below are the expensive part
+                // the view the camera can actually reach from here: a whole number of mouse counts away
+                float qYaw = curYaw + quantize(Mth.wrapDegrees(yaw - curYaw));
+                float qPitch = Mth.clamp(curPitch + quantize(pitch - curPitch), -90f, 90f);
+                Vec3 dir = Vec3.directionFromRotation(qPitch, qYaw);
+                // (1) what the crosshair would click right now
+                HitResult hit = predict(qYaw, qPitch);
+                if (standing != null ? !hits(hit, standing) : !hits(hit, clickBlock, clickFace)) continue;
+                // (2) what it would click with no entity in the way: the next placement from this same view
+                if (standing != null) {
+                    BlockHitResult blocks = p.level().clip(new ClipContext(eye, eye.add(dir.scale(blockRange)),
+                            ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, p));
+                    if (!hits(blocks, clickBlock, clickFace)) continue;
+                }
+                // (3) a crystal on the base is met within entity reach (a box around the eye is met at once)
+                if (!crystal.contains(eye)) {
+                    java.util.Optional<Vec3> entry = crystal.clip(eye, eye.add(dir.scale(entityReach)));
+                    if (entry.isEmpty()) continue;
+                }
+                Aim a = new Aim(qYaw, qPitch, aimAt);
+                if (valid != null) {
+                    valid.add(a);
+                    continue;
+                }
+                best = a;
+                bestCost = cost;
+            }
+        }
+        if (valid != null) return valid.isEmpty() ? null : valid.get(java.util.concurrent.ThreadLocalRandom.current().nextInt(valid.size()));
+        return best;
+    }
+
     /** True if this hit is on {@code entity}. */
     public static boolean hits(HitResult hit, net.minecraft.world.entity.Entity entity) {
         return hit instanceof EntityHitResult e && e.getEntity() == entity;
