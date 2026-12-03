@@ -187,6 +187,8 @@ public final class CrystalAura extends Module {
     private Vec3 viewEye;
     private boolean viewDirty;
     private int offTargetSince = -1;
+    /** Moving-eye re-solves that failed in a row; the last good view is kept meanwhile. */
+    private int resolveFails;
     private int turnBudget;
     private boolean resolvedOnce;
     private Crosshair.Aim aimTarget;
@@ -828,6 +830,7 @@ public final class CrystalAura extends Module {
         viewDirty = false;
         offTargetSince = -1;
         resolvedOnce = false;
+        resolveFails = 0;
         blockFails = placeFails = breakTries = lostClicks = 0;
         blockedTicks = 0;
         holdTicks = 0;
@@ -943,13 +946,18 @@ public final class CrystalAura extends Module {
         // the state it moves to re-solves next tick if it still needs to
         if (!paused && cycle != Cycle.BREAK_SENT
                 && (viewDirty || (viewEye != null && viewEye.distanceTo(mc.player.getEyePosition()) > 0.25))) {
-            view = solveView();
-            if (view == null) {
-                release(Reject.NO_VIEW.text, 20);
-                return;
+            Crosshair.Aim fresh = solveView();
+            if (fresh != null) {
+                view = fresh;
+                resolveFails = 0;
+            } else if (++resolveFails >= 5) {
+                // five ticks in a row with no view from where we now stand: give up, but never on a crystal of ours
+                noView();
+                if (mode == Mode.IDLE) return;
             }
+            // otherwise the last view is kept (strafing moves the eye every tick, and the next solve usually works)
         }
-        step(paused, finishing);
+        step(paused, mode == Mode.FINISH);
     }
 
     private int lastSearch;
@@ -1355,16 +1363,15 @@ public final class CrystalAura extends Module {
             offTargetSince = ticks;
             turnBudget = TurnModel.ticks(turn, 4, turnSpeed.high(), turnSpeed.low(), 30, pull.get() / 100.0) + 6;
         } else if (ticks - offTargetSince > turnBudget) {
-            if (resolvedOnce) {
-                release(Reject.NO_VIEW.text, 20);
-                return;
-            }
+            Crosshair.Aim fresh = resolvedOnce ? null : solveView();
             resolvedOnce = true;
-            view = solveView();
-            if (view == null) {
-                release(Reject.NO_VIEW.text, 20);
-                return;
+            if (fresh == null) {
+                // finishing our crystal keeps turning to the last view it had; anything else has been let go of
+                noView();
+                if (mode == Mode.IDLE) return;
+                fresh = view;
             }
+            view = fresh;
             offTargetSince = ticks;
             turn = Math.hypot(Mth.wrapDegrees(view.yaw() - mc.player.getYRot()), view.pitch() - mc.player.getXRot());
             turnBudget = TurnModel.ticks(turn, 4, turnSpeed.high(), turnSpeed.low(), 30, pull.get() / 100.0) + 6;
@@ -1379,18 +1386,57 @@ public final class CrystalAura extends Module {
         MouseSim.aim(view.yaw(), view.pitch(), profile(), false, pull.get() / 100.0);
     }
 
+    /**
+     * A view of the spot as it stands in our world right now. Once a block is down, whatever crystal stands on the base
+     * is what the ray has to meet: its box covers the base's top face, so a view of the bare base can't be found while
+     * one is there (ours appears in PLACE_SENT, before the cycle reaches ARMED). One that is gone from our world
+     * (Remove on hit, or someone else broke it) leaves the empty base. Null when no view works; the caller decides.
+     */
     private Crosshair.Aim solveView() {
-        viewDirty = false;
-        viewEye = mc.player.getEyePosition();
         Spot s = spot;
-        EndCrystal standing = cycle == Cycle.ARMED || cycle == Cycle.BREAK_SENT ? armed : null;
-        // gone from our world (Remove on hit, or someone else broke it): the view is the empty base's
-        if (standing != null && (standing.isRemoved() || mc.level.getEntity(standing.getId()) != standing)) standing = null;
-        BlockPos click = cycle == Cycle.NEED_BLOCK || cycle == Cycle.BLOCK_SENT ? s.clickBlock() : s.base();
-        net.minecraft.core.Direction face = cycle == Cycle.NEED_BLOCK || cycle == Cycle.BLOCK_SENT ? s.clickFace() : null;
+        boolean block = cycle == Cycle.NEED_BLOCK || cycle == Cycle.BLOCK_SENT;
+        EndCrystal standing = null;
+        if (!block) {
+            standing = armed != null && !armed.isRemoved() && mc.level.getEntity(armed.getId()) == armed ? armed : crystalOn(s.base());
+        }
+        BlockPos click = block ? s.clickBlock() : s.base();
+        net.minecraft.core.Direction face = block ? s.clickFace() : null;
         Crosshair.Aim a = views.solve(s.base(), click, face, standing);
-        if (a != null) spot = s.withView(a);
+        if (a != null) {
+            spot = s.withView(a);
+            // only a success settles it: a failed solve is tried again next tick from wherever the eye is then
+            viewDirty = false;
+            viewEye = mc.player.getEyePosition();
+        }
         return a;
+    }
+
+    /**
+     * No view of the spot can be found. A crystal of ours standing there, or a place or break of ours still in flight,
+     * is seen through first (FINISH breaks it, ignoring hurt time): walking away would leave a primed crystal by the
+     * opponent, or by us. Otherwise the spot is let go of and parked.
+     */
+    private void noView() {
+        EndCrystal c = crystalOn(spot.base());
+        boolean ours = cycle == Cycle.PLACE_SENT || cycle == Cycle.ARMED || cycle == Cycle.BREAK_SENT
+                || (c != null && ownIds.contains(c.getId()));
+        if (!ours) {
+            release(Reject.NO_VIEW.text, 20);
+            return;
+        }
+        if (mode == Mode.FINISH) { // already seeing it through: its own budget ends it
+            offTargetSince = -1;
+            return;
+        }
+        dbg("drop", "why", Reject.NO_VIEW.text + " (finishing our crystal first)");
+        dropWhy = Reject.NO_VIEW.text;
+        dropTick = ticks;
+        parked.put(spot.base(), ticks + 20);
+        mode = Mode.FINISH;
+        finishUntil = ticks + engine.latency.timeout() + 5;
+        resolveFails = 0;
+        offTargetSince = -1;
+        resolvedOnce = false;
     }
 
     private MouseSim.Profile profile() {
