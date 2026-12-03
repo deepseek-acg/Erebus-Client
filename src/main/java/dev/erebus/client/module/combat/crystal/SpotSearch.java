@@ -33,7 +33,7 @@ public final class SpotSearch {
     /** Most view solves per search. */
     static final int MAX_SOLVES = 3;
     /** A fresh obsidian spot must beat the best existing base by this much (outside a hit's free block). */
-    static final double OBSIDIAN_MARGIN = 2.0;
+    static final double OBSIDIAN_MARGIN = 1.0;
     /** The crosshair tolerance a turn is timed to, and MouseSim's easing for the turn model. */
     static final double TURN_TOLERANCE = 4, TURN_EASE = 30;
     /** Longest hurt-time hold (ticks). */

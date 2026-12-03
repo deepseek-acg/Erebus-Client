@@ -125,6 +125,13 @@ public final class CrystalAura extends Module {
     private final NumberSetting breakAttempts;
     private final BoolSetting removeOnHit;
     // timing
+    private final ModeSetting speed;
+    /** Set while Speed writes its preset, so the settings it changes don't flip it to Custom. */
+    private boolean applyingSpeed;
+    /** The spot being worked came from the no-other-spot obsidian fallback, so its block may still be placed. */
+    private boolean fallbackSpot;
+    /** Set during the fallback search pass: obsidian is offered even in After a hit. */
+    private boolean fallbackPass;
     private final RangeSetting breakReaction;
     private final NumberSetting settleTicks;
     private final BoolSetting waitOutHurt;
@@ -312,9 +319,10 @@ public final class CrystalAura extends Module {
                 + "damage and time). Never during your hit's knock-up.", 5, 0, 20, 0.5));
         maxTurn = add(new NumberSetting("Max turn", "Skip new spots that need the camera to turn more than this (degrees) from where you look.", 75, 15, 180, 5));
         obsidianMode = add(new ModeSetting("Place obsidian", "Never: only existing obsidian and bedrock. After a hit: one block for the "
-                + "opponent you just hit. When needed: also when no existing base is good enough.", "After a hit", "Never", "After a hit", "When needed"));
-        obsidianLimit = add(new NumberSetting("Obsidian limit", "Most obsidian blocks per 10 seconds when placing on its own. A hit's one block "
-                + "isn't counted.", 3, 1, 10, 1).visibleWhen(() -> !obsidianMode.is("Never")));
+                + "opponent you just hit, and a block whenever no existing obsidian or bedrock gives a usable spot. When needed: also "
+                + "when a new block would do clearly better than the existing ones.", "After a hit", "Never", "After a hit", "When needed"));
+        obsidianLimit = add(new NumberSetting("Obsidian limit", "Most obsidian blocks per 10 seconds when placing on its own (the no-spot "
+                + "fallback and When needed). A hit's one block isn't counted.", 3, 1, 10, 1).visibleWhen(() -> !obsidianMode.is("Never")));
 
         group("Breaking");
         breakMode = add(new ModeSetting("Break", "Own: only crystals it placed. Any: also crystals already standing near the opponent, "
@@ -326,17 +334,22 @@ public final class CrystalAura extends Module {
                 + "it, it's put back.", true));
 
         group("Timing");
+        speed = add(new ModeSetting("Speed", "How fast it crystals, all in one: sets Break reaction, Settle time, Wait out hurt time and "
+                + "Turn speed together. Gentle: unhurried, easiest on strict anticheats. Normal: the defaults. Fast: no break wait and "
+                + "quicker turns. Max: also breaks every crystal at once instead of holding it for the opponent's hurt time (more "
+                + "crystals, a little less damage each). Changing one of those settings by hand shows Custom.",
+                "Normal", "Gentle", "Normal", "Fast", "Max", "Custom")).onChange(this::applySpeed);
         breakReaction = add(new RangeSetting("Break reaction", "Ticks after a crystal appears before it's broken, picked at random in this "
-                + "range each time.", 0, 1, 0, 10, 1).unit(" ticks").legacy("break_delay", "break_delay"));
+                + "range each time.", 0, 1, 0, 10, 1).unit(" ticks").legacy("break_delay", "break_delay")).onChange(v -> speedEdited());
         settleTicks = add(new NumberSetting("Settle time", "Ticks the camera must be still on the target before a click after turning. 0 clicks "
-                + "as soon as the crosshair is on it; 1 is gentler on strict anticheats (NoCheatPlus).", 0, 0, 5, 1));
+                + "as soon as the crosshair is on it; 1 is gentler on strict anticheats (NoCheatPlus).", 0, 0, 5, 1)).onChange(v -> speedEdited());
         waitOutHurt = add(new BoolSetting("Wait out hurt time", "Hold a crystal's break until the opponent's hurt time is over when breaking "
-                + "sooner would do much less (double pops).", true));
+                + "sooner would do much less (double pops). Off breaks every crystal at once.", true)).onChange(v -> speedEdited());
 
         group("Camera");
         turnSpeed = add(new RangeSetting("Turn speed", "How fast the camera turns, in degrees per second: it starts at the high end and "
                 + "eases down to the low end as it lines up, so the last degrees don't crawl.", 200, 1800, 5, 3000, 5)
-                .unit("°/s").logScale().legacy("min_speed", "max_speed"));
+                .unit("°/s").logScale().legacy("min_speed", "max_speed")).onChange(v -> speedEdited());
         aimPoint = add(new ModeSetting("Aim point", "Where on the block or crystal to aim. Nearest: the smallest turn. Center: the middle. "
                 + "Random: anywhere that works.", "Nearest", "Nearest", "Center", "Random"));
         pull = add(new NumberSetting("Pull", "How strongly the camera is pulled to the spot. Low is a weak pull you can steer "
@@ -360,7 +373,14 @@ public final class CrystalAura extends Module {
         views = (base, click, face, standing) -> {
             solves++;
             boolean onBase = standing != null || PlaceRules.isBase(mc.level.getBlockState(base));
-            return Crosshair.solveSpot(base, onBase ? base : click, click, face, standing, aimMode(), EDGE_MARGIN, SPOT_LIFT);
+            Crosshair.Aim a = Crosshair.solveSpot(base, onBase ? base : click, click, face, standing, aimMode(), EDGE_MARGIN, SPOT_LIFT);
+            if (a == null && !onBase && standing == null) {
+                // a new block on the floor at your feet: the view down to its support passes under where the crystal will
+                // sit, so no one view clicks both. The block gets its own view; the crystal's is solved once the block is
+                // there (toEmpty marks the view for a re-solve). Without this, obsidian was never offered on flat ground.
+                a = Crosshair.solve(click, face, aimMode(), EDGE_MARGIN);
+            }
+            return a;
         };
         // there is one Crystal Aura: the mixins report to it through these
         CrystalEvents.sink = new CrystalEvents.Sink() {
@@ -778,8 +798,23 @@ public final class CrystalAura extends Module {
         }
         long start = DEBUG ? System.nanoTime() : 0;
         SearchResult r = engine.search(c);
-        if (DEBUG) engineNanos += System.nanoTime() - start;
         Spot found = r.best();
+        boolean viaFallback = false;
+        if (found == null && obsidianMode.is("After a hit") && findSlot(Items.OBSIDIAN) >= 0 && underObsidianLimit()) {
+            // no existing obsidian or bedrock gives a usable spot: look again, this time offering a new block
+            fallbackPass = true;
+            try {
+                SearchResult again = engine.search(c);
+                if (again.best() != null) {
+                    r = again;
+                    found = again.best();
+                    viaFallback = found.kind() == Kind.OBSIDIAN;
+                }
+            } finally {
+                fallbackPass = false;
+            }
+        }
+        if (DEBUG) engineNanos += System.nanoTime() - start;
         if (found == null) {
             boolean onHit = hitLive() && c.targets().get(0).entity() == hitTarget;
             String text = r.why() == null || r.why() == Reject.NONE ? "" : ": " + r.why().text;
@@ -809,6 +844,7 @@ public final class CrystalAura extends Module {
         }
         lookPending = true;
         engage(found);
+        fallbackSpot = viaFallback; // after engage: its block may go down even though After a hit wouldn't offer one
     }
 
     /** Takes a spot: the cycle starts where the spot's kind says. */
@@ -862,6 +898,8 @@ public final class CrystalAura extends Module {
         cycle = Cycle.EMPTY;
         armed = null;
         blockedTicks = 0;
+        // the block just went down: its view may have been the block click's alone, so solve the crystal's now
+        if (spot.kind() == Kind.OBSIDIAN) viewDirty = true;
         if (spot.kind() != Kind.BASE) spot = withKind(spot, Kind.BASE, null);
     }
 
@@ -1054,7 +1092,8 @@ public final class CrystalAura extends Module {
                     toEmpty();
                     return;
                 }
-                if (!obsidianAllowed(track)) {
+                // the fallback's block may go down: it was chosen because nothing else works
+                if (!obsidianAllowed(track) && !(fallbackSpot && underObsidianLimit())) {
                     release(null, 0);
                     return;
                 }
@@ -1467,6 +1506,7 @@ public final class CrystalAura extends Module {
 
     /** Lets go of the spot. {@code why} is shown for a moment; {@code park} > 0 keeps the base out of the search that long. */
     private void release(String why, int park) {
+        fallbackSpot = false;
         if (spot != null && park > 0) parked.put(spot.base(), ticks + park);
         if (why != null) {
             dropWhy = why;
@@ -1664,9 +1704,66 @@ public final class CrystalAura extends Module {
     private boolean obsidianAllowed(TargetTrack t) {
         if (obsidianMode.is("Never")) return false;
         if (hitLive() && t.entity() == hitTarget && !freeBlockUsed) return true;
-        if (obsidianMode.is("After a hit")) return false;
+        // After a hit also places a block when no existing base gives a usable spot (the fallback pass), within the limit
+        if (obsidianMode.is("After a hit") && !fallbackPass) return false;
+        return underObsidianLimit();
+    }
+
+    private boolean underObsidianLimit() {
         while (!obsidianTicks.isEmpty() && ticks - obsidianTicks.peekFirst() > OBSIDIAN_WINDOW) obsidianTicks.pollFirst();
         return obsidianTicks.size() < obsidianLimit.intValue();
+    }
+
+    // =====================================================================================================
+    // Speed
+    // =====================================================================================================
+
+    /** Writes the chosen Speed into the settings it stands for (Custom leaves them as they are). */
+    private void applySpeed(String v) {
+        if (applyingSpeed || breakReaction == null || turnSpeed == null) return; // still being built
+        double[] p = speedPreset(v);
+        if (p == null) return;
+        applyingSpeed = true;
+        try {
+            breakReaction.set(new RangeSetting.Range(p[0], p[1]));
+            settleTicks.set(p[2]);
+            waitOutHurt.set(p[3] > 0);
+            turnSpeed.set(new RangeSetting.Range(p[4], p[5]));
+        } finally {
+            applyingSpeed = false;
+        }
+    }
+
+    /** One of the settings Speed covers changed: show the preset it now matches, or Custom. */
+    private void speedEdited() {
+        if (applyingSpeed || speed == null || breakReaction == null || settleTicks == null || waitOutHurt == null || turnSpeed == null) return;
+        String match = "Custom";
+        for (String name : new String[]{"Gentle", "Normal", "Fast", "Max"}) {
+            double[] p = speedPreset(name);
+            if (breakReaction.low() == p[0] && breakReaction.high() == p[1] && settleTicks.get() == p[2]
+                    && waitOutHurt.get() == (p[3] > 0) && turnSpeed.low() == p[4] && turnSpeed.high() == p[5]) {
+                match = name;
+                break;
+            }
+        }
+        if (match.equals(speed.get())) return;
+        applyingSpeed = true;
+        try {
+            speed.set(match);
+        } finally {
+            applyingSpeed = false;
+        }
+    }
+
+    /** {break reaction low, high, settle, hold for hurt time (1/0), turn speed low, high}, or null for Custom. */
+    private static double[] speedPreset(String name) {
+        return switch (name) {
+            case "Gentle" -> new double[]{1, 2, 1, 1, 150, 1200};
+            case "Normal" -> new double[]{0, 1, 0, 1, 200, 1800};
+            case "Fast" -> new double[]{0, 0, 0, 1, 300, 2600};
+            case "Max" -> new double[]{0, 0, 0, 0, 400, 3000};
+            default -> null;
+        };
     }
 
     // =====================================================================================================
