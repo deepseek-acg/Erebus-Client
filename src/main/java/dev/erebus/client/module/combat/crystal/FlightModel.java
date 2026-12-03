@@ -32,9 +32,11 @@ public final class FlightModel {
     }
 
     /**
-     * One tick: move by v (landing: y = floor, vy = 0, onGround), then air: {@code vy = (vy − 0.08)·0.98},
-     * {@code vx,vz ·0.91}; ground: {@code vx,vz ·0.546}. A body on the ground keeps vy = 0 rather than vanilla's
-     * −0.0784 per tick, which the collision cancels anyway.
+     * One tick: move by v (landing: y = floor, vy = 0, onGround), then {@code vy = (vy − 0.08)·0.98} in the air, and
+     * horizontal drag picked from the ground state <i>before</i> the move, as {@code travelInAir} reads its friction before
+     * moving (MC LivingEntity.java:2348-2349, applied at :2367): {@code ·0.546} (friction 0.6 × 0.91) when the step starts
+     * on the ground, so on a take-off tick, and {@code ·0.91} when it starts in the air, so on a landing tick. A body on the
+     * ground keeps vy = 0 rather than vanilla's −0.0784 per tick, which the collision cancels anyway.
      */
     public static State step(State s, Floor floor) {
         double nx = s.x + s.vx, nz = s.z + s.vz, ny = s.y + s.vy;
@@ -49,8 +51,9 @@ public final class FlightModel {
                 ground = true;
             }
         }
-        if (ground) return new State(nx, ny, nz, s.vx * GROUND_DRAG_H, 0, s.vz * GROUND_DRAG_H, true);
-        return new State(nx, ny, nz, s.vx * AIR_DRAG_H, (vy - GRAVITY) * AIR_DRAG_Y, s.vz * AIR_DRAG_H, false);
+        double h = s.onGround() ? GROUND_DRAG_H : AIR_DRAG_H;
+        if (ground) return new State(nx, ny, nz, s.vx * h, 0, s.vz * h, true);
+        return new State(nx, ny, nz, s.vx * h, (vy - GRAVITY) * AIR_DRAG_Y, s.vz * h, false);
     }
 
     /** {@link #step} repeated {@code ticks} times (none for 0 or less). */

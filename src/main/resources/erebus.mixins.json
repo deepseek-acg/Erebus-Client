@@ -29,7 +29,8 @@
     "KnockbackMixin",
     "MinecraftAccess",
     "CrystalPacketsMixin",
-    "KeyMappingAccess"
+    "KeyMappingAccess",
+    "LocalPlayerAccess"
   ],
   "injectors": {
     "defaultRequire": 1

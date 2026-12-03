@@ -478,7 +478,7 @@ public final class CrystalAura extends Module {
         // a hit made with the aura's own hotbar swap in hand is still the player's hit: its obsidian isn't a weapon
         if (requireWeapon.get() && !holdingWeapon(handItem()) && !ownSwapHeld()) return;
         boolean sprintCharged = mc.player.isSprinting() && mc.player.getAttackStrengthScale(0.5f) > 0.9f;
-        pendingHit = new KnockbackPrior.Hit(mc.player.getX(), mc.player.getZ(), mc.player.yRotO, sprintCharged,
+        pendingHit = new KnockbackPrior.Hit(mc.player.getX(), mc.player.getZ(), ((dev.erebus.client.mixin.LocalPlayerAccess) mc.player).erebus$yRotLast(), sprintCharged,
                 WeaponMath.knockbackLevel(mc.player.getMainHandItem(), mc.player));
         pendingSwordF = WeaponMath.hitF(mc.player, WeaponMath.crit(mc.player));
         pendingHitTarget = le;

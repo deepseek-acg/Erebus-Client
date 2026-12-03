@@ -38,6 +38,8 @@ public final class TargetTrack {
     private int serverFeetTick;
     private Vec3 serverVel = Vec3.ZERO;
     private boolean onGround;
+    // the ground flag before the latest move: vanilla picks the move's horizontal drag from it
+    private boolean groundBeforeMove;
     private float hpTotal;
     private Protection protection;
     private int victimRtt;
@@ -94,6 +96,7 @@ public final class TargetTrack {
         } else if (pos.distanceToSqr(serverFeet) > 1e-10) {
             int dt = Math.max(1, Math.min(STALE_TICKS, now - serverFeetTick));
             serverVel = pos.subtract(serverFeet).scale(1.0 / dt);
+            groundBeforeMove = onGround;
             serverFeet = pos;
             serverFeetTick = now;
         } else if (now - serverFeetTick > STALE_TICKS) {
@@ -156,21 +159,24 @@ public final class TargetTrack {
 
     /**
      * Our melee hit at client tick {@code tick} (committed at AttackMixin TAIL). Sets the hurt window provisionally and,
-     * when the hit lifts (a fresh hit, or one inside the window that beats lastHurt and carries extra knockback: only
-     * {@code causeExtraKnockback} runs then, MC LivingEntity.java:1268, Player.java:980-982), the lift prior.
+     * when the hit lifts ({@link KnockbackPrior#applies}: a fresh unblocked hit; for a mob also one inside the window that
+     * beats lastHurt), the lift prior. A hit a raised shield takes whole still starts a window, with lastHurt 0
+     * (f is 0 after the block, MC LivingEntity.java:1182-1184, 1207-1209).
      */
     public void ourHit(int tick, KnockbackPrior.Hit hit, float swordF, Latency lat) {
-        boolean fresh = window.freshAt(tick);
-        boolean extra = fresh || (!Float.isNaN(window.lastHurt()) && swordF > window.lastHurt());
-        provisional(tick, swordF);
         Protection p = protection != null ? protection : Protection.of(e, resistanceGuess, false);
+        boolean fresh = window.freshAt(tick);
+        boolean beats = !Float.isNaN(window.lastHurt()) && swordF > window.lastHurt();
+        boolean blocked = p.shieldBlocks(new Vec3(hit.attackerX(), serverFeet.y, hit.attackerZ()), serverFeet);
+        KnockbackPrior.Applies kb = KnockbackPrior.applies(e instanceof Player, fresh, beats, blocked);
+        provisional(tick, blocked ? 0f : swordF);
         boolean newLift = hitTick == NEVER || landed || onGround;
         hitTick = tick;
         hitVictimRtt = victimRtt;
-        if (fresh || extra) {
+        if (kb.any()) {
             preHitFeet = serverFeet;
             Vec3 v0 = onGround ? Vec3.ZERO : serverVel;
-            priorVelocity = KnockbackPrior.velocity(serverFeet, v0, onGround, hit, p.knockbackResistance(), fresh, extra);
+            priorVelocity = KnockbackPrior.velocity(serverFeet, v0, onGround, hit, p.knockbackResistance(), kb.hurt(), kb.extra());
         } else {
             priorVelocity = null;
             if (preHitFeet == null) preHitFeet = serverFeet;
@@ -207,6 +213,11 @@ public final class TargetTrack {
     /** Client tick at which {@link #serverFeet} last changed. */
     public int serverFeetTick() {
         return serverFeetTick;
+    }
+
+    /** The ground flag the body had before its latest move (the drag that move's velocity gets next). */
+    boolean groundBeforeMove() {
+        return groundBeforeMove;
     }
 
     /** The ground flag from the last move packet. */

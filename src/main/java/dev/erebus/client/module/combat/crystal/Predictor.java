@@ -41,9 +41,11 @@ public final class Predictor {
         boolean observedLift = (t.liftObserved() && !t.landed() && !t.onGround()) || (!t.onGround() && vel.y > 0.05);
         Vec3 prior = t.priorVelocity();
         if (observedLift) {
-            // the measured velocity is the one already used for the last move: gravity and drag come first
-            FlightModel.State s = new FlightModel.State(feet.x, feet.y, feet.z, vel.x * FlightModel.AIR_DRAG_H,
-                    (vel.y - FlightModel.GRAVITY) * FlightModel.AIR_DRAG_Y, vel.z * FlightModel.AIR_DRAG_H, false);
+            // the measured velocity is the one already used for the last move: gravity and drag come first, the drag
+            // picked from the ground state before that move (a take-off tick drags like the ground, MC LivingEntity.java:2348)
+            double h = t.groundBeforeMove() ? FlightModel.GROUND_DRAG_H : FlightModel.AIR_DRAG_H;
+            FlightModel.State s = new FlightModel.State(feet.x, feet.y, feet.z, vel.x * h,
+                    (vel.y - FlightModel.GRAVITY) * FlightModel.AIR_DRAG_Y, vel.z * h, false);
             end = FlightModel.advance(s, k, floor);
         } else if (prior != null && t.hitTick() != TargetTrack.NEVER && !t.liftObserved() && !t.landed()
                 && now - t.hitTick() <= 15 + t.hitVictimRtt() + 1) {

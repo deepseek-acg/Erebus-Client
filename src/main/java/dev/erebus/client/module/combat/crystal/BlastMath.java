@@ -17,7 +17,7 @@ public final class BlastMath {
 
     /**
      * {@code ExplosionDamageCalculator.getEntityDamageAmount} (MC ExplosionDamageCalculator.java:31-37): 0 when
-     * {@code distToFeet > 2·power} (the entity isn't hit at all, ServerExplosion.java:182); otherwise
+     * {@code distToFeet > 2·power} (the entity isn't hit at all, ServerExplosion.java:183); otherwise
      * {@code (i²+i)/2·7·2·power + 1} with {@code i = (1 − dist/(2·power))·exposure}. Inside the radius the result is at
      * least 1, even with no exposure.
      */
