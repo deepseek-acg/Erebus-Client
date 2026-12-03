@@ -312,12 +312,13 @@ public final class TriggerBot extends Module {
         boolean onAim = aimedAt(aim);
         return switch (shot) {
             // a full hit: on them, charged (so the game counts the crit), and not held for it
-            case HIT -> onAim && charge() >= CHARGED && !holdingCrit() && HitSelect.allows(aim, false);
+            case HIT -> onAim && charge() >= CHARGED && !holdingCrit() && !ShieldBreaker.busyWith(aim) && HitSelect.allows(aim, false);
             // early: on them, held while Wait for crit holds the click or the swing still has to charge, or at them
             // past your reach
             case EARLY -> onAim && !holdingCrit()
                     && (mc.player.onGround() || !waitForCrit.get() || charge() >= CHARGED
                             || !critPossible() || critWaitTicks >= critWait.intValue() || comboed())
+                    && !ShieldBreaker.busyWith(aim) // the shield would eat it: the axe hit comes first
                     && HitSelect.allows(aim, false) // Hit Select holds it: wait rather than spend the click
                     || (freeSwing() && aimOff <= 0);
             // a miss: a swing beside their body, with nothing else under the crosshair for it to land on
