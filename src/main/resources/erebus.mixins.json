@@ -27,7 +27,9 @@
     "ActivityPacketsMixin",
     "AttackMixin",
     "KnockbackMixin",
-    "MinecraftAccess"
+    "MinecraftAccess",
+    "CrystalPacketsMixin",
+    "KeyMappingAccess"
   ],
   "injectors": {
     "defaultRequire": 1

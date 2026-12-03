@@ -1,0 +1,63 @@
+package dev.erebus.client.util;
+
+import it.unimi.dsi.fastutil.ints.IntList;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Player;
+
+/**
+ * What Crystal Aura has to hear about as it happens: the attack calls the game makes (before and after its attack
+ * packet goes out), entity removals, the server's time packets and teleports. Kept free of module classes, like
+ * {@link BlockChanges}, so the mixins that feed it can't load the module early; the module installs its {@link Sink}.
+ *
+ * <p>Every call arrives on the game thread: the attack hooks run inside the game's key handling, and the packet hooks
+ * run on the handler's way out, after it has made sure it is on the game thread.
+ */
+public final class CrystalEvents {
+    public interface Sink {
+        /** {@code MultiPlayerGameMode.attack} was entered: the attack packet is about to go out. */
+        void attackStart(Player p, Entity target);
+
+        /** {@code MultiPlayerGameMode.attack} returned: the attack packet really was sent. */
+        void attackSent(Player p, Entity target);
+
+        /** The server removed these entities. */
+        void removed(IntList ids);
+
+        /** One of the server's time packets (it sends one every 20 of its ticks). */
+        void time(long gameTime);
+
+        /** The server moved the player (a teleport or a setback). */
+        void teleported();
+    }
+
+    /** The one listener, set by Crystal Aura when it is created. */
+    public static volatile Sink sink;
+
+    private CrystalEvents() {
+    }
+
+    public static void attackStart(Player p, Entity target) {
+        Sink s = sink;
+        if (s != null) s.attackStart(p, target);
+    }
+
+    public static void attackSent(Player p, Entity target) {
+        Sink s = sink;
+        if (s != null) s.attackSent(p, target);
+    }
+
+    public static void removed(IntList ids) {
+        Sink s = sink;
+        if (s != null) s.removed(ids);
+    }
+
+    public static void time(long gameTime) {
+        Sink s = sink;
+        if (s != null) s.time(gameTime);
+    }
+
+    public static void teleported() {
+        Sink s = sink;
+        if (s != null) s.teleported();
+    }
+}

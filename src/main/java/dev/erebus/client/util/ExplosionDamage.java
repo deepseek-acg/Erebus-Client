@@ -195,7 +195,7 @@ public final class ExplosionDamage {
     }
 
     /** Fraction (0..1) of sample points on the box with a clear line to the blast, like the game's exposure. */
-    private static double exposure(Vec3 source, AABB box, BlockPos extraSolid, BlockPos ignoredSolid) {
+    public static double exposure(Vec3 source, AABB box, BlockPos extraSolid, BlockPos ignoredSolid) {
         Minecraft mc = Minecraft.getInstance();
         double sx = 1.0 / ((box.maxX - box.minX) * 2 + 1);
         double sy = 1.0 / ((box.maxY - box.minY) * 2 + 1);
