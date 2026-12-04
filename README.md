@@ -59,7 +59,8 @@ To start a development client:
   or the whole message. The sidebar shows how many came in since you last looked.
 - **Client** has the menu scale, menu keybind and general preferences, the World tags settings and
   **Also in chat**.
-- **Macro Editor** builds your own macros: a key or game event, then the steps it runs, as a list or a node graph (below).
+- **Macro Editor** builds your own macros: a key or game event, then the steps it runs, as a list, a node graph or, in
+  **ELI5 mode**, colorful snap-together blocks (below).
 
 ### Messages and notifications
 
@@ -189,6 +190,25 @@ at the top, each step a node wired to the next, an If's or Repeat's body branchi
 wires back to itself). Drag a step from the palette on the left onto a wire to add it, drag a node to move it
 (into an If or Repeat too), or onto the bin to delete it; drag empty space, or use the wheel, to pan. **Duplicate**
 copies the picked macro into a new one with no key.
+
+**ELI5 mode** (the button at the top of the editor, or the switch on the Macro Editor page) turns the editor into a
+bright block editor for beginners. The macro becomes a stack of colorful blocks that snap together like jigsaw
+pieces, under a green **when** block that says what starts it ("when I press R", "when I get hurt"):
+
+- Each step is a block in its family's color, worded in plain English with its values in white bubbles: **Do**
+  (blue: "hit!", "use my item", "jump!", "hold slot 3"), **Control** (orange: "wait 4 ticks", "if player in 3
+  blocks then", "repeat 5 times", "wait until", "stop this macro"), **Math** (red: "set x to 1"), **Mods** (purple:
+  "flip Fullbright", "set Trigger Bot Miss chance to 5", "do macro") and **Talk** (pink: "say Hello!").
+- An If or a Repeat is a C-shaped block that wraps the blocks it runs.
+- Pick a family on the left strip, then drag a block into the stack: a grey shadow shows where it will snap.
+  Drag a block in the stack to move it (along with whatever it wraps), and drop it back on the palette to throw it
+  away. Click a block to change it on the right, or the green block for the macro's name, start and key.
+- The right panel shows the clicked block's settings first, in plain words ("How long", "Mostly near the middle",
+  "+ Test").
+- On a window narrower than 600 GUI pixels, the macro list makes room for the blocks: a picker and a **+** button
+  in the header choose and make macros.
+
+The macros are the same ones either way, so you can switch back and forth at any time.
 
 **Import / export** (under the list) copies the picked macro or all of them to the clipboard as text, saves the
 picked one to `config/erebus/macros/`, and imports from the clipboard or from every file in that folder.

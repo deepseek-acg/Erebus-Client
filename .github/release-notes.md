@@ -2,6 +2,14 @@ Erebus for Minecraft **1.21.11** (Fabric).
 
 **Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11. Requires Fabric Loader 0.20+ and Java 21. Open the dashboard with Right Shift.
 
+### New in 0.9.9
+- **ELI5 mode for the Macro Editor.** Press **ELI5 mode** at the top of the editor, or flip the switch on the Macro Editor page, and the editor becomes a bright, playful block editor for beginners:
+  - **Blocks:** a macro is a stack of colorful blocks that snap together like jigsaw pieces, under a green **when** block that says what starts it ("when I press R").
+  - **Plain words:** each step says what it does ("hit!", "wait 4 ticks", "if player in 3 blocks then", "say Hello!"), with its values in white bubbles. An If or a Repeat wraps its blocks in a C shape.
+  - **Families:** the blocks come in five color-coded families (Do, Control, Math, Mods, Talk).
+  - **Drag and drop:** drag blocks in from the palette, drag them around the stack, and drop them back on the palette to throw them away. Click a block to change it in the panel on the right, which is worded for beginners too.
+  - It's the same macros either way: switch back to the normal editor whenever you like.
+
 ### New in 0.9.8
 - **Auto Pot** (Combat, new). Throws splash potions at your feet for you.
   - **Healing:** Instant Health when your health drops to **Health** (10 half hearts), enough potions to get back to about **Heal to**, up to **Max per go** in one look down. It waits for its potion to land before deciding again, so one drop never gets two goes.

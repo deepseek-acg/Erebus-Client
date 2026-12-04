@@ -43,6 +43,16 @@ public final class ClientSettings {
             "When a HUD element would cover another one, or the hotbar, hearts, food, potion icons or the chat box, it slides out of "
             + "the way (away from its screen edge) and back when there's room again.", true);
 
+    public final BoolSetting eli5 = new BoolSetting("ELI5 mode",
+            "Turns the Macro Editor into a playful block editor for beginners: colorful blocks that snap together like a "
+            + "jigsaw, a \"when\" block on top for what starts the macro, and plain words everywhere. The macros are the "
+            + "same either way, so it can be switched back and forth at any time.", false);
+
+    /** The Macro Editor's own preferences, shown on its dashboard page and switched in the editor's header. */
+    public List<Setting<?>> macroSettings() {
+        return List.of(eli5);
+    }
+
     public List<Setting<?>> interfaceSettings() {
         return List.of(uiScale, menuKeyCloses, clickSounds, rememberPage, betterVisuals, hudApart);
     }
@@ -59,6 +69,7 @@ public final class ClientSettings {
     public List<Setting<?>> all() {
         List<Setting<?>> l = new java.util.ArrayList<>(interfaceSettings());
         l.addAll(messageSettings());
+        l.addAll(macroSettings());
         l.addAll(tagSettings());
         return l;
     }

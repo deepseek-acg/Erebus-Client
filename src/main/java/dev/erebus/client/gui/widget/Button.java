@@ -18,6 +18,13 @@ public class Button extends Widget {
     /** A brief flash when clicked. */
     private final Anim press = new Anim(0f, 9f);
     private dev.erebus.client.render.font.Icon icon;
+    private String tooltip;
+
+    /** A description shown in a bubble while the mouse is over the button. */
+    public Button tooltip(String text) {
+        this.tooltip = text;
+        return this;
+    }
 
     public Button icon(dev.erebus.client.render.font.Icon icon) {
         this.icon = icon;
@@ -49,6 +56,7 @@ public class Button extends Widget {
     public void render(Ui ui, int mx, int my) {
         boolean hot = contains(mx, my);
         if (hot) ui.cursor(CursorTypes.POINTING_HAND);
+        if (hot && tooltip != null) ui.tooltip(this, tooltip);
         float h = hover.update(ui.dt);
         hover.target(hot ? 1f : 0f);
         boolean on = active.get();

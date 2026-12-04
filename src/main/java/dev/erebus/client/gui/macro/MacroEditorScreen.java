@@ -71,6 +71,11 @@ public final class MacroEditorScreen extends UiScreen {
     }
 
     @Override
+    protected dev.erebus.client.theme.Theme screenTheme() {
+        return Eli5.on() ? Eli5.theme() : null;
+    }
+
+    @Override
     protected boolean fullWindow() {
         return true;
     }
@@ -101,8 +106,27 @@ public final class MacroEditorScreen extends UiScreen {
     // Layout
     // =====================================================================================================
 
+    /** Whether this build is in ELI5 mode (read once per build, so one layout never mixes the two). */
+    private boolean kid;
+
+    /** The normal editor's words, or the ELI5 mode's. */
+    private String w(String grown, String eli5) {
+        return kid ? eli5 : grown;
+    }
+
+    private void toggleEli5() {
+        Erebus.client().eli5.toggle();
+        Erebus.config().save();
+        rebuild();
+    }
+
     @Override
     protected void build() {
+        kid = Eli5.on();
+        if (kid) {
+            buildEli5();
+            return;
+        }
         // the columns shrink on a narrow window rather than running off it; the pane on the right keeps enough for a
         // slider and a value even at the smallest GUI sizes
         int sideW = Math.max(96, Math.min(188, width / 4));
@@ -119,8 +143,8 @@ public final class MacroEditorScreen extends UiScreen {
             int tx = 24 + ui.textBold("Macro Editor", 24, 9, ui.theme.text());
             int n = Macros.all().size();
             String sub = n + (n == 1 ? " macro" : " macros") + "  ·  a trigger runs a macro, a macro runs its steps";
-            // up to the two header buttons (Done and the view toggle) and nothing past them
-            int room = self.width - (tx + 10) - (GAP + 54 + 6 + 84 + 8);
+            // up to the header buttons (Done, the view toggle and ELI5 mode) and nothing past them
+            int room = self.width - (tx + 10) - (GAP + 54 + 6 + 84 + 6 + 66 + 8);
             if (room > 24) ui.text(ui.ellipsize(sub, room), tx + 10, 9, ui.theme.dim());
         }));
         root.add(new Button(width - GAP - 54, 5, 54, 18, "Done", Button.Style.SECONDARY, this::onClose));
@@ -128,6 +152,8 @@ public final class MacroEditorScreen extends UiScreen {
             graphView = !graphView;
             rebuild();
         }).icon(graphView ? Icon.GRID : Icon.SLIDERS));
+        root.add(new Button(width - GAP - 54 - 6 - 84 - 6 - 66, 5, 66, 18, "ELI5 mode", Button.Style.SECONDARY, this::toggleEli5)
+                .tooltip(Erebus.client().eli5.description));
 
         root.add(panel(GAP, TOP + GAP, sideW, h));
         macroList(GAP, TOP + GAP, sideW, h);
@@ -151,13 +177,77 @@ public final class MacroEditorScreen extends UiScreen {
         properties(rightX, TOP + GAP, rightW, h);
     }
 
+    /**
+     * The ELI5 layout: a bright header, the macros on the left when the window has room (else a picker in the header),
+     * the block canvas in the middle and the picked block's settings, in plain words, on the right.
+     */
+    private void buildEli5() {
+        boolean wide = width >= 600;
+        int sideW = wide ? Math.max(110, Math.min(170, width / 6)) : 0;
+        int propsW = Math.max(132, Math.min(240, width / 4));
+        int h = Math.max(80, height - TOP - GAP * 2);
+        int cx = wide ? GAP + sideW + GAP : GAP;
+        int px = width - GAP - propsW;
+        int cw = Math.max(120, px - GAP - cx);
+
+        root.add(new Drawable(0, 0, width, height, (ui, self, mx, my) -> ui.rect(0, 0, self.width, self.height, ui.theme.background())));
+        int doneX = width - GAP - 48;
+        int eli5X = doneX - 6 - 70;
+        int pickW = wide ? 0 : Math.max(70, Math.min(140, eli5X - 6 - 24 - 6 - 132));
+        int pickX = eli5X - 6 - 22 - 4 - pickW;
+        root.add(new Drawable(0, 0, width, TOP, (ui, self, mx, my) -> {
+            ui.rect(0, 0, self.width, self.height, ui.theme.header());
+            // a crayon-box strip of every block family's color along the bottom
+            Eli5.Family[] fams = Eli5.Family.values();
+            int seg = (self.width + fams.length) / (fams.length + 1);
+            ui.rect(0, self.height - 3, seg, 3, Eli5.WHEN);
+            for (int i = 0; i < fams.length; i++) ui.rect(seg * (i + 1), self.height - 3, seg, 3, fams[i].color);
+            ui.round(7, 6, 15, 15, 5, Eli5.WHEN);
+            ui.icon(Icon.FLAG, 10.5f, 9.5f, 8, 0xFFFFFFFF);
+            int tx = 28 + ui.textBold("Macro Editor", 28, 9, ui.theme.text());
+            int end = wide ? eli5X - 8 : pickX - 8;
+            String sub = "snap blocks together to teach your player tricks!";
+            if (end - tx - 10 > 120) ui.text(ui.ellipsize(sub, end - tx - 10), tx + 10, 9, ui.theme.dim());
+        }));
+        root.add(new Button(doneX, 5, 48, 17, "Done", Button.Style.PRIMARY, this::onClose));
+        root.add(new Button(eli5X, 5, 70, 17, "ELI5 mode", Button.Style.SECONDARY, this::toggleEli5).active(() -> true)
+                .tooltip("Back to the normal editor. Your macros stay just the same."));
+        if (!wide) { // no room for the list: pick the macro up here
+            List<Macro> all = Macros.all();
+            root.add(new CycleButton(pickX, 6, pickW, 16, () -> macro == null ? "(no macros)" : macro.displayName(), dir -> {
+                if (all.isEmpty()) return;
+                int i = Math.max(0, all.indexOf(macro));
+                select(all.get(Math.floorMod(i + dir, all.size())));
+            }));
+            root.add(new Button(pickX + pickW + 4, 5, 22, 17, "", Button.Style.SECONDARY, this::createMacro).icon(Icon.PLUS)
+                    .tooltip("Make a new macro"));
+        }
+
+        if (wide) {
+            root.add(panel(GAP, TOP + GAP, sideW, h));
+            macroList(GAP, TOP + GAP, sideW, h);
+        }
+        if (macro != null) {
+            root.add(new BlockCanvas(cx, TOP + GAP, cw, h, macro, step, this::select, picked -> {
+                step = picked;
+                rebuild();
+            }, this::depthOfList));
+        } else {
+            root.add(panel(cx, TOP + GAP, cw, h));
+            root.add(new TextBlock(cx + 14, TOP + GAP + 14, cw - 28, "No macros yet! Press the + "
+                    + (wide ? "New macro button on the left" : "button at the top") + " to make your first one.", TextBlock.Tone.DIM));
+        }
+        root.add(panel(px, TOP + GAP, propsW, h));
+        properties(px, TOP + GAP, propsW, h);
+    }
+
     /** The macros: pick one with a left click, turn it on or off with a right click. */
     private void macroList(int x, int y, int w, int h) {
         ScrollPanel list = root.add(new ScrollPanel(x, y, w, h)).key("macro-list");
         int lx = x + 8;
         int lw = w - 16;
         int ly = y + 8;
-        list.add(heading(lx, ly, lw, "Macros"));
+        list.add(heading(lx, ly, lw, w("Macros", "My macros")));
         ly += 16;
         list.add(new Button(lx, ly, lw, 18, "New macro", Button.Style.PRIMARY, this::createMacro).icon(Icon.PLUS));
         ly += 24;
@@ -170,7 +260,8 @@ public final class MacroEditorScreen extends UiScreen {
         ly += 24;
         Glide glide = list.add(new Glide("macro-glide", lx - 2, ly, lw + 4, 21));
         if (Macros.all().isEmpty()) {
-            TextBlock tb = list.add(new TextBlock(lx, ly + 2, lw, "No macros yet. Press New macro, then add the steps it should run.", TextBlock.Tone.DIM));
+            TextBlock tb = list.add(new TextBlock(lx, ly + 2, lw, w("No macros yet. Press New macro, then add the steps it should run.",
+                    "No macros yet. Press New macro to make one!"), TextBlock.Tone.DIM));
             ly += tb.height + 10;
         }
         for (Macro m : Macros.all()) {
@@ -179,7 +270,8 @@ public final class MacroEditorScreen extends UiScreen {
             list.add(new ListRow(lx - 2, ly, lw + 4, 21, m.displayName(), () -> row == macro, () -> row.enabled,
                     () -> select(row), () -> Macros.toggle(row)).glided()
                     .trailing(() -> row.key >= 0 ? dev.erebus.client.setting.KeybindSetting.keyName(row.key) : row.stepCount())
-                    .tooltip(row.stepCount() + " · left click to edit it, right click to turn it on or off."));
+                    .tooltip(w(row.stepCount() + " · left click to edit it, right click to turn it on or off.",
+                            "Left click to change it, right click to switch it on or off.")));
             ly += 22;
         }
         ly += 6;
@@ -187,13 +279,13 @@ public final class MacroEditorScreen extends UiScreen {
                 ui.text(ui.ellipsize("Saved to config/erebus/macros.json", self.width), self.x, self.y, ui.theme.dim())));
         ly += 18;
         // the user variables every macro shares, live: what a Set step wrote, so a macro can be watched while it runs
-        list.add(heading(lx, ly, lw, "Variables"));
+        list.add(heading(lx, ly, lw, w("Variables", "Numbers")));
         ly += 16;
         int rows = Math.max(3, Math.min(Macros.VARS_MAX, Macros.vars().size()));
         list.add(new Drawable(lx, ly, lw, rows * 11, (ui, self, mx, my) -> {
             int yy = self.y;
             if (Macros.vars().isEmpty()) {
-                ui.text(ui.ellipsize("None yet: a Set variable step makes one.", self.width), self.x, yy, ui.theme.dim());
+                ui.text(ui.ellipsize(w("None yet: a Set variable step makes one.", "None yet: a set block makes one."), self.width), self.x, yy, ui.theme.dim());
                 return;
             }
             for (var e : Macros.vars().entrySet()) {
@@ -204,7 +296,7 @@ public final class MacroEditorScreen extends UiScreen {
             }
         }));
         ly += rows * 11 + 6;
-        list.add(new Button(lx, ly, Math.min(lw, 110), 16, "Reset variables", Button.Style.GHOST, () -> {
+        list.add(new Button(lx, ly, Math.min(lw, 110), 16, w("Reset variables", "Forget numbers"), Button.Style.GHOST, () -> {
             Macros.resetVars();
             rebuild();
         }));
@@ -289,7 +381,8 @@ public final class MacroEditorScreen extends UiScreen {
         int pw = Math.max(60, w - 24);
         int py = y + 10;
         if (macro == null) {
-            pane.add(new TextBlock(px, py + 2, pw, "Pick a macro on the left, or press New macro to start one.", TextBlock.Tone.DIM));
+            pane.add(new TextBlock(px, py + 2, pw, w("Pick a macro on the left, or press New macro to start one.",
+                    "Make a new macro to start!"), TextBlock.Tone.DIM));
             return;
         }
         pane.add(new Drawable(px, py, pw, 16, (ui, self, mx, my) -> {
@@ -298,7 +391,27 @@ public final class MacroEditorScreen extends UiScreen {
         }));
         py += 22;
 
-        py = SettingsBuilder.section(pane, "Macro", px, py, pw);
+        if (kid && step != null) { // the block just clicked first: a kid won't scroll down to find it
+            py = stepSection(pane, px, py, pw);
+            macroSection(pane, px, py + 6, pw);
+            return;
+        }
+        py = macroSection(pane, px, py, pw);
+
+        if (step == null) {
+            TextBlock tb = pane.add(new TextBlock(px, py, pw, macro.steps.isEmpty()
+                    ? w("Add a step in the middle column to give the macro something to do.",
+                    "Drag blocks into the middle to give your macro something to do.")
+                    : w("Pick a step in the middle column to edit it.", "Click a block in the middle to change it."), TextBlock.Tone.DIM));
+            return;
+        }
+
+        stepSection(pane, px, py, pw);
+    }
+
+    /** The macro's own fields: name, what starts it, its key, on/off, repeat and delete. */
+    private int macroSection(ScrollPanel pane, int px, int py, int pw) {
+        py = SettingsBuilder.section(pane, w("Macro", "Your macro"), px, py, pw);
         pane.add(caption(px, py, pw, "Name"));
         py += 14;
         pane.add(new TextField(px, py, pw, 18, macro.displayName(), "Macro name", Macro.NAME_MAX)
@@ -308,9 +421,9 @@ public final class MacroEditorScreen extends UiScreen {
                     rebuild();
                 }));
         py += 24;
-        pane.add(caption(px, py, pw, "Runs when"));
+        pane.add(caption(px, py, pw, w("Runs when", "It starts when")));
         py += 14;
-        pane.add(new CycleButton(px, py, Math.min(pw, 190), 16, () -> macro.trigger.label, dir -> {
+        pane.add(new CycleButton(px, py, Math.min(pw, 190), 16, () -> kid ? Eli5.trigger(macro.trigger) : macro.trigger.label, dir -> {
             Macro.Trigger[] all = Macro.Trigger.values();
             macro.trigger = all[Math.floorMod(macro.trigger.ordinal() + dir, all.length)];
             if (macro.trigger == Macro.Trigger.INTERVAL && macro.triggerValue < 1) macro.triggerValue = 20;
@@ -318,12 +431,12 @@ public final class MacroEditorScreen extends UiScreen {
             rebuild();
         }));
         py += 20;
-        TextBlock thint = pane.add(new TextBlock(px, py, pw, macro.trigger.hint, TextBlock.Tone.DIM));
+        TextBlock thint = pane.add(new TextBlock(px, py, pw, kid ? Eli5.triggerHint(macro.trigger) : macro.trigger.hint, TextBlock.Tone.DIM));
         py = thint.bottom() + 6;
         switch (macro.trigger) {
             case KEY -> {
                 if (pw >= 120) {
-                    pane.add(caption(px, py, pw - 100, "Key"));
+                    pane.add(caption(px, py, pw - 100, w("Key", "The key")));
                     pane.add(new KeybindButton(px + pw - 96, py - 3, 96, 18, () -> macro.key, k -> macro.key = k));
                     py += 24;
                 } else { // a narrow pane: the key goes under its label rather than off the panel
@@ -335,7 +448,8 @@ public final class MacroEditorScreen extends UiScreen {
                 final Macro forKey = macro;
                 pane.add(new dev.erebus.client.gui.widget.Drawable(px, py - 4, pw, 12, (ui, self, mx, my) -> {
                     String clash = vanillaUse(forKey.key);
-                    if (clash != null) ui.text(ui.ellipsize("Also " + clash + " in vanilla: pick a free key", self.width),
+                    if (clash != null) ui.text(ui.ellipsize(kid ? "That key also does " + clash + ": pick another"
+                                    : "Also " + clash + " in vanilla: pick a free key", self.width),
                             self.x, self.y, dev.erebus.client.theme.Theme.WARN);
                 }));
                 py += 10;
@@ -348,25 +462,27 @@ public final class MacroEditorScreen extends UiScreen {
             default -> {
             }
         }
-        py = toggle(pane, px, py, pw, "On", () -> macro.enabled, v -> {
+        py = toggle(pane, px, py, pw, w("On", "Switched on"), () -> macro.enabled, v -> {
             if (macro.enabled != v) Macros.toggle(macro); // off means stopped, wherever it is turned off
         });
         if (macro.trigger == Macro.Trigger.KEY) {
-            py = toggle(pane, px, py, pw, "Repeat while held", () -> macro.repeat, v -> macro.repeat = v);
-            TextBlock note = pane.add(new TextBlock(px, py, pw,
-                    "The key runs it once; Repeat runs it again after its last step while the key is held.", TextBlock.Tone.DIM));
+            py = toggle(pane, px, py, pw, w("Repeat while held", "Keep going"), () -> macro.repeat, v -> macro.repeat = v);
+            TextBlock note = pane.add(new TextBlock(px, py, pw, w(
+                    "The key runs it once; Repeat runs it again after its last step while the key is held.",
+                    "Off: one press does it once. On: it starts over and over while you hold the key."), TextBlock.Tone.DIM));
             py += note.height + 8;
         } else {
-            py = toggle(pane, px, py, pw, "Start over if it fires again", () -> macro.restart, v -> macro.restart = v);
-            TextBlock note = pane.add(new TextBlock(px, py, pw,
-                    "Off: a run already going finishes first, and the event is ignored meanwhile.", TextBlock.Tone.DIM));
+            py = toggle(pane, px, py, pw, w("Start over if it fires again", "Start over if it happens again"), () -> macro.restart, v -> macro.restart = v);
+            TextBlock note = pane.add(new TextBlock(px, py, pw, w(
+                    "Off: a run already going finishes first, and the event is ignored meanwhile.",
+                    "Off: it finishes what it's doing first."), TextBlock.Tone.DIM));
             py += note.height + 8;
         }
         // two clicks: the first only asks, so a slip can't erase a macro the editor then saves without
         boolean armed = deleteArmed == macro;
         final Macro deleting = macro;
         pane.add(new Button(px, py, Math.min(pw, armed ? 150 : 112), 18,
-                armed ? "Click again to delete" : "Delete macro",
+                armed ? w("Click again to delete", "Sure? Click again") : w("Delete macro", "Throw it away"),
                 armed ? Button.Style.PRIMARY : Button.Style.GHOST, () -> {
                     if (deleteArmed != deleting) {
                         deleteArmed = deleting;
@@ -377,23 +493,20 @@ public final class MacroEditorScreen extends UiScreen {
                     deleteMacro();
                 }).icon(Icon.TRASH));
         py += 28;
+        return py;
+    }
 
-        if (step == null) {
-            TextBlock tb = pane.add(new TextBlock(px, py, pw, macro.steps.isEmpty()
-                    ? "Add a step in the middle column to give the macro something to do."
-                    : "Pick a step in the middle column to edit it.", TextBlock.Tone.DIM));
-            return;
-        }
-
+    /** The picked step's fields: its kind, then what that kind needs, then moving or deleting it. */
+    private int stepSection(ScrollPanel pane, int px, int py, int pw) {
         Step parentStep = parentOf(step);
         if (parentStep != null) {
-            pane.add(new Button(px, py, Math.min(pw, 160), 16, "Back to step " + path(parentStep), Button.Style.GHOST,
+            pane.add(new Button(px, py, Math.min(pw, 160), 16, kid ? "Back to the block around it" : "Back to step " + path(parentStep), Button.Style.GHOST,
                     () -> select(parentStep)));
             py += 22;
         }
-        py = SettingsBuilder.section(pane, "Step " + path(step), px, py + 2, pw);
+        py = SettingsBuilder.section(pane, kid ? "This block" : "Step " + path(step), px, py + 2, pw);
         int kindW = Math.max(44, pw - 26);
-        pane.add(new CycleButton(px, py, kindW, 16, () -> step.kind.label, dir -> {
+        pane.add(new CycleButton(px, py, kindW, 16, () -> kid ? Eli5.label(step.kind) : step.kind.label, dir -> {
             Step.Kind next = Step.KINDS[Math.floorMod(step.kind.ordinal() + dir, Step.KINDS.length)];
             boolean nextBody = next == Step.Kind.IF || next == Step.Kind.LOOP;
             if (nextBody && !step.hasBody() && depthOfList(ownerOf(step)) >= Macro.DEPTH_MAX) {
@@ -413,26 +526,29 @@ public final class MacroEditorScreen extends UiScreen {
         }));
         pane.add(new Button(px + pw - 20, py, 20, 16, "", Button.Style.GHOST, this::deleteStep).icon(Icon.TRASH));
         py += 20;
-        TextBlock hint = pane.add(new TextBlock(px, py, pw, step.kind.hint, TextBlock.Tone.DIM));
+        TextBlock hint = pane.add(new TextBlock(px, py, pw, kid ? Eli5.hint(step.kind) : step.kind.hint, TextBlock.Tone.DIM));
         py += hint.height + 8;
 
         switch (step.kind) {
             case SLOT -> py = sliderRow(pane, px, py, pw, "Slot", 1, 9, () -> step.slot,
                     v -> step.slot = (int) Math.round(v), () -> "Slot " + step.slot);
             case WAIT -> {
-                py = sliderRow(pane, px, py, pw, "Ticks", 0, 40, () -> step.ticks,
+                py = sliderRow(pane, px, py, pw, w("Ticks", "How long"), 0, 40, () -> step.ticks,
                         v -> step.ticks = (int) Math.round(v), () -> step.ticks + " ticks");
-                py = sliderRow(pane, px, py, pw, "Random extra", 0, 40, () -> step.extra,
+                py = sliderRow(pane, px, py, pw, w("Random extra", "Random extra wait"), 0, 40, () -> step.extra,
                         v -> step.extra = (int) Math.round(v), () -> step.extra == 0 ? "exact"
                                 : step.gaussian ? "± " + step.extra + " (sd " + Expr.format(step.extra / 2.0) + ")" : "0–" + step.extra + " ticks");
-                py = toggle(pane, px, py, pw, "Gaussian extra", () -> step.gaussian, v -> step.gaussian = v);
-                TextBlock gnote = pane.add(new TextBlock(px, py, pw, "Gaussian: waits scatter around the ticks (most close, a few far) "
-                        + "instead of evenly. Or type the ticks as an expression below, e.g. gauss(6, 2).", TextBlock.Tone.DIM));
+                py = toggle(pane, px, py, pw, w("Gaussian extra", "Mostly near the middle"), () -> step.gaussian, v -> step.gaussian = v);
+                TextBlock gnote = pane.add(new TextBlock(px, py, pw, w("Gaussian: waits scatter around the ticks (most close, a few far) "
+                        + "instead of evenly. Or type the ticks as an expression below, e.g. gauss(6, 2).",
+                        "On: the wait is usually close to the number and only now and then far from it, like a person's. "
+                        + "20 ticks are one second."), TextBlock.Tone.DIM));
                 py = gnote.bottom() + 6;
-                py = exprRow(pane, px, py, pw, "Ticks expression (optional)", () -> step.expr, v -> step.expr = v, "e.g. 4 + gauss(2, 1)");
+                py = exprRow(pane, px, py, pw, w("Ticks expression (optional)", "Or type a sum (you can skip this)"), () -> step.expr,
+                        v -> step.expr = v, "e.g. 4 + gauss(2, 1)");
             }
             case LOOP -> {
-                py = toggle(pane, px, py, pw, "Repeat while conditions hold", () -> step.loopWhile, v -> {
+                py = toggle(pane, px, py, pw, w("Repeat while conditions hold", "Repeat while true"), () -> step.loopWhile, v -> {
                     step.loopWhile = v;
                     rebuild();
                 });
@@ -441,26 +557,26 @@ public final class MacroEditorScreen extends UiScreen {
                     py = groupCycle(pane, px, py, pw, step.when);
                     py = conditions(pane, step.when, px, py, pw, 0);
                 } else {
-                    py = exprRow(pane, px, py, pw, "Times", () -> step.expr, v -> step.expr = v, "e.g. 3, or randint(2, 4)");
+                    py = exprRow(pane, px, py, pw, w("Times", "How many times"), () -> step.expr, v -> step.expr = v, "e.g. 3, or randint(2, 4)");
                 }
                 py = body(pane, step, px, py, pw);
             }
             case WAIT_UNTIL -> {
-                py = sliderRow(pane, px, py, pw, "Give up after", 0, 400, () -> step.ticks,
+                py = sliderRow(pane, px, py, pw, w("Give up after", "Stop waiting after"), 0, 400, () -> step.ticks,
                         v -> step.ticks = (int) Math.round(v), () -> step.ticks == 0 ? "never" : step.ticks + " ticks");
                 py = SettingsBuilder.section(pane, "Until", px, py + 2, pw);
                 py = groupCycle(pane, px, py, pw, step.when);
                 py = conditions(pane, step.when, px, py, pw, 0);
             }
             case SET -> {
-                pane.add(caption(px, py, pw, "Variable"));
+                pane.add(caption(px, py, pw, w("Variable", "The number's name")));
                 py += 14;
                 pane.add(new TextField(px, py, pw, 18, step.var, "name, e.g. hits", 16).onChange(v -> {
                     String n = Macros.varName(v);
                     if (n != null) step.var = n;
                 }));
                 py += 24;
-                py = exprRow(pane, px, py, pw, "Value", () -> step.expr, v -> step.expr = v, "e.g. hits + 1");
+                py = exprRow(pane, px, py, pw, w("Value", "Make it"), () -> step.expr, v -> step.expr = v, "e.g. hits + 1");
             }
             case MODULE -> {
                 py = modulePicker(pane, px, py, pw, "Module", () -> step.module, v -> step.module = v);
@@ -500,15 +616,14 @@ public final class MacroEditorScreen extends UiScreen {
                 py = tb.bottom() + 6;
             }
             case NOTIFY -> {
-                pane.add(caption(px, py, pw, "Message"));
+                pane.add(caption(px, py, pw, w("Message", "What to say")));
                 py += 14;
                 pane.add(new TextField(px, py, pw, 18, step.text, "e.g. combo {hits}", 120).onChange(v -> step.text = v));
                 py += 24;
             }
             case IF -> {
-                py = SettingsBuilder.section(pane, "Runs when", px, py + 2, pw);
-                pane.add(new CycleButton(px, py, Math.min(pw, 190), 16,
-                        () -> step.when.kind == Condition.Kind.AND ? "Match all (AND)" : "Match any (OR)",
+                py = SettingsBuilder.section(pane, w("Runs when", "Only if"), px, py + 2, pw);
+                pane.add(new CycleButton(px, py, Math.min(pw, 190), 16, () -> groupLabel(step.when.kind),
                         dir -> {
                             step.when.kind = dir > 0 ? Condition.Kind.OR : Condition.Kind.AND;
                             rebuild();
@@ -526,16 +641,17 @@ public final class MacroEditorScreen extends UiScreen {
             int bw = Math.max(46, (pw - 10) / 3);
             pane.add(new Button(px, py, bw, 18, "Move up", Button.Style.SECONDARY, () -> move(-1)));
             pane.add(new Button(px + bw + 5, py, bw, 18, "Move down", Button.Style.SECONDARY, () -> move(1)));
-            pane.add(new Button(px + 2 * (bw + 5), py, Math.max(46, pw - 2 * (bw + 5)), 18, "Delete step",
+            pane.add(new Button(px + 2 * (bw + 5), py, Math.max(46, pw - 2 * (bw + 5)), 18, w("Delete step", "Throw away"),
                     Button.Style.GHOST, this::deleteStep));
             py += 26;
         } else { // a narrow pane: one under the other rather than spilling out of it
             int bw = Math.max(40, pw);
             pane.add(new Button(px, py, bw, 18, "Move up", Button.Style.SECONDARY, () -> move(-1)));
             pane.add(new Button(px, py + 21, bw, 18, "Move down", Button.Style.SECONDARY, () -> move(1)));
-            pane.add(new Button(px, py + 42, bw, 18, "Delete step", Button.Style.GHOST, this::deleteStep));
+            pane.add(new Button(px, py + 42, bw, 18, w("Delete step", "Throw away"), Button.Style.GHOST, this::deleteStep));
             py += 66;
         }
+        return py;
     }
 
     // =====================================================================================================
@@ -545,13 +661,15 @@ public final class MacroEditorScreen extends UiScreen {
     private int conditions(Container pane, Condition group, int x, int y, int w, int depth) {
         for (Condition c : new ArrayList<>(group.children)) y = conditionRow(pane, group, c, x, y, w, depth);
         if (group.children.isEmpty()) {
-            TextBlock tb = pane.add(new TextBlock(x, y, w, group.kind == Condition.Kind.OR
+            TextBlock tb = pane.add(new TextBlock(x, y, w, kid ? (group.kind == Condition.Kind.OR
+                    ? "No tests yet, so it's never true. Add one!" : "No tests yet, so it's always true. Add one!")
+                    : group.kind == Condition.Kind.OR
                     ? "No conditions: an empty OR never runs." : "No conditions: an empty AND always runs.",
                     TextBlock.Tone.DIM));
             y = tb.bottom() + 6;
         }
         int bw = Math.max(30, Math.min(122, (w - 8) / 2));
-        pane.add(new Button(x, y, bw, 16, "+ Condition", Button.Style.SECONDARY, () -> {
+        pane.add(new Button(x, y, bw, 16, kid ? "+ Test" : "+ Condition", Button.Style.SECONDARY, () -> {
             if (group.children.size() >= 8) { // the same cap a load keeps, so a condition can't vanish on restart
                 Notifications.info("Macro Editor", "A group holds at most 8 conditions.");
                 return;
@@ -576,13 +694,12 @@ public final class MacroEditorScreen extends UiScreen {
         int delW = 20;
         int kindW = Math.max(40, w - delW - 6);
         if (c.group()) {
-            pane.add(new CycleButton(x, y, kindW, 16,
-                    () -> c.kind == Condition.Kind.AND ? "Match all (AND)" : "Match any (OR)", dir -> {
+            pane.add(new CycleButton(x, y, kindW, 16, () -> groupLabel(c.kind), dir -> {
                         c.kind = dir > 0 ? Condition.Kind.OR : Condition.Kind.AND;
                         rebuild();
                     }));
         } else {
-            pane.add(new CycleButton(x, y, kindW, 16, () -> c.kind.label, dir -> {
+            pane.add(new CycleButton(x, y, kindW, 16, () -> kid ? Eli5.label(c.kind) : c.kind.label, dir -> {
                 // a test cycles through the tests only: turning it into a group is what + Group is for
                 List<Condition.Kind> leaves = new ArrayList<>();
                 for (Condition.Kind k : Condition.KINDS) if (!k.group()) leaves.add(k);
@@ -635,6 +752,11 @@ public final class MacroEditorScreen extends UiScreen {
 
     /** The steps an If runs when its conditions hold. */
     private int body(Container pane, Step ifStep, int x, int y, int w) {
+        if (kid) { // the blocks it runs sit in its mouth on the canvas: they're dragged in there
+            TextBlock tb = pane.add(new TextBlock(x, y + 4, w, "Drag blocks into its mouth in the middle: those are the "
+                    + "blocks it " + (ifStep.kind == Step.Kind.LOOP ? "repeats." : "does when the test is true."), TextBlock.Tone.DIM));
+            return tb.bottom() + 8;
+        }
         y = SettingsBuilder.section(pane, "Then run", x, y + 4, w);
         Glide glide = pane.add(new Glide("if-glide:" + path(ifStep), x - 2, y, w + 4, 21));
         int n = 0;
@@ -883,7 +1005,8 @@ public final class MacroEditorScreen extends UiScreen {
     }
 
     private static int toggle(Container pane, int x, int y, int w, String label, BooleanSupplier get, Consumer<Boolean> set) {
-        pane.add(new Drawable(x, y, Math.max(20, w - 34), 12, (ui, self, mx, my) -> ui.text(label, self.x, self.y, ui.theme.text())));
+        pane.add(new Drawable(x, y, Math.max(20, w - 34), 12, (ui, self, mx, my) ->
+                ui.text(ui.ellipsize(label, self.width - 4), self.x, self.y, ui.theme.text())));
         pane.add(new Switch(x + w - Switch.W, y - 1, get, set));
         return y + 20;
     }
@@ -925,13 +1048,18 @@ public final class MacroEditorScreen extends UiScreen {
 
     /** The AND/OR switch of a step's condition group. */
     private int groupCycle(Container pane, int x, int y, int w, Condition group) {
-        pane.add(new CycleButton(x, y, Math.min(w, 190), 16,
-                () -> group.kind == Condition.Kind.AND ? "Match all (AND)" : "Match any (OR)",
+        pane.add(new CycleButton(x, y, Math.min(w, 190), 16, () -> groupLabel(group.kind),
                 dir -> {
                     group.kind = group.kind == Condition.Kind.AND ? Condition.Kind.OR : Condition.Kind.AND;
                     rebuild();
                 }));
         return y + 22;
+    }
+
+    /** An AND/OR group's name in its picker. */
+    private String groupLabel(Condition.Kind kind) {
+        if (kid) return Eli5.label(kind == Condition.Kind.OR ? Condition.Kind.OR : Condition.Kind.AND);
+        return kind == Condition.Kind.AND ? "Match all (AND)" : "Match any (OR)";
     }
 
     /** Every module's name, A to Z, for the pickers. */
