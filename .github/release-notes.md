@@ -2,7 +2,7 @@ Erebus for Minecraft **1.21.11** (Fabric).
 
 **Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11. Requires Fabric Loader 0.20+ and Java 21. Open the dashboard with Right Shift.
 
-### Next
+### New in 0.9.6
 - **Pearl Crystal goes for the low ground, not the high ground.** Crystal damage depends on how much of you the blast can see, so it now looks for about a block under the opponent (your crystals still reach their feet, theirs have to blast through your cover) and for holes and blast-proof walls around your feet. It also rates each finalist against the worst crystal the opponent could set off at you there. Open high ground and deep pits are marked down. A crystal spot beyond the opponent, where your hit knocks them into it, is preferred. The **High ground** goal is replaced by **Cover**; a saved High ground setting goes back to Auto.
 - **Fixed: Pearl Crystal (and other modules that switch slots) could wipe your hotbar in creative.** A simulated number-key press while the Load Hotbar Activator (X by default, or a module bind on the same key) was held loaded a saved hotbar over yours. With infinite materials, slots are now selected directly instead of by key press.
 
