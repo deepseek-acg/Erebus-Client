@@ -1,6 +1,7 @@
 package dev.erebus.client.hud;
 
 import dev.erebus.client.gui.Ui;
+import dev.erebus.client.setting.NumberSetting;
 import dev.erebus.client.setting.Setting;
 
 import java.util.ArrayList;
@@ -10,6 +11,10 @@ import java.util.List;
 /**
  * A HUD element. Its position is stored as an anchor (screen edge or center on each axis) plus an
  * offset from that anchor, so layouts keep their place when the window or GUI scale changes.
+ *
+ * <p>Every element can be resized: its {@link #scale} setting scales the whole drawing (text, items, shapes) around
+ * its top-left corner, so an element only ever lays itself out at its natural size and needs nothing of its own to
+ * be resizable. {@link #width} and {@link #height} are the size it takes on screen, scale included.
  */
 public abstract class HudElement {
     public enum HAnchor { LEFT, CENTER, RIGHT }
@@ -20,7 +25,12 @@ public abstract class HudElement {
     public final String name;
     public final String description;
 
+    public static final double MIN_SCALE = 0.5;
+    public static final double MAX_SCALE = 3.0;
+
     private final List<Setting<?>> settings = new ArrayList<>();
+    /** How big the element is drawn, 1 = its natural size. Set in the HUD editor (drag a corner, or scroll) or here. */
+    public final NumberSetting scale;
     private final boolean defaultEnabled;
     private final HAnchor defaultH;
     private final VAnchor defaultV;
@@ -33,11 +43,14 @@ public abstract class HudElement {
     public int offX;
     public int offY;
 
-    /** Last computed bounds, in GUI coordinates. */
+    /** Last computed bounds on screen, in GUI coordinates, scale included. */
     public int x;
     public int y;
     public int width;
     public int height;
+    /** The last measured size before scaling: what {@link #draw} lays out in. */
+    private int contentW;
+    private int contentH;
 
     protected HudElement(String id, String name, String description, boolean enabled,
                          HAnchor h, VAnchor v, int offX, int offY) {
@@ -50,6 +63,8 @@ public abstract class HudElement {
         this.defaultV = v;
         this.defaultOffX = offX;
         this.defaultOffY = offY;
+        scale = add(new NumberSetting("Scale", "How big this element is drawn. In the HUD editor, drag one of its corners or "
+                + "scroll over it.", 1.0, MIN_SCALE, MAX_SCALE, 0.05).unit("x"));
         resetPosition();
     }
 
@@ -74,6 +89,7 @@ public abstract class HudElement {
         return defaultEnabled;
     }
 
+    /** Back to the default place (the size is left alone: see {@link HudManager#resetLayout()}). */
     public void resetPosition() {
         hAnchor = defaultH;
         vAnchor = defaultV;
@@ -100,11 +116,34 @@ public abstract class HudElement {
     /** Draws the element with its top-left corner at (x, y) using the last measured size. */
     protected abstract void draw(Ui ui, int x, int y, boolean preview);
 
+    /** Natural (unscaled) width from the last layout. */
+    public int contentWidth() {
+        return contentW;
+    }
+
+    /** Natural (unscaled) height from the last layout. */
+    public int contentHeight() {
+        return contentH;
+    }
+
+    /** Sets the scale and updates the on-screen size to match, without measuring again (for the editor's live resize). */
+    public void setScale(double s) {
+        scale.set(s);
+        width = scaled(contentW);
+        height = scaled(contentH);
+    }
+
+    private int scaled(int v) {
+        return v <= 0 ? 0 : Math.max(1, (int) Math.round(v * scale.get()));
+    }
+
     /** Measures and positions the element for a screen of the given size. */
     public void layout(Ui ui, int screenW, int screenH, boolean preview) {
         int[] size = measure(ui, preview);
-        width = size[0];
-        height = size[1];
+        contentW = size[0];
+        contentH = size[1];
+        width = scaled(contentW);
+        height = scaled(contentH);
         int px = switch (hAnchor) {
             case LEFT -> offX;
             case CENTER -> (screenW - width) / 2 + offX;
@@ -120,7 +159,27 @@ public abstract class HudElement {
     }
 
     public void render(Ui ui, boolean preview) {
-        if (width > 0 && height > 0) draw(ui, x, y, preview);
+        if (width <= 0 || height <= 0) return;
+        float s = scale.floatValue();
+        if (Math.abs(s - 1f) < 1e-3) {
+            draw(ui, x, y, preview);
+            return;
+        }
+        // draw at natural size around the origin, scaled into place: elements read width and height while drawing
+        // (backgrounds, right-aligned text), so for the duration those are the natural size too
+        int sw = width, sh = height;
+        width = contentW;
+        height = contentH;
+        ui.g.pose().pushMatrix();
+        try {
+            ui.g.pose().translate(x, y);
+            ui.g.pose().scale(s, s);
+            draw(ui, 0, 0, preview);
+        } finally {
+            ui.g.pose().popMatrix();
+            width = sw;
+            height = sh;
+        }
     }
 
     /** Re-anchors the element to the nearest edge for an absolute position chosen in the editor. */
