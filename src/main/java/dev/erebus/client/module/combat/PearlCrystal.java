@@ -32,7 +32,8 @@ import net.minecraft.world.phys.Vec3;
  *
  * <ol>
  * <li><b>Plan.</b> {@link PearlPlanner} flies every throw worth considering through the world and rates where each
- * puts you (reach, high ground, a crystal spot, line of sight, safety, flight time, the throw's spread) against
+ * puts you (reach, the low ground, cover from their crystals, a crystal spot, line of sight, safety, flight time, the
+ * throw's spread) against
  * staying where you are. If you're already in reach and nothing beats it, there's no pearl: straight to the hit.</li>
  * <li><b>Aim and throw.</b> Pearl slot by its number key, the camera turned by synthetic mouse movement, and right
  * before the use click the throw is flown again from the exact view the camera landed on and from where you stand by
@@ -100,14 +101,15 @@ public final class PearlCrystal extends Module {
     private int blockedTicks;
 
     public PearlCrystal() {
-        super("Pearl Crystal", "One press: pearls to the best spot near the opponent (in reach, on high ground, next to a crystal "
-                + "spot), hits them as you land and chains into Crystal Aura's hit crystal. Every throw is simulated through the "
+        super("Pearl Crystal", "One press: pearls to the best spot near the opponent (in reach, on the low ground or in cover, next "
+                + "to a crystal spot), hits them as you land and chains into Crystal Aura's hit crystal. Every throw is simulated through the "
                 + "world first, unsafe landings are refused, and if staying put is as good it skips the pearl and just hits. "
                 + "Bind it to a key; press again to cancel.", Category.COMBAT);
         group("Pearl");
-        goal = add(new ModeSetting("Goal", "What the landing is for. Engage: inside weapon reach for an immediate hit. High ground: "
-                + "above them and close enough to fight from. Auto: weighs reach, height and crystal spots together.",
-                "Auto", "Auto", "Engage", "High ground"));
+        goal = add(new ModeSetting("Goal", "What the landing is for. Engage: inside weapon reach for an immediate hit. Cover: where "
+                + "their crystals can't reach you (a hole, about a block under them, walled in), close enough to fight from. "
+                + "Auto: weighs reach, low ground, cover and crystal spots together.",
+                "Auto", "Auto", "Engage", "Cover"));
         range = add(new NumberSetting("Target range", "How far away (blocks) the opponent can be.", 16, 4, 32, 0.5).unit(" blocks"));
         skipInReach = add(new BoolSetting("Skip if in reach", "If they're already in reach, only pearl for a clearly better spot "
                 + "(twice Min gain); otherwise hit from where you are.", true));
@@ -236,7 +238,7 @@ public final class PearlCrystal extends Module {
     private PearlPlanner.Options options() {
         PearlPlanner.Goal g = switch (goal.get()) {
             case "Engage" -> PearlPlanner.Goal.ENGAGE;
-            case "High ground" -> PearlPlanner.Goal.HIGH_GROUND;
+            case "Cover" -> PearlPlanner.Goal.COVER;
             default -> PearlPlanner.Goal.AUTO;
         };
         return new PearlPlanner.Options(g, maxFlight.intValue(), minHealth.floatValue(), avoidCrystals.get(),
@@ -701,8 +703,9 @@ public final class PearlCrystal extends Module {
         PearlPlanner.Plan p = plan;
         if (!visuals() || p == null || mc.options.hideGui || (stage != Stage.AIM && stage != Stage.FLY)) return;
         PearlPlanner.Landing l = p.landing();
-        String detail = String.format(java.util.Locale.ROOT, "reach %.1f · %s%.1f high%s", l.reach(), l.height() >= 0 ? "+" : "",
-                l.height(), l.base() != null ? " · crystal spot" : "");
+        String cover = l.cover() == 4 ? " · hole" : l.cover() == 3 ? " · covered" : "";
+        String detail = String.format(java.util.Locale.ROOT, "reach %.1f · %s%.1f high%s%s", l.reach(), l.height() >= 0 ? "+" : "",
+                l.height(), cover, l.base() != null ? " · crystal spot" : "");
         dev.erebus.client.render.Visuals.label(ui, l.feet().add(0, 2.3, 0), dev.erebus.client.render.font.Icon.TARGET, "Pearl", detail,
                 pathColor.get());
     }
