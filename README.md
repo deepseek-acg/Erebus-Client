@@ -94,6 +94,13 @@ center; hold Alt to move freely. Arrow keys nudge the selected element (Shift fo
 Right-click or press Delete to hide an element. The toolbar gets out of the way while you drag;
 press H to hide it entirely.
 
+Every element can be resized, from 50% to 300%. Hover an element and drag one of the small squares on its
+corners: the opposite corner stays put, and the size snaps to 5% steps (Alt for any size). Or scroll
+over it, or press + and − with it selected, for 10% steps. Everything in it is scaled together (text,
+items, the minimap), so it looks the same, only bigger or smaller. The size is the **Scale** setting
+at the top of each element's settings on the HUD page, too. **Reset** in the editor puts every element
+back to its default place and size; the HUD page's **Reset position** only moves one back.
+
 Each element is stored relative to the nearest screen edge, so layouts keep their place when the
 window size or GUI scale changes.
 
@@ -207,6 +214,7 @@ does nothing until you've looked at it and turned it on.
 | Auto Sprint | Movement | Holds the sprint key for you, so you sprint whenever the game lets you. Works with toggle sprint; optional food saver and swim switch. |
 | XP Optimizer | Player | Throws experience bottles with a human click rhythm (wandering click speed, Gaussian jitter) and stops as soon as the XP on its way will finish repairing your mending gear. Hold right-click, or bind it to throw until repaired and turn off. |
 | Auto Totem | Combat | Keeps a totem in your offhand with a random, ping-adjusted delay, by real key presses and cursor moves; Smart mode reacts to crystals, anchors, beds, falls and maces, not just low health. Ported from Nyx. |
+| Auto Pot | Combat | Throws splash potions at your feet: Instant Health at a health threshold and the buffs you pick before they run out. Looks down by mouse movement, throws with use clicks, then puts the view and slot back; brings potions from the inventory into the hotbar. Gaussian timing and chance rolls throughout. |
 | Auto Safe Anchor | Combat | One press: places a respawn anchor where you look, charges it, puts a shield block between you and the blast, detonates it, then turns off. Hold the key to spam anchors instead: no shield, and Anti suicide is ignored. Ported from Mist. |
 | Crystal Aura | Combat | Places and breaks end crystals on nearby opponents from one view per spot, predicting where the server will have them when each click lands and timing breaks around their hurt time (double pops). Remove on hit places the next crystal without waiting for the server. |
 | Crystal Guard | Combat | Defends you against the opponent's crystals: when a crystal spot near you could hurt you badly, it places obsidian where it cuts the blast the most (planned against every spot at once, counting the new spots its own blocks create), or raises a shield turned towards the danger when blocks can't make you safe. Inspired by Nyx's Ledge Guard. |
@@ -231,8 +239,8 @@ navigator integration and editable block lists were not ported.
 
 ## Combat modules and simulated input
 
-Auto Safe Anchor, Anchor Aura, Crystal Aura, Crystal Guard, Auto Pearl, Aim Assist, Aim Lock, Trigger Bot, Auto P Crit, W Tap, Auto Clicker,
-Hit Select and Auto Sprint never build
+Auto Safe Anchor, Anchor Aura, Crystal Aura, Crystal Guard, Auto Pearl, Auto Pot, Aim Assist, Aim Lock, Trigger Bot, Auto P Crit, W Tap,
+Auto Clicker, Hit Select and Auto Sprint never build
 interactions or packets themselves. Almost everything they do is simulated input that the game then handles exactly like a
 player's:
 
@@ -1016,6 +1024,55 @@ Keeps a totem in your offhand, as you would by hand (ported from Nyx's Smarter A
   was your own inventory that was already open, the cursor goes back where you had it afterwards. If something ends
   up on the cursor mid-swap (you clicked a slot), it backs out and closes the inventory it opened instead of pressing.
 - **Pop alerts** say how many totems are left.
+
+## Auto Pot
+
+Throws splash potions at your feet for you: Instant Health when your health gets low, and the buffs
+you tick (Strength, Speed and Fire Resistance by default; also Regeneration, Resistance, Jump Boost,
+Invisibility, Night Vision, Water Breathing, Slow Falling) when they run out or are about to. Only
+splash potions are ever used: drinkable and lingering ones are left alone.
+
+- **Real input only.** The camera turns down by simulated mouse movement, the potion's slot is
+  picked with its number key, each potion is thrown with a use click, and afterwards your slot and
+  view go back where they were (moving the mouse yourself cancels the turn back). It throws as soon as
+  the view is past **Throw from** (80°) on its way down, and holds the camera there while it throws
+  several in a row.
+- **Healing.** At or below **Health** (10 half hearts by default, with **Health jitter** drawn again
+  after each go) it throws enough potions to get back to about **Heal to**, counting 4 for Healing and
+  8 for Healing II, up to **Max per go**. It waits for its own potion to land and the health to
+  show before deciding again, so it never throws a second go for the same drop.
+- **Buffs** are thrown again **Refresh at** seconds before they run out (with **Refresh jitter**). An
+  infinite effect (a beacon's) is left alone. While it's healing anyway it also throws any buff due
+  within 15 seconds (**Buffs with healing**). **Only near players** keeps buffs for fights. Potions
+  carrying a harmful effect too (Turtle Master's Slowness) are skipped unless you allow
+  **side effects**.
+- **Refill.** A potion that's due but not in the hotbar is brought in from the inventory first: your
+  inventory key, the cursor eased onto the potion, the hotbar key for a free slot, the inventory key
+  again, with the cursor held while it works. If the hotbar is full it waits until a throw empties a
+  slot and brings the next one in then, with the camera still down. **Keep stocked** also does this
+  while nothing is due, so one potion of each kind you use is always ready. **Refill slot** names a
+  hotbar slot potions always go into (whatever is there moves to the potion's place); 0 uses only
+  empty slots.
+- **Timing and chance.** Every pause is a Gaussian draw inside a range you set: **Reaction**,
+  **Switch pause**, **Throw gap**, **Return pause**, **Cooldown**, **Recheck**, and the inventory's
+  **Open pause**, **Cursor time** and **Close pause**. Most draws land near the middle of the range
+  and the ends are rare. **Heal chance** and **Buff chance** roll each time a potion is due; a miss
+  rolls again after **Recheck**. The camera's resting point gets **Aim jitter**, and each go varies
+  the **Turn speed** a little.
+- **Safe clicks.** Standing on a block a click would use (a chest, door, trapdoor, respawn anchor...)
+  it holds sneak for the throw, so the potion is thrown and the block is left alone. While you hold
+  right-click to block or eat, the use key is kept up during the throws (otherwise the game would
+  throw a potion every four ticks on its own) and given back afterwards, so you're blocking again
+  straight after. It waits for you to stop eating or blocking unless **Interrupt eating and
+  blocking** is on, or your health is at or below **Take over below**.
+- **Sharing the hands.** It waits while another module is using the controls. At or below **Take
+  over below** (6) it takes them, but never from Auto Totem, whose swap goes first.
+
+In testing, damage down to 7 or 8 health was healed back to full with two Healing II potions (one of
+them brought in from the inventory) in about a second, and the view came back to its exact angle.
+Standing on a chest, the chest didn't open. Holding a shield up, it threw exactly the two potions it
+planned, and the shield came back up afterwards. Strength II was thrown again 3 seconds before it ran
+out, and arrived at 1796 of its 1800 ticks.
 
 ## Trigger Bot
 

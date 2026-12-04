@@ -190,8 +190,12 @@ public final class HudManager {
         }
     }
 
+    /** Every element back to its default place and size. */
     public void resetLayout() {
-        for (HudElement e : elements) e.resetPosition();
+        for (HudElement e : elements) {
+            e.resetPosition();
+            e.scale.reset();
+        }
     }
 
     public double speedKmh() {
