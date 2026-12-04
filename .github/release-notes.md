@@ -2,6 +2,16 @@ Erebus for Minecraft **1.21.11** (Fabric).
 
 **Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11. Requires Fabric Loader 0.20+ and Java 21. Open the dashboard with Right Shift.
 
+### New in 0.9.8
+- **Auto Pot** (Combat, new). Throws splash potions at your feet for you.
+  - **Healing:** Instant Health when your health drops to **Health** (10 half hearts), enough potions to get back to about **Heal to**, up to **Max per go** in one look down. It waits for its potion to land before deciding again, so one drop never gets two goes.
+  - **Buffs:** Strength, Speed and Fire Resistance by default (seven more to tick), thrown again **Refresh at** seconds before they run out. Only splash potions are ever used.
+  - **Real input:** the camera turns down by mouse movement, the slot is picked with its number key, each potion is a use click, then your slot and view go back. Standing on a chest or another block a click would use, it holds sneak so the potion is thrown instead. While you hold right-click to block, the throws don't trigger the game's own repeat, and you're blocking again right after.
+  - **Refill:** potions that aren't in the hotbar are brought in from the inventory (inventory key, eased cursor, hotbar key), even mid-go once a throw frees a slot. **Keep stocked** keeps one of each kind ready; **Refill slot** picks a fixed slot.
+  - **Gaussian everything:** reaction, switch pause, throw gap, return pause, cooldown, recheck, the inventory pauses and cursor time are each drawn from a range, with jitter on the health threshold, the refresh time and the camera's aim. **Heal chance** and **Buff chance** roll on every need.
+  - In testing it healed from 7 health to full with two Healing II potions in about a second, and the view came back to its exact angle.
+- **Every HUD element can be resized** (50% to 300%). In the HUD editor, drag a corner (the opposite one stays put, 5% steps, Alt for any size), scroll over an element, or press + and − (10% steps). Text, items and the minimap all scale together. The size is also the new **Scale** setting on each element's HUD page. The editor's **Reset** resets sizes too.
+
 ### New in 0.9.7
 - **Crystal Guard** (Combat, new). Turn it on and it defends you against the opponent's crystals. Inspired by Nyx's Ledge Guard; written for Erebus.
   - **Danger:** crystals standing within an opponent's reach, the obsidian and bedrock near you they could crystal, and (with **Assume obsidian**) the spots where they'd place obsidian first. Each blast is worked out against your real armor, and a spot counts when it would do at least **Danger damage** (8) or could kill you.

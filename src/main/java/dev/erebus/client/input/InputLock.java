@@ -35,6 +35,11 @@ public final class InputLock {
         return o instanceof dev.erebus.client.module.Module m ? m.name : o.getClass().getSimpleName();
     }
 
+    /** Who has the hands right now, or null: for a module that yields to one holder but not to others. */
+    public static Object holder() {
+        return owner;
+    }
+
     public static boolean heldByOther(Object who) {
         return owner != null && owner != who;
     }
