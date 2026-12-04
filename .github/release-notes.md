@@ -2,6 +2,10 @@ Erebus for Minecraft **1.21.11** (Fabric).
 
 **Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11. Requires Fabric Loader 0.20+ and Java 21. Open the dashboard with Right Shift.
 
+### New in 0.9.4
+- **Crystal Aura stands down for your own hit.** Switching to a sword, axe, spear, trident or mace yourself, by its number key or the scroll wheel, makes it stop at once: the camera, the hotbar and the input lock go back to you, and it stays out of the way until you hit someone with it, so drawing your weapon for the next hit is no longer fought by its turn or its crystal slot. The crystal that follows your hit is its again; a crystal it had already placed is left where it stands. It also ends if you put the weapon away, or after three seconds without a hit. New **Wait for your hit** setting (Activation, on by default) turns it off. Slot picks made by other modules (Auto Totem's and Shield Breaker's swap-backs, the anchor modules, XP Optimizer) are no longer mistaken for you drawing a weapon.
+- **Auto Totem's keep-hotbar slot only refills an empty slot.** **Keep hotbar slot** used to refill the chosen slot whatever was in it, so a hotbar key pressed over a sword swapped that sword into the totem's inventory slot in the middle of a fight. It now refills only a completely empty slot and leaves anything else alone, checks the slot again right before the press (it can be filled while your inventory is open), and **Refill only when safe**'s checks (nobody within 12 blocks, standing still) apply even with your inventory already open.
+
 ### New in 0.9.3
 - **Crystal Aura: Speed up key and Speed down key** (Timing). Bind them and press one while Crystal Aura is on to step **Speed** through Gentle, Normal, Fast and Max (and back) without opening the dashboard. A notification names the new preset; pressing Up at Max or Down at Gentle says it is already the fastest or slowest. Both keys are unbound by default and only step on a fresh press, so holding one does nothing more. A hand-tuned Custom speed is left alone: pick a preset in the dashboard first.
 

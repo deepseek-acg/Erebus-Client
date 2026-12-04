@@ -109,6 +109,7 @@ public final class CrystalAura extends Module {
     private final KeybindSetting holdKey;
     private final NumberSetting hitWindow;
     private final BoolSetting requireWeapon;
+    private final BoolSetting waitForHit;
     private final BoolSetting pauseOnUse;
     private final BoolSetting yieldToMouse;
     private final NumberSetting yieldAmount;
@@ -169,6 +170,7 @@ public final class CrystalAura extends Module {
     private static final double SPOT_LIFT = 0.08;
     private static final int RECHECK_EVERY = 10;
     private static final int RESTORE_AFTER = 10;
+    private static final int STAND_DOWN_TICKS = 60;
     private static final int YIELD_PAUSE = 6;
     private static final int HURT_HOLD_MAX = 12;
     private static final int OBSIDIAN_WINDOW = 200;
@@ -260,6 +262,15 @@ public final class CrystalAura extends Module {
     // ---- input ----
     private int originalSlot = -1;
     private int ourSlot = -1;
+    /** The simulated input's last slot pick, read once a tick: a slot change to it is a module's swap, not the player's. */
+    private int seenPicks;
+    private int modulePick = -1;
+    private int modulePickTick = -1;
+    private int lastSlotSeen = -1;
+    /** Until this tick the aura leaves the camera and hotbar to the player, who drew a weapon to hit with (-1: not). */
+    private int standDownUntil = -1;
+    /** The tick the stand-down began: the game swaps the weapon in after it, so the hand is judged from the next tick. */
+    private int standDownFrom = -1;
     private boolean lookPending;
     private float startYaw;
     private float startPitch;
@@ -303,6 +314,9 @@ public final class CrystalAura extends Module {
                 + "and a second crystal timed for their hurt time.", 15, 3, 60, 1));
         requireWeapon = add(new BoolSetting("Require weapon", "Only run while you hold a sword, axe, spear, trident, mace, pickaxe, an end crystal, a totem or nothing, "
                 + "so it never fires while you build or eat.", true));
+        waitForHit = add(new BoolSetting("Wait for your hit", "When you switch to a sword, axe, spear, trident or mace yourself, stop at once and leave "
+                + "the camera and hotbar to you until you hit someone with it, so drawing your weapon for a hit isn't fought by the aura's "
+                + "turn or its crystal slot. Ends early if you put the weapon away.", true));
         pauseOnUse = add(new BoolSetting("Pause on use key", "Pause while you hold the use key yourself (placing, eating, blocking).", true));
         yieldToMouse = add(new BoolSetting("Yield to mouse", "If you flick the mouse away from the spot, let go and give the camera back for a "
                 + "moment. Not while your hit's first crystal is going out.", true));
@@ -475,6 +489,12 @@ public final class CrystalAura extends Module {
         pausedTicks = 0;
         originalSlot = -1;
         ourSlot = -1;
+        seenPicks = InputSim.pickCount();
+        modulePick = -1;
+        modulePickTick = -1;
+        lastSlotSeen = InputSim.selectedSlot();
+        standDownUntil = -1;
+        standDownFrom = -1;
         lookPending = false;
         lastYaw = Float.NaN;
         stillTicks = 0;
@@ -527,6 +547,8 @@ public final class CrystalAura extends Module {
         if (!isEnabled() || p != mc.player || mc.player == null) return;
         pendingHit = null;
         if (!(target instanceof LivingEntity le) || target instanceof EndCrystal) return;
+        // any hit with a weapon is the one the stand-down was waiting for, even on someone it wouldn't target
+        if (standDownUntil >= 0 && weapon(handItem())) standDownUntil = -1;
         if (!validTarget(le)) return;
         // a hit made with the aura's own hotbar swap in hand is still the player's hit: its obsidian isn't a weapon
         if (requireWeapon.get() && !holdingWeapon(handItem()) && !ownSwapHeld()) return;
@@ -566,6 +588,7 @@ public final class CrystalAura extends Module {
         hitTarget = le;
         hitTick = ticks;
         hitBreakSent = false;
+        standDownUntil = -1; // your weapon hit: the crystal after it is the aura's again
         engine.track(le).ourHit(ticks, pendingHit, pendingSwordF, engine.latency);
         dbg("hit", "target", le.getName().getString(), "sprint", pendingHit.sprintCharged(), "kb", pendingHit.knockbackLevel(),
                 "f", pendingSwordF);
@@ -628,6 +651,7 @@ public final class CrystalAura extends Module {
         long start = DEBUG ? System.nanoTime() : 0;
         engine.beginTick(++ticks);
         engine.latency.tpsFactor(20.0 / Math.max(1.0, engine.clock.tps()));
+        watchWeaponDraw();
         ctx = null;
         ghostUpkeep();
         obsidianUpkeep();
@@ -768,6 +792,10 @@ public final class CrystalAura extends Module {
 
     private void idle() {
         idleTicks++;
+        if (standingDown()) {
+            info = "waiting for your hit";
+            return;
+        }
         if (!InputLock.heldByOther(this)) {
             if (originalSlot >= 0 && idleTicks >= RESTORE_AFTER) {
                 boolean queued = false;
@@ -1639,6 +1667,77 @@ public final class CrystalAura extends Module {
     private static boolean holdingWeapon(ItemStack s) {
         return s.isEmpty() || s.is(ItemTags.SWORDS) || s.is(ItemTags.AXES) || s.is(ItemTags.PICKAXES) || s.is(Items.MACE)
                 || s.is(ItemTags.SPEARS) || s.is(Items.TRIDENT) || s.is(Items.END_CRYSTAL) || s.is(Items.TOTEM_OF_UNDYING);
+    }
+
+    // =====================================================================================================
+    // Standing down for the player's own hit
+    // =====================================================================================================
+
+    /**
+     * The player is drawing a weapon to hit with: for a hit-crystal hit the aim and the hotbar are theirs until the
+     * hit lands. The number key they press is still queued when the tick starts (the game handles it later in this same
+     * tick), so the spot is let go of before this tick's turn and their swing goes exactly where they aimed it. A scroll
+     * pick shows up as the selected slot changing, a tick later. Either way their hit starts the aura again.
+     */
+    private void watchWeaponDraw() {
+        if (!waitForHit.get()) {
+            standDownUntil = -1;
+            return;
+        }
+        if (InputSim.pickCount() != seenPicks) {
+            seenPicks = InputSim.pickCount();
+            modulePick = InputSim.pickedSlot();
+            modulePickTick = ticks;
+        }
+        // a pick a module (or this aura) made a moment ago is not the player drawing a weapon: Swap back alone would
+        // otherwise stand the aura down every time the totem or an anchor gave the sword back
+        boolean byModule = modulePickTick >= 0 && ticks - modulePickTick <= 2;
+        int sel = InputSim.selectedSlot();
+        boolean drawn = false;
+        for (int i = 0; i < 9 && !drawn; i++) {
+            if (!pending(mc.options.keyHotbarSlots[i])) continue;
+            // that module's key, not handled yet (once the slot is the module's pick, a press can only be the player's)
+            if (byModule && i == modulePick && sel != modulePick) continue;
+            drawn = weapon(mc.player.getInventory().getItem(i));
+        }
+        if (!(byModule && sel == modulePick) && lastSlotSeen >= 0 && sel != lastSlotSeen
+                && weapon(mc.player.getInventory().getItem(sel))) drawn = true;
+        lastSlotSeen = sel;
+        if (drawn && !standingDown()) standDown();
+    }
+
+    /** Stops at once and stays out of the way until the player's own weapon hit. */
+    private void standDown() {
+        release(null, 0); // the spot, the camera and the hands go back to the player
+        lookPending = false; // the camera is theirs: no look back over the top of their aim
+        ourSlot = -1;        // the player has the hand: nothing held for them, nothing to swap back
+        originalSlot = -1;
+        standDownFrom = ticks;
+        standDownUntil = ticks + STAND_DOWN_TICKS;
+        dbg("standdown", "slot", InputSim.selectedSlot());
+    }
+
+    /**
+     * Whether the aura is holding off for the player's weapon hit. It ends with that hit, when they put the weapon away,
+     * or after {@link #STAND_DOWN_TICKS} of holding it without hitting.
+     */
+    private boolean standingDown() {
+        if (standDownUntil < 0) return false;
+        if (ticks > standDownUntil) {
+            standDownUntil = -1;
+            return false;
+        }
+        // on the press's own tick the game hasn't swapped the weapon in yet: judge the hand from the next tick
+        if (ticks > standDownFrom && !weapon(mc.player.getMainHandItem())) {
+            standDownUntil = -1;
+            return false;
+        }
+        return true;
+    }
+
+    /** A weapon you hit with; a pickaxe is left out, since drawing one is mining. */
+    private static boolean weapon(ItemStack s) {
+        return s.is(ItemTags.SWORDS) || s.is(ItemTags.AXES) || s.is(ItemTags.SPEARS) || s.is(Items.TRIDENT) || s.is(Items.MACE);
     }
 
     // =====================================================================================================

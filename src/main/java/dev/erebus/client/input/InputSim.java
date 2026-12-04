@@ -33,6 +33,11 @@ public final class InputSim {
         return click(mc().options.keyUse);
     }
 
+    /** The slot the simulated input picked last, and how many picks it has made: a module's own swap-back is not the
+     * player switching slots. */
+    private static int pickedSlot = -1;
+    private static int pickCount;
+
     /**
      * Picks a hotbar slot by pressing its number key. If that key is unbound, selects the slot the way the scroll
      * wheel does. Either way the game sends the slot change itself.
@@ -40,6 +45,18 @@ public final class InputSim {
     public static void selectSlot(int slot) {
         if (mc().player == null || mc().screen != null || mc().player.getInventory().getSelectedSlot() == slot) return;
         if (!click(mc().options.keyHotbarSlots[slot])) mc().player.getInventory().setSelectedSlot(slot);
+        pickedSlot = slot;
+        pickCount++;
+    }
+
+    /** How many hotbar picks the simulated input has made (see {@link #selectSlot}). */
+    public static int pickCount() {
+        return pickCount;
+    }
+
+    /** The slot of the last pick, -1 before any. */
+    public static int pickedSlot() {
+        return pickedSlot;
     }
 
     public static int selectedSlot() {

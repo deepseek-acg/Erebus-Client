@@ -293,6 +293,13 @@ spot that needs no turn, and existing obsidian, are preferred while they're up; 
 obsidian block when no existing base will do. In testing, the first crystal broke about 5 ticks after
 the sword hit.
 
+**Standing down for your own hit.** Switching to a sword, axe, spear, trident or mace yourself (by its
+number key or the scroll wheel) makes it stop at once: the camera and the hotbar go back to you, and it
+stays out of the way until you hit someone with it, so drawing your weapon for a hit isn't fought by its
+turn or its crystal slot. The crystal that follows your hit is its again; a crystal it had already placed
+is left where it stands. It also ends if you put the weapon away, or after three seconds without a hit.
+**Wait for your hit** turns it off for players who would rather it kept working while they hold a weapon.
+
 **Hurt time (double pops).** A crystal that lands while the opponent is still in the hurt time your
 sword hit started adds only the difference, so the first crystal goes at once (it nearly all lands),
 and the next one is placed straight away but its break is held until that hurt time is over, so it
@@ -840,8 +847,9 @@ Keeps a totem in your offhand, as you would by hand (ported from Nyx's Smarter A
   could, or a player within 5 blocks coming down at you with a mace. Danger skips the delay and takes
   the fastest way.
 - **Where from.** Inventory first keeps hotbar totems for emergencies; **Keep hotbar slot** keeps a spare
-  in a chosen slot, refilled while it's safe (nobody within 12 blocks, standing still), so the fast way
-  is ready when it matters.
+  in a chosen **empty** slot, refilled while it's safe (nobody within 12 blocks, standing still, even with
+  your inventory open), so the fast way is ready when it matters. A slot holding a sword or anything else
+  is left alone rather than swapped into the inventory.
 - **The cursor is held while it works.** In your inventory the cursor is locked to the spot it moved to and your
   own mouse movement is pulled back until the swap is pressed (and, if it opened the inventory itself, until it
   closes it), so a twitch can't drag the hover onto another slot and have swap-hands land on the wrong item. If it
