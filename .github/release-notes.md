@@ -2,17 +2,20 @@ Erebus for Minecraft **1.21.11** (Fabric).
 
 **Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11. Requires Fabric Loader 0.20+ and Java 21. Open the dashboard with Right Shift.
 
-### New in 0.9.6
-- **Pearl Crystal lands where the hit crystal can follow.** Its favourite landing used to be pressed against the opponent, where their body hides the floor around them from your crosshair. Crystal Aura then often found "no spot on the hit: can't aim at it", and the combo ended at the sword hit. Landings now keep about two blocks away and still in reach. A crystal spot only counts when Crystal Aura could aim at it from the landing (not through a block or the opponent) and when it meets Crystal Aura's own Min damage and Max self damage. In testing the hit crystal followed every time, against two failures in three before.
-- **Pearl Crystal hits at once when you're already in reach.** It used to take out the pearl and plan a throw before deciding to stay, and the slot swap reset your weapon's charge (15 ticks to the hit in testing). Now:
+### New in 0.9.7
+- **Pearl Crystal is renamed Auto Pearl.** Your key bind and settings carry over, and macros that name Pearl Crystal still find it.
+- **Auto Pearl lands where the hit crystal can follow.** Its favourite landing used to be pressed against the opponent, where their body hides the floor around them from your crosshair. Crystal Aura then often found "no spot on the hit: can't aim at it", and the combo ended at the sword hit. Landings now keep about two blocks away and still in reach. A crystal spot only counts when Crystal Aura could aim at it from the landing (not through a block or the opponent) and when it meets Crystal Aura's own Min damage and Max self damage. In testing the hit crystal followed every time, against two failures in three before.
+- **Auto Pearl hits at once when you're already in reach.** It used to take out the pearl and plan a throw before deciding to stay, and the slot swap reset your weapon's charge (15 ticks to the hit in testing). Now:
   - **Charged and in reach:** the hit goes out on the next tick.
   - **Otherwise:** the pearl stays in the hotbar until a throw is decided, so the weapon keeps charging while it plans. A different sword in hand is no longer swapped for the first one in your hotbar.
-- **Pearl Crystal's camera works while it plans.** It turns towards the best throw found so far (or holds on the opponent when they're in reach) instead of standing still for the planning ticks.
-- **Pearl Crystal sees short landings.** The landing is now the moment the server removes your pearl, not only a position jump big enough to rule out walking. A short throw, or one landing near where you walked to, no longer waits two seconds and gives up with "the pearl never landed".
-- **Pearl Crystal fixes:**
+- **Auto Pearl's camera works while it plans.** It turns towards the best throw found so far (or holds on the opponent when they're in reach) instead of standing still for the planning ticks.
+- **Auto Pearl sees short landings.** The landing is now the moment the server removes your pearl, not only a position jump big enough to rule out walking. A short throw, or one landing near where you walked to, no longer waits two seconds and gives up with "the pearl never landed".
+- **Auto Pearl fixes:**
   - A player or monster under the crosshair no longer stops the throw (the click passes through to the pearl). A villager, mount or item frame still does.
   - The pearl's entity margin starts a tick earlier, as the server's does.
   - A landing overlapping a ceiling is resolved downwards, the way you'd fall out of it, never upwards.
+
+### New in 0.9.6
 - **Pearl Crystal goes for the low ground, not the high ground.** Crystal damage depends on how much of you the blast can see, so it now looks for about a block under the opponent (your crystals still reach their feet, theirs have to blast through your cover) and for holes and blast-proof walls around your feet. It also rates each finalist against the worst crystal the opponent could set off at you there. Open high ground and deep pits are marked down. A crystal spot beyond the opponent, where your hit knocks them into it, is preferred. The **High ground** goal is replaced by **Cover**; a saved High ground setting goes back to Auto.
 - **Fixed: Pearl Crystal (and other modules that switch slots) could wipe your hotbar in creative.** A simulated number-key press while the Load Hotbar Activator (X by default, or a module bind on the same key) was held loaded a saved hotbar over yours. With infinite materials, slots are now selected directly instead of by key press.
 

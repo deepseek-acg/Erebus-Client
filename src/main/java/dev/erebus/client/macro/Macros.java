@@ -333,8 +333,7 @@ public final class Macros {
     public static Module module(String name) {
         if (name == null || name.isBlank()) return null;
         String n = name.trim();
-        for (Module m : Erebus.modules().all()) if (m.name.equalsIgnoreCase(n)) return m;
-        return null;
+        return Erebus.modules().byName(n);
     }
 
     /** The setting with this name (any case) on a module, or null. */

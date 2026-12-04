@@ -177,7 +177,7 @@ public final class CrystalAura extends Module {
 
     private enum Mode { IDLE, ENGAGED, FINISH }
 
-    /** The one Crystal Aura, for other modules that chain into it (Pearl Crystal's hit crystal). */
+    /** The one Crystal Aura, for other modules that chain into it (Auto Pearl's hit crystal). */
     private static CrystalAura instance;
     /** Who a chained hit crystal is for, and until which tick it runs as "After a hit" whatever Activation says. */
     private LivingEntity chainTarget;

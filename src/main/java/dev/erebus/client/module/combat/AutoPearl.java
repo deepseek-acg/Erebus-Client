@@ -47,7 +47,7 @@ import net.minecraft.world.phys.Vec3;
  *
  * <p>Simulated input only. Press the key again to cancel. Another module taking the controls (Auto Totem) stops it.
  */
-public final class PearlCrystal extends Module {
+public final class AutoPearl extends Module {
     private enum Stage { PLAN, AIM, FLY, ENGAGE }
 
     /** Most time a planning tick may spend on the search before it continues next tick. */
@@ -103,8 +103,13 @@ public final class PearlCrystal extends Module {
     private boolean hitSent;
     private int blockedTicks;
 
-    public PearlCrystal() {
-        super("Pearl Crystal", "One press: pearls to the best spot near the opponent (in reach but not on top of them, on the low "
+    @Override
+    public String[] formerNames() {
+        return new String[]{"Pearl Crystal"}; // until 0.9.6
+    }
+
+    public AutoPearl() {
+        super("Auto Pearl", "One press: pearls to the best spot near the opponent (in reach but not on top of them, on the low "
                 + "ground or in cover, next to a crystal spot Crystal Aura can aim at), hits them as you land and chains into Crystal "
                 + "Aura's hit crystal. Every throw is simulated through the world first, unsafe landings are refused, and if staying "
                 + "put is as good it skips the pearl and just hits. Bind it to a key; press again to cancel.", Category.COMBAT);
