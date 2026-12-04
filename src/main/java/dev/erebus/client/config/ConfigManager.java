@@ -59,7 +59,7 @@ public final class ConfigManager {
         JsonObject o = new JsonObject();
         for (dev.erebus.client.module.Module m : Erebus.modules().all()) {
             JsonObject j = new JsonObject();
-            j.addProperty("enabled", m.isEnabled());
+            j.addProperty("enabled", m.savedEnabled());
             j.add("keybind", m.keybind.toJson());
             j.add("settings", saveSettings(m.settings()));
             o.add(m.name, j);
