@@ -96,6 +96,14 @@ public abstract class Module {
         return enabled;
     }
 
+    /**
+     * Whether the config saves this module as on. Normally {@link #isEnabled()}; a module another one has switched on
+     * only for a moment (Crystal Aura run by Pearl Crystal's hit crystal) is saved as the player left it.
+     */
+    public boolean savedEnabled() {
+        return enabled;
+    }
+
     public void setEnabled(boolean on) {
         setEnabled(on, true);
     }
