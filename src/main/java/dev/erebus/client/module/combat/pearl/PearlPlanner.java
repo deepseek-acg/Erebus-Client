@@ -36,8 +36,10 @@ import java.util.Map;
  * against staying where you are.
  *
  * <p>A landing is rated on what a crystal fight wants from a position: the opponent inside your weapon reach (or
- * close to it) where they will be when you arrive, the high ground, a crystal spot near them that you can reach from
- * there and that hurts them more than you, line of sight to them, and a short flight. It is thrown out when the
+ * close to it) where they will be when you arrive, the low ground (about a block under them, see {@link PearlTactics}),
+ * cover from their crystals (a hole, blast-proof blocks around your feet, and the worst crystal they could set off at
+ * you there with real exposure), a crystal spot near them that you can reach from there and that hurts them more than
+ * you, line of sight to them, and a short flight. It is thrown out when the
  * landing isn't safe: no floor within a few blocks (void, a long fall), lava, fire, cobwebs, powder snow, inside
  * blocks, a standing crystal that could kill you there, a throw that would hit a crystal on the way, or health that
  * wouldn't survive the pearl's own damage. Every candidate is also flown with the throw's worst-case spread, and a
@@ -50,12 +52,12 @@ import java.util.Map;
 public final class PearlPlanner {
     /** What the landing should do for you. */
     public enum Goal {
-        /** Weigh reach, height and crystal spots together. */
+        /** Weigh reach, low ground, cover and crystal spots together. */
         AUTO,
         /** Land inside weapon reach to hit at once. */
         ENGAGE,
-        /** Land above them, near enough to fight from. */
-        HIGH_GROUND
+        /** Land where their crystals can't reach you (a hole, the low ground beside them), near enough to fight from. */
+        COVER
     }
 
     /** The planner's inputs that come from the module's settings. */
@@ -68,17 +70,19 @@ public final class PearlPlanner {
      *
      * @param reach    eyes to the opponent's predicted hitbox from there
      * @param height   your feet above theirs
+     * @param cover    the blast-proof sides at your feet there, 0..4 (4: a hole)
+     * @param danger   the worst crystal they could set off at you there on a base that stands now (full rating only)
      * @param base     the best crystal base reachable from there (null for none)
      * @param baseNet  that crystal's damage to them minus a share of yours
      */
     public record Landing(Vec3 feet, int ticks, double score, String why, double reach, double height, boolean visible,
-                          BlockPos base, float baseNet, float selfDamage) {
+                          BlockPos base, float baseNet, float selfDamage, int cover, float danger) {
         public boolean ok() {
             return why == null;
         }
 
         static Landing refused(Vec3 feet, int ticks, String why) {
-            return new Landing(feet, ticks, Double.NEGATIVE_INFINITY, why, 0, 0, false, null, 0, 0);
+            return new Landing(feet, ticks, Double.NEGATIVE_INFINITY, why, 0, 0, false, null, 0, 0, 0, 0);
         }
     }
 
@@ -86,15 +90,23 @@ public final class PearlPlanner {
     public record Plan(float yaw, float pitch, Landing landing, double[] path) {
     }
 
-    private record Weights(double reach, double height, double crystal, double visible, double flight) {
+    /**
+     * @param height scales {@link PearlTactics#heightValue}
+     * @param cover  scales {@link PearlTactics#coverValue} and the cost of the worst crystal they could set off at you
+     */
+    private record Weights(double reach, double height, double crystal, double visible, double flight, double cover) {
     }
 
     private record Base(BlockPos pos, float damage, boolean planned) {
     }
 
-    private static final Weights AUTO_W = new Weights(36, 14, 1.2, 20, 0.3);
-    private static final Weights ENGAGE_W = new Weights(46, 8, 1.2, 24, 0.35);
-    private static final Weights HIGH_W = new Weights(16, 22, 1.0, 14, 0.25);
+    private static final Weights AUTO_W = new Weights(36, 10, 1.2, 20, 0.3, 1.0);
+    private static final Weights ENGAGE_W = new Weights(46, 6, 1.2, 24, 0.35, 0.6);
+    private static final Weights COVER_W = new Weights(22, 16, 1.0, 14, 0.25, 1.8);
+    /** How far from their eyes the opponent can place a crystal (block reach, with a margin). */
+    private static final double THEIR_REACH = 5.0;
+    /** Blast resistance from which a block stops a crystal and survives it: obsidian, bedrock, anchors, ender chests. */
+    private static final float BLAST_PROOF = 600;
 
     /** How far below the landing the floor may be before it is a fall we refuse. */
     private static final double MAX_DROP = 6;
@@ -149,7 +161,7 @@ public final class PearlPlanner {
         this.opt = opt;
         this.w = switch (opt.goal()) {
             case ENGAGE -> ENGAGE_W;
-            case HIGH_GROUND -> HIGH_W;
+            case COVER -> COVER_W;
             default -> AUTO_W;
         };
         this.player = mc.player;
@@ -332,7 +344,8 @@ public final class PearlPlanner {
         if (bad >= 2) return null;
         Landing l = p.landing();
         double score = l.score() - bad * 30 - scatter * 3;
-        Landing adj = new Landing(l.feet(), l.ticks(), score, null, l.reach(), l.height(), l.visible(), l.base(), l.baseNet(), l.selfDamage());
+        Landing adj = new Landing(l.feet(), l.ticks(), score, null, l.reach(), l.height(), l.visible(), l.base(), l.baseNet(),
+                l.selfDamage(), l.cover(), l.danger());
         Plan withPath = p.path() != null ? p : fly(p.yaw(), p.pitch(), 0, 0, false, true);
         return new Plan(p.yaw(), p.pitch(), adj, withPath != null ? withPath.path() : null);
     }
@@ -446,9 +459,16 @@ public final class PearlPlanner {
         s += reach <= inner ? w.reach() : w.reach() * Math.max(-0.6, 1 - (reach - inner) / 2.5);
         double hx = feet.x - (target.getX() + tOff.x), hz = feet.z - (target.getZ() + tOff.z);
         if (hx * hx + hz * hz < 0.8 * 0.8 && Math.abs(height) < 1.5) s -= 10; // inside them: pushing, and their crystal is yours too
-        // height: up to three blocks above them is worth more; below them is worth less
-        if (height >= 0) s += w.height() * Math.min(height, 3) / 3 * (height > 4.5 ? 0.3 : 1);
-        else s -= w.height() * Math.min(-height, 4) / 2;
+        // the low ground and cover: a block under them, walled in, is where their crystals can't get at you
+        int cover = coverSides(feet);
+        s += w.height() * PearlTactics.heightValue(height, cover);
+        s += w.cover() * PearlTactics.coverValue(cover);
+        float danger = 0;
+        if (full) {
+            danger = danger(feet, off, target.getEyePosition().add(tOff));
+            s -= w.cover() * 0.8 * Math.min(danger, 20);
+            if (danger >= after - 1) s -= w.cover() * 10; // one crystal of theirs and you're dead there
+        }
         if (visible) s += w.visible();
         // a crystal spot near them, reachable from here, that hurts them more than you
         BlockPos bestBase = null;
@@ -467,7 +487,9 @@ public final class PearlPlanner {
                 }
                 float self = ExplosionDamage.damage(player, off, top, ExplosionDamage.CRYSTAL_POWER, b.planned() ? b.pos() : null, null, selfRed);
                 if (self >= after - 2) continue; // a crystal you couldn't survive isn't a spot
-                float net = b.damage() - 0.6f * self;
+                // a spot beyond them is worth a little more: your hit knocks them into it, not away from it
+                double far = PearlTactics.farSide(-hx, -hz, top.x - (target.getX() + tOff.x), top.z - (target.getZ() + tOff.z));
+                float net = (float) (b.damage() - 0.6f * self + 1.5 * (far - 0.5));
                 if (net > bestNet) {
                     bestNet = net;
                     bestBase = b.pos();
@@ -483,7 +505,41 @@ public final class PearlPlanner {
         s -= w.flight() * ticks;
         s -= 0.03 * Math.hypot(Mth.wrapDegrees(yaw - curYaw), pitch - curPitch);
         if (!stay && drop > 1.5) s -= 2 * drop; // a drop after the landing is time you aren't fighting
-        return new Landing(feet, ticks, s, null, reach, height, visible, bestBase, bestNet, bestSelf);
+        return new Landing(feet, ticks, s, null, reach, height, visible, bestBase, bestNet, bestSelf, cover, danger);
+    }
+
+    private static boolean blastProof(BlockState s) {
+        return !s.isAir() && s.getBlock().getExplosionResistance() >= BLAST_PROOF;
+    }
+
+    /** The blast-proof blocks on the four sides of the block your feet are in, 0..4. */
+    private int coverSides(Vec3 feet) {
+        BlockPos at = BlockPos.containing(feet.x, feet.y + 0.01, feet.z);
+        int n = 0;
+        for (Direction d : Direction.Plane.HORIZONTAL) {
+            if (blastProof(level.getBlockState(at.relative(d)))) n++;
+        }
+        return n;
+    }
+
+    /**
+     * The worst single crystal the opponent could set off at you at {@code feet}, on obsidian or bedrock that stands
+     * now within their reach: with real exposure, so the blocks you stand among count. Bases they would have to
+     * place first are left out; a hole's own rim is obsidian and is counted.
+     */
+    private float danger(Vec3 feet, Vec3 off, Vec3 theirEye) {
+        AABB me = new AABB(feet.x - 0.3, feet.y, feet.z - 0.3, feet.x + 0.3, feet.y + 1.8, feet.z + 0.3);
+        BlockPos c = BlockPos.containing(feet.x, feet.y + 0.01, feet.z);
+        float worst = 0;
+        for (BlockPos p : BlockPos.betweenClosed(c.offset(-3, -2, -3), c.offset(3, 1, 3))) {
+            if (!PlaceRules.isBase(level.getBlockState(p)) || !level.getBlockState(p.above()).isAir()) continue;
+            Vec3 top = new Vec3(p.getX() + 0.5, p.getY() + 1, p.getZ() + 0.5);
+            if (top.distanceToSqr(theirEye) > THEIR_REACH * THEIR_REACH) continue;
+            if (PlaceRules.crystalColumn(p).intersects(me)) continue; // you'd be standing in it
+            if (ExplosionDamage.maxDamage(player, off, top, ExplosionDamage.CRYSTAL_POWER, selfRed) <= worst) continue;
+            worst = Math.max(worst, ExplosionDamage.damage(player, off, top, ExplosionDamage.CRYSTAL_POWER, null, null, selfRed));
+        }
+        return worst;
     }
 
     /** Something at the landing you wouldn't want to stand in or on, or null. */

@@ -211,7 +211,7 @@ does nothing until you've looked at it and turned it on.
 | Crystal Aura | Combat | Places and breaks end crystals on nearby opponents from one view per spot, predicting where the server will have them when each click lands and timing breaks around their hurt time (double pops). Remove on hit places the next crystal without waiting for the server. |
 | Aim Assist | Combat | Pulls your view towards the opponent you're aiming near, on top of your own mouse movement: variable speed with a cap, Gaussian speed and aim-point randomness, friend/team/bot filters, prediction and projectile drop compensation. |
 | Aim Lock | Combat | Turns your view onto the opponent nearest your crosshair so Trigger Bot's charged clicks land: the first hit of a fight and every hit of a combo. It uses Trigger Bot's target filters and starts the turn within its own longer Range, preferring someone Trigger Bot can click; it stops turning once the crosshair is on them, turns again when they move off it, and never sees through walls; simulated mouse movement only. |
-| Pearl Crystal | Combat | One key press: pearls to the best spot near the opponent (in reach, high ground, next to a crystal spot), hits them as you land and chains into Crystal Aura's hit crystal. Every throw is simulated through the world first; unsafe landings are refused; if staying put is as good, it skips the pearl and just hits. |
+| Pearl Crystal | Combat | One key press: pearls to the best spot near the opponent (in reach, on the low ground or in cover, next to a crystal spot), hits them as you land and chains into Crystal Aura's hit crystal. Every throw is simulated through the world first; unsafe landings are refused; if staying put is as good, it skips the pearl and just hits. |
 | Auto P Crit | Combat | P-crits the opponent after their hit knocks you into the air: while you fall with a charged weapon and your crosshair on them, it clicks attack for the 1.5x crit. Real attack clicks only; it never aims for you. |
 | Trigger Bot | Combat | Clicks attack for you while your crosshair is on an opponent inside a distance range; someone entering it under your crosshair is clicked at once, then after each random reaction time (0–50 ms by default), and every hit goes out at 90% charge (the game's own gate, one tick before full). Miss and early-swing chances default to 0. Real attack clicks only; it never aims for you (Aim Lock does). Auto Clicker stands down while it has a target (with Auto Clicker's Pause for Trigger Bot on). |
 | W Tap | Combat | Taps W after your hit to reset your sprint, so your next hit has a sprinting hit's knockback. Adjustable tap delay and hold with Gaussian jitter; optional S tap steps back after close hits; only after a sprint hit, holding forward and on the ground. |
@@ -438,9 +438,10 @@ Bind it to a key. One press runs the whole combo; pressing again cancels it.
    considering through the world, tick for tick as the server does (gravity, drag, water, the throw
    picking up your own movement, block colliders, and every entity a pearl can hit). A landing is where
    the server really puts you: where the pearl was when its impact tick began, then dropped to the floor.
-   Each landing is rated on reach to where the opponent will be when you arrive, height over them, a
-   crystal spot near them you can reach from there (that hurts them more than you), line of sight, flight
-   time, and your damage, against staying where you are. Only a landing better than staying by **Min gain**
+   Each landing is rated on reach to where the opponent will be when you arrive, the low ground, cover
+   from their crystals, a crystal spot near them you can reach from there (that hurts them more than you,
+   a little more if it's beyond them so your hit knocks them into it), line of sight, flight time, and
+   your damage, against staying where you are. Only a landing better than staying by **Min gain**
    is thrown; already in reach, only a clear win (twice Min gain) is.
 2. **Refused landings.** No floor within six blocks (the void or a long fall), lava, fire, cobwebs, powder
    snow, magma, cactus and berry bushes, inside blocks, unloaded chunks, a standing crystal that could kill
@@ -459,6 +460,17 @@ Bind it to a key. One press runs the whole combo; pressing again cancels it.
    Crystal Aura runs its After a hit hit crystal on them with its own settings (damage limits, obsidian,
    speed), whatever its Activation is and even when it's off: it switches itself on for the hit window
    and off again, and is never saved as on.
+
+**Low ground and cover.** Crystal damage depends on how much of you a blast can see, measured to your
+feet, so a crystal fight is won by exposure, not height. About one block under the opponent is the best
+spot: your crystals still go off at their feet, and theirs have to blast through the blocks you stand
+among. Level is neutral. Above them in the open is marked down (that's where a face-place finds you), and
+so is a deep pit (they place over you, and you can't hit them). Blast-proof blocks on the sides of your
+feet count (obsidian, bedrock, anchors, ender chests); four of them make a hole, the best cover of all.
+The finalists are also rated on the worst crystal the opponent could set off at you there, on any
+obsidian or bedrock within their reach, with real exposure. A spot where one of their crystals would kill
+you is marked down hard. **Goal** sets the balance. **Auto** weighs everything. **Engage** puts reach
+first. **Cover** puts safety first: a hole or the low ground beside them, close enough to fight from.
 
 If there are no pearls, you're too low, you're riding, or no throw beats staying, it hits from where you
 are when they're in reach, and otherwise tells you why it stopped. Auto Totem (or any module the game
@@ -720,7 +732,7 @@ group). Both are on by default.
 | Module | What it adds |
 | --- | --- |
 | Auto Safe Anchor, Anchor Aura | The step the sequence is on, colour-coded at the anchor (placing, charging with its four charges lit up, shielding, detonating), the shield block still to come, the blast radius with a ripple as it goes off, an arc to where it's aiming, and the opponent it's for with the damage the spot should do. |
-| Pearl Crystal | A label over the landing with your reach to the opponent from there, your height over them, and whether a crystal spot is in reach. |
+| Pearl Crystal | A label over the landing with your reach to the opponent from there, your height over them, whether it's a hole or covered, and whether a crystal spot is in reach. |
 | Crystal Aura | Brackets on the locked spot, the crystal with points circling it, the blast radius, the obsidian it's placing, and the opponent with the damage to them and to you ("kill" or "pop" when it would, and "in Nt" while a break waits out their hurt time). |
 | Stash ESP | A shape for each kind of find: brackets and a ring over the lid of chests and other storage, a spinning cage around spawners, sparks circling ender chests and enchanting tables, a pulsing ring on shulkers, halos over villagers, rising embers over furnaces. Beams and labels over each base or stash it marked. |
 | Player Blocks | The closest placed blocks glow softly instead of a flat fill. |

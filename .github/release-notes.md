@@ -2,6 +2,10 @@ Erebus for Minecraft **1.21.11** (Fabric).
 
 **Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11. Requires Fabric Loader 0.20+ and Java 21. Open the dashboard with Right Shift.
 
+### Next
+- **Pearl Crystal goes for the low ground, not the high ground.** Crystal damage depends on how much of you the blast can see, so it now looks for about a block under the opponent (your crystals still reach their feet, theirs have to blast through your cover) and for holes and blast-proof walls around your feet. It also rates each finalist against the worst crystal the opponent could set off at you there. Open high ground and deep pits are marked down. A crystal spot beyond the opponent, where your hit knocks them into it, is preferred. The **High ground** goal is replaced by **Cover**; a saved High ground setting goes back to Auto.
+- **Fixed: Pearl Crystal (and other modules that switch slots) could wipe your hotbar in creative.** A simulated number-key press while the Load Hotbar Activator (X by default, or a module bind on the same key) was held loaded a saved hotbar over yours. With infinite materials, slots are now selected directly instead of by key press.
+
 ### New in 0.9.5
 - **Pearl Crystal** (Combat, new). Bind it to a key: one press pearls you to the best spot near the opponent, hits them as you land and chains into Crystal Aura's hit crystal. Press again to cancel.
   - **Every throw is simulated first,** tick for tick as the server flies a pearl, through blocks, players and crystals, and you land where the server really puts you. Each landing is rated on reach to where the opponent will be, height over them, a crystal spot you can reach from there, line of sight and flight time, against staying where you are (**Min gain**). Already in reach, it only pearls for a clear win and otherwise just hits.
