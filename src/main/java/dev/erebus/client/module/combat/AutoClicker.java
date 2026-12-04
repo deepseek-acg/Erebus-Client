@@ -9,7 +9,7 @@ import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.NumberSetting;
 import dev.erebus.client.setting.RangeSetting;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 
 import java.util.Locale;
@@ -21,11 +21,18 @@ import java.util.concurrent.ThreadLocalRandom;
  * attack step does the rest.
  *
  * <p>The gap is never shorter than one click at the high end of the CPS range, and clicks land on game ticks, so the
- * real rate stays at or below that end. Block breaking is untouched. In survival the key you hold does the breaking, and the game ignores an
- * extra click on the block it is already destroying instead of restarting its progress, so a block in reach breaks at
- * its normal speed. In creative an extra click would break the block at once, so it holds back while your crosshair is
- * on a block. Trigger Bot is the other half: while it has someone in its sights, the clicker stands down (with Pause
- * for Trigger Bot on), so the charged hit it is waiting for isn't cut short by a spam click.
+ * real rate stays at or below that end. A click only goes out while the game's own crosshair is on an entity, because
+ * that is the only thing an extra click can do: block breaking is left to the key you hold (a click on the block would
+ * only do what the held key already does), and a click at nothing resets the weapon's charge and starts the game's
+ * 10-tick pause after a swing. That pause and a cold charge were what made the first hit of a fight late: the clicker
+ * kept clicking at the air while the crosshair was off the opponent, so Trigger Bot's first charged hit had to wait
+ * for both. Trigger Bot is the other half: while
+ * it has someone in its sights, the clicker stands down (with Pause for Trigger Bot on), so the charged hit it is
+ * waiting for isn't cut short by a spam click.
+ *
+ * <p>If the game's attack lockout is already on (from your own swing at nothing, or a menu that was open with the
+ * button held), it lets go of the attack key for one tick, the way a finger does between clicks, so the game clears
+ * the lockout and the next click is not thrown away.
  */
 public final class AutoClicker extends Module {
     /** A pause longer than this starts the rhythm fresh; a shorter one resumes one gap later. */
@@ -47,8 +54,9 @@ public final class AutoClicker extends Module {
 
     public AutoClicker() {
         super("Auto Clicker", "Clicks attack for you while you hold left click, at a click speed that wanders between two values "
-                + "with Gaussian jitter on every gap. Block breaking carries on as usual, and it stands down while Trigger Bot has a "
-                + "target. Real attack clicks only.",
+                + "with Gaussian jitter on every gap. Only clicks while the game's crosshair is on someone, so it never spends your "
+                + "weapon's charge or the game's pause after a swing at nothing, and it stands down while Trigger Bot has a target. "
+                + "Real attack clicks only.",
                 Category.COMBAT);
         group("Clicking");
         cpsRange = add(new RangeSetting("CPS", "Click speed range, in clicks per second: the speed wanders between the two ends, so it "
@@ -132,11 +140,13 @@ public final class AutoClicker extends Module {
             stop("trigger bot");
             return false;
         }
-        why = null;
-        if (mc.player.getAbilities().instabuild && onBlock()) {
-            stop(null); // in creative a click breaks the block at once: the held key does the breaking
+        if (!onEntity()) {
+            // a click at air would reset the charge and start the game's 10-tick pause; a click at a block would only
+            // do what the left click you hold already does (break it), so neither is worth spending
+            stop("nothing to hit");
             return false;
         }
+        why = null;
         return true;
     }
 
@@ -146,21 +156,21 @@ public final class AutoClicker extends Module {
      * clears early, so every click into it is thrown away (a swing at air every few clicks held the real rate to about
      * 2 a second, and closing a menu with the button held stopped it altogether). A human clicking fast releases the
      * button between clicks and never sees either, so for one tick the key goes up and the game clears the lockout
-     * itself. Not while mining a block: letting go would stop the break.
+     * itself. It only runs with the crosshair on an entity (see {@code ready()}), so it never lets go of a block break.
      */
     private boolean unstick() {
         int lock = ((dev.erebus.client.mixin.MinecraftAccess) mc).erebus$missTime();
-        if (lock <= 0 || onBlock()) return false;
+        if (lock <= 0) return false;
         mc.options.keyAttack.setDown(false); // this tick's attack step sees the button up and clears the lockout
         released = true;
         return true;
     }
 
-    /** Whether the game's crosshair is on a block right now. */
-    private boolean onBlock() {
+    /** Whether the game's crosshair is on an entity right now, the only thing an extra click can do. */
+    private boolean onEntity() {
         Entity camera = mc.getCameraEntity();
         HitResult hit = camera == null ? null : mc.player.raycastHitResult(1f, camera);
-        return hit instanceof BlockHitResult b && b.getType() == HitResult.Type.BLOCK;
+        return hit instanceof EntityHitResult;
     }
 
     /** Not clicking right now (with the reason shown in the module list, or null): the next hold starts fresh. */

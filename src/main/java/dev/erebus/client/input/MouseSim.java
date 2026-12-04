@@ -217,6 +217,26 @@ public final class MouseSim {
         return active;
     }
 
+    /**
+     * Whether the current turn has arrived: the camera is on the aim point and only holding it. A caller that clicks
+     * can go ahead now; while a turn is still moving the view, a click would land where the crosshair was a frame ago.
+     * False for a turn that is overshooting or looking back, and when nothing is turning.
+     */
+    public static boolean settled() {
+        if (!active || overshooting || returning) return false;
+        LocalPlayer p = Minecraft.getInstance().player;
+        if (p == null) return false;
+        double dYaw = Mth.wrapDegrees(targetYaw - p.getYRot());
+        double dPitch = targetPitch - p.getXRot();
+        return Math.hypot(dYaw, dPitch) <= degreesPerCount() / 2;
+    }
+
+    /** Whether the current turn is going to exactly the view {@code yaw, pitch}, so a module can tell its turn from another's. */
+    public static boolean aimingAt(float yaw, float pitch) {
+        if (!active || overshooting || returning) return false;
+        return Math.abs(Mth.wrapDegrees(yaw - targetYaw)) < 0.01f && Math.abs(pitch - targetPitch) < 0.01f;
+    }
+
     public static boolean holdingCamera() {
         return active && holdCamera;
     }

@@ -33,6 +33,7 @@ public final class Modules {
         modules.register(new dev.erebus.client.module.combat.ShieldBreaker()); // before Trigger Bot: it reads the break this tick
         modules.register(new dev.erebus.client.module.combat.HitSelect()); // before Trigger Bot: its tick count is this tick's
         modules.register(new dev.erebus.client.module.combat.TriggerBot());
+        modules.register(new dev.erebus.client.module.combat.AimLock()); // after Trigger Bot: its click check sees the aim that landed, then this turns onto where they moved
         modules.register(new dev.erebus.client.module.combat.WTap());
         modules.register(new dev.erebus.client.module.combat.JumpReset());
         modules.register(new dev.erebus.client.module.combat.AutoClicker()); // after Trigger Bot, so its pause reads this tick's target

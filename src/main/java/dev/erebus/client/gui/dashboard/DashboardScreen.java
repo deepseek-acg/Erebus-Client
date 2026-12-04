@@ -45,7 +45,8 @@ public final class DashboardScreen extends UiScreen {
     private static String lastPageId = "combat";
     /** Where everything was when the menu was last closed (this session): scroll positions, and what each page had picked. */
     private static final java.util.Map<String, Float> SCROLLS = new java.util.HashMap<>();
-    static final java.util.Map<String, String> PICKED = new java.util.HashMap<>();
+    /** What each page last picked (a module, a HUD element, a macro...), remembered until the game closes. */
+    public static final java.util.Map<String, String> PICKED = new java.util.HashMap<>();
 
     private final List<Page> modulePages = new ArrayList<>();
     private final List<Page> clientPages = new ArrayList<>();
@@ -64,6 +65,7 @@ public final class DashboardScreen extends UiScreen {
         clientPages.add(new HudPage(this));
         clientPages.add(new ThemePage(this));
         clientPages.add(new ClientPage(this));
+        clientPages.add(new MacroEditorPage(this));
         searchPage = new ModulesPage(this, null);
         String wanted = Erebus.client().rememberPage.get() ? lastPageId : "combat";
         current = modulePages.get(0);
@@ -98,6 +100,12 @@ public final class DashboardScreen extends UiScreen {
     public void openHudEditor() {
         Erebus.config().save();
         minecraft.setScreen(new dev.erebus.client.gui.hud.HudEditorScreen(this));
+    }
+
+    /** Opens the macro sandbox fullscreen, on {@code macro} (or the first one when null), like the map does. */
+    public void openMacroEditor(dev.erebus.client.macro.Macro macro) {
+        Erebus.config().save();
+        minecraft.setScreen(new dev.erebus.client.gui.macro.MacroEditorScreen(this, macro));
     }
 
     @Override

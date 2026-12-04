@@ -58,7 +58,8 @@ To start a development client:
   triangulated withers), newest first, grouped by module, with buttons to copy coordinates, the seed
   or the whole message. The sidebar shows how many came in since you last looked.
 - **Client** has the menu scale, menu keybind and general preferences, the World tags settings and
-  Also in chat.
+  **Also in chat**.
+- **Macro Editor** builds your own macros: a key, then the steps it runs (below).
 
 ### Messages and notifications
 
@@ -120,6 +121,41 @@ can be turned on too), Armor, Minimap, Finder legend and Notifications (drawn ov
 The new elements start off; turn them on from the HUD page, or with a layout preset (PvP adds Target,
 Effects and Hunger; Travel adds Compass, Rotation and Speed graph; Base adds Compass and World info).
 
+### Macro Editor
+
+The **Macro Editor** page on the Client tab lists your macros and opens the editor that builds them,
+fullscreen over the game like the map does. A macro is a key and the steps it runs, and every step only
+presses the keys and clicks you would (see simulated input): the game's own crosshair and hands decide what
+they hit, and nothing here builds an interaction or a packet.
+
+A step is one of:
+
+- **Attack**, **Use item**, **Jump** (held for one tick), **Sneak** (toggled), **Release** (lets go of sneak and
+  jump) or **Hotbar slot** (1–9), pressed as its number key.
+- **Wait**: 0–40 ticks, plus a random extra of 0–40 more, so a rhythm is never exactly the same twice.
+- **If**: an AND/OR tree of tests, groups up to eight conditions and three deep, nesting groups to make
+  expressions like "a player within reach and (under the crosshair or a 40% chance)". Tests are **Player within
+  reach**, **Player under crosshair**, **Mob within reach** (any mob, monster or not), **Your health below** and
+  **Random chance**, each with its own value. Its body is its own list of steps, run when the tests hold; the step
+  carries on after it. Changing an If to another kind is refused while its body still has steps, so nothing built
+  there is discarded by a slip, and a macro's Delete asks for a second click.
+
+It runs one step a tick: an input is one press, a wait skips its ticks after its own tick, and an if decides and
+its body carries on from the next tick. A macro pauses while a screen is open (its keys would type into it), stops when
+the world changes or you respawn, and turning it off (the list's right click or the editor's On switch) also
+stops it; with **Repeat while held** it runs again after its last step while its key is still down. The
+page can run a macro once with **Run now** (it closes the dashboard and starts once no screen is open). A macro
+without any wait takes as long as its steps are ticks; add a wait to space clicks out.
+
+The editor is a sandbox: the list on the left, the picked macro's steps in the middle (an If's body is edited
+in the steps column, with **Back to step n** to leave it), and everything about the picked macro and step on the
+right: name, key, on/off, Repeat, and for a step its kind (with slot, ticks and random extra), or an If's tests
+and the steps it runs, plus moving, deleting and adding steps and macros. **Duplicate**, above the list under
+New macro, copies the picked macro's steps and conditions into a new macro named after it with a " copy" tail
+(numbered when that's taken) and picks the copy: it starts off with no key, so its own key and On switch are
+yours to set, and a variant never presses the original's key twice. The page's list has the same
+**Duplicate** under its **New macro** button. It saves with the rest of the config.
+
 ## Modules
 
 | Module | Category | What it does |
@@ -142,13 +178,14 @@ Effects and Hunger; Travel adds Compass, Rotation and Speed graph; Base adds Com
 | Auto Safe Anchor | Combat | One press: places a respawn anchor where you look, charges it, puts a shield block between you and the blast, detonates it, then turns off. Ported from Mist. |
 | Crystal Aura | Combat | Places and breaks end crystals on nearby opponents from one view per spot, predicting where the server will have them when each click lands and timing breaks around their hurt time (double pops). Remove on hit places the next crystal without waiting for the server. |
 | Aim Assist | Combat | Pulls your view towards the opponent you're aiming near, on top of your own mouse movement: variable speed with a cap, Gaussian speed and aim-point randomness, friend/team/bot filters, prediction and projectile drop compensation. |
+| Aim Lock | Combat | Turns your view onto the opponent nearest your crosshair so Trigger Bot's charged clicks land: the first hit of a fight and every hit of a combo. It uses Trigger Bot's target filters and starts the turn within its own longer Range, preferring someone Trigger Bot can click; it stops turning once the crosshair is on them, turns again when they move off it, and never sees through walls; simulated mouse movement only. |
 | Auto P Crit | Combat | P-crits the opponent after their hit knocks you into the air: while you fall with a charged weapon and your crosshair on them, it clicks attack for the 1.5x crit. Real attack clicks only; it never aims for you. |
-| Trigger Bot | Combat | Clicks attack for you while your crosshair is on an opponent inside a distance range; someone entering it under your crosshair is clicked at once, then after each random reaction time, with adjustable miss and early-swing chances. Real attack clicks only; it never aims for you. Auto Clicker stands down while it has a target (with Auto Clicker's Pause for Trigger Bot on). |
+| Trigger Bot | Combat | Clicks attack for you while your crosshair is on an opponent inside a distance range; someone entering it under your crosshair is clicked at once, then after each random reaction time (0–50 ms by default), and every hit goes out at 90% charge (the game's own gate, one tick before full). Miss and early-swing chances default to 0. Real attack clicks only; it never aims for you (Aim Lock does). Auto Clicker stands down while it has a target (with Auto Clicker's Pause for Trigger Bot on). |
 | W Tap | Combat | Taps W after your hit to reset your sprint, so your next hit has a sprinting hit's knockback. Adjustable tap delay and hold with Gaussian jitter; optional S tap steps back after close hits; only after a sprint hit, holding forward and on the ground. |
 | Jump Reset | Combat | Jumps on the tick a hit knocks you back while you sprint at the attacker: the sprint jump's push towards them cancels about half the knockback. Adjustable chance and delay; skips jumps that would only send you further. |
 | Shield Breaker | Combat | When the player you aim at raises a shield towards you, swaps to the axe in your hotbar, hits once to disable it for 5 seconds, and swaps back. Real hotbar and attack key presses. |
 | Hit Select | Combat | Holds back attack clicks that would be wasted: a hit into the hurt window your own last hit opened (ignored by the server, but it resets your charge) or an uncharged hit; optionally lets them swing first in a new trade. A held click goes out the moment the hold ends. Covers your clicks and the other combat modules'. |
-| Auto Clicker | Combat | Clicks attack for you while you hold left click, at a click speed that wanders between two values with Gaussian jitter on every gap; leaves block breaking to the game and stands down while Trigger Bot has a target (with Pause for Trigger Bot on). |
+| Auto Clicker | Combat | Clicks attack for you while you hold left click, at a click speed that wanders between two values with Gaussian jitter on every gap; only clicks while the game's crosshair is on an entity, so it never spends your charge or the game's post-miss pause, leaves block breaking to the game and stands down while Trigger Bot has a target (with Pause for Trigger Bot on). |
 | Anchor Aura | Combat | Runs the same sequence by itself at whichever nearby spot hurts an opponent most, never inside anyone's hitbox and never at a spot that could kill you. Ported from Mist. |
 
 Map, Stash ESP, Player Blocks, Old Chunks and Logout Spots are ported from Nyx and adapted to
@@ -160,8 +197,8 @@ navigator integration and editable block lists were not ported.
 
 ## Combat modules and simulated input
 
-Auto Safe Anchor, Anchor Aura, Crystal Aura, Aim Assist, Trigger Bot, Auto P Crit, W Tap, Auto Clicker, Hit Select and Auto
-Sprint never build
+Auto Safe Anchor, Anchor Aura, Crystal Aura, Aim Assist, Aim Lock, Trigger Bot, Auto P Crit, W Tap, Auto Clicker, Hit Select and
+Auto Sprint never build
 interactions or packets themselves. Almost everything they do is simulated input that the game then handles exactly like a
 player's:
 
@@ -185,11 +222,13 @@ made in). Blocks whose
 right-click does something else (containers, doors, crafting stations, berry bushes, cake, beds...)
 are never used as a support to place against.
 
-Aim Assist never clicks at all, and Trigger Bot and Auto P Crit never turn the camera: every tick
-Trigger Bot asks the game for that same raycast on the view it already has (`LocalPlayer.raycastHitResult`,
-what the attack step will see when the click lands) and only presses attack; Auto P Crit asks the
-game's crosshair (`input/Crosshair`) whether a player is under it. Neither picks a block face or waits
-for a camera settle.
+Aim Assist and Aim Lock never click at all, and Trigger Bot, Auto P Crit and Auto Clicker never turn the camera:
+every tick Trigger Bot asks the game for that same raycast on the view it already has
+(`LocalPlayer.raycastHitResult`, what the attack step will see when the click lands) and only presses attack; Auto P
+Crit asks the game's crosshair (`input/Crosshair`) whether a player is under it. Aim Lock only turns the view, so
+Trigger Bot stands down while its turn is still moving the crosshair, and clicks once it has landed. Trigger Bot never
+picks a block face; waiting for a turn to land is the one camera settle a combat click makes, because a click made
+mid-turn would go where the crosshair was a frame ago.
 
 Both share one sequence (`module/combat/AnchorSequence`): place, charge, shield, detonate, check it
 went off. Every part of it can be tuned:
@@ -226,8 +265,10 @@ glowstone in your hotbar", "no good spot"...).
 The three share the camera, hotbar and keys through one lock (`input/InputLock`): only one of them
 clicks at a time, the automatic ones wait for each other, and pressing Auto Safe Anchor's key takes
 over from whatever is running. Trigger Bot, Auto P Crit and Auto Clicker only click while that lock is free, and
-Auto Clicker stands down while Trigger Bot has a target (with its Pause for Trigger Bot on). W Tap
-doesn't need the lock: it only lifts and presses the forward key and holds the sprint key after the tap.
+Auto Clicker stands down while Trigger Bot has a target (with its Pause for Trigger Bot on). Aim Lock only turns
+the camera through the same simulated mouse movement and steps aside while another module has the hands; Trigger
+Bot waits while its turn is still moving. W Tap doesn't need the lock: it only lifts and presses the forward key
+and holds the sprint key after the tap.
 
 ### Crystal Aura
 
@@ -807,8 +848,8 @@ Clicks attack for you while your crosshair is on an opponent inside a distance r
 
 - **What a click is.** Each one is rolled as a hit, an early swing or a miss; the one exception is the attempt made
   when someone comes into the range with your crosshair on them, which is always a hit due at once (below). A **hit**
-  waits until your weapon is at 95% charge (the module's charged threshold; the game can land a weaker click
-  earlier), so it lands at near-full damage and clears the game's 90% crit gate. An **early** shot goes out on the
+  waits until your weapon is at 90% charge (the game's own sprint-knockback and crit gate), so it goes out one tick
+  before full charge at just under full damage and still counts as a full, sprinting hit. An **early** shot goes out on the
   first tick after the reaction while the crosshair is on them, usually before the charge is full: the weak hit a
   real early swing gives, or nothing at all when they're beyond reach; with **Wait for crit** on in the air it is
   held for the charged, falling crit instead. A **miss** is a swing sent while the crosshair is beside them (within
@@ -823,7 +864,9 @@ Clicks attack for you while your crosshair is on an opponent inside a distance r
   a click is held for the crit; a jump falls within about 6. **Hit back first** (on) never holds while a player is
   hitting you (hurt in the last half second): you're in the air because they knocked you there, and waiting for the
   fall would hand them the next hit, so the hit goes out as soon as the weapon is charged. It also never holds when
-  they'd be out of reach by the time you fall (from how fast they're moving away): a crit you can't land loses the hit.
+  they'd be out of reach by the time you fall (from how fast they're moving away): a crit you can't land loses the
+  hit. A new opponent always starts a fresh hold (the last one was for the player before them), and an early swing at
+  someone just past your reach waits for the crit and for Hit Select too, so neither hold is spent by it.
 - **Flickers don't restart the reaction.** If your crosshair slips off the same opponent and comes back within 8
   ticks, the click already rolled carries on instead of a fresh reaction time.
 - **Nothing else gets hit.** A miss or an early swing at air only goes out when the game's crosshair has nothing under
@@ -840,9 +883,11 @@ Clicks attack for you while your crosshair is on an opponent inside a distance r
 - **Real input only.** It presses your attack key; the game's own attack step does the rest with the view and
   crosshair you already have. It never turns the camera, and it steps aside while another module has the hands or is
   turning the view.
-- **Reaction and gaps.** A fresh random time between the two ends of the **Reaction** slider (rounded up to the next
-  game tick) before each attempt after the entry one; a **Miss wait** (also rounded up to the next game tick) for a
-  rolled miss to find its moment; and a **Click gap** in ticks between clicks. It never clicks while you're using an
+- **Reaction and gaps.** A fresh random time between the two ends of the **Reaction** slider (0–50 ms by default,
+  rounded up to the next game tick) before each attempt after the entry one; a **Miss wait** (also rounded up to the
+  next game tick) for a rolled miss to find its moment; and a **Click gap** in ticks between clicks. **Miss chance**
+  and **Early chance** default to 0, so every click is a full hit; raise them for a more human rhythm (a miss also
+  starts the game's 10-tick pause after a swing at nothing). It never clicks while you're using an
   item (the game drops those clicks), or during the game's own pause after a swing at nothing while you hold left
   click. Filters skip friends, teammates (same scoreboard team only, not name colour), invisible players, bots,
   creative players and, unless Target mobs is on, mobs; Weapon only keeps it out of builds. The module list says why
@@ -854,25 +899,52 @@ Clicks attack for you while your crosshair is on an opponent inside a distance r
   out when the weapon is charged, so it can't crit someone who walks through the band while you're recharging: keep
   the weapon charged or widen the band. The entry click is always a hit, so Early chance only shapes the clicks after
   it. For "as soon as they're within 3 and keep clicking as they close in", set the low end of Distance to 0. Leave
-  Auto Clicker off for a narrow band: its clicks reset your charge.
+  Auto Clicker on for a narrow band: it only clicks while the crosshair is on an entity, so it never spends the
+  charge between hits.
 - **With Auto Clicker.** Auto Clicker's clicks pause while Trigger Bot has a target (its **Pause for Trigger Bot**,
-  on by default), so a spam click never cuts a charged hit short. With both on, Trigger Bot takes the hits that count.
+  on by default), so a spam click never cuts a charged hit short. Away from a target it doesn't click at all, so the
+  weapon stays charged for the hit that ends the approach. With both on, Trigger Bot takes the hits that count.
+
+## Aim Lock
+
+Turns your view onto the opponent nearest your crosshair, so Trigger Bot's clicks don't wait for your mouse: the
+first hit of a fight and every hit of a combo land on a crosshair that is already on them.
+
+- **Why it exists.** Trigger Bot only clicks with the game's own crosshair on the opponent, and Aim Assist only
+  helps while you move the mouse. A first hit or a combo hit therefore depended on your own aim. Aim Lock turns
+  the view itself with simulated mouse movement (through your sensitivity, in whole mouse steps). Once the
+  camera has arrived it only holds the view, so Trigger Bot can click; when they move off it, it turns again,
+  and it lets go when nobody is left.
+- **Targets.** Trigger Bot's own filters as it has them set (Friends, teammate, invisible, bot and creative skips),
+  within **Range** (default 6 blocks, feet to feet, past Trigger Bot's Distance so the turn starts early) and the
+  **FOV** cone (default 60°), never through walls. It follows whoever Trigger Bot is clicking at; otherwise
+  someone it can click is preferred over one it can only pre-aim at, and a view already on someone clickable is
+  kept. **Target mobs** (off) adds hostile mobs, and also needs Trigger Bot's Target mobs. It keeps the current
+  target while it's valid.
+- **Aim.** **Turn speed** (default 900°/s) is the fastest the path turns; the last degrees slow down and the
+  path bows slightly so it doesn't look mechanical. **Hold mouse** (on) ignores your own movement while it
+  turns, so a flick can't fight the lock; off, your movement is added to the turn. Either way the mouse is
+  yours once nobody is left.
+- **Activation.** **Only with Trigger Bot** (on) makes it Trigger Bot's aim, not a general lock; **Weapon
+  only** (on) requires a sword, axe, spear, mace or trident. It steps aside while another module is turning
+  the camera or has the hands. The module list shows the target and distance, or why it is idle.
 
 ## Auto P Crit
 
 Turns the opponent's hit into a punish crit. When the server knocks you upwards, it waits for you to start
-falling, for your weapon to be at 95% charge and for your crosshair to be on them, then presses attack for the
+falling, for your weapon to be at 90% charge and for your crosshair to be on them, then presses attack for the
 game's 1.5x crit. It never turns the camera and never aims for you; it only presses your attack key, so the click
 goes through the game's own attack step and reach.
 
 - **Chance.** Each upward knockback (an opponent's hit, an explosion, a wind charge) rolls Chance once (default
   100%). A failed roll sits that knock-up out.
-- **When it waits.** It only clicks while you are actually falling (not still rising), your attack is at 95%
-  charge (past the game's 90% crit gate), and your crosshair is on a player within Max distance (never a teammate, a
-  name on Trigger Bot's Friends list or a creative player). A crit cannot happen in water, on a ladder, while
-  sprinting, blind, riding or in creative flight; an elytra descent can still crit, so it waits through those and
-  gives the p-crit up when you land or after 3 seconds. Being hit doesn't stop your sprint (only your own sprint hit
-  does), so while you're still sprinting it doesn't click: that would be a plain hit that spends the charge. While a
+- **When it waits.** It only clicks while you are actually falling (not still rising), your attack is at 90%
+  charge (the game's own crit gate, so the crit still fits into the fall), and your crosshair is on a player within
+  Max distance (never a teammate, a name on Trigger Bot's Friends list or a creative player). A crit cannot happen
+  in water, on a ladder, while sprinting, blind, riding or in creative flight; an elytra descent can still crit, so
+  it waits through those and gives the p-crit up when you land or after 3 seconds. Being hit doesn't stop your
+  sprint (only your own sprint hit does), so while you're still sprinting it doesn't click: that would be a plain
+  hit that spends the charge; with Auto Sprint on you're always sprinting, so turn it off for p-crits. While a
   p-crit is armed and still to come (you're rising, can crit and hold a weapon), Trigger Bot holds its own click, so it
   doesn't spend the charge on the way up; once you're falling, or when the p-crit can't happen (sprinting, for one),
   Trigger Bot is free to hit.
@@ -996,17 +1068,19 @@ Presses attack for you while you hold left click, at a click speed that doesn't 
   standard deviation by default). Neither side of a gap runs away: no gap is shorter than one click at the high end
   of the range, and clicks land on game ticks (at most one every 50 ms), so the real rate never goes above it. The
   module list shows the speed it is clicking at.
-- **Block breaking is untouched.** In survival the key you hold does the breaking: the game ignores an extra click on
-  the block it is already destroying, so its progress never restarts and a block in reach keeps breaking at its normal
-  speed. In creative a click would break the block at once, so it holds back while your crosshair is on a block. Either
-  way you can leave the clicker on while you mine.
+- **Only while the crosshair is on someone.** A click at a block or at nothing did nothing useful (holding left
+  click already breaks blocks), and a swing at nothing still reset your weapon's charge and started the game's
+  10-tick pause, which is what made the next real hit late. Now a click only goes out when the game's own
+  crosshair is on an entity, so the weapon stays charged until the crosshair lands on the opponent and the game's
+  pause is never started between hits. Block breaking is still the key you hold, so you can leave the clicker on
+  while you mine.
 - **It never gets stuck in the game's attack lockout.** In survival a swing at nothing locks your attacks for 10
   ticks, and a menu that was open locks them until you let go of the button; with the button held neither clears
-  early, so clicks into it are thrown away (on a server, where opponents slip out of the crosshair, that held the real
-  rate to about 2 clicks a second, and closing chat or the inventory with the button down stopped it altogether). A
-  finger clicking fast lets go between clicks and never sees either, so when the lockout is on it lets go of the
-  attack key for one tick, the game clears it, and clicking carries on. Swinging at nothing it lands a real swing every
-  other tick (10 a second); on someone, the full set speed.
+  early, so clicks into it are thrown away (on a server, where opponents slip out of the crosshair, that held the
+  real rate to about 2 clicks a second, and closing chat or the inventory with the button down stopped it
+  altogether). A finger clicking fast lets go between clicks and never sees either, so when the lockout is on and
+  the crosshair is on someone, it lets go of the attack key for one tick, the game clears it, and the next click is
+  not lost.
 - **It works with Trigger Bot.** **Pause for Trigger Bot** (on by default) makes it stand down while Trigger Bot has
   someone in its sights, so Trigger Bot's charged hit lands instead of being cut short by a spam click; the module
   list says `trigger bot` while it waits. With both on, Trigger Bot handles the hits that count and Auto Clicker
@@ -1048,6 +1122,7 @@ Settings are saved to `config/erebus/` when you close the dashboard or the game:
 - `hud.json`: element visibility, positions and settings
 - `client.json`: client preferences
 - `modules.json`: which modules are on, their keybinds and settings
+- `macros.json`: your macros: their keys, flags and steps
 
 Maps live in `.minecraft/erebus/maps/<server>/<dimension>/`: 512x512-block PNG tiles, markers and
 waypoints.
@@ -1073,12 +1148,14 @@ src/main/java/dev/erebus/client/
     widget/              widget toolkit (buttons, switches, sliders, text field, color picker, ...)
     dashboard/           dashboard screen and pages
     hud/                 HUD editor screen
+    macro/               full-screen macro editor
   hud/                   HUD element base, manager and built-in elements
   map/                   map tiles and markers (MapStore), waypoints, map renderer
   gui/map/               full-screen map
   theme/                 theme model and presets
   setting/               setting types shared by modules and HUD elements
   module/                module base class, manager and modules (world/, basefinding/, render/, combat/)
+  macro/                 macros: steps, if/and/or conditions, running and saving them
   render/                2D drawing primitives, world-to-screen projection
   render/font/           Erebus Sans renderer (stb_truetype glyph atlases) and icons
   input/                 simulated mouse and key input, crosshair prediction

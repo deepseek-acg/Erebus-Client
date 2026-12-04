@@ -18,8 +18,8 @@ import java.util.concurrent.ThreadLocalRandom;
 
 /**
  * P-crits (punish crits): the opponent's hit knocks you into the air, and while you fall this clicks attack at them
- * for the 1.5x crit. A p-crit wants them close, and the module waits for your weapon to charge, your crosshair to be
- * on them and your fall to begin.
+ * for the 1.5x crit. A p-crit wants them close, and the module waits for your weapon to reach the game's 90% crit
+ * gate, your crosshair to be on them and your fall to begin.
  *
  * <p>Real attack clicks only: it never aims, never turns the camera and never touches your sprint. A level or
  * downward knock-up, a hit that can't crit (water, climbing, sprinting, blindness, riding or creative flight), a
@@ -30,8 +30,8 @@ import java.util.concurrent.ThreadLocalRandom;
 public final class AutoPCrit extends Module {
     private static AutoPCrit instance;
 
-    /** Attack charge that clears the game's 0.9 crit gate (the module's full hit, at near-full damage). */
-    private static final float CHARGED = 0.95f;
+    /** Attack charge that clears the game's 0.9 crit gate, so a crit still fits into the fall. */
+    private static final float CHARGED = 0.9f;
     /** Nanoseconds a knock-up is given to turn into a p-crit before it is dropped (3 s). */
     private static final long MAX_WAIT = 3_000_000_000L;
 
@@ -110,6 +110,15 @@ public final class AutoPCrit extends Module {
     }
 
     @Override
+    public String warning() {
+        var modules = dev.erebus.client.Erebus.modules();
+        var sprint = modules == null ? null : modules.get(dev.erebus.client.module.movement.AutoSprint.class);
+        return sprint != null && sprint.isEnabled()
+                ? "Auto Sprint keeps you sprinting, and a sprinting hit can't crit. Turn it off (or let go of sprint) for p-crits."
+                : null;
+    }
+
+    @Override
     public void onPreTick() {
         if (mc.player == null || mc.level == null) {
             reset();
@@ -178,7 +187,9 @@ public final class AutoPCrit extends Module {
         if (mc.player.isUsingItem() || ((dev.erebus.client.mixin.MinecraftAccess) mc).erebus$missTime() > 0) return false;
         if (mc.player.isSpectator() || mc.player.isDeadOrDying() || mc.player.isHandsBusy()) return false;
         if (Freecam.active() != null) return false;
-        if (MouseSim.active()) return false; // another module is turning the view: the click would go at a view it is still moving
+        // a turn still moving the view: the click would go at a view it is still moving. A settled hold (Aim Lock)
+        // leaves the crosshair on them, so the p-crit's own crosshair check is the one that counts.
+        if (MouseSim.active() && !MouseSim.settled()) return false;
         return !InputLock.heldByOther(this); // another module has the hands (Auto Totem)
     }
 

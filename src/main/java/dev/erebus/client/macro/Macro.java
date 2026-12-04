@@ -1,0 +1,75 @@
+package dev.erebus.client.macro;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * One macro: a key, and the steps it runs in order. A macro only presses the keys and clicks a player would (see
+ * dev.erebus.client.input), so the game handles its own crosshair, hands and packets: nothing here builds an
+ * interaction or a packet itself.
+ */
+public final class Macro {
+    /** Longest name kept (the lists it is shown in are narrow). */
+    public static final int NAME_MAX = 24;
+    /** Most steps one macro may hold (nested If bodies included), so a hand-edited file can't make a tick unbounded work. */
+    public static final int STEPS_MAX = 64;
+    /** Deepest an If may nest inside other Ifs. */
+    public static final int DEPTH_MAX = 3;
+    /** Most macros the editor keeps. */
+    public static final int COUNT_MAX = 32;
+
+    public String name = "Macro";
+    /** The GLFW key that runs this macro, or {@link dev.erebus.client.setting.KeybindSetting#NONE}. */
+    public int key = dev.erebus.client.setting.KeybindSetting.NONE;
+    /** Whether its key runs it at all (the editor's on/off dot). */
+    public boolean enabled = true;
+    /** Whether it runs again after its last step while its key is still held. */
+    public boolean repeat = false;
+    /** What it does, in order. */
+    public List<Step> steps = new ArrayList<>();
+
+    public Macro() {
+    }
+
+    public Macro(String name) {
+        this.name = name;
+    }
+
+    /** A copy of another macro under a new name: its own key, flags, steps and conditions. */
+    public Macro(Macro other, String name) {
+        this.name = name;
+        if (other == null) return;
+        this.key = other.key;
+        this.enabled = other.enabled;
+        this.repeat = other.repeat;
+        if (other.steps != null) for (Step s : other.steps) if (s != null) steps.add(s.copy());
+    }
+
+    /** The name trimmed to {@link #NAME_MAX}, or "Macro" when it's blank. */
+    public String displayName() {
+        String n = name == null ? "" : name.trim();
+        if (n.isEmpty()) return "Macro";
+        return n.length() > NAME_MAX ? n.substring(0, NAME_MAX) : n;
+    }
+
+    /** Every step, nested If bodies included. */
+    public int count() {
+        return count(steps);
+    }
+
+    private static int count(List<Step> list) {
+        int n = 0;
+        if (list == null) return 0;
+        for (Step s : list) {
+            n++;
+            if (s != null && s.kind == Step.Kind.IF) n += count(s.steps);
+        }
+        return n;
+    }
+
+    /** "1 step", "4 steps". */
+    public String stepCount() {
+        int n = count();
+        return n + (n == 1 ? " step" : " steps");
+    }
+}

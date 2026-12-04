@@ -28,7 +28,6 @@ public final class InputLock {
         if (owner == who) owner = null;
     }
 
-    /** True if someone else holds the lock. */
     /** Who has the hands right now, by name when it's a module, for status lines; null when nobody. */
     public static String holderName() {
         Object o = owner;
