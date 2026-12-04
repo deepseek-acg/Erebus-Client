@@ -48,6 +48,31 @@ public final class ClientSettings {
             + "jigsaw, a \"when\" block on top for what starts the macro, and plain words everywhere. The macros are the "
             + "same either way, so it can be switched back and forth at any time.", false);
 
+    // ---- Share settings: what goes into a share, and what an import applies
+    public final BoolSetting shareModules = new BoolSetting("Modules", "Every module's settings.", true);
+    public final BoolSetting shareHud = new BoolSetting("HUD", "Which HUD elements show, where, how big, and their settings.", true);
+    public final BoolSetting shareTheme = new BoolSetting("Theme", "The theme's colors and look.", true);
+    public final BoolSetting shareClient = new BoolSetting("Client settings", "The Client page's settings (menu scale, tags, messages) and ELI5 mode.", false);
+    public final BoolSetting shareMacros = new BoolSetting("Macros",
+            "Your macros. Imported macros are added next to the ones already there, turned off.", false);
+    public final BoolSetting shareKeys = new BoolSetting("Key binds",
+            "The modules' key binds and other keys (Crystal Aura's hold key, the minimap's zoom keys, macro keys). Off: "
+            + "everyone keeps their own keys.", false);
+    public final BoolSetting shareOnOff = new BoolSetting("Which modules are on",
+            "Off: modules stay on or off as they are; only their settings change.", false);
+    public final BoolSetting sharePersonal = new BoolSetting("Friend and ignore lists",
+            "The names in Friends and Ignore names settings. Off: everyone keeps their own lists.", false);
+
+    {
+        for (Setting<?> s : List.of(shareModules, shareHud, shareTheme, shareClient, shareMacros)) s.group = "What to share";
+        for (Setting<?> s : List.of(shareKeys, shareOnOff, sharePersonal)) s.group = "Also include";
+    }
+
+    /** What the Share settings page picks: what to export, and which parts of an import to apply. */
+    public List<Setting<?>> shareSettings() {
+        return List.of(shareModules, shareHud, shareTheme, shareClient, shareMacros, shareKeys, shareOnOff, sharePersonal);
+    }
+
     /** The Macro Editor's own preferences, shown on its dashboard page and switched in the editor's header. */
     public List<Setting<?>> macroSettings() {
         return List.of(eli5);
@@ -70,6 +95,7 @@ public final class ClientSettings {
         List<Setting<?>> l = new java.util.ArrayList<>(interfaceSettings());
         l.addAll(messageSettings());
         l.addAll(macroSettings());
+        l.addAll(shareSettings());
         l.addAll(tagSettings());
         return l;
     }

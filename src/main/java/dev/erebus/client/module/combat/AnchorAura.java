@@ -103,7 +103,7 @@ public final class AnchorAura extends AnchorSequence {
         placeRange = add(new NumberSetting("Place range", "How far from your eyes (blocks) an anchor can go. Vanilla reach is 4.5.", 4.5, 2, 5, 0.25));
         priority = add(new ModeSetting("Priority", "Which opponent to go for when there are several.", "Closest", "Closest", "Lowest health", "Most damage"));
         ignoreNaked = add(new BoolSetting("Ignore naked", "Skip players wearing no armor.", false));
-        ignoreNames = add(new TextSetting("Ignore names", "Players never to target, separated by commas.", "", 256));
+        ignoreNames = add(new TextSetting("Ignore names", "Players never to target, separated by commas.", "", 256).personal());
         targetMobs = add(new BoolSetting("Target mobs", "Also go for hostile mobs. Handy for trying settings out on a dummy.", false));
 
         group("Damage");

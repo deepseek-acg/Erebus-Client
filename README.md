@@ -61,6 +61,27 @@ To start a development client:
   **Also in chat**.
 - **Macro Editor** builds your own macros: a key or game event, then the steps it runs, as a list, a node graph or, in
   **ELI5 mode**, colorful snap-together blocks (below).
+- **Share settings** gives your settings to someone else, or takes theirs (below).
+
+### Share settings
+
+The **Share settings** page (Client tab) hands your settings to someone else, or takes theirs.
+
+- **What to share:** pick the parts with the switches: **Modules**, **HUD**, **Theme**, **Client settings** and
+  **Macros**.
+- **Give:** **Copy to clipboard** puts them in one line of text to paste in a message. **Save to a file** writes them
+  to `config/erebus/shared/`.
+- **Take:** **Import from clipboard**, or **Import a file** (the newest files in `config/erebus/shared/`).
+- **Preview first:** importing shows what the share would change ("Modules: 4 modules set differently", "Theme:
+  Abyss (edited)") and changes nothing until you press **Import**. Modules from a newer version are skipped and
+  counted. Every value goes through the same checks as the config files.
+- **Yours stay yours:** key binds (and other keys, like Crystal Aura's hold key or the minimap's zoom keys), which
+  modules are on, and friend and ignore lists are left out unless **Also include** switches them on. An import
+  without them keeps your own.
+- **Macros** from a share are added next to yours, turned off.
+- **Backups:** before every import, all your settings are saved to `config/erebus/shared/` as **Backup before
+  import**. Importing that file restores everything as it was, keys, on/off and macros included. The newest 10
+  backups are kept.
 
 ### Messages and notifications
 
@@ -1375,6 +1396,7 @@ Settings are saved to `config/erebus/` when you close the dashboard or the game:
 - `client.json`: client preferences
 - `modules.json`: which modules are on, their keybinds and settings
 - `macros.json`: your macros: their triggers, flags and steps (and `macros/` for exported ones)
+- `shared/`: settings saved with Share settings, and the backups made before each import
 
 Maps live in `.minecraft/erebus/maps/<server>/<dimension>/`: 512x512-block PNG tiles, markers and
 waypoints.

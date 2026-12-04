@@ -34,6 +34,8 @@ final class Eli5 {
     static Theme theme() {
         if (theme == null) {
             Theme t = new Theme();
+            // a new Theme applies its preset, which also sets the client-wide animation switch: put the player's back
+            dev.erebus.client.util.Anim.Animations.set(Erebus.theme().animations);
             t.set(ThemeColor.BACKGROUND, 0xFFF4F6FB);
             t.set(ThemeColor.HEADER, 0xFFFFFFFF);
             t.set(ThemeColor.BORDER, 0xFFD6DCEA);
@@ -46,7 +48,7 @@ final class Eli5 {
             t.light = true;
             theme = t;
         }
-        // follows the client's animation switch, which also drives the springs every theme shares
+        // follows the client's animation switch (the field only: Anim's global switch is the client theme's to set)
         theme.animations = Erebus.theme().animations;
         return theme;
     }
