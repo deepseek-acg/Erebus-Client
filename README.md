@@ -207,7 +207,7 @@ does nothing until you've looked at it and turned it on.
 | Auto Sprint | Movement | Holds the sprint key for you, so you sprint whenever the game lets you. Works with toggle sprint; optional food saver and swim switch. |
 | XP Optimizer | Player | Throws experience bottles with a human click rhythm (wandering click speed, Gaussian jitter) and stops as soon as the XP on its way will finish repairing your mending gear. Hold right-click, or bind it to throw until repaired and turn off. |
 | Auto Totem | Combat | Keeps a totem in your offhand with a random, ping-adjusted delay, by real key presses and cursor moves; Smart mode reacts to crystals, anchors, beds, falls and maces, not just low health. Ported from Nyx. |
-| Auto Safe Anchor | Combat | One press: places a respawn anchor where you look, charges it, puts a shield block between you and the blast, detonates it, then turns off. Ported from Mist. |
+| Auto Safe Anchor | Combat | One press: places a respawn anchor where you look, charges it, puts a shield block between you and the blast, detonates it, then turns off. Hold the key to spam anchors instead: no shield, and Anti suicide is ignored. Ported from Mist. |
 | Crystal Aura | Combat | Places and breaks end crystals on nearby opponents from one view per spot, predicting where the server will have them when each click lands and timing breaks around their hurt time (double pops). Remove on hit places the next crystal without waiting for the server. |
 | Aim Assist | Combat | Pulls your view towards the opponent you're aiming near, on top of your own mouse movement: variable speed with a cap, Gaussian speed and aim-point randomness, friend/team/bot filters, prediction and projectile drop compensation. |
 | Aim Lock | Combat | Turns your view onto the opponent nearest your crosshair so Trigger Bot's charged clicks land: the first hit of a fight and every hit of a combo. It uses Trigger Bot's target filters and starts the turn within its own longer Range, preferring someone Trigger Bot can click; it stops turning once the crosshair is on them, turns again when they move off it, and never sees through walls; simulated mouse movement only. |
@@ -275,8 +275,19 @@ went off. Every part of it can be tuned:
 | Safety | Anti suicide with a health margin (checked with an explosion damage estimate right before detonating); wait or cancel while you're eating or blocking; only start on the ground; warnings. |
 | Render | Outline the anchor and shield spots while it runs, with their colors. |
 
-Auto Safe Anchor adds using an anchor you're looking at and repeating (with a delay) while its key
-is held. An anchor above your feet is detonated without a shield, however far to the side: the
+Auto Safe Anchor adds using an anchor you're looking at, and two ways to use a held key:
+- **Spam while held** (on by default): hold the key past **Hold time** (4 ticks) and it places and
+  blows up anchors where you look, back to back, with **Repeat delay** between them, until you let go.
+  These anchors get no shield, and **Anti suicide is ignored**, so the blasts can kill you. A tap still
+  runs one shielded, checked anchor: when its shield step comes up while the key is still down, it waits
+  up to Hold time to see whether you let go. An anchor that's already charging when you let go is still
+  detonated, rather than left charged in front of you. A failure (looking at the sky, knocked into the
+  air) is retried on the next anchor, and its warning is shown once. Running out of anchors or glowstone
+  ends the spam.
+- **Repeat while held** (when Spam while held is off): runs safe, shielded and checked sequences back
+  to back while the key is down, and stops where it is when you let go.
+
+An anchor above your feet is detonated without a shield, however far to the side: the
 shield search is skipped for it. A shield is also never placed where it would sit in the only view
 of the anchor: with the block in place the charged anchor has to still be clickable, so the
 sequence doesn't shield itself out of the detonation. Anchor Aura adds target range, place range, target priority (closest, lowest health, most
