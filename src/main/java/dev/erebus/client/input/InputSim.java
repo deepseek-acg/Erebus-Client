@@ -41,10 +41,17 @@ public final class InputSim {
     /**
      * Picks a hotbar slot by pressing its number key. If that key is unbound, selects the slot the way the scroll
      * wheel does. Either way the game sends the slot change itself.
+     *
+     * <p>With infinite materials (creative) the slot is always set directly: there a number key pressed while the
+     * "Save/Load Hotbar Activator" (C / X by default, or whatever shares their key, such as a module's bind) is down
+     * saves or loads a whole hotbar instead of selecting the slot, and loading an empty saved row wipes the real one.
+     * The click is only read later in the tick, so checking the activators now wouldn't be enough.
      */
     public static void selectSlot(int slot) {
         if (mc().player == null || mc().screen != null || mc().player.getInventory().getSelectedSlot() == slot) return;
-        if (!click(mc().options.keyHotbarSlots[slot])) mc().player.getInventory().setSelectedSlot(slot);
+        if (mc().player.hasInfiniteMaterials() || !click(mc().options.keyHotbarSlots[slot])) {
+            mc().player.getInventory().setSelectedSlot(slot);
+        }
         pickedSlot = slot;
         pickCount++;
     }

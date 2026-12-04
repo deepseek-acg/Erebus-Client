@@ -59,7 +59,7 @@ public final class ConfigManager {
         JsonObject o = new JsonObject();
         for (dev.erebus.client.module.Module m : Erebus.modules().all()) {
             JsonObject j = new JsonObject();
-            j.addProperty("enabled", m.isEnabled());
+            j.addProperty("enabled", m.savedEnabled());
             j.add("keybind", m.keybind.toJson());
             j.add("settings", saveSettings(m.settings()));
             o.add(m.name, j);
@@ -69,8 +69,13 @@ public final class ConfigManager {
 
     private void loadModules(JsonObject o, java.util.Set<String> loaded) {
         for (dev.erebus.client.module.Module m : Erebus.modules().all()) {
-            if (!o.has(m.name) || !o.get(m.name).isJsonObject()) continue;
-            JsonObject j = o.getAsJsonObject(m.name);
+            String key = m.name;
+            for (String former : m.formerNames()) {
+                if (o.has(key) && o.get(key).isJsonObject()) break;
+                key = former;
+            }
+            if (!o.has(key) || !o.get(key).isJsonObject()) continue;
+            JsonObject j = o.getAsJsonObject(key);
             if (j.has("settings") && j.get("settings").isJsonObject()) loadSettings(m.settings(), j.getAsJsonObject("settings"));
             if (j.has("keybind")) m.keybind.fromJson(j.get("keybind"));
             m.setEnabled(bool(j, "enabled", m.defaultEnabled()), false);

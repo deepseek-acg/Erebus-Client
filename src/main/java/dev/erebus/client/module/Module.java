@@ -30,6 +30,11 @@ public abstract class Module {
     /** Shown in the dashboard and module list when non-null, e.g. how many things a finder has found. */
     protected String info;
 
+    /** Names this module was saved under before a rename, newest first: read when its own name isn't in the config. */
+    public String[] formerNames() {
+        return new String[0];
+    }
+
     protected Module(String name, String description, Category category) {
         this(name, description, category, false);
     }
@@ -93,6 +98,14 @@ public abstract class Module {
     }
 
     public boolean isEnabled() {
+        return enabled;
+    }
+
+    /**
+     * Whether the config saves this module as on. Normally {@link #isEnabled()}; a module another one has switched on
+     * only for a moment (Crystal Aura run by Auto Pearl's hit crystal) is saved as the player left it.
+     */
+    public boolean savedEnabled() {
         return enabled;
     }
 

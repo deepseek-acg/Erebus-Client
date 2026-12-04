@@ -177,6 +177,14 @@ public final class CrystalAura extends Module {
 
     private enum Mode { IDLE, ENGAGED, FINISH }
 
+    /** The one Crystal Aura, for other modules that chain into it (Auto Pearl's hit crystal). */
+    private static CrystalAura instance;
+    /** Who a chained hit crystal is for, and until which tick it runs as "After a hit" whatever Activation says. */
+    private LivingEntity chainTarget;
+    private int chainUntil = -1;
+    /** Switched on only for a chained hit crystal: it turns itself off again when that is over, and isn't saved as on. */
+    private boolean borrowed;
+
     /** Where the one spot being worked is in its block → crystal → break loop. */
     private enum Cycle { NEED_BLOCK, BLOCK_SENT, EMPTY, PLACE_SENT, ARMED, BREAK_SENT }
 
@@ -417,6 +425,7 @@ public final class CrystalAura extends Module {
             }
             return a;
         };
+        instance = this;
         // there is one Crystal Aura: the mixins report to it through these
         CrystalEvents.sink = new CrystalEvents.Sink() {
             @Override
@@ -467,6 +476,69 @@ public final class CrystalAura extends Module {
     protected void onEnable() {
         Targets.singleplayerHint(this, targetMobs.get());
         reset();
+    }
+
+    // =====================================================================================================
+    // Chained hit crystal (another module's hit hands over to the aura)
+    // =====================================================================================================
+
+    /**
+     * Makes the weapon hit about to go out (this tick) start a hit crystal on {@code target}, exactly as "After a hit"
+     * would: the hit's knock-up, its one free obsidian block (even with Place obsidian on Never), the breaks timed for
+     * their hurt time, all with this module's own settings. Works whatever Activation is set to, and when the aura is
+     * off: it is then switched on for the hit window only and turns itself off again (and is never saved as on).
+     * Call it before the attack click, in the same tick.
+     *
+     * @return null when the aura will take the hit, otherwise why it can't (shown to the player)
+     */
+    public static String chain(LivingEntity target) {
+        CrystalAura ca = instance;
+        if (ca == null) return "Crystal Aura isn't loaded";
+        if (mc.player == null || target == null) return "no opponent";
+        if (!ca.haveCrystals()) return "no end crystals in your hotbar or offhand";
+        if (!ca.isEnabled()) {
+            ca.setEnabled(true, false);
+            ca.borrowed = true;
+        }
+        ca.chainTarget = target;
+        ca.chainUntil = ca.ticks + 1 + ca.hitWindow.intValue();
+        // the hit is the player's (made through the chaining module): nothing that waits for a calmer moment waits now
+        ca.standDownUntil = -1;
+        ca.cooldown = 0;
+        ca.yieldTicks = 0;
+        ca.searchWait = 0;
+        return null;
+    }
+
+    /**
+     * The damage limits a chained hit crystal will be held to, so a module planning ahead of the chain (Pearl
+     * Crystal) only counts spots the aura would really take: {least damage to them, most damage to you}. Null when
+     * the aura isn't loaded.
+     */
+    public static float[] chainLimits() {
+        CrystalAura ca = instance;
+        if (ca == null) return null;
+        return new float[]{ca.minDamage.floatValue(), ca.maxSelfDamage.floatValue()};
+    }
+
+    /** Whether a chained hit crystal is running (or waiting for its hit). */
+    public static boolean chaining() {
+        CrystalAura ca = instance;
+        return ca != null && ca.isEnabled() && ca.chainLive();
+    }
+
+    private boolean chainLive() {
+        return chainTarget != null && ticks <= chainUntil;
+    }
+
+    /** Activation as it applies right now: a chained hit crystal runs as "After a hit". */
+    private boolean act(String mode) {
+        return chainLive() ? "After a hit".equals(mode) : activation.is(mode);
+    }
+
+    @Override
+    public boolean savedEnabled() {
+        return isEnabled() && !borrowed;
     }
 
     /** Forget the fight: on enable, and when the world changes under it. */
@@ -533,6 +605,9 @@ public final class CrystalAura extends Module {
         spot = null;
         originalSlot = -1;
         info = null;
+        borrowed = false;
+        chainTarget = null;
+        chainUntil = -1;
     }
 
     // =====================================================================================================
@@ -637,6 +712,7 @@ public final class CrystalAura extends Module {
             mode = Mode.IDLE;
             spot = null;
             InputLock.release(this);
+            if (borrowed) setEnabled(false, false);
             return;
         }
         if (mc.level != seenLevel) { // another dimension or server: nothing from the old one applies (or is looked back to)
@@ -672,6 +748,11 @@ public final class CrystalAura extends Module {
             // a spot found this tick is worked in this same tick: on a hit the turn is the whole race
         }
         if (mode != Mode.IDLE) engaged();
+        // switched on for a chained hit crystal: off again once it is over and nothing is in progress
+        if (borrowed && !chainLive() && mode == Mode.IDLE) {
+            setEnabled(false, false);
+            return;
+        }
         updateLabel();
         if (DEBUG) {
             engineNanos += System.nanoTime() - start;
@@ -1059,7 +1140,7 @@ public final class CrystalAura extends Module {
         SearchResult r = engine.search(context());
         if (DEBUG) engineNanos += System.nanoTime() - start;
         Spot best = r.best();
-        if (wasReplan && activation.is("After a hit") && hitTarget != null && spot.target().entity() != hitTarget) {
+        if (wasReplan && act("After a hit") && hitTarget != null && spot.target().entity() != hitTarget) {
             // the new opponent is the only one that counts now
             if (best == null || best.target().entity() != hitTarget) {
                 release(null, 0);
@@ -1609,15 +1690,15 @@ public final class CrystalAura extends Module {
         if (engine.clock.silent(ticks)) return "server not responding";
         if (engine.clock.settling(ticks, engine.latency)) return "setback";
         if (idle) {
-            if (activation.is("After a hit") && !(hitTarget != null && ticks - hitTick <= hitWindow.intValue())) return "waiting for a hit";
-            if (activation.is("Hold key") && !holdKeyDown()) return "waiting for key";
+            if (act("After a hit") && !(hitTarget != null && ticks - hitTick <= hitWindow.intValue())) return "waiting for a hit";
+            if (act("Hold key") && !holdKeyDown()) return "waiting for key";
         }
         return null;
     }
 
     private boolean activationOver() {
-        if (activation.is("After a hit")) return hitTarget == null || ticks - hitTick > hitWindow.intValue();
-        if (activation.is("Hold key")) return !holdKeyDown();
+        if (act("After a hit")) return hitTarget == null || ticks - hitTick > hitWindow.intValue();
+        if (act("Hold key")) return !holdKeyDown();
         return false;
     }
 
@@ -1793,7 +1874,7 @@ public final class CrystalAura extends Module {
             found.sort(byDistance);
         }
         boolean inWindow = hitTarget != null && ticks - hitTick <= hitWindow.intValue();
-        if (activation.is("After a hit")) {
+        if (act("After a hit")) {
             List<LivingEntity> only = new ArrayList<>();
             if (inWindow && found.contains(hitTarget)) only.add(hitTarget);
             else if (found.isEmpty() || inWindow) noTargetWhy = noTargetWhy != null ? noTargetWhy : "the opponent you hit is out of reach";
@@ -1823,8 +1904,9 @@ public final class CrystalAura extends Module {
      * up to Obsidian limit blocks per 10 seconds.
      */
     private boolean obsidianAllowed(TargetTrack t) {
-        if (obsidianMode.is("Never")) return false;
+        if (obsidianMode.is("Never") && !chainLive()) return false;
         if (hitLive() && t.entity() == hitTarget && !freeBlockUsed) return true;
+        if (chainLive() && obsidianMode.is("Never")) return false; // a chain's hit gets its one block, nothing more
         // After a hit also places a block when no existing base gives a usable spot (the fallback pass), within the limit
         if (obsidianMode.is("After a hit") && !fallbackPass) return false;
         return underObsidianLimit();
