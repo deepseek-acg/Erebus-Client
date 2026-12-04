@@ -117,6 +117,26 @@ public final class ExplosionDamage {
         return rate(target, offset, center, power, extraSolid, ignoredSolid, reduction, true);
     }
 
+    /**
+     * Like {@link #damage(LivingEntity, Vec3, float, BlockPos, BlockPos, Reduction)} with several blocks treated as solid
+     * (blocks not placed yet, e.g. a wall being planned). An empty collection is the world as it is.
+     */
+    public static float damageWithSolids(LivingEntity target, Vec3 center, float power, java.util.Collection<BlockPos> extraSolids, BlockPos ignoredSolid,
+                               Reduction reduction) {
+        Minecraft mc = Minecraft.getInstance();
+        if (target == null || reduction == null || mc.level == null) return 0;
+        if (target instanceof Player p && (p.isCreative() || p.isSpectator())) return 0;
+        double radius = power * 2;
+        double dist = Math.sqrt(target.position().distanceToSqr(center)) / radius;
+        if (dist > 1) return 0;
+        AABB[] solids = new AABB[extraSolids.size()];
+        int i = 0;
+        for (BlockPos b : extraSolids) solids[i++] = new AABB(b);
+        double exposure = exposure(center, target.getBoundingBox(), solids, ignoredSolid);
+        double impact = (1 - dist) * exposure;
+        return reduction.apply((float) ((impact * impact + impact) / 2.0 * 7.0 * radius + 1));
+    }
+
     private static float rate(LivingEntity target, Vec3 offset, Vec3 center, float power, BlockPos extraSolid, BlockPos ignoredSolid,
                               Reduction reduction, boolean ifMortal) {
         Minecraft mc = Minecraft.getInstance();
@@ -196,6 +216,13 @@ public final class ExplosionDamage {
 
     /** Fraction (0..1) of sample points on the box with a clear line to the blast, like the game's exposure. */
     public static double exposure(Vec3 source, AABB box, BlockPos extraSolid, BlockPos ignoredSolid) {
+        return exposure(source, box, extraSolid == null ? NO_SOLIDS : new AABB[]{new AABB(extraSolid)}, ignoredSolid);
+    }
+
+    private static final AABB[] NO_SOLIDS = new AABB[0];
+
+    /** {@link #exposure(Vec3, AABB, BlockPos, BlockPos)} with any number of extra solid boxes. */
+    private static double exposure(Vec3 source, AABB box, AABB[] solids, BlockPos ignoredSolid) {
         Minecraft mc = Minecraft.getInstance();
         double sx = 1.0 / ((box.maxX - box.minX) * 2 + 1);
         double sy = 1.0 / ((box.maxY - box.minY) * 2 + 1);
@@ -205,7 +232,6 @@ public final class ExplosionDamage {
         if (sx < 0 || sy < 0 || sz < 0) return 0;
         // a crystal sits with its blast centre exactly on the top face of the block it is placed on, so rays end on that
         // block's boundary: only rays that really cross its interior count as shielded
-        AABB solid = extraSolid == null ? null : new AABB(extraSolid);
 
         int seen = 0, total = 0;
         for (double x = 0; x <= 1; x += sx) {
@@ -213,7 +239,7 @@ public final class ExplosionDamage {
                 for (double z = 0; z <= 1; z += sz) {
                     Vec3 p = new Vec3(lerp(x, box.minX, box.maxX) + ox, lerp(y, box.minY, box.maxY), lerp(z, box.minZ, box.maxZ) + oz);
                     total++;
-                    if (solid != null && crosses(p, source, solid)) continue;
+                    if (crossesAny(p, source, solids)) continue;
                     HitResult hit = mc.level.clip(new ClipContext(p, source, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mc.player));
                     if (hit.getType() == HitResult.Type.MISS) seen++;
                     else if (ignoredSolid != null && hit instanceof BlockHitResult b && b.getBlockPos().equals(ignoredSolid)) seen++;
@@ -221,6 +247,11 @@ public final class ExplosionDamage {
             }
         }
         return total == 0 ? 0 : (double) seen / total;
+    }
+
+    private static boolean crossesAny(Vec3 a, Vec3 b, AABB[] boxes) {
+        for (AABB box : boxes) if (crosses(a, b, box)) return true;
+        return false;
     }
 
     /** Whether the segment {@code a -> b} passes through the interior of {@code box} (boundary touches don't count). */

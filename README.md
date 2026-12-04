@@ -209,6 +209,7 @@ does nothing until you've looked at it and turned it on.
 | Auto Totem | Combat | Keeps a totem in your offhand with a random, ping-adjusted delay, by real key presses and cursor moves; Smart mode reacts to crystals, anchors, beds, falls and maces, not just low health. Ported from Nyx. |
 | Auto Safe Anchor | Combat | One press: places a respawn anchor where you look, charges it, puts a shield block between you and the blast, detonates it, then turns off. Hold the key to spam anchors instead: no shield, and Anti suicide is ignored. Ported from Mist. |
 | Crystal Aura | Combat | Places and breaks end crystals on nearby opponents from one view per spot, predicting where the server will have them when each click lands and timing breaks around their hurt time (double pops). Remove on hit places the next crystal without waiting for the server. |
+| Crystal Guard | Combat | Defends you against the opponent's crystals: when a crystal spot near you could hurt you badly, it places obsidian where it cuts the blast the most (planned against every spot at once, counting the new spots its own blocks create), or raises a shield turned towards the danger when blocks can't make you safe. Inspired by Nyx's Ledge Guard. |
 | Aim Assist | Combat | Pulls your view towards the opponent you're aiming near, on top of your own mouse movement: variable speed with a cap, Gaussian speed and aim-point randomness, friend/team/bot filters, prediction and projectile drop compensation. |
 | Aim Lock | Combat | Turns your view onto the opponent nearest your crosshair so Trigger Bot's charged clicks land: the first hit of a fight and every hit of a combo. It uses Trigger Bot's target filters and starts the turn within its own longer Range, preferring someone Trigger Bot can click; it stops turning once the crosshair is on them, turns again when they move off it, and never sees through walls; simulated mouse movement only. |
 | Auto Pearl | Combat | One key press: pearls to the best spot near the opponent (in reach, on the low ground or in cover, next to a crystal spot), hits them as you land and chains into Crystal Aura's hit crystal. Every throw is simulated through the world first; unsafe landings are refused; if staying put is as good, it skips the pearl and just hits. |
@@ -230,7 +231,7 @@ navigator integration and editable block lists were not ported.
 
 ## Combat modules and simulated input
 
-Auto Safe Anchor, Anchor Aura, Crystal Aura, Auto Pearl, Aim Assist, Aim Lock, Trigger Bot, Auto P Crit, W Tap, Auto Clicker,
+Auto Safe Anchor, Anchor Aura, Crystal Aura, Crystal Guard, Auto Pearl, Aim Assist, Aim Lock, Trigger Bot, Auto P Crit, W Tap, Auto Clicker,
 Hit Select and Auto Sprint never build
 interactions or packets themselves. Almost everything they do is simulated input that the game then handles exactly like a
 player's:
@@ -501,6 +502,59 @@ gives the hands to) stops it.
 most; a player who turns around is met by the re-check before the throw but not after it. Feather Falling
 and Protection aren't counted against the pearl's 5 damage, so the health check is on the safe side.
 
+### Crystal Guard
+
+Turn it on and leave it on: it defends you against the opponent's crystals while you fight. Inspired by
+Nyx's Ledge Guard; written for Erebus.
+
+**What counts as danger.** Every tick it looks for crystal spots that would hurt you: crystals already
+standing within an opponent's **Opponent reach** of their eyes, the obsidian and bedrock around you they
+could put one on, and, with **Assume obsidian** on, the spots where they'd first have to place obsidian
+(an air cell over a block, with room for the crystal). Each spot's blast is worked out against you with
+the game's own exposure rays and your real armor, Protection and Resistance (see [Damage estimates](#damage-estimates)).
+A spot is danger when it would do at least **Danger damage** (8) or could kill you. Only opponents within
+**Opponent range** count; **Only armed opponents** skips those not holding crystals or obsidian (a crystal
+already standing always counts), and **Ignore names** never counts the players you list.
+
+**Obsidian.** Once you've stood still on the ground for **Still time** ticks, it plans where obsidian cuts
+the danger most. The candidates are a block at your feet or head on any of the eight sides, a two-high
+pillar there, and the cell a dangerous crystal would sit in. Each set of blocks is rated by the worst blast
+you'd still take, plus a share of every spot's damage over the safe level. That way, closing one of several
+equally bad spots still counts as progress (in a hole, that's the four blocks at head height). The rating
+counts the base each new block hands the opponent: a block next to your feet is a spot for a crystal at your
+head. It keeps adding the best candidate until you're safe, nothing helps by half a heart, or **Max blocks**
+(6) is spent. Moving on, or the danger ending, gives a fresh budget. Against a crystal already standing
+there's only time for one block.
+
+Blocks go down like yours: the camera turns to a face of the block it clicks against, waits **Settle time**,
+picks the obsidian slot (**Swap delay**), presses use, and checks the block is really there before the next
+(**Place delay** plus up to **Random extra** ticks). Moving away drops the rest of the wall.
+
+**Shield.** When blocks can't make you safe (or with **Respond with** set to Shield), it raises a shield:
+from your offhand while your main hand holds something harmless (an empty slot, a sword or a totem), or
+from the hotbar. A raised shield blocks a crystal's whole blast when the crystal is within 90° of where you
+face, and only after it's been up for 5 ticks, so it turns you to cover the most damage (**Face danger**),
+keeping 15° inside the limit. The use key is held by simulated input. **Shield for** sets when:
+
+- **Placed crystal:** only against a crystal already standing.
+- **Lethal:** also against any spot that could kill you that obsidian can't fix. This is the default.
+- **Any danger:** against every dangerous spot obsidian can't fix.
+
+It keeps the shield up **Release delay** ticks after the danger has gone, then gives back your slot
+(**Swap back**) and view (**Look back**).
+
+**Sharing the hands.** It waits while Crystal Aura, Auto Pearl or another module has the controls. With
+**Take over when lethal** on, a blast that could kill you takes them back mid-action. It stays out of the
+way while a screen is open, in Freecam, and when dead. The HUD list shows what it's doing ("obsidian 3",
+"raising shield", "shield"). When it can't help, the HUD gives the danger and the reason ("danger 21, block
+limit reached", "no spot for obsidian", "moving"), and **Warnings** pops a toast once when that danger
+could kill you.
+
+**Known limits.** "Assume obsidian" can't know where the opponent will actually place, so in the open with
+weak armor, every cell around you is danger and no handful of blocks fixes it. Then it's the shield or
+nothing. A shield doesn't stop the blast's knockback. A crystal the opponent places and breaks in the same
+instant, before the shield's 5 ticks are up, still hits.
+
 ### Aim Assist
 
 Helps your aim rather than aiming for you. While an opponent is inside the FOV cone around your
@@ -754,6 +808,7 @@ group). Both are on by default.
 | --- | --- |
 | Auto Safe Anchor, Anchor Aura | The step the sequence is on, colour-coded at the anchor (placing, charging with its four charges lit up, shielding, detonating), the shield block still to come, the blast radius with a ripple as it goes off, an arc to where it's aiming, and the opponent it's for with the damage the spot should do. |
 | Auto Pearl | A label over the landing with your reach to the opponent from there, your height over them, whether it's a hole or covered, and whether a crystal spot is in reach. |
+| Crystal Guard | Brackets on each dangerous crystal spot (red when it could kill you, orange with a ring for a crystal already standing), a label on the worst one with its damage and what's being done about it, a soft glow on the obsidian about to go down, and the arc the raised shield covers. |
 | Crystal Aura | Brackets on the locked spot, the crystal with points circling it, the blast radius, the obsidian it's placing, and the opponent with the damage to them and to you ("kill" or "pop" when it would, and "in Nt" while a break waits out their hurt time). |
 | Stash ESP | A shape for each kind of find: brackets and a ring over the lid of chests and other storage, a spinning cage around spawners, sparks circling ender chests and enchanting tables, a pulsing ring on shulkers, halos over villagers, rising embers over furnaces. Beams and labels over each base or stash it marked. |
 | Player Blocks | The closest placed blocks glow softly instead of a flat fill. |
