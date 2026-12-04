@@ -298,6 +298,13 @@ sword hit started adds only the difference, so the first crystal goes at once (i
 and the next one is placed straight away but its break is held until that hurt time is over, so it
 lands in full (**Wait out hurt time**). The label shows "in Nt" while a break is held.
 
+**Changing the speed.** **Speed** (Normal by default) is one setting for how fast it crystals: it sets
+Break reaction, Settle time, Wait out hurt time and Turn speed together. Gentle, Normal, Fast and Max;
+Max breaks every crystal at once. Change one of the four by hand and it shows Custom. Bind **Speed up
+key** and **Speed down key** to step through the presets while Crystal Aura is on, so a slow fight
+can be sped up without opening the dashboard. A hand-tuned Custom is left alone (pick a preset in the
+dashboard first), and pressing Up at Max or Down at Gentle says it's already the fastest or slowest.
+
 **Where the server has them.** Opponents are tracked by the position the server last sent (not where
 the client is still drawing them), their speed between updates, and when they were last hurt. Each
 click is rated for the moment it reaches the server, using your measured latency (below) and, for a
@@ -363,7 +370,7 @@ if the server goes quiet, and for a moment after a teleport or setback.
 | Damage | **Min damage** (6), **Max self damage** (10), **Anti suicide** (on), **Safety margin** (2), **Lethal override** (on: a spot that kills or pops them may be under Min damage) |
 | Spot | **Switch if better by** (5), **Max turn** (75°: new spots needing a bigger turn are skipped), **Place obsidian** (After a hit: one block for the opponent you hit, and a block whenever no existing obsidian or bedrock gives a usable spot; Never; When needed: also when a new block would do clearly better than the existing ones), **Obsidian limit** (3 per 10 s for blocks it places on its own; the hit's block isn't counted) |
 | Breaking | **Break** (Any: also crystals already standing near them; Own), **Anti weakness** (on), **Break attempts** (3), **Remove on hit** (on) |
-| Timing | **Speed** (Normal): one setting for how fast it crystals, which sets the four below. Gentle (break reaction 1–2, settle 1, turn 150–1200°/s, holds for hurt time), Normal (0–1, 0, 200–1800, holds), Fast (0, 0, 300–2600, holds), Max (0, 0, 400–3000, breaks every crystal at once). Changing one of the four by hand shows Custom. **Break reaction** (0–1 ticks, random each time), **Settle time** (0; 1 is gentler on strict anticheats such as NoCheatPlus), **Wait out hurt time** (on; off breaks every crystal at once: more crystals, a little less damage each) |
+| Timing | **Speed** (Normal): one setting for how fast it crystals, which sets the four below. Gentle (break reaction 1–2, settle 1, turn 150–1200°/s, holds for hurt time), Normal (0–1, 0, 200–1800, holds), Fast (0, 0, 300–2600, holds), Max (0, 0, 400–3000, breaks every crystal at once). Changing one of the four by hand shows Custom. **Speed up key** / **Speed down key** (unbound) step the preset without the dashboard. **Break reaction** (0–1 ticks, random each time), **Settle time** (0; 1 is gentler on strict anticheats such as NoCheatPlus), **Wait out hurt time** (on; off breaks every crystal at once: more crystals, a little less damage each) |
 | Camera | **Turn speed** (200–1800°/s, starting fast and easing in), **Aim point** (Nearest; or Center, Random), **Pull** (100%), **Look back** (off) |
 | Items | **Prefer offhand** (on), **Swap back** (on) |
 | Render | **Show target** (on), **Crystal color**, **Obsidian color**, **Better visuals**, **Tag size** |

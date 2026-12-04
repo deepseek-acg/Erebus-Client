@@ -26,6 +26,7 @@ import dev.erebus.client.module.combat.crystal.TargetTrack;
 import dev.erebus.client.module.combat.crystal.TurnModel;
 import dev.erebus.client.module.combat.crystal.ViewSolver;
 import dev.erebus.client.module.combat.crystal.WeaponMath;
+import dev.erebus.client.notify.Notifications;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.ColorSetting;
 import dev.erebus.client.setting.KeybindSetting;
@@ -92,6 +93,16 @@ public final class CrystalAura extends Module {
     private static final Logger LOG = LoggerFactory.getLogger("Erebus");
     /** One log line per event with -Derebus.crystalDebug=true, for checking the model against a live server. */
     private static final boolean DEBUG = Boolean.getBoolean("erebus.crystalDebug");
+    /** The Speed presets, slowest to fastest; Custom is a state, not one of them. */
+    private static final List<SpeedPreset> SPEED_PRESETS = List.of(
+            new SpeedPreset("Gentle", 1, 2, 1, true, 150, 1200),
+            new SpeedPreset("Normal", 0, 1, 0, true, 200, 1800),
+            new SpeedPreset("Fast", 0, 0, 0, true, 300, 2600),
+            new SpeedPreset("Max", 0, 0, 0, false, 400, 3000));
+
+    /** A Speed preset: break reaction low/high, settle ticks, hold for hurt time, turn speed low/high. */
+    private record SpeedPreset(String name, int breakLow, int breakHigh, int settle, boolean holdHurt, int turnLow, int turnHigh) {
+    }
 
     // activation
     private final ModeSetting activation;
@@ -126,6 +137,11 @@ public final class CrystalAura extends Module {
     private final BoolSetting removeOnHit;
     // timing
     private final ModeSetting speed;
+    /** Keys that step Speed while playing, so it can be changed without opening the dashboard. */
+    private final KeybindSetting speedUpKey;
+    private final KeybindSetting speedDownKey;
+    private boolean speedUpHeld;
+    private boolean speedDownHeld;
     /** Set while Speed writes its preset, so the settings it changes don't flip it to Custom. */
     private boolean applyingSpeed;
     /** The spot being worked came from the no-other-spot obsidian fallback, so its block may still be placed. */
@@ -337,8 +353,13 @@ public final class CrystalAura extends Module {
         speed = add(new ModeSetting("Speed", "How fast it crystals, all in one: sets Break reaction, Settle time, Wait out hurt time and "
                 + "Turn speed together. Gentle: unhurried, easiest on strict anticheats. Normal: the defaults. Fast: no break wait and "
                 + "quicker turns. Max: also breaks every crystal at once instead of holding it for the opponent's hurt time (more "
-                + "crystals, a little less damage each). Changing one of those settings by hand shows Custom.",
-                "Normal", "Gentle", "Normal", "Fast", "Max", "Custom")).onChange(this::applySpeed);
+                + "crystals, a little less damage each). Changing one of those settings by hand shows Custom. Bind Speed up key and "
+                + "Speed down key to step it in a fight.",
+                "Normal", speedModes())).onChange(this::applySpeed);
+        speedUpKey = add(new KeybindSetting("Speed up key", "Key that steps Speed one preset faster while Crystal Aura is on: Gentle, "
+                + "Normal, Fast, Max. A hand-tuned Custom is left alone. Unbound by default.", KeybindSetting.NONE));
+        speedDownKey = add(new KeybindSetting("Speed down key", "Key that steps Speed one preset slower while Crystal Aura is on. "
+                + "A hand-tuned Custom is left alone. Unbound by default.", KeybindSetting.NONE));
         breakReaction = add(new RangeSetting("Break reaction", "Ticks after a crystal appears before it's broken, picked at random in this "
                 + "range each time.", 0, 1, 0, 10, 1).unit(" ticks").legacy("break_delay", "break_delay")).onChange(v -> speedEdited());
         settleTicks = add(new NumberSetting("Settle time", "Ticks the camera must be still on the target before a click after turning. 0 clicks "
@@ -603,6 +624,7 @@ public final class CrystalAura extends Module {
             }
             seenLevel = mc.level;
         }
+        pollSpeedKeys();
         long start = DEBUG ? System.nanoTime() : 0;
         engine.beginTick(++ticks);
         engine.latency.tpsFactor(20.0 / Math.max(1.0, engine.clock.tps()));
@@ -1718,17 +1740,69 @@ public final class CrystalAura extends Module {
     // Speed
     // =====================================================================================================
 
+    /** The speed keys: one step per press; a menu holds them so closing it doesn't fire a step. */
+    private void pollSpeedKeys() {
+        boolean up = speedUpKey.get() >= 0 && InputConstants.isKeyDown(mc.getWindow(), speedUpKey.get());
+        boolean down = speedDownKey.get() >= 0 && InputConstants.isKeyDown(mc.getWindow(), speedDownKey.get());
+        if (mc.screen != null) { // remember the keys as they are, so a held key isn't a fresh press when it closes
+            speedUpHeld = up;
+            speedDownHeld = down;
+            return;
+        }
+        if (up && down) { // both bound to one key: one step would cancel the other
+            speedUpHeld = up;
+            speedDownHeld = down;
+            return;
+        }
+        if (up && !speedUpHeld) stepSpeed(1);
+        if (down && !speedDownHeld) stepSpeed(-1);
+        speedUpHeld = up;
+        speedDownHeld = down;
+    }
+
+    /** The preset one step in {@code dir} from {@code current}, clamped at the ends; null for a Custom setup. */
+    static String nextSpeed(String current, int dir) {
+        int i = 0;
+        while (i < SPEED_PRESETS.size() && !SPEED_PRESETS.get(i).name().equals(current)) i++;
+        if (i == SPEED_PRESETS.size()) return null; // Custom: leave the hand-tuned values alone
+        int next = Math.max(0, Math.min(SPEED_PRESETS.size() - 1, i + dir));
+        return SPEED_PRESETS.get(next).name();
+    }
+
+    /** Applies the next preset; at an end or on Custom it says why, or the key would look dead. */
+    private void stepSpeed(int dir) {
+        String next = nextSpeed(speed.get(), dir);
+        if (next == null) {
+            Notifications.info(name, "Speed: Custom (pick a preset to step it)");
+            return;
+        }
+        if (next.equals(speed.get())) {
+            Notifications.info(name, "Speed: " + next + (dir > 0 ? " (already fastest)" : " (already slowest)"));
+            return;
+        }
+        speed.set(next); // its onChange writes the four settings
+        Notifications.info(name, "Speed: " + next);
+    }
+
+    /** The Speed setting's modes: the presets slowest to fastest, then Custom, which only a hand edit shows. */
+    private static String[] speedModes() {
+        String[] modes = new String[SPEED_PRESETS.size() + 1];
+        for (int i = 0; i < SPEED_PRESETS.size(); i++) modes[i] = SPEED_PRESETS.get(i).name();
+        modes[SPEED_PRESETS.size()] = "Custom";
+        return modes;
+    }
+
     /** Writes the chosen Speed into the settings it stands for (Custom leaves them as they are). */
     private void applySpeed(String v) {
         if (applyingSpeed || breakReaction == null || turnSpeed == null) return; // still being built
-        double[] p = speedPreset(v);
+        SpeedPreset p = speedPreset(v);
         if (p == null) return;
         applyingSpeed = true;
         try {
-            breakReaction.set(new RangeSetting.Range(p[0], p[1]));
-            settleTicks.set(p[2]);
-            waitOutHurt.set(p[3] > 0);
-            turnSpeed.set(new RangeSetting.Range(p[4], p[5]));
+            breakReaction.set(new RangeSetting.Range(p.breakLow(), p.breakHigh()));
+            settleTicks.set((double) p.settle()); // NumberSetting takes a Double
+            waitOutHurt.set(p.holdHurt());
+            turnSpeed.set(new RangeSetting.Range(p.turnLow(), p.turnHigh()));
         } finally {
             applyingSpeed = false;
         }
@@ -1738,11 +1812,11 @@ public final class CrystalAura extends Module {
     private void speedEdited() {
         if (applyingSpeed || speed == null || breakReaction == null || settleTicks == null || waitOutHurt == null || turnSpeed == null) return;
         String match = "Custom";
-        for (String name : new String[]{"Gentle", "Normal", "Fast", "Max"}) {
-            double[] p = speedPreset(name);
-            if (breakReaction.low() == p[0] && breakReaction.high() == p[1] && settleTicks.get() == p[2]
-                    && waitOutHurt.get() == (p[3] > 0) && turnSpeed.low() == p[4] && turnSpeed.high() == p[5]) {
-                match = name;
+        for (SpeedPreset p : SPEED_PRESETS) {
+            if (breakReaction.low() == p.breakLow() && breakReaction.high() == p.breakHigh()
+                    && settleTicks.get() == p.settle() && waitOutHurt.get() == p.holdHurt()
+                    && turnSpeed.low() == p.turnLow() && turnSpeed.high() == p.turnHigh()) {
+                match = p.name();
                 break;
             }
         }
@@ -1755,15 +1829,10 @@ public final class CrystalAura extends Module {
         }
     }
 
-    /** {break reaction low, high, settle, hold for hurt time (1/0), turn speed low, high}, or null for Custom. */
-    private static double[] speedPreset(String name) {
-        return switch (name) {
-            case "Gentle" -> new double[]{1, 2, 1, 1, 150, 1200};
-            case "Normal" -> new double[]{0, 1, 0, 1, 200, 1800};
-            case "Fast" -> new double[]{0, 0, 0, 1, 300, 2600};
-            case "Max" -> new double[]{0, 0, 0, 0, 400, 3000};
-            default -> null;
-        };
+    /** The preset with this name, or null for Custom. */
+    private static SpeedPreset speedPreset(String name) {
+        for (SpeedPreset p : SPEED_PRESETS) if (p.name().equals(name)) return p;
+        return null;
     }
 
     // =====================================================================================================
