@@ -140,7 +140,7 @@ public final class AutoPCrit extends Module {
             reset(); // the fall took too long (levitation, a boat, a wall)
             return;
         }
-        if (!falling() || !canCrit() || charge() < CHARGED) return;
+        if (!falling() || !canCrit() || charge() <= CHARGED) return; // the game counts a crit above 0.9, not at it
         if (weaponsOnly.get() && !Targets.weapon(mc.player.getMainHandItem())) return;
         if (target() == null) return;
         if (!InputSim.click(mc.options.keyAttack)) {
@@ -176,7 +176,7 @@ public final class AutoPCrit extends Module {
         double vy = mc.player.getDeltaMovement().y;
         int ticks = vy > 0 ? (int) Math.ceil(vy / 0.08) + 1 : 1;
         float perTick = 1f / Math.max(1f, mc.player.getCurrentItemAttackStrengthDelay());
-        return charge() + perTick * ticks >= CHARGED;
+        return charge() + perTick * ticks > CHARGED;
     }
 
     /** Whether the hands and the view are free for the click right now. */

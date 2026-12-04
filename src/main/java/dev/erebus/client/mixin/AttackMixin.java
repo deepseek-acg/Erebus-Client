@@ -29,5 +29,7 @@ public abstract class AttackMixin {
     @Inject(method = "attack", at = @At("TAIL"))
     private void erebus$attacked(Player player, Entity target, CallbackInfo ci) {
         CrystalEvents.attackSent(player, target);
+        // the attack has gone out: macros triggered by your hits run on the next tick
+        if (player == net.minecraft.client.Minecraft.getInstance().player) dev.erebus.client.macro.Macros.attacked(target);
     }
 }

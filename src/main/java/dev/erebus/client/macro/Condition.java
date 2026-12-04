@@ -17,7 +17,9 @@ public final class Condition {
         PLAYER_UNDER_CROSSHAIR("Player under crosshair", 0, 0, 0, false),
         MOB_IN_REACH("Mob within reach", 4, 0.5, 8, false),
         HEALTH_BELOW("Your health below", 10, 1, 20, true),
-        RANDOM("Random chance", 50, 1, 100, true);
+        RANDOM("Random chance", 50, 1, 100, true),
+        COMPARE("Compare values", 0, 0, 0, false),
+        MODULE_ON("Module is on", 0, 0, 0, false);
 
         /** Shown in the picker. */
         public final String label;
@@ -49,6 +51,15 @@ public final class Condition {
     public double value = 3;
     /** What a group tests. */
     public List<Condition> children = new ArrayList<>();
+    /** {@link Kind#COMPARE}: two expressions (see {@link Expr}) and how they compare: &lt;, &lt;=, &gt;, &gt;=, =, ≠. */
+    public String left = "x";
+    public String op = ">";
+    public String right = "0";
+    /** {@link Kind#MODULE_ON}: the module's name. */
+    public String module = "";
+
+    /** The comparisons, in the order the editor cycles them. */
+    public static final String[] OPS = {"<", "<=", ">", ">=", "=", "!="};
 
     public Condition() {
     }
@@ -62,8 +73,10 @@ public final class Condition {
         return kind != null && kind.group();
     }
 
+    /** Whether this test has the one slider value (reach, health, chance). */
     public boolean usesValue() {
-        return kind != null && !kind.group();
+        return kind != null && !kind.group() && kind != Kind.COMPARE && kind != Kind.MODULE_ON
+                && kind != Kind.PLAYER_UNDER_CROSSHAIR;
     }
 
     /** The value snapped to the kind's step and kept inside its range. */
@@ -90,6 +103,10 @@ public final class Condition {
         Condition c = new Condition();
         c.kind = kind;
         c.value = value;
+        c.left = left;
+        c.op = op;
+        c.right = right;
+        c.module = module;
         if (children != null) for (Condition child : children) if (child != null) c.children.add(child.copy());
         return c;
     }

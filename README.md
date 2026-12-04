@@ -59,7 +59,7 @@ To start a development client:
   or the whole message. The sidebar shows how many came in since you last looked.
 - **Client** has the menu scale, menu keybind and general preferences, the World tags settings and
   **Also in chat**.
-- **Macro Editor** builds your own macros: a key, then the steps it runs (below).
+- **Macro Editor** builds your own macros: a key or game event, then the steps it runs, as a list or a node graph (below).
 
 ### Messages and notifications
 
@@ -123,38 +123,70 @@ Effects and Hunger; Travel adds Compass, Rotation and Speed graph; Base adds Com
 
 ### Macro Editor
 
-The **Macro Editor** page on the Client tab lists your macros and opens the editor that builds them,
-fullscreen over the game like the map does. A macro is a key and the steps it runs, and every step only
-presses the keys and clicks you would (see simulated input): the game's own crosshair and hands decide what
-they hit, and nothing here builds an interaction or a packet.
+The **Macro Editor** page on the Client tab lists your macros (each with its key, or "timer"/"event" for the
+other triggers) and opens the editor that builds them, fullscreen over the game like the map does. A macro is a
+trigger and the steps it runs. Every input step only presses the keys and clicks you would (see simulated input):
+the game's own crosshair and hands decide what they hit, and nothing here builds an interaction or a packet.
+
+**Triggers** (Runs when): **Its key**, **You hit something**, **You take damage**, **You pop a totem**,
+**Someone else pops**, **You join a world** (also a dimension change), **A module turns on** / **turns off** (pick
+the module), **Every few ticks** (1–200) and **Health drops below** (1–40, once per drop). A key trigger has
+**Repeat while held**; the others have **Start over if it fires again** (otherwise a fire while it runs is ignored).
+The editor warns when a macro's key is also a vanilla control (L opens advancements), since the key then does both.
 
 A step is one of:
 
 - **Attack**, **Use item**, **Jump** (held for one tick), **Sneak** (toggled), **Release** (lets go of sneak and
-  jump) or **Hotbar slot** (1–9), pressed as its number key.
-- **Wait**: 0–40 ticks, plus a random extra of 0–40 more, so a rhythm is never exactly the same twice.
-- **If**: an AND/OR tree of tests, groups up to eight conditions and three deep, nesting groups to make
-  expressions like "a player within reach and (under the crosshair or a 40% chance)". Tests are **Player within
-  reach**, **Player under crosshair**, **Mob within reach** (any mob, monster or not), **Your health below** and
-  **Random chance**, each with its own value. Its body is its own list of steps, run when the tests hold; the step
-  carries on after it. Changing an If to another kind is refused while its body still has steps, so nothing built
-  there is discarded by a slip, and a macro's Delete asks for a second click.
+  jump) or **Hotbar slot** (1–9), pressed as its number key. While another module holds the hands (Crystal Aura
+  placing, Trigger Bot clicking) an input step waits up to 10 ticks for them before it's skipped.
+- **Wait**: 0–40 ticks plus a random extra of 0–40, either even or **Gaussian** (bell-shaped around the middle,
+  sd = half the extra, the way human timing scatters), or any expression in ticks (up to 1200).
+- **If**: runs its body when its conditions hold, then carries on after it.
+- **Repeat**: runs its body a number of times (an expression, up to 10,000) or, with **While**, as long as its
+  conditions hold.
+- **Wait until**: waits until its conditions hold, giving up after a timeout (0–400 ticks; 0 waits forever).
+- **Set variable**: gives a variable the value of an expression, like `hits + 1` or `gauss(4, 1)`.
+- **Module**: turns a module on, off or the other way round. **Module setting**: sets one of a module's number
+  or on/off settings to an expression (non-zero is on).
+- **Run macro**: runs another macro's steps in place, then carries on (four deep; a macro that would end up
+  running itself is refused).
+- **Show message**: a toast under the macro's name; `{name}` puts a variable or game value in it. Two messages
+  closer than 10 ticks are spaced out, never dropped.
+- **Stop**: ends the macro.
 
-It runs one step a tick: an input is one press, a wait skips its ticks after its own tick, and an if decides and
-its body carries on from the next tick. A macro pauses while a screen is open (its keys would type into it), stops when
-the world changes or you respawn, and turning it off (the list's right click or the editor's On switch) also
-stops it; with **Repeat while held** it runs again after its last step while its key is still down. The
-page can run a macro once with **Run now** (it closes the dashboard and starts once no screen is open). A macro
-without any wait takes as long as its steps are ticks; add a wait to space clicks out.
+**Conditions** are AND/OR trees of up to eight tests, three groups deep: **Player within reach**, **Player under
+crosshair**, **Mob within reach**, **Your health below**, **Random chance**, **Module is on**, and **Compare
+values**, which compares two expressions with `<`, `<=`, `>`, `>=`, `=` or `!=` and shows the live result.
 
-The editor is a sandbox: the list on the left, the picked macro's steps in the middle (an If's body is edited
-in the steps column, with **Back to step n** to leave it), and everything about the picked macro and step on the
-right: name, key, on/off, Repeat, and for a step its kind (with slot, ticks and random extra), or an If's tests
-and the steps it runs, plus moving, deleting and adding steps and macros. **Duplicate**, above the list under
-New macro, copies the picked macro's steps and conditions into a new macro named after it with a " copy" tail
-(numbered when that's taken) and picks the copy: it starts off with no key, so its own key and On switch are
-yours to set, and a variant never presses the original's key twice. The page's list has the same
-**Duplicate** under its **New macro** button. It saves with the rest of the config.
+**Expressions** are typed into a step's value fields and show their live value (or what's wrong) underneath. They
+take numbers, `+ - * / % ^` with brackets, variables, game values, and the functions `gauss(mean, sd)`,
+`rand(a, b)`, `randint(a, b)`, `chance(pct)` (1 or 0), `min`, `max`, `abs`, `round`, `floor`, `ceil`, `sqrt`,
+`clamp(x, lo, hi)`, `on("Module")` and `setting("Module", "Setting")`. Game values: `health`, `absorption`,
+`hunger`, `saturation`, `x`, `y`, `z`, `yaw`, `pitch`, `ping`, `tick`, `slot`, `charge`, `onground`, `sprinting`,
+`sneaking`, `hurttime`, `armor`, `distance` (nearest player), `mobdistance`, `players`, `targethealth`,
+`targetpops`, `pops`, `crystals`, `totems`, `obsidian`, `gapples`, `fps`. An expression never stops a macro: a typo,
+an unknown name or a division by zero is 0.
+
+**Variables** are shared by all macros (up to 64) and live until you leave the game; the editor's **Variables**
+panel shows their current values and **Reset variables** clears them.
+
+It runs one step a tick: an input is one press, a wait skips its ticks after its own tick, and an If or Repeat
+decides and its body carries on from the next tick. A macro pauses while a screen is open (its keys would type
+into it), stops when the world changes or you respawn, and turning it off (the list's right click or the editor's
+On switch) also stops it and lets go of the keys it held, and only those. The page can run a macro once with
+**Run now** (it closes the dashboard and starts once no screen is open).
+
+The editor is a sandbox: the list on the left, the picked macro's steps in the middle, and everything about the
+picked macro and step on the right. **Graph view** (top right) swaps the step list for a node graph: the trigger
+at the top, each step a node wired to the next, an If's or Repeat's body branching off to the right (a Repeat
+wires back to itself). Drag a step from the palette on the left onto a wire to add it, drag a node to move it
+(into an If or Repeat too), or onto the bin to delete it; drag empty space, or use the wheel, to pan. **Duplicate**
+copies the picked macro into a new one with no key.
+
+**Import / export** (under the list) copies the picked macro or all of them to the clipboard as text, saves the
+picked one to `config/erebus/macros/`, and imports from the clipboard or from every file in that folder.
+Imported macros come in turned off, renamed if the name is taken, with every value checked, so a shared macro
+does nothing until you've looked at it and turned it on.
 
 ## Modules
 
@@ -1137,7 +1169,7 @@ Settings are saved to `config/erebus/` when you close the dashboard or the game:
 - `hud.json`: element visibility, positions and settings
 - `client.json`: client preferences
 - `modules.json`: which modules are on, their keybinds and settings
-- `macros.json`: your macros: their keys, flags and steps
+- `macros.json`: your macros: their triggers, flags and steps (and `macros/` for exported ones)
 
 Maps live in `.minecraft/erebus/maps/<server>/<dimension>/`: 512x512-block PNG tiles, markers and
 waypoints.

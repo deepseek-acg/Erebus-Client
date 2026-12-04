@@ -79,7 +79,7 @@ public final class RotationElement extends HudElement {
             String o = on ? "on axis" : String.format(Locale.ROOT, "%+.2f° off", off);
             ui.text(o, tx, ty + 21, c);
             if (!on && Math.abs(off) < 5f) { // which way to turn
-                ui.text(off > 0 ? "◂ turn left" : "turn right ▸", tx + 58, ty + 21, Colors.mulAlpha(c, 0.8f));
+                ui.text(off > 0 ? "‹ turn left" : "turn right ›", tx + 58, ty + 21, Colors.mulAlpha(c, 0.8f));
             }
         } else {
             ui.text(String.format(Locale.ROOT, "Bearing %.1f°", CompassElement.bearing(yaw)), tx, ty + 11, ui.theme.dim());

@@ -57,7 +57,7 @@ public final class TriggerBot extends Module {
     /** What the next click is meant to be; rolled before it is due, so every click has the same chances. */
     private enum Shot { HIT, EARLY, MISS }
 
-    /** Attack charge at which a click may go out: the game's own 0.9 sprint-knockback and crit gate, one tick before full charge. */
+    /** The game's own sprint-knockback and crit gate: a click goes out once the charge is above it (Player.attack tests f > 0.9). */
     private static final float CHARGED = 0.9f;
 
     private final RangeSetting distance;
@@ -320,12 +320,12 @@ public final class TriggerBot extends Module {
         boolean onAim = aimedAt(aim);
         return switch (shot) {
             // a full hit: on them, charged (so the game counts the crit), and not held for it
-            case HIT -> onAim && charge() >= CHARGED && !holdingCrit() && !ShieldBreaker.busyWith(aim) && HitSelect.allows(aim, false);
+            case HIT -> onAim && charge() > CHARGED && !holdingCrit() && !ShieldBreaker.busyWith(aim) && HitSelect.allows(aim, false);
             // early: on them, held while Wait for crit holds the click or the swing still has to charge, or at them
             // past your reach. Both halves honour the holds: neither may spend a click Wait for crit or Hit Select is
             // holding (a rolled early swing at someone just past your reach did, because `||` bound looser than `&&`).
             case EARLY -> (onAim && !holdingCrit()
-                    && (mc.player.onGround() || !waitForCrit.get() || charge() >= CHARGED
+                    && (mc.player.onGround() || !waitForCrit.get() || charge() > CHARGED
                             || !critPossible() || critWaitTicks >= critWait.intValue() || comboed())
                     && !ShieldBreaker.busyWith(aim) // the shield would eat it: the axe hit comes first
                     && HitSelect.allows(aim, false)) // Hit Select holds it: wait rather than spend the click
@@ -592,7 +592,7 @@ public final class TriggerBot extends Module {
     /** Whether a held click is also waiting for the weapon to charge, so it lands as a crit rather than a weak hit. */
     private boolean waitingForCharge() {
         return waitForCrit.get() && shot != Shot.MISS && !mc.player.onGround() && critPossible() && !comboed()
-                && charge() < CHARGED && !holdingCrit();
+                && charge() <= CHARGED && !holdingCrit();
     }
 
     /**

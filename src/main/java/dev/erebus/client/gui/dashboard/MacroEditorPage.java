@@ -77,7 +77,8 @@ public final class MacroEditorPage extends Page {
                             DashboardScreen.PICKED.put(id(), row.name);
                             screen.rebuild();
                         }, () -> Macros.toggle(row)).glided()
-                        .trailing(() -> row.key >= 0 ? KeybindSetting.keyName(row.key) : row.stepCount())
+                        .trailing(() -> row.triggerSummary() != null ? row.trigger == Macro.Trigger.INTERVAL ? "timer" : "event"
+                                : row.key >= 0 ? KeybindSetting.keyName(row.key) : row.stepCount())
                         .tooltip(row.stepCount() + " · left click to pick it, right click to turn it on or off."));
                 ry += 21;
             }
@@ -102,13 +103,14 @@ public final class MacroEditorPage extends Page {
         int pw = pane.width - 24;
         int py = y + 12;
         py = screen.paneHeader(pane, px, py, pw, "Macro Editor", () -> all.size() + (all.size() == 1 ? " macro" : " macros"), null, null);
-        py = screen.paragraph(pane, px, py + 2, pw, "Build your own macros: a key runs a list of steps, and every step "
-                + "only presses the keys and clicks you would, so the game sends what its own crosshair and hands do. A step "
-                + "is an action (attack, use, jump, sneak, release or a hotbar slot), a wait with a random extra, or an if "
-                + "with AND/OR conditions: a player within reach, a player under your crosshair, a mob within reach (any "
-                + "mob), your health, or a random chance.");
-        py = screen.paragraph(pane, px, py, pw, "It opens fullscreen, like the map: every macro, its steps and the "
-                + "conditions, all in one sandbox. Saving keeps them in config/erebus/macros.json.");
+        py = screen.paragraph(pane, px, py + 2, pw, "Build your own macros: a key or a game event (a hit, being hurt, a "
+                + "totem pop, a module turning on, a timer, low health) runs a list of steps, and every input step only "
+                + "presses the keys and clicks you would, so the game sends what its own crosshair and hands do. Steps "
+                + "attack, use, jump, sneak or pick a slot; wait (with a Gaussian random extra); branch with If, loop with "
+                + "Repeat or wait until something holds; set variables with arithmetic; and turn modules on or off, change "
+                + "their settings or run another macro.");
+        py = screen.paragraph(pane, px, py, pw, "It opens fullscreen, like the map, as a list or a node graph you drag "
+                + "steps around in. Macros save to config/erebus/macros.json, and copy to the clipboard or a file to share.");
         pane.add(new Button(px, py, Math.min(pw, 170), 22, "Open editor", Button.Style.PRIMARY,
                 () -> screen.openMacroEditor(selected)).icon(Icon.GRID));
         py += 30;
@@ -120,7 +122,8 @@ public final class MacroEditorPage extends Page {
         Macro m = selected;
         pane.add(new dev.erebus.client.gui.widget.Drawable(px, py, pw, 36, (ui, self, mx, my) -> {
             ui.textBold(ui.ellipsize(m.displayName(), self.width), self.x, self.y, ui.theme.text());
-            String detail = m.stepCount() + (m.key >= 0 ? " · " + KeybindSetting.keyName(m.key) : " · no key");
+            String when = m.triggerSummary();
+            String detail = m.stepCount() + " · " + (when != null ? when : m.key >= 0 ? KeybindSetting.keyName(m.key) : "no key");
             if (m.repeat) detail += " · repeat";
             ui.text(detail, self.x, self.y + 13, ui.theme.dim());
             ui.text(m.enabled ? "On" : "Off", self.x, self.y + 25, ui.theme.dim());
@@ -132,9 +135,9 @@ public final class MacroEditorPage extends Page {
             screen.onClose();
         }).icon(Icon.CHECK));
         py += 26;
-        py = screen.paragraph(pane, px, py, pw, "Its name, key, Repeat and its steps are in the editor, and the list's "
-                + "right click turns it on or off. Run now closes the menu and runs it once in the world; the key runs it "
-                + "too, unless the game's menu key is bound to the same key.");
+        py = screen.paragraph(pane, px, py, pw, "Its name, trigger and steps are in the editor, and the list's right "
+                + "click turns it on or off. Run now closes the menu and runs it once in the world. A key a vanilla "
+                + "control also uses (L opens advancements) does both, so pick a free key.");
         py = SettingsBuilder.section(pane, "Steps", px, py + 4, pw);
         if (m.steps.isEmpty()) {
             screen.paragraph(pane, px, py, pw, "No steps yet: open the editor to add them.");

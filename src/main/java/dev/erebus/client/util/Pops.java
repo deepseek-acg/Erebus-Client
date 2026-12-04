@@ -26,6 +26,7 @@ public final class Pops {
         COUNT.merge(p.getUUID(), 1, Integer::sum);
         LAST.put(p.getUUID(), System.currentTimeMillis());
         if (p == Minecraft.getInstance().player) selfPopAt = System.currentTimeMillis();
+        dev.erebus.client.macro.Macros.popped(p); // pop-triggered macros, on the next tick
     }
 
     public static int count(Player p) {

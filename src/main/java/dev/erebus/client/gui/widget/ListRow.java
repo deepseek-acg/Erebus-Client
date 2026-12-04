@@ -91,6 +91,10 @@ public final class ListRow extends Widget {
         }
         String tail = trailing.get();
         if (tail != null && !tail.isEmpty()) {
+            // the chip gives way to the label: it takes what the label leaves, but never less than ~40% of the row
+            int room = rightX - tx - 2;
+            int max = Math.max(room * 2 / 5, room - ui.width(label) - 8) - 8;
+            if (ui.width(tail) > max) tail = ui.ellipsize(tail, Math.max(12, max));
             int tw = ui.width(tail) + 8;
             ui.round(rightX - tw, y + height / 2 - 6, tw, 12, 2, ui.theme.track());
             ui.text(tail, rightX - tw + 4, Ui.centerY(y, height), ui.theme.dim());
