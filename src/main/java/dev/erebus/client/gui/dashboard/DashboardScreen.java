@@ -66,6 +66,7 @@ public final class DashboardScreen extends UiScreen {
         clientPages.add(new ThemePage(this));
         clientPages.add(new ClientPage(this));
         clientPages.add(new MacroEditorPage(this));
+        clientPages.add(new SharePage(this));
         searchPage = new ModulesPage(this, null);
         String wanted = Erebus.client().rememberPage.get() ? lastPageId : "combat";
         current = modulePages.get(0);
@@ -275,6 +276,11 @@ public final class DashboardScreen extends UiScreen {
     }
 
     // ------------------------------------------------------------------ shared page helpers
+
+    /** Opens a menu at a point of the page, kept inside the window. */
+    public void openMenu(dev.erebus.client.gui.widget.ContextMenu menu, int x, int y) {
+        menu.openAt(ui, x, y, designWidth(), designHeight());
+    }
 
     public ScrollPanel listPanel(Container root, int x, int y, int w, int h) {
         return root.add(new ScrollPanel(x, y, w, h));

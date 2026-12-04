@@ -155,7 +155,7 @@ public final class CrystalGuard extends Module {
                 + "crystal yet. A crystal already standing always counts.", false));
         takeOver = add(new BoolSetting("Take over when lethal", "When a blast could kill you, take the controls from another module mid-action "
                 + "(Crystal Aura, Auto Pearl...). Off: wait until it lets go.", true));
-        ignoreNames = add(new TextSetting("Ignore names", "Players never counted as a threat, separated by commas.", "", 256));
+        ignoreNames = add(new TextSetting("Ignore names", "Players never counted as a threat, separated by commas.", "", 256).personal());
 
         group("Obsidian");
         stillTime = add(new NumberSetting("Still time", "Only place obsidian once you've stood still on the ground this many ticks: blocks "

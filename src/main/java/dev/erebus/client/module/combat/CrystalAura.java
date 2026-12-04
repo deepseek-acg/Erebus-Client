@@ -337,7 +337,7 @@ public final class CrystalAura extends Module {
         priority = add(new ModeSetting("Priority", "Which opponent to go for when there are several (someone you just hit always comes first).",
                 "Closest", "Closest", "Lowest health", "Most damage"));
         ignoreNaked = add(new BoolSetting("Ignore naked", "Skip players wearing no armor.", false));
-        ignoreNames = add(new TextSetting("Ignore names", "Players never to target, separated by commas.", "", 256));
+        ignoreNames = add(new TextSetting("Ignore names", "Players never to target, separated by commas.", "", 256).personal());
         targetMobs = add(new BoolSetting("Target mobs", "Also go for hostile mobs. Handy for trying settings out on a dummy.", false));
         targetCreative = add(new BoolSetting("Target creative", "Also go for players in creative mode. Explosions can't hurt them, so they're "
                 + "rated as if they could be: crystals are still placed and detonated at them.", false));

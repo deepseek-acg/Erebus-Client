@@ -122,7 +122,7 @@ public final class AimAssist extends Module {
         priority = add(new ModeSetting("Priority", "Who to pick when several are in the cone: the one closest to your crosshair, the "
                 + "nearest, or the one with the least health.", "Crosshair", "Crosshair", "Distance", "Health"));
         mobs = add(new BoolSetting("Target mobs", "Hostile mobs count too (players always do).", false));
-        friends = add(new TextSetting("Friends", "Names never targeted, separated by commas.", "", 256));
+        friends = add(new TextSetting("Friends", "Names never targeted, separated by commas.", "", 256).personal());
         ignoreTeam = add(new BoolSetting("Ignore teammates", "Skip players on your scoreboard team. Name colour isn't used: most servers "
                 + "colour names by rank, which would make everyone of your rank a teammate.", true));
         ignoreInvisible = add(new BoolSetting("Ignore invisible", "Skip players you can't see (invisibility).", false));

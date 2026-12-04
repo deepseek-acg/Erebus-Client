@@ -73,7 +73,7 @@ public final class PlayerESP extends Module {
         range = add(new NumberSetting("Range", "Farthest player shown (blocks).", 512, 16, 2048, 16).unit(" blocks"));
         showInvisible = add(new BoolSetting("Show invisible", "Also show players with Invisibility (marked on their tag).", true));
         ignoreBots = add(new BoolSetting("Ignore bots", "Skip players missing from the tab list (NPCs and fake players).", false));
-        friends = add(new TextSetting("Friends", "Names shown in the friend color, separated by commas.", "", 256));
+        friends = add(new TextSetting("Friends", "Names shown in the friend color, separated by commas.", "", 256).personal());
         friendColor = add(new ColorSetting("Friend color", 0xFF4ADE80));
         group("Name tags");
         tags = add(new BoolSetting("Name tags", "A tag above each player, readable through walls at any distance.", true));
