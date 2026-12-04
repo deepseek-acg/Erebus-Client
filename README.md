@@ -442,19 +442,29 @@ Bind it to a key. One press runs the whole combo; pressing again cancels it.
    from their crystals, a crystal spot near them you can reach from there (that hurts them more than you,
    a little more if it's beyond them so your hit knocks them into it), line of sight, flight time, and
    your damage, against staying where you are. Only a landing better than staying by **Min gain**
-   is thrown; already in reach, only a clear win (twice Min gain) is.
+   is thrown; already in reach, only a clear win (twice Min gain) is, and already in reach with your weapon
+   charged it hits straight away without planning a pearl at all.
+   A crystal spot only counts if Crystal Aura would take it (its **Min damage** and **Max self damage**)
+   and its crosshair can reach it from the landing, not through a block and not through the opponent's
+   body. Landings closer than about two blocks to them are marked down: their body hides the floor around
+   them from your crosshair, so the hit crystal would have nowhere to go.
 2. **Refused landings.** No floor within six blocks (the void or a long fall), lava, fire, cobwebs, powder
    snow, magma, cactus and berry bushes, inside blocks, unloaded chunks, a standing crystal that could kill
    you there, a throw that would hit a crystal on the way (a pearl's hit sets it off), and anything you
    wouldn't survive with the pearl's 5 damage (keeping **Min health after**). The finalists are flown
    again with the throw's random spread pushed to its corners; a throw whose spread could put you
    somewhere refused is marked down or dropped, so ledges are only taken when nothing else will do.
-3. **Throw.** The pearl slot by its number key, the camera turned by synthetic mouse movement, and right
+3. **Throw.** While the search runs (a tick or a few) the camera already turns towards the best throw found
+   so far, or stays on the opponent when they're in reach, and your weapon stays in hand charging: the
+   pearl comes out by its number key only once the throw is decided. The camera is turned by synthetic
+   mouse movement, and right
    before the use click the throw is flown once more from the exact view the camera ended up on and from
    where you stand by then. If it got worse it falls back to the next finalist, or plans again. It won't
-   click with a chest, door or entity under the crosshair (the click would go to that).
+   click with a chest, door, villager, mount or other entity that takes the use click under the crosshair;
+   a player or monster there passes the click on to the pearl, so it doesn't stop the throw.
 4. **Flight.** Your weapon goes in hand as the pearl leaves (it charges in flight) and the camera turns to
-   where the opponent will be from your landing.
+   where the opponent will be from your landing. The landing is the moment the server removes your pearl
+   (or the teleport's jump, whichever shows first), so a short throw is caught even while you walk.
 5. **Hit and chain.** After the teleport it aims at them, waits for the charge (**Wait for charge**) and
    attacks with the game's own click. In the same tick it tells Crystal Aura the hit is coming, and
    Crystal Aura runs its After a hit hit crystal on them with its own settings (damage limits, obsidian,

@@ -510,6 +510,17 @@ public final class CrystalAura extends Module {
         return null;
     }
 
+    /**
+     * The damage limits a chained hit crystal will be held to, so a module planning ahead of the chain (Pearl
+     * Crystal) only counts spots the aura would really take: {least damage to them, most damage to you}. Null when
+     * the aura isn't loaded.
+     */
+    public static float[] chainLimits() {
+        CrystalAura ca = instance;
+        if (ca == null) return null;
+        return new float[]{ca.minDamage.floatValue(), ca.maxSelfDamage.floatValue()};
+    }
+
     /** Whether a chained hit crystal is running (or waiting for its hit). */
     public static boolean chaining() {
         CrystalAura ca = instance;
