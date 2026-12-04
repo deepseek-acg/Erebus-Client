@@ -111,6 +111,7 @@ public abstract class Module {
             org.slf4j.LoggerFactory.getLogger("Erebus").warn("{} failed to {}", name, on ? "enable" : "disable", t);
         }
         if (announce && announcesToggle()) Notifications.moduleToggled(name, on);
+        dev.erebus.client.macro.Macros.moduleToggled(this, on); // macros triggered by this module turning on or off
     }
 
     public void toggle() {

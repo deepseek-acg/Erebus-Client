@@ -107,10 +107,10 @@ public final class AutoTotem extends Module {
         source = add(new ModeSetting("Take from", "Inventory first: keep hotbar totems for emergencies (the fastest way, used whenever it's "
                 + "urgent). Hotbar first: always the fastest way.", "Inventory first", "Inventory first", "Hotbar first"));
         swapBack = add(new BoolSetting("Swap back", "After using a hotbar totem, go back to the slot you had.", true));
-        keepSlot = add(new NumberSetting("Keep hotbar slot", "Keep a spare totem in this hotbar slot (1-9), refilled from your inventory, so "
-                + "the fast way is ready. 0 = off.", 0, 0, 9, 1));
+        keepSlot = add(new NumberSetting("Keep hotbar slot", "Keep a spare totem in this hotbar slot (1-9) while it's empty, refilled from "
+                + "your inventory, so the fast way is ready. A slot holding anything else is left alone. 0 = off.", 0, 0, 9, 1));
         refillOnlySafe = add(new BoolSetting("Refill only when safe", "Only refill that slot when nobody is within 12 blocks and you're "
-                + "standing still (opening the inventory stops you moving).", true).visibleWhen(() -> keepSlot.intValue() > 0));
+                + "standing still, even if your inventory is already open.", true).visibleWhen(() -> keepSlot.intValue() > 0));
         group("Timing");
         delay = add(new RangeSetting("Delay", "Reaction time before a refill: a random time between the two ends, picked for every "
                 + "refill.", 60, 160, 0, 1000, 5).unit(" ms").legacy("min_delay", "max_delay"));
@@ -292,7 +292,7 @@ public final class AutoTotem extends Module {
         if (!wanted) {
             pending = false;
             popped = false;
-            refillHotbar(hp, invOpen);
+            refillHotbar(hp);
             return;
         }
         int hot = findTotem(0, 9), inv = findTotem(9, 36);
@@ -351,13 +351,17 @@ public final class AutoTotem extends Module {
                 || ((dev.erebus.client.mixin.KeyMappingAccess) mc.options.keyAttack).erebus$clickCount() != 0;
     }
 
-    /** Keeps a spare totem in the chosen hotbar slot, while it's safe. */
-    private void refillHotbar(float hp, boolean invOpen) {
+    /** Keeps a spare totem in the chosen hotbar slot, while it's empty and it's safe. */
+    private void refillHotbar(float hp) {
         int slot = keepSlot.intValue() - 1;
-        if (slot < 0 || mc.player.getInventory().getItem(slot).is(Items.TOTEM_OF_UNDYING)) return;
+        if (slot < 0) return;
+        // only an empty slot: a hotbar key over the totem would swap whatever is there (a sword, say) into the
+        // totem's inventory slot. Never move the player's own item out of the hotbar to make room.
+        if (!mc.player.getInventory().getItem(slot).isEmpty()) return;
         int inv = findTotem(9, 36);
         if (inv < 0 || lastDanger > 0 || hp <= smartHealth.floatValue()) return;
-        if (refillOnlySafe.get() && !invOpen) {
+        // an open inventory does not make it safe: the player can be in one mid-fight, and this refill moves items
+        if (refillOnlySafe.get()) {
             if (mc.player.getDeltaMovement().horizontalDistanceSqr() > 1e-4 || !mc.player.onGround()) return;
             for (Player p : mc.level.players()) if (p != mc.player && p.distanceTo(mc.player) < 12) return;
         }
@@ -419,6 +423,15 @@ public final class AutoTotem extends Module {
             double[] at = slotCenter(invIndex);
             if (at != null) InputSim.moveCursorGui(at[0], at[1]);
             return;
+        }
+        if (goal == Goal.HOTBAR) {
+            // the player may have filled the keep slot while the inventory was open: pressing now would put that item
+            // into the totem's slot. Re-check the target, not just the source.
+            int target = keepSlot.intValue() - 1;
+            if (target < 0 || !mc.player.getInventory().getItem(target).isEmpty()) {
+                abort();
+                return;
+            }
         }
         KeyMapping key = goal == Goal.HOTBAR ? mc.options.keyHotbarSlots[keepSlot.intValue() - 1] : mc.options.keySwapOffhand;
         if (!InputSim.pressInScreen(key)) why = goal == Goal.HOTBAR ? "bind hotbar keys" : "bind swap hands";

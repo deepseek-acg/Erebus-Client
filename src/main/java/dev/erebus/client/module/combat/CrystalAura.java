@@ -26,6 +26,7 @@ import dev.erebus.client.module.combat.crystal.TargetTrack;
 import dev.erebus.client.module.combat.crystal.TurnModel;
 import dev.erebus.client.module.combat.crystal.ViewSolver;
 import dev.erebus.client.module.combat.crystal.WeaponMath;
+import dev.erebus.client.notify.Notifications;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.ColorSetting;
 import dev.erebus.client.setting.KeybindSetting;
@@ -92,12 +93,23 @@ public final class CrystalAura extends Module {
     private static final Logger LOG = LoggerFactory.getLogger("Erebus");
     /** One log line per event with -Derebus.crystalDebug=true, for checking the model against a live server. */
     private static final boolean DEBUG = Boolean.getBoolean("erebus.crystalDebug");
+    /** The Speed presets, slowest to fastest; Custom is a state, not one of them. */
+    private static final List<SpeedPreset> SPEED_PRESETS = List.of(
+            new SpeedPreset("Gentle", 1, 2, 1, true, 150, 1200),
+            new SpeedPreset("Normal", 0, 1, 0, true, 200, 1800),
+            new SpeedPreset("Fast", 0, 0, 0, true, 300, 2600),
+            new SpeedPreset("Max", 0, 0, 0, false, 400, 3000));
+
+    /** A Speed preset: break reaction low/high, settle ticks, hold for hurt time, turn speed low/high. */
+    private record SpeedPreset(String name, int breakLow, int breakHigh, int settle, boolean holdHurt, int turnLow, int turnHigh) {
+    }
 
     // activation
     private final ModeSetting activation;
     private final KeybindSetting holdKey;
     private final NumberSetting hitWindow;
     private final BoolSetting requireWeapon;
+    private final BoolSetting waitForHit;
     private final BoolSetting pauseOnUse;
     private final BoolSetting yieldToMouse;
     private final NumberSetting yieldAmount;
@@ -126,6 +138,11 @@ public final class CrystalAura extends Module {
     private final BoolSetting removeOnHit;
     // timing
     private final ModeSetting speed;
+    /** Keys that step Speed while playing, so it can be changed without opening the dashboard. */
+    private final KeybindSetting speedUpKey;
+    private final KeybindSetting speedDownKey;
+    private boolean speedUpHeld;
+    private boolean speedDownHeld;
     /** Set while Speed writes its preset, so the settings it changes don't flip it to Custom. */
     private boolean applyingSpeed;
     /** The spot being worked came from the no-other-spot obsidian fallback, so its block may still be placed. */
@@ -153,6 +170,7 @@ public final class CrystalAura extends Module {
     private static final double SPOT_LIFT = 0.08;
     private static final int RECHECK_EVERY = 10;
     private static final int RESTORE_AFTER = 10;
+    private static final int STAND_DOWN_TICKS = 60;
     private static final int YIELD_PAUSE = 6;
     private static final int HURT_HOLD_MAX = 12;
     private static final int OBSIDIAN_WINDOW = 200;
@@ -244,6 +262,15 @@ public final class CrystalAura extends Module {
     // ---- input ----
     private int originalSlot = -1;
     private int ourSlot = -1;
+    /** The simulated input's last slot pick, read once a tick: a slot change to it is a module's swap, not the player's. */
+    private int seenPicks;
+    private int modulePick = -1;
+    private int modulePickTick = -1;
+    private int lastSlotSeen = -1;
+    /** Until this tick the aura leaves the camera and hotbar to the player, who drew a weapon to hit with (-1: not). */
+    private int standDownUntil = -1;
+    /** The tick the stand-down began: the game swaps the weapon in after it, so the hand is judged from the next tick. */
+    private int standDownFrom = -1;
     private boolean lookPending;
     private float startYaw;
     private float startPitch;
@@ -287,6 +314,9 @@ public final class CrystalAura extends Module {
                 + "and a second crystal timed for their hurt time.", 15, 3, 60, 1));
         requireWeapon = add(new BoolSetting("Require weapon", "Only run while you hold a sword, axe, spear, trident, mace, pickaxe, an end crystal, a totem or nothing, "
                 + "so it never fires while you build or eat.", true));
+        waitForHit = add(new BoolSetting("Wait for your hit", "When you switch to a sword, axe, spear, trident or mace yourself, stop at once and leave "
+                + "the camera and hotbar to you until you hit someone with it, so drawing your weapon for a hit isn't fought by the aura's "
+                + "turn or its crystal slot. Ends early if you put the weapon away.", true));
         pauseOnUse = add(new BoolSetting("Pause on use key", "Pause while you hold the use key yourself (placing, eating, blocking).", true));
         yieldToMouse = add(new BoolSetting("Yield to mouse", "If you flick the mouse away from the spot, let go and give the camera back for a "
                 + "moment. Not while your hit's first crystal is going out.", true));
@@ -337,8 +367,13 @@ public final class CrystalAura extends Module {
         speed = add(new ModeSetting("Speed", "How fast it crystals, all in one: sets Break reaction, Settle time, Wait out hurt time and "
                 + "Turn speed together. Gentle: unhurried, easiest on strict anticheats. Normal: the defaults. Fast: no break wait and "
                 + "quicker turns. Max: also breaks every crystal at once instead of holding it for the opponent's hurt time (more "
-                + "crystals, a little less damage each). Changing one of those settings by hand shows Custom.",
-                "Normal", "Gentle", "Normal", "Fast", "Max", "Custom")).onChange(this::applySpeed);
+                + "crystals, a little less damage each). Changing one of those settings by hand shows Custom. Bind Speed up key and "
+                + "Speed down key to step it in a fight.",
+                "Normal", speedModes())).onChange(this::applySpeed);
+        speedUpKey = add(new KeybindSetting("Speed up key", "Key that steps Speed one preset faster while Crystal Aura is on: Gentle, "
+                + "Normal, Fast, Max. A hand-tuned Custom is left alone. Unbound by default.", KeybindSetting.NONE));
+        speedDownKey = add(new KeybindSetting("Speed down key", "Key that steps Speed one preset slower while Crystal Aura is on. "
+                + "A hand-tuned Custom is left alone. Unbound by default.", KeybindSetting.NONE));
         breakReaction = add(new RangeSetting("Break reaction", "Ticks after a crystal appears before it's broken, picked at random in this "
                 + "range each time.", 0, 1, 0, 10, 1).unit(" ticks").legacy("break_delay", "break_delay")).onChange(v -> speedEdited());
         settleTicks = add(new NumberSetting("Settle time", "Ticks the camera must be still on the target before a click after turning. 0 clicks "
@@ -454,6 +489,12 @@ public final class CrystalAura extends Module {
         pausedTicks = 0;
         originalSlot = -1;
         ourSlot = -1;
+        seenPicks = InputSim.pickCount();
+        modulePick = -1;
+        modulePickTick = -1;
+        lastSlotSeen = InputSim.selectedSlot();
+        standDownUntil = -1;
+        standDownFrom = -1;
         lookPending = false;
         lastYaw = Float.NaN;
         stillTicks = 0;
@@ -506,6 +547,8 @@ public final class CrystalAura extends Module {
         if (!isEnabled() || p != mc.player || mc.player == null) return;
         pendingHit = null;
         if (!(target instanceof LivingEntity le) || target instanceof EndCrystal) return;
+        // any hit with a weapon is the one the stand-down was waiting for, even on someone it wouldn't target
+        if (standDownUntil >= 0 && weapon(handItem())) standDownUntil = -1;
         if (!validTarget(le)) return;
         // a hit made with the aura's own hotbar swap in hand is still the player's hit: its obsidian isn't a weapon
         if (requireWeapon.get() && !holdingWeapon(handItem()) && !ownSwapHeld()) return;
@@ -545,6 +588,7 @@ public final class CrystalAura extends Module {
         hitTarget = le;
         hitTick = ticks;
         hitBreakSent = false;
+        standDownUntil = -1; // your weapon hit: the crystal after it is the aura's again
         engine.track(le).ourHit(ticks, pendingHit, pendingSwordF, engine.latency);
         dbg("hit", "target", le.getName().getString(), "sprint", pendingHit.sprintCharged(), "kb", pendingHit.knockbackLevel(),
                 "f", pendingSwordF);
@@ -603,9 +647,11 @@ public final class CrystalAura extends Module {
             }
             seenLevel = mc.level;
         }
+        pollSpeedKeys();
         long start = DEBUG ? System.nanoTime() : 0;
         engine.beginTick(++ticks);
         engine.latency.tpsFactor(20.0 / Math.max(1.0, engine.clock.tps()));
+        watchWeaponDraw();
         ctx = null;
         ghostUpkeep();
         obsidianUpkeep();
@@ -746,6 +792,10 @@ public final class CrystalAura extends Module {
 
     private void idle() {
         idleTicks++;
+        if (standingDown()) {
+            info = "waiting for your hit";
+            return;
+        }
         if (!InputLock.heldByOther(this)) {
             if (originalSlot >= 0 && idleTicks >= RESTORE_AFTER) {
                 boolean queued = false;
@@ -1620,6 +1670,77 @@ public final class CrystalAura extends Module {
     }
 
     // =====================================================================================================
+    // Standing down for the player's own hit
+    // =====================================================================================================
+
+    /**
+     * The player is drawing a weapon to hit with: for a hit-crystal hit the aim and the hotbar are theirs until the
+     * hit lands. The number key they press is still queued when the tick starts (the game handles it later in this same
+     * tick), so the spot is let go of before this tick's turn and their swing goes exactly where they aimed it. A scroll
+     * pick shows up as the selected slot changing, a tick later. Either way their hit starts the aura again.
+     */
+    private void watchWeaponDraw() {
+        if (!waitForHit.get()) {
+            standDownUntil = -1;
+            return;
+        }
+        if (InputSim.pickCount() != seenPicks) {
+            seenPicks = InputSim.pickCount();
+            modulePick = InputSim.pickedSlot();
+            modulePickTick = ticks;
+        }
+        // a pick a module (or this aura) made a moment ago is not the player drawing a weapon: Swap back alone would
+        // otherwise stand the aura down every time the totem or an anchor gave the sword back
+        boolean byModule = modulePickTick >= 0 && ticks - modulePickTick <= 2;
+        int sel = InputSim.selectedSlot();
+        boolean drawn = false;
+        for (int i = 0; i < 9 && !drawn; i++) {
+            if (!pending(mc.options.keyHotbarSlots[i])) continue;
+            // that module's key, not handled yet (once the slot is the module's pick, a press can only be the player's)
+            if (byModule && i == modulePick && sel != modulePick) continue;
+            drawn = weapon(mc.player.getInventory().getItem(i));
+        }
+        if (!(byModule && sel == modulePick) && lastSlotSeen >= 0 && sel != lastSlotSeen
+                && weapon(mc.player.getInventory().getItem(sel))) drawn = true;
+        lastSlotSeen = sel;
+        if (drawn && !standingDown()) standDown();
+    }
+
+    /** Stops at once and stays out of the way until the player's own weapon hit. */
+    private void standDown() {
+        release(null, 0); // the spot, the camera and the hands go back to the player
+        lookPending = false; // the camera is theirs: no look back over the top of their aim
+        ourSlot = -1;        // the player has the hand: nothing held for them, nothing to swap back
+        originalSlot = -1;
+        standDownFrom = ticks;
+        standDownUntil = ticks + STAND_DOWN_TICKS;
+        dbg("standdown", "slot", InputSim.selectedSlot());
+    }
+
+    /**
+     * Whether the aura is holding off for the player's weapon hit. It ends with that hit, when they put the weapon away,
+     * or after {@link #STAND_DOWN_TICKS} of holding it without hitting.
+     */
+    private boolean standingDown() {
+        if (standDownUntil < 0) return false;
+        if (ticks > standDownUntil) {
+            standDownUntil = -1;
+            return false;
+        }
+        // on the press's own tick the game hasn't swapped the weapon in yet: judge the hand from the next tick
+        if (ticks > standDownFrom && !weapon(mc.player.getMainHandItem())) {
+            standDownUntil = -1;
+            return false;
+        }
+        return true;
+    }
+
+    /** A weapon you hit with; a pickaxe is left out, since drawing one is mining. */
+    private static boolean weapon(ItemStack s) {
+        return s.is(ItemTags.SWORDS) || s.is(ItemTags.AXES) || s.is(ItemTags.SPEARS) || s.is(Items.TRIDENT) || s.is(Items.MACE);
+    }
+
+    // =====================================================================================================
     // The search's inputs
     // =====================================================================================================
 
@@ -1718,17 +1839,69 @@ public final class CrystalAura extends Module {
     // Speed
     // =====================================================================================================
 
+    /** The speed keys: one step per press; a menu holds them so closing it doesn't fire a step. */
+    private void pollSpeedKeys() {
+        boolean up = speedUpKey.get() >= 0 && InputConstants.isKeyDown(mc.getWindow(), speedUpKey.get());
+        boolean down = speedDownKey.get() >= 0 && InputConstants.isKeyDown(mc.getWindow(), speedDownKey.get());
+        if (mc.screen != null) { // remember the keys as they are, so a held key isn't a fresh press when it closes
+            speedUpHeld = up;
+            speedDownHeld = down;
+            return;
+        }
+        if (up && down) { // both bound to one key: one step would cancel the other
+            speedUpHeld = up;
+            speedDownHeld = down;
+            return;
+        }
+        if (up && !speedUpHeld) stepSpeed(1);
+        if (down && !speedDownHeld) stepSpeed(-1);
+        speedUpHeld = up;
+        speedDownHeld = down;
+    }
+
+    /** The preset one step in {@code dir} from {@code current}, clamped at the ends; null for a Custom setup. */
+    static String nextSpeed(String current, int dir) {
+        int i = 0;
+        while (i < SPEED_PRESETS.size() && !SPEED_PRESETS.get(i).name().equals(current)) i++;
+        if (i == SPEED_PRESETS.size()) return null; // Custom: leave the hand-tuned values alone
+        int next = Math.max(0, Math.min(SPEED_PRESETS.size() - 1, i + dir));
+        return SPEED_PRESETS.get(next).name();
+    }
+
+    /** Applies the next preset; at an end or on Custom it says why, or the key would look dead. */
+    private void stepSpeed(int dir) {
+        String next = nextSpeed(speed.get(), dir);
+        if (next == null) {
+            Notifications.info(name, "Speed: Custom (pick a preset to step it)");
+            return;
+        }
+        if (next.equals(speed.get())) {
+            Notifications.info(name, "Speed: " + next + (dir > 0 ? " (already fastest)" : " (already slowest)"));
+            return;
+        }
+        speed.set(next); // its onChange writes the four settings
+        Notifications.info(name, "Speed: " + next);
+    }
+
+    /** The Speed setting's modes: the presets slowest to fastest, then Custom, which only a hand edit shows. */
+    private static String[] speedModes() {
+        String[] modes = new String[SPEED_PRESETS.size() + 1];
+        for (int i = 0; i < SPEED_PRESETS.size(); i++) modes[i] = SPEED_PRESETS.get(i).name();
+        modes[SPEED_PRESETS.size()] = "Custom";
+        return modes;
+    }
+
     /** Writes the chosen Speed into the settings it stands for (Custom leaves them as they are). */
     private void applySpeed(String v) {
         if (applyingSpeed || breakReaction == null || turnSpeed == null) return; // still being built
-        double[] p = speedPreset(v);
+        SpeedPreset p = speedPreset(v);
         if (p == null) return;
         applyingSpeed = true;
         try {
-            breakReaction.set(new RangeSetting.Range(p[0], p[1]));
-            settleTicks.set(p[2]);
-            waitOutHurt.set(p[3] > 0);
-            turnSpeed.set(new RangeSetting.Range(p[4], p[5]));
+            breakReaction.set(new RangeSetting.Range(p.breakLow(), p.breakHigh()));
+            settleTicks.set((double) p.settle()); // NumberSetting takes a Double
+            waitOutHurt.set(p.holdHurt());
+            turnSpeed.set(new RangeSetting.Range(p.turnLow(), p.turnHigh()));
         } finally {
             applyingSpeed = false;
         }
@@ -1738,11 +1911,11 @@ public final class CrystalAura extends Module {
     private void speedEdited() {
         if (applyingSpeed || speed == null || breakReaction == null || settleTicks == null || waitOutHurt == null || turnSpeed == null) return;
         String match = "Custom";
-        for (String name : new String[]{"Gentle", "Normal", "Fast", "Max"}) {
-            double[] p = speedPreset(name);
-            if (breakReaction.low() == p[0] && breakReaction.high() == p[1] && settleTicks.get() == p[2]
-                    && waitOutHurt.get() == (p[3] > 0) && turnSpeed.low() == p[4] && turnSpeed.high() == p[5]) {
-                match = name;
+        for (SpeedPreset p : SPEED_PRESETS) {
+            if (breakReaction.low() == p.breakLow() && breakReaction.high() == p.breakHigh()
+                    && settleTicks.get() == p.settle() && waitOutHurt.get() == p.holdHurt()
+                    && turnSpeed.low() == p.turnLow() && turnSpeed.high() == p.turnHigh()) {
+                match = p.name();
                 break;
             }
         }
@@ -1755,15 +1928,10 @@ public final class CrystalAura extends Module {
         }
     }
 
-    /** {break reaction low, high, settle, hold for hurt time (1/0), turn speed low, high}, or null for Custom. */
-    private static double[] speedPreset(String name) {
-        return switch (name) {
-            case "Gentle" -> new double[]{1, 2, 1, 1, 150, 1200};
-            case "Normal" -> new double[]{0, 1, 0, 1, 200, 1800};
-            case "Fast" -> new double[]{0, 0, 0, 1, 300, 2600};
-            case "Max" -> new double[]{0, 0, 0, 0, 400, 3000};
-            default -> null;
-        };
+    /** The preset with this name, or null for Custom. */
+    private static SpeedPreset speedPreset(String name) {
+        for (SpeedPreset p : SPEED_PRESETS) if (p.name().equals(name)) return p;
+        return null;
     }
 
     // =====================================================================================================

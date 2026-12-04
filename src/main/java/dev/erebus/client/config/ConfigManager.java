@@ -36,6 +36,7 @@ public final class ConfigManager {
         read("theme.json", this::loadTheme);
         read("hud.json", this::loadHud);
         read("client.json", json -> loadSettings(Erebus.client().all(), json));
+        read("macros.json", dev.erebus.client.macro.Macros::load);
         java.util.Set<String> loaded = new java.util.HashSet<>();
         read("modules.json", json -> loadModules(json, loaded));
         for (dev.erebus.client.module.Module m : Erebus.modules().all()) {
@@ -48,6 +49,7 @@ public final class ConfigManager {
         write("theme.json", saveTheme());
         write("hud.json", saveHud());
         write("client.json", saveSettings(Erebus.client().all()));
+        write("macros.json", dev.erebus.client.macro.Macros.save());
         write("modules.json", saveModules());
     }
 

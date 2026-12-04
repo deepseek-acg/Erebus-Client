@@ -10,7 +10,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Dispatches module keybinds while playing (no screen open). */
+/** Dispatches module keybinds and macro keys while playing (no screen open). */
 @Mixin(KeyboardHandler.class)
 public abstract class KeyboardHandlerMixin {
     @Inject(method = "keyPress", at = @At("HEAD"))
@@ -18,6 +18,7 @@ public abstract class KeyboardHandlerMixin {
         Minecraft mc = Minecraft.getInstance();
         if (action == GLFW.GLFW_PRESS && mc.screen == null && window == mc.getWindow().handle()) {
             Erebus.modules().onKey(event.key());
+            dev.erebus.client.macro.Macros.onKey(event.key()); // the player's own macros, on their own keys
         }
     }
 }

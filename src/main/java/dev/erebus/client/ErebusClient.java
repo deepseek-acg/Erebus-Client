@@ -41,7 +41,12 @@ public final class ErebusClient implements ClientModInitializer {
             dev.erebus.client.module.basefinding.BaseFinds.render(wr);
         });
 
-        ClientTickEvents.START_CLIENT_TICK.register(mc -> Erebus.modules().preTick());
+        ClientTickEvents.START_CLIENT_TICK.register(mc -> {
+            // the player's own macros first: the modules then see the keys a macro pressed or let go and may
+            // override them, instead of a module's key press being undone by a macro later in the tick
+            dev.erebus.client.macro.Macros.tick();
+            Erebus.modules().preTick();
+        });
 
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
             Erebus.hud().tick(mc);
