@@ -4,6 +4,7 @@ import dev.erebus.client.input.CursorLock;
 import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
 import dev.erebus.client.input.MouseSim;
+import dev.erebus.client.input.SlotGuard;
 import dev.erebus.client.mixin.ContainerScreenAccess;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
@@ -515,6 +516,12 @@ public final class AutoPot extends Module {
 
     // ---- the inventory: bring potions into the hotbar
 
+    /** The player's slot input goes back to them; a number key they pressed meanwhile is where to switch back to. */
+    private void letGoOfSlots() {
+        int pick = SlotGuard.release(this);
+        if (pick >= 0) originalSlot = pick;
+    }
+
     private void openInventory() {
         if (!InputSim.click(mc.options.keyInventory)) {
             why = "bind inventory";
@@ -525,6 +532,7 @@ public final class AutoPot extends Module {
         openTicks = 0;
         phase = Phase.OPENING;
         wait = Math.max(1, ticks(openPause));
+        SlotGuard.take(this); // the player's number keys and clicks would act on the slot the cursor is over
     }
 
     private void opening() {
@@ -620,6 +628,7 @@ public final class AutoPot extends Module {
         }
         openedByUs = false;
         CursorLock.release(this);
+        letGoOfSlots();
         moves.clear();
         holdBackUse(); // setAll put the use key back down if it's held: keep it up for the throws
         if (queue.isEmpty()) {
@@ -767,6 +776,7 @@ public final class AutoPot extends Module {
         }
         openedByUs = false;
         CursorLock.release(this);
+        letGoOfSlots();
         if (giveBack && mc.player != null) {
             if (swapBack.get() && originalSlot >= 0 && mc.screen == null) InputSim.selectSlot(originalSlot);
             if (turned) {

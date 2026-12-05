@@ -67,6 +67,7 @@ public final class DashboardScreen extends UiScreen {
         clientPages.add(new ClientPage(this));
         clientPages.add(new MacroEditorPage(this));
         clientPages.add(new SharePage(this));
+        clientPages.add(new TerminalPage(this));
         searchPage = new ModulesPage(this, null);
         String wanted = Erebus.client().rememberPage.get() ? lastPageId : "combat";
         current = modulePages.get(0);
@@ -167,10 +168,15 @@ public final class DashboardScreen extends UiScreen {
             float before = ui.alpha;
             ui.alpha *= a;
             int r = ui.smallRadius();
-            ui.round(self.x, Math.round(y), self.width, 18, r, ui.theme.selected());
-            ui.rect(self.x, Math.round(y) + 3, 2, 12, ui.theme.accent());
+            int ih = sidePitch - 1; // the items' height
+            ui.round(self.x, Math.round(y), self.width, ih, r, ui.theme.selected());
+            ui.rect(self.x, Math.round(y) + (ih - 12) / 2, 2, 12, ui.theme.accent());
             ui.alpha = before;
         }));
+        // the items step closer together when there are more than fit above the map button at the usual spacing
+        int count = modulePages.size() + clientPages.size();
+        int room = H - 32 - (TOP + 8) - 2 * 14 - 6;
+        sidePitch = Math.max(15, Math.min(19, room / count));
         int sy = TOP + 8;
         sy = sideLabel("Modules", sy);
         for (Page p : modulePages) sy = sideItem(p, sy);
@@ -234,10 +240,13 @@ public final class DashboardScreen extends UiScreen {
     /** Where the current page's sidebar item is (the highlight glides there). */
     private int activeY = TOP + 22;
 
+    /** How far apart the sidebar items are (19, or less when they wouldn't all fit). */
+    private int sidePitch = 19;
+
     private int sideItem(Page page, int y) {
         if (page == current) activeY = y;
-        root.add(new SideItem(6, y, SIDE - 12, 18, page));
-        return y + 19;
+        root.add(new SideItem(6, y, SIDE - 12, sidePitch - 1, page));
+        return y + sidePitch;
     }
 
     private final class SideItem extends Widget {
@@ -428,7 +437,7 @@ public final class DashboardScreen extends UiScreen {
         ui.g.disableScissor();
         ui.rect(0, TOP, W, 1, t.divider());
         ui.rect(SIDE, TOP + 1, 1, H - TOP - 1, t.divider());
-        ui.rect(SIDE + LIST, TOP + 1, 1, H - TOP - 1, t.divider());
+        if (!search.isBlank() || !current.fullWidth()) ui.rect(SIDE + LIST, TOP + 1, 1, H - TOP - 1, t.divider());
         Render2D.roundRectBorder(ui.g, 0, 0, W, H, r, ui.fade(t.border()));
 
         // brand

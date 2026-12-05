@@ -10,9 +10,17 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Dispatches module keybinds and macro keys while playing (no screen open). */
+/**
+ * Dispatches module keybinds and macro keys while playing (no screen open), and keeps the player's slot keys off an
+ * inventory a module is working in ({@link dev.erebus.client.input.SlotGuard}).
+ */
 @Mixin(KeyboardHandler.class)
 public abstract class KeyboardHandlerMixin {
+    @Inject(method = "keyPress", at = @At("HEAD"), cancellable = true)
+    private void erebus$guardSlots(long window, int action, KeyEvent event, CallbackInfo ci) {
+        if (dev.erebus.client.input.SlotGuard.blocksKey(window, action, event)) ci.cancel();
+    }
+
     @Inject(method = "keyPress", at = @At("HEAD"))
     private void erebus$onKeyPress(long window, int action, KeyEvent event, CallbackInfo ci) {
         Minecraft mc = Minecraft.getInstance();

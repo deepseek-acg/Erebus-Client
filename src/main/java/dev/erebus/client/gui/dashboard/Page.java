@@ -31,6 +31,11 @@ public abstract class Page {
     public void onShown() {
     }
 
+    /** Whether the page uses the whole content area, with no list column (the divider between them isn't drawn). */
+    public boolean fullWidth() {
+        return false;
+    }
+
     /** Adds this page's widgets for the content area (list column + settings pane). */
     public abstract void build(Container root, int x, int y, int w, int h);
 }

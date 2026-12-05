@@ -11,7 +11,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
  * Feeds {@link MouseSim}'s synthetic mouse counts (and Aim Assist's pull) into the game's own mouse handling, once per
- * frame, and holds the cursor still for a module that moved it in a screen ({@link CursorLock}).
+ * frame, holds the cursor still for a module that moved it in a screen ({@link CursorLock}), and keeps the player's
+ * clicks off an inventory a module is working in ({@link dev.erebus.client.input.SlotGuard}).
  */
 @Mixin(MouseHandler.class)
 public abstract class MouseHandlerMixin {
@@ -20,6 +21,11 @@ public abstract class MouseHandlerMixin {
         // while a module is working in a screen, the player's own mouse must not drag the cursor off the slot it
         // moved it to (the module's own moves follow the lock and pass through)
         if (CursorLock.hold(window, x, y)) ci.cancel();
+    }
+
+    @Inject(method = "onButton", at = @At("HEAD"), cancellable = true)
+    private void erebus$guardSlots(long window, net.minecraft.client.input.MouseButtonInfo button, int action, CallbackInfo ci) {
+        if (dev.erebus.client.input.SlotGuard.blocksButton(window, button.button(), action)) ci.cancel();
     }
 
     @Shadow
