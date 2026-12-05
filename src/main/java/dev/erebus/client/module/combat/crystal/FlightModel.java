@@ -1,9 +1,9 @@
 package dev.erebus.client.module.combat.crystal;
 
 /**
- * Vanilla per-tick motion of an entity with no input, with only a floor and no walls: enough for a knocked-up opponent,
- * who flies over open ground in the fights this is used for. The order is vanilla's ({@code travelInAir},
- * MC LivingEntity.java:2346-2369): move by the velocity first, then apply gravity and drag.
+ * Vanilla per-tick motion of an entity, with only a floor and no walls: enough for a knocked-up opponent, who flies over
+ * open ground in the fights this is used for. The order is vanilla's ({@code travelInAir}, MC LivingEntity.java:2346-2369):
+ * the keys' push first, then the move by the velocity, then gravity and drag.
  */
 public final class FlightModel {
     /** {@code LivingEntity.DEFAULT_BASE_GRAVITY} (MC LivingEntity.java:169). */
@@ -14,6 +14,17 @@ public final class FlightModel {
     static final double AIR_DRAG_H = 0.91;
     /** Horizontal drag on ordinary ground (block friction 0.6 × 0.91). */
     static final double GROUND_DRAG_H = 0.6 * 0.91;
+    /**
+     * The keys' push in the air over the push on ordinary ground: a player's flying speed, 0.02 (0.026 sprinting,
+     * MC Player.java:1956), over its speed times {@code 0.216 / friction³}, which is the speed itself on friction 0.6
+     * (0.1, 0.13 sprinting; MC LivingEntity.java:2581-2583). A fifth either way.
+     */
+    static final double AIR_INPUT = 0.2;
+    /**
+     * A steady walk's move over its push: with ground drag 0.546 the velocity settles at {@code 0.546/0.454 ≈ 1.2} pushes,
+     * and each move is that plus the push.
+     */
+    static final double WALK_MOVE_PER_INPUT = 1 + GROUND_DRAG_H / (1 - GROUND_DRAG_H);
 
     private FlightModel() {
     }
@@ -39,7 +50,17 @@ public final class FlightModel {
      * ground keeps vy = 0 rather than vanilla's −0.0784 per tick, which the collision cancels anyway.
      */
     public static State step(State s, Floor floor) {
-        double nx = s.x + s.vx, nz = s.z + s.vz, ny = s.y + s.vy;
+        return step(s, floor, 0, 0);
+    }
+
+    /**
+     * {@link #step} with the keys held: {@code (ix, iz)} is their push on ordinary ground, added to the velocity before
+     * the move (a fifth of it when the step starts in the air, {@link #AIR_INPUT}).
+     */
+    public static State step(State s, Floor floor, double ix, double iz) {
+        double in = s.onGround() ? 1 : AIR_INPUT;
+        double vx = s.vx + ix * in, vz = s.vz + iz * in;
+        double nx = s.x + vx, nz = s.z + vz, ny = s.y + s.vy;
         double vy = s.vy;
         boolean ground = false;
         if (vy <= 0) {
@@ -52,13 +73,18 @@ public final class FlightModel {
             }
         }
         double h = s.onGround() ? GROUND_DRAG_H : AIR_DRAG_H;
-        if (ground) return new State(nx, ny, nz, s.vx * h, 0, s.vz * h, true);
-        return new State(nx, ny, nz, s.vx * h, (vy - GRAVITY) * AIR_DRAG_Y, s.vz * h, false);
+        if (ground) return new State(nx, ny, nz, vx * h, 0, vz * h, true);
+        return new State(nx, ny, nz, vx * h, (vy - GRAVITY) * AIR_DRAG_Y, vz * h, false);
     }
 
     /** {@link #step} repeated {@code ticks} times (none for 0 or less). */
     public static State advance(State s, int ticks, Floor floor) {
-        for (int i = 0; i < ticks; i++) s = step(s, floor);
+        return advance(s, ticks, floor, 0, 0);
+    }
+
+    /** {@link #step} with the keys held, repeated {@code ticks} times. */
+    public static State advance(State s, int ticks, Floor floor, double ix, double iz) {
+        for (int i = 0; i < ticks; i++) s = step(s, floor, ix, iz);
         return s;
     }
 }
