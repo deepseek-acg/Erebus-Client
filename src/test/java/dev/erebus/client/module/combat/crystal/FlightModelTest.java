@@ -80,4 +80,29 @@ class FlightModelTest {
         FlightModel.State s = FlightModel.advance(new FlightModel.State(0, 0, 0, 0, 0, 0, false), 10, (x, y, z) -> Double.NEGATIVE_INFINITY);
         assertTrue(s.y() < -1);
     }
+
+    @Test
+    void steadyWalkMovesItsPushTimesWalkMovePerInput() {
+        // walking: speed 0.1 times the keys' 0.98 on friction 0.6 settles at vanilla's 4.317 blocks a second
+        FlightModel.State s = new FlightModel.State(0, 0, 0, 0, 0, 0, true);
+        for (int i = 0; i < 40; i++) s = FlightModel.step(s, FLAT, 0.098, 0);
+        FlightModel.State n = FlightModel.step(s, FLAT, 0.098, 0);
+        assertEquals(0.098 * FlightModel.WALK_MOVE_PER_INPUT, n.x() - s.x(), 1e-6);
+        assertEquals(4.317 / 20, n.x() - s.x(), 1e-3);
+    }
+
+    @Test
+    void aStrafeCarriesOnThroughAKnockUp() {
+        // the knock replaces the velocity (a plain hit on netherite: 0.24 up and away), the strafe key stays held: a
+        // tenth of a block a move sideways, as a strafing victim was seen to drift in testing (0.105-0.115)
+        FlightModel.State s = new FlightModel.State(0, 0, 0, 0, 0.24, 0.24, true);
+        FlightModel.State prev = s;
+        for (int m = 1; m <= 4; m++) {
+            FlightModel.State n = FlightModel.step(prev, FLAT, -0.098, 0);
+            double dx = n.x() - prev.x();
+            assertTrue(dx < -0.07 && dx > -0.11, "move " + m + ": " + dx);
+            prev = n;
+        }
+        assertEquals(FlightModel.advance(s, 4, FLAT).y(), prev.y(), 1e-12); // the keys don't touch the vertical
+    }
 }

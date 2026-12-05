@@ -2,6 +2,13 @@ Erebus for Minecraft **1.21.11** (Fabric).
 
 **Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11. Requires Fabric Loader 0.20+ and Java 21. Open the dashboard with Right Shift.
 
+### Fixed in 0.9.12
+- **Crystal Aura no longer clicks into the opponent's body.** The server refuses a block or crystal placed into their hitbox, and the retry came about 9 ticks later. In testing against an opponent strafing at 120 ms ping, the first crystal click was refused in all 6 fights before, and in 3 of 24 now. Four causes, each fixed:
+  - **Steps before the knockback lands.** Your hit's knockback reaches the opponent only after their ping, and until then they keep walking. It predicted their flight from where they stood when hit, so a strafe toward the spot carried them into it. It now starts the flight where their steps lead.
+  - **Losing track of the flight.** Once the server showed the knock-up, the prediction only followed it if the opponent was near the path from where they were hit, and a strafe had already moved them further. It then guessed from two position updates, which can be off by double. It now follows the flight from wherever it started.
+  - **Keys held in the air.** The knockback sets their speed but not their keys: a strafing player keeps strafing through the flight (about a tenth of a block a move) or turns back. A click now waits until the spot is clear whichever they do.
+  - **The server's timing.** It clicked on the first tick it expected them out of the spot, but against an opponent with a ping, or on a jittery connection, the server can be a tick off. It now waits until they should be clear on the ticks either side of the click's arrival as well. Without ping or jitter (a mob, or a player on the same machine), timing is as before.
+
 ### Improved in 0.9.11
 - **Crystal Aura picks better spots on a hit.**
   - **The block under them:** it now considers the block the opponent was standing on (or the cell they stood in) even though their body is still there when you hit. It waits for the tick the knock-up carries them out, already turned to it. In testing, a sprint hit on grass got a 30-damage first crystal where the old choice did 21. If they don't leave it after all (a W-tap or a strafe back), it lets go at once instead of waiting out the hit.

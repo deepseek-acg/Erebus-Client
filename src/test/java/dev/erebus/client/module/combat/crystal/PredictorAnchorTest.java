@@ -71,4 +71,21 @@ class PredictorAnchorTest {
         FlightModel.State s10 = path(10);
         assertNull(Predictor.anchor(PRE_HIT, PRIOR, new Vec3(s10.x(), s10.y(), s10.z()), 3, FLAT));
     }
+
+    @Test
+    void forgivesTheStepsWalkedBeforeTheKnock() {
+        // a strafe moved the victim 0.6 blocks sideways from the last ground sample before the knock landed: the path
+        // from that sample misses the flight by more than the tolerance, but its velocity is still the flight's
+        Vec3 walked = new Vec3(-0.6, 0, 0);
+        FlightModel.State s4 = path(4);
+        Vec3 sample = new Vec3(s4.x() + walked.x, s4.y(), s4.z());
+        assertNull(Predictor.anchor(PRE_HIT, PRIOR, sample, 4, FLAT));
+        Predictor.Anchor a = Predictor.anchor(PRE_HIT, PRIOR, sample, 4, FLAT, 0.56);
+        assertNotNull(a);
+        assertEquals(4, a.age());
+        assertEquals(sample.x, a.at().x(), 1e-9);
+        assertEquals(s4.vy(), a.at().vy(), 1e-9);
+        // a rise the path doesn't show is a different flight however far they walked
+        assertNull(Predictor.anchor(PRE_HIT, PRIOR, new Vec3(sample.x, sample.y + 0.6, sample.z), 4, FLAT, 0.56));
+    }
 }

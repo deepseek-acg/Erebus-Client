@@ -18,6 +18,11 @@ public final class Predictor {
      */
     static final double ANCHOR_TOLERANCE = 0.35;
     static final int ANCHOR_WINDOW = 3;
+    /**
+     * Blocks a move of age away from the expected one counts as, when placing a sample on the path: small next to the
+     * path's own steps (a tenth of a block and more), so it only decides between points the sample is about equally near.
+     */
+    static final double AGE_PENALTY = 0.03;
     /** Walking: horizontal speed cap (blocks/tick) and the most ticks it is carried forward. */
     static final double WALK_CAP = 0.35;
     static final int WALK_TICKS = 6;
@@ -39,6 +44,16 @@ public final class Predictor {
      * </ol>
      */
     public static Body atArrival(TargetTrack t, int clickTick, int now, Latency lat, FlightModel.Floor floor) {
+        return atArrival(t, clickTick, now, lat, floor, 0);
+    }
+
+    /**
+     * {@link #atArrival} with the victim's keys after our hit's knock: {@code keys} times the push they were walking with
+     * ({@link TargetTrack#inputX}), so 1 holds them, 0 lets go and −1 turns back. Which they do can't be known; where a
+     * click into their body would be refused, all three count.
+     */
+    public static Body atArrival(TargetTrack t, int clickTick, int now, Latency lat, FlightModel.Floor floor, int keys) {
+        double ix = keys * t.inputX(), iz = keys * t.inputZ();
         Vec3 feet = t.serverFeet();
         Vec3 vel = t.serverVelocity();
         int age = Math.max(0, Math.min(4, now - t.serverFeetTick()));
@@ -55,10 +70,10 @@ public final class Predictor {
             // the server's sample of our hit's flight, carried on along the prior's path where it agrees with it: from
             // the matched point to the arrival's age by our clock, which the samples' arrival jitter doesn't touch
             int expected = t.serverFeetTick() - t.hitTick() - (int) Math.round(lat.rtt()) - t.hitVictimRtt() - 1;
-            anchored = anchor(t.preHitFeet(), prior, feet, expected, floor);
+            anchored = anchor(t.knockFrom(), prior, feet, expected, floor, t.knockSlack());
         }
         if (anchored != null) {
-            end = FlightModel.advance(anchored.at(), Math.max(0, Math.min(MAX_STEPS, a - anchored.age())), floor);
+            end = FlightModel.advance(anchored.at(), Math.max(0, Math.min(MAX_STEPS, a - anchored.age())), floor, ix, iz);
         } else if (observedLift) {
             // the measured velocity is the one already used for the last move: gravity and drag come first, the drag
             // picked from the ground state before that move (a take-off tick drags like the ground, MC LivingEntity.java:2348)
@@ -68,9 +83,25 @@ public final class Predictor {
             end = FlightModel.advance(s, k, floor);
         } else if (prior != null && t.hitTick() != TargetTrack.NEVER && !t.liftObserved() && !t.landed()
                 && now - t.hitTick() <= 15 + t.hitVictimRtt() + 1) {
-            Vec3 start = t.preHitFeet();
-            FlightModel.State s = new FlightModel.State(start.x, start.y, start.z, prior.x, prior.y, prior.z, true);
-            end = a <= 0 ? s : FlightModel.advance(s, Math.min(a, MAX_STEPS), floor);
+            // the knockback reaches the victim only after their ping, and until then they go on walking: a strafe's
+            // steps since the hit are already in the server's sample, and more follow before the knock lands. With a
+            // 100 ms opponent that is a quarter of a block or more, enough to put them in the cell beside them, so
+            // the path starts where those steps lead rather than where they stood when hit
+            int expected = t.serverFeetTick() - t.hitTick() - (int) Math.round(lat.rtt()) - t.hitVictimRtt() - 1;
+            Vec3 start = t.knockFrom();
+            int pre = 0;
+            if (expected < 0) { // the sample is from before the knock: the moves still to come before it are walked
+                start = feet;
+                pre = -expected;
+            }
+            if (a <= 0 && expected < 0) {
+                end = walk(feet, vel, t.onGround(), k, floor); // still walking when the click arrives
+            } else {
+                FlightModel.State w = pre > 0 ? walk(start, vel, t.onGround(), pre, floor)
+                        : new FlightModel.State(start.x, start.y, start.z, 0, 0, 0, true);
+                FlightModel.State s = new FlightModel.State(w.x(), w.y(), w.z(), prior.x, prior.y, prior.z, true);
+                end = a <= 0 ? s : FlightModel.advance(s, Math.min(a, MAX_STEPS), floor, ix, iz);
+            }
         } else {
             end = walk(feet, vel, t.onGround(), k, floor);
         }
@@ -95,6 +126,18 @@ public final class Predictor {
      * @param expectedAge the moves of flight the sample should show by our clock (the arrival rule of {@link #atArrival})
      */
     static Anchor anchor(Vec3 preHit, Vec3 prior, Vec3 sample, int expectedAge, FlightModel.Floor floor) {
+        return anchor(preHit, prior, sample, expectedAge, floor, 0);
+    }
+
+    /**
+     * {@link #anchor} with {@code slack} blocks of horizontal distance forgiven: the steps a victim may have walked
+     * between {@code preHit} (then the last ground sample) and the knock. The knock sets their velocity outright (the
+     * server sends a hurtMarked entity's motion to it too, MC ServerEntity.java:215-217, and the client sets it,
+     * Entity.java:2539-2541), so wherever those steps took them the flight's velocity is the prior's (but for the little
+     * their keys add in the air); it is the start that moved. A rise or fall the path doesn't show isn't forgiven: that
+     * is a different flight (a jump).
+     */
+    static Anchor anchor(Vec3 preHit, Vec3 prior, Vec3 sample, int expectedAge, FlightModel.Floor floor, double slack) {
         int from = Math.max(1, expectedAge - ANCHOR_WINDOW), to = Math.min(MAX_STEPS, expectedAge + ANCHOR_WINDOW);
         if (to < from) return null;
         FlightModel.State s = new FlightModel.State(preHit.x, preHit.y, preHit.z, prior.x, prior.y, prior.z, true);
@@ -105,7 +148,10 @@ public final class Predictor {
             s = FlightModel.step(s, floor);
             if (m < from) continue;
             double dx = s.x() - sample.x, dy = s.y() - sample.y, dz = s.z() - sample.z;
-            double d = dx * dx + dy * dy + dz * dz;
+            double h = Math.max(0, Math.sqrt(dx * dx + dz * dz) - slack);
+            // near the top a rise and a fall pass the same height; the age our clock expects decides between them
+            double off = AGE_PENALTY * (m - expectedAge);
+            double d = h * h + dy * dy + off * off;
             if (d <= bestD) {
                 bestD = d;
                 best = s;

@@ -206,7 +206,8 @@ public final class CrystalEngine {
 
     /**
      * Whether a crystal placed by a click at {@code clickTick} fits on {@code base}: this tick's snapshot (with {@code t}
-     * replaced by its predicted body at the click's arrival), and the phantom boxes of abandoned ghosts.
+     * replaced by the boxes it may hold on the server at the click's arrival, {@link #extraBoxes}), and the phantom boxes
+     * of abandoned ghosts.
      */
     public boolean crystalFitsNow(BlockPos base, @Nullable TargetTrack t, int clickTick) {
         if (mc.level == null) return false;
@@ -221,14 +222,41 @@ public final class CrystalEngine {
 
     /** {@link Predictor#atArrival} with this engine's latency and floor, memoised for the tick. */
     public Body predict(TargetTrack t, int clickTick) {
+        return predict(t, clickTick, 0);
+    }
+
+    /** {@link #predict} with the victim's keys after our hit's knock held (1), let go (0) or turned back (−1). */
+    Body predict(TargetTrack t, int clickTick, int keys) {
         t.update(now, latency);
+        // keyed by tick and keys together: 4 bits are plenty for −1..1
         return predictions.computeIfAbsent(t, k -> new HashMap<>())
-                .computeIfAbsent(clickTick, c -> Predictor.atArrival(t, c, now, latency, floor()));
+                .computeIfAbsent(clickTick * 4 + keys + 1, c -> Predictor.atArrival(t, clickTick, now, latency, floor(), keys));
     }
 
     /**
-     * The predicted body box of t at the click's arrival, plus the phantoms. Memoised for the tick (the prediction is too)
-     * and dropped when the phantom list changes; the list returned is shared and must not be modified.
+     * How many ticks either side of a click's arrival t's predicted body also counts as there, at most
+     * {@link #MAX_LAG_TICKS}: one when t has a ping of a tick or more, and one for each whole tick of jitter in our own
+     * round trip. The server sees the victim where their own last move put it, and a click timed for the first tick the
+     * body is predicted out of a block is refused whenever the server is a tick behind the prediction. A victim's ping
+     * comes from the tab list, smoothed and up to half a minute old, so their moves can reach the server a tick later
+     * than reckoned (seen in testing at 120 ms: a knock-up the prediction followed to a hundredth of a block, clicked a
+     * tick early, refused), and jitter of ours can land the click a tick early. Either can be off the other way too, and
+     * then a body flying into the spot is there a tick sooner. None of it applies to a mob or a player on the same
+     * machine, and each tick of it can delay a spot by a tick, so it is spent only where it does.
+     */
+    int lagTicks(TargetTrack t) {
+        int victim = t.victimRttTicks() >= 1 ? 1 : 0;
+        return Math.min(MAX_LAG_TICKS, victim + (int) Math.floor(latency.dev() + 1e-9));
+    }
+
+    static final int MAX_LAG_TICKS = 3;
+
+    /**
+     * The boxes t may hold on the server when a click at {@code clickTick} arrives, plus the phantoms: its predicted body
+     * from {@link #lagTicks} ticks before the arrival to as many after, each with its keys after our hit's knock held,
+     * let go or turned back (a strafing player strafes on through the flight, or spams the other way: about a tenth of a
+     * block a move either way, {@link TargetTrack#inputX}). Memoised for the tick (the predictions are too) and dropped
+     * when the phantom list changes; the list returned is shared and must not be modified.
      */
     List<AABB> extraBoxes(@Nullable TargetTrack t, int clickTick) {
         if (phantomsCache == null || phantomsVersion != ghosts.version()) {
@@ -238,8 +266,14 @@ public final class CrystalEngine {
         }
         if (t == null) return phantomsCache;
         return extraCache.computeIfAbsent(t, k -> new HashMap<>()).computeIfAbsent(clickTick, c -> {
-            List<AABB> out = new ArrayList<>(phantomsCache.size() + 1);
-            out.add(predict(t, c).box());
+            int lag = lagTicks(t);
+            List<AABB> out = new ArrayList<>(3 * (2 * lag + 1) + phantomsCache.size());
+            for (int k = c - lag; k <= c + lag; k++) {
+                for (int keys = -1; keys <= 1; keys++) {
+                    AABB b = predict(t, k, keys).box();
+                    if (!out.contains(b)) out.add(b);
+                }
+            }
             out.addAll(phantomsCache);
             return List.copyOf(out);
         });

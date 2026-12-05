@@ -414,12 +414,17 @@ the server does it (sprint and Knockback hits included, and the opponent's knock
 their armor), so spots are rated where the opponent will be in the air when each crystal goes off. A
 spot that needs no turn, and existing obsidian, are preferred while they're up; the hit gets one free
 obsidian block when no existing base will do. The block the opponent was standing on, or the cell they
-stood in, counts as a spot too, though their body is still in it when you hit: the click waits for the
-tick the knock-up has carried them out of it, already turned to it, and lets go at once if they don't
-leave it after all (a W-tap or a strafe back). Each tick of that wait costs the spot a little in the
-rating. In testing, the first crystal broke about 5 ticks after the sword hit on an obsidian floor,
-and a sprint hit on grass took the block under the opponent for 30 damage where the next best spot
-did 21.
+stood in, counts as a spot too, though their body is still in it when you hit: the click waits until
+the knock-up has carried them out of it, already turned to it, and lets go at once if they don't leave
+it after all (a W-tap or a strafe back). Each tick of that wait costs the spot a little in the rating.
+A click into the opponent's body would be refused by the server, so where they are when a click lands
+follows what they do: they keep walking until the knockback reaches them (after their ping), their
+flight starts from where those steps took them, and their keys stay theirs in the air (a strafe goes on,
+or turns back). A click goes only once the spot is clear whichever they do, and, against an opponent
+with a ping or on a jittery connection, on the ticks either side of its arrival too, as the server can
+be a tick off. In testing, the first crystal broke about 5 ticks after the sword hit on an obsidian
+floor, and against an opponent strafing at 120 ms ping the first crystal click was refused in 3 fights
+of 24, where 0.9.11 had it refused in every one.
 
 **Standing down for your own hit.** Switching to a sword, axe, spear, trident or mace yourself (by its
 number key or the scroll wheel) makes it stop at once: the camera and the hotbar go back to you, and it
