@@ -60,9 +60,15 @@ public final class PearlPlanner {
         COVER
     }
 
-    /** The planner's inputs that come from the module's settings. */
+    /**
+     * The planner's inputs that come from the module's settings.
+     *
+     * @param minCrystal the least damage to them a crystal spot must do to count (Crystal Aura's Min damage: the
+     *                   chained hit crystal is held to it)
+     * @param maxSelf    the most damage to you a crystal spot may do (Crystal Aura's Max self damage)
+     */
     public record Options(Goal goal, int maxTicks, float minHealthAfter, boolean avoidCrystals, boolean wantCrystal,
-                          boolean haveObsidian) {
+                          boolean haveObsidian, float minCrystal, float maxSelf) {
     }
 
     /**
@@ -114,6 +120,12 @@ public final class PearlPlanner {
     private static final double MIN_TRAVEL = 2.0;
     /** Farther than this (horizontally) from the opponent, a landing is worth nothing in any goal. */
     private static final double USEFUL = 12;
+    /**
+     * Closer than this (horizontally) to the opponent is crowding them: their body hides the floor around them from
+     * your crosshair (so the hit crystal has nowhere to go), every crystal near them is near you too, and your hit
+     * knocks them out of reach. The best landings are a hit's distance away, not on top of them.
+     */
+    private static final double STANDOFF = 1.9;
     /** Ticks after the landing before your hit goes out (the teleport's round trip and a turn). */
     private static final int REACT_TICKS = 3;
     /** The worst-case spread checked on the finalists, as a fraction of the vanilla spread (covers ~93% of throws). */
@@ -220,6 +232,19 @@ public final class PearlPlanner {
     /** The best throw found, or null. */
     public Plan best() {
         return best;
+    }
+
+    /**
+     * The best throw the search has seen so far (quick rating), or null: the camera can start turning towards it while
+     * the search goes on, since the final throw is usually close to it.
+     */
+    public Plan provisional() {
+        if (best != null) return best;
+        Plan top = null;
+        for (Plan p : bestPerBlock.values()) {
+            if (top == null || p.landing().score() > top.landing().score()) top = p;
+        }
+        return top;
     }
 
     /** The finalists, best first: fallbacks when the best one stops working while the camera turns. */
@@ -395,10 +420,11 @@ public final class PearlPlanner {
         float w2 = player.getBbWidth() / 2, h = player.getBbHeight();
         AABB box = new AABB(tele.x - w2, tele.y, tele.z - w2, tele.x + w2, tele.y + h, tele.z + w2);
         if (!level.noCollision(box)) {
-            // the teleport puts you there anyway, and the game pushes you out to the nearest free space
+            // the teleport puts you there anyway: the client pushes you sideways out of a wall, and a head in a ceiling
+            // falls out of it; nothing lifts you, so only those shifts count
             AABB free = null;
             outer:
-            for (double dy : new double[]{0, 0.5, 1.0}) {
+            for (double dy : new double[]{0, -0.5, -1.0}) {
                 for (double[] d : new double[][]{{0, 0}, {0.32, 0}, {-0.32, 0}, {0, 0.32}, {0, -0.32}, {0.32, 0.32}, {0.32, -0.32},
                         {-0.32, 0.32}, {-0.32, -0.32}}) {
                     AABB b = box.move(d[0], dy, d[1]);
@@ -458,7 +484,8 @@ public final class PearlPlanner {
         double inner = entityReach - 0.3;
         s += reach <= inner ? w.reach() : w.reach() * Math.max(-0.6, 1 - (reach - inner) / 2.5);
         double hx = feet.x - (target.getX() + tOff.x), hz = feet.z - (target.getZ() + tOff.z);
-        if (hx * hx + hz * hz < 0.8 * 0.8 && Math.abs(height) < 1.5) s -= 10; // inside them: pushing, and their crystal is yours too
+        double apart = Math.sqrt(hx * hx + hz * hz);
+        if (apart < STANDOFF && Math.abs(height) < 2) s -= 16 * (STANDOFF - apart) / STANDOFF; // crowding them (see STANDOFF)
         // the low ground and cover: a block under them, walled in, is where their crystals can't get at you
         int cover = coverSides(feet);
         s += w.height() * PearlTactics.heightValue(height, cover);
@@ -475,6 +502,7 @@ public final class PearlPlanner {
         float bestNet = 0, bestSelf = 0;
         if (opt.wantCrystal()) {
             for (Base b : bases) {
+                if (b.damage() < opt.minCrystal()) continue; // the aura wouldn't take it
                 Vec3 top = new Vec3(b.pos().getX() + 0.5, b.pos().getY() + 1, b.pos().getZ() + 0.5);
                 if (top.distanceTo(eye) > blockReach - 0.25) continue;
                 AABB me = new AABB(feet.x - 0.3, feet.y, feet.z - 0.3, feet.x + 0.3, feet.y + 1.8, feet.z + 0.3);
@@ -486,7 +514,9 @@ public final class PearlPlanner {
                     break;
                 }
                 float self = ExplosionDamage.damage(player, off, top, ExplosionDamage.CRYSTAL_POWER, b.planned() ? b.pos() : null, null, selfRed);
-                if (self >= after - 2) continue; // a crystal you couldn't survive isn't a spot
+                if (self >= after - 2 || self > opt.maxSelf()) continue; // one you couldn't survive, or the aura would refuse
+                // the aura has to put its crosshair on it from here: not through a block, and not through them
+                if (!aimable(eye, b.pos(), tPred)) continue;
                 // a spot beyond them is worth a little more: your hit knocks them into it, not away from it
                 double far = PearlTactics.farSide(-hx, -hz, top.x - (target.getX() + tOff.x), top.z - (target.getZ() + tOff.z));
                 float net = (float) (b.damage() - 0.6f * self + 1.5 * (far - 0.5));
@@ -506,6 +536,29 @@ public final class PearlPlanner {
         s -= 0.03 * Math.hypot(Mth.wrapDegrees(yaw - curYaw), pitch - curPitch);
         if (!stay && drop > 1.5) s -= 2 * drop; // a drop after the landing is time you aren't fighting
         return new Landing(feet, ticks, s, null, reach, height, visible, bestBase, bestNet, bestSelf, cover, danger);
+    }
+
+    /**
+     * Whether a crosshair at {@code eye} can be put on the base at {@code pos}: some point of its top (or, for a
+     * block still to be placed, of the cell) is reachable by a ray that no block collider stops and that doesn't pass
+     * through the opponent's box, which the game's crosshair would pick instead.
+     */
+    private boolean aimable(Vec3 eye, BlockPos pos, AABB them) {
+        AABB body = them.inflate(0.05);
+        double y = pos.getY() + 1.0;
+        double[][] pts = {{0.5, 0.5}, {0.2, 0.2}, {0.8, 0.2}, {0.2, 0.8}, {0.8, 0.8}};
+        for (double[] q : pts) {
+            Vec3 at = new Vec3(pos.getX() + q[0], y, pos.getZ() + q[1]);
+            Vec3 d = at.subtract(eye);
+            double t = PearlPhysics.segmentBox(eye.x, eye.y, eye.z, d.x, d.y, d.z, body.minX, body.minY, body.minZ, body.maxX, body.maxY,
+                    body.maxZ);
+            if (t >= 0 && t < 0.98) continue; // their body is in the way
+            // stop just short of the face: the clip would otherwise report the base itself
+            Vec3 end = eye.add(d.scale(0.98));
+            if (level.clip(new ClipContext(eye, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, CollisionContext.empty()))
+                    .getType() == HitResult.Type.MISS) return true;
+        }
+        return false;
     }
 
     private static boolean blastProof(BlockState s) {

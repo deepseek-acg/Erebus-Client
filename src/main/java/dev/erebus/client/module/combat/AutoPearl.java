@@ -47,7 +47,7 @@ import net.minecraft.world.phys.Vec3;
  *
  * <p>Simulated input only. Press the key again to cancel. Another module taking the controls (Auto Totem) stops it.
  */
-public final class PearlCrystal extends Module {
+public final class AutoPearl extends Module {
     private enum Stage { PLAN, AIM, FLY, ENGAGE }
 
     /** Most time a planning tick may spend on the search before it continues next tick. */
@@ -97,14 +97,22 @@ public final class PearlCrystal extends Module {
     private int pearlsBefore;
     private Vec3 lastPos;
     private int landedTick = -1;
+    /** Our pearl's entity id once seen (−1 before), and the tick it was gone from the world (−1 while it flies). */
+    private int pearlId = -1;
+    private int pearlGoneTick = -1;
     private boolean hitSent;
     private int blockedTicks;
 
-    public PearlCrystal() {
-        super("Pearl Crystal", "One press: pearls to the best spot near the opponent (in reach, on the low ground or in cover, next "
-                + "to a crystal spot), hits them as you land and chains into Crystal Aura's hit crystal. Every throw is simulated through the "
-                + "world first, unsafe landings are refused, and if staying put is as good it skips the pearl and just hits. "
-                + "Bind it to a key; press again to cancel.", Category.COMBAT);
+    @Override
+    public String[] formerNames() {
+        return new String[]{"Pearl Crystal"}; // until 0.9.6
+    }
+
+    public AutoPearl() {
+        super("Auto Pearl", "One press: pearls to the best spot near the opponent (in reach but not on top of them, on the low "
+                + "ground or in cover, next to a crystal spot Crystal Aura can aim at), hits them as you land and chains into Crystal "
+                + "Aura's hit crystal. Every throw is simulated through the world first, unsafe landings are refused, and if staying "
+                + "put is as good it skips the pearl and just hits. Bind it to a key; press again to cancel.", Category.COMBAT);
         group("Pearl");
         goal = add(new ModeSetting("Goal", "What the landing is for. Engage: inside weapon reach for an immediate hit. Cover: where "
                 + "their crystals can't reach you (a hole, about a block under them, walled in), close enough to fight from. "
@@ -166,6 +174,8 @@ public final class PearlCrystal extends Module {
         throwTries = 0;
         throwConfirmed = false;
         landedTick = -1;
+        pearlId = -1;
+        pearlGoneTick = -1;
         hitSent = false;
         blockedTicks = 0;
         offhandPearl = false;
@@ -198,11 +208,20 @@ public final class PearlCrystal extends Module {
             else fail("too low on health for the pearl's 5 damage");
             return;
         }
-        if (!selectPearl()) {
+        if (!hasPearl()) {
             if (inReach) engage();
             else fail("no ender pearls in your hotbar or offhand");
             return;
         }
+        // already in reach with the weapon charged: the hit can go out now, and a pearl would only cost it (the pearl
+        // slot resets the charge, and the throw takes the best part of a second)
+        if (inReach && skipInReach.get() && weaponOk(mc.player.getMainHandItem())
+                && (!waitCharge.get() || mc.player.getAttackStrengthScale(0.5f) > CHARGED)) {
+            engage();
+            return;
+        }
+        // the pearl stays in the hotbar while the search runs: the weapon in hand keeps charging, and if the plan is
+        // to stay, nothing was swapped for nothing
         planner = new PearlPlanner(target, options());
         setStage(Stage.PLAN);
     }
@@ -241,8 +260,10 @@ public final class PearlCrystal extends Module {
             case "Cover" -> PearlPlanner.Goal.COVER;
             default -> PearlPlanner.Goal.AUTO;
         };
+        float[] limits = CrystalAura.chainLimits(); // the chained hit crystal is held to the aura's own limits
+        float minCrystal = limits != null ? limits[0] : 4, maxSelf = limits != null ? limits[1] : 20;
         return new PearlPlanner.Options(g, maxFlight.intValue(), minHealth.floatValue(), avoidCrystals.get(),
-                chain.get() && hasItem(Items.END_CRYSTAL), hotbarSlot(Items.OBSIDIAN) >= 0);
+                chain.get() && hasItem(Items.END_CRYSTAL), hotbarSlot(Items.OBSIDIAN) >= 0, minCrystal, maxSelf);
     }
 
     // =====================================================================================================
@@ -302,16 +323,22 @@ public final class PearlCrystal extends Module {
             fail("the opponent is gone");
             return;
         }
-        if (!pearlInHand() && !selectPearl()) {
+        if (!hasPearl()) {
             fail("no ender pearls in your hotbar or offhand");
             return;
         }
+        boolean reachable = inReachNow();
         if (!planner.step(PLAN_BUDGET)) {
             info = "planning";
+            // the search takes a few ticks: the camera spends them on what's likely next, the opponent when they're in
+            // reach (staying is likely), otherwise the best throw so far (the final one is usually close to it)
+            PearlPlanner.Plan so = planner.provisional();
+            if (reachable) MouseSim.aim(viewYaw(target), viewPitch(target), profile(), false);
+            else if (so != null) MouseSim.aim(so.yaw(), so.pitch(), profile(), false);
             return;
         }
         PearlPlanner.Plan best = planner.best();
-        boolean inReach = inReachNow();
+        boolean inReach = reachable;
         if (best == null) {
             if (inReach) engage();
             else fail("no pearl: " + planner.failure());
@@ -341,6 +368,8 @@ public final class PearlCrystal extends Module {
             return;
         }
         if (!pearlInHand()) {
+            // the pearl comes out only now the throw is decided; the camera starts its turn in the same tick
+            MouseSim.aim(plan.yaw(), plan.pitch(), profile(), true);
             if (!selectPearl()) fail("no ender pearls in your hotbar or offhand");
             return; // the pick is handled by the game later this tick
         }
@@ -376,7 +405,10 @@ public final class PearlCrystal extends Module {
         }
         // the use click goes to whatever the crosshair is on first: a chest, a door or an entity would take it
         HitResult look = Crosshair.current();
-        boolean blocked = look instanceof EntityHitResult
+        // a player or a monster under the crosshair passes the click on to the pearl; anything else (a villager, a
+        // horse, an item frame, a boat) may take it for itself
+        boolean blocked = (look instanceof EntityHitResult eh && !(eh.getEntity() instanceof Player)
+                && !(eh.getEntity() instanceof net.minecraft.world.entity.monster.Enemy))
                 || (look instanceof BlockHitResult b && b.getType() == HitResult.Type.BLOCK
                 && AnchorSequence.isClickable(mc.level.getBlockState(b.getBlockPos())));
         if (blocked) {
@@ -425,7 +457,7 @@ public final class PearlCrystal extends Module {
         if (!throwConfirmed) {
             ItemStack pearl = offhandPearl ? mc.player.getOffhandItem() : mc.player.getMainHandItem();
             boolean gone = countPearls() < pearlsBefore || (pearl.is(Items.ENDER_PEARL) && mc.player.getCooldowns().isOnCooldown(pearl))
-                    || ownPearlInFlight();
+                    || ownPearl() != null;
             // the count and the cooldown are the client's own prediction, there the tick after the click; in creative
             // neither changes, and only the pearl itself (a round trip later) shows the throw went out
             int wait = mc.player.hasInfiniteMaterials() ? 20 : 3;
@@ -443,10 +475,25 @@ public final class PearlCrystal extends Module {
                 return;
             }
         }
+        // our pearl, followed once it shows up: the server removes it in the tick it teleports you, so its removal is
+        // the landing even when the teleport is too short to tell from walking
+        if (pearlId < 0) {
+            var e = ownPearl();
+            if (e != null) pearlId = e.getId();
+        } else if (pearlGoneTick < 0) {
+            var e = mc.level.getEntity(pearlId);
+            if (e == null || e.isRemoved()) pearlGoneTick = ticks;
+        }
         // the teleport: a jump between two ticks that movement can't explain
         double jump = before == null ? 0 : pos.distanceTo(before);
         double moving = mc.player.getDeltaMovement().length();
         if (jump > Math.max(1.6, moving * 2 + 0.6)) {
+            landedTick = ticks;
+            engage();
+            return;
+        }
+        if (pearlGoneTick >= 0 && ticks - pearlGoneTick >= 1) {
+            // gone a tick ago and no jump since: a short teleport (or one that came in with the removal)
             landedTick = ticks;
             engage();
             return;
@@ -592,6 +639,11 @@ public final class PearlCrystal extends Module {
         return false;
     }
 
+    /** Whether there is a pearl to throw, in the hotbar or the offhand (without picking it). */
+    private boolean hasPearl() {
+        return hotbarSlot(Items.ENDER_PEARL) >= 0 || mc.player.getOffhandItem().is(Items.ENDER_PEARL);
+    }
+
     /** Gets a pearl ready: the hotbar's by its number key (picked later this tick), or the offhand's. */
     private boolean selectPearl() {
         if (pearlInHand()) return true;
@@ -614,7 +666,9 @@ public final class PearlCrystal extends Module {
         return false;
     }
 
+    /** Puts the weapon in hand, unless one that fits already is (a swap resets the charge, even to another sword). */
     private void selectWeapon() {
+        if (!weapon.is("Keep") && weaponOk(mc.player.getMainHandItem())) return;
         int slot = weaponSlot();
         if (slot >= 0) InputSim.selectSlot(slot);
     }
@@ -654,14 +708,15 @@ public final class PearlCrystal extends Module {
         return hotbarSlot(item) >= 0 || mc.player.getOffhandItem().is(item);
     }
 
-    /** A pearl of ours, just thrown, near where it was thrown from. */
-    private static boolean ownPearlInFlight() {
-        AABB around = mc.player.getBoundingBox().inflate(12);
+    /** A pearl of ours, just thrown (the newest), near where it was thrown from, or null. */
+    private static net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownEnderpearl ownPearl() {
+        AABB around = mc.player.getBoundingBox().inflate(24);
+        net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownEnderpearl newest = null;
         for (var e : mc.level.getEntitiesOfClass(net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownEnderpearl.class,
                 around)) {
-            if (e.getOwner() == mc.player && e.tickCount < 30) return true;
+            if (e.getOwner() == mc.player && e.tickCount < 30 && (newest == null || e.tickCount < newest.tickCount)) newest = e;
         }
-        return false;
+        return newest;
     }
 
     private static int countPearls() {

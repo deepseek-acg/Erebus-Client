@@ -109,10 +109,13 @@ public final class PearlPhysics {
         return l < 1e-9 ? new double[]{0, 1, 0} : new double[]{ux / l, uy / l, uz / l};
     }
 
-    /** The entity margin vanilla uses for the move of tick {@code tick} (1-based): 0 for the first ticks, growing to 0.3. */
+    /**
+     * The entity margin vanilla uses for the move of tick {@code tick} (1-based): 0 for the first ticks, growing to 0.3.
+     * {@code ProjectileUtil.computeMargin} reads {@code tickCount}, which the level raises before {@code tick()} runs
+     * ({@code ServerLevel.tickNonPassenger}), so on the pearl's first move it is already 1.
+     */
     public static double entityMargin(int tick) {
-        int tickCount = tick - 1; // the projectile's tickCount is raised after its move is checked
-        return Math.max(0f, Math.min(0.3f, (tickCount - 2) / 20f));
+        return Math.max(0f, Math.min(0.3f, (tick - 2) / 20f));
     }
 
     /**

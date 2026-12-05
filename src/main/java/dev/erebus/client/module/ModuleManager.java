@@ -57,9 +57,13 @@ public final class ModuleManager {
         return out;
     }
 
+    /** The module with this name (any case), or the one that was called that before a rename; null for none. */
     public Module byName(String name) {
         for (Module m : modules) {
             if (m.name.equalsIgnoreCase(name)) return m;
+        }
+        for (Module m : modules) {
+            for (String former : m.formerNames()) if (former.equalsIgnoreCase(name)) return m;
         }
         return null;
     }

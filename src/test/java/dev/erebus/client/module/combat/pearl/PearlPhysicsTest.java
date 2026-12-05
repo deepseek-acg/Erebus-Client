@@ -119,10 +119,11 @@ class PearlPhysicsTest {
 
     @Test
     void entityMarginGrowsAfterTheFirstTicks() {
+        // tickCount is raised before the move: the first move sees 1 ((1 - 2) / 20 < 0, so 0)
         assertEquals(0, PearlPhysics.entityMargin(1), 1e-6);
-        assertEquals(0, PearlPhysics.entityMargin(3), 1e-6);
-        assertEquals(0.05, PearlPhysics.entityMargin(4), 1e-6);
-        assertEquals(0.3, PearlPhysics.entityMargin(9), 1e-6);
+        assertEquals(0, PearlPhysics.entityMargin(2), 1e-6);
+        assertEquals(0.05, PearlPhysics.entityMargin(3), 1e-6);
+        assertEquals(0.3, PearlPhysics.entityMargin(8), 1e-6);
         assertEquals(0.3, PearlPhysics.entityMargin(40), 1e-6);
     }
 

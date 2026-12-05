@@ -177,7 +177,7 @@ public final class CrystalAura extends Module {
 
     private enum Mode { IDLE, ENGAGED, FINISH }
 
-    /** The one Crystal Aura, for other modules that chain into it (Pearl Crystal's hit crystal). */
+    /** The one Crystal Aura, for other modules that chain into it (Auto Pearl's hit crystal). */
     private static CrystalAura instance;
     /** Who a chained hit crystal is for, and until which tick it runs as "After a hit" whatever Activation says. */
     private LivingEntity chainTarget;
@@ -508,6 +508,17 @@ public final class CrystalAura extends Module {
         ca.yieldTicks = 0;
         ca.searchWait = 0;
         return null;
+    }
+
+    /**
+     * The damage limits a chained hit crystal will be held to, so a module planning ahead of the chain (Pearl
+     * Crystal) only counts spots the aura would really take: {least damage to them, most damage to you}. Null when
+     * the aura isn't loaded.
+     */
+    public static float[] chainLimits() {
+        CrystalAura ca = instance;
+        if (ca == null) return null;
+        return new float[]{ca.minDamage.floatValue(), ca.maxSelfDamage.floatValue()};
     }
 
     /** Whether a chained hit crystal is running (or waiting for its hit). */

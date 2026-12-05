@@ -6,6 +6,7 @@ import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.NumberSetting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
@@ -13,23 +14,39 @@ import net.minecraft.world.phys.HitResult;
 
 /**
  * One press, one anchor: place a respawn anchor where you look, charge it, shield the blast, detonate, then turn
- * off. Ported from Mist's AutoSafeAnchor. The sequence itself (and every way it can be tuned) lives in
- * {@link AnchorSequence}; this module only decides where it starts and when it repeats.
+ * off. Held down (with Spam while held), anchors go back to back with no shield and no Anti suicide check until the
+ * key is let go. Ported from Mist's AutoSafeAnchor. The sequence itself (and every way it can be tuned) lives in
+ * {@link AnchorSequence}; this module only decides where it starts, when it repeats and whether it spams.
  */
 public final class AutoSafeAnchor extends AnchorSequence {
     private final BoolSetting useExisting;
+    private final BoolSetting spamWhileHeld;
+    private final NumberSetting holdTime;
     private final BoolSetting repeatWhileHeld;
     private final NumberSetting repeatDelay;
     private int cooldown;
+    /** Ticks the keybind has been down without a break (0 while up). */
+    private int heldTicks;
+    /** Spamming: the key was held past Hold time. Lasts until a sequence ends with the key up. */
+    private boolean spamming;
+    /** The last warning shown during this spam, so a failure retried every few ticks isn't shown every time. */
+    private String lastWarning;
 
     public AutoSafeAnchor() {
         super("Auto Safe Anchor", "One press: places a respawn anchor where you look, charges it, shields the blast and detonates it. "
-                + "An anchor above you is detonated without a shield. "
-                + "Done entirely with simulated mouse and key input, never with crafted packets.", Category.COMBAT);
+                + "An anchor above you is detonated without a shield. Hold the key to spam anchors instead: no shield, and Anti "
+                + "suicide is ignored. Done entirely with simulated mouse and key input, never with crafted packets.", Category.COMBAT);
         group("General");
         useExisting = add(new BoolSetting("Use existing", "If you look at an anchor that's already there, charge and detonate that one.", true));
-        repeatWhileHeld = add(new BoolSetting("Repeat while held", "Keep running sequences while the keybind is held down, instead of one per press.", false));
-        repeatDelay = add(new NumberSetting("Repeat delay", "Ticks between sequences while the key is held.", 2, 0, 40, 1).visibleWhen(repeatWhileHeld::get));
+        spamWhileHeld = add(new BoolSetting("Spam while held", "Hold the keybind to place and blow up anchors back to back where you look, "
+                + "with no shield and Anti suicide ignored, until you let go. A tap still runs one shielded, checked anchor. "
+                + "The blasts can kill you.", true));
+        holdTime = add(new NumberSetting("Hold time", "How long (ticks) the key has to stay down to count as held rather than a tap. "
+                + "A tap waits for at most this long before shielding.", 4, 1, 10, 1).visibleWhen(spamWhileHeld::get));
+        repeatWhileHeld = add(new BoolSetting("Repeat while held", "Keep running safe sequences (shielded, checked) while the keybind is held "
+                + "down, instead of one per press.", false).visibleWhen(() -> !spamWhileHeld.get()));
+        repeatDelay = add(new NumberSetting("Repeat delay", "Ticks between anchors while the key is held.", 2, 0, 40, 1)
+                .visibleWhen(() -> spamWhileHeld.get() || repeatWhileHeld.get()));
         addSequenceSettings();
     }
 
@@ -58,7 +75,41 @@ public final class AutoSafeAnchor extends AnchorSequence {
     @Override
     protected boolean deferRestore() {
         // while held, a sequence is followed by another: keep the pre-sequence slot and view for the final look back
-        return repeatWhileHeld.get();
+        return repeating();
+    }
+
+    /** Whether holding the key runs more sequences (spam, or the safe repeat). */
+    private boolean repeating() {
+        return spamWhileHeld.get() || repeatWhileHeld.get();
+    }
+
+    @Override
+    public void onPreTick() {
+        if (mc.player != null) heldTicks = keyHeld() ? heldTicks + 1 : 0;
+        super.onPreTick();
+    }
+
+    @Override
+    protected boolean holdShieldDecision() {
+        // still down but not yet for Hold time: a tap or the start of a hold? Wait to see (a tap lets go within a few ticks)
+        return spamWhileHeld.get() && !spamming && keyHeld() && heldTicks < holdTime.intValue();
+    }
+
+    @Override
+    protected boolean reckless() {
+        if (!spamming && spamWhileHeld.get() && keyHeld() && heldTicks >= holdTime.intValue()) {
+            spamming = true;
+            lastWarning = null;
+        }
+        return spamming;
+    }
+
+    @Override
+    protected boolean shouldWarn(String reason) {
+        if (!spamming) return true;
+        if (reason.equals(lastWarning)) return false;
+        lastWarning = reason;
+        return true;
     }
 
     @Override
@@ -71,6 +122,8 @@ public final class AutoSafeAnchor extends AnchorSequence {
     protected void onEnable() {
         super.onEnable();
         cooldown = 0;
+        heldTicks = 0;
+        spamming = false;
         if (mc.player == null || mc.level == null) { // e.g. restored from the config at startup
             setEnabled(false, false);
             return;
@@ -80,7 +133,7 @@ public final class AutoSafeAnchor extends AnchorSequence {
 
     @Override
     protected void idleTick() {
-        if (repeatWhileHeld.get() && keyHeld()) {
+        if ((spamming || repeatWhileHeld.get() && !spamWhileHeld.get()) && keyHeld()) {
             if (cooldown > 0) {
                 cooldown--;
                 return;
@@ -104,15 +157,20 @@ public final class AutoSafeAnchor extends AnchorSequence {
 
     @Override
     protected boolean shouldStop() {
-        return repeatWhileHeld.get() && !keyHeld(); // let go of the key: stop where it is
+        // safe repeat: let go of the key and it stops where it is. A spammed anchor is finished instead: leaving it
+        // charged in front of you would hand it to the opponent
+        return repeatWhileHeld.get() && !spamWhileHeld.get() && !keyHeld();
     }
 
     @Override
     protected void onSequenceEnd(boolean completed) {
-        if (repeatWhileHeld.get() && keyHeld() && completed) {
-            cooldown = delay(repeatDelay);
+        boolean more = spamming || repeatWhileHeld.get() && !spamWhileHeld.get();
+        boolean stocked = findItemSlot(Items.RESPAWN_ANCHOR) != -1 && findItemSlot(Items.GLOWSTONE) != -1;
+        if (more && keyHeld() && (completed || spamming && stocked)) {
+            cooldown = delay(repeatDelay); // a spammed anchor that failed (blasted floor, nothing to place on) tries the next look
             return;
         }
+        spamming = false;
         if (owedRestore()) return;
         setEnabled(false, false);
     }

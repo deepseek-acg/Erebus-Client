@@ -298,6 +298,21 @@ public abstract class AnchorSequence extends Module {
         return true;
     }
 
+    /** Whether to show this cancel reason (with Warnings on); a subclass that retries fast can skip repeats. */
+    protected boolean shouldWarn(String reason) {
+        return true;
+    }
+
+    /** True to hold the sequence at the shield decision for now (it asks again next tick); subclasses may wait for input. */
+    protected boolean holdShieldDecision() {
+        return false;
+    }
+
+    /** True to run this sequence with no shield and no Anti suicide check (asked once the shield decision is due). */
+    protected boolean reckless() {
+        return false;
+    }
+
     // =====================================================================================================
     // Lifecycle
     // =====================================================================================================
@@ -518,7 +533,8 @@ public abstract class AnchorSequence extends Module {
                             return;
                         }
                     }
-                    if (!shieldHelps() || !needsShield()) {
+                    if (holdShieldDecision()) return; // asked again next tick
+                    if (reckless() || !shieldHelps() || !needsShield()) {
                         stage = Stage.DETONATE;
                         wait = delay(noShieldDelay);
                         continue;
@@ -590,7 +606,7 @@ public abstract class AnchorSequence extends Module {
                         finish();
                         return;
                     }
-                    if (antiSuicide.get()) {
+                    if (antiSuicide.get() && !reckless()) {
                         float taken = ExplosionDamage.damage(mc.player, Vec3.atCenterOf(anchorPos), ExplosionDamage.ANCHOR_POWER, null, anchorPos);
                         if (taken > 0 && taken + safetyMargin.floatValue() >= mc.player.getHealth() + mc.player.getAbsorptionAmount()) {
                             abort("the blast could kill you (" + Math.round(taken) + " damage)");
@@ -922,7 +938,7 @@ public abstract class AnchorSequence extends Module {
     /** Ends the sequence with a reason shown to the player (when warnings are on). */
     protected final void abort(String reason) {
         if (stage == Stage.DONE) return; // already ended this tick
-        if (warnings.get()) Notifications.push(name, reason, Notifications.Kind.WARNING);
+        if (warnings.get() && shouldWarn(reason)) Notifications.push(name, reason, Notifications.Kind.WARNING);
         if (sequenceActive()) endSequence(false);
         else onSequenceEnd(false);
     }
