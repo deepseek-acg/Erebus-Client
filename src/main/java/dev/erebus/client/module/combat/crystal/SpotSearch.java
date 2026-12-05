@@ -21,15 +21,16 @@ import java.util.List;
 /**
  * Candidates, rating, the keep rule and view selection (design §3). One rule, {@link #rate}, both picks a spot and keeps
  * it. A search stays inside a hard budget: geometry and an upper bound with no rays for every cell, then exact rating in
- * bound order (at most 8, branch and bound, at most {@link ExposureCache#RAY_BUDGET} rays), then at most 3 view solves.
+ * bound order (at most 8, branch and bound, at most {@link ExposureCache#RAY_BUDGET} rays; 14 and
+ * {@link ExposureCache#HIT_RAY_BUDGET} in the search on a weapon hit's knock-up), then at most 3 view solves.
  */
 public final class SpotSearch {
     /** Most targets one search looks at. */
     static final int MAX_TARGETS = 3;
     /** Grid half-width around the predicted feet, and its depth below the feet's block. */
     static final int GRID_XZ = 3, GRID_DOWN = 3;
-    /** Most candidates rated exactly per search. */
-    static final int MAX_EXACT = 8;
+    /** Most candidates rated exactly per search; in the search on a weapon hit's knock-up (see {@link ExposureCache#HIT_RAY_BUDGET}). */
+    static final int MAX_EXACT = 8, MAX_EXACT_HIT = 14;
     /** Most view solves per search. */
     static final int MAX_SOLVES = 3;
     /** A fresh obsidian spot must beat the best existing base by this much (outside a hit's free block). */
@@ -38,6 +39,17 @@ public final class SpotSearch {
     static final double TURN_TOLERANCE = 4, TURN_EASE = 30;
     /** Longest hurt-time hold (ticks). */
     static final int MAX_HOLD = 12;
+    /**
+     * Longest wait (ticks) for the opponent's own body to leave a cell or a crystal's column. The block they stand on, or
+     * the cell they stand in, is the best spot of a hit crystal: a full knock-up carries them out of it in 2 to 4 ticks,
+     * but netherite's knockback resistance (0.4) leaves a plain hit only a 0.24 lift and push, and then it takes about 7.
+     * The hurt window holds the first break to about 10 ticks after the hit anyway, so a wait that long costs little;
+     * the score charges every tick of it.
+     */
+    public static final int MAX_CLEAR_WAIT = 10;
+
+    /** Debug only (null otherwise): told every candidate of a search and what became of it. */
+    public static java.util.function.Consumer<String> trace;
 
     private final CrystalEngine engine;
     private final Minecraft mc = Minecraft.getInstance();
@@ -67,7 +79,7 @@ public final class SpotSearch {
     }
 
     /** Timing of one candidate's actions (client ticks). */
-    private record Timing(int turnT, boolean needBlock, int obs, int place, int earliestBreak, boolean confident) {
+    private record Timing(int turnT, boolean needBlock, int obs, int place, int earliestBreak, boolean confident, int waited) {
     }
 
     /**
@@ -98,6 +110,9 @@ public final class SpotSearch {
         List<Cand> live = new ArrayList<>();
         for (Cand c : cands) {
             Reject r = bound(c, ctx);
+            if (trace != null) trace.accept(c.base.toShortString() + " " + c.kind + " turn=" + Math.round(c.turn) + " bound="
+                    + (r == Reject.NONE ? String.format(java.util.Locale.ROOT, "%.1f", c.boundScore) : r)
+                    + (c.tm != null ? " obs+" + (c.tm.obs() - ctx.now()) + " place+" + (c.tm.place() - ctx.now()) : ""));
             if (r == Reject.NONE) live.add(c);
             else boundWhy = pickWhy(boundWhy, r);
         }
@@ -108,10 +123,16 @@ public final class SpotSearch {
         Reject firstExact = null;
         int exact = 0;
         double best = Double.NEGATIVE_INFINITY;
+        boolean onHit = false;
+        for (TargetTrack t : targets) onHit |= t.hitTick() != TargetTrack.NEVER && t.liftLive(ctx.now());
+        int maxExact = onHit ? MAX_EXACT_HIT : MAX_EXACT;
+        int budget = onHit ? ExposureCache.HIT_RAY_BUDGET : ExposureCache.RAY_BUDGET;
         for (Cand c : live) {
-            if (exact >= MAX_EXACT || best >= c.boundScore || engine.exposureCache().overBudget()) break;
+            if (exact >= maxExact || best >= c.boundScore || engine.exposureCache().overBudget(budget)) break;
             Rating r = rateCand(c, ctx);
             exact++;
+            if (trace != null) trace.accept("  exact " + c.base.toShortString() + " " + (r.ok()
+                    ? String.format(java.util.Locale.ROOT, "score=%.1f dealt=%.1f", r.spot().score(), r.spot().dealt()) : r.reject()));
             if (r.ok()) {
                 ok.add(r.spot());
                 best = Math.max(best, r.spot().score());
@@ -129,7 +150,8 @@ public final class SpotSearch {
         for (Spot s : ok) {
             if (solves >= MAX_SOLVES) break;
             solves++;
-            Crosshair.Aim v = ctx.views().solve(s.base(), s.clickBlock(), s.clickFace(), s.standing());
+            Crosshair.Aim v = ctx.views().solve(s.base(), s.clickBlock(), s.clickFace(), s.standing(), s.target(), s.clickTick());
+            if (trace != null) trace.accept("  view " + s.base().toShortString() + " " + (v != null));
             if (v != null) return new SearchResult(s.withView(v), Reject.NONE, exact);
         }
         return new SearchResult(null, Reject.NO_VIEW, exact);
@@ -284,12 +306,30 @@ public final class SpotSearch {
         int turnT = TurnModel.ticks(c.turn, TURN_TOLERANCE, rules.turnMaxSpeed(), rules.turnMinSpeed(), TURN_EASE, rules.pull());
         int answer = (int) Math.ceil(engine.latency.answer());
         int react = Math.max(0, rules.reactLow());
-        int obs = now + turnT;
+        int ready = now + turnT;
+        List<Entity> ents = ents(c);
+        Entity target = c.t.entity();
+        // the opponent standing in the cell (or the column) right now isn't a reason to skip it: the click waits for
+        // the tick their predicted body has left it, and the score pays for every tick of that wait
+        int obs = needBlock ? firstClear(k -> PlaceRules.obsidianUnobstructed(c.base, ents, target, engine.extraBoxes(c.t, k), 0), ready) : ready;
         // obsidianFitsNow(base, t, obs, true), over the candidate's entities
-        boolean confident = needBlock && PlaceRules.obsidianUnobstructed(c.base, ents(c), c.t.entity(), engine.extraBoxes(c.t, obs), 0.25);
-        int place = needBlock ? obs + (confident ? 1 : answer) : now + turnT;
-        int earliestBreak = standing != null ? now + turnT + react : place + answer + react;
-        return new Timing(turnT, needBlock, obs, place, earliestBreak, confident);
+        boolean confident = needBlock && PlaceRules.obsidianUnobstructed(c.base, ents, target, engine.extraBoxes(c.t, obs), 0.25);
+        int placeAt = needBlock ? obs + (confident ? 1 : answer) : ready;
+        int place = standing == null ? firstClear(k -> PlaceRules.columnClear(c.base, ents, target, null, engine.extraBoxes(c.t, k)), placeAt) : placeAt;
+        int earliestBreak = standing != null ? ready + react : place + answer + react;
+        return new Timing(turnT, needBlock, obs, place, earliestBreak, confident, (obs - ready) + (place - placeAt));
+    }
+
+    /**
+     * The first click tick from {@code from} on, at most {@link #MAX_CLEAR_WAIT} later, at which {@code clear} holds; {@code from}
+     * itself when none does (the validity check then rejects the spot). Only the target's predicted body moves with the
+     * tick, so a cell held by anything else stays blocked and costs at most these few predictions.
+     */
+    private static int firstClear(java.util.function.IntPredicate clear, int from) {
+        for (int k = from; k <= from + MAX_CLEAR_WAIT; k++) {
+            if (clear.test(k)) return k;
+        }
+        return from;
     }
 
     /**
@@ -305,22 +345,35 @@ public final class SpotSearch {
         Rules rules = ctx.rules();
         Protection p = protectionFor(c.t, rules);
         Vec3 center = standing != null ? standing.position() : CrystalEngine.center(c.base);
-        Vec3 feet = engine.predict(c.t, tm.earliestBreak()).feet();
         float hp = c.t.hpTotal();
-        float b = engine.calc().bound(center, feet, p, hp);
-        // a break held for the hurt window meets the body somewhere else (mid-lift): bound that position too
-        int free = c.t.hurtWindow().freeClickTick();
-        if (rules.waitOutHurt() && free > tm.earliestBreak() && free - tm.earliestBreak() <= MAX_HOLD) {
-            b = Math.max(b, engine.calc().bound(center, engine.predict(c.t, free).feet(), p, hp));
+        HurtWindow w = c.t.hurtWindow();
+        Kind k = effectiveKind(needBlock, standing);
+        boolean lift = c.t.liftLive(ctx.now());
+        float floor = damageFloor(c, ctx);
+        // the exact rating breaks at the earliest click (inside the hurt window: only the excess over the sword's f) or
+        // holds for the window's end (fresh, but later and wherever the knock-up has carried them by then). Each is
+        // bounded with its own damage and its own timing, so a spot isn't rated as if it had both.
+        int early = tm.earliestBreak();
+        float b = engine.calc().bound(center, engine.predict(c.t, early).feet(), p, hp, w, early);
+        double score = boundScore(b, hp, p, early, lift, k, c, ctx);
+        int free = w.freeClickTick();
+        if (rules.waitOutHurt() && free > early && free - early <= MAX_HOLD) {
+            float held = engine.calc().bound(center, engine.predict(c.t, free).feet(), p, hp, w, free);
+            score = Math.max(score, boundScore(held, hp, p, free, lift, k, c, ctx));
+            b = Math.max(b, held);
         }
         boolean lethal = b > 0 && b >= hp;
-        float floor = damageFloor(c, ctx);
         if (b < floor && !(rules.lethalOverride() && lethal)) return Reject.TOO_WEAK;
-        double eta = tm.earliestBreak() + engine.latency.up() - ctx.now();
-        Kind k = effectiveKind(needBlock, standing);
-        c.boundScore = Scoring.score(b, hp, lethal && !p.totem(), lethal && p.totem(), 0, eta, c.t.liftLive(ctx.now()), k, c.turn)
-                - obsidianMargin(k, c.t, ctx.now());
+        c.boundScore = score;
         return Reject.NONE;
+    }
+
+    /** The score of a break clicked at {@code click} that does at most {@code b}, with no self damage: a bound on the exact score. */
+    private double boundScore(float b, float hp, Protection p, int click, boolean lift, Kind k, Cand c, SearchContext ctx) {
+        boolean lethal = b > 0 && b >= hp;
+        double eta = click + engine.latency.up() - ctx.now();
+        return Scoring.score(b, hp, lethal && !p.totem(), lethal && p.totem(), 0, eta, lift, k, c.turn) - obsidianMargin(k, c.t, ctx.now())
+                - Scoring.CLEAR_WAIT_WEIGHT * c.tm.waited();
     }
 
     /** Works out the candidate's timing and validity once; the bound and the exact rating both read them. */
@@ -350,6 +403,11 @@ public final class SpotSearch {
         int placeTick = standing != null ? tm.earliestBreak() + 1 : tm.place();
         if (!PlaceRules.crystalFits(level, c.base, ents, target, standing, engine.extraBoxes(c.t, placeTick), false)) return Reject.BLOCKED;
         return Reject.NONE;
+    }
+
+    /** The spot's first click: the block, the crystal, or the break of the one standing there. */
+    private static int firstClick(Timing tm, @Nullable EndCrystal standing) {
+        return tm.needBlock() ? tm.obs() : standing != null ? tm.earliestBreak() : tm.place();
     }
 
     private static Kind effectiveKind(boolean needBlock, @Nullable EndCrystal standing) {
@@ -438,6 +496,12 @@ public final class SpotSearch {
         BreakTiming bt = breakTiming(c.t, p, center, tm.earliestBreak(), rules, extraSolid);
         Blast blast = bt.blast();
         float floor = damageFloor(c, ctx);
+        if (trace != null) {
+            Body tb = engine.predict(c.t, bt.clickTick());
+            trace.accept("    rate " + c.base.toShortString() + " click+" + (bt.clickTick() - now) + " early+" + (tm.earliestBreak() - now)
+                    + String.format(java.util.Locale.ROOT, " dmg=%.1f f=%.1f fresh=%s feet=%.2f,%.2f,%.2f", blast.damage(), blast.f(), blast.fresh(),
+                    tb.feet().x, tb.feet().y, tb.feet().z));
+        }
         if (blast.damage() < floor && !(rules.lethalOverride() && blast.lethal())) {
             boolean shielded = blast.f() == 0 && p.shieldUp() && !p.immune() && blast.damage() == 0
                     && p.difficulty() != net.minecraft.world.Difficulty.PEACEFUL;
@@ -450,9 +514,9 @@ public final class SpotSearch {
 
         Kind k = effectiveKind(needBlock, standing);
         double score = Scoring.score(blast.damage(), c.t.hpTotal(), blast.kills(), blast.pops(), taken, eta, c.t.liftLive(now), k, c.turn)
-                - obsidianMargin(k, c.t, now);
+                - obsidianMargin(k, c.t, now) - Scoring.CLEAR_WAIT_WEIGHT * tm.waited();
         Spot s = new Spot(c.base, c.kind, c.t, standing, c.click, c.face, c.view, blast.damage(), taken, blast.lethal(),
-                blast.pops(), blast.kills(), bt.clickTick(), score);
+                blast.pops(), blast.kills(), bt.clickTick(), firstClick(tm, standing), score);
         return new Rating(s, Reject.NONE);
     }
 

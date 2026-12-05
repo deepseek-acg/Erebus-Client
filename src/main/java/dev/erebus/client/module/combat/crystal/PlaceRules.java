@@ -117,7 +117,8 @@ public final class PlaceRules {
         return obsidianUnobstructed(cell, entities, null, extraBoxes, margin);
     }
 
-    static boolean obsidianUnobstructed(BlockPos cell, List<Entity> entities, @Nullable Entity ignore, List<AABB> extraBoxes,
+    /** {@link #obsidianUnobstructed(BlockPos, List, List, double)} with {@code ignore} left out (a target replaced by its prediction). */
+    public static boolean obsidianUnobstructed(BlockPos cell, List<Entity> entities, @Nullable Entity ignore, List<AABB> extraBoxes,
                                         double margin) {
         AABB box = new AABB(cell);
         for (AABB b : extraBoxes) if (b.inflate(margin).intersects(box)) return false;

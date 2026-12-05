@@ -63,6 +63,7 @@ public final class TargetTrack {
     private Vec3 priorVelocity;
     private int hitVictimRtt;
     private boolean liftObserved;
+    private int liftSeenAt = NEVER;
     private boolean seenAirborne;
     private boolean landed;
 
@@ -126,7 +127,10 @@ public final class TargetTrack {
 
         if (hitTick != NEVER) {
             if (!liftObserved && now - hitTick <= 40
-                    && (serverVel.y > 0.05 || serverFeet.y > preHitFeet.y + 0.1)) liftObserved = true;
+                    && (serverVel.y > 0.05 || serverFeet.y > preHitFeet.y + 0.1)) {
+                liftObserved = true;
+                liftSeenAt = now;
+            }
             if (!onGround) seenAirborne = true;
             else if (seenAirborne) landed = true;
         }
@@ -278,6 +282,14 @@ public final class TargetTrack {
     /** A rise was seen on the server after our hit. */
     boolean liftObserved() {
         return liftObserved;
+    }
+
+    /**
+     * The tick the server first showed our hit's lift (its first move up after the hit), {@link #NEVER} if it hasn't.
+     * Until then a prediction of the knock-up is the hit's prior alone.
+     */
+    public int liftSeenAt() {
+        return liftSeenAt;
     }
 
     /** On the ground again after being seen airborne since our hit. */

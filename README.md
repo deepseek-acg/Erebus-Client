@@ -413,8 +413,13 @@ while one of ours stands there (or a place or break is still on its way), that c
 the server does it (sprint and Knockback hits included, and the opponent's knockback resistance from
 their armor), so spots are rated where the opponent will be in the air when each crystal goes off. A
 spot that needs no turn, and existing obsidian, are preferred while they're up; the hit gets one free
-obsidian block when no existing base will do. In testing, the first crystal broke about 5 ticks after
-the sword hit.
+obsidian block when no existing base will do. The block the opponent was standing on, or the cell they
+stood in, counts as a spot too, though their body is still in it when you hit: the click waits for the
+tick the knock-up has carried them out of it, already turned to it, and lets go at once if they don't
+leave it after all (a W-tap or a strafe back). Each tick of that wait costs the spot a little in the
+rating. In testing, the first crystal broke about 5 ticks after the sword hit on an obsidian floor,
+and a sprint hit on grass took the block under the opponent for 30 damage where the next best spot
+did 21.
 
 **Standing down for your own hit.** Switching to a sword, axe, spear, trident or mace yourself (by its
 number key or the scroll wheel) makes it stop at once: the camera and the hotbar go back to you, and it
@@ -438,7 +443,11 @@ dashboard first), and pressing Up at Max or Down at Gentle says it's already the
 **Where the server has them.** Opponents are tracked by the position the server last sent (not where
 the client is still drawing them), their speed between updates, and when they were last hurt. Each
 click is rated for the moment it reaches the server, using your measured latency (below) and, for a
-player, their own ping from the tab list.
+player, their own ping from the tab list. The server sends a player's position only every second tick,
+one or two moves at a time, so speed measured between two updates is unreliable. During your hit's
+knock-up, the flight worked out from the hit is therefore followed for as long as the server's updates
+agree with it. Each update corrects the path's position, and the measured speed is used only when the
+updates don't fit the path.
 
 **Damage model.** The game's own explosion formula: exposure from the same ray grid the server uses,
 then difficulty (players only), a raised shield facing the blast, the hurt time, armor and toughness,
@@ -456,7 +465,13 @@ game exactly: the block above the base must be air, and nothing may stand in the
 they're on and the blocks just below it (never bases above their feet) and never further than the
 game's own reach. The spot in use is rated again every tick, kept down to two-thirds of **Min damage**
 (half while they're in the air), and swapped for another only when that one is better by **Switch if
-better by** or kills when this one doesn't, never during a hit's knock-up.
+better by** or kills when this one doesn't. During a hit's knock-up there's one such check only: when
+the server first shows the opponent moving, before anything has been clicked for the spot. The spot was
+chosen from the hit's knockback alone, and a strafe or a W-tap can change where they go. Right after a
+hit it rates more spots in full than at other times (the hit's search is the one everything rests on),
+and it judges a view of a spot by where the opponent will be at the click, not where they stand now.
+If the opponent steps between the camera and the spot, it looks for another view of the same spot at
+once.
 
 **Remove on hit, and ghosts.** With **Remove on hit** on (default), a crystal you hit is taken out of
 your own world as soon as the attack packet is sent, so the next crystal is placed the next tick

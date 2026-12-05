@@ -2,6 +2,14 @@ Erebus for Minecraft **1.21.11** (Fabric).
 
 **Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11. Requires Fabric Loader 0.20+ and Java 21. Open the dashboard with Right Shift.
 
+### Improved in 0.9.11
+- **Crystal Aura picks better spots on a hit.**
+  - **The block under them:** it now considers the block the opponent was standing on (or the cell they stood in) even though their body is still there when you hit. It waits for the tick the knock-up carries them out, already turned to it. In testing, a sprint hit on grass got a 30-damage first crystal where the old choice did 21. If they don't leave it after all (a W-tap or a strafe back), it lets go at once instead of waiting out the hit.
+  - **More spots rated:** right after a hit it rates more spots in full. Before, a quick estimate that ignored your sword's hurt time could rule out the best one unrated.
+  - **A second look:** when the server first shows the opponent flying, it checks once more for a clearly better spot, before anything has been clicked.
+- **Crystal Aura's damage estimates hold steady through a knock-up.** The server sends a player's position only every second tick, so the speed read between updates swung between rising and falling. The estimate jumped by 20 damage from one tick to the next, which held, dropped or skipped good crystals at random. It now follows the knock-up's flight while the server's updates agree with it. In testing, its estimates matched the damage dealt within about 1 damage on obsidian.
+- **Crystal Aura no longer stalls behind the opponent.** If they land between the camera and the crystal, it looks for another view of the same spot at once instead of waiting several ticks first.
+
 ### New in 0.9.10
 - **Terminal** (Client tab, new). A command line for checking and debugging the client. Type `help` for the commands.
   - **Modules and settings:** list modules (`modules combat`, `modules on`), turn them on or off, see every setting (`info auto totem`), and `get`, `set`, `reset` and `bind` them by name, with or without spaces (`set autototem delay 80 200`).
