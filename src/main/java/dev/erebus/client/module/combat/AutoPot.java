@@ -1,0 +1,972 @@
+package dev.erebus.client.module.combat;
+
+import dev.erebus.client.input.CursorLock;
+import dev.erebus.client.input.InputLock;
+import dev.erebus.client.input.InputSim;
+import dev.erebus.client.input.MouseSim;
+import dev.erebus.client.input.SlotGuard;
+import dev.erebus.client.mixin.ContainerScreenAccess;
+import dev.erebus.client.module.Category;
+import dev.erebus.client.module.Module;
+import dev.erebus.client.module.combat.pot.PotMath;
+import dev.erebus.client.setting.BoolSetting;
+import dev.erebus.client.setting.ModeSetting;
+import dev.erebus.client.setting.NumberSetting;
+import dev.erebus.client.setting.RangeSetting;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.gui.screens.inventory.InventoryScreen;
+import net.minecraft.core.Holder;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.world.effect.MobEffect;
+import net.minecraft.world.effect.MobEffectCategory;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownSplashPotion;
+import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.alchemy.PotionContents;
+import net.minecraft.world.level.block.AbstractCauldronBlock;
+import net.minecraft.world.level.block.AnvilBlock;
+import net.minecraft.world.level.block.CakeBlock;
+import net.minecraft.world.level.block.CartographyTableBlock;
+import net.minecraft.world.level.block.ComposterBlock;
+import net.minecraft.world.level.block.CraftingTableBlock;
+import net.minecraft.world.level.block.FlowerPotBlock;
+import net.minecraft.world.level.block.GrindstoneBlock;
+import net.minecraft.world.level.block.LeverBlock;
+import net.minecraft.world.level.block.LoomBlock;
+import net.minecraft.world.level.block.NoteBlock;
+import net.minecraft.world.level.block.RepeaterBlock;
+import net.minecraft.world.level.block.RespawnAnchorBlock;
+import net.minecraft.world.level.block.StonecutterBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ThreadLocalRandom;
+
+/**
+ * Throws splash potions at your feet for you: Instant Health when your health drops to a threshold, and the buffs you
+ * pick (Strength, Speed, Fire Resistance...) when they run out or are about to. Only splash potions are used.
+ *
+ * <p>Everything is real input, the way you would do it by hand: the camera is turned down by simulated mouse movement,
+ * the potion's hotbar slot picked with its number key, each potion thrown with a use click, and then the slot and the
+ * view go back to where they were. A potion that isn't in the hotbar is brought there from the inventory first: the
+ * inventory key, the cursor moved over the potion, the hotbar key for a free slot, the inventory key again. Every
+ * pause is a Gaussian draw inside a range you set, the camera's aim gets Gaussian noise, and each decision to act can
+ * be left to a chance roll.
+ *
+ * <p>Vanilla facts this relies on (1.21.11): a splash potion thrown looking straight down flies straight down
+ * (Projectile.shootFromRotation tilts only the vertical part by the item's -20°), the server throws it with the
+ * rotation the use packet carries (ServerGamePacketListenerImpl.handleUseItem), and a potion that breaks at your feet
+ * gives the full effect (see {@link PotMath}). Splash potions have no item cooldown, so several can be thrown in a
+ * row. A use click on a block that reacts to clicks (a chest, a door, a respawn anchor) uses the block instead of
+ * throwing, unless you sneak (MultiPlayerGameMode.performUseItemOn), so over such a block the sneak key is held for
+ * the throw.
+ */
+public final class AutoPot extends Module {
+    /** A kind of potion the module looks after: Instant Health, or one buff effect. */
+    private record Kind(String name, Holder<MobEffect> effect, BoolSetting on) {
+        boolean heal() {
+            return effect == MobEffects.INSTANT_HEALTH;
+        }
+    }
+
+    private enum Phase { IDLE, OPENING, MOVING, PRESS, NEXT_MOVE, CLOSING, SWITCH, AIM, GAP, RETURN }
+
+    // ---- settings
+    private final BoolSetting heal;
+    private final NumberSetting health;
+    private final NumberSetting healthJitter;
+    private final BoolSetting absorption;
+    private final NumberSetting healTo;
+    private final NumberSetting maxPotions;
+    private final NumberSetting healChance;
+    private final NumberSetting takeOver;
+    private final BoolSetting buffs;
+    private final List<Kind> buffKinds = new ArrayList<>();
+    private final NumberSetting refreshAt;
+    private final NumberSetting refreshJitter;
+    private final NumberSetting buffChance;
+    private final BoolSetting buffsWithHeal;
+    private final BoolSetting onlyNearPlayers;
+    private final NumberSetting playerRange;
+    private final BoolSetting sideEffects;
+    private final BoolSetting onlyOnGround;
+    private final BoolSetting interrupt;
+    private final RangeSetting reaction;
+    private final RangeSetting switchPause;
+    private final RangeSetting throwGap;
+    private final RangeSetting returnPause;
+    private final RangeSetting cooldown;
+    private final RangeSetting recheck;
+    private final NumberSetting pitch;
+    private final NumberSetting aimJitter;
+    private final NumberSetting throwFrom;
+    private final NumberSetting turnSpeed;
+    private final NumberSetting returnSpeed;
+    private final BoolSetting lookBack;
+    private final BoolSetting swapBack;
+    private final BoolSetting sneakOverBlocks;
+    private final ModeSetting refill;
+    private final NumberSetting refillSlot;
+    private final RangeSetting openPause;
+    private final RangeSetting cursorTime;
+    private final RangeSetting closePause;
+
+    private final Kind healKind;
+
+    // ---- state
+    private Phase phase = Phase.IDLE;
+    private int wait;
+    /** The potions still to throw in this go, in order. */
+    private final List<Kind> queue = new ArrayList<>();
+    /** Inventory moves still to make, each {inventory index, hotbar slot}. */
+    private final List<int[]> moves = new ArrayList<>();
+    private int[] move;
+    private int originalSlot = -1;
+    private boolean turned;
+    private float startYaw, startPitch;
+    private float aimYaw, aimPitch;
+    private int thrownThisGo;
+    private int midGoRefills;
+    /** When the current throw started waiting for the view (0 = not waiting). */
+    private long aimSince;
+    private boolean sneaking;
+    private int sneakTicks;
+    private boolean useHeldBack;
+    private boolean deferred;
+    private boolean openedByUs;
+    private int openTicks;
+    private double[] from, to;
+    private int steps, step, pressTries;
+    private MouseSim.Profile turnProfile, backProfile;
+
+    /** A need noticed, waiting out its reaction time; the time it may act; when a lost chance roll may be tried again. */
+    private boolean pending;
+    private long actAt;
+    private long recheckAt;
+    private long cooldownUntil;
+    private long lastThrowAt;
+    /** Health threshold for this episode, with its jitter; re-rolled after each go. */
+    private double rolledHealth = -1;
+    /** Per buff: the seconds-left threshold rolled for it, and when it may be thrown again (the effect takes a moment to arrive). */
+    private final java.util.Map<Kind, Double> rolledRefresh = new java.util.HashMap<>();
+    private final java.util.Map<Kind, Long> buffBackoff = new java.util.HashMap<>();
+    private String why;
+
+    public AutoPot() {
+        super("Auto Pot", "Throws splash potions at your feet: Instant Health at a health threshold, and the buffs you pick when "
+                + "they run out or are about to. Turns the camera down by mouse movement, throws with use clicks, then puts "
+                + "the view and slot back. Brings potions from the inventory into the hotbar when it runs out. Every delay "
+                + "is Gaussian and every decision can be a chance roll.", Category.COMBAT);
+
+        group("Healing");
+        heal = add(new BoolSetting("Heal", "Throw Instant Health splash potions when your health is low.", true));
+        health = add(new NumberSetting("Health", "Throw at or below this health, in half hearts (20 = full).", 10, 1, 39, 1)
+                .visibleWhen(heal::get));
+        healthJitter = add(new NumberSetting("Health jitter", "Gaussian noise on the health threshold (standard deviation, half "
+                + "hearts), drawn again after each throw, so it doesn't always react at the same health.", 1, 0, 6, 0.5)
+                .visibleWhen(heal::get));
+        absorption = add(new BoolSetting("Count absorption", "Count absorption hearts towards your health. Off: only real health "
+                + "counts (healing can't top up absorption).", false).visibleWhen(heal::get));
+        healTo = add(new NumberSetting("Heal to", "Throw enough potions in one go to get back to about this health (half hearts), "
+                + "counting 4 for Healing and 8 for Healing II.", 18, 2, 40, 1).visibleWhen(heal::get));
+        maxPotions = add(new NumberSetting("Max per go", "Most healing potions thrown in one look down.", 2, 1, 5, 1)
+                .visibleWhen(heal::get));
+        healChance = add(new NumberSetting("Heal chance", "Chance to act each time healing is needed. A miss tries again after "
+                + "the Recheck time.", 100, 1, 100, 1).unit("%").visibleWhen(heal::get));
+        takeOver = add(new NumberSetting("Take over below", "At or below this health (half hearts), take the hands from another "
+                + "module that is using them (never from Auto Totem). Above it, wait for them to be free. 0 = always wait.",
+                6, 0, 20, 1).visibleWhen(heal::get));
+
+        group("Buffs");
+        buffs = add(new BoolSetting("Buffs", "Throw splash potions of the effects ticked below when they run out or are about to.",
+                true));
+        buff("Strength", MobEffects.STRENGTH, true);
+        buff("Speed", MobEffects.SPEED, true);
+        buff("Fire Resistance", MobEffects.FIRE_RESISTANCE, true);
+        buff("Regeneration", MobEffects.REGENERATION, false);
+        buff("Resistance", MobEffects.RESISTANCE, false);
+        buff("Jump Boost", MobEffects.JUMP_BOOST, false);
+        buff("Invisibility", MobEffects.INVISIBILITY, false);
+        buff("Night Vision", MobEffects.NIGHT_VISION, false);
+        buff("Water Breathing", MobEffects.WATER_BREATHING, false);
+        buff("Slow Falling", MobEffects.SLOW_FALLING, false);
+        refreshAt = add(new NumberSetting("Refresh at", "Throw again when this many seconds of the effect are left (0 = only "
+                + "once it's gone).", 4, 0, 60, 1).unit(" s").visibleWhen(buffs::get));
+        refreshJitter = add(new NumberSetting("Refresh jitter", "Gaussian noise on Refresh at (standard deviation, seconds), "
+                + "drawn again for each effect after each throw.", 1, 0, 10, 0.5).unit(" s").visibleWhen(buffs::get));
+        buffChance = add(new NumberSetting("Buff chance", "Chance to act each time a buff is due. A miss tries again after the "
+                + "Recheck time.", 100, 1, 100, 1).unit("%").visibleWhen(buffs::get));
+        buffsWithHeal = add(new BoolSetting("Buffs with healing", "When healing, also throw any buff that will be due within 15 "
+                + "seconds, so it doesn't need a look down of its own soon after.", true).visibleWhen(buffs::get));
+        onlyNearPlayers = add(new BoolSetting("Only near players", "Only refresh buffs while another player is near (healing "
+                + "always works).", false).visibleWhen(buffs::get));
+        playerRange = add(new NumberSetting("Player range", "How near, in blocks.", 16, 4, 64, 1)
+                .visibleWhen(() -> buffs.get() && onlyNearPlayers.get()));
+        sideEffects = add(new BoolSetting("Allow side effects", "Also use potions that carry a harmful effect too (Turtle "
+                + "Master's Slowness for Resistance). Off: only potions with nothing harmful in them.", false));
+
+        group("When");
+        onlyOnGround = add(new BoolSetting("Only on ground", "Only throw while standing on the ground.", false));
+        interrupt = add(new BoolSetting("Interrupt eating and blocking", "Let go of the use key to stop eating, drinking or "
+                + "blocking when a potion is due. Off: wait until you stop (healing below Take over still interrupts).", false));
+        reaction = add(new RangeSetting("Reaction", "From noticing a need to starting to act: a Gaussian time centred in this "
+                + "range.", 90, 220, 0, 1000, 5).unit(" ms"));
+        recheck = add(new RangeSetting("Recheck", "After a lost chance roll, wait this long (Gaussian in the range) before "
+                + "rolling again.", 200, 600, 50, 3000, 10).unit(" ms"));
+        cooldown = add(new RangeSetting("Cooldown", "After a go, wait this long (Gaussian in the range) before the next. Healing "
+                + "also waits for the last potion to land and the health to show.", 250, 600, 0, 3000, 10).unit(" ms"));
+
+        group("Throwing");
+        switchPause = add(new RangeSetting("Switch pause", "After picking the potion's slot, before throwing it: a Gaussian time "
+                + "in the range (at least one tick, so the server has the slot first).", 50, 110, 50, 500, 5).unit(" ms"));
+        throwGap = add(new RangeSetting("Throw gap", "Between potions in one go: a Gaussian time in the range.", 60, 140, 0, 600, 5)
+                .unit(" ms"));
+        returnPause = add(new RangeSetting("Return pause", "After the last throw, before looking back: a Gaussian time in the "
+                + "range.", 40, 120, 0, 800, 5).unit(" ms"));
+        sneakOverBlocks = add(new BoolSetting("Sneak over usable blocks", "If you're looking at a block a click would use (a "
+                + "chest, door, trapdoor, respawn anchor...), hold sneak for the throw so the potion is thrown instead.", true));
+
+        group("Camera");
+        pitch = add(new NumberSetting("Look down", "How far down to look, in degrees (90 = straight down, where the potion "
+                + "breaks right at your feet).", 89, 60, 90, 0.5).unit("°"));
+        aimJitter = add(new NumberSetting("Aim jitter", "Gaussian noise on where the camera stops (standard deviation, degrees).",
+                1.5, 0, 6, 0.1).unit("°"));
+        throwFrom = add(new NumberSetting("Throw from", "Throw as soon as the view is at least this far down, while it's still "
+                + "turning: lower is quicker.", 80, 45, 90, 0.5).unit("°"));
+        turnSpeed = add(new NumberSetting("Turn speed", "Top speed of the turn down, in degrees a second (each go varies it a "
+                + "little).", 800, 100, 3000, 10).unit("°/s"));
+        lookBack = add(new BoolSetting("Look back", "Turn back to where you were looking afterwards. Moving the mouse yourself "
+                + "cancels the turn back.", true));
+        returnSpeed = add(new NumberSetting("Return speed", "Top speed of the turn back, in degrees a second.", 650, 100, 3000, 10)
+                .unit("°/s").visibleWhen(lookBack::get));
+        swapBack = add(new BoolSetting("Swap back", "Go back to the hotbar slot you had afterwards.", true));
+
+        group("Refill");
+        refill = add(new ModeSetting("Refill", "When needed: when a potion that's due isn't in the hotbar, bring one from the "
+                + "inventory first. Keep stocked: also do it while nothing is due, so a potion of each kind you use is "
+                + "always in the hotbar. Off: only throw what's already in the hotbar.", "When needed",
+                "When needed", "Keep stocked", "Off"));
+        refillSlot = add(new NumberSetting("Refill slot", "Hotbar slot (1-9) potions are brought into, whatever is in it (that "
+                + "item goes to the potion's place). 0 = only empty hotbar slots.", 0, 0, 9, 1)
+                .visibleWhen(() -> !refill.is("Off")));
+        openPause = add(new RangeSetting("Open pause", "After the inventory opens, before the cursor moves: a Gaussian time in "
+                + "the range.", 30, 90, 0, 500, 5).unit(" ms").visibleWhen(() -> !refill.is("Off")));
+        cursorTime = add(new RangeSetting("Cursor time", "How long the cursor takes to reach each potion: a Gaussian time in the "
+                + "range.", 60, 130, 0, 500, 5).unit(" ms").visibleWhen(() -> !refill.is("Off")));
+        closePause = add(new RangeSetting("Close pause", "After the last move, before the inventory closes: a Gaussian time in "
+                + "the range.", 40, 110, 0, 500, 5).unit(" ms").visibleWhen(() -> !refill.is("Off")));
+
+        healKind = new Kind("Healing", MobEffects.INSTANT_HEALTH, heal);
+    }
+
+    private void buff(String name, Holder<MobEffect> effect, boolean def) {
+        BoolSetting on = add(new BoolSetting(name, "Keep " + name + " up with splash potions.", def).visibleWhen(buffs::get));
+        buffKinds.add(new Kind(name, effect, on));
+    }
+
+    // =====================================================================================================
+    // Lifecycle
+    // =====================================================================================================
+
+    @Override
+    protected void onEnable() {
+        phase = Phase.IDLE;
+        pending = false;
+        rolledHealth = -1;
+        rolledRefresh.clear();
+        buffBackoff.clear();
+        cooldownUntil = 0;
+    }
+
+    @Override
+    protected void onDisable() {
+        if (phase != Phase.IDLE) finish(true);
+        InputLock.release(this);
+    }
+
+    @Override
+    public String suffix() {
+        if (mc.player == null) return null;
+        int n = count(healKind);
+        String s = n + (n == 1 ? " pot" : " pots");
+        return why != null ? s + " · " + why : s;
+    }
+
+    // =====================================================================================================
+    // Each tick
+    // =====================================================================================================
+
+    @Override
+    public void onPreTick() {
+        if (mc.player == null || mc.level == null || mc.gameMode == null) {
+            if (phase != Phase.IDLE) finish(false);
+            pending = false;
+            return;
+        }
+        if (phase != Phase.IDLE && InputLock.lost(this)) { // another module took the hands: it handles slot and view now
+            abandon();
+            return;
+        }
+        switch (phase) {
+            case IDLE -> idle();
+            case OPENING -> opening();
+            case MOVING -> moving();
+            case PRESS -> press();
+            case NEXT_MOVE -> nextMove();
+            case CLOSING -> closing();
+            case SWITCH -> switchSlot();
+            case AIM -> aim();
+            case GAP -> gap();
+            case RETURN -> back();
+        }
+    }
+
+    // ---- deciding
+
+    private void idle() {
+        why = null;
+        if (deferred) { // the hands were taken a tick early to stop another module's queued click (see below)
+            deferred = false;
+            if (!InputLock.lost(this)) startGo(); // unless someone (Auto Totem) took them in between
+            return;
+        }
+        if (mc.player.isCreative() || mc.player.isSpectator()) {
+            pending = false;
+            return;
+        }
+        long now = System.currentTimeMillis();
+        if (mc.screen != null || now < cooldownUntil || now < recheckAt) return;
+        boolean healNeed = healNeeded();
+        List<Kind> due = dueBuffs(0);
+        boolean stock = !healNeed && due.isEmpty() && refill.is("Keep stocked") && !stockMoves().isEmpty();
+        if (!healNeed && due.isEmpty() && !stock) {
+            pending = false;
+            return;
+        }
+        if (onlyOnGround.get() && !mc.player.onGround() && !stock) {
+            why = "in the air";
+            return;
+        }
+        if (!pending) { // just noticed: roll the chance, then wait out a reaction time
+            double chance = healNeed ? healChance.get() : stock ? 100 : buffChance.get();
+            if (ThreadLocalRandom.current().nextDouble() * 100 >= chance) {
+                recheckAt = now + Math.round(gaussMs(recheck));
+                why = "chance";
+                return;
+            }
+            pending = true;
+            actAt = now + Math.round(gaussMs(reaction));
+        }
+        boolean urgent = healNeed && takeOver.get() > 0 && hp() <= takeOver.get();
+        if (now < actAt && !urgent) return;
+        if (mc.player.isUsingItem() && (stock || !(interrupt.get() || urgent))) { // stocking up never interrupts
+            why = "using an item";
+            return;
+        }
+        // the hands: a free set is claimed; at low health they're taken from anyone but Auto Totem
+        if (!InputLock.tryClaim(this)) {
+            Object holder = InputLock.holder();
+            if (!urgent || holder instanceof AutoTotem) {
+                why = "waiting for " + InputLock.holderName();
+                return;
+            }
+            // the holder ran its tick before this one and may have queued a click already: a slot change now would
+            // change what that click uses. Take the hands now, so it sees them lost on its next tick, and act a tick later.
+            InputLock.take(this);
+            if (clickQueued()) {
+                deferred = true;
+                return;
+            }
+        }
+        startGo();
+    }
+
+    /** Plans this go: which potions to throw, which to bring from the inventory first; then starts on it. */
+    private void startGo() {
+        pending = false;
+        queue.clear();
+        moves.clear();
+        if (healNeeded()) {
+            ItemStack best = bestStack(healKind, 0, 36);
+            if (best != null) {
+                int each = PotMath.heal(amplifier(best, healKind), 1.0);
+                double h = hp();
+                int n = PotMath.potionsToReach(h, Math.max(healTo.get(), h), each, maxPotions.intValue());
+                for (int i = 0; i < n; i++) queue.add(healKind);
+            }
+        }
+        // buffs that are due now; while healing anyway, also those due soon
+        for (Kind k : dueBuffs(!queue.isEmpty() && buffsWithHeal.get() ? 15 : 0)) queue.add(k);
+        // what has to come from the inventory: more of a kind than the hotbar holds
+        List<Integer> targets = freeHotbarSlots();
+        java.util.Set<Integer> takenInv = new java.util.HashSet<>();
+        java.util.Map<Kind, Integer> wanted = new java.util.LinkedHashMap<>();
+        for (Kind k : queue) wanted.merge(k, 1, Integer::sum);
+        List<Kind> dropped = new ArrayList<>();
+        for (var e : wanted.entrySet()) {
+            Kind k = e.getKey();
+            int missing = e.getValue() - count(k, 0, 9);
+            for (int i = 0; i < missing; i++) {
+                int inv = refill.is("Off") ? -1 : bestSlot(k, 9, 36, takenInv);
+                if (inv < 0) {
+                    dropped.add(k);
+                    continue;
+                }
+                takenInv.add(inv);
+                // no room now: it's brought in mid-go, into the slot an earlier throw empties (see switchSlot)
+                if (!targets.isEmpty()) moves.add(new int[]{inv, targets.remove(0)});
+            }
+        }
+        for (Kind k : dropped) queue.remove(k);
+        if (queue.isEmpty() && moves.isEmpty() && refill.is("Keep stocked")) moves.addAll(stockMoves()); // nothing due: just stock up
+        if (queue.isEmpty() && moves.isEmpty()) {
+            why = count(healKind) == 0 && healNeeded() ? "no healing potions" : refill.is("Off") ? "none in hotbar" : "no free slot";
+            InputLock.release(this);
+            recheckAt = System.currentTimeMillis() + 1000;
+            return;
+        }
+        originalSlot = InputSim.selectedSlot();
+        turned = false;
+        thrownThisGo = 0;
+        midGoRefills = 0;
+        ThreadLocalRandom r = ThreadLocalRandom.current();
+        double vary = 1 + Math.max(-0.25, Math.min(0.25, r.nextGaussian() * 0.1));
+        MouseSim.Profile d = MouseSim.Profile.DEFAULT;
+        turnProfile = new MouseSim.Profile((float) (turnSpeed.get() * vary), d.minSpeed(), d.ease(), 0.1f, 0f, 0f, 1e9f);
+        backProfile = new MouseSim.Profile((float) (returnSpeed.get() * vary), d.minSpeed(), d.ease(), 0.1f, 0f, 0f, 1e9f);
+        holdBackUse();
+        if (!moves.isEmpty()) openInventory();
+        else beginSwitch();
+    }
+
+    /** Whether healing is due: on, below the (jittered) threshold, and the last potion has landed and shown. */
+    private boolean healNeeded() {
+        if (!heal.get()) return false;
+        if (rolledHealth < 0) rolledHealth = health.get() + ThreadLocalRandom.current().nextGaussian() * healthJitter.get();
+        double threshold = Math.max(1, Math.min(health.max, rolledHealth));
+        if (hp() > threshold) return false;
+        return !ownPotionInFlight() && System.currentTimeMillis() - lastThrowAt > 400;
+    }
+
+    /** Buffs due within {@code aheadSeconds} more than their refresh point, that a splash potion is around for. */
+    private List<Kind> dueBuffs(double aheadSeconds) {
+        List<Kind> out = new ArrayList<>();
+        if (!buffs.get()) return out;
+        if (onlyNearPlayers.get() && !playerNear()) return out;
+        long now = System.currentTimeMillis();
+        for (Kind k : buffKinds) {
+            if (!k.on().get() || now < buffBackoff.getOrDefault(k, 0L)) continue;
+            double at = rolledRefresh.computeIfAbsent(k, x -> rollRefresh());
+            MobEffectInstance fx = mc.player.getEffect(k.effect());
+            int left = fx == null ? -1 : fx.getDuration();
+            if (!PotMath.due(left, fx != null && fx.isInfiniteDuration(), at + aheadSeconds)) continue;
+            if (count(k) == 0) continue; // nothing to throw: not a need
+            out.add(k);
+        }
+        return out;
+    }
+
+    private double rollRefresh() {
+        return Math.max(0, refreshAt.get() + ThreadLocalRandom.current().nextGaussian() * refreshJitter.get());
+    }
+
+    private boolean playerNear() {
+        double r = playerRange.get();
+        for (Player p : mc.level.players()) if (p != mc.player && p.isAlive() && p.distanceTo(mc.player) <= r) return true;
+        return false;
+    }
+
+    /** Keep stocked: one potion of each kind in use brought into the hotbar, if there's one in the inventory and room for it. */
+    private List<int[]> stockMoves() {
+        List<int[]> out = new ArrayList<>();
+        List<Integer> targets = freeHotbarSlots();
+        if (targets.isEmpty()) return out;
+        List<Kind> kinds = new ArrayList<>();
+        if (heal.get()) kinds.add(healKind);
+        if (buffs.get()) for (Kind k : buffKinds) if (k.on().get()) kinds.add(k);
+        for (Kind k : kinds) {
+            if (targets.isEmpty()) break;
+            if (count(k, 0, 9) > 0) continue;
+            int inv = bestSlot(k, 9, 36, java.util.Set.of());
+            if (inv >= 0) out.add(new int[]{inv, targets.remove(0)});
+        }
+        return out;
+    }
+
+    /**
+     * Hotbar slots a potion may be brought into: the Refill slot first if one is set (unless it already holds a potion
+     * this module throws), then the empty ones.
+     */
+    private List<Integer> freeHotbarSlots() {
+        List<Integer> out = new ArrayList<>();
+        int fixed = refillSlot.intValue() - 1;
+        if (fixed >= 0 && kindOf(mc.player.getInventory().getItem(fixed)) == null) out.add(fixed);
+        for (int i = 0; i < 9; i++) if (i != fixed && mc.player.getInventory().getItem(i).isEmpty()) out.add(i);
+        return out;
+    }
+
+    // ---- the inventory: bring potions into the hotbar
+
+    /** The player's slot input goes back to them; a number key they pressed meanwhile is where to switch back to. */
+    private void letGoOfSlots() {
+        int pick = SlotGuard.release(this);
+        if (pick >= 0) originalSlot = pick;
+    }
+
+    private void openInventory() {
+        if (!InputSim.click(mc.options.keyInventory)) {
+            why = "bind inventory";
+            finish(true);
+            return;
+        }
+        openedByUs = true;
+        openTicks = 0;
+        phase = Phase.OPENING;
+        wait = Math.max(1, ticks(openPause));
+        SlotGuard.take(this); // the player's number keys and clicks would act on the slot the cursor is over
+    }
+
+    private void opening() {
+        if (mc.screen instanceof InventoryScreen) {
+            if (--wait > 0) return;
+            move = moves.remove(0);
+            startMove();
+        } else if (++openTicks > 10) { // it never opened
+            finish(true);
+        }
+    }
+
+    private void startMove() {
+        double[] at = slotCenter(move[0]);
+        if (at == null) {
+            phase = Phase.CLOSING;
+            wait = 1;
+            return;
+        }
+        CursorLock.take(this); // the cursor is ours until the press: a twitch of the mouse can't drag it off the potion
+        from = InputSim.cursorGui();
+        to = new double[]{at[0] + clamp(gauss() * 2.5, 5), at[1] + clamp(gauss() * 2.5, 5)};
+        steps = Math.max(1, ticks(cursorTime));
+        step = 0;
+        pressTries = 0;
+        phase = Phase.MOVING;
+    }
+
+    private void moving() {
+        if (!(mc.screen instanceof AbstractContainerScreen<?>) || !carriedEmpty()) {
+            phase = Phase.CLOSING;
+            wait = 1;
+            return;
+        }
+        step++;
+        double t = Math.min(1, (double) step / steps);
+        double e = t * t * (3 - 2 * t); // eased, like a hand
+        double wob = t < 1 ? 1.5 : 0;
+        InputSim.moveCursorGui(from[0] + (to[0] - from[0]) * e + gauss() * wob, from[1] + (to[1] - from[1]) * e + gauss() * wob);
+        if (step >= steps) phase = Phase.PRESS; // the screen picks up the hovered slot on its next frame
+    }
+
+    private void press() {
+        if (!(mc.screen instanceof AbstractContainerScreen<?> screen) || !carriedEmpty()) {
+            phase = Phase.CLOSING;
+            wait = 1;
+            return;
+        }
+        Slot hovered = ((ContainerScreenAccess) screen).erebus$hoveredSlot();
+        ItemStack there = hovered == null ? ItemStack.EMPTY : hovered.getItem();
+        // still the slot picked, still a splash potion we throw: items can move while the inventory is open
+        if (hovered == null || hovered.container != mc.player.getInventory() || hovered.getContainerSlot() != move[0]
+                || kindOf(there) == null) {
+            if (++pressTries > 3) {
+                phase = Phase.CLOSING;
+                wait = 1;
+                return;
+            }
+            double[] at = slotCenter(move[0]);
+            if (at != null) InputSim.moveCursorGui(at[0], at[1]);
+            return;
+        }
+        // the target must still be free (or the set Refill slot), or the press would swap in something else
+        ItemStack target = mc.player.getInventory().getItem(move[1]);
+        if (!target.isEmpty() && move[1] != refillSlot.intValue() - 1) {
+            phase = Phase.CLOSING;
+            wait = 1;
+            return;
+        }
+        KeyMapping key = mc.options.keyHotbarSlots[move[1]];
+        if (!InputSim.pressInScreen(key)) why = "bind hotbar keys";
+        CursorLock.release(this);
+        phase = Phase.NEXT_MOVE;
+        wait = Math.max(1, ticks(throwGap));
+    }
+
+    private void nextMove() {
+        if (--wait > 0) return;
+        if (!moves.isEmpty() && mc.screen instanceof InventoryScreen) {
+            move = moves.remove(0);
+            startMove();
+            return;
+        }
+        phase = Phase.CLOSING;
+        wait = Math.max(1, ticks(closePause));
+    }
+
+    private void closing() {
+        if (--wait > 0 && mc.screen instanceof InventoryScreen) return;
+        if (openedByUs && mc.screen instanceof InventoryScreen) {
+            if (!InputSim.pressInScreen(mc.options.keyInventory) && mc.screen != null) mc.screen.onClose();
+            KeyMapping.setAll(); // pick up the keys you're still holding (a screen lets go of them all)
+        }
+        openedByUs = false;
+        CursorLock.release(this);
+        letGoOfSlots();
+        moves.clear();
+        holdBackUse(); // setAll put the use key back down if it's held: keep it up for the throws
+        if (queue.isEmpty()) {
+            finish(true);
+            return;
+        }
+        beginSwitch();
+    }
+
+    // ---- throwing
+
+    private void beginSwitch() {
+        phase = Phase.SWITCH;
+        wait = 0;
+    }
+
+    private void switchSlot() {
+        if (mc.screen != null) { // a key can't go in now, and a click would fire when it closes
+            finish(true);
+            return;
+        }
+        if (queue.isEmpty()) {
+            startReturn();
+            return;
+        }
+        Kind k = queue.get(0);
+        if (matches(mc.player.getMainHandItem(), k)) {
+            if (--wait > 0) return;
+            phase = Phase.AIM;
+            return;
+        }
+        int slot = bestSlot(k, 0, 9, java.util.Set.of());
+        if (slot < 0) {
+            // none left in the hotbar: bring one from the inventory now, into a slot that's free by now (the one the
+            // last throw emptied, say), then carry on from there with the camera still down
+            int inv = refill.is("Off") ? -1 : bestSlot(k, 9, 36, java.util.Set.of());
+            List<Integer> free = freeHotbarSlots();
+            if (inv >= 0 && !free.isEmpty() && midGoRefills++ < 4) {
+                moves.add(new int[]{inv, free.get(0)});
+                openInventory();
+                return;
+            }
+            queue.remove(0); // none anywhere (or nowhere to put it): skip it
+            return;
+        }
+        InputSim.selectSlot(slot);
+        // the slot change reaches the server at the end of this tick: throw from a later one
+        wait = Math.max(2, ticks(switchPause) + 1);
+    }
+
+    private void aim() {
+        if (mc.screen != null) {
+            finish(true);
+            return;
+        }
+        holdBackUse();
+        if (!turned) {
+            startYaw = mc.player.getYRot();
+            startPitch = mc.player.getXRot();
+            ThreadLocalRandom r = ThreadLocalRandom.current();
+            aimYaw = startYaw + (float) (r.nextGaussian() * aimJitter.get());
+            aimPitch = (float) Math.min(90, pitch.get() + r.nextGaussian() * aimJitter.get() * 0.6 - Math.abs(r.nextGaussian()) * 0.3);
+            turned = true;
+        }
+        if (aimSince == 0) aimSince = System.currentTimeMillis();
+        MouseSim.aim(aimYaw, aimPitch, turnProfile, true);
+        if (System.currentTimeMillis() - aimSince > 2000) { // never got to throw: don't hold the camera down
+            why = "couldn't throw";
+            finish(true);
+            return;
+        }
+        if (mc.player.isUsingItem()) return; // the release of the use key ends it this tick
+        Kind k = queue.isEmpty() ? null : queue.get(0);
+        if (k == null || !matches(mc.player.getMainHandItem(), k)) {
+            beginSwitch();
+            return;
+        }
+        float from = Math.min(throwFrom.floatValue(), aimPitch - 0.5f);
+        if (!PotMath.lowEnough(mc.player.getXRot(), from)) return;
+        HitResult hit = mc.hitResult;
+        if (hit != null && hit.getType() == HitResult.Type.ENTITY) { // a click would use the entity: look past it
+            aimYaw += (ThreadLocalRandom.current().nextBoolean() ? 1 : -1) * 35f;
+            return;
+        }
+        if (hit instanceof BlockHitResult bh && bh.getType() == HitResult.Type.BLOCK && clickable(mc.level.getBlockState(bh.getBlockPos()))) {
+            if (!sneakOverBlocks.get()) { // a click would use the block, and the camera shouldn't stay down waiting
+                why = "usable block below";
+                finish(true);
+                return;
+            }
+            boolean shifted = mc.player.isShiftKeyDown();
+            if (!sneaking && !shifted) {
+                InputSim.sneak(true);
+                sneaking = true;
+                sneakTicks = 0;
+                return;
+            }
+            // the client sees our sneak after this tick's movement, the server with the next tick's input: click after both
+            if (sneaking && (!shifted || ++sneakTicks < 2)) return;
+        }
+        if (!InputSim.use()) {
+            why = "bind use";
+            finish(true);
+            return;
+        }
+        queue.remove(0);
+        thrownThisGo++;
+        lastThrowAt = System.currentTimeMillis();
+        if (!k.heal()) {
+            buffBackoff.put(k, lastThrowAt + 1500);
+            rolledRefresh.put(k, rollRefresh());
+        }
+        aimSince = 0;
+        phase = queue.isEmpty() ? Phase.RETURN : Phase.GAP;
+        wait = queue.isEmpty() ? Math.max(1, ticks(returnPause)) : Math.max(1, ticks(throwGap));
+    }
+
+    private void gap() {
+        MouseSim.aim(aimYaw, aimPitch, turnProfile, true); // keep the camera down between throws
+        holdBackUse();
+        if (--wait > 0) return;
+        beginSwitch();
+    }
+
+    private void startReturn() {
+        phase = Phase.RETURN;
+        wait = Math.max(1, ticks(returnPause));
+    }
+
+    private void back() {
+        if (turned) MouseSim.aim(aimYaw, aimPitch, turnProfile, true);
+        if (--wait > 0) return;
+        finish(true);
+    }
+
+    /** Done (or stopped): sneak and use key back as the player holds them, slot and view back, the hands let go. */
+    private void finish(boolean giveBack) {
+        if (sneaking) {
+            InputSim.sneak(InputSim.sneakHeldPhysically());
+            sneaking = false;
+        }
+        if (openedByUs && mc.screen instanceof InventoryScreen) {
+            if (!InputSim.pressInScreen(mc.options.keyInventory) && mc.screen != null) mc.screen.onClose();
+            KeyMapping.setAll();
+        }
+        openedByUs = false;
+        CursorLock.release(this);
+        letGoOfSlots();
+        if (giveBack && mc.player != null) {
+            if (swapBack.get() && originalSlot >= 0 && mc.screen == null) InputSim.selectSlot(originalSlot);
+            if (turned) {
+                if (lookBack.get()) MouseSim.returnTo(startYaw, startPitch, backProfile, 0);
+                else if (MouseSim.aimingAt(aimYaw, aimPitch)) MouseSim.stop();
+            }
+        } else if (turned && MouseSim.aimingAt(aimYaw, aimPitch)) {
+            MouseSim.stop();
+        }
+        restoreUse();
+        if (thrownThisGo > 0) rolledHealth = -1; // a new threshold for the next time
+        queue.clear();
+        moves.clear();
+        turned = false;
+        aimSince = 0;
+        originalSlot = -1;
+        thrownThisGo = 0;
+        phase = Phase.IDLE;
+        cooldownUntil = System.currentTimeMillis() + Math.round(gaussMs(cooldown));
+        InputLock.release(this);
+    }
+
+    /** The hands were taken by another module mid-go: drop everything without touching slot or view. */
+    private void abandon() {
+        finish(false);
+    }
+
+    /**
+     * Keeps the use key up while this module throws: held (to block with a shield, or eat), the game would use whatever
+     * is in hand every four ticks on its own, a potion included. It goes back to the player's real key state after.
+     */
+    private void holdBackUse() {
+        if (mc.options.keyUse.isDown()) {
+            mc.options.keyUse.setDown(false);
+            useHeldBack = true;
+        }
+    }
+
+    private void restoreUse() {
+        if (!useHeldBack) return;
+        useHeldBack = false;
+        if (mc.screen == null) mc.options.keyUse.setDown(InputSim.heldPhysically(mc.options.keyUse));
+    }
+
+    // =====================================================================================================
+    // Potions
+    // =====================================================================================================
+
+    /** The kind this module would throw this stack as (healing first), or null: only splash potions count. */
+    private Kind kindOf(ItemStack s) {
+        if (!s.is(Items.SPLASH_POTION)) return null;
+        if (heal.get() && matches(s, healKind)) return healKind;
+        if (buffs.get()) for (Kind k : buffKinds) if (k.on().get() && matches(s, k)) return k;
+        return null;
+    }
+
+    /** Whether a stack is a splash potion with this kind's effect (and nothing harmful, unless that's allowed). */
+    private boolean matches(ItemStack s, Kind k) {
+        if (!s.is(Items.SPLASH_POTION)) return false;
+        PotionContents c = s.getOrDefault(DataComponents.POTION_CONTENTS, PotionContents.EMPTY);
+        boolean has = false;
+        for (MobEffectInstance fx : c.getAllEffects()) {
+            if (fx.is(k.effect())) has = true;
+            else if (fx.getEffect().value().getCategory() == MobEffectCategory.HARMFUL && !sideEffects.get()) return false;
+        }
+        return has;
+    }
+
+    /** The amplifier of this kind's effect in a stack (0 = level I). */
+    private static int amplifier(ItemStack s, Kind k) {
+        PotionContents c = s.getOrDefault(DataComponents.POTION_CONTENTS, PotionContents.EMPTY);
+        int best = 0;
+        for (MobEffectInstance fx : c.getAllEffects()) if (fx.is(k.effect())) best = Math.max(best, fx.getAmplifier());
+        return best;
+    }
+
+    /** How strong a stack is for this kind: amplifier first, then duration. */
+    private static long strength(ItemStack s, Kind k) {
+        PotionContents c = s.getOrDefault(DataComponents.POTION_CONTENTS, PotionContents.EMPTY);
+        long best = -1;
+        for (MobEffectInstance fx : c.getAllEffects()) {
+            if (fx.is(k.effect())) best = Math.max(best, fx.getAmplifier() * 1_000_000L + Math.min(fx.getDuration(), 999_999));
+        }
+        return best;
+    }
+
+    /** Inventory index in [from, to) of the strongest potion of this kind, skipping {@code skip}, or -1. */
+    private int bestSlot(Kind k, int from, int to, java.util.Set<Integer> skip) {
+        int best = -1;
+        long bestStrength = -1;
+        for (int i = from; i < to; i++) {
+            if (skip.contains(i)) continue;
+            ItemStack s = mc.player.getInventory().getItem(i);
+            if (!matches(s, k)) continue;
+            long st = strength(s, k);
+            if (st > bestStrength) {
+                bestStrength = st;
+                best = i;
+            }
+        }
+        return best;
+    }
+
+    private ItemStack bestStack(Kind k, int from, int to) {
+        int i = bestSlot(k, from, to, java.util.Set.of());
+        return i < 0 ? null : mc.player.getInventory().getItem(i);
+    }
+
+    /** Potions of this kind in [from, to) of the inventory (a potion stack can hold more than one with some servers' rules). */
+    private int count(Kind k, int from, int to) {
+        int n = 0;
+        for (int i = from; i < to; i++) {
+            ItemStack s = mc.player.getInventory().getItem(i);
+            if (matches(s, k)) n += s.getCount();
+        }
+        return n;
+    }
+
+    private int count(Kind k) {
+        return count(k, 0, 36);
+    }
+
+    /** One of your own splash potions still in the air nearby: its effect hasn't shown yet. */
+    private boolean ownPotionInFlight() {
+        var box = mc.player.getBoundingBox().inflate(8);
+        return !mc.level.getEntitiesOfClass(ThrownSplashPotion.class, box, p -> p.getOwner() == mc.player).isEmpty();
+    }
+
+    private double hp() {
+        return mc.player.getHealth() + (absorption.get() ? mc.player.getAbsorptionAmount() : 0);
+    }
+
+    /**
+     * Whether a use click on this block would use the block instead of the item in hand: anything with a block entity
+     * (chests, furnaces, signs, beds, shulkers...) and the common blocks that react to a click without one.
+     */
+    static boolean clickable(BlockState s) {
+        if (s.hasBlockEntity()) return true;
+        if (s.is(BlockTags.DOORS) || s.is(BlockTags.TRAPDOORS) || s.is(BlockTags.FENCE_GATES) || s.is(BlockTags.BUTTONS)
+                || s.is(BlockTags.CANDLES) || s.is(BlockTags.CANDLE_CAKES)) {
+            return true;
+        }
+        var b = s.getBlock();
+        return b instanceof LeverBlock || b instanceof RepeaterBlock || b instanceof NoteBlock || b instanceof RespawnAnchorBlock
+                || b instanceof CakeBlock || b instanceof CraftingTableBlock || b instanceof AnvilBlock || b instanceof GrindstoneBlock
+                || b instanceof StonecutterBlock || b instanceof LoomBlock || b instanceof CartographyTableBlock
+                || b instanceof AbstractCauldronBlock || b instanceof ComposterBlock || b instanceof FlowerPotBlock;
+    }
+
+    // =====================================================================================================
+    // Input helpers
+    // =====================================================================================================
+
+    /** Whether a use or attack press is queued for this tick and not handled yet. */
+    private static boolean clickQueued() {
+        return ((dev.erebus.client.mixin.KeyMappingAccess) mc.options.keyUse).erebus$clickCount() != 0
+                || ((dev.erebus.client.mixin.KeyMappingAccess) mc.options.keyAttack).erebus$clickCount() != 0;
+    }
+
+    private boolean carriedEmpty() {
+        return mc.player.containerMenu.getCarried().isEmpty();
+    }
+
+    /** Screen position (GUI coordinates) of the middle of the slot holding inventory index {@code index}, or null. */
+    private double[] slotCenter(int index) {
+        if (!(mc.screen instanceof AbstractContainerScreen<?> screen)) return null;
+        var acc = (ContainerScreenAccess) screen;
+        for (Slot s : screen.getMenu().slots) {
+            if (s.container == mc.player.getInventory() && s.getContainerSlot() == index) {
+                return new double[]{acc.erebus$leftPos() + s.x + 8, acc.erebus$topPos() + s.y + 8};
+            }
+        }
+        return null;
+    }
+
+    /** A Gaussian time in a range's milliseconds. */
+    private static double gaussMs(RangeSetting r) {
+        return PotMath.gaussianIn(r.low(), r.high(), ThreadLocalRandom.current().nextGaussian());
+    }
+
+    /** A Gaussian time in a range, as game ticks rounded at random. */
+    private static int ticks(RangeSetting r) {
+        return PotMath.ticks(gaussMs(r), ThreadLocalRandom.current().nextDouble());
+    }
+
+    private static double gauss() {
+        return ThreadLocalRandom.current().nextGaussian();
+    }
+
+    private static double clamp(double v, double m) {
+        return Math.max(-m, Math.min(m, v));
+    }
+}

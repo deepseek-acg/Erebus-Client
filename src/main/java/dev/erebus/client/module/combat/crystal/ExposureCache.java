@@ -50,9 +50,20 @@ public final class ExposureCache {
         return rays;
     }
 
+    /**
+     * Most rays the search right after a weapon hit may cast: the one search the whole hit crystal rests on, made once
+     * per hit, where the cheap bounds rank low spots (whose own base shades the body) far too high. About 7 ms.
+     */
+    public static final int HIT_RAY_BUDGET = 2000;
+
     /** Whether this tick's rays reached {@link #RAY_BUDGET}. */
     public boolean overBudget() {
-        return rays >= RAY_BUDGET;
+        return overBudget(RAY_BUDGET);
+    }
+
+    /** Whether this tick's rays reached {@code budget}. */
+    public boolean overBudget(int budget) {
+        return rays >= budget;
     }
 
     /** The number of sample points of the vanilla grid for this box (ServerExplosion.getSeenPercent, MC ServerExplosion.java:78-109). */

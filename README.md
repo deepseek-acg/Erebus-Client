@@ -59,7 +59,58 @@ To start a development client:
   or the whole message. The sidebar shows how many came in since you last looked.
 - **Client** has the menu scale, menu keybind and general preferences, the World tags settings and
   **Also in chat**.
-- **Macro Editor** builds your own macros: a key or game event, then the steps it runs, as a list or a node graph (below).
+- **Macro Editor** builds your own macros: a key or game event, then the steps it runs, as a list, a node graph or, in
+  **ELI5 mode**, colorful snap-together blocks (below).
+- **Share settings** gives your settings to someone else, or takes theirs (below).
+- **Terminal** is a command line for checking and debugging the client (below).
+
+### Share settings
+
+The **Share settings** page (Client tab) hands your settings to someone else, or takes theirs.
+
+- **What to share:** pick the parts with the switches: **Modules**, **HUD**, **Theme**, **Client settings** and
+  **Macros**.
+- **Give:** **Copy to clipboard** puts them in one line of text to paste in a message. **Save to a file** writes them
+  to `config/erebus/shared/`.
+- **Take:** **Import from clipboard**, or **Import a file** (the newest files in `config/erebus/shared/`).
+- **Preview first:** importing shows what the share would change ("Modules: 4 modules set differently", "Theme:
+  Abyss (edited)") and changes nothing until you press **Import**. Modules from a newer version are skipped and
+  counted. Every value goes through the same checks as the config files.
+- **Yours stay yours:** key binds (and other keys, like Crystal Aura's hold key or the minimap's zoom keys), which
+  modules are on, and friend and ignore lists are left out unless **Also include** switches them on. An import
+  without them keeps your own.
+- **Macros** from a share are added next to yours, turned off.
+- **Backups:** before every import, all your settings are saved to `config/erebus/shared/` as **Backup before
+  import**. Importing that file restores everything as it was, keys, on/off and macros included. The newest 10
+  backups are kept.
+
+### Terminal
+
+The **Terminal** page (Client tab) is a command line for looking inside the client and changing it by typing. Type
+`help` for the list and `help <command>` for what one takes.
+
+- **Typing:** the prompt has the keyboard as soon as the page opens. **Enter** runs the line, **Up** and **Down** go
+  through what you typed before, and **Tab** completes command, module, setting and mode names (and lists the choices
+  when there's more than one). **Page Up** / **Page Down** or the mouse wheel scroll, **End** jumps back to the newest
+  lines, **Ctrl+L** clears the screen and **Ctrl+U** the line. **Escape** closes the menu. What's on the screen and
+  the history stay while the menu is closed.
+- **Names:** module and setting names can be typed with their spaces or without (`set auto totem mode smart`,
+  `set autototem mode smart`), in any case. A typo gets a "did you mean".
+- **Modules and settings:** `modules [combat | on | off | text]`, `toggle`, `enable`, `disable`, `info <module>`
+  (description, state, key and every setting), `get`, `set`, `reset` and `bind`. `set` takes on/off (or toggle), a
+  number, two numbers for a range (`set auto totem delay 80 200`), a mode's name, a color (`#7457F5`) or text; a number
+  past a slider's ends is kept inside them, and it says so.
+- **HUD, macros, config:** `hud [list | on | off | preset | reset]`, `macros [list | run | stop | vars]`,
+  `config [save | load | folder]`, `notify <text>` (a test notification).
+- **The game:** `player` (position, dimension, health, food, speed, held item, pops, effects), `inv` (hotbar,
+  offhand, armor, totem and crystal counts), `near [radius]` (players by distance, health, held items, pops),
+  `target` (what the crosshair is on), `server` (address, brand, players, ping) and `perf` (FPS, memory,
+  entities, window).
+- **Debugging:** `locks` shows which module has the hands (keys and mouse), the cursor in an inventory and your
+  slot keys, and whether the camera is being turned; `log [lines]` shows Erebus's latest lines from the game log;
+  `version`; `copy` puts the whole screen on the clipboard.
+- **Read-only to the world:** commands read the game and change Erebus's own state. None of them sends anything to
+  the server or acts in the world.
 
 ### Messages and notifications
 
@@ -93,6 +144,13 @@ Drag elements to move them. Positions snap to a 4px grid, to screen edges and to
 center; hold Alt to move freely. Arrow keys nudge the selected element (Shift for bigger steps).
 Right-click or press Delete to hide an element. The toolbar gets out of the way while you drag;
 press H to hide it entirely.
+
+Every element can be resized, from 50% to 300%. Hover an element and drag one of the small squares on its
+corners: the opposite corner stays put, and the size snaps to 5% steps (Alt for any size). Or scroll
+over it, or press + and − with it selected, for 10% steps. Everything in it is scaled together (text,
+items, the minimap), so it looks the same, only bigger or smaller. The size is the **Scale** setting
+at the top of each element's settings on the HUD page, too. **Reset** in the editor puts every element
+back to its default place and size; the HUD page's **Reset position** only moves one back.
 
 Each element is stored relative to the nearest screen edge, so layouts keep their place when the
 window size or GUI scale changes.
@@ -183,6 +241,25 @@ wires back to itself). Drag a step from the palette on the left onto a wire to a
 (into an If or Repeat too), or onto the bin to delete it; drag empty space, or use the wheel, to pan. **Duplicate**
 copies the picked macro into a new one with no key.
 
+**ELI5 mode** (the button at the top of the editor, or the switch on the Macro Editor page) turns the editor into a
+bright block editor for beginners. The macro becomes a stack of colorful blocks that snap together like jigsaw
+pieces, under a green **when** block that says what starts it ("when I press R", "when I get hurt"):
+
+- Each step is a block in its family's color, worded in plain English with its values in white bubbles: **Do**
+  (blue: "hit!", "use my item", "jump!", "hold slot 3"), **Control** (orange: "wait 4 ticks", "if player in 3
+  blocks then", "repeat 5 times", "wait until", "stop this macro"), **Math** (red: "set x to 1"), **Mods** (purple:
+  "flip Fullbright", "set Trigger Bot Miss chance to 5", "do macro") and **Talk** (pink: "say Hello!").
+- An If or a Repeat is a C-shaped block that wraps the blocks it runs.
+- Pick a family on the left strip, then drag a block into the stack: a grey shadow shows where it will snap.
+  Drag a block in the stack to move it (along with whatever it wraps), and drop it back on the palette to throw it
+  away. Click a block to change it on the right, or the green block for the macro's name, start and key.
+- The right panel shows the clicked block's settings first, in plain words ("How long", "Mostly near the middle",
+  "+ Test").
+- On a window narrower than 600 GUI pixels, the macro list makes room for the blocks: a picker and a **+** button
+  in the header choose and make macros.
+
+The macros are the same ones either way, so you can switch back and forth at any time.
+
 **Import / export** (under the list) copies the picked macro or all of them to the clipboard as text, saves the
 picked one to `config/erebus/macros/`, and imports from the clipboard or from every file in that folder.
 Imported macros come in turned off, renamed if the name is taken, with every value checked, so a shared macro
@@ -207,6 +284,7 @@ does nothing until you've looked at it and turned it on.
 | Auto Sprint | Movement | Holds the sprint key for you, so you sprint whenever the game lets you. Works with toggle sprint; optional food saver and swim switch. |
 | XP Optimizer | Player | Throws experience bottles with a human click rhythm (wandering click speed, Gaussian jitter) and stops as soon as the XP on its way will finish repairing your mending gear. Hold right-click, or bind it to throw until repaired and turn off. |
 | Auto Totem | Combat | Keeps a totem in your offhand with a random, ping-adjusted delay, by real key presses and cursor moves; Smart mode reacts to crystals, anchors, beds, falls and maces, not just low health. Ported from Nyx. |
+| Auto Pot | Combat | Throws splash potions at your feet: Instant Health at a health threshold and the buffs you pick before they run out. Looks down by mouse movement, throws with use clicks, then puts the view and slot back; brings potions from the inventory into the hotbar. Gaussian timing and chance rolls throughout. |
 | Auto Safe Anchor | Combat | One press: places a respawn anchor where you look, charges it, puts a shield block between you and the blast, detonates it, then turns off. Hold the key to spam anchors instead: no shield, and Anti suicide is ignored. Ported from Mist. |
 | Crystal Aura | Combat | Places and breaks end crystals on nearby opponents from one view per spot, predicting where the server will have them when each click lands and timing breaks around their hurt time (double pops). Remove on hit places the next crystal without waiting for the server. |
 | Crystal Guard | Combat | Defends you against the opponent's crystals: when a crystal spot near you could hurt you badly, it places obsidian where it cuts the blast the most (planned against every spot at once, counting the new spots its own blocks create), or raises a shield turned towards the danger when blocks can't make you safe. Inspired by Nyx's Ledge Guard. |
@@ -231,8 +309,8 @@ navigator integration and editable block lists were not ported.
 
 ## Combat modules and simulated input
 
-Auto Safe Anchor, Anchor Aura, Crystal Aura, Crystal Guard, Auto Pearl, Aim Assist, Aim Lock, Trigger Bot, Auto P Crit, W Tap, Auto Clicker,
-Hit Select and Auto Sprint never build
+Auto Safe Anchor, Anchor Aura, Crystal Aura, Crystal Guard, Auto Pearl, Auto Pot, Aim Assist, Aim Lock, Trigger Bot, Auto P Crit, W Tap,
+Auto Clicker, Hit Select and Auto Sprint never build
 interactions or packets themselves. Almost everything they do is simulated input that the game then handles exactly like a
 player's:
 
@@ -335,8 +413,18 @@ while one of ours stands there (or a place or break is still on its way), that c
 the server does it (sprint and Knockback hits included, and the opponent's knockback resistance from
 their armor), so spots are rated where the opponent will be in the air when each crystal goes off. A
 spot that needs no turn, and existing obsidian, are preferred while they're up; the hit gets one free
-obsidian block when no existing base will do. In testing, the first crystal broke about 5 ticks after
-the sword hit.
+obsidian block when no existing base will do. The block the opponent was standing on, or the cell they
+stood in, counts as a spot too, though their body is still in it when you hit: the click waits until
+the knock-up has carried them out of it, already turned to it, and lets go at once if they don't leave
+it after all (a W-tap or a strafe back). Each tick of that wait costs the spot a little in the rating.
+A click into the opponent's body would be refused by the server, so where they are when a click lands
+follows what they do: they keep walking until the knockback reaches them (after their ping), their
+flight starts from where those steps took them, and their keys stay theirs in the air (a strafe goes on,
+or turns back). A click goes only once the spot is clear whichever they do, and, against an opponent
+with a ping or on a jittery connection, on the ticks either side of its arrival too, as the server can
+be a tick off. In testing, the first crystal broke about 5 ticks after the sword hit on an obsidian
+floor, and against an opponent strafing at 120 ms ping the first crystal click was refused in 3 fights
+of 24, where 0.9.11 had it refused in every one.
 
 **Standing down for your own hit.** Switching to a sword, axe, spear, trident or mace yourself (by its
 number key or the scroll wheel) makes it stop at once: the camera and the hotbar go back to you, and it
@@ -360,7 +448,11 @@ dashboard first), and pressing Up at Max or Down at Gentle says it's already the
 **Where the server has them.** Opponents are tracked by the position the server last sent (not where
 the client is still drawing them), their speed between updates, and when they were last hurt. Each
 click is rated for the moment it reaches the server, using your measured latency (below) and, for a
-player, their own ping from the tab list.
+player, their own ping from the tab list. The server sends a player's position only every second tick,
+one or two moves at a time, so speed measured between two updates is unreliable. During your hit's
+knock-up, the flight worked out from the hit is therefore followed for as long as the server's updates
+agree with it. Each update corrects the path's position, and the measured speed is used only when the
+updates don't fit the path.
 
 **Damage model.** The game's own explosion formula: exposure from the same ray grid the server uses,
 then difficulty (players only), a raised shield facing the blast, the hurt time, armor and toughness,
@@ -378,7 +470,13 @@ game exactly: the block above the base must be air, and nothing may stand in the
 they're on and the blocks just below it (never bases above their feet) and never further than the
 game's own reach. The spot in use is rated again every tick, kept down to two-thirds of **Min damage**
 (half while they're in the air), and swapped for another only when that one is better by **Switch if
-better by** or kills when this one doesn't, never during a hit's knock-up.
+better by** or kills when this one doesn't. During a hit's knock-up there's one such check only: when
+the server first shows the opponent moving, before anything has been clicked for the spot. The spot was
+chosen from the hit's knockback alone, and a strafe or a W-tap can change where they go. Right after a
+hit it rates more spots in full than at other times (the hit's search is the one everything rests on),
+and it judges a view of a spot by where the opponent will be at the click, not where they stand now.
+If the opponent steps between the camera and the spot, it looks for another view of the same spot at
+once.
 
 **Remove on hit, and ghosts.** With **Remove on hit** on (default), a crystal you hit is taken out of
 your own world as soon as the attack packet is sent, so the next crystal is placed the next tick
@@ -1015,7 +1113,62 @@ Keeps a totem in your offhand, as you would by hand (ported from Nyx's Smarter A
   closes it), so a twitch can't drag the hover onto another slot and have swap-hands land on the wrong item. If it
   was your own inventory that was already open, the cursor goes back where you had it afterwards. If something ends
   up on the cursor mid-swap (you clicked a slot), it backs out and closes the inventory it opened instead of pressing.
+- **Your keys can't move your items while it works.** In an open inventory a number key swaps the hovered slot with
+  that hotbar slot, so pressing 3 to pull your sword out mid-swap used to move the sword into the inventory. From the
+  moment it opens the inventory until it's done, your number keys, swap-hands, drop, pick and mouse clicks are kept
+  off it (Escape and the inventory key still close it), and a number key you pressed is picked as soon as the
+  inventory closes: press 3 and you're holding the sword in slot 3 when it's over.
 - **Pop alerts** say how many totems are left.
+
+## Auto Pot
+
+Throws splash potions at your feet for you: Instant Health when your health gets low, and the buffs
+you tick (Strength, Speed and Fire Resistance by default; also Regeneration, Resistance, Jump Boost,
+Invisibility, Night Vision, Water Breathing, Slow Falling) when they run out or are about to. Only
+splash potions are ever used: drinkable and lingering ones are left alone.
+
+- **Real input only.** The camera turns down by simulated mouse movement, the potion's slot is
+  picked with its number key, each potion is thrown with a use click, and afterwards your slot and
+  view go back where they were (moving the mouse yourself cancels the turn back). It throws as soon as
+  the view is past **Throw from** (80°) on its way down, and holds the camera there while it throws
+  several in a row.
+- **Healing.** At or below **Health** (10 half hearts by default, with **Health jitter** drawn again
+  after each go) it throws enough potions to get back to about **Heal to**, counting 4 for Healing and
+  8 for Healing II, up to **Max per go**. It waits for its own potion to land and the health to
+  show before deciding again, so it never throws a second go for the same drop.
+- **Buffs** are thrown again **Refresh at** seconds before they run out (with **Refresh jitter**). An
+  infinite effect (a beacon's) is left alone. While it's healing anyway it also throws any buff due
+  within 15 seconds (**Buffs with healing**). **Only near players** keeps buffs for fights. Potions
+  carrying a harmful effect too (Turtle Master's Slowness) are skipped unless you allow
+  **side effects**.
+- **Refill.** A potion that's due but not in the hotbar is brought in from the inventory first: your
+  inventory key, the cursor eased onto the potion, the hotbar key for a free slot, the inventory key
+  again, with the cursor held while it works. Your number keys and clicks are kept off the inventory meanwhile (they'd
+  act on the slot under the cursor); a number key you pressed is the slot it goes back to afterwards. If the hotbar is full it waits until a throw empties a
+  slot and brings the next one in then, with the camera still down. **Keep stocked** also does this
+  while nothing is due, so one potion of each kind you use is always ready. **Refill slot** names a
+  hotbar slot potions always go into (whatever is there moves to the potion's place); 0 uses only
+  empty slots.
+- **Timing and chance.** Every pause is a Gaussian draw inside a range you set: **Reaction**,
+  **Switch pause**, **Throw gap**, **Return pause**, **Cooldown**, **Recheck**, and the inventory's
+  **Open pause**, **Cursor time** and **Close pause**. Most draws land near the middle of the range
+  and the ends are rare. **Heal chance** and **Buff chance** roll each time a potion is due; a miss
+  rolls again after **Recheck**. The camera's resting point gets **Aim jitter**, and each go varies
+  the **Turn speed** a little.
+- **Safe clicks.** Standing on a block a click would use (a chest, door, trapdoor, respawn anchor...)
+  it holds sneak for the throw, so the potion is thrown and the block is left alone. While you hold
+  right-click to block or eat, the use key is kept up during the throws (otherwise the game would
+  throw a potion every four ticks on its own) and given back afterwards, so you're blocking again
+  straight after. It waits for you to stop eating or blocking unless **Interrupt eating and
+  blocking** is on, or your health is at or below **Take over below**.
+- **Sharing the hands.** It waits while another module is using the controls. At or below **Take
+  over below** (6) it takes them, but never from Auto Totem, whose swap goes first.
+
+In testing, damage down to 7 or 8 health was healed back to full with two Healing II potions (one of
+them brought in from the inventory) in about a second, and the view came back to its exact angle.
+Standing on a chest, the chest didn't open. Holding a shield up, it threw exactly the two potions it
+planned, and the shield came back up afterwards. Strength II was thrown again 3 seconds before it ran
+out, and arrived at 1796 of its 1800 ticks.
 
 ## Trigger Bot
 
@@ -1298,6 +1451,7 @@ Settings are saved to `config/erebus/` when you close the dashboard or the game:
 - `client.json`: client preferences
 - `modules.json`: which modules are on, their keybinds and settings
 - `macros.json`: your macros: their triggers, flags and steps (and `macros/` for exported ones)
+- `shared/`: settings saved with Share settings, and the backups made before each import
 
 Maps live in `.minecraft/erebus/maps/<server>/<dimension>/`: 512x512-block PNG tiles, markers and
 waypoints.
@@ -1338,5 +1492,6 @@ src/main/java/dev/erebus/client/
   util/                  explosion damage estimate
   config/                JSON persistence
   notify/                toast notifications
+  terminal/              the Terminal page's commands, parsing and scrollback
 tools/build_font.py      builds Erebus Sans from Geist
 ```

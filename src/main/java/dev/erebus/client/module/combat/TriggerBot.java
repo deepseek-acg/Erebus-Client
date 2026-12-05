@@ -158,7 +158,7 @@ public final class TriggerBot extends Module {
         weaponsOnly = add(new BoolSetting("Weapon only", "Only click with a sword, axe, spear, mace or trident in hand.", true));
         group("Targets");
         mobs = add(new BoolSetting("Target mobs", "Hostile mobs count too (players always do).", false));
-        friends = add(new TextSetting("Friends", "Names never clicked for, separated by commas.", "", 256));
+        friends = add(new TextSetting("Friends", "Names never clicked for, separated by commas.", "", 256).personal());
         ignoreTeam = add(new BoolSetting("Ignore teammates", "Skip players on your scoreboard team. Name colour isn't used: most servers "
                 + "colour names by rank, which would make everyone of your rank a teammate.", true));
         ignoreInvisible = add(new BoolSetting("Ignore invisible", "Skip players you can't see (invisibility).", false));

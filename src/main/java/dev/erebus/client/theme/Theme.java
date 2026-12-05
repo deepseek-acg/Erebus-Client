@@ -25,6 +25,12 @@ public final class Theme {
     public boolean blur;
     public boolean textShadow;
     public boolean animations = true;
+    /**
+     * A light theme (dark text on a pale background): the translucent tracks and inputs are tinted dark instead of
+     * light, or they would vanish into the background. Not saved: only built-in screens set it (the Macro Editor's
+     * ELI5 mode).
+     */
+    public boolean light;
     /** Use Erebus Sans instead of Minecraft's font. */
     public boolean customFont = true;
     /** Animated backdrop drawn behind the dashboard. */
@@ -130,12 +136,12 @@ public final class Theme {
 
     /** Background of tracks, inputs and secondary buttons. */
     public int track() {
-        return 0x22FFFFFF;
+        return light ? 0x16000000 : 0x22FFFFFF;
     }
 
     /** Recessed background for text inputs. */
     public int inset() {
-        return 0x59000000;
+        return light ? 0xFFFFFFFF : 0x59000000;
     }
 
     /** Text drawn on top of the accent color. */

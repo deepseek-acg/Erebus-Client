@@ -1,0 +1,675 @@
+package dev.erebus.client.terminal;
+
+import dev.erebus.client.Erebus;
+import dev.erebus.client.hud.HudElement;
+import dev.erebus.client.hud.HudManager;
+import dev.erebus.client.input.CursorLock;
+import dev.erebus.client.input.InputLock;
+import dev.erebus.client.input.MouseSim;
+import dev.erebus.client.input.SlotGuard;
+import dev.erebus.client.macro.Macro;
+import dev.erebus.client.macro.Macros;
+import dev.erebus.client.module.Category;
+import dev.erebus.client.module.Module;
+import dev.erebus.client.notify.Notifications;
+import dev.erebus.client.setting.BoolSetting;
+import dev.erebus.client.setting.KeybindSetting;
+import dev.erebus.client.setting.ModeSetting;
+import dev.erebus.client.setting.Setting;
+import dev.erebus.client.util.Pops;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.SharedConstants;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.PlayerInfo;
+import net.minecraft.client.multiplayer.ServerData;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.util.Util;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.EntityHitResult;
+import net.minecraft.world.phys.HitResult;
+import org.lwjgl.glfw.GLFW;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * The terminal's built-in commands. They read the game (player, inventory, nearby players, the crosshair, the server,
+ * performance, which module has the hands) and change Erebus's own state (modules, settings, binds, HUD, macros,
+ * config). None of them sends a packet or acts in the world.
+ */
+final class Commands {
+    private Commands() {
+    }
+
+    private static Minecraft mc() {
+        return Minecraft.getInstance();
+    }
+
+    private static void add(String name, List<String> aliases, String args, String description, String details,
+                            Command.Run run, Command.Complete complete) {
+        Terminal.register(new Command(name, aliases, args, description, details, run, complete));
+    }
+
+    static void registerAll() {
+        // ---------------------------------------------------------------- the terminal itself
+        add("help", List.of("?"), "[command]", "List the commands, or explain one.", "", Commands::help,
+                rest -> rest.contains(" ") ? List.of() : commandNames(rest));
+        add("clear", List.of("cls"), "", "Clear the screen (Ctrl+L does too).", "", (a, o) -> Terminal.clear(), null);
+        add("history", List.of(), "", "The commands typed so far.", "", (a, o) -> {
+            List<String> h = Terminal.history();
+            if (h.isEmpty()) o.dim("Nothing typed yet.");
+            for (int i = 0; i < h.size(); i++) o.row(String.valueOf(i + 1), h.get(i));
+        }, null);
+        add("echo", List.of(), "<text>", "Print the text.", "", (a, o) -> o.line(a.rest()), null);
+        add("copy", List.of(), "", "Copy everything on the screen to the clipboard.", "", (a, o) -> {
+            StringBuilder b = new StringBuilder();
+            for (Terminal.Line l : Terminal.lines()) b.append(l.text().replace('\t', ' ')).append('\n');
+            mc().keyboardHandler.setClipboard(b.toString());
+            o.ok("Copied " + Terminal.lines().size() + " lines.");
+        }, null);
+
+        // ---------------------------------------------------------------- about
+        add("version", List.of("ver", "about"), "", "Erebus, Minecraft, Fabric and Java versions.", "", (a, o) -> {
+            String loader = FabricLoader.getInstance().getModContainer("fabricloader")
+                    .map(c -> c.getMetadata().getVersion().getFriendlyString()).orElse("?");
+            o.row("Erebus", Erebus.VERSION);
+            o.row("Minecraft", SharedConstants.getCurrentVersion().name());
+            o.row("Fabric Loader", loader);
+            o.row("Java", System.getProperty("java.version") + " (" + System.getProperty("java.vendor") + ")");
+            o.row("Mods loaded", FabricLoader.getInstance().getAllMods().size());
+            o.row("Modules", Erebus.modules().all().size());
+        }, null);
+
+        // ---------------------------------------------------------------- modules and settings
+        add("modules", List.of("mods", "ls"), "[category | on | off | text]", "List the modules, all or some.",
+                "With a category (combat, render...), only those; on or off, only the ones on or off; any other text "
+                        + "searches the names.", Commands::modules,
+                rest -> Parse.words(rest, categoryWords()));
+        add("toggle", List.of("t"), "<module>", "Turn a module on or off.", "",
+                (a, o) -> {
+                    Module m = a.module();
+                    m.toggle();
+                    state(o, m);
+                }, Commands::completeModule);
+        add("enable", List.of("on"), "<module>", "Turn a module on.", "",
+                (a, o) -> {
+                    Module m = a.module();
+                    m.setEnabled(true);
+                    state(o, m);
+                }, Commands::completeModule);
+        add("disable", List.of("off"), "<module>", "Turn a module off.", "",
+                (a, o) -> {
+                    Module m = a.module();
+                    m.setEnabled(false);
+                    state(o, m);
+                }, Commands::completeModule);
+        add("info", List.of("settings"), "<module>", "A module's description, state, key and every setting.", "",
+                Commands::info, Commands::completeModule);
+        add("get", List.of(), "<module> <setting>", "One setting's value, and what it takes.", "", (a, o) -> {
+            Module m = a.module();
+            Setting<?> s = a.setting(m.settings(), m.name);
+            o.row(m.name + " › " + s.name, show(s));
+            o.dim("Takes " + Parse.kind(s) + ". Default: " + showDefault(s) + ".");
+            if (!s.description.isEmpty()) o.dim(s.description);
+        }, rest -> completeSetting(rest, false));
+        add("set", List.of(), "<module> <setting> <value>", "Change a setting.",
+                "Values: on/off (or toggle) for switches, a number for sliders, \"low high\" for ranges, a mode's "
+                        + "name, a color like #7457F5, a key name or none, or text.", (a, o) -> {
+                    Module m = a.module();
+                    Setting<?> s = a.setting(m.settings(), m.name);
+                    if (s instanceof KeybindSetting) throw Args.fail("Use bind " + m.name + " <key> for keys.");
+                    String problem = Parse.set(s, a.rest(), Commands::keyCode);
+                    if (problem != null) throw Args.fail(problem);
+                    o.ok(m.name + " › " + s.name + " = " + show(s));
+                    String asked = Parse.outside(s, a.rest());
+                    if (asked != null) o.warn(asked);
+                }, rest -> completeSetting(rest, true));
+        add("reset", List.of(), "<module> [setting]", "Put a setting, or all of a module's settings, back to default.",
+                "The module's key and whether it's on are left alone.", (a, o) -> {
+                    Module m = a.module();
+                    if (a.empty()) {
+                        for (Setting<?> s : m.settings()) if (!(s instanceof KeybindSetting)) s.reset();
+                        o.ok(m.name + ": every setting back to default.");
+                        return;
+                    }
+                    Setting<?> s = a.setting(m.settings(), m.name);
+                    s.reset();
+                    o.ok(m.name + " › " + s.name + " = " + show(s));
+                }, rest -> completeSetting(rest, false));
+        add("bind", List.of(), "<module> [key | none]", "Show or change the key that toggles a module.",
+                "Key names as the game shows them: R, F4, Right Shift, Keypad 1... Short forms like rshift, lalt, "
+                        + "esc and kp1 work too.", (a, o) -> {
+                    Module m = a.module();
+                    if (a.empty()) {
+                        o.row(m.name, m.keybind.isBound() ? m.keybind.keyName() : "no key");
+                        return;
+                    }
+                    String k = a.rest();
+                    Integer code = k.equalsIgnoreCase("none") ? Integer.valueOf(KeybindSetting.NONE) : keyCode(k);
+                    if (code == null) throw Args.fail("\"" + k + "\" isn't a key name.");
+                    m.keybind.set(code);
+                    o.ok(m.name + (m.keybind.isBound() ? " toggles with " + m.keybind.keyName() : " has no key now") + ".");
+                }, Commands::completeModule);
+
+        // ---------------------------------------------------------------- HUD, macros, config
+        add("hud", List.of(), "[list | on <element> | off <element> | preset [name] | reset]",
+                "List the HUD elements, turn one on or off, apply a preset, or reset the layout.", "", Commands::hud,
+                Commands::completeHud);
+        add("macros", List.of("macro"), "[list | run <name> | stop [name] | vars]",
+                "List the macros, run or stop one, or show the macro variables.", "", Commands::macros,
+                Commands::completeMacros);
+        add("config", List.of("cfg"), "[save | load | folder]", "Save the settings now, load them again from disk, or "
+                + "open the config folder.", "Load reads config/erebus again and replaces what's set now.", (a, o) -> {
+                    Path dir = FabricLoader.getInstance().getConfigDir().resolve("erebus");
+                    switch (a.word().toLowerCase(Locale.ROOT)) {
+                        case "", "path" -> o.row("Config", dir.toAbsolutePath());
+                        case "save" -> {
+                            Erebus.config().save();
+                            o.ok("Saved to " + dir.toAbsolutePath());
+                        }
+                        case "load", "reload" -> {
+                            Erebus.config().load();
+                            o.ok("Loaded from " + dir.toAbsolutePath());
+                        }
+                        case "folder", "open" -> {
+                            Util.getPlatform().openPath(dir);
+                            o.ok("Opened " + dir.toAbsolutePath());
+                        }
+                        default -> throw Args.usage("save, load or folder?");
+                    }
+                }, rest -> Parse.words(rest, List.of("save", "load", "folder")));
+        add("notify", List.of(), "<text>", "Show a test notification.", "", (a, o) -> {
+            if (a.empty()) throw Args.usage("What should it say?");
+            Notifications.info("Terminal", a.rest());
+            o.ok("Sent.");
+        }, null);
+        add("log", List.of("logs"), "[lines]", "The latest Erebus lines from the game log (logs/latest.log).",
+                "Lines from Erebus's own logger: its warnings and errors. Up to 200 lines; 20 by default.", Commands::log, null);
+
+        // ---------------------------------------------------------------- the game
+        add("player", List.of("me", "pos"), "", "Where you are and how you're doing.", "", Commands::player, null);
+        add("inv", List.of("inventory", "hotbar"), "", "Your hotbar, offhand and armor, and how many totems you have.", "",
+                Commands::inv, null);
+        add("near", List.of("players"), "[radius]", "Players around you: distance, health, what they hold, pops.",
+                "Within 64 blocks by default (up to 256), nearest first.", Commands::near, null);
+        add("target", List.of("look"), "", "What the crosshair is on.", "", Commands::target, null);
+        add("server", List.of(), "", "The server: address, brand, players, your ping.", "", Commands::server, null);
+        add("perf", List.of("fps"), "", "Frame rate, memory and what's loaded.", "", Commands::perf, null);
+        add("locks", List.of("input"), "", "Who has the hands, the cursor and the inventory right now.",
+                "The modules share one set of hands (keys and mouse): this shows which one holds them, who holds the cursor "
+                        + "in an inventory, whether the player's slot keys are held back, and whether the camera is being turned.",
+                Commands::locks, null);
+    }
+
+    // ===================================================================================================== terminal
+
+    private static List<String> commandNames(String rest) {
+        List<String> names = new ArrayList<>();
+        for (Command c : Terminal.commands()) names.add(c.name);
+        return Parse.words(rest, names);
+    }
+
+    private static void help(Args a, Terminal.Out o) {
+        if (!a.empty()) {
+            String n = a.word();
+            Command c = Terminal.command(n);
+            if (c == null) throw Args.fail("No command \"" + n + "\".");
+            o.head(c.usage());
+            o.line(c.description);
+            if (!c.details.isEmpty()) o.dim(c.details);
+            if (!c.aliases.isEmpty()) o.dim("Also: " + String.join(", ", c.aliases));
+            return;
+        }
+        o.head("Commands");
+        for (Command c : Terminal.commands()) o.row(c.name, c.description);
+        o.dim("help <command> shows what a command takes. Module and setting names can have spaces (set auto totem "
+                + "mode smart) or not (set autototem mode smart).");
+    }
+
+    // ===================================================================================================== modules
+
+    private static List<String> categoryWords() {
+        List<String> w = new ArrayList<>();
+        for (Category c : Category.values()) w.add(c.label.toLowerCase(Locale.ROOT));
+        w.add("on");
+        w.add("off");
+        return w;
+    }
+
+    private static void modules(Args a, Terminal.Out o) {
+        String filter = a.rest().toLowerCase(Locale.ROOT);
+        Category cat = null;
+        for (Category c : Category.values()) if (c.label.equalsIgnoreCase(filter)) cat = c;
+        int shown = 0, on = 0;
+        for (Module m : Erebus.modules().all()) {
+            boolean keep = filter.isEmpty() || (cat != null ? m.category == cat
+                    : filter.equals("on") ? m.isEnabled()
+                    : filter.equals("off") ? !m.isEnabled()
+                    : Parse.compact(m.name).contains(Parse.compact(filter)));
+            if (!keep) continue;
+            shown++;
+            if (m.isEnabled()) on++;
+            String key = m.keybind.isBound() ? " · " + m.keybind.keyName() : "";
+            Terminal.print(m.name + "\t" + (m.isEnabled() ? "on" : "off") + " · " + m.category.label + key,
+                    m.isEnabled() ? Terminal.Kind.OK : Terminal.Kind.OUT);
+        }
+        if (shown == 0) throw Args.fail("No modules match \"" + a.rest() + "\".");
+        o.dim(shown + " modules, " + on + " on.");
+    }
+
+    private static void state(Terminal.Out o, Module m) {
+        if (m.isEnabled()) o.ok(m.name + " is on.");
+        else o.line(m.name + " is off.");
+    }
+
+    private static void info(Args a, Terminal.Out o) {
+        Module m = a.module();
+        o.head(m.name + " · " + m.category.label + " · " + (m.isEnabled() ? "on" : "off"));
+        if (!m.description.isEmpty()) o.dim(m.description);
+        o.row("Key", m.keybind.isBound() ? m.keybind.keyName() : "none");
+        String suffix = m.suffix();
+        if (suffix != null) o.row("Status", suffix);
+        String warning = m.warning();
+        if (warning != null) o.warn(warning);
+        String group = null;
+        for (Setting<?> s : m.settings()) {
+            if (s instanceof KeybindSetting) continue;
+            if (s.group != null && !s.group.equals(group)) {
+                group = s.group;
+                o.head(group);
+            }
+            Terminal.print(s.name + "\t" + show(s) + (s.isVisible() ? "" : "  (hidden now)"),
+                    s.isVisible() ? Terminal.Kind.OUT : Terminal.Kind.DIM);
+        }
+    }
+
+    /** A setting's value, keys by name. */
+    static String show(Setting<?> s) {
+        if (s instanceof KeybindSetting k) return k.isBound() ? k.keyName() : "none";
+        return Parse.format(s);
+    }
+
+    private static String showDefault(Setting<?> s) {
+        Object d = s.defaultValue();
+        if (s instanceof KeybindSetting) return KeybindSetting.keyName((Integer) d);
+        if (d instanceof Boolean b) return b ? "on" : "off";
+        if (d instanceof dev.erebus.client.setting.RangeSetting.Range r) return trim(r.low()) + " " + trim(r.high());
+        if (d instanceof Double v) return trim(v);
+        if (d instanceof Integer c && s instanceof dev.erebus.client.setting.ColorSetting) {
+            return dev.erebus.client.util.Colors.toHex(c, true);
+        }
+        return String.valueOf(d);
+    }
+
+    private static String trim(double d) {
+        return d == Math.rint(d) ? String.valueOf((long) d) : String.format(Locale.ROOT, "%.2f", d);
+    }
+
+    private static List<String> completeModule(String rest) {
+        return Parse.complete(rest, Erebus.modules().all(), Args::names, null);
+    }
+
+    /** Module, then setting, then (with {@code values}) the setting's possible values where there's a short list. */
+    private static List<String> completeSetting(String rest, boolean values) {
+        return Parse.complete(rest, Erebus.modules().all(), Args::names, (m, afterModule) ->
+                Parse.complete(afterModule, settingsOf(m), Args::names, values ? (s, afterSetting) -> {
+                    if (s instanceof BoolSetting) return Parse.words(afterSetting, List.of("on", "off", "toggle"));
+                    if (s instanceof ModeSetting ms) return Parse.words(afterSetting, ms.modes);
+                    return List.of();
+                } : (s, after) -> List.of()));
+    }
+
+    private static List<Setting<?>> settingsOf(Module m) {
+        List<Setting<?>> out = new ArrayList<>();
+        for (Setting<?> s : m.settings()) if (!(s instanceof KeybindSetting)) out.add(s);
+        return out;
+    }
+
+    // ===================================================================================================== keys
+
+    private static final Map<String, Integer> KEY_ALIASES = Map.ofEntries(
+            Map.entry("rshift", GLFW.GLFW_KEY_RIGHT_SHIFT), Map.entry("lshift", GLFW.GLFW_KEY_LEFT_SHIFT),
+            Map.entry("rctrl", GLFW.GLFW_KEY_RIGHT_CONTROL), Map.entry("lctrl", GLFW.GLFW_KEY_LEFT_CONTROL),
+            Map.entry("rcontrol", GLFW.GLFW_KEY_RIGHT_CONTROL), Map.entry("lcontrol", GLFW.GLFW_KEY_LEFT_CONTROL),
+            Map.entry("ralt", GLFW.GLFW_KEY_RIGHT_ALT), Map.entry("lalt", GLFW.GLFW_KEY_LEFT_ALT),
+            Map.entry("esc", GLFW.GLFW_KEY_ESCAPE), Map.entry("del", GLFW.GLFW_KEY_DELETE),
+            Map.entry("ins", GLFW.GLFW_KEY_INSERT), Map.entry("pgup", GLFW.GLFW_KEY_PAGE_UP),
+            Map.entry("pgdn", GLFW.GLFW_KEY_PAGE_DOWN), Map.entry("caps", GLFW.GLFW_KEY_CAPS_LOCK),
+            Map.entry("return", GLFW.GLFW_KEY_ENTER), Map.entry("backtick", GLFW.GLFW_KEY_GRAVE_ACCENT),
+            Map.entry("grave", GLFW.GLFW_KEY_GRAVE_ACCENT));
+
+    /** A key's code from its name (as the game shows it, a short form, or the GLFW number); null if it isn't one. */
+    static Integer keyCode(String name) {
+        String n = Parse.compact(name);
+        if (n.isEmpty()) return null;
+        if (KEY_ALIASES.containsKey(n)) return KEY_ALIASES.get(n);
+        if (n.matches("kp\\d")) return GLFW.GLFW_KEY_KP_0 + (n.charAt(2) - '0');
+        if (name.strip().length() == 1) { // a letter, digit or symbol: the key that types it on this layout
+            char c = Character.toUpperCase(name.strip().charAt(0));
+            if (c >= 'A' && c <= 'Z') return GLFW.GLFW_KEY_A + (c - 'A');
+            if (c >= '0' && c <= '9') return GLFW.GLFW_KEY_0 + (c - '0');
+        }
+        for (int code = GLFW.GLFW_KEY_SPACE; code <= GLFW.GLFW_KEY_LAST; code++) {
+            String shown = KeybindSetting.keyName(code);
+            if (shown != null && Parse.compact(shown).equals(n)) return code;
+        }
+        if (n.matches("\\d{2,3}")) { // a raw GLFW key number
+            int code = Integer.parseInt(n);
+            if (code >= GLFW.GLFW_KEY_SPACE && code <= GLFW.GLFW_KEY_LAST) return code;
+        }
+        return null;
+    }
+
+    // ===================================================================================================== HUD
+
+    private static HudElement element(Args a) {
+        if (a.empty()) throw Args.usage("Which element?");
+        Parse.Match<HudElement> m = Parse.match(a.rest(), Erebus.hud().all(), e -> List.of(e.name, e.id));
+        if (m == null) {
+            List<String> names = new ArrayList<>();
+            for (HudElement e : Erebus.hud().all()) {
+                names.add(e.name);
+                names.add(e.id);
+            }
+            String near = Parse.closest(a.rest(), names);
+            throw Args.fail("No HUD element \"" + a.rest() + "\"." + (near != null ? " Did you mean " + near + "?" : " Type hud for the list."));
+        }
+        return m.item();
+    }
+
+    private static void hud(Args a, Terminal.Out o) {
+        HudManager hud = Erebus.hud();
+        switch (a.word().toLowerCase(Locale.ROOT)) {
+            case "", "list", "ls" -> {
+                for (HudElement e : hud.all()) {
+                    Terminal.print(e.name + "\t" + (e.isEnabled() ? "on" : "off") + " · " + e.id + " · "
+                            + Math.round(e.scale.get() * 100) + "%", e.isEnabled() ? Terminal.Kind.OK : Terminal.Kind.OUT);
+                }
+                o.dim("Preset: " + (hud.preset() != null ? hud.preset() : "custom"));
+            }
+            case "on", "show", "enable" -> {
+                HudElement e = element(a);
+                hud.setEnabled(e, true);
+                o.ok(e.name + " is shown.");
+            }
+            case "off", "hide", "disable" -> {
+                HudElement e = element(a);
+                hud.setEnabled(e, false);
+                o.ok(e.name + " is hidden.");
+            }
+            case "preset" -> {
+                if (a.empty()) {
+                    o.row("Presets", String.join(", ", HudManager.PRESETS.keySet()));
+                    return;
+                }
+                String want = null;
+                for (String p : HudManager.PRESETS.keySet()) if (p.equalsIgnoreCase(a.rest())) want = p;
+                if (want == null) throw Args.fail("No preset \"" + a.rest() + "\": " + String.join(", ", HudManager.PRESETS.keySet()) + ".");
+                hud.applyPreset(want);
+                o.ok("Applied the " + want + " preset.");
+            }
+            case "reset" -> {
+                hud.resetLayout();
+                o.ok("Every element is back in its default place and size.");
+            }
+            default -> throw Args.usage("list, on, off, preset or reset?");
+        }
+    }
+
+    private static List<String> completeHud(String rest) {
+        int sp = rest.indexOf(' ');
+        if (sp < 0) return Parse.words(rest, List.of("list", "on", "off", "preset", "reset"));
+        String sub = rest.substring(0, sp).toLowerCase(Locale.ROOT);
+        String after = rest.substring(sp + 1);
+        List<String> out = new ArrayList<>();
+        List<String> found = switch (sub) {
+            case "on", "off", "show", "hide" -> Parse.complete(after, Erebus.hud().all(), e -> List.of(e.name, e.id), null);
+            case "preset" -> Parse.words(after, HudManager.PRESETS.keySet());
+            default -> List.of();
+        };
+        for (String f : found) out.add(rest.substring(0, sp + 1) + f);
+        return out;
+    }
+
+    // ===================================================================================================== macros
+
+    private static Macro macro(Args a) {
+        if (a.empty()) throw Args.usage("Which macro?");
+        Parse.Match<Macro> m = Parse.match(a.rest(), Macros.all(), mac -> List.of(mac.name));
+        if (m == null) throw Args.fail("No macro called \"" + a.rest() + "\". Type macros for the list.");
+        return m.item();
+    }
+
+    private static void macros(Args a, Terminal.Out o) {
+        switch (a.word().toLowerCase(Locale.ROOT)) {
+            case "", "list", "ls" -> {
+                if (Macros.all().isEmpty()) o.dim("No macros yet. Make one in Client › Macro Editor.");
+                for (Macro m : Macros.all()) {
+                    String state = Macros.running(m) ? "running" : m.enabled ? "on" : "off";
+                    String key = m.key != KeybindSetting.NONE ? " · " + KeybindSetting.keyName(m.key) : "";
+                    Terminal.print(m.name + "\t" + state + " · " + m.trigger.label + key + " · " + m.steps.size() + " steps",
+                            Macros.running(m) ? Terminal.Kind.OK : Terminal.Kind.OUT);
+                }
+            }
+            case "run", "start" -> {
+                Macro m = macro(a);
+                Macros.request(m);
+                o.ok("Running " + m.name + " (it starts once the menu is closed: macros pause while a screen is open).");
+            }
+            case "stop" -> {
+                if (a.empty()) {
+                    Macros.stopAll();
+                    o.ok("Stopped every macro.");
+                    return;
+                }
+                Macro m = macro(a);
+                Macros.stop(m);
+                o.ok("Stopped " + m.name + ".");
+            }
+            case "vars", "variables" -> {
+                Map<String, Double> vars = Macros.vars();
+                if (vars.isEmpty()) o.dim("No variables set.");
+                for (Map.Entry<String, Double> e : vars.entrySet()) o.row(e.getKey(), trim(e.getValue()));
+            }
+            default -> throw Args.usage("list, run, stop or vars?");
+        }
+    }
+
+    private static List<String> completeMacros(String rest) {
+        int sp = rest.indexOf(' ');
+        if (sp < 0) return Parse.words(rest, List.of("list", "run", "stop", "vars"));
+        String sub = rest.substring(0, sp).toLowerCase(Locale.ROOT);
+        if (!sub.equals("run") && !sub.equals("stop")) return List.of();
+        List<String> out = new ArrayList<>();
+        for (String f : Parse.complete(rest.substring(sp + 1), Macros.all(), m -> List.of(m.name), null)) {
+            out.add(rest.substring(0, sp + 1) + f);
+        }
+        return out;
+    }
+
+    // ===================================================================================================== log
+
+    private static void log(Args a, Terminal.Out o) {
+        int n = a.integer(20, 1, 200);
+        // the game writes its log under the folder it was started in, which is the game folder for the launcher
+        Path file = Path.of("logs", "latest.log").toAbsolutePath();
+        if (!Files.isRegularFile(file)) file = FabricLoader.getInstance().getGameDir().resolve("logs").resolve("latest.log");
+        if (!Files.isRegularFile(file)) throw Args.fail("There's no game log at " + file + ".");
+        List<String> lines;
+        try {
+            lines = Files.readAllLines(file, StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw Args.fail("Couldn't read " + file + ": " + e.getMessage());
+        }
+        List<String> ours = new ArrayList<>();
+        for (int i = 0; i < lines.size(); i++) {
+            String l = lines.get(i);
+            if (!l.contains("(Erebus)") && !l.contains("/Erebus]") && !l.contains("[Erebus")) continue;
+            ours.add(l);
+            // a stack trace's lines follow the line that logged it
+            while (i + 1 < lines.size() && (lines.get(i + 1).startsWith("\t") || lines.get(i + 1).startsWith("Caused by"))) {
+                ours.add(lines.get(++i));
+            }
+        }
+        if (ours.isEmpty()) {
+            o.dim("Nothing from Erebus in " + file.getFileName() + " this session.");
+            return;
+        }
+        for (String l : ours.subList(Math.max(0, ours.size() - n), ours.size())) {
+            Terminal.print(l, l.contains("ERROR") || l.startsWith("\t") || l.startsWith("Caused by") ? Terminal.Kind.ERROR
+                    : l.contains("WARN") ? Terminal.Kind.WARN : Terminal.Kind.OUT);
+        }
+    }
+
+    // ===================================================================================================== game
+
+    private static Player player() {
+        if (mc().player == null || mc().level == null) throw Args.fail("Not in a world.");
+        return mc().player;
+    }
+
+    private static String f1(double d) {
+        return String.format(Locale.ROOT, "%.1f", d);
+    }
+
+    private static String item(ItemStack s) {
+        if (s.isEmpty()) return "empty";
+        String n = s.getHoverName().getString() + (s.getCount() > 1 ? " ×" + s.getCount() : "");
+        if (s.isDamageableItem()) n += " (" + (s.getMaxDamage() - s.getDamageValue()) + "/" + s.getMaxDamage() + ")";
+        return n;
+    }
+
+    private static void player(Args a, Terminal.Out o) {
+        Player p = player();
+        BlockPos b = p.blockPosition();
+        o.row("Position", f1(p.getX()) + ", " + f1(p.getY()) + ", " + f1(p.getZ()) + "  (block " + b.getX() + " " + b.getY() + " " + b.getZ() + ")");
+        o.row("Dimension", p.level().dimension().identifier().toString());
+        o.row("Facing", f1(net.minecraft.util.Mth.wrapDegrees(p.getYRot())) + "° yaw, " + f1(p.getXRot()) + "° pitch, " + p.getDirection().getName());
+        o.row("Health", f1(p.getHealth()) + " / " + f1(p.getMaxHealth()) + (p.getAbsorptionAmount() > 0 ? " + " + f1(p.getAbsorptionAmount()) + " absorption" : ""));
+        o.row("Food", p.getFoodData().getFoodLevel() + ", saturation " + f1(p.getFoodData().getSaturationLevel()));
+        o.row("Armor", p.getArmorValue() + " points");
+        o.row("Experience", "level " + p.experienceLevel);
+        o.row("Speed", f1(Erebus.hud().speedKmh()) + " km/h" + (p.onGround() ? ", on the ground" : ", in the air")
+                + (p.fallDistance > 0 ? ", falling " + f1(p.fallDistance) : ""));
+        o.row("Slot", (p.getInventory().getSelectedSlot() + 1) + ": " + item(p.getMainHandItem()));
+        o.row("Pops", Pops.count(p));
+        if (mc().gameMode != null) o.row("Game mode", mc().gameMode.getPlayerMode().getName());
+        if (!p.getActiveEffects().isEmpty()) {
+            List<String> fx = new ArrayList<>();
+            p.getActiveEffects().forEach(e -> fx.add(e.getEffect().value().getDisplayName().getString() + " " + (e.getAmplifier() + 1)
+                    + (e.isInfiniteDuration() ? "" : " " + e.getDuration() / 20 + "s")));
+            o.row("Effects", String.join(", ", fx));
+        }
+    }
+
+    private static void inv(Args a, Terminal.Out o) {
+        Player p = player();
+        int selected = p.getInventory().getSelectedSlot();
+        for (int i = 0; i < 9; i++) {
+            Terminal.print((i + 1) + (i == selected ? " (held)" : "") + "\t" + item(p.getInventory().getItem(i)),
+                    i == selected ? Terminal.Kind.OK : Terminal.Kind.OUT);
+        }
+        o.row("Offhand", item(p.getOffhandItem()));
+        for (EquipmentSlot s : new EquipmentSlot[]{EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET}) {
+            o.row(s.getName().substring(0, 1).toUpperCase(Locale.ROOT) + s.getName().substring(1), item(p.getItemBySlot(s)));
+        }
+        int totems = 0, crystals = 0, free = 0;
+        for (int i = 0; i < 36; i++) {
+            ItemStack s = p.getInventory().getItem(i);
+            if (s.isEmpty()) free++;
+            if (s.is(Items.TOTEM_OF_UNDYING)) totems += s.getCount();
+            if (s.is(Items.END_CRYSTAL)) crystals += s.getCount();
+        }
+        if (p.getOffhandItem().is(Items.TOTEM_OF_UNDYING)) totems++;
+        o.dim(totems + " totems, " + crystals + " crystals, " + free + " free slots.");
+    }
+
+    private static void near(Args a, Terminal.Out o) {
+        Player me = player();
+        int r = a.integer(64, 1, 256);
+        List<Player> found = new ArrayList<>();
+        for (Player p : mc().level.players()) if (p != me && p.distanceTo(me) <= r) found.add(p);
+        if (found.isEmpty()) {
+            o.dim("Nobody within " + r + " blocks.");
+            return;
+        }
+        found.sort(Comparator.comparingDouble(p -> p.distanceTo(me)));
+        for (Player p : found) {
+            o.row(p.getName().getString(), f1(p.distanceTo(me)) + " m · " + f1(p.getHealth() + p.getAbsorptionAmount()) + " hp · "
+                    + item(p.getMainHandItem()) + (p.getOffhandItem().isEmpty() ? "" : " / " + item(p.getOffhandItem()))
+                    + (Pops.count(p) > 0 ? " · " + Pops.count(p) + " pops" : ""));
+        }
+    }
+
+    private static void target(Args a, Terminal.Out o) {
+        Player me = player();
+        HitResult hit = mc().hitResult;
+        if (hit == null || hit.getType() == HitResult.Type.MISS) {
+            o.dim("Nothing in reach under the crosshair.");
+            return;
+        }
+        double dist = me.getEyePosition().distanceTo(hit.getLocation());
+        if (hit instanceof BlockHitResult b) {
+            BlockPos p = b.getBlockPos();
+            o.row("Block", BuiltInRegistries.BLOCK.getKey(mc().level.getBlockState(p).getBlock()).toString());
+            o.row("At", p.getX() + " " + p.getY() + " " + p.getZ() + ", " + b.getDirection().getName() + " face");
+        } else if (hit instanceof EntityHitResult e) {
+            Entity en = e.getEntity();
+            o.row("Entity", en.getName().getString() + " (" + BuiltInRegistries.ENTITY_TYPE.getKey(en.getType()) + ")");
+            if (en instanceof LivingEntity l) o.row("Health", f1(l.getHealth()) + " / " + f1(l.getMaxHealth()));
+        }
+        o.row("Distance", f1(dist) + " blocks from your eyes");
+    }
+
+    private static void server(Args a, Terminal.Out o) {
+        player();
+        ServerData data = mc().getCurrentServer();
+        if (mc().isLocalServer()) o.row("Server", "singleplayer (integrated server)");
+        else if (data != null) o.row("Server", data.name + " (" + data.ip + ")");
+        var conn = mc().getConnection();
+        if (conn == null) return;
+        if (conn.serverBrand() != null) o.row("Brand", conn.serverBrand());
+        o.row("Players", conn.getOnlinePlayers().size() + " in the tab list");
+        PlayerInfo me = conn.getPlayerInfo(mc().player.getUUID());
+        if (me != null) o.row("Ping", me.getLatency() + " ms");
+    }
+
+    private static void perf(Args a, Terminal.Out o) {
+        Runtime rt = Runtime.getRuntime();
+        long used = (rt.totalMemory() - rt.freeMemory()) >> 20, max = rt.maxMemory() >> 20;
+        o.row("FPS", mc().getFps());
+        o.row("Memory", used + " / " + max + " MB (" + (used * 100 / Math.max(1, max)) + "%)");
+        o.row("Render distance", mc().options.getEffectiveRenderDistance() + " chunks");
+        if (mc().level != null) o.row("Entities", mc().level.getEntityCount());
+        o.row("Window", mc().getWindow().getWidth() + "×" + mc().getWindow().getHeight() + ", GUI scale " + mc().getWindow().getGuiScale());
+        o.row("CPU threads", rt.availableProcessors());
+    }
+
+    private static void locks(Args a, Terminal.Out o) {
+        o.row("Hands", nobody(InputLock.holderName()));
+        o.row("Cursor", nobody(CursorLock.holderName()));
+        o.row("Slot keys", SlotGuard.holderName() == null ? "yours" : "held back by " + SlotGuard.holderName());
+        o.row("Camera", MouseSim.active() ? (MouseSim.returning() ? "turning back" : "being turned")
+                + (MouseSim.holdingCamera() ? ", your mouse held off" : "") : "yours");
+        o.row("Screen", mc().screen == null ? "none" : mc().screen.getClass().getSimpleName());
+        o.dim("The terminal itself is a screen: modules that wait for no screen are waiting now.");
+    }
+
+    private static String nobody(String name) {
+        return name == null ? "free" : name;
+    }
+}

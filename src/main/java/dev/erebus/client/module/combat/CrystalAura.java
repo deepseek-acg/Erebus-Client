@@ -22,6 +22,7 @@ import dev.erebus.client.module.combat.crystal.Rules;
 import dev.erebus.client.module.combat.crystal.SearchContext;
 import dev.erebus.client.module.combat.crystal.SearchResult;
 import dev.erebus.client.module.combat.crystal.Spot;
+import dev.erebus.client.module.combat.crystal.SpotSearch;
 import dev.erebus.client.module.combat.crystal.TargetTrack;
 import dev.erebus.client.module.combat.crystal.TurnModel;
 import dev.erebus.client.module.combat.crystal.ViewSolver;
@@ -337,7 +338,7 @@ public final class CrystalAura extends Module {
         priority = add(new ModeSetting("Priority", "Which opponent to go for when there are several (someone you just hit always comes first).",
                 "Closest", "Closest", "Lowest health", "Most damage"));
         ignoreNaked = add(new BoolSetting("Ignore naked", "Skip players wearing no armor.", false));
-        ignoreNames = add(new TextSetting("Ignore names", "Players never to target, separated by commas.", "", 256));
+        ignoreNames = add(new TextSetting("Ignore names", "Players never to target, separated by commas.", "", 256).personal());
         targetMobs = add(new BoolSetting("Target mobs", "Also go for hostile mobs. Handy for trying settings out on a dummy.", false));
         targetCreative = add(new BoolSetting("Target creative", "Also go for players in creative mode. Explosions can't hurt them, so they're "
                 + "rated as if they could be: crystals are still placed and detonated at them.", false));
@@ -413,19 +414,29 @@ public final class CrystalAura extends Module {
         addTagSize();
 
         // a block view is solved only for the few best candidates of a search, and only on the game thread
-        views = (base, click, face, standing) -> {
+        views = (base, click, face, standing, target, clickTick) -> {
             solves++;
             boolean onBase = standing != null || PlaceRules.isBase(mc.level.getBlockState(base));
-            Crosshair.Aim a = Crosshair.solveSpot(base, onBase ? base : click, click, face, standing, aimMode(), EDGE_MARGIN, SPOT_LIFT);
+            // the opponent is judged where they'll be at the click: standing on the spot now (the block under them, a
+            // hit crystal's best) doesn't hide it from a view used once the knock-up has carried them off it. A click
+            // going out now or next tick meets them where they really are.
+            boolean later = target != null && clickTick > ticks + 1;
+            Entity mover = later ? target.entity() : null;
+            AABB moverAt = later ? engine.predict(target, clickTick).box() : null;
+            Crosshair.Aim a = Crosshair.solveSpot(base, onBase ? base : click, click, face, standing, aimMode(), EDGE_MARGIN, SPOT_LIFT,
+                    mover, moverAt);
             if (a == null && !onBase && standing == null) {
                 // a new block on the floor at your feet: the view down to its support passes under where the crystal will
                 // sit, so no one view clicks both. The block gets its own view; the crystal's is solved once the block is
                 // there (toEmpty marks the view for a re-solve). Without this, obsidian was never offered on flat ground.
-                a = Crosshair.solve(click, face, aimMode(), EDGE_MARGIN);
+                a = Crosshair.solve(click, face, aimMode(), EDGE_MARGIN, 0, null, mover, moverAt);
             }
             return a;
         };
         instance = this;
+        if (DEBUG) SpotSearch.trace = line -> {
+            if (hitTarget != null && ticks - hitTick <= 15) LOG.info("[CA] t=" + ticks + " cand " + line);
+        };
         // there is one Crystal Aura: the mixins report to it through these
         CrystalEvents.sink = new CrystalEvents.Sink() {
             @Override
@@ -726,6 +737,10 @@ public final class CrystalAura extends Module {
         pollSpeedKeys();
         long start = DEBUG ? System.nanoTime() : 0;
         engine.beginTick(++ticks);
+        if (DEBUG && hitTarget != null && ticks - hitTick <= 15 && engine.existingTrack(hitTarget) != null) {
+            Vec3 f = engine.existingTrack(hitTarget).serverFeet();
+            dbg("pos", "server", String.format(Locale.ROOT, "%.2f,%.2f,%.2f", f.x, f.y, f.z), "ground", hitTarget.onGround());
+        }
         engine.latency.tpsFactor(20.0 / Math.max(1.0, engine.clock.tps()));
         watchWeaponDraw();
         ctx = null;
@@ -951,11 +966,12 @@ public final class CrystalAura extends Module {
             String text = r.why() == null || r.why() == Reject.NONE ? "" : ": " + r.why().text;
             if (dropWhy != null && ticks - dropTick < 20) info = "left the spot: " + dropWhy;
             else info = (onHit ? "no spot on the hit" : "no good spot") + text;
+            if (onHit) dbg("nospot", "why", r.why(), "exact", r.exactRated());
             if (removeOnHit.get() && ticks < removeOnHitSuspendedUntil && !onHit) info = "remove on hit paused";
             return;
         }
         if (found.view() == null) found = found.withView(views.solve(found.base(), found.clickBlock(), found.clickFace(),
-                found.kind() == Kind.STANDING ? found.standing() : null));
+                found.kind() == Kind.STANDING ? found.standing() : null, found.target(), found.clickTick()));
         if (found.view() == null) {
             info = "no good spot: " + Reject.NO_VIEW.text;
             return;
@@ -984,6 +1000,9 @@ public final class CrystalAura extends Module {
         pausedTicks = 0;
         lastClickTick = ticks;
         lastSearch = ticks; // a spot just chosen isn't second-guessed until the next recheck
+        spotSince = ticks;
+        clickedForSpot = false;
+        lookedAgain = false;
         replan = false;
         setSpot(s);
         dbg("spot", "base", s.base().toShortString(), "kind", s.kind(), "dealt", s.dealt(), "taken", s.taken(),
@@ -1039,7 +1058,7 @@ public final class CrystalAura extends Module {
         if (s.kind() == k && s.standing() == standing) return s;
         BlockPos click = k == Kind.OBSIDIAN ? s.clickBlock() : s.base();
         return new Spot(s.base(), k, s.target(), k == Kind.STANDING ? standing : null, click, k == Kind.OBSIDIAN ? s.clickFace() : null,
-                s.view(), s.dealt(), s.taken(), s.lethal(), s.pops(), s.kills(), s.breakClickTick(), s.score());
+                s.view(), s.dealt(), s.taken(), s.lethal(), s.pops(), s.kills(), s.breakClickTick(), s.clickTick(), s.score());
     }
 
     // =====================================================================================================
@@ -1090,7 +1109,13 @@ public final class CrystalAura extends Module {
             if (r.ok()) {
                 Spot fresh = r.spot();
                 spot = new Spot(spot.base(), spot.kind(), spot.target(), spot.standing(), spot.clickBlock(), spot.clickFace(), view,
-                        fresh.dealt(), fresh.taken(), fresh.lethal(), fresh.pops(), fresh.kills(), fresh.breakClickTick(), fresh.score());
+                        fresh.dealt(), fresh.taken(), fresh.lethal(), fresh.pops(), fresh.kills(), fresh.breakClickTick(), fresh.clickTick(),
+                        fresh.score());
+            } else if (r.reject() == Reject.BLOCKED && blockedTicks > 0 && hitLive()) {
+                // waiting for the opponent to leave the cell or column, and their flight no longer clears it in time
+                // (a W-tap, a strafe back): let go now and look again, rather than wait out the whole hit window
+                release(Reject.BLOCKED.text, 10);
+                return;
             } else if (r.reject() != Reject.BLOCKED && r.reject() != Reject.NONE) { // a full column is the cycle's to wait out (EMPTY) or drop (NEED_BLOCK)
                 Reject j = r.reject();
                 boolean self = j == Reject.SELF_DAMAGE || j == Reject.COULD_KILL_YOU || j == Reject.VOID;
@@ -1098,9 +1123,15 @@ public final class CrystalAura extends Module {
                 return;
             }
         }
+        // the server's first look at the knock-up: the spot was picked from the hit's prior, which a strafe, a W-tap or
+        // knockback resistance throws off. Once, before anything has been clicked for it, a clearly better spot may
+        // still be taken (the same Switch if better by rule).
+        boolean firstLook = !finishing && hitLive() && !clickedForSpot && !lookedAgain
+                && spot.target().liftSeenAt() != TargetTrack.NEVER && spot.target().liftSeenAt() > spotSince;
+        if (firstLook) lookedAgain = true;
         // now and then: a much better spot, but only between crystals and never in the hit's knock-up
         if (!finishing && (cycle == Cycle.NEED_BLOCK || cycle == Cycle.EMPTY) && !awaitingBlock
-                && (replan || (!hitLive() && ticks - lastSearch >= RECHECK_EVERY))) {
+                && (replan || firstLook || (!hitLive() && ticks - lastSearch >= RECHECK_EVERY))) {
             if (trySwitch()) return;
         }
         if (!finishing && !paused) {
@@ -1130,6 +1161,10 @@ public final class CrystalAura extends Module {
     }
 
     private int lastSearch;
+    /** When the spot was taken, whether a click has gone out for it, and whether its one first-look recheck was made. */
+    private int spotSince;
+    private boolean clickedForSpot;
+    private boolean lookedAgain;
 
     /** A better spot, worth moving to. Also the new opponent's spot after a hit on someone else. */
     private boolean trySwitch() {
@@ -1152,7 +1187,7 @@ public final class CrystalAura extends Module {
             if (!better && !wasReplan) return false;
         }
         if (best.view() == null) best = best.withView(views.solve(best.base(), best.clickBlock(), best.clickFace(),
-                best.kind() == Kind.STANDING ? best.standing() : null));
+                best.kind() == Kind.STANDING ? best.standing() : null, best.target(), best.clickTick()));
         if (best.view() == null) return false;
         engage(best);
         return true;
@@ -1233,11 +1268,24 @@ public final class CrystalAura extends Module {
                     release("no obsidian", 0);
                     return;
                 }
-                if (PlaceRules.obsidianPlan(mc.level, spot.base()) == PlaceRules.BlockPlan.NONE
-                        || !engine.obsidianFitsNow(spot.base(), track, ticks, false)) {
+                if (PlaceRules.obsidianPlan(mc.level, spot.base()) == PlaceRules.BlockPlan.NONE) {
                     release(Reject.BLOCKED.text, 20);
                     return;
                 }
+                if (!engine.obsidianFitsNow(spot.base(), track, ticks, false)) {
+                    // the opponent's own body still in the cell (the spot under them): the search timed the block for
+                    // the tick they're out of it, so wait for that, already turned to it. Anything else in it: let go.
+                    boolean onlyThem = PlaceRules.obsidianUnobstructed(spot.base(), engine.entities(), track.entity(),
+                            engine.ghosts.phantoms(ticks), 0);
+                    dbg("blocked", "n", blockedTicks + 1, "onlyThem", onlyThem, "block", true);
+                    if (!onlyThem || ++blockedTicks > SpotSearch.MAX_CLEAR_WAIT + 2) {
+                        release(Reject.BLOCKED.text, 20);
+                        return;
+                    }
+                    if (!paused) preAim();
+                    return;
+                }
+                blockedTicks = 0;
                 BlockPos click = spot.clickBlock();
                 net.minecraft.core.Direction face = spot.clickFace();
                 if (gate(mc.options.keyUse, hit -> Crosshair.hits(hit, click, face), slot == InputSim.selectedSlot() ? -1 : slot, paused)) {
@@ -1297,7 +1345,13 @@ public final class CrystalAura extends Module {
                     // only thing in it the wait is short; anything else in it gets the longer one
                     boolean onlyThem = track.liftLive(ticks) && PlaceRules.crystalFits(mc.level, spot.base(), engine.entities(),
                             track.entity(), engine.ghosts.phantoms(ticks));
-                    if (++blockedTicks > (onlyThem ? 5 : 10)) release(Reject.BLOCKED.text, 20);
+                    dbg("blocked", "n", blockedTicks + 1, "onlyThem", onlyThem);
+                    if (++blockedTicks > (onlyThem ? SpotSearch.MAX_CLEAR_WAIT + 2 : 10)) {
+                        release(Reject.BLOCKED.text, 20);
+                        return;
+                    }
+                    // turned to it while it waits, so the click goes out the tick the column is clear
+                    if (!paused) preAim();
                     return;
                 }
                 blockedTicks = 0;
@@ -1465,6 +1519,14 @@ public final class CrystalAura extends Module {
         boolean attack = key == mc.options.keyAttack;
         HitResult now = Crosshair.current(); // the same raycast as this tick's pick, which runs right after us
         if (!onTarget.test(now) || MouseSim.overshooting()) {
+            double off = view == null ? 0 : Math.hypot(Mth.wrapDegrees(view.yaw() - mc.player.getYRot()), view.pitch() - mc.player.getXRot());
+            if (DEBUG && view != null) dbg("aimwait", "off", String.format(Locale.ROOT, "%.1f", off), "over", MouseSim.overshooting());
+            if (view != null && off <= 1 && !MouseSim.overshooting()) {
+                // on the view, yet something else takes the click (the opponent landing in front of it, another
+                // crystal): another view of the spot from here, at once, instead of waiting out the turn budget
+                Crosshair.Aim fresh = solveView();
+                if (fresh != null) view = fresh;
+            }
             aim();
             return false;
         }
@@ -1502,6 +1564,7 @@ public final class CrystalAura extends Module {
         }
         actedTick = ticks;
         lastClickTick = ticks;
+        clickedForSpot = true;
         if (MouseSim.active() && !MouseSim.returning()) MouseSim.stop(); // the mouse is the player's again
         dbg("click", attack ? "attack" : "use", "cycle", cycle);
         return true;
@@ -1523,6 +1586,22 @@ public final class CrystalAura extends Module {
 
     private static boolean pending(KeyMapping k) {
         return ((KeyMappingAccess) k).erebus$clickCount() != 0;
+    }
+
+    /**
+     * Turns to the spot's view while the click waits for the opponent to leave the cell or column. Their body can stand
+     * between the crosshair and the block meanwhile, so being there is judged by the camera, not by what it hits; once
+     * there, the turn budget starts afresh for the gate.
+     */
+    private void preAim() {
+        if (view == null) return;
+        double off = Math.hypot(Mth.wrapDegrees(view.yaw() - mc.player.getYRot()), view.pitch() - mc.player.getXRot());
+        if (off > 1 || MouseSim.overshooting()) {
+            aim();
+        } else {
+            offTargetSince = -1;
+            resolvedOnce = false;
+        }
     }
 
     /** Turns towards the spot's view; a view that won't land within its turn budget is solved once more, then dropped. */
@@ -1571,7 +1650,8 @@ public final class CrystalAura extends Module {
         }
         BlockPos click = block ? s.clickBlock() : s.base();
         net.minecraft.core.Direction face = block ? s.clickFace() : null;
-        Crosshair.Aim a = views.solve(s.base(), click, face, standing);
+        // the opponent where they'll be at this spot's next click (they may still stand on it now)
+        Crosshair.Aim a = views.solve(s.base(), click, face, standing, s.target(), Math.max(ticks, s.clickTick()));
         if (a != null) {
             spot = s.withView(a);
             // only a success settles it: a failed solve is tried again next tick from wherever the eye is then

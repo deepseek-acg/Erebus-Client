@@ -110,10 +110,13 @@ public final class MacroEditorPage extends Page {
                 + "Repeat or wait until something holds; set variables with arithmetic; and turn modules on or off, change "
                 + "their settings or run another macro.");
         py = screen.paragraph(pane, px, py, pw, "It opens fullscreen, like the map, as a list or a node graph you drag "
-                + "steps around in. Macros save to config/erebus/macros.json, and copy to the clipboard or a file to share.");
+                + "steps around in, or in ELI5 mode as colorful blocks that snap together. Macros save to "
+                + "config/erebus/macros.json, and copy to the clipboard or a file to share.");
         pane.add(new Button(px, py, Math.min(pw, 170), 22, "Open editor", Button.Style.PRIMARY,
                 () -> screen.openMacroEditor(selected)).icon(Icon.GRID));
         py += 30;
+        py = SettingsBuilder.build(pane, dev.erebus.client.Erebus.client().macroSettings(), px, py, pw,
+                DashboardScreen.W, DashboardScreen.H, screen::rebuild);
         if (selected == null) {
             py = screen.paragraph(pane, px, py, pw, "Press New macro to start one.");
             return;

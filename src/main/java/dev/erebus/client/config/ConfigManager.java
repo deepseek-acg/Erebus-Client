@@ -30,7 +30,7 @@ public final class ConfigManager {
     private static final Logger LOG = LoggerFactory.getLogger("Erebus");
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
-    private final Path dir = FabricLoader.getInstance().getConfigDir().resolve("erebus");
+    final Path dir = FabricLoader.getInstance().getConfigDir().resolve("erebus");
 
     public void load() {
         read("theme.json", this::loadTheme);
@@ -55,7 +55,7 @@ public final class ConfigManager {
 
     // ------------------------------------------------------------------ modules
 
-    private JsonObject saveModules() {
+    JsonObject saveModules() {
         JsonObject o = new JsonObject();
         for (dev.erebus.client.module.Module m : Erebus.modules().all()) {
             JsonObject j = new JsonObject();
@@ -67,7 +67,7 @@ public final class ConfigManager {
         return o;
     }
 
-    private void loadModules(JsonObject o, java.util.Set<String> loaded) {
+    void loadModules(JsonObject o, java.util.Set<String> loaded) {
         for (dev.erebus.client.module.Module m : Erebus.modules().all()) {
             String key = m.name;
             for (String former : m.formerNames()) {
@@ -85,7 +85,7 @@ public final class ConfigManager {
 
     // ------------------------------------------------------------------ theme
 
-    private JsonObject saveTheme() {
+    JsonObject saveTheme() {
         Theme t = Erebus.theme();
         JsonObject o = new JsonObject();
         o.addProperty("base", t.base().id);
@@ -105,7 +105,7 @@ public final class ConfigManager {
         return o;
     }
 
-    private void loadTheme(JsonObject o) {
+    void loadTheme(JsonObject o) {
         Theme t = Erebus.theme();
         t.apply(ThemePreset.byId(str(o, "base", "void")));
         if (o.has("colors") && o.get("colors").isJsonObject()) {
@@ -129,7 +129,7 @@ public final class ConfigManager {
 
     // ------------------------------------------------------------------ hud
 
-    private JsonObject saveHud() {
+    JsonObject saveHud() {
         JsonObject o = new JsonObject();
         if (Erebus.hud().preset() != null) o.addProperty("preset", Erebus.hud().preset());
         JsonObject els = new JsonObject();
@@ -147,7 +147,7 @@ public final class ConfigManager {
         return o;
     }
 
-    private void loadHud(JsonObject o) {
+    void loadHud(JsonObject o) {
         Erebus.hud().setPreset(o.has("preset") ? str(o, "preset", null) : null);
         if (!o.has("elements") || !o.get("elements").isJsonObject()) return;
         JsonObject els = o.getAsJsonObject("elements");
@@ -169,13 +169,13 @@ public final class ConfigManager {
 
     // ------------------------------------------------------------------ settings
 
-    private static JsonObject saveSettings(List<? extends Setting<?>> settings) {
+    static JsonObject saveSettings(List<? extends Setting<?>> settings) {
         JsonObject o = new JsonObject();
         for (Setting<?> s : settings) o.add(s.id, s.toJson());
         return o;
     }
 
-    private static void loadSettings(List<? extends Setting<?>> settings, JsonObject o) {
+    static void loadSettings(List<? extends Setting<?>> settings, JsonObject o) {
         for (Setting<?> s : settings) {
             if (o.has(s.id)) {
                 s.fromJson(o.get(s.id));

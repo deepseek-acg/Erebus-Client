@@ -60,9 +60,16 @@ public final class TargetTrack {
     // our hit
     private int hitTick = NEVER;
     private Vec3 preHitFeet;
+    // the last server sample on the ground after our hit and before the lift, and the walking the victim may have
+    // done between it and the knock (two moves at its speed: a player's position comes every second tick)
+    private Vec3 knockFrom;
+    private double knockSlack;
+    // the push of the keys they were walking with then, carried on through the flight
+    private double inputX, inputZ;
     private Vec3 priorVelocity;
     private int hitVictimRtt;
     private boolean liftObserved;
+    private int liftSeenAt = NEVER;
     private boolean seenAirborne;
     private boolean landed;
 
@@ -124,9 +131,13 @@ public final class TargetTrack {
         updateResistanceGuess(now);
         protection = Protection.of(e, resistanceGuess, false);
 
+        if (hitTick != NEVER && !liftObserved && onGround && serverFeetTick == now && now - hitTick <= 40) knockFrom(true);
         if (hitTick != NEVER) {
             if (!liftObserved && now - hitTick <= 40
-                    && (serverVel.y > 0.05 || serverFeet.y > preHitFeet.y + 0.1)) liftObserved = true;
+                    && (serverVel.y > 0.05 || serverFeet.y > preHitFeet.y + 0.1)) {
+                liftObserved = true;
+                liftSeenAt = now;
+            }
             if (!onGround) seenAirborne = true;
             else if (seenAirborne) landed = true;
         }
@@ -173,6 +184,7 @@ public final class TargetTrack {
         boolean newLift = hitTick == NEVER || landed || onGround;
         hitTick = tick;
         hitVictimRtt = victimRtt;
+        knockFrom(onGround);
         if (kb.any()) {
             preHitFeet = serverFeet;
             Vec3 v0 = onGround ? Vec3.ZERO : serverVel;
@@ -265,9 +277,43 @@ public final class TargetTrack {
         return priorVelocity;
     }
 
-    /** Server feet when we hit. */
-    Vec3 preHitFeet() {
-        return preHitFeet;
+    /** The latest server sample as the knock's start, with the walk it shows (none off the ground). */
+    private void knockFrom(boolean walking) {
+        knockFrom = serverFeet;
+        double h = walking ? Math.sqrt(serverVel.x * serverVel.x + serverVel.z * serverVel.z) : 0;
+        double scale = h > Predictor.WALK_CAP ? Predictor.WALK_CAP / h : 1;
+        knockSlack = 2 * h * scale;
+        inputX = walking ? serverVel.x * scale / FlightModel.WALK_MOVE_PER_INPUT : 0;
+        inputZ = walking ? serverVel.z * scale / FlightModel.WALK_MOVE_PER_INPUT : 0;
+    }
+
+    /**
+     * Where the knock starts from: the last server sample on the ground since our hit, before the lift (the feet at the
+     * hit if none came). The victim walks on until the knockback reaches them, a strafe's quarter block a move.
+     */
+    Vec3 knockFrom() {
+        return knockFrom != null ? knockFrom : preHitFeet;
+    }
+
+    /** How far the victim may have walked between {@link #knockFrom} and the knock: two moves at its speed then. */
+    double knockSlack() {
+        return knockSlack;
+    }
+
+    /**
+     * The push on ordinary ground of the keys the victim was walking with at {@link #knockFrom}, read off its speed: a
+     * steady walk moves {@link FlightModel#WALK_MOVE_PER_INPUT} pushes a tick. The knock replaces their velocity, not their
+     * keys: a strafing player strafes on through the flight (the take-off tick at the full push, the air at a fifth, about
+     * a tenth of a block a move), which is enough to carry them into the cell beside them, or turns back (A and D
+     * spammed). Which they do isn't known, so a placement counts all of them ({@link CrystalEngine#extraBoxes}).
+     */
+    double inputX() {
+        return inputX;
+    }
+
+    /** See {@link #inputX}. */
+    double inputZ() {
+        return inputZ;
     }
 
     /** Victim round trip at the time of our hit. */
@@ -278,6 +324,14 @@ public final class TargetTrack {
     /** A rise was seen on the server after our hit. */
     boolean liftObserved() {
         return liftObserved;
+    }
+
+    /**
+     * The tick the server first showed our hit's lift (its first move up after the hit), {@link #NEVER} if it hasn't.
+     * Until then a prediction of the knock-up is the hit's prior alone.
+     */
+    public int liftSeenAt() {
+        return liftSeenAt;
     }
 
     /** On the ground again after being seen airborne since our hit. */

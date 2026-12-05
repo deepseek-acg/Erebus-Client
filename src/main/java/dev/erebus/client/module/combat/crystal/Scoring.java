@@ -18,6 +18,11 @@ public final class Scoring {
     public static final double OBSIDIAN_COST = 1.5, STANDING_BONUS = 1;
     /** HP per degree of turn: a tie-breaker. */
     public static final double TURN_WEIGHT = 0.01;
+    /**
+     * HP per tick spent waiting for the opponent's own body to leave the cell or column, on top of the time weight: the
+     * wait rests on a prediction of their flight, and a W-tap or a strafe back keeps them in it.
+     */
+    public static final double CLEAR_WAIT_WEIGHT = 0.5;
 
     private Scoring() {
     }

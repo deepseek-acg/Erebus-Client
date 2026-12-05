@@ -55,4 +55,11 @@ public final class CursorLock {
         GLFW.glfwSetCursorPos(window, x, y);
         return true;
     }
+
+    /** Who holds it, by name when it's a module (for the terminal's locks command); null when nobody. */
+    public static String holderName() {
+        Object o = owner;
+        if (o == null) return null;
+        return o instanceof dev.erebus.client.module.Module m ? m.name : o.getClass().getSimpleName();
+    }
 }

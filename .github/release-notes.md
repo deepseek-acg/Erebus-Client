@@ -2,6 +2,55 @@ Erebus for Minecraft **1.21.11** (Fabric).
 
 **Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11. Requires Fabric Loader 0.20+ and Java 21. Open the dashboard with Right Shift.
 
+### Fixed in 0.9.12
+- **Crystal Aura no longer clicks into the opponent's body.** The server refuses a block or crystal placed into their hitbox, and the retry came about 9 ticks later. In testing against an opponent strafing at 120 ms ping, the first crystal click was refused in all 6 fights before, and in 3 of 24 now. Four causes, each fixed:
+  - **Steps before the knockback lands.** Your hit's knockback reaches the opponent only after their ping, and until then they keep walking. It predicted their flight from where they stood when hit, so a strafe toward the spot carried them into it. It now starts the flight where their steps lead.
+  - **Losing track of the flight.** Once the server showed the knock-up, the prediction only followed it if the opponent was near the path from where they were hit, and a strafe had already moved them further. It then guessed from two position updates, which can be off by double. It now follows the flight from wherever it started.
+  - **Keys held in the air.** The knockback sets their speed but not their keys: a strafing player keeps strafing through the flight (about a tenth of a block a move) or turns back. A click now waits until the spot is clear whichever they do.
+  - **The server's timing.** It clicked on the first tick it expected them out of the spot, but against an opponent with a ping, or on a jittery connection, the server can be a tick off. It now waits until they should be clear on the ticks either side of the click's arrival as well. Without ping or jitter (a mob, or a player on the same machine), timing is as before.
+
+### Improved in 0.9.11
+- **Crystal Aura picks better spots on a hit.**
+  - **The block under them:** it now considers the block the opponent was standing on (or the cell they stood in) even though their body is still there when you hit. It waits for the tick the knock-up carries them out, already turned to it. In testing, a sprint hit on grass got a 30-damage first crystal where the old choice did 21. If they don't leave it after all (a W-tap or a strafe back), it lets go at once instead of waiting out the hit.
+  - **More spots rated:** right after a hit it rates more spots in full. Before, a quick estimate that ignored your sword's hurt time could rule out the best one unrated.
+  - **A second look:** when the server first shows the opponent flying, it checks once more for a clearly better spot, before anything has been clicked.
+- **Crystal Aura's damage estimates hold steady through a knock-up.** The server sends a player's position only every second tick, so the speed read between updates swung between rising and falling. The estimate jumped by 20 damage from one tick to the next, which held, dropped or skipped good crystals at random. It now follows the knock-up's flight while the server's updates agree with it. In testing, its estimates matched the damage dealt within about 1 damage on obsidian.
+- **Crystal Aura no longer stalls behind the opponent.** If they land between the camera and the crystal, it looks for another view of the same spot at once instead of waiting several ticks first.
+
+### New in 0.9.10
+- **Terminal** (Client tab, new). A command line for checking and debugging the client. Type `help` for the commands.
+  - **Modules and settings:** list modules (`modules combat`, `modules on`), turn them on or off, see every setting (`info auto totem`), and `get`, `set`, `reset` and `bind` them by name, with or without spaces (`set autototem delay 80 200`).
+  - **The game:** `player`, `inv`, `near`, `target`, `server` and `perf` show your position and health, your hotbar and totem count, the players around you, what you're looking at, the server and your frame rate and memory.
+  - **Debugging:** `locks` shows which module has the keys and mouse, the cursor and your slot keys; `log` shows Erebus's latest log lines; `copy` puts the screen on the clipboard.
+  - **Typing:** Tab completes names (and lists the choices), Up and Down go through the history, and what you typed stays while the menu is closed. Commands only read the game and change Erebus's own settings: nothing is sent to the server.
+- The dashboard's sidebar items sit a little closer together when there are more than fit.
+
+### Fixed in 0.9.10
+- **Auto Totem no longer moves your sword.** When it fetched a totem from your inventory mid-fight, the inventory was open with the cursor over a slot, and pressing a number key (3 for a sword in slot 3) swapped your sword into the inventory. Clicks could pick the totem up too. While Auto Totem (or Auto Pot) works in the inventory, your number keys, swap-hands, drop and clicks are now kept off it, and the number key you pressed is picked the moment it closes, so you end up holding your sword.
+
+### New in 0.9.9
+- **Share settings** (Client tab, new). Give your settings to a friend or take theirs:
+  - **Pick the parts:** modules, HUD, theme, Client settings and macros. **Copy to clipboard** gives one line of text to paste in a message; **Save to a file** writes it to `config/erebus/shared`.
+  - **Import with a preview:** **Import from clipboard** or **Import a file** shows what would change ("Modules: 4 modules set differently") before anything does.
+  - **Yours stay yours:** key binds, which modules are on, and friend and ignore lists stay out unless you switch them on, and an import without them keeps your own. Shared macros are added next to yours, turned off.
+  - **Undo:** every import first saves a backup of all your settings to `config/erebus/shared`; importing it puts everything back.
+- **ELI5 mode for the Macro Editor.** Press **ELI5 mode** at the top of the editor, or flip the switch on the Macro Editor page, and the editor becomes a bright, playful block editor for beginners:
+  - **Blocks:** a macro is a stack of colorful blocks that snap together like jigsaw pieces, under a green **when** block that says what starts it ("when I press R").
+  - **Plain words:** each step says what it does ("hit!", "wait 4 ticks", "if player in 3 blocks then", "say Hello!"), with its values in white bubbles. An If or a Repeat wraps its blocks in a C shape.
+  - **Families:** the blocks come in five color-coded families (Do, Control, Math, Mods, Talk).
+  - **Drag and drop:** drag blocks in from the palette, drag them around the stack, and drop them back on the palette to throw them away. Click a block to change it in the panel on the right, which is worded for beginners too.
+  - It's the same macros either way: switch back to the normal editor whenever you like.
+
+### New in 0.9.8
+- **Auto Pot** (Combat, new). Throws splash potions at your feet for you.
+  - **Healing:** Instant Health when your health drops to **Health** (10 half hearts), enough potions to get back to about **Heal to**, up to **Max per go** in one look down. It waits for its potion to land before deciding again, so one drop never gets two goes.
+  - **Buffs:** Strength, Speed and Fire Resistance by default (seven more to tick), thrown again **Refresh at** seconds before they run out. Only splash potions are ever used.
+  - **Real input:** the camera turns down by mouse movement, the slot is picked with its number key, each potion is a use click, then your slot and view go back. Standing on a chest or another block a click would use, it holds sneak so the potion is thrown instead. While you hold right-click to block, the throws don't trigger the game's own repeat, and you're blocking again right after.
+  - **Refill:** potions that aren't in the hotbar are brought in from the inventory (inventory key, eased cursor, hotbar key), even mid-go once a throw frees a slot. **Keep stocked** keeps one of each kind ready; **Refill slot** picks a fixed slot.
+  - **Gaussian everything:** reaction, switch pause, throw gap, return pause, cooldown, recheck, the inventory pauses and cursor time are each drawn from a range, with jitter on the health threshold, the refresh time and the camera's aim. **Heal chance** and **Buff chance** roll on every need.
+  - In testing it healed from 7 health to full with two Healing II potions in about a second, and the view came back to its exact angle.
+- **Every HUD element can be resized** (50% to 300%). In the HUD editor, drag a corner (the opposite one stays put, 5% steps, Alt for any size), scroll over an element, or press + and − (10% steps). Text, items and the minimap all scale together. The size is also the new **Scale** setting on each element's HUD page. The editor's **Reset** resets sizes too.
+
 ### New in 0.9.7
 - **Crystal Guard** (Combat, new). Turn it on and it defends you against the opponent's crystals. Inspired by Nyx's Ledge Guard; written for Erebus.
   - **Danger:** crystals standing within an opponent's reach, the obsidian and bedrock near you they could crystal, and (with **Assume obsidian**) the spots where they'd place obsidian first. Each blast is worked out against your real armor, and a spot counts when it would do at least **Danger damage** (8) or could kill you.
