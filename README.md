@@ -62,6 +62,7 @@ To start a development client:
 - **Macro Editor** builds your own macros: a key or game event, then the steps it runs, as a list, a node graph or, in
   **ELI5 mode**, colorful snap-together blocks (below).
 - **Share settings** gives your settings to someone else, or takes theirs (below).
+- **Terminal** is a command line for checking and debugging the client (below).
 
 ### Share settings
 
@@ -82,6 +83,34 @@ The **Share settings** page (Client tab) hands your settings to someone else, or
 - **Backups:** before every import, all your settings are saved to `config/erebus/shared/` as **Backup before
   import**. Importing that file restores everything as it was, keys, on/off and macros included. The newest 10
   backups are kept.
+
+### Terminal
+
+The **Terminal** page (Client tab) is a command line for looking inside the client and changing it by typing. Type
+`help` for the list and `help <command>` for what one takes.
+
+- **Typing:** the prompt has the keyboard as soon as the page opens. **Enter** runs the line, **Up** and **Down** go
+  through what you typed before, and **Tab** completes command, module, setting and mode names (and lists the choices
+  when there's more than one). **Page Up** / **Page Down** or the mouse wheel scroll, **End** jumps back to the newest
+  lines, **Ctrl+L** clears the screen and **Ctrl+U** the line. **Escape** closes the menu. What's on the screen and
+  the history stay while the menu is closed.
+- **Names:** module and setting names can be typed with their spaces or without (`set auto totem mode smart`,
+  `set autototem mode smart`), in any case. A typo gets a "did you mean".
+- **Modules and settings:** `modules [combat | on | off | text]`, `toggle`, `enable`, `disable`, `info <module>`
+  (description, state, key and every setting), `get`, `set`, `reset` and `bind`. `set` takes on/off (or toggle), a
+  number, two numbers for a range (`set auto totem delay 80 200`), a mode's name, a color (`#7457F5`) or text; a number
+  past a slider's ends is kept inside them, and it says so.
+- **HUD, macros, config:** `hud [list | on | off | preset | reset]`, `macros [list | run | stop | vars]`,
+  `config [save | load | folder]`, `notify <text>` (a test notification).
+- **The game:** `player` (position, dimension, health, food, speed, held item, pops, effects), `inv` (hotbar,
+  offhand, armor, totem and crystal counts), `near [radius]` (players by distance, health, held items, pops),
+  `target` (what the crosshair is on), `server` (address, brand, players, ping) and `perf` (FPS, memory,
+  entities, window).
+- **Debugging:** `locks` shows which module has the hands (keys and mouse), the cursor in an inventory and your
+  slot keys, and whether the camera is being turned; `log [lines]` shows Erebus's latest lines from the game log;
+  `version`; `copy` puts the whole screen on the clipboard.
+- **Read-only to the world:** commands read the game and change Erebus's own state. None of them sends anything to
+  the server or acts in the world.
 
 ### Messages and notifications
 
@@ -1443,5 +1472,6 @@ src/main/java/dev/erebus/client/
   util/                  explosion damage estimate
   config/                JSON persistence
   notify/                toast notifications
+  terminal/              the Terminal page's commands, parsing and scrollback
 tools/build_font.py      builds Erebus Sans from Geist
 ```

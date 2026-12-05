@@ -81,4 +81,11 @@ public final class SlotGuard {
         InputConstants.Key key = KeyBindingHelper.getBoundKeyOf(mapping);
         return key != null && key.getType() == InputConstants.Type.MOUSE && key.getValue() == button;
     }
+
+    /** Who holds it, by name when it's a module (for the terminal's locks command); null when nobody. */
+    public static String holderName() {
+        Object o = owner;
+        if (o == null) return null;
+        return o instanceof dev.erebus.client.module.Module m ? m.name : o.getClass().getSimpleName();
+    }
 }

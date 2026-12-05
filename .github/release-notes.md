@@ -2,6 +2,14 @@ Erebus for Minecraft **1.21.11** (Fabric).
 
 **Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11. Requires Fabric Loader 0.20+ and Java 21. Open the dashboard with Right Shift.
 
+### New in 0.9.10
+- **Terminal** (Client tab, new). A command line for checking and debugging the client. Type `help` for the commands.
+  - **Modules and settings:** list modules (`modules combat`, `modules on`), turn them on or off, see every setting (`info auto totem`), and `get`, `set`, `reset` and `bind` them by name, with or without spaces (`set autototem delay 80 200`).
+  - **The game:** `player`, `inv`, `near`, `target`, `server` and `perf` show your position and health, your hotbar and totem count, the players around you, what you're looking at, the server and your frame rate and memory.
+  - **Debugging:** `locks` shows which module has the keys and mouse, the cursor and your slot keys; `log` shows Erebus's latest log lines; `copy` puts the screen on the clipboard.
+  - **Typing:** Tab completes names (and lists the choices), Up and Down go through the history, and what you typed stays while the menu is closed. Commands only read the game and change Erebus's own settings: nothing is sent to the server.
+- The dashboard's sidebar items sit a little closer together when there are more than fit.
+
 ### Fixed in 0.9.10
 - **Auto Totem no longer moves your sword.** When it fetched a totem from your inventory mid-fight, the inventory was open with the cursor over a slot, and pressing a number key (3 for a sword in slot 3) swapped your sword into the inventory. Clicks could pick the totem up too. While Auto Totem (or Auto Pot) works in the inventory, your number keys, swap-hands, drop and clicks are now kept off it, and the number key you pressed is picked the moment it closes, so you end up holding your sword.
 
