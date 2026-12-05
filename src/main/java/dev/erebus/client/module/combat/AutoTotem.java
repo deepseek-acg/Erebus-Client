@@ -3,6 +3,7 @@ package dev.erebus.client.module.combat;
 import dev.erebus.client.input.CursorLock;
 import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
+import dev.erebus.client.input.SlotGuard;
 import dev.erebus.client.mixin.ContainerScreenAccess;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
@@ -42,8 +43,10 @@ import java.util.concurrent.ThreadLocalRandom;
  * game hasn't shown. While it works in the inventory the cursor is held where the module put it (until the swap and,
  * for an inventory it opened itself, until it closes it), so a twitch of your own mouse can't drag the hover onto
  * another slot and have the swap land on the wrong item; if it was your own inventory that was already open, the
- * cursor goes back where you had it. The slot is checked again before the press, and if anything is on the cursor by
- * then it backs out and closes what it opened instead of swapping the wrong item.
+ * cursor goes back where you had it. Your own number keys, swap-hands, drop and clicks are kept off that inventory
+ * meanwhile ({@link SlotGuard}): pressing 3 for your sword would otherwise swap the sword into the hovered slot. A
+ * number key pressed then is picked once the inventory closes. The slot is checked again before the press, and if
+ * anything is on the cursor by then it backs out and closes what it opened instead of swapping the wrong item.
  *
  * <p>Smart mode only swaps a totem in when it's needed, and "needed" is more than low health: an end crystal, a charged
  * respawn anchor or a bed (where it explodes) close enough to take most of your health, a fall that would, or someone
@@ -374,6 +377,7 @@ public final class AutoTotem extends Module {
         invIndex = index;
         goal = g;
         pressTries = 0;
+        SlotGuard.take(this); // from the moment it opens, the hovered slot is one you didn't pick
         if (mc.screen instanceof InventoryScreen) { // already open (the player's): just move it, and leave it open
             openedByUs = false;
             cursorBack = InputSim.cursorGui(); // their inventory, their cursor: put it back where they had it
@@ -451,6 +455,10 @@ public final class AutoTotem extends Module {
     private void releaseCursor() {
         cursorBack = null;
         CursorLock.release(this);
+        int pick = SlotGuard.release(this);
+        // a number key pressed while the inventory was held: the slot the player wanted, now that it's closed (in
+        // their own inventory, still open, it would have swapped the hovered item, so it's dropped)
+        if (pick >= 0 && mc.player != null && mc.screen == null) InputSim.selectSlot(pick);
     }
 
     /**

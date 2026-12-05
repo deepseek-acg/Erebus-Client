@@ -2,6 +2,9 @@ Erebus for Minecraft **1.21.11** (Fabric).
 
 **Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11. Requires Fabric Loader 0.20+ and Java 21. Open the dashboard with Right Shift.
 
+### Fixed in 0.9.10
+- **Auto Totem no longer moves your sword.** When it fetched a totem from your inventory mid-fight, the inventory was open with the cursor over a slot, and pressing a number key (3 for a sword in slot 3) swapped your sword into the inventory. Clicks could pick the totem up too. While Auto Totem (or Auto Pot) works in the inventory, your number keys, swap-hands, drop and clicks are now kept off it, and the number key you pressed is picked the moment it closes, so you end up holding your sword.
+
 ### New in 0.9.9
 - **Share settings** (Client tab, new). Give your settings to a friend or take theirs:
   - **Pick the parts:** modules, HUD, theme, Client settings and macros. **Copy to clipboard** gives one line of text to paste in a message; **Save to a file** writes it to `config/erebus/shared`.

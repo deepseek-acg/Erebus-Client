@@ -1064,6 +1064,11 @@ Keeps a totem in your offhand, as you would by hand (ported from Nyx's Smarter A
   closes it), so a twitch can't drag the hover onto another slot and have swap-hands land on the wrong item. If it
   was your own inventory that was already open, the cursor goes back where you had it afterwards. If something ends
   up on the cursor mid-swap (you clicked a slot), it backs out and closes the inventory it opened instead of pressing.
+- **Your keys can't move your items while it works.** In an open inventory a number key swaps the hovered slot with
+  that hotbar slot, so pressing 3 to pull your sword out mid-swap used to move the sword into the inventory. From the
+  moment it opens the inventory until it's done, your number keys, swap-hands, drop, pick and mouse clicks are kept
+  off it (Escape and the inventory key still close it), and a number key you pressed is picked as soon as the
+  inventory closes: press 3 and you're holding the sword in slot 3 when it's over.
 - **Pop alerts** say how many totems are left.
 
 ## Auto Pot
@@ -1089,7 +1094,8 @@ splash potions are ever used: drinkable and lingering ones are left alone.
   **side effects**.
 - **Refill.** A potion that's due but not in the hotbar is brought in from the inventory first: your
   inventory key, the cursor eased onto the potion, the hotbar key for a free slot, the inventory key
-  again, with the cursor held while it works. If the hotbar is full it waits until a throw empties a
+  again, with the cursor held while it works. Your number keys and clicks are kept off the inventory meanwhile (they'd
+  act on the slot under the cursor); a number key you pressed is the slot it goes back to afterwards. If the hotbar is full it waits until a throw empties a
   slot and brings the next one in then, with the camera still down. **Keep stocked** also does this
   while nothing is due, so one potion of each kind you use is always ready. **Refill slot** names a
   hotbar slot potions always go into (whatever is there moves to the potion's place); 0 uses only

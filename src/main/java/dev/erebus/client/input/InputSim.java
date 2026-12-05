@@ -119,6 +119,22 @@ public final class InputSim {
     public static boolean pressInScreen(KeyMapping mapping) {
         InputConstants.Key key = KeyBindingHelper.getBoundKeyOf(mapping);
         if (key == null || key.equals(InputConstants.UNKNOWN)) return false;
+        simulating = true; // the module's own press: SlotGuard holds back only the player's
+        try {
+            return pressNow(key);
+        } finally {
+            simulating = false;
+        }
+    }
+
+    /** Whether the key or button being handled right now is one of {@link #pressInScreen}'s. */
+    private static boolean simulating;
+
+    static boolean simulating() {
+        return simulating;
+    }
+
+    private static boolean pressNow(InputConstants.Key key) {
         long window = mc().getWindow().handle();
         if (key.getType() == InputConstants.Type.MOUSE) {
             var mouse = (dev.erebus.client.mixin.MouseHandlerAccess) mc().mouseHandler;
