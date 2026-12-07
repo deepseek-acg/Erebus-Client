@@ -343,6 +343,11 @@ public abstract class AnchorSequence extends Module {
     // =====================================================================================================
 
     @Override
+    public String modernOnly() {
+        return "A 1.8 server has no respawn anchors: there is nothing to charge.";
+    }
+
+    @Override
     protected void onEnable() {
         restorePending = false;
         stillTicks = 0;

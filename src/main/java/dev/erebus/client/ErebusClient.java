@@ -42,6 +42,8 @@ public final class ErebusClient implements ClientModInitializer {
         });
 
         ClientTickEvents.START_CLIENT_TICK.register(mc -> {
+            // a 1.8-mode restore that couldn't finish when the mode was turned off gets another try on join
+            CombatMode.settle();
             // the player's own macros first: the modules then see the keys a macro pressed or let go and may
             // override them, instead of a module's key press being undone by a macro later in the tick
             dev.erebus.client.macro.Macros.tick();

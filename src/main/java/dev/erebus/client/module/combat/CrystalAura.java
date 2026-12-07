@@ -515,6 +515,11 @@ public final class CrystalAura extends Module {
     // =====================================================================================================
 
     @Override
+    public String modernOnly() {
+        return "A 1.8 server has no end crystals: there is nothing for it to place or break.";
+    }
+
+    @Override
     protected void onEnable() {
         Targets.singleplayerHint(this, targetMobs.get());
         reset();
@@ -540,6 +545,7 @@ public final class CrystalAura extends Module {
         if (!ca.haveCrystals()) return "no end crystals in your hotbar or offhand";
         if (!ca.isEnabled()) {
             ca.setEnabled(true, false);
+            if (!ca.isEnabled()) return "Crystal Aura is locked off"; // 1.8 mode keeps it off
             ca.borrowed = true;
         }
         ca.chainTarget = target;
@@ -581,8 +587,8 @@ public final class CrystalAura extends Module {
     }
 
     @Override
-    public boolean savedEnabled() {
-        return isEnabled() && !borrowed;
+    protected boolean lent() {
+        return borrowed; // Auto Pearl's hit crystal: on for the hit window only, not the player's own on
     }
 
     /** Forget the fight: on enable, and when the world changes under it. */

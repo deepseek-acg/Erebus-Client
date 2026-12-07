@@ -1,5 +1,6 @@
 package dev.erebus.client.module.combat;
 
+import dev.erebus.client.CombatMode;
 import dev.erebus.client.input.Crosshair;
 import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
@@ -50,7 +51,7 @@ public final class AutoPCrit extends Module {
     public AutoPCrit() {
         super("Auto P Crit", "P-crits the opponent after their hit knocks you into the air: while you fall with a charged weapon "
                 + "and your crosshair on them, it clicks attack for the 1.5x crit. Real attack clicks only; it never aims or "
-                + "takes the camera.", Category.COMBAT);
+                + "takes the camera. A 1.8 server has no charge, so 1.8 mode only waits for the fall.", Category.COMBAT);
         group("P crit");
         chance = add(new NumberSetting("Chance", "Chance to p-crit each time a hit knocks you into the air; a failed roll sits "
                 + "that one out.", 100, 0, 100, 1).unit("%"));
@@ -220,6 +221,6 @@ public final class AutoPCrit extends Module {
     }
 
     private static float charge() {
-        return mc.player.getAttackStrengthScale(0.5f);
+        return CombatMode.charge(mc.player); // full in 1.8 mode: a 1.8 server has no charge to wait for
     }
 }

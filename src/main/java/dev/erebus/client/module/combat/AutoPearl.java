@@ -1,5 +1,6 @@
 package dev.erebus.client.module.combat;
 
+import dev.erebus.client.CombatMode;
 import dev.erebus.client.input.Crosshair;
 import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
@@ -136,7 +137,8 @@ public final class AutoPearl extends Module {
 
         group("Hit crystal");
         chain = add(new BoolSetting("Chain hit crystal", "After your hit, run Crystal Aura's hit crystal on them (its obsidian, "
-                + "crystal and timed break), using Crystal Aura's settings even while it's off.", true));
+                + "crystal and timed break), using Crystal Aura's settings even while it's off. Off in 1.8 mode: a 1.8 server has no "
+                + "end crystals.", true).visibleWhen(() -> !CombatMode.onePointEight()));
         weapon = add(new ModeSetting("Weapon", "What to hit with: swapped in as the pearl leaves, so it charges in flight. Falls "
                 + "back to any melee weapon. Keep: don't swap.", "Sword", "Sword", "Axe", "Any", "Keep"));
         waitCharge = add(new BoolSetting("Wait for charge", "Only hit with the weapon charged (a full hit, and a crit while falling).", true));
@@ -227,7 +229,7 @@ public final class AutoPearl extends Module {
         // already in reach with the weapon charged: the hit can go out now, and a pearl would only cost it (the pearl
         // slot resets the charge, and the throw takes the best part of a second)
         if (inReach && skipInReach.get() && weaponOk(mc.player.getMainHandItem())
-                && (!waitCharge.get() || mc.player.getAttackStrengthScale(0.5f) > CHARGED)) {
+                && (!waitCharge.get() || CombatMode.charge(mc.player) > CHARGED)) {
             engage();
             return;
         }
@@ -275,10 +277,11 @@ public final class AutoPearl extends Module {
             case "Cover" -> PearlPlanner.Goal.COVER;
             default -> PearlPlanner.Goal.AUTO;
         };
-        float[] limits = CrystalAura.chainLimits(); // the chained hit crystal is held to the aura's own limits
+        boolean chainable = chain.get() && !CombatMode.onePointEight() && hasItem(Items.END_CRYSTAL); // no crystals in 1.8
+        float[] limits = chainable ? CrystalAura.chainLimits() : null; // the chained hit crystal is held to the aura's own limits
         float minCrystal = limits != null ? limits[0] : 4, maxSelf = limits != null ? limits[1] : 20;
         return new PearlPlanner.Options(g, maxFlight.intValue(), minHealth.floatValue(), avoidCrystals.get(),
-                chain.get() && hasItem(Items.END_CRYSTAL), hotbarSlot(Items.OBSIDIAN) >= 0, minCrystal, maxSelf);
+                chainable, hotbarSlot(Items.OBSIDIAN) >= 0, minCrystal, maxSelf);
     }
 
     // =====================================================================================================
@@ -564,7 +567,7 @@ public final class AutoPearl extends Module {
             fail("couldn't get a clean hit on " + target.getName().getString());
             return;
         }
-        if (waitCharge.get() && mc.player.getAttackStrengthScale(0.5f) <= CHARGED) {
+        if (waitCharge.get() && CombatMode.charge(mc.player) <= CHARGED) {
             info = "charging";
             return;
         }
@@ -577,7 +580,7 @@ public final class AutoPearl extends Module {
             fail("the attack key has no bind"); // don't arm the aura for a hit that can't go out
             return;
         }
-        if (chain.get()) {
+        if (chain.get() && !CombatMode.onePointEight()) { // nowhere to chain a crystal to on a 1.8 server
             String why = CrystalAura.chain(target); // before the click: it has to be listening when the attack goes out
             if (why != null) chat("hit without the crystal: " + why);
         }

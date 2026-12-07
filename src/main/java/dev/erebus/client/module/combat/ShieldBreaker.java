@@ -70,6 +70,11 @@ public final class ShieldBreaker extends Module {
     }
 
     @Override
+    public String modernOnly() {
+        return "A 1.8 server has no shields: there is nothing for it to break.";
+    }
+
+    @Override
     protected void onEnable() {
         stage = Stage.IDLE;
         originalSlot = -1;

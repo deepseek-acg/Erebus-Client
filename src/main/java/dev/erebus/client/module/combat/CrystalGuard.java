@@ -202,6 +202,11 @@ public final class CrystalGuard extends Module {
     // =====================================================================================================
 
     @Override
+    public String modernOnly() {
+        return "A 1.8 server has no end crystals to guard against.";
+    }
+
+    @Override
     protected void onEnable() {
         ticks = 0;
         groundStill = 0;
