@@ -181,6 +181,11 @@ public final class AntiDTap extends Module {
     // =====================================================================================================
 
     @Override
+    public String modernOnly() {
+        return "A 1.8 server has no totem of undying, and no crystals to need one for.";
+    }
+
+    @Override
     protected void onEnable() {
         ticks = 0;
         threat = Threat.NONE;

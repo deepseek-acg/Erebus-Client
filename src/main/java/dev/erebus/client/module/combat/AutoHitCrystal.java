@@ -1,5 +1,6 @@
 package dev.erebus.client.module.combat;
 
+import dev.erebus.client.CombatMode;
 import dev.erebus.client.input.Crosshair;
 import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
@@ -102,6 +103,11 @@ public final class AutoHitCrystal extends Module {
 
         group("Items");
         swapBack = add(new BoolSetting("Swap back", "If it stops before the hit, go back to the slot you had.", true));
+    }
+
+    @Override
+    public String modernOnly() {
+        return "A 1.8 server has no end crystals: there is nothing to hit.";
     }
 
     @Override
@@ -366,7 +372,7 @@ public final class AutoHitCrystal extends Module {
             fail("couldn't get a clean hit on " + target.getName().getString());
             return;
         }
-        if (waitCharge.get() && mc.player.getAttackStrengthScale(0.5f) <= CHARGED) {
+        if (waitCharge.get() && CombatMode.charge(mc.player) <= CHARGED) {
             info = "charging";
             return;
         }

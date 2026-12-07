@@ -1,5 +1,6 @@
 package dev.erebus.client.module.combat;
 
+import dev.erebus.client.CombatMode;
 import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
 import dev.erebus.client.input.MouseSim;
@@ -135,7 +136,8 @@ public final class TriggerBot extends Module {
         waitForCrit = add(new BoolSetting("Wait for crit", "Hold a hit or an early swing while you're in the air and a crit is still possible, so a "
                 + "jump becomes a full crit when you're falling and the weapon is charged. Misses aren't held; a crit that can't happen this "
                 + "airtime (water, climbing, sprinting, blindness, riding or creative flight) doesn't hold the click. Sprinting can't crit, so "
-                + "let go of sprint before you jump; riding doesn't hold at all.",
+                + "let go of sprint before you jump; riding doesn't hold at all. A 1.8 server has no charge to wait for: 1.8 mode only "
+                + "waits for the fall.",
                 true));
         critWait = add(new NumberSetting("Crit wait", "The longest a click is held for a crit, from the moment it could have gone out. A "
                 + "jump falls within about 6 ticks; longer only keeps you from hitting.", 8, 2, 40, 1).unit(" ticks")
@@ -215,9 +217,9 @@ public final class TriggerBot extends Module {
         LivingEntity t = target;
         if (t != null) {
             String s = String.format(Locale.ROOT, "%s %.1fm", t.getName().getString(), reachTo(t));
-            return holdingCrit() || waitingForCharge() ? s + " · crit" : s;
+            return CombatMode.mark(holdingCrit() || waitingForCharge() ? s + " · crit" : s);
         }
-        return why;
+        return CombatMode.mark(why);
     }
 
     // =====================================================================================================
@@ -539,7 +541,7 @@ public final class TriggerBot extends Module {
     }
 
     private static float charge() {
-        return mc.player.getAttackStrengthScale(0.5f);
+        return CombatMode.charge(mc.player); // full in 1.8 mode, where the server has no attack cooldown
     }
 
     /**

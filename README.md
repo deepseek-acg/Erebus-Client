@@ -307,11 +307,11 @@ does nothing until you've looked at it and turned it on.
 | Auto Hit Crystal | Combat | Watches your own ender pearls: when one lands within range of an opponent, it takes the hit at once (the weapon went in while the pearl flew, so it is out and charging), aims, waits for reach if needed, hits, and hands the hit to Crystal Aura's hit crystal (even while the aura is off). One hit per pearl it follows; a second pearl while one is in flight, or one thrown while another module has the hands, is ignored. |
 | Auto P Crit | Combat | P-crits the opponent after their hit knocks you into the air: while you fall with a charged weapon and your crosshair on them, it clicks attack for the 1.5x crit. Real attack clicks only; it never aims for you. |
 | Trigger Bot | Combat | Clicks attack for you while your crosshair is on an opponent inside a distance range; someone entering it under your crosshair is clicked at once, then after each random reaction time (0–50 ms by default), and every hit goes out at 90% charge (the game's own gate, one tick before full). Miss and early-swing chances default to 0. Real attack clicks only; it never aims for you (Aim Lock does). Auto Clicker stands down while it has a target (with Auto Clicker's Pause for Trigger Bot on). |
-| W Tap | Combat | Taps W after your hit to reset your sprint, so your next hit has a sprinting hit's knockback. Adjustable tap delay and hold with Gaussian jitter; optional S tap steps back after close hits; only after a sprint hit, holding forward and on the ground. |
+| W Tap | Combat | Taps W after your hit to reset your sprint, so your next hit has a sprinting hit's knockback. A chance decides whether a hit taps (60% by default), so it doesn't tap on every click. Adjustable tap delay and hold with Gaussian jitter; optional S tap steps back after close hits; only after a sprint hit, holding forward and on the ground. |
 | Jump Reset | Combat | Jumps on the tick a hit knocks you back while you sprint at the attacker: the sprint jump's push towards them cancels about half the knockback. Adjustable chance and delay; skips jumps that would only send you further. |
 | Shield Breaker | Combat | When the player you aim at raises a shield towards you, swaps to the axe in your hotbar, hits once to disable it for 5 seconds, and swaps back. Real hotbar and attack key presses. |
-| Hit Select | Combat | Holds back attack clicks that would be wasted: a hit into the hurt window your own last hit opened (ignored by the server, but it resets your charge) or an uncharged hit; optionally lets them swing first in a new trade. A held click goes out the moment the hold ends. Covers your clicks and the other combat modules'. |
-| Auto Clicker | Combat | Clicks attack for you while you hold left click, at a click speed that wanders between two values with Gaussian jitter on every gap; only clicks while the game's crosshair is on an entity, so it never spends your charge or the game's post-miss pause, leaves block breaking to the game and stands down while Trigger Bot has a target (with Pause for Trigger Bot on). |
+| Hit Select | Combat | Holds back attack clicks that would be wasted: a hit into the hurt window your own last hit opened (ignored by the server, but it still resets your sprint) or an uncharged hit; remembers the window for each opponent; optionally lets them swing first in a new trade or waits for the sprint to come back so the hit is a sprint hit. A held click goes out the moment the hold ends, at the same opponent. Covers your clicks and the other combat modules'. |
+| Auto Clicker | Combat | Clicks attack for you while you hold left click, at a click speed that wanders between two values with Gaussian jitter on every gap; only clicks while the game's crosshair is on an entity, so it never spends your charge or the game's post-miss pause, leaves block breaking to the game and stands down while Trigger Bot has a target (with Pause for Trigger Bot on). Preemptive (on) holds a click for an opponent who is still closing in, so it goes out the tick they come into reach with the weapon left charging. Its **1.8 mode** fits the whole client to a server without the attack cooldown and switches off the modules a 1.8 server can't use. |
 | Anchor Aura | Combat | Runs the same sequence by itself at whichever nearby spot hurts an opponent most, never inside anyone's hitbox and never at a spot that could kill you. Steps aside when you draw a weapon (until your hit) and while Auto Safe Anchor is working from a held key. Ported from Mist. |
 
 Map, Stash ESP, Player Blocks, Old Chunks and Logout Spots are ported from Nyx and adapted to
@@ -1368,17 +1368,20 @@ Resets your sprint after a hit with a W tap: just after your attack, it lifts W 
 again, so your next hit has a sprinting hit's knockback. It only taps when you are sprinting, holding forward
 and on the ground; a hit in the air leaves your movement alone.
 
-- **Timing.** Tap delay (default 100 ms) is how long after the hit W is released; Tap hold (default 50 ms) is how
-  long it stays up. Jitter (default 15 ms) is a Gaussian standard deviation added to both, so taps don't land on
-  the same tick every time. The game reads input on ticks, so timings are rounded up to the next 50 ms; a 50 ms
-  hold is one tick.
+- **Timing.** Tap chance (default 60%) is how often a tap is made at all: the next one only rolls once the last has
+  finished, so the chance sets the real tap rate, not just how many clicks can start one. The rest of the hits don't
+  tap. Tap delay (default 100 ms) is how long after the hit W is released; Tap hold (default 50 ms) is how long it
+  stays up. Jitter (default 15 ms) is a Gaussian standard deviation added to both, so taps don't land on the same
+  tick every time. The game reads input on ticks, so timings are rounded up to the next 50 ms; a 50 ms hold is one
+  tick.
 - **Only a real sprint reset.** It checks that you are actually holding W and sprinting when the hit lands, and
   it won't press W back if you let go while it taps. It pauses in screens and Freecam, and turning it off puts W
   back if you are still holding it.
 - **It brings sprint back.** After the tap it holds the sprint key for a couple of ticks, so a sprint you began by
   double-tapping W comes back too; you don't need to hold the sprint key. With toggle sprint on, the game's own toggle
-  already brings it back. Only a charged hit (over 90%, the one with a sprint hit's knockback) gets a tap, so Auto
-  Clicker's spam clicks don't tap W every few ticks; a tap already on its way isn't postponed by more hits.
+  already brings it back. Only a charged hit (over 90%, the one with a sprint hit's knockback) can queue a tap, and
+  Tap chance decides whether it does, so Auto Clicker's spam clicks don't tap W every few ticks; in 1.8 mode every hit
+  is charged, so the chance is what keeps it human there. A tap already on its way isn't postponed by more hits.
 - **S tap.** With **S tap** on, a tap also presses S while W is up: you step back for a moment instead of only
   slowing down. It resets the sprint the same way and opens a gap after your hit, so their reply has to close it
   first. **S hold** (default 70 ms) is how long S is held, **S tap chance** (default 100%) mixes S taps with W taps,
@@ -1387,8 +1390,11 @@ and on the ground; a hit in the air leaves your movement alone.
   only take you out of reach. **Only in trades** (on) keeps S taps for when they've hit you in the last second: in a
   trade a step back makes their next swing whiff, while you're comboing them a W tap keeps you on them. S is let go
   when the tap ends, unless you're holding it yourself.
-- **It taps after every charged sprint hit.** The sprint hit itself stops your sprint on the client, so the tap no
-  longer asks for a sprint once it's queued (before 0.8.19 that check dropped every tap before W went up).
+- **Not every hit taps.** No hand resets a sprint on every click, and each tap costs a moment of movement; at Auto
+  Clicker's rates, or in 1.8 mode where every hit counts as full, tapping every hit would look and move like a
+  machine. Tap chance keeps some hits without a tap, leaving the sprint to you or Auto Sprint. The sprint hit itself
+  stops your sprint on the client, so the tap no longer asks for a sprint once it's queued (before 0.8.19 that check
+  dropped every tap before W went up).
 - **With the other modules.** Trigger Bot and Auto Clicker's real attack clicks count as hits too, so they also
   reset your sprint after a grounded click. With Auto Sprint on, the sprint key stays held through the tap. The
   module list shows `queued` while it waits, and `tap` or `s tap` while W is up.
@@ -1431,9 +1437,11 @@ doesn't run for it, so nothing is swung or sent. It covers your own clicks and t
 and Auto P Crit make; Trigger Bot asks it first and waits instead of spending a click.
 
 - **Skip hurt targets** (on by default). Your full hit gives the opponent a hurt window in which the server ignores
-  another hit that isn't stronger, yet each of those clicks still resets your weapon's charge. While the window your
-  own full hit opened is still running (and in the moment before it shows, while the server's answer is on its way),
-  your click is held. A window from fire, a fall or a weak hit isn't held, because a full hit still lands into it.
+  another hit that isn't stronger, yet each of those clicks still resets your sprint (and, on 1.9+, your weapon's
+  charge), so a wasted click also slows the chase. While the window your own full hit opened is still running (and in
+  the moment before it shows, while the server's answer is on its way), your click is held. A window from fire, a fall
+  or a weak hit isn't held, because a full hit still lands into it. The module remembers your last hit on each
+  opponent, so a window is recognised even when more than one is in reach.
   **Count your ping** (on) lets the hit go a round trip before the window looks over, because you see it late and your
   click reaches the server late, so the hit lands as the window ends on the server; **Release early** (default 0)
   adds ticks on top. With Auto Clicker spamming 14–16 clicks a second, this gives one 92–100% charged hit every 11–12
@@ -1441,14 +1449,21 @@ and Auto P Crit make; Trigger Bot asks it first and waits instead of spending a 
 - **Min charge** (default off). Holds a hit until the weapon is charged at least this much.
 - **Let them hit first** (default off). When a new trade starts (nobody hit for a moment), your first hit waits for
   theirs, so yours is the counter, but only while they're within **Counter range** (default 3.6 blocks) and facing
-  you. **Counter wait** (default 600 ms, counted from the first held click of the trade) is the longest it waits.
+  you: their hit leaves you in i-frames, so your counter lands while theirs is the one with no answer. **Counter
+  wait** (default 600 ms, counted from the first held click of the trade) is the longest it waits.
+- **Wait for sprint** (default off). Holds a hit while you're actually moving forward on the ground and not
+  sprinting: a sprint hit knocks back more than twice as far as a standing one, so a tick or two for the sprint to
+  come back after the last hit is worth more than the weak hit. It only waits while the sprint can come back (the
+  sprint key or Auto Sprint is engaged, or your own hit just reset it), so standing still never holds your clicks.
+  Capped by **Max hold**, and a crit never waits for it.
 - **Buffer click** (on). The last held click is sent the moment the hold ends, if that's within **Buffer time**
-  (default 150 ms), so a click made a tick too early still lands.
+  (default 150 ms), so a click made a tick too early still lands. It is only sent at the opponent it was made on: if
+  the crosshair has moved to someone else, it isn't sent at them.
 - **Limits.** **Always allow crits** (on) lets a charged falling crit through, unless your last hit was a crit too (an
   equal hit into its window does nothing). Spear stabs are never held: their knockback lands even into a hurt window.
   **Max hold** (default 700 ms) caps any streak of held clicks, so you're never left unable to hit (Min charge isn't
   capped: the charge always comes). **Players only** (on) leaves mobs alone.
-- The module list shows why the last click was held (`they're hurt`, `charging`, `their hit first`).
+- The module list shows why the last click was held (`they're hurt`, `charging`, `their hit first`, `no sprint`).
 
 ## Auto Sprint
 
@@ -1528,9 +1543,25 @@ Presses attack for you while you hold left click, at a click speed that doesn't 
 
 - **Rhythm.** The speed drifts between the two ends of its **CPS** slider (default 8–12), picking a new value to
   drift towards every **Speed change** seconds (0.9 by default), and every gap gets Gaussian **Jitter** (16 ms
-  standard deviation by default). Neither side of a gap runs away: no gap is shorter than one click at the high end
-  of the range, and clicks land on game ticks (at most one every 50 ms), so the real rate never goes above it. The
-  module list shows the speed it is clicking at.
+  standard deviation by default). Neither side of a rhythm gap runs away: no two rhythm clicks are closer than one
+  click at the high end of the range, and clicks land on game ticks (at most one every 50 ms), so the rate never
+  goes above it. The module list shows the speed it is clicking at.
+- **It starts before they're in reach.** **Preemptive** (on) watches the opponents closing on your crosshair, even
+  outside reach: when one is about to arrive, a click is held for them, and it goes out on the first tick they are
+  in reach. That tick is the first hit of the fight, with the weapon left charging the whole approach (the clicker
+  itself never spends it on the way in; your own swing or another module's click would), instead of the rhythm's
+  next turn up to a gap later. It goes out at once even if that is only a tick after the last click: the set speed
+  is a floor between rhythm clicks, not on the hit already waiting for them, and clicks land on ticks, so the
+  fastest it can ever go is one attack a tick (20 CPS), the slider's own maximum. The module list names whoever is
+  closing (`closing · Steve 0.8s`) and shows `armed` once the click is held for them. **Look ahead** (300 ms) is how
+  early it starts, up to a second; a sprint-jumping player closes about 0.35 blocks a tick, so the default covers a
+  run at you from over two blocks outside reach. Someone strafing or backing away never counts: only a shrinking gap
+  does, and the crosshair has to be on the line of them, so the click it holds is one that lands. Nothing is swung
+  at the air to get ready: a click at nothing would reset your charge and start the game's 10-tick pause, which is
+  what loses that first hit.
+- **The first click of a hold is immediate.** Turning it on while already holding left click, or bringing the
+  crosshair back onto someone, clicks at once instead of a whole gap later; a press of your own isn't answered with
+  a second click, because the game clicks for that press.
 - **Only while the crosshair is on someone.** A click at a block or at nothing did nothing useful (holding left
   click already breaks blocks), and a swing at nothing still reset your weapon's charge and started the game's
   10-tick pause, which is what made the next real hit late. Now a click only goes out when the game's own
@@ -1548,9 +1579,19 @@ Presses attack for you while you hold left click, at a click speed that doesn't 
   someone in its sights, so Trigger Bot's charged hit lands instead of being cut short by a spam click; the module
   list says `trigger bot` while it waits. With both on, Trigger Bot handles the hits that count and Auto Clicker
   covers everything else you hold left click on.
+- **1.8 mode.** For a server that fights the 1.8 way: **1.8 mode** (off by default) treats every click as a full hit,
+  because a 1.8 server has no attack cooldown for the client's charge to wait on. The modules that wait for it stop
+  waiting — Trigger Bot's hits go out on its reaction instead of at 90% charge, and Auto P Crit, Hit Select, W Tap and
+  Auto Pearl drop their charge gates too — so the whole client clicks on its own timing; W Tap still taps only on its
+  Tap chance, so 1.8 mode doesn't turn every click into a tap. Modules that need something a 1.8 server doesn't have
+  are switched off and kept off while it is on: Shield Breaker, Crystal Aura, Crystal Guard,
+  Auto Hit Crystal, Anchor Aura, Auto Safe Anchor, Auto Totem, Anti D-Tap and Elytra Fly. The ones that were on come
+  back when 1.8 mode is turned off, and trying to turn one on meanwhile says why. It changes what the modules expect
+  from the server, not the game version the client speaks: a 1.8 server still has to be reached some other way (a
+  protocol translator, or a server that runs 1.8 combat).
 - **Real input only.** It presses your attack key; the game's own attack step does the rest. It pauses in menus, in
-  Freecam, while another module has the hands, and while you're eating or blocking. A short pause resumes one gap
-  later; after a stall of over 250 ms it starts again with a click.
+  Freecam, while another module has the hands, and while you're eating or blocking, and picks up with a click the
+  moment it can again (never sooner than one click at the high end of the range).
 
 ## X-Ray
 

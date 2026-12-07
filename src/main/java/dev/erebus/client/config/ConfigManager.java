@@ -40,7 +40,7 @@ public final class ConfigManager {
         java.util.Set<String> loaded = new java.util.HashSet<>();
         read("modules.json", json -> loadModules(json, loaded));
         for (dev.erebus.client.module.Module m : Erebus.modules().all()) {
-            if (!loaded.contains(m.name)) m.setEnabled(m.defaultEnabled(), false);
+            if (!loaded.contains(m.name)) m.loadEnabled(m.defaultEnabled());
         }
         if (Erebus.hud().get("notifications") instanceof NotificationsElement n) n.syncDuration();
     }
@@ -68,6 +68,9 @@ public final class ConfigManager {
     }
 
     void loadModules(JsonObject o, java.util.Set<String> loaded) {
+        // settings first for every module, so a saved on/off meets the 1.8 mode it was saved with whichever order the
+        // two happen to be stored in (the switch is a setting too, and it decides which modules may run)
+        java.util.Map<dev.erebus.client.module.Module, Boolean> saved = new java.util.LinkedHashMap<>();
         for (dev.erebus.client.module.Module m : Erebus.modules().all()) {
             String key = m.name;
             for (String former : m.formerNames()) {
@@ -78,9 +81,12 @@ public final class ConfigManager {
             JsonObject j = o.getAsJsonObject(key);
             if (j.has("settings") && j.get("settings").isJsonObject()) loadSettings(m.settings(), j.getAsJsonObject("settings"));
             if (j.has("keybind")) m.keybind.fromJson(j.get("keybind"));
-            m.setEnabled(bool(j, "enabled", m.defaultEnabled()), false);
+            saved.put(m, bool(j, "enabled", m.defaultEnabled()));
             loaded.add(m.name);
         }
+        for (var e : saved.entrySet()) e.getKey().loadEnabled(e.getValue());
+        // an import that turned the mode off puts back what it had switched off, too
+        dev.erebus.client.CombatMode.apply(false);
     }
 
     // ------------------------------------------------------------------ theme

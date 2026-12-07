@@ -231,6 +231,11 @@ public final class ElytraFly extends Module {
     // ------------------------------------------------------------------------------------------------ lifecycle
 
     @Override
+    public String modernOnly() {
+        return "A 1.8 server has no elytra: there is nothing to fly with.";
+    }
+
+    @Override
     protected void onEnable() {
         if (mc.player == null || mc.level == null) {
             setEnabled(false);

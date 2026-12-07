@@ -282,7 +282,7 @@ final class Commands {
         o.row("Key", m.keybind.isBound() ? m.keybind.keyName() : "none");
         String suffix = m.suffix();
         if (suffix != null) o.row("Status", suffix);
-        String warning = m.warning();
+        String warning = m.shownWarning();
         if (warning != null) o.warn(warning);
         String group = null;
         for (Setting<?> s : m.settings()) {

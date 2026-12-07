@@ -1,5 +1,7 @@
 package dev.erebus.client.module;
 
+import dev.erebus.client.CombatMode;
+import dev.erebus.client.CombatRules;
 import dev.erebus.client.notify.Notifications;
 import dev.erebus.client.setting.KeybindSetting;
 import dev.erebus.client.setting.ModeSetting;
@@ -26,6 +28,8 @@ public abstract class Module {
     private final List<Setting<?>> settings = new ArrayList<>();
     private final boolean defaultEnabled;
     private boolean enabled;
+    /** Whether a mode (1.8 combat) switched it off, so the config keeps it as the player left it. */
+    private boolean suspended;
     private String currentGroup;
     /** Shown in the dashboard and module list when non-null, e.g. how many things a finder has found. */
     protected String info;
@@ -102,11 +106,41 @@ public abstract class Module {
     }
 
     /**
-     * Whether the config saves this module as on. Normally {@link #isEnabled()}; a module another one has switched on
-     * only for a moment (Crystal Aura run by Auto Pearl's hit crystal) is saved as the player left it.
+     * Whether the config saves this module as on: the state the player left it in. A module 1.8 mode switched off keeps
+     * the on it had, and one another module only borrowed for a moment (Crystal Aura run by Auto Pearl's hit crystal)
+     * doesn't become the player's on. Final, so a module can't drop the mode's saved state on the way to the config.
      */
-    public boolean savedEnabled() {
-        return enabled;
+    public final boolean savedEnabled() {
+        return CombatRules.savedOn(enabled, suspended, lent());
+    }
+
+    /** Whether another module switched this one on for a moment, so it isn't saved as the player's own on. */
+    protected boolean lent() {
+        return false;
+    }
+
+    /** Whether 1.8 mode switched this module off, so the config keeps it on for when the mode is off. */
+    public boolean suspended() {
+        return suspended;
+    }
+
+    /** Marks it as switched off by a mode, not by the player (1.8 mode does this). */
+    public void suspend(boolean suspended) {
+        this.suspended = suspended;
+    }
+
+    /**
+     * Applies an on/off state from a saved config (or a default): a module 1.8 mode rules out is kept for when the mode
+     * is off instead of being turned on against a server that has nothing for it.
+     */
+    public void loadEnabled(boolean on) {
+        if (CombatRules.keepOff(CombatMode.onePointEight(), on, modernOnly() != null)) {
+            suspend(true);
+            setEnabled(false, false); // it may have been left on by the state before this load
+            return;
+        }
+        if (!on) suspend(false);
+        setEnabled(on, false);
     }
 
     public void setEnabled(boolean on) {
@@ -116,6 +150,12 @@ public abstract class Module {
     /** Turns the module on or off; {@code announce} = show a toast. Config loading turns modules on silently. */
     public void setEnabled(boolean on, boolean announce) {
         if (on == enabled) return;
+        // 1.8 mode rules it out: a config marks it suspended (loadEnabled), a person is told why
+        String blocked = on ? CombatMode.blocked(this) : null;
+        if (blocked != null) {
+            if (announce) alert(blocked + LEGACY_NOTE);
+            return;
+        }
         boolean was = enabled; // a module can turn itself off inside onEnable (Auto Pearl with no pearls)
         enabled = on;
         try {
@@ -165,12 +205,29 @@ public abstract class Module {
     public static final String DEVELOPMENT_NOTE =
             "These features are still currently in development or testing and may not be fully functional, use at your own risk";
 
+    /** What a module ruled out by 1.8 mode says when someone tries to turn it on. */
+    private static final String LEGACY_NOTE = " Turn 1.8 mode off on Auto Clicker to use it.";
+
     /**
      * A short warning shown under this module's description (a cost users should know about, or a development note), or
      * null. Also marks the module's row in the module list.
      */
     public String warning() {
         return null;
+    }
+
+    /**
+     * Why this module needs something a 1.8 server doesn't have, or null. 1.8 mode (Auto Clicker's switch) keeps these
+     * off while it is on: there would be nothing for them to work on.
+     */
+    public String modernOnly() {
+        return null;
+    }
+
+    /** What a module's page shows as a warning: a mode that rules it out first, then the module's own warning. */
+    public String shownWarning() {
+        String blocked = CombatMode.blocked(this);
+        return blocked == null ? warning() : blocked + LEGACY_NOTE;
     }
 
     /** A message from this module: a toast, and kept on the dashboard's Messages page. */

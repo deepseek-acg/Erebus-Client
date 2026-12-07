@@ -1,8 +1,10 @@
 package dev.erebus.client.module.combat;
 
+import dev.erebus.client.CombatMode;
 import dev.erebus.client.input.InputSim;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
+import dev.erebus.client.module.combat.select.SelectMath;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.NumberSetting;
 import net.minecraft.client.multiplayer.PlayerInfo;
@@ -15,17 +17,24 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.HashMap;
+import java.util.Map;
+
 /**
- * Hit selecting: only the attack clicks that do something go out. Your charged hit gives the opponent a hurt window
- * in which the server ignores another hit that isn't stronger, yet that click still resets your weapon's charge, so it
- * costs you the next real hit. An uncharged hit does little damage and the same. Optionally it also lets the opponent
- * swing first in a fresh trade, so your hit is the counter.
+ * Hit selecting: only the attack clicks that do something go out. In 1.8 a hit inside the half-second hurt window
+ * another hit opened is ignored unless it's stronger, while the click still resets your sprint (and, in 1.9+, the
+ * weapon's charge): a wasted click both does nothing and slows the chase, which is why spam clicking through a combo
+ * lets people escape. Good selection keeps the click for the tick the window ends, counts your ping so it lands then on
+ * the server, can let the opponent swing first in a fresh trade (their hit leaves you in i-frames, so your counter lands
+ * while theirs is the one with no answer), and can wait for the sprint to come back so the hit that lands is a sprint
+ * hit. It remembers the window each opponent has from your last hit, not only the last opponent hit.
  *
  * <p>A held click doesn't reach the game's attack step, the same as if you hadn't clicked: nothing is sent and nothing
- * is swung. With Buffer click on, the last held click goes out the moment the hold ends, so a click made a tick early
- * isn't lost. It covers every attack click, yours and Trigger Bot's, Auto Clicker's and Auto P Crit's; Trigger Bot
- * also asks it first, so it waits instead of spending a click. Spear stabs aren't held (their knockback lands even
- * into a hurt window). A held streak never lasts longer than Max hold, so you can't be left unable to hit.
+ * is swung. With Buffer click on, the last held click goes out the moment the hold ends, at the opponent it was made
+ * on, so a click made a tick early isn't lost and can't land on someone else. It covers every attack click, yours and
+ * Trigger Bot's, Auto Clicker's and Auto P Crit's; Trigger Bot also asks it first, so it waits instead of spending a
+ * click. Spear stabs aren't held (their knockback lands even into a hurt window). A held streak never lasts longer than
+ * Max hold, so you can't be left unable to hit.
  */
 public final class HitSelect extends Module {
     private static HitSelect instance;
@@ -46,6 +55,7 @@ public final class HitSelect extends Module {
     private final BoolSetting letThemFirst;
     private final NumberSetting counterWait;
     private final NumberSetting counterRange;
+    private final BoolSetting sprintHits;
     private final BoolSetting allowCrits;
     private final BoolSetting buffer;
     private final NumberSetting bufferTime;
@@ -64,31 +74,31 @@ public final class HitSelect extends Module {
     private int passTick = -1;
     /** The last tick you were hurt by a player or hit one: the fight is on while this is recent. */
     private int lastExchange = -1000;
-    /** Your last hit that went out: who, when, and whether it was a full or a crit hit. */
-    private int lastHitId = -1;
-    private int lastHitTick = -1000;
-    private boolean lastHitFull;
-    private boolean lastHitCrit;
+    /** Your last hit on each opponent, by entity id: their hurt window and how much of it is left come from the entity. */
+    private final Map<Integer, Hit> hits = new HashMap<>();
     /** A held click waiting to go out when the hold ends (ns), or 0. */
     private long bufferedAt;
+    /** The opponent the waiting click was made on: it is never sent at anyone else. */
+    private int bufferedTarget = -1;
 
     public HitSelect() {
         super("Hit Select", "Holds back attack clicks that would be wasted: a hit into the hurt window your own last hit opened (the "
-                + "server ignores it, but your charge resets anyway) or a weak, uncharged hit. Optionally waits for the opponent "
-                + "to swing first in a new trade so yours is the counter. Covers your clicks and the other combat modules'; a "
-                + "held click is not made, and can go out as soon as the hold ends.", Category.COMBAT);
+                + "server ignores it, but it still resets your sprint) or a weak, uncharged hit. Optionally waits for the opponent "
+                + "to swing first in a new trade so yours is the counter, or for the sprint to come back so the next hit is a "
+                + "sprint hit. Covers your clicks and the other combat modules'; a held click is not made, and can go out as soon "
+                + "as the hold ends.", Category.COMBAT);
         group("Wasted hits");
         skipHurt = add(new BoolSetting("Skip hurt targets", "Hold a hit while the opponent is still in the hurt window your own full hit "
-                + "opened. The server ignores a hit there unless it's stronger, but it still resets your charge. A window from fire, a "
-                + "fall or a weak hit isn't held: a full hit still lands into it.", true));
+                + "opened. The server ignores a hit there unless it's stronger, but it still resets your sprint (and, in 1.9+, "
+                + "your charge). A window from fire, a fall or a weak hit isn't held: a full hit still lands into it.", true));
         releaseEarly = add(new NumberSetting("Release early", "Let the hit go this many ticks before the window looks over. 0 is exact "
                 + "with Count your ping on; raise it if your hits still come out a tick late.", 0, 0, 5, 1).unit(" ticks")
                 .visibleWhen(skipHurt::get));
         countPing = add(new BoolSetting("Count your ping", "You see their hurt window late and your click reaches the server late: "
                 + "release the hit earlier by your ping, so it lands as the window ends on the server. The server only updates "
                 + "your ping now and then, so a sudden lag spike isn't covered.", true).visibleWhen(skipHurt::get));
-        minCharge = add(new NumberSetting("Min charge", "Hold a hit until the weapon is charged at least this much. 0 turns it off.",
-                0, 0, 100, 5).unit("%"));
+        minCharge = add(new NumberSetting("Min charge", "Hold a hit until the weapon is charged at least this much. 0 turns it off; "
+                + "1.8 mode ignores it, since there is no charge there.", 0, 0, 100, 5).unit("%"));
         group("Counter");
         letThemFirst = add(new BoolSetting("Let them hit first", "When a new trade starts (nobody hit for a moment), hold your first hit "
                 + "until they hit you, so yours is the counter. Only while they're close and facing you.", false));
@@ -96,11 +106,17 @@ public final class HitSelect extends Module {
                 + "first held click of the trade.", 600, 100, 2000, 50).unit(" ms").visibleWhen(letThemFirst::get));
         counterRange = add(new NumberSetting("Counter range", "Only wait for their hit while they're this close (their reach is 3, plus "
                 + "a step).", 3.6, 2, 6, 0.1).unit(" blocks").visibleWhen(letThemFirst::get));
+        group("Timing");
+        sprintHits = add(new BoolSetting("Wait for sprint", "Hold a hit while you're actually moving forward on the ground and not "
+                + "sprinting: a sprint hit knocks back more than twice as far as a standing one, so a tick or two for the "
+                + "sprint to come back after your last hit beats the weak hit. It only waits while the sprint can come back "
+                + "(the sprint key or Auto Sprint is engaged, or your hit just reset it), so standing still never holds. "
+                + "Capped by Max hold; a crit never waits. Off: hit as soon as their hurt window allows.", false));
         group("Limits");
         allowCrits = add(new BoolSetting("Always allow crits", "A charged falling crit goes out whatever else would hold it, unless "
                 + "your last hit was a crit too (an equal hit into its window does nothing).", true));
-        buffer = add(new BoolSetting("Buffer click", "Remember the last held click and send it the moment the hold ends, so a click "
-                + "made a tick too early still lands.", true));
+        buffer = add(new BoolSetting("Buffer click", "Remember the last held click and send it the moment the hold ends, at the same "
+                + "opponent, so a click made a tick too early still lands and can't reach anyone else.", true));
         bufferTime = add(new NumberSetting("Buffer time", "How long a held click is remembered.", 150, 50, 400, 10).unit(" ms")
                 .visibleWhen(buffer::get));
         maxHold = add(new NumberSetting("Max hold", "The longest a streak of held clicks lasts before the next one goes through anyway, so "
@@ -116,7 +132,8 @@ public final class HitSelect extends Module {
         bufferedAt = 0;
         why = null;
         lastExchange = -1000;
-        lastHitId = -1;
+        hits.clear();
+        bufferedTarget = -1;
     }
 
     @Override
@@ -132,6 +149,7 @@ public final class HitSelect extends Module {
     @Override
     public void onPreTick() {
         ticks++;
+        hits.values().removeIf(hit -> ticks - hit.tick() > 60); // their windows last half a second
         if (mc.player == null) return;
         if (mc.player.hurtTime > 0 && hurtByPlayer(mc.player)) { // they hit you: the trade is on
             lastExchange = ticks;
@@ -140,19 +158,25 @@ public final class HitSelect extends Module {
         replayBuffered();
     }
 
-    /** Sends the held click once the hold is over, while it's still recent and the crosshair is still on someone. */
+    /** Sends the held click once the hold is over, while it's still recent and the crosshair is still on its target. */
     private void replayBuffered() {
         if (bufferedAt == 0) return;
         long now = System.nanoTime();
         if (!buffer.get() || now - bufferedAt > (long) (bufferTime.get() * 1e6) || mc.screen != null) {
             bufferedAt = 0;
+            bufferedTarget = -1;
             return;
         }
-        if (!(mc.hitResult instanceof EntityHitResult e) || holdReason(e.getEntity()) != null) return; // still held
+        // the crosshair has to still be on the living opponent the click was for: sending it at whoever else is under
+        // it now would be a click the player never made
+        if (!(mc.hitResult instanceof EntityHitResult e) || e.getEntity().getId() != bufferedTarget
+                || !e.getEntity().isAlive()) return;
+        if (holdReason(e.getEntity()) != null) return; // still held
         // another module has the hands (Crystal Aura may have queued its own click this tick): a second action in the
         // same tick, against a crosshair aimed for that one, is the one thing not to add. Kept until it expires.
         if (dev.erebus.client.input.InputLock.heldByOther(this)) return;
         bufferedAt = 0;
+        bufferedTarget = -1;
         InputSim.click(mc.options.keyAttack); // goes through the game's attack step this tick, like the original click
     }
 
@@ -166,11 +190,8 @@ public final class HitSelect extends Module {
         HitSelect m = instance;
         if (m == null || mc.player == null) return;
         if (m.playersOnly.get() && !(target instanceof Player)) return; // a mob is no trade
-        float charge = mc.player.getAttackStrengthScale(0.5f);
-        m.lastHitId = target.getId();
-        m.lastHitTick = m.ticks;
-        m.lastHitFull = charge > FULL_CHARGE;
-        m.lastHitCrit = m.lastHitFull && critNow();
+        float charge = CombatMode.charge(mc.player); // full in 1.8 mode: there is no charge there to waste
+        m.hits.put(target.getId(), new Hit(m.ticks, charge > FULL_CHARGE, charge > FULL_CHARGE && critNow()));
         m.lastExchange = m.ticks;
         m.counterSince = 0;
     }
@@ -200,7 +221,7 @@ public final class HitSelect extends Module {
             if (counter && m.counterSince == 0) m.counterSince = now;
             long since = counter ? m.counterSince : m.holdStart;
             long cap = (long) ((counter ? m.counterWait.get() : m.maxHold.get()) * 1e6);
-            if (now - since >= cap) {
+            if (SelectMath.heldLongEnough(since, now, cap)) {
                 m.holdStart = 0;
                 m.passTick = m.ticks;
                 m.why = null;
@@ -208,7 +229,10 @@ public final class HitSelect extends Module {
                 return true;
             }
         }
-        if (fromGame && m.buffer.get()) m.bufferedAt = now;
+        if (fromGame && m.buffer.get()) {
+            m.bufferedAt = now;
+            m.bufferedTarget = target.getId();
+        }
         return false;
     }
 
@@ -218,16 +242,22 @@ public final class HitSelect extends Module {
         if (playersOnly.get() && !(le instanceof Player)) return null;
         // a spear's stab knocks back even into a hurt window, and the game already refuses an uncharged one
         if (mc.player.getMainHandItem().has(DataComponents.PIERCING_WEAPON)) return null;
-        float charge = mc.player.getAttackStrengthScale(0.5f);
+        float charge = CombatMode.charge(mc.player); // full in 1.8 mode: there is no charge there to waste
         boolean crit = charge > FULL_CHARGE && critNow();
-        boolean ownWindow = skipHurt.get() && (le.hurtTime > hurtAllowance() && openedByOwnHit(le) || windowOnTheWay(le));
+        Hit mine = hits.get(le.getId());
+        boolean ownWindow = skipHurt.get() && (SelectMath.stillHurt(le.hurtTime, hurtAllowance())
+                && openedByOwnHit(le, mine) || windowOnTheWay(le, mine));
         // a crit beats the window of a normal hit (it's stronger), not the window of another crit
-        if (allowCrits.get() && crit && !(ownWindow && lastHitCrit)) return null;
+        if (allowCrits.get() && crit && !(ownWindow && mine != null && mine.crit())) return null;
         if (minCharge.get() > 0 && charge * 100f < minCharge.get()) return "charging";
         if (ownWindow) return "they're hurt";
         if (letThemFirst.get() && ticks - lastExchange > FIGHT_TICKS && le.hurtTime == 0 && facingYou(le)) {
             return "their hit first";
         }
+        // a sprint hit knocks back more than twice as far as a standing one: after the last hit reset the sprint, a
+        // tick or two for it to come back is worth more than the weak hit. A crit is airborne, so canSprintHit is
+        // false for it: it never waits.
+        if (sprintHits.get() && !mc.player.isSprinting() && canSprintHit(mine)) return "no sprint";
         return null;
     }
 
@@ -235,19 +265,19 @@ public final class HitSelect extends Module {
      * Whether their current hurt window was opened by your own full hit: it started within your ping (plus a little) of
      * that hit. A window from fire, a fall or your own weak hit is one a full hit still lands into, so it isn't held.
      */
-    private boolean openedByOwnHit(LivingEntity le) {
-        if (le.getId() != lastHitId || !lastHitFull) return false;
-        int started = ticks - (le.hurtDuration - le.hurtTime); // the tick the client saw the hurt start
-        return started >= lastHitTick && started <= lastHitTick + pingTicks() + OWN_WINDOW_SLACK;
+    private boolean openedByOwnHit(LivingEntity le, Hit mine) {
+        if (mine == null || !mine.full()) return false;
+        int started = SelectMath.windowStart(ticks, le.hurtDuration, le.hurtTime); // the tick the client saw the hurt start
+        return SelectMath.openedByHit(started, mine.tick(), pingTicks(), OWN_WINDOW_SLACK);
     }
 
     /**
      * Whether your full hit has just gone out and its hurt window hasn't reached you yet: the server answers a round
      * trip later, and a second click in between (a buffered click and Auto Clicker's in the same tick) is wasted too.
      */
-    private boolean windowOnTheWay(LivingEntity le) {
-        return le.getId() == lastHitId && lastHitFull && le.hurtTime == 0
-                && ticks - lastHitTick <= pingTicks() + OWN_WINDOW_SLACK;
+    private boolean windowOnTheWay(LivingEntity le, Hit mine) {
+        return mine != null && mine.full()
+                && SelectMath.windowOnTheWay(ticks, mine.tick(), le.hurtTime, pingTicks(), OWN_WINDOW_SLACK);
     }
 
     /** Whether they could swing at you now: close and looking roughly your way. */
@@ -264,7 +294,22 @@ public final class HitSelect extends Module {
      * round trip earlier than it looks.
      */
     private int hurtAllowance() {
-        return releaseEarly.intValue() + (countPing.get() ? pingTicks() : 0);
+        return SelectMath.allowance(releaseEarly.intValue(), pingTicks(), countPing.get());
+    }
+
+    /**
+     * Whether a sprint can actually come back here: you're moving forward on the ground, and the sprint is engaged
+     * (the sprint key, Auto Sprint or W Tap's restore) or your own hit just reset it. Standing still with W held would
+     * otherwise hold every click for Max hold with no sprint ever coming.
+     */
+    private boolean canSprintHit(Hit mine) {
+        Player p = mc.player;
+        boolean moving = p.getDeltaMovement().horizontalDistanceSqr() > 1e-4;
+        boolean sprintComing = mc.options.keySprint.isDown() || dev.erebus.client.module.movement.AutoSprint.holding()
+                || mine != null && ticks - mine.tick() <= 10;
+        return moving && sprintComing && p.onGround() && mc.options.keyUp.isDown() && !p.isCrouching()
+                && !p.isUsingItem() && !p.isPassenger() && !p.isInWater() && !p.isFallFlying()
+                && p.getFoodData().getFoodLevel() > 6;
     }
 
     /** Your round trip to the server in ticks, as the server last reported it. */
@@ -272,6 +317,10 @@ public final class HitSelect extends Module {
         if (mc.getConnection() == null) return 0;
         PlayerInfo info = mc.getConnection().getPlayerInfo(mc.player.getUUID());
         return info == null ? 0 : Math.round(info.getLatency() / 50f);
+    }
+
+    /** Your last hit on one opponent: the tick it went out, whether it was full, and whether it was a crit. */
+    private record Hit(int tick, boolean full, boolean crit) {
     }
 
     /** The game's crit rule for a click now: falling, not sprinting, not in water or on a ladder, not blind or riding. */

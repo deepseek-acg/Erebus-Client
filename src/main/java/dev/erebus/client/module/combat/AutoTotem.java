@@ -132,6 +132,11 @@ public final class AutoTotem extends Module {
     }
 
     @Override
+    public String modernOnly() {
+        return "A 1.8 server has no totems of undying: there is nothing to hold.";
+    }
+
+    @Override
     protected void onEnable() {
         reset();
         lastPopSeen = Pops.selfPopAt();
