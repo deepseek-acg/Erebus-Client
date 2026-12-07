@@ -70,10 +70,14 @@ public final class Crosshair {
         AABB box = p.getBoundingBox().expandTowards(view.scale(g)).inflate(1.0);
         EntityHitResult entity = ProjectileUtil.getEntityHitResult(p, eye, end, box,
                 mover == null ? EntitySelector.CAN_BE_PICKED : EntitySelector.CAN_BE_PICKED.and(e -> e != mover), h);
-        if (mover != null && moverAt != null) {
-            // the mover at its predicted place, picked with the same inflation the game picks it with
-            java.util.Optional<Vec3> at = moverAt.inflate(mover.getPickRadius()).clip(eye, end);
-            if (at.isPresent() && (entity == null || at.get().distanceToSqr(eye) < entity.getLocation().distanceToSqr(eye))) {
+        if (mover != null && moverAt != null && mover.isAlive() && mover.isPickable()) {
+            // the mover at its predicted place, picked the way the game picks it: a box the eye is inside of is hit at
+            // the eye (a clip has no entry point from inside), everything else where the ray meets the box
+            AABB boxAt = moverAt.inflate(mover.getPickRadius());
+            java.util.Optional<Vec3> at = boxAt.clip(eye, end);
+            if (boxAt.contains(eye)) {
+                entity = new EntityHitResult(mover, eye);
+            } else if (at.isPresent() && (entity == null || at.get().distanceToSqr(eye) < entity.getLocation().distanceToSqr(eye))) {
                 entity = new EntityHitResult(mover, at.get());
             }
         }
@@ -294,6 +298,31 @@ public final class Crosshair {
         }
         if (valid != null) return valid.isEmpty() ? null : valid.get(java.util.concurrent.ThreadLocalRandom.current().nextInt(valid.size()));
         return best;
+    }
+
+    /**
+     * Whether a view already solved for this spot still lands it from where the eye is now, by the same checks as
+     * {@link #solveSpot}: (1) the standing crystal, or the click block and face; (2) with the crystal out of the way, the
+     * click block again; (3) a crystal on the base is met within entity reach. Keeps a view steady while strafing:
+     * re-solving every quarter block picks another point on the face, and the camera turns with it.
+     */
+    public static boolean lands(Aim aim, BlockPos base, BlockPos clickBlock, Direction clickFace,
+                                net.minecraft.world.entity.Entity standing) {
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer p = mc.player;
+        if (p == null || aim == null) return false;
+        Vec3 eye = p.getEyePosition(1f);
+        Vec3 dir = Vec3.directionFromRotation(aim.pitch(), aim.yaw());
+        HitResult hit = predict(aim.yaw(), aim.pitch());
+        if (standing != null ? !hits(hit, standing) : !hits(hit, clickBlock, clickFace)) return false;
+        if (standing != null) {
+            HitResult blocks = p.level().clip(new ClipContext(eye, eye.add(dir.scale(p.blockInteractionRange())),
+                    ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, p));
+            if (!hits(blocks, clickBlock, clickFace)) return false;
+        }
+        AABB crystal = new AABB(base.getX() - 0.5, base.getY() + 1, base.getZ() - 0.5, base.getX() + 1.5, base.getY() + 3, base.getZ() + 1.5);
+        if (crystal.contains(eye)) return true;
+        return crystal.clip(eye, eye.add(dir.scale(p.entityInteractionRange() - 0.05))).isPresent();
     }
 
     /** True if this hit is on {@code entity}. */

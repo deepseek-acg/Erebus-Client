@@ -30,7 +30,10 @@
     "MinecraftAccess",
     "CrystalPacketsMixin",
     "KeyMappingAccess",
-    "LocalPlayerAccess"
+    "LocalPlayerAccess",
+    "LogoRendererMixin",
+    "SplashRendererMixin",
+    "TitleScreenMixin"
   ],
   "injectors": {
     "defaultRequire": 1

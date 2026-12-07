@@ -155,7 +155,11 @@ public final class MinimapElement extends HudElement {
             MapRenderer.Layers layers = m.layers();
             layers.chunkGrid = grid.get();
             MapRenderer.draw(ui.g, mx0, my0, ms, ms, ui.mc.player.getX(), ui.mc.player.getZ(), scale, rot, layers, null);
-            ui.g.enableScissor(mx0, my0, mx0 + ms, my0 + ms);
+            // the editor can draw the element scaled around its corner: the scissor is in screen space, so it has
+            // to follow the pose, or the radar would be clipped at the top-left of the screen
+            float rs = renderScale();
+            ui.g.enableScissor(Math.round(renderX() + mx0 * rs), Math.round(renderY() + my0 * rs),
+                    Math.round(renderX() + (mx0 + ms) * rs), Math.round(renderY() + (my0 + ms) * rs));
             if (mobs.get() || names.get()) radar(ui, mx0, my0, ms, scale, rot);
             ui.g.disableScissor();
             if (edgeWaypoints.get() && layers.waypoints) edgeWaypoints(ui, mx0, my0, ms, scale, rot);

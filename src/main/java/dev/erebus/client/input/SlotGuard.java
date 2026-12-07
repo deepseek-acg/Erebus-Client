@@ -1,10 +1,11 @@
 package dev.erebus.client.input;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import dev.erebus.client.module.Module;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.input.KeyEvent;
 import org.lwjgl.glfw.GLFW;
 
@@ -23,8 +24,12 @@ import org.lwjgl.glfw.GLFW;
  * inventory is gone. The module's own presses ({@link InputSim#pressInScreen}) go through too.
  */
 public final class SlotGuard {
+    /** No module's work takes this long: a guard still held after it was leaked by a failing module. */
+    private static final long MAX_HOLD_MS = 10_000;
+
     private static Object owner;
     private static int pick = -1;
+    private static long takenAt;
 
     private SlotGuard() {
     }
@@ -33,6 +38,7 @@ public final class SlotGuard {
     public static void take(Object who) {
         if (owner != who) pick = -1;
         owner = who;
+        takenAt = System.currentTimeMillis();
     }
 
     /**
@@ -48,7 +54,18 @@ public final class SlotGuard {
     }
 
     private static boolean guarding() {
-        return owner != null && !InputSim.simulating() && Minecraft.getInstance().screen instanceof AbstractContainerScreen<?>;
+        if (owner == null) return false;
+        Minecraft mc = Minecraft.getInstance();
+        // a guard never outlives its module: an exception between take and release would otherwise eat the player's
+        // number keys and clicks in every inventory for the rest of the session
+        if (mc.player == null || System.currentTimeMillis() - takenAt > MAX_HOLD_MS
+                || owner instanceof Module m && !m.isEnabled()) {
+            owner = null;
+            pick = -1;
+            return false;
+        }
+        // only the player's own inventory: both users open it by that key, no other container is theirs to block
+        return !InputSim.simulating() && mc.screen instanceof InventoryScreen;
     }
 
     /** Called by the keyboard handler first: true holds the key back from the screen. */
@@ -86,6 +103,6 @@ public final class SlotGuard {
     public static String holderName() {
         Object o = owner;
         if (o == null) return null;
-        return o instanceof dev.erebus.client.module.Module m ? m.name : o.getClass().getSimpleName();
+        return o instanceof Module m ? m.name : o.getClass().getSimpleName();
     }
 }

@@ -1,0 +1,540 @@
+package dev.erebus.client.module.combat;
+
+import dev.erebus.client.input.Crosshair;
+import dev.erebus.client.input.InputLock;
+import dev.erebus.client.input.InputSim;
+import dev.erebus.client.input.MouseSim;
+import dev.erebus.client.module.Category;
+import dev.erebus.client.module.Module;
+import dev.erebus.client.module.render.Freecam;
+import dev.erebus.client.setting.BoolSetting;
+import dev.erebus.client.setting.ModeSetting;
+import dev.erebus.client.setting.NumberSetting;
+import dev.erebus.client.setting.RangeSetting;
+import net.minecraft.tags.ItemTags;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownEnderpearl;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.Vec3;
+
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * Your own pearls, turned into hit crystals. When a pearl you threw by hand lands with an opponent close, this takes
+ * the hands for one hit — a weapon swapped in, the camera turned onto them, a charged click — and tells Crystal Aura
+ * the hit is going out in the same tick, so its whole hit crystal (obsidian, crystal, timed break) runs with its own
+ * settings, even while the aura is off. One hit per pearl it follows; a pearl thrown while one is already in flight is
+ * left alone. The hands go back as soon as the hit is sent.
+ *
+ * <p>The landing is read on the tick it happens (the teleport's jump, or standing on the pearl's spot), not a tick
+ * later, and the weapon comes out while the pearl is still flying so it has charged by the time you land: the click
+ * can go out on the first tick after the landing, instead of two or three.
+ *
+ * <p>Only pearls this module saw appear are followed: one already in the air when it is switched on, or one thrown
+ * while another module has the hands (Auto Pearl), is never taken over. Real input only: the hotbar key, the attack
+ * key and the game's own attack step.
+ */
+public final class AutoHitCrystal extends Module {
+    private enum Stage { IDLE, FLYING, ENGAGE }
+
+    /** A full hit, and the game's own crit gate. */
+    private static final float CHARGED = 0.9f;
+    /** Longest a followed pearl may stay in the air before it is given up on. */
+    private static final int FLIGHT_TIMEOUT = 120;
+    /** Extra ticks after the reach wait to line the click up, as Auto Pearl allows. */
+    private static final int ENGAGE_SLACK = 20;
+
+    private final NumberSetting range;
+    private final BoolSetting targetMobs;
+    private final ModeSetting weapon;
+    private final BoolSetting waitCharge;
+    private final BoolSetting weaponEarly;
+    private final NumberSetting reachWait;
+    private final RangeSetting turnSpeed;
+    private final BoolSetting swapBack;
+
+    private Stage stage = Stage.IDLE;
+    private int ticks;
+    private int stageTick;
+    private int pearlId = -1;
+    /** The tick the followed pearl first went missing: a landing then has a few ticks to show as the teleport. */
+    private int goneTick = -1;
+    private LivingEntity target;
+    private int originalSlot = -1;
+    private int ourSlot = -1;
+    private int landedTick = -1;
+    private boolean hitSent;
+    /** The player picked a slot themselves while a pearl flew: the hand is theirs, no more early weapon. */
+    private boolean handBack;
+    private Vec3 lastPos;
+    private Vec3 lastPearlPos;
+    private Object level;
+    /** Own pearls already seen: older ones never trigger, and neither does one already handled. */
+    private final Set<Integer> seen = new HashSet<>();
+
+    public AutoHitCrystal() {
+        super("Auto Hit Crystal", "Watches your own ender pearls: when one lands with an opponent close, it hits them "
+                + "for you — weapon out, aim, charged click — and hands the hit to Crystal Aura's hit crystal (its obsidian, "
+                + "crystal and timed break), even while the aura is off. One hit per pearl it follows; only pearls it saw you throw.",
+                Category.COMBAT);
+        group("Trigger");
+        range = add(new NumberSetting("Range", "How close (blocks) the opponent has to be when your pearl lands.",
+                5, 1, 16, 0.5).unit(" blocks"));
+        targetMobs = add(new BoolSetting("Target mobs", "Also go for hostile mobs. Handy for trying it on a dummy.", false));
+
+        group("Hit");
+        weapon = add(new ModeSetting("Weapon", "What to hit with. Keep: only hit with a weapon already in hand.",
+                "Sword", "Sword", "Axe", "Any", "Keep"));
+        waitCharge = add(new BoolSetting("Wait for charge", "Only hit with the weapon charged (a full hit, and a crit "
+                + "while falling).", true));
+        weaponEarly = add(new BoolSetting("Weapon early", "Put the weapon in hand a few ticks into the flight, so it is out "
+                + "(and charging) the tick you land and a second tap still throws its pearl. Off: it is picked when you land. "
+                + "Skipped while Trigger Bot has a target: its click would spend the charge.", true));
+        reachWait = add(new NumberSetting("Reach wait", "After landing, how long (ticks) to wait for them to be in reach "
+                + "before giving up.", 20, 5, 60, 1).unit(" ticks"));
+
+        group("Camera");
+        turnSpeed = add(new RangeSetting("Turn speed", "How fast the camera turns, in degrees per second: it starts at "
+                + "the high end and eases down to the low end as it lines up.", 400, 2000, 50, 3000, 10).unit("°/s").logScale());
+
+        group("Items");
+        swapBack = add(new BoolSetting("Swap back", "If it stops before the hit, go back to the slot you had.", true));
+    }
+
+    @Override
+    protected void onEnable() {
+        ticks = 0;
+        stageTick = 0;
+        landedTick = -1;
+        pearlId = -1;
+        goneTick = -1;
+        target = null;
+        originalSlot = -1;
+        ourSlot = -1;
+        hitSent = false;
+        lastPearlPos = null;
+        stage = Stage.IDLE;
+        info = null;
+        seen.clear();
+        level = mc.level;
+        lastPos = mc.player == null ? null : mc.player.position();
+        snapshotPearls();
+    }
+
+    @Override
+    protected void onDisable() {
+        // put the camera and (if the hit never went out) the slot back, unless someone else has the hands by now. The
+        // early weapon comes back too: a pearl still in the air has no hit to keep it for.
+        if (!InputLock.heldByOther(this)) {
+            if (stage == Stage.ENGAGE && MouseSim.active() && !MouseSim.returning()) MouseSim.stop();
+            if (!hitSent) {
+                if (stage == Stage.FLYING) undoPreSwap();
+                else restoreSlot();
+            }
+        }
+        InputLock.release(this);
+        resetIdle();
+    }
+
+    @Override
+    public void onPreTick() {
+        if (mc.player == null || mc.level == null) {
+            InputLock.release(this);
+            resetIdle();
+            return;
+        }
+        if (level != mc.level) { // a new world: an armed pearl id means nothing here
+            abort();
+            level = mc.level;
+            lastPos = mc.player.position();
+            seen.clear(); // entity ids are reused from world to world
+            return;
+        }
+        if (stage == Stage.ENGAGE && InputLock.lost(this)) {
+            // someone the player triggered took the hands: drop it without turning the camera under them
+            resetIdle();
+            return;
+        }
+        ticks++;
+        Vec3 pos = mc.player.position();
+        if (lastPos == null) lastPos = pos;
+        Vec3 before = lastPos;
+        lastPos = pos;
+        if (mc.player.isDeadOrDying()) {
+            abort();
+            return;
+        }
+        if (stage == Stage.ENGAGE && (mc.screen != null || Freecam.active() != null)) {
+            fail("the hands are no longer free");
+            return;
+        }
+        switch (stage) {
+            case IDLE -> watch();
+            case FLYING -> {
+                fly(before, pos);
+                // the landing tick is the race: start the hit in it rather than spending the next one getting ready
+                if (stage == Stage.ENGAGE) engage();
+            }
+            case ENGAGE -> engage();
+        }
+    }
+
+    /** The hit went out: the hands go back, so Crystal Aura can take them on its next tick. */
+    @Override
+    public void onTick() {
+        if (!hitSent) return;
+        hitSent = false;
+        if (MouseSim.active() && !MouseSim.returning() && !InputLock.heldByOther(this)) MouseSim.stop();
+        InputLock.release(this);
+        resetIdle(); // stay on, listening for the next pearl
+    }
+
+    // =====================================================================================================
+    // Watching the pearl
+    // =====================================================================================================
+
+    /** A new pearl of ours arms the module; everything already seen never does. */
+    private void watch() {
+        for (ThrownEnderpearl e : ownPearls()) {
+            if (!seen.add(e.getId())) continue;
+            if (e.isRemoved()) continue;
+            // another module driving the hands threw it (Auto Pearl); its own hit crystal is already coming
+            if (InputLock.heldByOther(this) || CrystalAura.chaining()) continue;
+            stage = Stage.FLYING;
+            stageTick = ticks;
+            pearlId = e.getId();
+            goneTick = -1;
+            lastPearlPos = e.position();
+            info = "pearl in flight";
+            return;
+        }
+    }
+
+    private void fly(Vec3 before, Vec3 pos) {
+        var pearl = mc.level.getEntity(pearlId);
+        boolean gone = pearl == null || pearl.isRemoved();
+        if (pearl != null) lastPearlPos = pearl.position();
+        // the pearl puts you where it was: a landing is a jump onto it, or simply standing on its spot (a short throw
+        // jumps less than a block, so the jump alone can miss it). A pearl a crystal knocked out of the air away from
+        // you, or a plugin teleport while it flies, is neither.
+        double jump = before == null ? 0 : pos.distanceTo(before);
+        double toPearl = lastPearlPos == null ? Double.MAX_VALUE : mc.player.position().distanceTo(lastPearlPos);
+        boolean jumped = jump > Math.max(1.6, mc.player.getDeltaMovement().length() * 2 + 0.6);
+        if (gone) {
+            if (goneTick < 0) goneTick = ticks;
+            // the teleport and the removal arrive together: the jump, or being at the pearl, is the landing now.
+            // Waiting a tick for the removal to "settle" was a tick of the module doing nothing after it had landed.
+            if (jumped || toPearl <= 2) {
+                land();
+                return;
+            }
+            // a tick in, the teleport's own position has landed: a short throw (or one whose jump was too small to tell
+            // from walking) is a landing too, at the same 4 blocks the old wait accepted
+            if (ticks - goneTick >= 1 && toPearl <= 4) {
+                land();
+                return;
+            }
+            if (ticks - goneTick > 4) { // gone without you: a crystal or a despawn, not a landing
+                undoPreSwap();
+                resetIdle();
+                return;
+            }
+        } else {
+            if (jumped && toPearl <= 4) {
+                land(); // the teleport showed first; the removal packet can be a tick behind
+                return;
+            }
+            preSwap();
+        }
+        if (ticks - stageTick > FLIGHT_TIMEOUT) {
+            undoPreSwap();
+            resetIdle();
+            return;
+        }
+        info = "pearl in flight";
+    }
+
+    /**
+     * Puts the weapon in hand while the pearl is still flying, so it is out and charged the tick you land. The pearl
+     * has left your hand already; nothing in it is being used for the throw. Another module's hands, an open screen,
+     * an item in use (eating, blocking) or the use key held (a second pearl) leave the slot alone.
+     */
+    private void preSwap() {
+        if (!weaponEarly.get() || handBack || InputLock.heldByOther(this) || CrystalAura.chaining()) return;
+        // a few ticks in, not at once: holding use keeps throwing, and a second tap on its own delay still goes out
+        if (ticks - stageTick < 4) return;
+        if (mc.screen != null || !mc.mouseHandler.isMouseGrabbed() || mc.player.isUsingItem() || mc.player.isHandsBusy()) return;
+        // a held use key is another pearl; a held attack key is mining or fighting, and neither is ours to take
+        if (mc.options.keyUse.isDown() || mc.options.keyAttack.isDown()) return;
+        if (TriggerBot.aimTarget() != null) return; // it would swing the sword mid-flight and spend the charge
+        if (weaponOk(mc.player.getMainHandItem())) return;
+        if (originalSlot >= 0 && ourSlot >= 0 && InputSim.selectedSlot() != ourSlot) {
+            // the player picked another slot: their hand is theirs again, and what they had is no longer owed back
+            handBack = true;
+            originalSlot = -1;
+            ourSlot = -1;
+            return;
+        }
+        int slot = weaponSlot();
+        if (slot < 0 || InputSim.selectedSlot() == slot) return;
+        if (originalSlot < 0) originalSlot = InputSim.selectedSlot();
+        InputSim.selectSlot(slot);
+        ourSlot = slot;
+    }
+
+    /**
+     * Takes the early weapon back out: our own swap, not a Swap back, so it goes back even with Swap back off. Another
+     * module with the hands, or the player's own slot pick, leaves the slot alone.
+     */
+    private void undoPreSwap() {
+        if (mc.player == null || InputLock.heldByOther(this)) return;
+        if (originalSlot < 0 || ourSlot < 0) return;
+        if (InputSim.selectedSlot() == ourSlot && ourSlot != originalSlot) InputSim.selectSlot(originalSlot);
+    }
+
+    private void land() {
+        // the pearl was thrown into a fight someone else is already driving: not ours to take
+        if (InputLock.heldByOther(this) || CrystalAura.chaining()) {
+            undoPreSwap();
+            resetIdle();
+            return;
+        }
+        if (mc.screen != null || !mc.mouseHandler.isMouseGrabbed() || mc.player.isSpectator() || Freecam.active() != null) {
+            undoPreSwap();
+            resetIdle();
+            return;
+        }
+        target = pickTarget();
+        if (target == null) {
+            undoPreSwap(); // landed for nothing: the weapon that came out early goes back
+            resetIdle(); // landed, but nobody close enough: nothing to do and nothing to say
+            return;
+        }
+        if (!InputLock.tryClaim(this)) {
+            undoPreSwap();
+            resetIdle();
+            return;
+        }
+        // a weapon put in hand during the flight already recorded the slot you had: keep that record
+        if (originalSlot < 0) originalSlot = InputSim.selectedSlot();
+        stage = Stage.ENGAGE;
+        stageTick = ticks;
+        landedTick = ticks;
+        info = null;
+        // engage() swaps it in (this tick when it can); a weapon that doesn't exist is worth saying now
+        if (!weaponOk(mc.player.getMainHandItem()) && weaponSlot() < 0) {
+            fail(weapon.is("Keep") ? "no weapon in hand" : "no " + weaponName() + " in your hotbar");
+        }
+    }
+
+    // =====================================================================================================
+    // The hit
+    // =====================================================================================================
+
+    private void engage() {
+        if (!targetValid()) {
+            fail("the opponent is gone");
+            return;
+        }
+        if (!weaponOk(mc.player.getMainHandItem())) {
+            int slot = weaponSlot();
+            if (slot < 0) {
+                fail(weapon.is("Keep") ? "no weapon in hand" : "no " + weaponName() + " in your hotbar");
+                return;
+            }
+            if (InputSim.selectedSlot() != slot) {
+                InputSim.selectSlot(slot);
+                ourSlot = slot;
+            }
+            info = "switching weapon";
+            return; // the game puts it in hand this tick
+        }
+        double reach = reachTo(target);
+        if (reach > mc.player.entityInteractionRange()) {
+            info = "waiting for reach";
+            MouseSim.aim(viewYaw(target), viewPitch(target), profile(), false);
+            if (ticks - landedTick > reachWait.intValue()) fail(target.getName().getString() + " stayed out of reach");
+            return;
+        }
+        Crosshair.Aim aim = Crosshair.solve(target, Crosshair.AimPoint.NEAREST);
+        if (aim != null) MouseSim.aim(aim.yaw(), aim.pitch(), profile(), true);
+        else MouseSim.aim(viewYaw(target), viewPitch(target), profile(), false);
+        if (ticks - landedTick > reachWait.intValue() + ENGAGE_SLACK) {
+            fail("couldn't get a clean hit on " + target.getName().getString());
+            return;
+        }
+        if (waitCharge.get() && mc.player.getAttackStrengthScale(0.5f) <= CHARGED) {
+            info = "charging";
+            return;
+        }
+        if (!handsReady()) return;
+        if (!Crosshair.hits(Crosshair.current(), target)) {
+            info = "lining up";
+            return;
+        }
+        if (mc.options.keyAttack.isUnbound()) {
+            fail("the attack key has no bind"); // don't arm the aura for a hit that can't go out
+            return;
+        }
+        if (CrystalAura.chaining()) { // someone else's hit crystal already has them: this hit would only spend the charge
+            InputLock.release(this);
+            resetIdle();
+            return;
+        }
+        String why = CrystalAura.chain(target); // before the click: it has to be listening when the attack goes out
+        if (why != null) chat("hit without the crystal: " + why);
+        if (!InputSim.click(mc.options.keyAttack)) {
+            fail("the attack key has no bind");
+            return;
+        }
+        hitSent = true;
+        info = null;
+    }
+
+    /** Ends the attempt before the hit: say why, put the hands back and wait for the next pearl. */
+    private void fail(String why) {
+        chat(why);
+        if (!InputLock.heldByOther(this)) {
+            if (MouseSim.active() && !MouseSim.returning()) MouseSim.stop();
+            restoreSlot();
+        }
+        InputLock.release(this);
+        resetIdle();
+    }
+
+    /** Goes back to the player's slot, unless they picked another one or there was no swap of ours to undo. */
+    private void restoreSlot() {
+        if (!swapBack.get() || mc.player == null || originalSlot < 0 || ourSlot < 0) return;
+        if (InputSim.selectedSlot() == ourSlot && InputSim.selectedSlot() != originalSlot) {
+            InputSim.selectSlot(originalSlot);
+        }
+    }
+
+    /** Drops everything without touching the slot: a death or a world change. */
+    private void abort() {
+        if (stage == Stage.ENGAGE && !InputLock.heldByOther(this) && MouseSim.active() && !MouseSim.returning()) {
+            MouseSim.stop();
+        }
+        InputLock.release(this);
+        resetIdle();
+    }
+
+    private void resetIdle() {
+        stage = Stage.IDLE;
+        pearlId = -1;
+        goneTick = -1;
+        lastPearlPos = null;
+        target = null;
+        hitSent = false;
+        handBack = false;
+        originalSlot = -1;
+        ourSlot = -1;
+        landedTick = -1;
+        stageTick = ticks;
+        info = null;
+        // a pearl already in the air now (a second throw, or this one just landing) is not a new trigger
+        snapshotPearls();
+    }
+
+    // =====================================================================================================
+    // Helpers
+    // =====================================================================================================
+
+    private void snapshotPearls() {
+        for (ThrownEnderpearl e : ownPearls()) seen.add(e.getId());
+    }
+
+    private List<ThrownEnderpearl> ownPearls() {
+        if (mc.player == null || mc.level == null) return List.of();
+        return mc.level.getEntitiesOfClass(ThrownEnderpearl.class, mc.player.getBoundingBox().inflate(64),
+                e -> e.getOwner() == mc.player && !e.isRemoved());
+    }
+
+    /** The best opponent close to where the pearl put you: the one you're looking at, then the nearest. */
+    private LivingEntity pickTarget() {
+        Targets.Found found = Targets.find(range.get(), targetMobs.get(), false, false, "");
+        LivingEntity best = null;
+        double bestScore = Double.MAX_VALUE;
+        for (LivingEntity le : found.list()) {
+            if (le instanceof Player p && TriggerBot.spared(p)) continue;
+            if (le.isPassenger()) continue;
+            double score = Targets.angleTo(le) * 0.5 + mc.player.distanceTo(le) * 2;
+            if (score < bestScore) {
+                bestScore = score;
+                best = le;
+            }
+        }
+        return best;
+    }
+
+    private boolean targetValid() {
+        return target != null && target.isAlive() && !target.isDeadOrDying() && !target.isRemoved()
+                && target.level() == mc.level && mc.player.distanceTo(target) <= range.get() + 16;
+    }
+
+    private int weaponSlot() {
+        if (weapon.is("Keep")) return -1;
+        int any = -1;
+        for (int i = 0; i < 9; i++) {
+            ItemStack s = mc.player.getInventory().getItem(i);
+            if (weapon.is("Sword") && s.is(ItemTags.SWORDS)) return i;
+            if (weapon.is("Axe") && s.is(ItemTags.AXES)) return i;
+            if (any < 0 && Targets.weapon(s)) any = i;
+        }
+        return any;
+    }
+
+    private boolean weaponOk(ItemStack s) {
+        if (weapon.is("Keep")) return Targets.weapon(s);
+        if (weapon.is("Sword")) return s.is(ItemTags.SWORDS);
+        if (weapon.is("Axe")) return s.is(ItemTags.AXES);
+        return Targets.weapon(s);
+    }
+
+    private String weaponName() {
+        return switch (weapon.get()) {
+            case "Axe" -> "axe";
+            case "Any", "Keep" -> "weapon";
+            default -> "sword";
+        };
+    }
+
+    private boolean handsReady() {
+        if (mc.screen != null || !mc.mouseHandler.isMouseGrabbed()) return false;
+        if (mc.player.isUsingItem() || mc.player.isHandsBusy()) return false;
+        // the game drops an attack click right after a swing at nothing
+        return ((dev.erebus.client.mixin.MinecraftAccess) mc).erebus$missTime() <= 0;
+    }
+
+    /** From your eyes to the nearest point of their hitbox: how the game measures attack reach. */
+    private static double reachTo(LivingEntity le) {
+        return Math.sqrt(le.getBoundingBox().distanceToSqr(mc.player.getEyePosition()));
+    }
+
+    private static float viewYaw(LivingEntity le) {
+        Vec3 to = le.getBoundingBox().getCenter().subtract(mc.player.getEyePosition());
+        return (float) Math.toDegrees(Math.atan2(-to.x, to.z));
+    }
+
+    private static float viewPitch(LivingEntity le) {
+        Vec3 to = le.getBoundingBox().getCenter().subtract(mc.player.getEyePosition());
+        return (float) Math.toDegrees(-Math.atan2(to.y, Math.sqrt(to.x * to.x + to.z * to.z)));
+    }
+
+    private MouseSim.Profile profile() {
+        return new MouseSim.Profile(turnSpeed.highFloat(), turnSpeed.lowFloat(), 16f, 0.06f, 0f, 0f, 1e9f);
+    }
+
+    @Override
+    public String suffix() {
+        if (info != null) return info;
+        return switch (stage) {
+            case FLYING -> "pearl in flight";
+            case ENGAGE -> target == null ? "hit" : target.getName().getString();
+            case IDLE -> null;
+        };
+    }
+}

@@ -131,7 +131,6 @@ final class Commands {
                         + "name, a color like #7457F5, a key name or none, or text.", (a, o) -> {
                     Module m = a.module();
                     Setting<?> s = a.setting(m.settings(), m.name);
-                    if (s instanceof KeybindSetting) throw Args.fail("Use bind " + m.name + " <key> for keys.");
                     String problem = Parse.set(s, a.rest(), Commands::keyCode);
                     if (problem != null) throw Args.fail(problem);
                     o.ok(m.name + " › " + s.name + " = " + show(s));
@@ -287,7 +286,6 @@ final class Commands {
         if (warning != null) o.warn(warning);
         String group = null;
         for (Setting<?> s : m.settings()) {
-            if (s instanceof KeybindSetting) continue;
             if (s.group != null && !s.group.equals(group)) {
                 group = s.group;
                 o.head(group);
@@ -334,9 +332,8 @@ final class Commands {
     }
 
     private static List<Setting<?>> settingsOf(Module m) {
-        List<Setting<?>> out = new ArrayList<>();
-        for (Setting<?> s : m.settings()) if (!(s instanceof KeybindSetting)) out.add(s);
-        return out;
+        // every setting, keys included: a module's other keys (Crystal Aura's Speed up/down, Hold key) are settings too
+        return new ArrayList<>(m.settings());
     }
 
     // ===================================================================================================== keys
@@ -509,29 +506,47 @@ final class Commands {
         Path file = Path.of("logs", "latest.log").toAbsolutePath();
         if (!Files.isRegularFile(file)) file = FabricLoader.getInstance().getGameDir().resolve("logs").resolve("latest.log");
         if (!Files.isRegularFile(file)) throw Args.fail("There's no game log at " + file + ".");
-        List<String> lines;
-        try {
-            lines = Files.readAllLines(file, StandardCharsets.UTF_8);
+        // streamed, keeping only the newest n Erebus entries and the stack lines under them: a long session's log is tens
+        // of MB, and reading it whole on this thread would freeze the frame the command ran in
+        final long maxBytes = 64L << 20;
+        java.util.ArrayDeque<List<String>> groups = new java.util.ArrayDeque<>();
+        List<String> group = null;
+        long bytes = 0;
+        int total = 0; // lines kept, traces included, so `log 200` prints about 200 lines
+        try (var reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                bytes += line.length() + 1L;
+                if (bytes > maxBytes) {
+                    throw Args.fail("The log is over " + (maxBytes >> 20) + " MB. Open it in a text editor instead: " + file);
+                }
+                boolean head = line.contains("(Erebus)") || line.contains("/Erebus]") || line.contains("[Erebus");
+                boolean trace = line.startsWith("\t") || line.startsWith("Caused by");
+                if (head) {
+                    group = new ArrayList<>();
+                    group.add(line);
+                    groups.addLast(group);
+                    total++;
+                    while (groups.size() > 1 && total > n) total -= groups.removeFirst().size(); // older lines can't print
+                } else if (trace && group != null && group.size() < 100) {
+                    group.add(line);
+                    total++;
+                } else {
+                    group = null;
+                }
+            }
         } catch (IOException e) {
             throw Args.fail("Couldn't read " + file + ": " + e.getMessage());
         }
-        List<String> ours = new ArrayList<>();
-        for (int i = 0; i < lines.size(); i++) {
-            String l = lines.get(i);
-            if (!l.contains("(Erebus)") && !l.contains("/Erebus]") && !l.contains("[Erebus")) continue;
-            ours.add(l);
-            // a stack trace's lines follow the line that logged it
-            while (i + 1 < lines.size() && (lines.get(i + 1).startsWith("\t") || lines.get(i + 1).startsWith("Caused by"))) {
-                ours.add(lines.get(++i));
-            }
-        }
-        if (ours.isEmpty()) {
+        if (groups.isEmpty()) {
             o.dim("Nothing from Erebus in " + file.getFileName() + " this session.");
             return;
         }
-        for (String l : ours.subList(Math.max(0, ours.size() - n), ours.size())) {
-            Terminal.print(l, l.contains("ERROR") || l.startsWith("\t") || l.startsWith("Caused by") ? Terminal.Kind.ERROR
-                    : l.contains("WARN") ? Terminal.Kind.WARN : Terminal.Kind.OUT);
+        for (List<String> g : groups) {
+            for (String l : g) {
+                Terminal.print(l, l.contains("ERROR") || l.startsWith("\t") || l.startsWith("Caused by") ? Terminal.Kind.ERROR
+                        : l.contains("WARN") ? Terminal.Kind.WARN : Terminal.Kind.OUT);
+            }
         }
     }
 

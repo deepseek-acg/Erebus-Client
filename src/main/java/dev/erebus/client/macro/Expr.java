@@ -177,7 +177,11 @@ public final class Expr {
                     yield m;
                 }
                 case "abs" -> Math.abs(arg(a, 0));
-                case "round" -> Math.rint(arg(a, 0));
+                case "round" -> {
+                    double v = arg(a, 0);
+                    // half away from zero: round(2.5) is 3 and round(-2.5) is -3, the way people read it
+                    yield Math.copySign(Math.floor(Math.abs(v) + 0.5), v);
+                }
                 case "floor" -> Math.floor(arg(a, 0));
                 case "ceil" -> Math.ceil(arg(a, 0));
                 case "sqrt" -> Math.sqrt(Math.max(0, arg(a, 0)));
@@ -237,13 +241,14 @@ public final class Expr {
 
         Node unary() {
             skip();
+            // unary minus binds looser than ^, as in maths: -3^2 is -(3^2), while 2^-3 still parses through expression()
             if (at < s.length() && s.charAt(at) == '-') {
                 at++;
-                return new Neg(unary());
+                return new Bin('-', new Num(0), expression(3));
             }
             if (at < s.length() && s.charAt(at) == '+') {
                 at++;
-                return unary();
+                return expression(3);
             }
             return primary();
         }

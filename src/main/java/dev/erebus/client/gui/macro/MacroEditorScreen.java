@@ -91,6 +91,11 @@ public final class MacroEditorScreen extends UiScreen {
     }
 
     @Override
+    public void renderBackground(net.minecraft.client.gui.GuiGraphics g, int mouseX, int mouseY, float delta) {
+        // the editor paints the whole window itself: no vanilla menu blur or gradient behind it
+    }
+
+    @Override
     public void onClose() {
         if (macro != null) {
             renameMacro(macro.name); // unique even after typing a name without pressing Enter
@@ -259,13 +264,17 @@ public final class MacroEditorScreen extends UiScreen {
         list.add(new Button(lx, ly, lw, 18, "Import / export", Button.Style.SECONDARY, () -> shareMenu(lx, menuY)).icon(Icon.DROP));
         ly += 24;
         Glide glide = list.add(new Glide("macro-glide", lx - 2, ly, lw + 4, 21));
+        int selectedY = -1;
         if (Macros.all().isEmpty()) {
             TextBlock tb = list.add(new TextBlock(lx, ly + 2, lw, w("No macros yet. Press New macro, then add the steps it should run.",
                     "No macros yet. Press New macro to make one!"), TextBlock.Tone.DIM));
             ly += tb.height + 10;
         }
         for (Macro m : Macros.all()) {
-            if (m == macro) glide.at(ly);
+            if (m == macro) {
+                glide.at(ly);
+                selectedY = ly;
+            }
             final Macro row = m;
             list.add(new ListRow(lx - 2, ly, lw + 4, 21, m.displayName(), () -> row == macro, () -> row.enabled,
                     () -> select(row), () -> Macros.toggle(row)).glided()
@@ -274,6 +283,7 @@ public final class MacroEditorScreen extends UiScreen {
                             "Left click to change it, right click to switch it on or off.")));
             ly += 22;
         }
+        if (selectedY >= 0) list.ensureVisible(selectedY, 21); // a remembered macro near the bottom is visible on open
         ly += 6;
         list.add(new Drawable(lx, ly, lw, 11, (ui, self, mx, my) ->
                 ui.text(ui.ellipsize("Saved to config/erebus/macros.json", self.width), self.x, self.y, ui.theme.dim())));
@@ -328,7 +338,8 @@ public final class MacroEditorScreen extends UiScreen {
         }
         menu.item(Icon.PLUS, "Import from clipboard", () -> imported(Macros.importText(minecraft.keyboardHandler.getClipboard())));
         menu.item(Icon.PLUS, "Import files in config/erebus/macros", () -> imported(Macros.importFolder()));
-        menu.openAt(ui, atX, atY, width, height);
+        // the button lives in a scrolled panel: its content-space y is not the screen y the menu opens at
+        menu.openAt(ui, atX, (int) Math.round(atY - ui.offsetY), width, height);
     }
 
     private void imported(Macros.ImportResult r) {
@@ -361,9 +372,13 @@ public final class MacroEditorScreen extends UiScreen {
             return;
         }
         int n = 0;
+        int selectedY = -1;
         for (Step s : macro.steps) {
             n++;
-            if (s == step) glide.at(ly);
+            if (s == step) {
+                glide.at(ly);
+                selectedY = ly;
+            }
             final Step row = s;
             final int index = n;
             list.add(new ListRow(lx - 2, ly, lw + 4, 21, index + " · " + s.kind.label, () -> row == step, null,
@@ -372,6 +387,7 @@ public final class MacroEditorScreen extends UiScreen {
                     .tooltip(s.kind.hint));
             ly += 22;
         }
+        if (selectedY >= 0) list.ensureVisible(selectedY, 21); // the reopened step is scrolled into view
     }
 
     /** Everything about the picked macro and step: name, key, flags, and the step's own fields. */
@@ -505,7 +521,7 @@ public final class MacroEditorScreen extends UiScreen {
             py += 22;
         }
         py = SettingsBuilder.section(pane, kid ? "This block" : "Step " + path(step), px, py + 2, pw);
-        int kindW = Math.max(44, pw - 26);
+        int kindW = Math.max(24, Math.min(Math.max(44, pw - 26), pw - 28)); // never reaches the delete button
         pane.add(new CycleButton(px, py, kindW, 16, () -> kid ? Eli5.label(step.kind) : step.kind.label, dir -> {
             Step.Kind next = Step.KINDS[Math.floorMod(step.kind.ordinal() + dir, Step.KINDS.length)];
             boolean nextBody = next == Step.Kind.IF || next == Step.Kind.LOOP;
@@ -533,17 +549,25 @@ public final class MacroEditorScreen extends UiScreen {
             case SLOT -> py = sliderRow(pane, px, py, pw, "Slot", 1, 9, () -> step.slot,
                     v -> step.slot = (int) Math.round(v), () -> "Slot " + step.slot);
             case WAIT -> {
-                py = sliderRow(pane, px, py, pw, w("Ticks", "How long"), 0, 40, () -> step.ticks,
-                        v -> step.ticks = (int) Math.round(v), () -> step.ticks + " ticks");
-                py = sliderRow(pane, px, py, pw, w("Random extra", "Random extra wait"), 0, 40, () -> step.extra,
-                        v -> step.extra = (int) Math.round(v), () -> step.extra == 0 ? "exact"
-                                : step.gaussian ? "± " + step.extra + " (sd " + Expr.format(step.extra / 2.0) + ")" : "0–" + step.extra + " ticks");
-                py = toggle(pane, px, py, pw, w("Gaussian extra", "Mostly near the middle"), () -> step.gaussian, v -> step.gaussian = v);
-                TextBlock gnote = pane.add(new TextBlock(px, py, pw, w("Gaussian: waits scatter around the ticks (most close, a few far) "
-                        + "instead of evenly. Or type the ticks as an expression below, e.g. gauss(6, 2).",
-                        "On: the wait is usually close to the number and only now and then far from it, like a person's. "
-                        + "20 ticks are one second."), TextBlock.Tone.DIM));
-                py = gnote.bottom() + 6;
+                if (step.expr != null && !step.expr.isBlank()) {
+                    // the expression below is what the wait runs on: live sliders next to it would say otherwise
+                    TextBlock using = pane.add(new TextBlock(px, py, pw, w("This wait uses the ticks expression below: "
+                            + "the ticks, random extra and Gaussian are ignored while it is filled in.",
+                            "This wait follows the sum below, not the numbers here."), TextBlock.Tone.DIM));
+                    py = using.bottom() + 6;
+                } else {
+                    py = sliderRow(pane, px, py, pw, w("Ticks", "How long"), 0, 40, () -> step.ticks,
+                            v -> step.ticks = (int) Math.round(v), () -> step.ticks + " ticks");
+                    py = sliderRow(pane, px, py, pw, w("Random extra", "Random extra wait"), 0, 40, () -> step.extra,
+                            v -> step.extra = (int) Math.round(v), () -> step.extra == 0 ? "exact"
+                                    : step.gaussian ? "± " + step.extra + " (sd " + Expr.format(step.extra / 2.0) + ")" : "0–" + step.extra + " ticks");
+                    py = toggle(pane, px, py, pw, w("Gaussian extra", "Mostly near the middle"), () -> step.gaussian, v -> step.gaussian = v);
+                    TextBlock gnote = pane.add(new TextBlock(px, py, pw, w("Gaussian: waits scatter around the ticks (most close, a few far) "
+                            + "instead of evenly. Or type the ticks as an expression below, e.g. gauss(6, 2).",
+                            "On: the wait is usually close to the number and only now and then far from it, like a person's. "
+                            + "20 ticks are one second."), TextBlock.Tone.DIM));
+                    py = gnote.bottom() + 6;
+                }
                 py = exprRow(pane, px, py, pw, w("Ticks expression (optional)", "Or type a sum (you can skip this)"), () -> step.expr,
                         v -> step.expr = v, "e.g. 4 + gauss(2, 1)");
             }
@@ -604,7 +628,8 @@ public final class MacroEditorScreen extends UiScreen {
                     py = tb.bottom() + 6;
                 } else {
                     pane.add(new CycleButton(px, py, Math.min(pw, 190), 16,
-                            () -> step.module == null || step.module.isBlank() ? "(pick one)" : step.module, dir -> {
+                            () -> step.module == null || step.module.isBlank() ? "(pick one)"
+                                    : names.contains(step.module) ? step.module : step.module + " (not found)", dir -> {
                                 int i = names.indexOf(step.module);
                                 step.module = names.get(Math.floorMod((i < 0 ? (dir > 0 ? -1 : 0) : i) + dir, names.size()));
                                 rebuild();
@@ -692,7 +717,7 @@ public final class MacroEditorScreen extends UiScreen {
 
     private int conditionRow(Container pane, Condition parent, Condition c, int x, int y, int w, int depth) {
         int delW = 20;
-        int kindW = Math.max(40, w - delW - 6);
+        int kindW = Math.max(24, Math.min(Math.max(40, w - delW - 6), w - delW - 8)); // never reaches the delete button
         if (c.group()) {
             pane.add(new CycleButton(x, y, kindW, 16, () -> groupLabel(c.kind), dir -> {
                         c.kind = dir > 0 ? Condition.Kind.OR : Condition.Kind.AND;
@@ -801,8 +826,9 @@ public final class MacroEditorScreen extends UiScreen {
     private void stepMenu(dev.erebus.client.gui.Ui ui, int atX, int atY, List<Step> into) {
         if (macro == null || into == null) return;
         ContextMenu menu = new ContextMenu("Add step");
-        for (Step.Kind k : Step.KINDS) menu.item(icon(k), k.label, () -> addStep(into, k));
-        menu.openAt(ui, atX, atY, width, height);
+        for (Step.Kind k : Step.KINDS) menu.item(MacroGraph.icon(k), k.label, () -> addStep(into, k));
+        // the Add step button lives in a scrolled panel: its content-space y is not the screen y the menu opens at
+        menu.openAt(ui, atX, (int) Math.round(atY - ui.offsetY), width, height);
     }
 
     private void addStep(List<Step> into, Step.Kind kind) {
@@ -853,7 +879,7 @@ public final class MacroEditorScreen extends UiScreen {
         if (macro == null) return;
         macro.name = Macros.uniqueName(wanted, "", macro);
         // the dashboard's Client page picks its macro by name too, so it follows a rename made here
-        dev.erebus.client.gui.dashboard.DashboardScreen.PICKED.put("macros", macro.name);
+        dev.erebus.client.gui.dashboard.DashboardScreen.PICKED.put(dev.erebus.client.gui.dashboard.MacroEditorPage.ID, macro.name);
     }
 
     private void deleteMacro() {
@@ -894,7 +920,7 @@ public final class MacroEditorScreen extends UiScreen {
         if (macro != null && macro != m) renameMacro(macro.name);
         macro = m;
         deleteArmed = null;
-        if (m != null) dev.erebus.client.gui.dashboard.DashboardScreen.PICKED.put("macros", m.name);
+        if (m != null) dev.erebus.client.gui.dashboard.DashboardScreen.PICKED.put(dev.erebus.client.gui.dashboard.MacroEditorPage.ID, m.name);
         step = m == null || m.steps.isEmpty() ? null : m.steps.get(0);
         lastName = m == null ? null : m.name;
         lastStep = step == null ? -1 : 0;
@@ -1005,7 +1031,7 @@ public final class MacroEditorScreen extends UiScreen {
     }
 
     private static int toggle(Container pane, int x, int y, int w, String label, BooleanSupplier get, Consumer<Boolean> set) {
-        pane.add(new Drawable(x, y, Math.max(20, w - 34), 12, (ui, self, mx, my) ->
+        pane.add(new Drawable(x, y, Math.max(20, w - 40), 12, (ui, self, mx, my) ->
                 ui.text(ui.ellipsize(label, self.width - 4), self.x, self.y, ui.theme.text())));
         pane.add(new Switch(x + w - Switch.W, y - 1, get, set));
         return y + 20;
@@ -1075,6 +1101,10 @@ public final class MacroEditorScreen extends UiScreen {
         List<String> names = moduleNames();
         pane.add(caption(x, y, w, label));
         y += 14;
+        if (names.isEmpty()) { // an empty registry would make the cycle below divide by zero
+            TextBlock tb = pane.add(new TextBlock(x, y, w, "No modules loaded.", TextBlock.Tone.DIM));
+            return tb.bottom() + 6;
+        }
         pane.add(new CycleButton(x, y, Math.min(w, 190), 16, () -> {
             String v = get.get();
             return v == null || v.isBlank() ? "(pick a module)" : Macros.module(v) == null ? v + " (not found)" : Macros.module(v).name;
@@ -1105,7 +1135,8 @@ public final class MacroEditorScreen extends UiScreen {
             return tb.bottom() + 6;
         }
         pane.add(new CycleButton(x, y, Math.min(w, 190), 16,
-                () -> s.setting == null || s.setting.isBlank() ? "(pick a setting)" : s.setting, dir -> {
+                () -> s.setting == null || s.setting.isBlank() ? "(pick a setting)"
+                        : names.contains(s.setting) ? s.setting : s.setting + " (not found)", dir -> {
                     int i = names.indexOf(s.setting);
                     s.setting = names.get(Math.floorMod((i < 0 ? (dir > 0 ? -1 : 0) : i) + dir, names.size()));
                     rebuild();
@@ -1113,24 +1144,4 @@ public final class MacroEditorScreen extends UiScreen {
         return y + 22;
     }
 
-    private static Icon icon(Step.Kind kind) {
-        return switch (kind) {
-            case ATTACK -> Icon.CROSSHAIR;
-            case USE -> Icon.EYE;
-            case JUMP -> Icon.MOVEMENT;
-            case SNEAK -> Icon.PLAYER;
-            case RELEASE -> Icon.CLOSE;
-            case SLOT -> Icon.GRID;
-            case WAIT -> Icon.DOTS;
-            case IF -> Icon.SLIDERS;
-            case LOOP -> Icon.CHEVRON_UP;
-            case WAIT_UNTIL -> Icon.FLAG;
-            case SET -> Icon.PIN;
-            case MODULE -> Icon.CHECK;
-            case SETTING -> Icon.SLIDERS;
-            case CALL -> Icon.CHEVRON_RIGHT;
-            case NOTIFY -> Icon.INFO;
-            case STOP -> Icon.CLOSE;
-        };
-    }
 }

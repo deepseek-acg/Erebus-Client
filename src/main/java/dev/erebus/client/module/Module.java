@@ -116,6 +116,7 @@ public abstract class Module {
     /** Turns the module on or off; {@code announce} = show a toast. Config loading turns modules on silently. */
     public void setEnabled(boolean on, boolean announce) {
         if (on == enabled) return;
+        boolean was = enabled; // a module can turn itself off inside onEnable (Auto Pearl with no pearls)
         enabled = on;
         try {
             if (on) onEnable();
@@ -123,8 +124,12 @@ public abstract class Module {
         } catch (Throwable t) {
             org.slf4j.LoggerFactory.getLogger("Erebus").warn("{} failed to {}", name, on ? "enable" : "disable", t);
         }
-        if (announce && announcesToggle()) Notifications.moduleToggled(name, on);
-        dev.erebus.client.macro.Macros.moduleToggled(this, on); // macros triggered by this module turning on or off
+        // report the state it really ended in, once: a module that turned itself back off never turned on, so neither
+        // the toast nor a macro watching its on/off should hear about it
+        boolean now = isEnabled();
+        if (now == was) return;
+        if (announce && announcesToggle()) Notifications.moduleToggled(name, now);
+        dev.erebus.client.macro.Macros.moduleToggled(this, now); // macros triggered by this module turning on or off
     }
 
     public void toggle() {
@@ -153,7 +158,17 @@ public abstract class Module {
         return info;
     }
 
-    /** A short warning shown under this module's description (for costs users should know about), or null. */
+    /**
+     * Shown on the features that are still in development or testing: they may not be fully functional, and using them
+     * is at your own risk. Modules return it from {@link #warning()}; the dashboard's pages show it the same way.
+     */
+    public static final String DEVELOPMENT_NOTE =
+            "These features are still currently in development or testing and may not be fully functional, use at your own risk";
+
+    /**
+     * A short warning shown under this module's description (a cost users should know about, or a development note), or
+     * null. Also marks the module's row in the module list.
+     */
     public String warning() {
         return null;
     }

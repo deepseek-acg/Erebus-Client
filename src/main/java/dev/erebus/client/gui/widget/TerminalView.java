@@ -32,7 +32,6 @@ public final class TerminalView extends Widget {
     /** The typed line before Up was first pressed, so Down can bring it back. */
     private static String draft = "";
 
-    private boolean wantFocus = true;
     /** Scrolled up from the bottom, in pixels; 0 follows new output. */
     private int scrollUp;
     private int seenRevision = -1;
@@ -109,11 +108,12 @@ public final class TerminalView extends Widget {
 
     @Override
     public void render(Ui ui, int mx, int my) {
-        if (wantFocus && ui.focused() == null) {
+        if (ui.focused() == null) {
+            // the terminal is this page's whole keyboard: a click on its frame clears the focus, and the next character
+            // must not end up in the dashboard's search field
             ui.focus(this);
             typedAt = System.currentTimeMillis();
         }
-        wantFocus = false;
         layout(ui);
         boolean focused = ui.isFocused(this);
         int r = ui.smallRadius();
@@ -343,7 +343,7 @@ public final class TerminalView extends Widget {
         }
         if (all.size() == 1 || common.length() > before.length()) {
             String filled = all.size() == 1 ? all.get(0) : common;
-            input = filled + input.substring(cursor);
+            input = completeInto(input, cursor, filled);
             cursor = filled.length();
             return;
         }
@@ -354,6 +354,16 @@ public final class TerminalView extends Widget {
         Terminal.print(String.join("   ", shown.subList(0, Math.min(40, shown.size())))
                 + (shown.size() > 40 ? "   … " + (shown.size() - 40) + " more" : ""), Terminal.Kind.DIM);
         scrollUp = 0;
+    }
+
+    /**
+     * Puts a completion in place of the word the caret is in: everything from the caret to the end of that word goes,
+     * so completing mid-line doesn't leave the rest of the old word behind ("mode s|mart" -> "mode Smart").
+     */
+    static String completeInto(String input, int cursor, String filled) {
+        int end = Math.max(0, Math.min(cursor, input.length()));
+        while (end < input.length() && input.charAt(end) != ' ') end++;
+        return filled + input.substring(end);
     }
 
     private int wordStart(int from) {

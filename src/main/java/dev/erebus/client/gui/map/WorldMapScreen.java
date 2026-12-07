@@ -8,12 +8,17 @@ import dev.erebus.client.gui.widget.Button;
 import dev.erebus.client.gui.widget.ContextMenu;
 import dev.erebus.client.gui.widget.Drawable;
 import dev.erebus.client.gui.widget.ScrollPanel;
+import dev.erebus.client.gui.widget.TextBlock;
 import dev.erebus.client.gui.widget.TextField;
 import dev.erebus.client.gui.widget.Widget;
+import dev.erebus.client.map.ElytraPlan;
 import dev.erebus.client.map.MapRenderer;
 import dev.erebus.client.map.MapStore;
 import dev.erebus.client.map.Waypoints;
 import dev.erebus.client.module.basefinding.BaseFinds;
+import dev.erebus.client.module.movement.ElytraFly;
+import dev.erebus.client.module.movement.elytra.AreaSweep;
+import dev.erebus.client.module.movement.elytra.Route;
 import dev.erebus.client.module.world.MapModule;
 import dev.erebus.client.notify.Notifications;
 import dev.erebus.client.render.Render2D;
@@ -24,7 +29,6 @@ import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
-import net.minecraft.world.level.levelgen.Heightmap;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
@@ -34,7 +38,8 @@ import java.util.Locale;
 
 /**
  * The full-screen map. Drag to move, scroll to zoom (towards the cursor), right-click for actions, Space to jump
- * back to you. The sidebar lists everything found (bases, stashes, structures) and your waypoints.
+ * back to you. The sidebar lists everything found (bases, stashes, structures), your waypoints and the elytra route,
+ * which is drawn here and flown by Elytra Fly.
  */
 public final class WorldMapScreen extends UiScreen {
     private static final int TOP = 26;
@@ -48,6 +53,13 @@ public final class WorldMapScreen extends UiScreen {
     private static boolean sidebarChosen;
     private static int tab;
     private static boolean grid;
+    /** Whether a click on the map adds to the elytra plan (the Draw chip in the top bar). */
+    private static boolean routeDraw;
+    /** The lane preview for the area, rebuilt only when the area or the lane spacing changes. */
+    private Route lanePreview;
+    private ElytraPlan.Point laneA, laneB;
+    private double laneSpacing = -1;
+    private boolean laneAlongX;
 
     private final Screen parent;
     private final MapRenderer.Layers layers;
@@ -64,6 +76,8 @@ public final class WorldMapScreen extends UiScreen {
     private MapRenderer.Drawn hover;
     private int listSignature;
     private long lastListBuild;
+    /** Closes the map on the next frame: a route button started the flight and the map is in the way. */
+    private boolean closeAfterRender;
     private final long openedAt = System.currentTimeMillis();
 
     public WorldMapScreen(Screen parent) {
@@ -147,6 +161,13 @@ public final class WorldMapScreen extends UiScreen {
         }));
         sideToggle.x = bx - sideToggle.width;
         bx = sideToggle.x - 10;
+        Chip drawToggle = root.add(new Chip(0, 5, Icon.TARGET, null, "Draw", () -> routeDraw, () -> {
+            routeDraw = !routeDraw;
+            if (routeDraw) openRouteTab(); // the tools are in the Route tab: show it, so a click can say what it adds
+            else rebuild();
+        }));
+        drawToggle.x = bx - drawToggle.width;
+        bx = drawToggle.x - 6;
         Object[][] chips = {
                 {"Grid", 0xFFB0B0BA}, {"Explored", MapRenderer.EXPLORED}, {"Waypoints", 0xFFFFD24A}, {"Players", MapRenderer.PLAYER},
                 {"Spawners", MapRenderer.SPAWNER}, {"Storage", 0xFFFFA62B}, {"Stashes", MapRenderer.STASH}, {"Bases", MapRenderer.BASE},
@@ -194,7 +215,13 @@ public final class WorldMapScreen extends UiScreen {
             }
             double s = scale();
             String z = s >= 1 ? String.format(Locale.ROOT, "%.1f px per block", s) : String.format(Locale.ROOT, "1 px = %,.0f blocks", 1 / s);
-            String help = "Drag: move  ·  Scroll: zoom  ·  Right-click: actions  ·  Space: you";
+            String hint = switch (ElytraPlan.tool()) {
+                case GOAL -> "Draw: click to set the goal";
+                case PATH -> "Draw: click to add a path point";
+                case AREA -> "Draw: click the two corners";
+            };
+            String help = routeDraw ? hint + "  ·  Scroll: zoom  ·  Right-click: actions"
+                    : "Drag: move  ·  Scroll: zoom  ·  Right-click: actions  ·  Space: you";
             int right = width - 8;
             int zw = ui.width(z);
             if (x + zw + 16 < right) ui.textRight(z, right, ty, ui.theme.dim());
@@ -215,13 +242,21 @@ public final class WorldMapScreen extends UiScreen {
             ui.rect(self.x, self.y, self.width, self.height, Colors.withAlpha(ui.theme.get(dev.erebus.client.theme.ThemeColor.BACKGROUND), 0xFF));
             ui.rect(self.x, self.y, 1, self.height, ui.theme.divider());
         }));
-        int tw = (side() - 18) / 2;
+        int tw = (side() - 18) / 3;
         List<MapStore.Mark> finds = finds();
         root.add(new Tab(sx + 6, top + 6, tw, "Finds", finds.size(), 0));
-        root.add(new Tab(sx + 12 + tw, top + 6, tw, "Waypoints", Waypoints.all().size(), 1));
+        root.add(new Tab(sx + 9 + tw, top + 6, tw, "Waypoints", Waypoints.all().size(), 1));
+        root.add(new Tab(sx + 12 + tw * 2, top + 6, tw, "Route", planCount(), 2));
 
         int listTop = top + 30;
-        int listBottom = top + h - (tab == 1 ? 30 : 6);
+        if (tab == 2) { // what a click on the map adds: a goal, path points, or the corners of an area
+            int t3 = (side() - 18) / 3;
+            root.add(new ToolChip(sx + 6, top + 32, t3, ElytraPlan.Tool.GOAL));
+            root.add(new ToolChip(sx + 9 + t3, top + 32, t3, ElytraPlan.Tool.PATH));
+            root.add(new ToolChip(sx + 12 + t3 * 2, top + 32, t3, ElytraPlan.Tool.AREA));
+            listTop = top + 52;
+        }
+        int listBottom = top + h - (tab == 0 ? 6 : 30);
         ScrollPanel list = root.add(new ScrollPanel(sx + 1, listTop, side() - 1, listBottom - listTop)).key("map-sidebar");
         int ry = listTop + 2;
         if (tab == 0) {
@@ -234,7 +269,7 @@ public final class WorldMapScreen extends UiScreen {
                 list.add(new FindRow(sx + 5, ry, side() - 12, m));
                 ry += 30;
             }
-        } else {
+        } else if (tab == 1) {
             List<Waypoints.Waypoint> wps = Waypoints.all();
             if (wps.isEmpty()) {
                 list.add(new dev.erebus.client.gui.widget.TextBlock(sx + 10, ry + 4, side() - 22,
@@ -249,6 +284,14 @@ public final class WorldMapScreen extends UiScreen {
                 if (mc().player == null) return;
                 Waypoints.add(Waypoints.nextName(), (int) Math.floor(mc().player.getX()), (int) Math.floor(mc().player.getY()),
                         (int) Math.floor(mc().player.getZ()));
+                rebuild();
+            }));
+        } else {
+            buildRouteRows(list, sx, ry);
+            int bw = (side() - 22) / 2;
+            root.add(new Button(sx + 8, listBottom + 6, bw, 18, "Fly it", Button.Style.PRIMARY, this::flyPlan));
+            root.add(new Button(sx + 12 + bw, listBottom + 6, side() - 20 - bw, 18, "Clear", Button.Style.GHOST, () -> {
+                ElytraPlan.clearAll();
                 rebuild();
             }));
         }
@@ -270,9 +313,100 @@ public final class WorldMapScreen extends UiScreen {
     }
 
     private int signature() {
-        int s = MapStore.alerts().size() * 31 + Waypoints.all().size();
+        int s = MapStore.alerts().size() * 31 + Waypoints.all().size() + ElytraPlan.revision() * 131
+                + ElytraPlan.tool().ordinal() + (routeDraw ? 7 : 0);
         for (MapStore.Mark m : MapStore.alerts()) if (m.explored()) s += 7;
         return s;
+    }
+
+    /** Everything the Route tab lists: the goal, each path point and each area corner. */
+    private static int planCount() {
+        return (ElytraPlan.goal() != null ? 1 : 0) + ElytraPlan.path().size() + ElytraPlan.area().size();
+    }
+
+    /** The Route tab's list of the plan, each point with a delete and a click to centre the map. */
+    private void buildRouteRows(ScrollPanel list, int sx, int ry) {
+        if (routeDraw) {
+            String hint = switch (ElytraPlan.tool()) {
+                case GOAL -> "Click the map to set the goal.";
+                case PATH -> "Click the map to add a point to the end of the path.";
+                case AREA -> ElytraPlan.area().size() >= 2 ? "Click the map to start a new area."
+                        : "Click two corners of the area on the map.";
+            };
+            list.add(new TextBlock(sx + 10, ry + 2, side() - 22, hint, TextBlock.Tone.DIM));
+            ry += 28;
+        } else {
+            list.add(new TextBlock(sx + 10, ry + 2, side() - 22,
+                    "Draw is off: turn on Draw in the top bar, then click the map to plan a flight.", TextBlock.Tone.DIM));
+            ry += 38;
+        }
+        ElytraPlan.Point goal = ElytraPlan.goal();
+        List<ElytraPlan.Point> path = ElytraPlan.path();
+        List<ElytraPlan.Point> area = ElytraPlan.area();
+        if (goal == null && path.isEmpty() && area.isEmpty()) {
+            list.add(new TextBlock(sx + 10, ry + 2, side() - 22,
+                    "Nothing planned yet. A goal is one place to fly to; a path is flown in the order you click; an area is swept back and forth.",
+                    TextBlock.Tone.DIM));
+            return;
+        }
+        if (goal != null) {
+            list.add(new PlanRow(sx + 5, ry, side() - 12, "Goal", place(goal), ElytraPlan.GOAL_COLOR, Icon.TARGET,
+                    goal.x(), goal.z(), () -> {
+                        ElytraPlan.clearGoal();
+                        rebuild();
+                    }));
+            ry += 22;
+        }
+        for (int i = 0; i < path.size(); i++) {
+            ElytraPlan.Point p = path.get(i);
+            int at = i;
+            list.add(new PlanRow(sx + 5, ry, side() - 12, "Point " + (i + 1), place(p), ElytraPlan.PATH_COLOR, Icon.PLUS,
+                    p.x(), p.z(), () -> {
+                        ElytraPlan.removePathPoint(at);
+                        rebuild();
+                    }));
+            ry += 22;
+        }
+        for (int i = 0; i < area.size(); i++) {
+            ElytraPlan.Point p = area.get(i);
+            list.add(new PlanRow(sx + 5, ry, side() - 12, i == 0 ? "Corner A" : "Corner B", place(p),
+                    ElytraPlan.AREA_COLOR, Icon.GRID, p.x(), p.z(), () -> {
+                        ElytraPlan.clearArea();
+                        rebuild();
+                    }));
+            ry += 22;
+        }
+    }
+
+    private static String place(ElytraPlan.Point p) {
+        return Math.round(p.x()) + ", " + Math.round(p.z());
+    }
+
+    /** Starts Elytra Fly on the tool the Route tab has picked, then closes the map so the flight is visible. */
+    private void flyPlan() {
+        ElytraPlan.Tool tool = ElytraPlan.tool();
+        boolean planned = switch (tool) {
+            case GOAL -> ElytraPlan.goal() != null;
+            case PATH -> ElytraPlan.path().size() >= 2;
+            case AREA -> ElytraPlan.area().size() >= 2;
+        };
+        if (!planned) { // the module has its own reasons for not starting (no elytra), and says them itself
+            Notifications.info("Elytra Fly", switch (tool) {
+                case GOAL -> "no goal yet: click the map with the Goal tool";
+                case PATH -> "a path needs at least two points";
+                case AREA -> "an area needs two corners";
+            });
+            return;
+        }
+        if (ElytraFly.fly(tool)) closeAfterRender = true;
+    }
+
+    /** Shows the Route tab, opening the sidebar if it was hidden: it's where the plan is edited. */
+    private void openRouteTab() {
+        tab = 2;
+        sidebarOpen = true;
+        sidebarChosen = true;
+        rebuild();
     }
 
     // ------------------------------------------------------------------------------------------------ layers
@@ -329,6 +463,11 @@ public final class WorldMapScreen extends UiScreen {
 
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float delta) {
+        if (closeAfterRender) { // a route button started the flight: get out of the way so it can be seen
+            closeAfterRender = false;
+            onClose();
+            return;
+        }
         double before = scale();
         zoom.update(ui.dt);
         double s = scale();
@@ -372,6 +511,135 @@ public final class WorldMapScreen extends UiScreen {
         ui.text(detail, x + 7, y + 17, ui.theme.dim());
     }
 
+    // ------------------------------------------------------------------------------------------------ route
+
+    /** Adds a point to the elytra plan with the Route tab's tool, at the block under the cursor. */
+    private void addPlanPoint(int wx, int wz) {
+        ElytraPlan.Point p = new ElytraPlan.Point(wx + 0.5, surfaceY(wx, wz), wz + 0.5);
+        switch (ElytraPlan.tool()) {
+            case GOAL -> ElytraPlan.setGoal(p);
+            case PATH -> ElytraPlan.addPathPoint(p);
+            case AREA -> ElytraPlan.addAreaCorner(p);
+        }
+        tab = 2;
+        rebuild();
+    }
+
+    /** Draws the elytra plan over the map: the area, then the path, then the goal. */
+    private void drawPlan(Ui ui) {
+        if (!MapStore.ready() || mapW() <= 0 || mapH() <= 0) return;
+        List<ElytraPlan.Point> area = ElytraPlan.area();
+        List<ElytraPlan.Point> path = ElytraPlan.path();
+        ElytraPlan.Point goal = ElytraPlan.goal();
+        if (area.isEmpty() && path.isEmpty() && goal == null) return;
+        GuiGraphics g = ui.g;
+        g.enableScissor(0, TOP, mapW(), TOP + mapH());
+        if (area.size() == 2) {
+            drawArea(g, area.get(0), area.get(1));
+        } else if (area.size() == 1) {
+            float[] c = planScreen(area.get(0).x(), area.get(0).z());
+            marker(g, c[0], c[1], ElytraPlan.AREA_COLOR, 3);
+        }
+        if (path.size() >= 2) {
+            for (int i = 1; i < path.size(); i++) {
+                float[] a = planScreen(path.get(i - 1).x(), path.get(i - 1).z());
+                float[] b = planScreen(path.get(i).x(), path.get(i).z());
+                if (offMap(a, b)) continue; // most of a long route is off screen at high zoom
+                line(g, a[0], a[1], b[0], b[1], 0x90000000, 3); // a dark halo keeps the line readable over any terrain
+                line(g, a[0], a[1], b[0], b[1], ElytraPlan.PATH_COLOR, 1);
+            }
+        }
+        for (ElytraPlan.Point p : path) {
+            float[] s = planScreen(p.x(), p.z());
+            marker(g, s[0], s[1], ElytraPlan.PATH_COLOR, 2);
+        }
+        if (!path.isEmpty()) { // where the path starts, so the order is clear
+            float[] s = planScreen(path.getFirst().x(), path.getFirst().z());
+            int px = Math.round(s[0]), py = Math.round(s[1]);
+            Render2D.roundRectBorder(g, px - 5, py - 5, 10, 10, 5, 0xE0000000);
+            Render2D.roundRectBorder(g, px - 4, py - 4, 8, 8, 4, ElytraPlan.PATH_COLOR);
+        }
+        if (goal != null) {
+            float[] s = planScreen(goal.x(), goal.z());
+            int px = Math.round(s[0]), py = Math.round(s[1]);
+            Render2D.roundRectBorder(g, px - 7, py - 7, 14, 14, 7, 0xB0000000);
+            Render2D.roundRectBorder(g, px - 6, py - 6, 12, 12, 6, ElytraPlan.GOAL_COLOR);
+            g.fill(px - 4, py, px + 5, py + 1, ElytraPlan.GOAL_COLOR);
+            g.fill(px, py - 4, px + 1, py + 5, ElytraPlan.GOAL_COLOR);
+        }
+        g.disableScissor();
+    }
+
+    /** The area's rectangle, with a faint preview of the lanes Elytra Fly will sweep. */
+    private void drawArea(GuiGraphics g, ElytraPlan.Point a, ElytraPlan.Point b) {
+        float[] pa = planScreen(a.x(), a.z()), pb = planScreen(b.x(), b.z());
+        int x0 = Math.round(Math.min(pa[0], pb[0])), x1 = Math.round(Math.max(pa[0], pb[0]));
+        int y0 = Math.round(Math.min(pa[1], pb[1])), y1 = Math.round(Math.max(pa[1], pb[1]));
+        if (x1 - x0 < 1) x1 = x0 + 1;
+        if (y1 - y0 < 1) y1 = y0 + 1;
+        g.fill(x0, y0, x1, y1, 0x16B98CFF);
+        ElytraFly fly = ElytraFly.get();
+        double spacing = Math.max(4, fly != null ? fly.laneSpacing() : 32);
+        boolean alongX = fly == null || fly.lanesAlongX();
+        double across = alongX ? Math.abs(a.z() - b.z()) : Math.abs(a.x() - b.x());
+        if (across / spacing <= 160) { // a huge area at fine spacing would be a mess of lines, not a preview
+            List<Route.Node> nodes = lanes(a, b, spacing, alongX).nodes();
+            for (int i = 1; i < nodes.size(); i++) {
+                float[] s1 = planScreen(nodes.get(i - 1).x(), nodes.get(i - 1).z());
+                float[] s2 = planScreen(nodes.get(i).x(), nodes.get(i).z());
+                if (offMap(s1, s2)) continue;
+                line(g, s1[0], s1[1], s2[0], s2[1], 0x40B98CFF, 1);
+            }
+        }
+        g.fill(x0, y0, x1, y0 + 1, ElytraPlan.AREA_COLOR);
+        g.fill(x0, y1 - 1, x1, y1, ElytraPlan.AREA_COLOR);
+        g.fill(x0, y0, x0 + 1, y1, ElytraPlan.AREA_COLOR);
+        g.fill(x1 - 1, y0, x1, y1, ElytraPlan.AREA_COLOR);
+    }
+
+    /** The sweep the area would be flown as, rebuilt only when the area or the spacing changes. */
+    private Route lanes(ElytraPlan.Point a, ElytraPlan.Point b, double spacing, boolean alongX) {
+        if (lanePreview == null || !a.equals(laneA) || !b.equals(laneB) || spacing != laneSpacing || alongX != laneAlongX) {
+            laneA = a;
+            laneB = b;
+            laneSpacing = spacing;
+            laneAlongX = alongX;
+            lanePreview = AreaSweep.rectangle(a.x(), a.z(), b.x(), b.z(), spacing,
+                    alongX ? AreaSweep.Axis.ALONG_X : AreaSweep.Axis.ALONG_Z, 0, a.x(), a.z());
+        }
+        return lanePreview;
+    }
+
+    /** World to screen for the map area, whose middle is the world point (cx, cz). */
+    private float[] planScreen(double wx, double wz) {
+        return MapRenderer.toScreen(wx, wz, cx, cz, scale(), 1, 0, mapW() / 2f, TOP + mapH() / 2f);
+    }
+
+    /** Whether a segment is entirely off the map area, so drawing it would only cost time. */
+    private boolean offMap(float[] a, float[] b) {
+        float left = Math.min(a[0], b[0]), right = Math.max(a[0], b[0]);
+        float top = Math.min(a[1], b[1]), bottom = Math.max(a[1], b[1]);
+        return right < -2 || left > mapW() + 2 || bottom < TOP - 2 || top > TOP + mapH() + 2;
+    }
+
+    /** A line in screen space, as whole pixels: two-pixel steps are plenty at map scales. */
+    private static void line(GuiGraphics g, float x1, float y1, float x2, float y2, int color, int thickness) {
+        double length = Math.hypot(x2 - x1, y2 - y1);
+        int steps = (int) Math.max(1, Math.min(2000, length / 2));
+        for (int i = 0; i <= steps; i++) {
+            float t = i / (float) steps;
+            int px = Math.round(x1 + (x2 - x1) * t), py = Math.round(y1 + (y2 - y1) * t);
+            g.fill(px, py, px + thickness, py + thickness, color);
+        }
+    }
+
+    /** A small square marker with a dark edge, legible over bright and dark terrain alike. */
+    private static void marker(GuiGraphics g, float sx, float sy, int color, int r) {
+        int px = Math.round(sx), py = Math.round(sy);
+        g.fill(px - r - 1, py - r - 1, px + r + 1, py + r + 1, 0xB0000000);
+        g.fill(px - r, py - r, px + r, py + r, color);
+    }
+
     // ------------------------------------------------------------------------------------------------ navigation
 
     private void goTo(double x, double z) {
@@ -413,6 +681,7 @@ public final class WorldMapScreen extends UiScreen {
         } else {
             int wx = (int) Math.floor(toWorldX(mx)), wz = (int) Math.floor(toWorldZ(my));
             int wy = surfaceY(wx, wz);
+            ElytraPlan.Point at = new ElytraPlan.Point(wx + 0.5, wy, wz + 0.5);
             menu = new ContextMenu(wx + ", " + wz)
                     .item(Icon.FLAG, "Add waypoint here", () -> {
                         Waypoints.Waypoint w = Waypoints.add(Waypoints.nextName(), wx, wy, wz);
@@ -421,7 +690,27 @@ public final class WorldMapScreen extends UiScreen {
                         rebuild();
                     })
                     .item(Icon.TARGET, "Center here", () -> goTo(wx + 0.5, wz + 0.5))
-                    .item(Icon.COPY, "Copy coordinates", () -> copy(wx, wy, wz));
+                    .item(Icon.COPY, "Copy coordinates", () -> copy(wx, wy, wz))
+                    .item(Icon.MOVEMENT, "Fly here", () -> {
+                        ElytraPlan.setGoal(at);
+                        ElytraPlan.setTool(ElytraPlan.Tool.GOAL);
+                        if (ElytraFly.fly(ElytraPlan.Tool.GOAL)) closeAfterRender = true;
+                    })
+                    .item(Icon.PIN, "Set elytra goal here", () -> {
+                        ElytraPlan.setGoal(at);
+                        ElytraPlan.setTool(ElytraPlan.Tool.GOAL);
+                        openRouteTab();
+                    })
+                    .item(Icon.PLUS, "Add route point", () -> {
+                        ElytraPlan.addPathPoint(at);
+                        ElytraPlan.setTool(ElytraPlan.Tool.PATH);
+                        openRouteTab();
+                    })
+                    .item(Icon.GRID, "Mark area corner", () -> {
+                        ElytraPlan.addAreaCorner(at);
+                        ElytraPlan.setTool(ElytraPlan.Tool.AREA);
+                        openRouteTab();
+                    });
         }
         menu.openAt(ui, mx, my, width, height);
     }
@@ -453,11 +742,8 @@ public final class WorldMapScreen extends UiScreen {
     /** Ground height at a spot if its chunk is loaded with terrain, otherwise your own height. */
     private int surfaceY(int x, int z) {
         int fallback = mc().player != null ? (int) Math.floor(mc().player.getY()) : 64;
-        if (mc().level != null && mc().level.hasChunk(x >> 4, z >> 4)) {
-            int h = mc().level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z);
-            if (h > mc().level.getMinY() + 1) return h;
-        }
-        return fallback;
+        int h = MapModule.surfaceY(x, z);
+        return h != Integer.MIN_VALUE ? h : fallback;
     }
 
     private void copy(int x, int y, int z) {
@@ -524,9 +810,11 @@ public final class WorldMapScreen extends UiScreen {
         public void render(Ui ui, int mx, int my) {
             drawn.clear();
             MapRenderer.draw(ui.g, x, y, width, height, cx, cz, scale(), 0, layers, drawn);
+            drawPlan(ui);
             boolean inside = contains(mx, my);
             hover = inside && !dragging ? MapRenderer.hovered(drawn, mx, my) : null;
-            if (inside) ui.cursor(dragging ? CursorTypes.RESIZE_ALL : hover != null ? CursorTypes.POINTING_HAND : CursorTypes.ARROW);
+            if (inside) ui.cursor(routeDraw ? CursorTypes.CROSSHAIR
+                    : dragging ? CursorTypes.RESIZE_ALL : hover != null ? CursorTypes.POINTING_HAND : CursorTypes.ARROW);
             if (!MapStore.ready()) {
                 ui.textCentered("The Map module is off, so nothing is being recorded.", x + width / 2, y + height / 2 - 10, ui.theme.text());
                 ui.textCentered("Turn it on in the dashboard (World > Map), then come back.", x + width / 2, y + height / 2 + 4, ui.theme.dim());
@@ -547,13 +835,16 @@ public final class WorldMapScreen extends UiScreen {
             }
             if (button == 0) {
                 MapRenderer.Drawn d = MapRenderer.hovered(drawn, mx, my);
-                if (d != null && d.mark() != null && (System.currentTimeMillis() - lastClick) < 300) {
+                if (!routeDraw && d != null && d.mark() != null && (System.currentTimeMillis() - lastClick) < 300) {
                     goTo(d.mark().x() + 0.5, d.mark().z() + 0.5);
                 }
                 lastClick = System.currentTimeMillis();
                 dragging = true;
                 lastX = mx;
                 lastY = my;
+                pressX = mx;
+                pressY = my;
+                movedSincePress = false;
                 ui.capture(this);
                 return true;
             }
@@ -561,10 +852,13 @@ public final class WorldMapScreen extends UiScreen {
         }
 
         private long lastClick;
+        private double pressX, pressY;
+        private boolean movedSincePress;
 
         @Override
         public void mouseDragged(Ui ui, double mx, double my, int button) {
             if (!dragging) return;
+            if (Math.hypot(mx - pressX, my - pressY) > 3) movedSincePress = true;
             if (mx != lastX || my != lastY) {
                 follow = false;
                 travel.snap(1f);
@@ -579,6 +873,10 @@ public final class WorldMapScreen extends UiScreen {
         @Override
         public void mouseReleased(Ui ui, double mx, double my, int button) {
             dragging = false;
+            // a click (not a drag) with Draw on adds to the plan, at the block under the cursor
+            if (button == 0 && !movedSincePress && routeDraw && contains(mx, my)) {
+                addPlanPoint((int) Math.floor(toWorldX(mx)), (int) Math.floor(toWorldZ(my)));
+            }
         }
 
         @Override
@@ -647,9 +945,12 @@ public final class WorldMapScreen extends UiScreen {
             if (hot) ui.cursor(CursorTypes.POINTING_HAND);
             ui.round(x, y, width, height, ui.smallRadius(), active ? ui.theme.selected() : hot ? ui.theme.hover() : 0x10FFFFFF);
             String c = String.valueOf(count);
-            int tw = ui.width(label) + 6 + ui.width(c);
-            int tx = x + (width - tw) / 2;
-            tx += ui.text(label, tx, y + 5, active ? ui.theme.text() : ui.theme.dim()) + 6;
+            int cw = ui.width(c);
+            int room = Math.max(8, width - 12 - cw); // three tabs: the longest label can run out of room
+            String shown = ui.width(label) <= room ? label : ui.ellipsize(label, room);
+            int tw = ui.width(shown) + 6 + cw;
+            int tx = x + Math.max(4, (width - tw) / 2);
+            tx += ui.text(shown, tx, y + 5, active ? ui.theme.text() : ui.theme.dim()) + 6;
             ui.text(c, tx, y + 5, active ? ui.theme.accent() : Colors.mulAlpha(ui.theme.dim(), 0.8f));
         }
 
@@ -658,6 +959,87 @@ public final class WorldMapScreen extends UiScreen {
             if (button != 0 || !contains(mx, my)) return false;
             tab = index;
             rebuild();
+            return true;
+        }
+    }
+
+    /** One of the Route tab's tools, under the tabs: what a click on the map adds. */
+    private final class ToolChip extends Widget {
+        private final ElytraPlan.Tool tool;
+
+        ToolChip(int x, int y, int w, ElytraPlan.Tool tool) {
+            bounds(x, y, w, 16);
+            this.tool = tool;
+        }
+
+        private int color() {
+            return switch (tool) {
+                case GOAL -> ElytraPlan.GOAL_COLOR;
+                case PATH -> ElytraPlan.PATH_COLOR;
+                case AREA -> ElytraPlan.AREA_COLOR;
+            };
+        }
+
+        @Override
+        public void render(Ui ui, int mx, int my) {
+            boolean active = ElytraPlan.tool() == tool;
+            boolean hot = contains(mx, my);
+            if (hot) ui.cursor(CursorTypes.POINTING_HAND);
+            ui.round(x, y, width, height, ui.smallRadius(), active ? ui.theme.selected() : hot ? ui.theme.hover() : 0x10FFFFFF);
+            if (active) ui.border(x, y, width, height, ui.smallRadius(), Colors.withAlpha(color(), 0x80));
+            int tw = ui.width(tool.label) + 9;
+            int tx = x + Math.max(4, (width - tw) / 2);
+            ui.round(tx, y + 6, 4, 4, 2, active ? color() : Colors.mulAlpha(color(), 0.55f));
+            ui.text(tool.label, tx + 9, y + 4, active ? ui.theme.text() : ui.theme.dim());
+        }
+
+        @Override
+        public boolean mouseClicked(Ui ui, double mx, double my, int button) {
+            if (button != 0 || !contains(mx, my)) return false;
+            ElytraPlan.setTool(tool);
+            routeDraw = true; // picking what to draw is asking to draw: the next click on the map adds it
+            rebuild();
+            return true;
+        }
+    }
+
+    /** A point of the elytra plan in the Route tab: click to centre the map on it, trash to remove it. */
+    private final class PlanRow extends Widget {
+        private final String label, where;
+        private final int color;
+        private final Icon icon;
+        private final double wx, wz;
+        private final Runnable remove;
+
+        PlanRow(int x, int y, int w, String label, String where, int color, Icon icon, double wx, double wz, Runnable remove) {
+            bounds(x, y, w, 20);
+            this.label = label;
+            this.where = where;
+            this.color = color;
+            this.icon = icon;
+            this.wx = wx;
+            this.wz = wz;
+            this.remove = remove;
+        }
+
+        @Override
+        public void render(Ui ui, int mx, int my) {
+            boolean hot = contains(mx, my);
+            boolean trashHot = hot && mx >= right() - 20;
+            if (hot) ui.cursor(CursorTypes.POINTING_HAND);
+            if (hot) ui.round(x, y, width, height, ui.smallRadius(), ui.theme.hover());
+            ui.icon(icon, x + 6, y + 6, 8, color);
+            int whereW = ui.width(where);
+            ui.text(ui.ellipsize(label, Math.max(10, width - 44 - whereW)), x + 19, y + 6, ui.theme.text());
+            ui.textRight(where, right() - 22, y + 6, Colors.mulAlpha(ui.theme.dim(), 0.85f));
+            ui.icon(Icon.TRASH, right() - 14, y + 6, 8, trashHot ? 0xFFFF8A95 : Colors.mulAlpha(ui.theme.dim(), 0.7f));
+        }
+
+        @Override
+        public boolean mouseClicked(Ui ui, double mx, double my, int button) {
+            if (!contains(mx, my)) return false;
+            if (mx >= right() - 20) remove.run();
+            else goTo(wx, wz);
             return true;
         }
     }

@@ -14,11 +14,6 @@ public abstract class Page {
 
     public abstract String label();
 
-    /** Sidebar icon. */
-    public dev.erebus.client.render.font.Icon icon() {
-        return dev.erebus.client.render.font.Icon.DOTS;
-    }
-
     /** Small text at the right of the sidebar item, or null. */
     public String badge() {
         return null;
@@ -34,6 +29,23 @@ public abstract class Page {
     /** Whether the page uses the whole content area, with no list column (the divider between them isn't drawn). */
     public boolean fullWidth() {
         return false;
+    }
+
+    private boolean emptyContent;
+
+    /** Whether this page found nothing to list: its empty state may span the content area, with no list divider. */
+    public boolean emptyContent() {
+        return emptyContent;
+    }
+
+    /** Says this page found nothing to list. Reset by the dashboard before every build. */
+    protected void emptyContent(boolean empty) {
+        emptyContent = empty;
+    }
+
+    /** Clears the empty flag before a build, so a page that lists something again isn't treated as empty. */
+    void clearEmptyContent() {
+        emptyContent = false;
     }
 
     /** Adds this page's widgets for the content area (list column + settings pane). */

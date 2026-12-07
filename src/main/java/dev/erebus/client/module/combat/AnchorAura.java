@@ -2,6 +2,8 @@ package dev.erebus.client.module.combat;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.erebus.client.input.Crosshair;
+import dev.erebus.client.input.InputSim;
+import dev.erebus.client.mixin.KeyMappingAccess;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.KeybindSetting;
@@ -9,9 +11,13 @@ import dev.erebus.client.setting.ModeSetting;
 import dev.erebus.client.setting.NumberSetting;
 import dev.erebus.client.setting.TextSetting;
 import dev.erebus.client.util.ExplosionDamage;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
@@ -30,17 +36,29 @@ import java.util.concurrent.ThreadLocalRandom;
  *
  * <p>A spot is a candidate if an anchor there could be placed (free or replaceable, outside every entity's
  * hitbox, the opponent's included), is in reach, has a face the crosshair can actually click, and is worth it:
- * at least Min damage to them, at most Max self damage to you, and never lethal to you. Candidates are scored by
- * damage dealt minus a weighted share of the damage taken. Damage is estimated with the anchor's block treated as
- * air (it's gone when the blast happens) and without the shield the sequence adds, so it errs towards not firing
- * when you'd be standing in the blast.
+ * at least Min damage to them, at most Max self damage to you (a spot that kills them may cost more, with Lethal
+ * override), and never lethal to you. Candidates are scored by damage dealt minus a weighted share of the damage
+ * taken. Damage is estimated with the anchor's block treated as air (it's gone when the blast happens) and without
+ * the shield the sequence adds, so it errs towards not firing when you'd be standing in the blast.
  *
  * <p>Like Auto Safe Anchor, it only ever presses keys and moves the mouse.
  */
 public final class AnchorAura extends AnchorSequence {
+    private static final int STAND_DOWN_TICKS = 60;
+    /** How long a spot that just failed a sequence is skipped for (milliseconds). */
+    private static final long FAILED_SPOT_MS = 500;
+    /** The one Anchor Aura, for the attack mixin that ends a stand-down. */
+    private static AnchorAura instance;
+
     private record Spot(BlockPos pos, float dealt, float taken, double score) {
     }
 
+    /** The target picked and, with Most damage, the spot the pick already searched for. */
+    private record Choice(LivingEntity target, Spot spot) {
+    }
+
+    // activation
+    private final BoolSetting waitForHit;
     // targeting
     private final NumberSetting targetRange;
     private final NumberSetting placeRange;
@@ -89,15 +107,44 @@ public final class AnchorAura extends AnchorSequence {
     }
 
     @Override
+    protected boolean targetsOpponent() {
+        return true;
+    }
+
+    @Override
     protected String visualDetail() {
         return String.format(java.util.Locale.ROOT, "%.1f to them \u00b7 %.1f to you", visualDealt, visualTaken);
     }
     private int rearm;
     private int searchWait;
-
+    private int ticks;
+    private int standDownUntil = -1;
+    private int standDownFrom = -1;
+    private int seenPicks;
+    private int modulePick = -1;
+    private int modulePickTick = -1;
+    private int lastSlotSeen = -1;
+    /** A tick before which a selected-slot change is the hit's own slot press, not a new weapon draw. */
+    private int ignoreSlotChangeUntil = -1;
+    /** Set while a sequence is being handed back, so it isn't counted as a failed spot. */
+    private boolean yielding;
+    /** Auto Safe Anchor's held key has the hands; reset the re-arm once it lets go. */
+    private boolean heldYielded;
+    private String lastWarning;
+    /** A spot that failed a sequence: skipped briefly so the next anchor can try another one at once. */
+    private final Map<BlockPos, Long> failedSpots = new LinkedHashMap<>(16, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<BlockPos, Long> eldest) {
+            return size() > 16;
+        }
+    };
     public AnchorAura() {
         super("Anchor Aura", "Places, charges, shields and detonates respawn anchors by itself at whichever spot hurts the nearest "
-                + "opponent most, never inside anyone's hitbox. Simulated mouse and key input only.", Category.COMBAT);
+                + "opponent most, never inside anyone's hitbox. Steps aside while you draw a weapon and while Auto Safe Anchor works "
+                + "from a held key. Simulated mouse and key input only.", Category.COMBAT);
+        group("Activation");
+        waitForHit = add(new BoolSetting("Wait for your hit", "When you switch to a sword, axe, spear, trident or mace yourself, stop at "
+                + "once and leave the camera and hotbar to you until you hit someone with it. Ends early if you put the weapon away.", true));
         group("Targeting");
         targetRange = add(new NumberSetting("Target range", "How far away (blocks) an opponent can be.", 6, 2, 10, 0.5));
         placeRange = add(new NumberSetting("Place range", "How far from your eyes (blocks) an anchor can go. Vanilla reach is 4.5.", 4.5, 2, 5, 0.25));
@@ -108,9 +155,11 @@ public final class AnchorAura extends AnchorSequence {
 
         group("Damage");
         minDamage = add(new NumberSetting("Min damage", "Least damage (half hearts) an anchor must do to the opponent.", 4, 0, 30, 0.5));
-        maxSelfDamage = add(new NumberSetting("Max self damage", "Most damage (half hearts) the blast may do to you, before the shield.", 6, 0, 30, 0.5));
+        maxSelfDamage = add(new NumberSetting("Max self damage", "Most damage (half hearts) the blast may do to you, before the shield. "
+                + "A spot that kills them may cost more with Lethal override.", 6, 0, 30, 0.5));
         selfWeight = add(new NumberSetting("Self damage weight", "How much your own damage counts against a spot when comparing them.", 0.5, 0, 2, 0.05));
-        lethalOverride = add(new BoolSetting("Lethal override", "Take a spot that would kill the opponent even if it's under Min damage.", true));
+        lethalOverride = add(new BoolSetting("Lethal override", "Take a spot that would kill the opponent even if it's under Min damage or "
+                + "costs more than Max self damage. Anti suicide still applies.", true));
         facePlaceHealth = add(new NumberSetting("Low health below", "When the opponent has less than this health (half hearts), Min damage drops to the "
                 + "value below. 0 turns this off.", 0, 0, 36, 1));
         facePlaceDamage = add(new NumberSetting("Low health min damage", "Min damage used against a low-health opponent.", 2, 0, 20, 0.5)
@@ -142,6 +191,7 @@ public final class AnchorAura extends AnchorSequence {
                 .visibleWhen(() -> varyChance.get() > 0));
 
         addSequenceSettings();
+        instance = this;
     }
 
     @Override
@@ -153,7 +203,19 @@ public final class AnchorAura extends AnchorSequence {
         lastSpot = null;
         idleTicks = 0;
         searchWait = 0;
+        ticks = 0;
+        standDownUntil = -1;
+        standDownFrom = -1;
+        seenPicks = InputSim.pickCount();
+        modulePick = -1;
+        modulePickTick = -1;
+        lastSlotSeen = InputSim.selectedSlot();
+        ignoreSlotChangeUntil = -1;
+        yielding = false;
+        heldYielded = false;
+        lastWarning = null;
         cooldowns.clear();
+        failedSpots.clear();
     }
 
     @Override
@@ -162,6 +224,9 @@ public final class AnchorAura extends AnchorSequence {
         restoreView(); // swap back / look back now rather than after the idle wait
         target = null;
         info = null;
+        standDownUntil = -1;
+        standDownFrom = -1;
+        heldYielded = false;
     }
 
     @Override
@@ -177,10 +242,145 @@ public final class AnchorAura extends AnchorSequence {
     @Override
     protected void onSequenceEnd(boolean completed) {
         idleTicks = 0;
-        if (completed) lastSpot = anchorPos;
-        else if (anchorPos != null && anchorPos.equals(lastSpot)) lastSpot = null;
+        boolean wasYielding = yielding;
+        if (completed) {
+            lastSpot = anchorPos;
+            lastWarning = null;
+        } else if (anchorPos != null && anchorPos.equals(lastSpot)) {
+            lastSpot = null;
+        }
+        if (!completed && !wasYielding && anchorPos != null) {
+            failedSpots.put(anchorPos, System.currentTimeMillis() + FAILED_SPOT_MS);
+        }
         rearm = rearmDelay.intValue() + (rearmRandom.intValue() > 0 ? ThreadLocalRandom.current().nextInt(rearmRandom.intValue() + 1) : 0);
-        if (!completed) rearm = Math.max(rearm, 10); // something got in the way: give the world a moment to change
+        // a spot that failed sits out for a moment; a different one can follow at once instead of the old flat pause
+        if (!completed) rearm = Math.max(rearm, wasYielding ? 10 : 2);
+    }
+
+    @Override
+    protected boolean shouldWarn(String reason) {
+        if (reason.equals(lastWarning)) return false; // a fast retry must not repeat the same toast
+        lastWarning = reason;
+        return true;
+    }
+
+    // =====================================================================================================
+    // The player's own weapon: stand down until their hit
+    // =====================================================================================================
+
+    @Override
+    public void onPreTick() {
+        if (mc.player == null || mc.level == null) {
+            super.onPreTick();
+            return;
+        }
+        ticks++;
+        watchWeaponDraw();
+        if (AutoSafeAnchor.holdingAnchors()) {
+            heldYielded = true;
+            if (sequenceActive()) yieldToPlayer();
+            target = null; // the status says what is happening, not who was last fought
+            info = "yielding to Auto Safe Anchor";
+        } else if (heldYielded) {
+            heldYielded = false;
+            rearm = 0; // the held key has let go: start the next anchor without waiting
+        }
+        super.onPreTick();
+    }
+
+    /**
+     * The player is drawing a weapon to hit with: let go of the anchor, the camera and the hotbar at once, without a
+     * swap back or look back, and stay out of the way until their hit. Their number key is still queued when the tick
+     * starts (the game handles it later in this same tick), so the turn is let go of before this tick and their swing
+     * goes exactly where they aimed it; a scroll pick shows up as the selected slot changing a tick later.
+     */
+    private void watchWeaponDraw() {
+        if (!waitForHit.get()) {
+            standDownUntil = -1;
+            return;
+        }
+        if (InputSim.pickCount() != seenPicks) {
+            seenPicks = InputSim.pickCount();
+            modulePick = InputSim.pickedSlot();
+            modulePickTick = ticks;
+        }
+        // a pick a module (or this aura) made a moment ago is not the player drawing a weapon: Swap back alone would
+        // otherwise stand the aura down every time the sequence gave the slot back
+        boolean byModule = modulePickTick >= 0 && ticks - modulePickTick <= 2;
+        int sel = InputSim.selectedSlot();
+        boolean drawn = false;
+        for (int i = 0; i < 9 && !drawn; i++) {
+            if (!pending(mc.options.keyHotbarSlots[i])) continue;
+            if (byModule && i == modulePick && sel != modulePick) continue;
+            drawn = weapon(mc.player.getInventory().getItem(i));
+        }
+        // the hit's own slot press can be handled a tick after the hit: that change is not a second draw
+        if (ticks > ignoreSlotChangeUntil && !(byModule && sel == modulePick) && lastSlotSeen >= 0 && sel != lastSlotSeen
+                && weapon(mc.player.getInventory().getItem(sel))) drawn = true;
+        lastSlotSeen = sel;
+        if (drawn && !standingDown()) standDown();
+    }
+
+    /** Stops at once and leaves the camera, hotbar and keys to the player until their weapon hit. */
+    private void standDown() {
+        standDownFrom = ticks;
+        standDownUntil = ticks + STAND_DOWN_TICKS;
+        if (sequenceActive()) yieldToPlayer();
+        cancelRestore(); // a swap back or look back still owed from the last anchor is the player's now
+        target = null;
+        info = "waiting for your hit";
+    }
+
+    /**
+     * Whether the aura is holding off for the player's weapon hit. It ends with that hit, when they put the weapon
+     * away, or after {@link #STAND_DOWN_TICKS} of holding it without hitting.
+     */
+    private boolean standingDown() {
+        if (standDownUntil < 0) return false;
+        if (ticks > standDownUntil) {
+            standDownUntil = -1;
+            rearm = 0;
+            return false;
+        }
+        // on the press's own tick the game hasn't swapped the weapon in yet: judge the hand from the next tick
+        if (ticks > standDownFrom && !weapon(mc.player.getMainHandItem())) {
+            standDownUntil = -1;
+            rearm = 0;
+            return false;
+        }
+        return true;
+    }
+
+    /** Hands a running sequence back to the player without a swap back or look back. */
+    private void yieldToPlayer() {
+        yielding = true;
+        try {
+            yieldSequence();
+        } finally {
+            yielding = false;
+        }
+    }
+
+    /** The player's own weapon hit: the stand-down was waiting for it. Called from the attack mixin. */
+    public static void playerAttacked(Player p, Entity target) {
+        AnchorAura a = instance;
+        if (a == null || !a.isEnabled() || a.mc.player != p) return;
+        // a weapon hit's own slot press is not a fresh draw, whichever order the game handles them in; a pickaxe hit
+        // must not hide a draw that comes right after it
+        if (a.standDownUntil < 0 && !weapon(a.mc.player.getMainHandItem())) return;
+        a.ignoreSlotChangeUntil = a.ticks + 2;
+        if (a.standDownUntil < 0) return;
+        a.standDownUntil = -1;
+        a.rearm = 0; // their hit is the start of the next anchor's window: don't wait out the stand-down
+    }
+
+    private static boolean pending(KeyMapping k) {
+        return ((KeyMappingAccess) k).erebus$clickCount() != 0;
+    }
+
+    /** A weapon you hit with; a pickaxe is left out, since drawing one is mining. */
+    private static boolean weapon(ItemStack s) {
+        return Targets.weapon(s);
     }
 
     private boolean holdKeyOk() {
@@ -190,7 +390,20 @@ public final class AnchorAura extends AnchorSequence {
 
     @Override
     protected void idleTick() {
-        if (++idleTicks >= restoreAfter.intValue() && restorePending()) restoreView();
+        idleTicks++;
+        if (AutoSafeAnchor.holdingAnchors()) {
+            heldYielded = true;
+            cancelRestore(); // the held key has the hands: no swap back or look back over it
+            target = null;
+            info = "yielding to Auto Safe Anchor";
+            return;
+        }
+        if (standingDown()) {
+            target = null;
+            info = "waiting for your hit";
+            return;
+        }
+        if (idleTicks >= restoreAfter.intValue() && restorePending()) restoreView();
         if (rearm > 0) {
             rearm--;
             return;
@@ -205,12 +418,13 @@ public final class AnchorAura extends AnchorSequence {
             return;
         }
         info = null;
-        target = findTarget();
+        Choice choice = findTarget();
+        target = choice.target();
         if (target == null) {
             info = noTargetWhy;
             return;
         }
-        Spot spot = bestSpot(target);
+        Spot spot = choice.spot() != null ? choice.spot() : bestSpot(target);
         if (spot == null) {
             info = "no good spot";
             return;
@@ -229,21 +443,35 @@ public final class AnchorAura extends AnchorSequence {
     /** Why {@link #findTarget()} last found nobody. */
     private String noTargetWhy;
 
-    private LivingEntity findTarget() {
+    private Choice findTarget() {
         Targets.Found f = Targets.find(targetRange.get(), targetMobs.get(), false, ignoreNaked.get(), ignoreNames.get());
         List<LivingEntity> found = f.list();
         noTargetWhy = f.whyNone();
-        if (found.isEmpty()) return null;
+        if (found.isEmpty()) return new Choice(null, null);
         Comparator<LivingEntity> byDistance = Comparator.comparingDouble(p -> mc.player.distanceToSqr(p));
-        return switch (priority.get()) {
+        Spot chosen = null;
+        LivingEntity target = switch (priority.get()) {
             case "Lowest health" -> found.stream().min(Comparator.<LivingEntity>comparingDouble(p -> p.getHealth() + p.getAbsorptionAmount())
                     .thenComparing(byDistance)).orElse(null);
-            case "Most damage" -> found.stream().max(Comparator.comparingDouble(p -> {
-                Spot s = bestSpot(p);
-                return s == null ? -1 : s.score();
-            })).orElse(null);
+            case "Most damage" -> {
+                // one best-spot search per opponent, then the best of those: a comparator would search them again and
+                // again, and each search is hundreds of exposure rays
+                LivingEntity bestTarget = null;
+                double bestScore = Double.NEGATIVE_INFINITY;
+                for (LivingEntity p : found) {
+                    Spot s = bestSpot(p);
+                    double score = s == null ? -1 : s.score();
+                    if (bestTarget == null || score > bestScore) {
+                        bestTarget = p;
+                        bestScore = score;
+                        chosen = s;
+                    }
+                }
+                yield bestTarget;
+            }
             default -> found.stream().min(byDistance).orElse(null);
         };
+        return new Choice(target, chosen);
     }
 
     // =====================================================================================================
@@ -253,8 +481,9 @@ public final class AnchorAura extends AnchorSequence {
     /**
      * The best spot around {@code opponent}. The box searched is centred on them (that's where the damage is), from
      * two blocks below their feet to three above, so an opponent in a hole or on a ledge can still be reached. Each
-     * position goes through cheap checks first (placeable, in reach, upper-bound damage) and only the survivors get
-     * the full exposure raycast and, for the best few, the crosshair check.
+     * position goes through cheap checks first (placeable, reach, upper-bound damage) and only the survivors get the
+     * support search, the entity query and the exposure raycast. The reductions that only depend on who is being hit
+     * are worked out once for the whole search, not again for every block.
      */
     private Spot bestSpot(LivingEntity opponent) {
         Vec3 eyes = mc.player.getEyePosition();
@@ -266,6 +495,8 @@ public final class AnchorAura extends AnchorSequence {
         long now = System.currentTimeMillis();
         BlockPos origin = opponent.blockPosition();
         int r = (int) Math.ceil(reach);
+        ExplosionDamage.Reduction theirs = ExplosionDamage.reduction(opponent);
+        ExplosionDamage.Reduction mine = ExplosionDamage.reduction(mc.player);
 
         List<Spot> spots = new ArrayList<>();
         for (BlockPos cursor : BlockPos.betweenClosed(origin.offset(-r, -2, -r), origin.offset(r, 3, r))) {
@@ -275,22 +506,29 @@ public final class AnchorAura extends AnchorSequence {
             if (!mc.level.isLoaded(pos)) continue;
             Long until = cooldowns.get(pos);
             if (until != null && now < until) continue;
+            Long failed = failedSpots.get(pos);
+            if (failed != null) {
+                if (now < failed) continue;
+                failedSpots.remove(pos); // waited out: this spot is usable again
+            }
             BlockState state = mc.level.getBlockState(pos);
             if (state.is(Blocks.RESPAWN_ANCHOR) || !canPlaceBlockAt(state)) continue;
             boolean replace = state.canBeReplaced() && !state.isAir();
             if (state.is(Blocks.SNOW) && state.getValue(BlockStateProperties.LAYERS) > 1) continue; // thick snow can't be replaced
-            if (!replace && supportSides(pos).isEmpty()) continue;
-            // cheap upper bounds before the exposure raycast
-            float bestCase = ExplosionDamage.maxDamage(opponent, center, ExplosionDamage.ANCHOR_POWER);
+            // cheap upper bound before the support search, the entity query and the exposure raycast
+            float bestCase = ExplosionDamage.maxDamage(opponent, center, ExplosionDamage.ANCHOR_POWER, theirs);
             if (bestCase < min && !(lethalOverride.get() && bestCase >= hp)) continue;
+            if (!replace && supportSides(pos).isEmpty()) continue;
             if (blockedByEntity(pos)) continue;
 
-            float dealt = ExplosionDamage.damage(opponent, center, ExplosionDamage.ANCHOR_POWER, null, pos);
+            float dealt = ExplosionDamage.damage(opponent, center, ExplosionDamage.ANCHOR_POWER, null, pos, theirs);
             boolean lethal = lethalOverride.get() && dealt >= hp;
             if (dealt < min && !lethal) continue;
-            float taken = ExplosionDamage.maxDamage(mc.player, center, ExplosionDamage.ANCHOR_POWER) > 0
-                    ? ExplosionDamage.damage(mc.player, center, ExplosionDamage.ANCHOR_POWER, null, pos) : 0;
-            if (taken > maxSelfDamage.floatValue()) continue;
+            float taken = ExplosionDamage.maxDamage(mc.player, center, ExplosionDamage.ANCHOR_POWER, mine) > 0
+                    ? ExplosionDamage.damage(mc.player, center, ExplosionDamage.ANCHOR_POWER, null, pos, mine) : 0;
+            // a spot that kills them is worth more than Max self damage is worth avoiding (Anti suicide still has the
+            // last word): in a hole fight the trade that ends it is the point
+            if (!lethal && taken > maxSelfDamage.floatValue()) continue;
             if (antiSuicide.get() && taken > 0 && taken + safetyMargin.floatValue() >= selfHp) continue;
             double score = dealt - taken * selfWeight.get() + (lethal ? 100 : 0);
             spots.add(new Spot(pos, dealt, taken, score));

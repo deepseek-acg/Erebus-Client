@@ -68,6 +68,8 @@ public final class TargetTrack {
     private double inputX, inputZ;
     private Vec3 priorVelocity;
     private int hitVictimRtt;
+    /** Our round trip (ticks) at the hit, for when its lift can first be expected back. */
+    private int hitOurRtt;
     private boolean liftObserved;
     private int liftSeenAt = NEVER;
     private boolean seenAirborne;
@@ -184,6 +186,7 @@ public final class TargetTrack {
         boolean newLift = hitTick == NEVER || landed || onGround;
         hitTick = tick;
         hitVictimRtt = victimRtt;
+        hitOurRtt = Math.max(0, (int) Math.round(lat.rtt()));
         knockFrom(onGround);
         if (kb.any()) {
             preHitFeet = serverFeet;
@@ -265,6 +268,20 @@ public final class TargetTrack {
     public boolean liftLive(int now) {
         if (priorVelocity != null && hitTick != NEVER && now - hitTick <= 15 + hitVictimRtt + 1 && !landed) return true;
         return !onGround && serverVel.y > 0.05;
+    }
+
+    /**
+     * Whether waiting for the target's own body to leave a cell or a crystal's column can pay at all: a lift is carrying
+     * it off. {@link #liftLive} stays true for the whole hit window even when the hit never lifted them (netherite's
+     * knockback resistance, a shielded hit), so once the knock has had time to reach the server and the lift's first
+     * position update to reach us (our ping, theirs, and the server's update interval: two ticks' grace) a target still
+     * on the ground and never seen rising is standing there, not clearing.
+     */
+    public boolean clearing(int now) {
+        if (!liftLive(now)) return false;
+        if (liftObserved || !onGround) return true;
+        if (hitTick == NEVER || priorVelocity == null) return false;
+        return now - hitTick <= hitVictimRtt + hitOurRtt + 2;
     }
 
     /** Client tick of our last hit on this target, {@link #NEVER} if none. */

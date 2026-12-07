@@ -32,12 +32,12 @@ To start a development client:
 | Open or close the dashboard | Right Shift (rebind in the dashboard's Client page or in Controls) |
 | Open the map | M |
 | Search modules | Start typing, or Ctrl+F |
-| Toggle a module from the list | Right-click it |
+| Toggle a module from the list | Click its switch, or right-click the row |
 | Clear a keybind | Right-click the keybind button, or press Backspace while it's listening |
 
 ### Dashboard
 
-- **Module categories** (Combat, Movement, Render, Player, World, Misc) list modules on the left
+- **Module categories** (Combat, Movement, Render, Player, World, Basefinding, Misc) list modules on the left
   and the selected module's settings on the right. Settings render automatically from the module's
   setting definitions: switches, sliders, two-ended range sliders (one slider for every Min/Max pair
   of the same value), mode pickers, color pickers, text fields and keybinds.
@@ -51,9 +51,10 @@ To start a development client:
   freezes it.
 - The dashboard remembers where you were: the page, the module (or HUD element, or message filter)
   picked on each page and how far each list and settings pane is scrolled, until the game closes.
-- It opens with a fade and a little spring and fades away when closed; pages crossfade, the
-  highlight glides to the page or module you pick, and a module's settings cascade in row by row.
-  Turn animations off on the Theme page.
+- Modules are cards: an icon, the name, a short settings summary (or the module's live status) and a
+  switch, with the page you are on marked by an accent underline in the sidebar.
+- It opens with a fade and a little spring and fades away when closed; pages crossfade, the module you
+  pick gets an accent card, and its settings cascade in row by row. Turn animations off on the Theme page.
 - **Messages** keeps everything the modules told you this session (finds, alerts, seeds,
   triangulated withers), newest first, grouped by module, with buttons to copy coordinates, the seed
   or the whole message. The sidebar shows how many came in since you last looked.
@@ -64,15 +65,24 @@ To start a development client:
 - **Share settings** gives your settings to someone else, or takes theirs (below).
 - **Terminal** is a command line for checking and debugging the client (below).
 
+### Title screen
+
+Erebus replaces Minecraft's logo on the title screen with its own drawn one: the chiselled **E** sigil and an
+**EREBUS** wordmark built from geometry rather than a font. Entering the title screen plays a short entrance — a veil
+lifts off the menu, a horizon line opens from behind the sigil, the sigil's blades fly into place, the wordmark rises
+out of wide tracking. The splash is hidden — its old anchor was placed for the wide vanilla logo — and the buttons,
+version line and copyright are untouched. It follows the Theme page's **Animations**
+switch: off draws the finished lockup without motion. The same sigil and wordmark head the dashboard.
+
 ### Share settings
 
-The **Share settings** page (Client tab) hands your settings to someone else, or takes theirs.
+The **Share settings** page (under Client in the sidebar) hands your settings to someone else, or takes theirs.
 
 - **What to share:** pick the parts with the switches: **Modules**, **HUD**, **Theme**, **Client settings** and
   **Macros**.
 - **Give:** **Copy to clipboard** puts them in one line of text to paste in a message. **Save to a file** writes them
   to `config/erebus/shared/`.
-- **Take:** **Import from clipboard**, or **Import a file** (the newest files in `config/erebus/shared/`).
+- **Take:** **Import from clipboard**, or **Import a file** (the newest 20 files in `config/erebus/shared/`).
 - **Preview first:** importing shows what the share would change ("Modules: 4 modules set differently", "Theme:
   Abyss (edited)") and changes nothing until you press **Import**. Modules from a newer version are skipped and
   counted. Every value goes through the same checks as the config files.
@@ -86,7 +96,7 @@ The **Share settings** page (Client tab) hands your settings to someone else, or
 
 ### Terminal
 
-The **Terminal** page (Client tab) is a command line for looking inside the client and changing it by typing. Type
+The **Terminal** page (under Client in the sidebar) is a command line for looking inside the client and changing it by typing. Type
 `help` for the list and `help <command>` for what one takes.
 
 - **Typing:** the prompt has the keyboard as soon as the page opens. **Enter** runs the line, **Up** and **Down** go
@@ -181,7 +191,7 @@ Effects and Hunger; Travel adds Compass, Rotation and Speed graph; Base adds Com
 
 ### Macro Editor
 
-The **Macro Editor** page on the Client tab lists your macros (each with its key, or "timer"/"event" for the
+The **Macro Editor** page under Client in the sidebar lists your macros (each with its key, or "timer"/"event" for the
 other triggers) and opens the editor that builds them, fullscreen over the game like the map does. A macro is a
 trigger and the steps it runs. Every input step only presses the keys and clicks you would (see simulated input):
 the game's own crosshair and hands decide what they hit, and nothing here builds an interaction or a packet.
@@ -280,10 +290,13 @@ does nothing until you've looked at it and turned it on.
 | Fullbright | Render | Lights everything up, like a permanent Night Vision only you see. Client-side only. Ported from Nyx. |
 | Logout Spots | Render | Marks where players were standing when they logged out, with name, health and how long ago. |
 | Player ESP | Render | Boxes, tracers and name tags on other players through walls, with health, distance, ping, held item, armor and totem pops. Ported from Nyx. |
+| Trajectory | Render | Draws where the projectile in your hand will fly, following your view: bows, crossbows loaded with arrows, tridents, pearls, snowballs, eggs, potions, bottles and wind charges, with an impact marker. |
 | X-Ray | Render | Shows only ores, spawners, storage and the blocks you pick; dims ores that are probably fakes on anti-xray servers and outlines the real ones; shades caves, lava and water. Ported from Nyx. |
 | Auto Sprint | Movement | Holds the sprint key for you, so you sprint whenever the game lets you. Works with toggle sprint; optional food saver and swim switch. |
+| Elytra Fly | Movement | Flies your elytra to a goal, around an area or along a path planned on the map (M), holding a height over the ground, firing fireworks from your hotbar, and turning the camera through your own mouse settings in one smooth, eased turn. |
 | XP Optimizer | Player | Throws experience bottles with a human click rhythm (wandering click speed, Gaussian jitter) and stops as soon as the XP on its way will finish repairing your mending gear. Hold right-click, or bind it to throw until repaired and turn off. |
 | Auto Totem | Combat | Keeps a totem in your offhand with a random, ping-adjusted delay, by real key presses and cursor moves; Smart mode reacts to crystals, anchors, beds, falls and maces, not just low health. Ported from Nyx. |
+| Anti D-Tap | Combat | Keeps a totem in a hotbar slot and picks it when an opponent is about to land a crystal on you (one already in their reach, or one they are aiming to place on a nearby base), holds it through the danger and puts your slot back. Restocks the slot from your inventory when it is safe; real hotbar and inventory input. |
 | Auto Pot | Combat | Throws splash potions at your feet: Instant Health at a health threshold and the buffs you pick before they run out. Looks down by mouse movement, throws with use clicks, then puts the view and slot back; brings potions from the inventory into the hotbar. Gaussian timing and chance rolls throughout. |
 | Auto Safe Anchor | Combat | One press: places a respawn anchor where you look, charges it, puts a shield block between you and the blast, detonates it, then turns off. Hold the key to spam anchors instead: no shield, and Anti suicide is ignored. Ported from Mist. |
 | Crystal Aura | Combat | Places and breaks end crystals on nearby opponents from one view per spot, predicting where the server will have them when each click lands and timing breaks around their hurt time (double pops). Remove on hit places the next crystal without waiting for the server. |
@@ -291,6 +304,7 @@ does nothing until you've looked at it and turned it on.
 | Aim Assist | Combat | Pulls your view towards the opponent you're aiming near, on top of your own mouse movement: variable speed with a cap, Gaussian speed and aim-point randomness, friend/team/bot filters, prediction and projectile drop compensation. |
 | Aim Lock | Combat | Turns your view onto the opponent nearest your crosshair so Trigger Bot's charged clicks land: the first hit of a fight and every hit of a combo. It uses Trigger Bot's target filters and starts the turn within its own longer Range, preferring someone Trigger Bot can click; it stops turning once the crosshair is on them, turns again when they move off it, and never sees through walls; simulated mouse movement only. |
 | Auto Pearl | Combat | One key press: pearls to the best spot near the opponent (in reach, on the low ground or in cover, next to a crystal spot), hits them as you land and chains into Crystal Aura's hit crystal. Every throw is simulated through the world first; unsafe landings are refused; if staying put is as good, it skips the pearl and just hits. |
+| Auto Hit Crystal | Combat | Watches your own ender pearls: when one lands within range of an opponent, it takes the hit at once (the weapon went in while the pearl flew, so it is out and charging), aims, waits for reach if needed, hits, and hands the hit to Crystal Aura's hit crystal (even while the aura is off). One hit per pearl it follows; a second pearl while one is in flight, or one thrown while another module has the hands, is ignored. |
 | Auto P Crit | Combat | P-crits the opponent after their hit knocks you into the air: while you fall with a charged weapon and your crosshair on them, it clicks attack for the 1.5x crit. Real attack clicks only; it never aims for you. |
 | Trigger Bot | Combat | Clicks attack for you while your crosshair is on an opponent inside a distance range; someone entering it under your crosshair is clicked at once, then after each random reaction time (0–50 ms by default), and every hit goes out at 90% charge (the game's own gate, one tick before full). Miss and early-swing chances default to 0. Real attack clicks only; it never aims for you (Aim Lock does). Auto Clicker stands down while it has a target (with Auto Clicker's Pause for Trigger Bot on). |
 | W Tap | Combat | Taps W after your hit to reset your sprint, so your next hit has a sprinting hit's knockback. Adjustable tap delay and hold with Gaussian jitter; optional S tap steps back after close hits; only after a sprint hit, holding forward and on the ground. |
@@ -298,7 +312,7 @@ does nothing until you've looked at it and turned it on.
 | Shield Breaker | Combat | When the player you aim at raises a shield towards you, swaps to the axe in your hotbar, hits once to disable it for 5 seconds, and swaps back. Real hotbar and attack key presses. |
 | Hit Select | Combat | Holds back attack clicks that would be wasted: a hit into the hurt window your own last hit opened (ignored by the server, but it resets your charge) or an uncharged hit; optionally lets them swing first in a new trade. A held click goes out the moment the hold ends. Covers your clicks and the other combat modules'. |
 | Auto Clicker | Combat | Clicks attack for you while you hold left click, at a click speed that wanders between two values with Gaussian jitter on every gap; only clicks while the game's crosshair is on an entity, so it never spends your charge or the game's post-miss pause, leaves block breaking to the game and stands down while Trigger Bot has a target (with Pause for Trigger Bot on). |
-| Anchor Aura | Combat | Runs the same sequence by itself at whichever nearby spot hurts an opponent most, never inside anyone's hitbox and never at a spot that could kill you. Ported from Mist. |
+| Anchor Aura | Combat | Runs the same sequence by itself at whichever nearby spot hurts an opponent most, never inside anyone's hitbox and never at a spot that could kill you. Steps aside when you draw a weapon (until your hit) and while Auto Safe Anchor is working from a held key. Ported from Mist. |
 
 Map, Stash ESP, Player Blocks, Old Chunks and Logout Spots are ported from Nyx and adapted to
 1.21.11. Compared with Nyx: the minimap is a HUD element you can place anywhere, there are personal
@@ -309,7 +323,7 @@ navigator integration and editable block lists were not ported.
 
 ## Combat modules and simulated input
 
-Auto Safe Anchor, Anchor Aura, Crystal Aura, Crystal Guard, Auto Pearl, Auto Pot, Aim Assist, Aim Lock, Trigger Bot, Auto P Crit, W Tap,
+Auto Safe Anchor, Anchor Aura, Crystal Aura, Crystal Guard, Auto Pearl, Auto Hit Crystal, Auto Pot, Anti D-Tap, Aim Assist, Aim Lock, Trigger Bot, Auto P Crit, W Tap,
 Auto Clicker, Hit Select and Auto Sprint never build
 interactions or packets themselves. Almost everything they do is simulated input that the game then handles exactly like a
 player's:
@@ -347,10 +361,10 @@ went off. Every part of it can be tuned:
 
 | Group | Settings |
 | --- | --- |
-| Timing | Start delay; delays after placing, charging and shielding; delay when no shield is placed; swap delay (or click in the same tick as the slot switch); settle time before a click; crouch and stand delays; random extra ticks with a uniform or Gaussian spread; detonate retry; charge and detonate attempts; timeout (a weak Pull adds its extra turning time). Delays default to 0 and the sequence ends the moment the anchor is gone. |
+| Timing | Start delay; delays after placing, charging and shielding; delay when no shield is placed; swap delay (or click in the same tick as the slot switch); settle time before a click; crouch and stand delays; random extra ticks with a uniform or Gaussian spread and a chance that a delay skips the roll; detonate retry; charge and detonate attempts; timeout (a weak Pull adds its extra turning time). Delays default to 0 and the sequence ends the moment the anchor is gone. |
 | Camera | One turn-speed range (the camera starts at the high end and eases down to the low end), easing, how much the path curves, overshoot chance and amount, aim point on a face (nearest, center or random) and edge margin, the Pull strength (5–100%; only the settle before a click holds your mouse still), looking back afterwards with its own delay and speed. |
 | Shield | Always, only when the blast would reach you (with a damage threshold), or never; shield block (glowstone, obsidian, or any full block in your hotbar); crouch-placing against the anchor; how far to search for a shield spot; retries; whether to detonate when the shield never went down. |
-| Items | Detonate with an empty slot, a safe item or a fixed slot; swap back to your slot. |
+| Items | Detonate with an empty slot, a safe item or a fixed slot; swap back to your slot, or to your pearl (**Switch back to pearl**), which is used once the opponent has ended up further than **Pearl back beyond** (5 blocks, measured across the ground) from where the blast found them and from you; while they're closer than that, your own slot is used instead. |
 | Safety | Anti suicide with a health margin (checked with an explosion damage estimate right before detonating); wait or cancel while you're eating or blocking; only start on the ground; warnings. |
 | Render | Outline the anchor and shield spots while it runs, with their colors. |
 
@@ -369,19 +383,26 @@ Auto Safe Anchor adds using an anchor you're looking at, and two ways to use a h
 An anchor above your feet is detonated without a shield, however far to the side: the
 shield search is skipped for it. A shield is also never placed where it would sit in the only view
 of the anchor: with the block in place the charged anchor has to still be clickable, so the
-sequence doesn't shield itself out of the detonation. Anchor Aura adds target range, place range, target priority (closest, lowest health, most
-damage), ignoring unarmored players or names, min damage, max self damage, how much self damage
-counts against a spot, a lethal override, a lower min damage against low-health opponents, re-arm
-delay and randomness, per-spot cooldown, search interval, an optional key to hold for it to run,
-and a chance to take a nearly-as-good spot so cycles don't all look the same. "Target mobs" lets
-you try settings out on a dummy. Like Crystal Aura it sticks to one spot (see below), and it swaps
-back and looks back only once no new anchor has followed for a moment, not after every anchor.
+sequence doesn't shield itself out of the detonation. Anchor Aura adds target range, place range,
+target priority (closest, lowest health, most damage), ignoring unarmored players or names, min
+damage, max self damage, how much self damage counts against a spot, a lethal override that will
+take a kill even when it costs more than Max self damage (Anti suicide still applies), a lower min
+damage against low-health opponents, re-arm delay and randomness, per-spot cooldown, search
+interval, an optional key to hold for it to run, and a chance to take a nearly-as-good spot so
+cycles don't all look the same. It stands down when you switch to a sword, axe, spear, trident or
+mace yourself and stays out of the way until you hit someone with it (**Wait for your hit**, on by
+default), and it yields the hands while Auto Safe Anchor is working from a held key (**Spam while
+held** or the safe repeat) or still turning back from one. A spot that failed is skipped for a moment and the next one tried at
+once, instead of sitting out the old re-arm pause. "Target mobs" lets you try settings out on a
+dummy. Like Crystal Aura it sticks to one spot (see below), and it swaps back and looks back only
+once no new anchor has followed for a moment, not after every anchor.
 
 **Trying them in singleplayer.** Crystal Aura and Anchor Aura only go for other players unless
 "Target mobs" is on, and a singleplayer world has none, so turn it on and use a hostile mob as a
 dummy. For Crystal Aura's hit flow use a zombie with its AI on and its movement speed set to 0
 (`/attribute ... minecraft:movement_speed base set 0`): a mob with no AI never takes knockback, so it
-can't be knocked up. Turning either on in singleplayer without it says so in a message, and
+can't be knocked up. Auto Hit Crystal has **Target mobs** too, so a pearl that lands by a zombie runs
+the same hit and crystal there. Turning either on in singleplayer without it says so in a message, and
 the module list shows why either is idle ("no players: turn on Target mobs", "no crystals", "no
 glowstone in your hotbar", "no good spot"...).
 
@@ -422,9 +443,10 @@ follows what they do: they keep walking until the knockback reaches them (after 
 flight starts from where those steps took them, and their keys stay theirs in the air (a strafe goes on,
 or turns back). A click goes only once the spot is clear whichever they do, and, against an opponent
 with a ping or on a jittery connection, on the ticks either side of its arrival too, as the server can
-be a tick off. In testing, the first crystal broke about 5 ticks after the sword hit on an obsidian
-floor, and against an opponent strafing at 120 ms ping the first crystal click was refused in 3 fights
-of 24, where 0.9.11 had it refused in every one.
+be a tick off. The hit's one free block lasts its whole hit window, so a second base for the follow-up
+crystal can use it too. In testing, the first crystal broke about 5
+ticks after the sword hit on an obsidian floor, and against an opponent strafing at 120 ms ping the
+first crystal click was refused in 3 fights of 24, where 0.9.11 had it refused in every one.
 
 **Standing down for your own hit.** Switching to a sword, axe, spear, trident or mace yourself (by its
 number key or the scroll wheel) makes it stop at once: the camera and the hotbar go back to you, and it
@@ -432,6 +454,11 @@ stays out of the way until you hit someone with it, so drawing your weapon for a
 turn or its crystal slot. The crystal that follows your hit is its again; a crystal it had already placed
 is left where it stands. It also ends if you put the weapon away, or after three seconds without a hit.
 **Wait for your hit** turns it off for players who would rather it kept working while they hold a weapon.
+
+**Sharing the hands.** When another module takes the controls for a moment mid-fight (Auto Totem
+swapping a totem in, Anti D-Tap picking one, Auto Pot healing), it keeps its spot and its timing and
+carries on when they let go, instead of starting the search over. Only a module that holds on for three
+seconds makes it give the spot up.
 
 **Hurt time (double pops).** A crystal that lands while the opponent is still in the hurt time your
 sword hit started adds only the difference, so the first crystal goes at once (it nearly all lands),
@@ -464,13 +491,18 @@ testing the predicted damage was within 1–4% of the damage dealt.
 **Choosing and keeping a spot.** Every spot is rated by one rule, both to pick it and to keep it:
 damage to them (overkill counts for nothing, a kill or a pop for more), minus half the damage to you,
 minus a cost for every tick until the blast lands (much higher while they're in the air, so the
-quickest good spot wins a knock-up), minus a little for a fresh obsidian block. Placement follows the
-game exactly: the block above the base must be air, and nothing may stand in the crystal's space
-(players, items, XP orbs, arrows, another crystal on a neighbouring base). It only searches the floor
-they're on and the blocks just below it (never bases above their feet) and never further than the
-game's own reach. The spot in use is rated again every tick, kept down to two-thirds of **Min damage**
-(half while they're in the air), and swapped for another only when that one is better by **Switch if
-better by** or kills when this one doesn't. During a hit's knock-up there's one such check only: when
+quickest good spot wins a knock-up), minus a little for a fresh obsidian block. The block above the
+base must be air, and nothing may stand in the crystal's column (players, items, XP orbs, arrows,
+another crystal on a neighbouring base). The opponent is also kept out of the crystal's whole 2×2×2
+box, not just that column: a crystal reaches half a block past every side of its base, so a base whose
+crystal would stand inside them is never aimed at, and a free one is worked instead. It only searches
+the floor they're on and the blocks just below it (never bases above their feet) and never further
+than the game's own reach. The spot in use is rated again every tick, kept down to two-thirds of
+**Min damage** (half while they're in the air), and swapped for another only when that one is better
+by **Switch if better by** or kills when this one doesn't. A base whose crystal's 2×2×2 box the
+opponent's own body fills is held only while a click is predicted to clear it by the time the spot's
+own click comes due (their walk, or a hit's knock-up carrying them off); one who stays there is let go
+of at once, so a base that can be clicked now is worked instead. During a hit's knock-up there's one such check only: when
 the server first shows the opponent moving, before anything has been clicked for the spot. The spot was
 chosen from the hit's knockback alone, and a strafe or a W-tap can change where they go. Right after a
 hit it rates more spots in full than at other times (the hit's search is the one everything rests on),
@@ -506,10 +538,14 @@ if the server goes quiet, and for a moment after a teleport or setback.
   crystal, a totem or nothing. Your own clicks and hotbar keys always go first: its click waits a tick.
 - Flicking the mouse away from the spot (net, over 150 ms, more than **Yield above**) makes it let go
   and stay out of the way briefly. Following the opponent or turning towards the spot doesn't count,
-  and while a hit's first crystal is still going out it doesn't yield at all.
+  and while a hit's crystals are still going out it doesn't yield at all.
 - It shares the hands with the other combat modules (Auto Totem and the anchor modules can take over;
   it never takes over from them), and with crystals in the offhand it places without leaving your
-  weapon. **Swap back** and **Look back** happen half a second after it stops.
+  weapon. **Swap back** and **Look back** happen half a second after it stops; **Switch back to pearl**
+  sends the slot to your pearl instead when it does, once the opponent has got further than **Pearl
+  back beyond** (measured across the ground) from where they came down after your hit crystal knocked
+  them up (or from where it found them, for a hit that didn't lift them), and are that far from you:
+  closer than that, or still in the air from the knock-up, it goes back to your own slot instead.
 
 **Settings** (defaults in brackets):
 
@@ -522,7 +558,7 @@ if the server goes quiet, and for a moment after a teleport or setback.
 | Breaking | **Break** (Any: also crystals already standing near them; Own), **Anti weakness** (on), **Break attempts** (3), **Remove on hit** (on) |
 | Timing | **Speed** (Normal): one setting for how fast it crystals, which sets the four below. Gentle (break reaction 1–2, settle 1, turn 150–1200°/s, holds for hurt time), Normal (0–1, 0, 200–1800, holds), Fast (0, 0, 300–2600, holds), Max (0, 0, 400–3000, breaks every crystal at once). Changing one of the four by hand shows Custom. **Speed up key** / **Speed down key** (unbound) step the preset without the dashboard. **Break reaction** (0–1 ticks, random each time), **Settle time** (0; 1 is gentler on strict anticheats such as NoCheatPlus), **Wait out hurt time** (on; off breaks every crystal at once: more crystals, a little less damage each) |
 | Camera | **Turn speed** (200–1800°/s, starting fast and easing in), **Aim point** (Nearest; or Center, Random), **Pull** (100%), **Look back** (off) |
-| Items | **Prefer offhand** (on), **Swap back** (on) |
+| Items | **Prefer offhand** (on), **Swap back** (on), **Switch back to pearl** (off), **Pearl back beyond** (5 blocks; 0 always goes to the pearl) |
 | Render | **Show target** (on), **Crystal color**, **Obsidian color**, **Better visuals**, **Tag size** |
 
 **Limitations.**
@@ -599,6 +635,28 @@ gives the hands to) stops it.
 **Known limits.** The opponent's position at your landing is their walk carried on for a few ticks at
 most; a player who turns around is met by the re-check before the throw but not after it. Feather Falling
 and Protection aren't counted against the pearl's 5 damage, so the health check is on the safe side.
+
+### Auto Hit Crystal
+
+Turn it on and leave it on. It watches for ender pearls you throw by hand and, once one lands, takes the
+hands for one hit when an opponent is within **Range** of where you land. The landing is read on the tick
+it happens — the teleport's jump, or standing on the pearl's spot — and with **Weapon early** (on) the
+weapon goes into hand a few ticks into the flight (after a second tap would have thrown its pearl), so it
+is out and charging when you land and the click only waits for the camera's turn. **Weapon** picks it (Sword, Axe or Any; **Keep** hits only with one
+already in hand); then it turns the camera onto them and waits for them to be in reach (**Reach wait**)
+and, with **Wait for charge**, for a full hit, before clicking attack with the game's own key. In the same tick it tells Crystal Aura the hit is coming, so Crystal Aura runs its
+After a hit hit crystal on them with its own settings, whatever its Activation is and even when it's off;
+if it can't take the hit (no end crystals in your hotbar or offhand), the hit still goes out and it says
+why. With no suitable weapon it says so instead of punching. **Target mobs** lets you try it on a dummy.
+The early weapon is left alone while you use an item or hold the use key (another throw) or the attack key
+(mining, fighting), and while Trigger Bot has someone in its sights (its click would spend the charge); it
+goes back if the pearl lands with nobody in range.
+One hit per pearl it follows; a pearl already in the air when it is switched on, one thrown while another
+module has the hands (Auto Pearl), or a second pearl thrown while one is still being followed is left
+alone. It keeps listening after the hit, and Crystal Aura keeps the hands for the crystal when it can take
+the hit; **Swap back** returns your slot if the module gives up before the hit, and a weapon that came out
+early goes back if the pearl lands with nobody in range. A pearl that lands in the same tick it leaves your
+hand can be missed.
 
 ### Crystal Guard
 
@@ -825,6 +883,12 @@ the sidebar, G for the chunk grid. Right-click anywhere to add a waypoint, cente
 coordinates; right-click a base, stash or structure to highlight it in the world, mark it
 explored, or forget it. The sidebar lists everything found (closest first) and your waypoints,
 which you can rename in place.
+
+The **Route** tab plans an elytra flight: pick Goal, Path or Area and click the map (picking a tool turns
+**Draw** on; the Draw chip turns it off again when you want clicks to pan). Right-click has Fly here and
+the same choices too. The plan is drawn over the
+map, kept with it per server and dimension, and **Fly it** starts Elytra Fly on it, closing the map
+so the flight can be seen. See [Elytra Fly](#elytra-fly).
 
 ### Predicted structures
 
@@ -1059,6 +1123,22 @@ missing from the tab list. Pops are counted from the event the server sends when
 reset when the player dies. With Better visuals, a ring under each player shows their health and a gold
 burst marks a pop. Ported from Nyx; Nyx's on-screen player list is the existing Nearby players HUD
 element.
+
+## Trajectory
+
+With a projectile in hand, this draws where it will fly, following your view every frame. It covers
+bows (the arc grows as you draw), crossbows loaded with arrows, tridents being charged, ender pearls,
+snowballs, eggs, splash and lingering potions, experience bottles and wind charges. The path is
+simulated tick by tick with the game's gravity, drag (including water) and your own movement, and it
+stops at the first block or mob in the way, within **Length** (where they stand now; **Entity hits** off
+sees it through to the block). The **Impact marker** marks the landing point on the face it would hit. It
+is hidden in Freecam, where the camera is away from your player. A fishing rod and a firework-loaded
+crossbow are left out: the bobber is pulled back by the rod, and the rocket flies itself.
+
+- **Preview before ready:** while a bow, crossbow or trident is held but not drawn, loaded or thrown
+  yet, this shows the full-strength arc, dimmed, so the shot can be lined up first.
+- **Line:** **Color**, **Line width**, **Length** in ticks (20 = one second) and **Through walls**. The
+  far end of the arc fades out.
 
 ## XP Optimizer
 
@@ -1387,6 +1467,61 @@ be moving forward with enough food, and not using an item or sneaking), so it ne
   forward, the same as when you let go of the key yourself. It pauses in screens and Freecam, and lets go of the key
   when turned off unless you're holding it yourself.
 
+## Elytra Fly
+
+Flies your elytra where you planned it on the map, at a height over the ground, using fireworks
+from your hotbar, with a camera that turns the way a hand would rather than snapping.
+
+**Planning.** Open the map (M) and use its **Route** tab: **Goal** is one place to fly to, **Path**
+is followed in the order you clicked it, and **Area** is swept back and forth. Picking a tool turns
+**Draw** on, so the next click on the map adds to the plan (dragging still pans, and the Draw chip
+turns clicking off again); right-clicking the map has **Fly here**, which sets the goal and starts at
+once. The plan is saved with the map
+for each server and dimension, and drawn over it: a gold ring for the goal, a cyan line for the
+path, a violet rectangle with a preview of its lanes for the area. **Fly it** in the Route tab
+starts the flight.
+
+- **Height above the map** (24 blocks) is measured from the ground the map recorded under each
+  point, so a plan made anywhere stays clear of the floor. **Over the hills** lifts it further where
+  the loaded ground ahead rises. In the Nether the bedrock roof caps the height, so a plan whose points
+  are below it still flies under it.
+- **Look ahead** (24 blocks) is how far along the line the nose points: higher rounds corners more,
+  lower hugs the drawn line. **Arrive within** decides when the end counts as reached.
+- **Go round again** flies the path or sweeps the area again from its first point; **Land at the
+  end** (on) comes down and lands where the route ends — it starts down about eight heights early, on
+  a slope, so it doesn't arrive high and dive at the endpoint — and off leaves you gliding with the
+  camera back in your hands.
+- **Take off for me** jumps twice for you to start gliding; off, it waits until you are gliding.
+- **Glide trim** noses the aim down (+) for speed or up (-) to trade speed for height, and **Max
+  pitch** caps how steeply it points.
+- **Use fireworks** fires rockets from your hotbar (or your off hand) when the speed drops under
+  **Rocket under** (22 m/s), while it still has height to gain (**Rocket to climb**), or when a slow
+  nose-up glide is about to stall. **At most every** keeps a stack lasting, and the gap gets a little
+  Gaussian unevenness. Rockets are fired from the selected hotbar slot and your old slot is put back
+  when the flight stops, unless you picked another one.
+
+**It holds a height instead of pointing at it.** An elytra pointed at a spot above climbs at full
+pitch, spends its speed getting there and then has none left to stay up — which is how a flight ends
+up in the ground. This one holds a climb rate, leads with the climb it already has so it settles onto
+the height instead of porpoising through it, and never lifts the nose past what the speed can pay
+for (nothing at all under 16 m/s). That makes fireworks matter: they keep the speed up, and with none
+left in your hotbar or off hand it glides down and lands where it is (the module list says `no
+fireworks`) rather than stalling and dropping.
+
+The camera is never written directly: the aim is turned through the game's own mouse handling, so it
+moves in your sensitivity, at most **Turn speed** degrees a second, and bowed by **Curve**. The aim
+itself is eased towards the plan instead of snapped to it (**Smoothing**), so a heading that moves a
+degree at a time — a route point going by, the height control correcting — becomes one continuous
+turn rather than a series of small ones. There is no added wobble or jitter: the movement is smooth
+because the aim is, which is what makes it read as a hand on the mouse. A flick of your own mouse
+stops the flight and gives you the camera (**Moving the mouse takes over**).
+
+While it flies it holds the hands, so the combat modules wait instead of fighting it for the camera;
+it pauses in screens and while another module has them. It needs an elytra in your chest slot and the
+Map module on, and shows what it is doing in the module list (`lane 3/8 · 412m · 28 m/s`). It stops
+itself if it hasn't got any closer for 20 seconds (a route behind a wall, say) and lets go of the
+controls if it ends up in water or a vehicle; the module list says which. Still in development.
+
 ## Auto Clicker
 
 Presses attack for you while you hold left click, at a click speed that doesn't sit still:
@@ -1477,14 +1612,15 @@ src/main/java/dev/erebus/client/
     widget/              widget toolkit (buttons, switches, sliders, text field, color picker, ...)
     dashboard/           dashboard screen and pages
     hud/                 HUD editor screen
-    macro/               full-screen macro editor
+    macro/               full-screen macro editor, the ELI5 block canvas
   hud/                   HUD element base, manager and built-in elements
   map/                   map tiles and markers (MapStore), waypoints, map renderer
   gui/map/               full-screen map
   theme/                 theme model and presets
   setting/               setting types shared by modules and HUD elements
-  module/                module base class, manager and modules (world/, basefinding/, render/, combat/)
-  macro/                 macros: steps, if/and/or conditions, running and saving them
+  module/                module base class, manager and modules (world/, basefinding/, render/, combat/, with the
+                         crystal engine and the pearl/, guard/ and pot/ helpers)
+  macro/                 macros: steps, conditions, expressions, triggers, running and saving them
   render/                2D drawing primitives, world-to-screen projection
   render/font/           Erebus Sans renderer (stb_truetype glyph atlases) and icons
   input/                 simulated mouse and key input, crosshair prediction

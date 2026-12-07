@@ -41,14 +41,12 @@ public final class Parse {
      */
     public static <T> Match<T> match(String input, Collection<T> items, Function<T, List<String>> names) {
         String in = input.strip();
-        String lower = in.toLowerCase(Locale.ROOT);
         Match<T> best = null;
         for (T item : items) {
             for (String n : names.apply(item)) {
-                String ln = n.toLowerCase(Locale.ROOT);
-                if ((lower.equals(ln) || lower.startsWith(ln + " ")) && (best == null || n.length() > best.name().length())) {
-                    best = new Match<>(item, n, in.substring(n.length()).strip());
-                }
+                int len = prefixLength(in, n);
+                if (len < 0 || (len < in.length() && in.charAt(len) != ' ')) continue; // "Auto TotemX" isn't the name
+                if (best == null || n.length() > best.name().length()) best = new Match<>(item, n, in.substring(len).strip());
             }
         }
         if (best != null) return best;
@@ -64,6 +62,26 @@ public final class Parse {
     }
 
     /**
+     * How much of {@code in} the name takes, letters matched without case and any run of spaces standing for the
+     * name's single spaces ("auto  totem" is "Auto Totem"): the index just past it, or -1 when it isn't at the start.
+     */
+    static int prefixLength(String in, String name) {
+        int i = 0, j = 0;
+        while (j < name.length()) {
+            if (name.charAt(j) == ' ') {
+                if (i >= in.length() || in.charAt(i) != ' ') return -1;
+                while (i < in.length() && in.charAt(i) == ' ') i++;
+                while (j < name.length() && name.charAt(j) == ' ') j++;
+            } else {
+                if (i >= in.length() || Character.toLowerCase(in.charAt(i)) != Character.toLowerCase(name.charAt(j))) return -1;
+                i++;
+                j++;
+            }
+        }
+        return i;
+    }
+
+    /**
      * Completions of {@code input} by the items' names. Once a whole name and a space are typed, {@code next} completes
      * what follows (null: nothing does), and its completions come back with the name in front.
      */
@@ -71,10 +89,13 @@ public final class Parse {
                                             BiFunction<T, String, List<String>> next) {
         List<String> out = new ArrayList<>();
         Match<T> m = match(input, items, names);
-        if (m != null && next != null && input.length() > m.name().length() && input.toLowerCase(Locale.ROOT)
-                .startsWith(m.name().toLowerCase(Locale.ROOT) + " ")) {
-            for (String s : next.apply(m.item(), input.substring(m.name().length() + 1))) out.add(m.name() + " " + s);
-            return out;
+        if (m != null && next != null) {
+            String body = input.stripTrailing();
+            int len = prefixLength(body, m.name());
+            if (len >= 0 && input.length() > len) { // the name and a space are typed: complete what follows
+                for (String s : next.apply(m.item(), body.substring(len).strip())) out.add(m.name() + " " + s);
+                return out;
+            }
         }
         String lower = input.toLowerCase(Locale.ROOT);
         String c = compact(input);

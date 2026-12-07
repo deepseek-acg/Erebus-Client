@@ -1,6 +1,5 @@
 package dev.erebus.client.gui.dashboard;
 
-import dev.erebus.client.gui.Ui;
 import dev.erebus.client.gui.widget.Button;
 import dev.erebus.client.gui.widget.Container;
 import dev.erebus.client.gui.widget.Drawable;
@@ -8,6 +7,7 @@ import dev.erebus.client.gui.widget.ListRow;
 import dev.erebus.client.gui.widget.ScrollPanel;
 import dev.erebus.client.gui.widget.SettingsBuilder;
 import dev.erebus.client.notify.Notifications;
+import dev.erebus.client.render.font.Icon;
 import dev.erebus.client.render.font.Text;
 import dev.erebus.client.theme.Theme;
 import net.minecraft.client.Minecraft;
@@ -39,11 +39,6 @@ public final class MessagesPage extends Page {
     }
 
     @Override
-    public dev.erebus.client.render.font.Icon icon() {
-        return dev.erebus.client.render.font.Icon.INFO;
-    }
-
-    @Override
     public String badge() {
         int n = Notifications.unread();
         return n > 0 ? String.valueOf(n) : null;
@@ -64,17 +59,18 @@ public final class MessagesPage extends Page {
         if (source == null) DashboardScreen.PICKED.remove("messages");
         else DashboardScreen.PICKED.put("messages", source);
 
-        int lx = x + 6;
-        int lw = DashboardScreen.LIST - 12;
-        root.add(new Button(lx, y + 6, lw, 20, "Clear all", Button.Style.SECONDARY, () -> {
+        int lx = DashboardScreen.cardX(x);
+        int lw = DashboardScreen.cardWidth();
+        // a small action in the list's header gutter (like a filter button), not a full-width pill
+        root.add(new Button(lx + lw - 22, y + 8, 22, 22, "", Button.Style.GHOST, () -> {
             Notifications.clearHistory();
             source = null;
             screen.rebuild();
-        }).icon(dev.erebus.client.render.font.Icon.TRASH));
+        }).icon(Icon.TRASH).tooltip("Clear all messages"));
         // every module that ever notified adds a row here, so keep the source list scrollable inside the window
-        ScrollPanel list = root.add(new ScrollPanel(lx, y + 32, lw, h - 34).key("messages-list"));
-        int ry = y + 34;
-        ry = SettingsBuilder.section(list, "From", lx + 2, ry, lw - 4);
+        ScrollPanel list = screen.cardList(root, x, y + 36, h - 38, "messages-list");
+        int ry = y + 38;
+        ry = SettingsBuilder.section(list, "From", lx, ry, lw);
         int selectedY = -1;
         ry = row(list, lx, ry, lw, "Everything", null, all.size());
         for (Map.Entry<String, Integer> s : sources.entrySet()) {
@@ -84,7 +80,7 @@ public final class MessagesPage extends Page {
         // a remembered filter near the bottom of a long list should be visible when the page opens, but the
         // "Everything" row sits at the top and must not pull a restored scroll position back there
         if (!revealedSelection) {
-            if (selectedY >= 0) list.ensureVisible(selectedY, 20);
+            if (selectedY >= 0) list.ensureVisible(selectedY, ListRow.CARD_HEIGHT);
             revealedSelection = true;
         }
 
@@ -107,34 +103,37 @@ public final class MessagesPage extends Page {
     }
 
     private int row(Container root, int x, int y, int w, String label, String key, int count) {
-        root.add(new ListRow(x, y, w, 20, label, () -> java.util.Objects.equals(source, key), null, () -> {
+        root.add(new ListRow(x, y, w, ListRow.CARD_HEIGHT, label, () -> java.util.Objects.equals(source, key), null, () -> {
             source = key;
             screen.rebuild();
-        }, null).trailing(() -> String.valueOf(count)));
-        return y + 21;
+        }, null).icon(Icon.INFO).trailing(() -> String.valueOf(count)));
+        return y + ListRow.CARD_PITCH;
     }
 
     /** One message: when and from whom, its text, and its buttons. */
     private int card(Container into, int x, int y, int w, Notifications.Entry e) {
-        List<String> lines = Text.wrap(e.body, w - 16);
+        // the body starts past the coloured dot, so wrap inside the card's own inset (plus one for safety)
+        List<String> lines = Text.wrap(e.body, w - 30);
         int textH = lines.size() * LINE_H;
-        boolean buttons = true; // every message can at least be copied
-        int h = 8 + 12 + textH + (buttons ? 24 : 4);
+        int h = 8 + 12 + textH + 24; // the last row holds the message's buttons
         into.add(new Drawable(x, y, w, h, (ui, self, mx, my) -> {
-            int r = ui.smallRadius();
+            int r = ui.rowRadius();
             int accent = switch (e.kind) {
                 case SUCCESS, ENABLED -> Theme.GOOD;
                 case WARNING -> Theme.WARN;
                 case DISABLED -> Theme.BAD;
                 default -> ui.theme.accent();
             };
-            ui.round(self.x, self.y, self.width, self.height, r, ui.theme.track());
-            ui.rect(self.x, self.y + 4, 2, self.height - 8, accent);
-            int tx = self.x + 8;
+            ui.round(self.x, self.y, self.width, self.height, r, ui.theme.surface());
+            ui.border(self.x, self.y, self.width, self.height, r, ui.theme.surfaceBorder());
+            int tx = self.x + 10;
             int ty = self.y + 6;
-            ui.textBold(e.title, tx, ty, accent);
+            ui.round(tx, ty + 2, 4, 4, 2, accent);
+            tx += 9;
             String ago = ago(System.currentTimeMillis() - e.created);
-            ui.text(ago, self.x + self.width - 8 - ui.width(ago), ty, ui.theme.dim());
+            int titleRoom = Math.max(10, self.width - (tx - self.x) - ui.width(ago) - 18);
+            ui.textBold(ui.ellipsize(e.title, titleRoom), tx, ty, accent);
+            ui.text(ago, self.x + self.width - 10 - ui.width(ago), ty, ui.theme.dim());
             int ly = ty + 13;
             for (String line : lines) {
                 ui.text(line, tx, ly, ui.theme.text());

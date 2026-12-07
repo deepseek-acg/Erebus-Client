@@ -141,6 +141,12 @@ public final class Macros {
         Macro copy = new Macro(m, uniqueName(base, " copy", null));
         copy.key = dev.erebus.client.setting.KeybindSetting.NONE; // one key can't run both, pressing it all twice
         copy.enabled = false;
+        // an event trigger isn't copied either: a copy that fires on every hit beside the original is the same double
+        // run the no-key rule exists to prevent
+        copy.trigger = Macro.Trigger.KEY;
+        copy.triggerText = "";
+        copy.triggerValue = 20;
+        copy.restart = false;
         MACROS.add(copy);
         return copy;
     }
@@ -166,7 +172,8 @@ public final class Macros {
     }
 
     private static boolean taken(String name, Macro except) {
-        for (Macro m : MACROS) if (m != except && m.name.equals(name)) return true;
+        // names are resolved case-insensitively (byName), so two that differ only in case would be one too many
+        for (Macro m : MACROS) if (m != except && m.name.equalsIgnoreCase(name)) return true;
         return false;
     }
 
@@ -382,6 +389,7 @@ public final class Macros {
     }
 
     public static void stop(Macro m) {
+        if (pending == m) pending = null; // a requested run that hasn't started yet is stopped too
         for (Run r : new ArrayList<>(RUNNING)) if (r.macro == m) end(r);
     }
 
@@ -448,7 +456,18 @@ public final class Macros {
             start(m);
         }
         if (RUNNING.isEmpty() || mc.screen != null || mc.player.isDeadOrDying()) return;
-        for (Run r : new ArrayList<>(RUNNING)) if (RUNNING.contains(r)) advance(r);
+        for (Run r : new ArrayList<>(RUNNING)) {
+            if (!RUNNING.contains(r)) continue;
+            try {
+                advance(r);
+            } catch (RuntimeException e) {
+                // a step must never take the client tick down (macros can be imported from strangers): end this run,
+                // let go of the keys it pressed, and turn it off so it doesn't throw again every tick
+                org.slf4j.LoggerFactory.getLogger("Erebus").warn("Macro '{}' stopped after an error", r.macro.name, e);
+                r.macro.enabled = false;
+                end(r);
+            }
+        }
     }
 
     /** The events no hook reports: being hurt, health crossing a line, intervals. */
@@ -471,8 +490,11 @@ public final class Macros {
         while ((e = EVENTS.poll()) != null && guard++ < 64) {
             for (Macro m : new ArrayList<>(MACROS)) {
                 if (m.trigger != e.trigger()) continue;
-                if ((e.trigger() == Macro.Trigger.MODULE_ON || e.trigger() == Macro.Trigger.MODULE_OFF)
-                        && (m.triggerText == null || !m.triggerText.trim().equalsIgnoreCase(e.text()))) continue;
+                if (e.trigger() == Macro.Trigger.MODULE_ON || e.trigger() == Macro.Trigger.MODULE_OFF) {
+                    // a saved trigger can name a module by its old name (Pearl Crystal): resolve it like steps do
+                    Module watched = module(m.triggerText == null ? "" : m.triggerText);
+                    if (watched == null || !watched.name.equalsIgnoreCase(e.text())) continue;
+                }
                 fire(m);
             }
         }
@@ -803,11 +825,9 @@ public final class Macros {
 
     /** Reads macros.json, dropping what a hand-edited file could make unbounded or impossible. */
     public static void load(JsonObject o) {
+        releaseAll(); // a load can happen mid-run (terminal `config load`): put back the keys a macro was holding
         MACROS.clear();
         RUNNING.clear();
-        CHANGED.clear();
-        OWNER.clear();
-        ONE_TICK.clear();
         pending = null;
         if (o == null || !o.has("macros") || !o.get("macros").isJsonArray()) return;
         for (JsonElement e : o.getAsJsonArray("macros")) {
@@ -866,6 +886,7 @@ public final class Macros {
     public static ImportResult importText(String text) {
         List<Macro> added = new ArrayList<>();
         if (text == null || text.isBlank()) return new ImportResult(added, "nothing to import");
+        if (text.length() > 262_144) return new ImportResult(added, "that text is too long to be a macro export");
         JsonElement root;
         try {
             root = JsonParser.parseString(text.trim());
@@ -956,14 +977,13 @@ public final class Macros {
     private static void sanitize(Macro m) {
         if (m.steps == null) m.steps = new ArrayList<>();
         if (m.name == null) m.name = "Macro";
-        m.name = m.name.trim();
-        if (m.name.length() > Macro.NAME_MAX) m.name = m.name.substring(0, Macro.NAME_MAX);
+        m.name = text(m.name.trim(), Macro.NAME_MAX); // control characters would break the list rows and toasts
         if (m.name.isEmpty()) m.name = "Macro";
         if (m.key < dev.erebus.client.setting.KeybindSetting.NONE) m.key = dev.erebus.client.setting.KeybindSetting.NONE;
         if (m.trigger == null) m.trigger = Macro.Trigger.KEY;
         m.triggerText = text(m.triggerText, 32);
         double tv = Double.isFinite(m.triggerValue) ? m.triggerValue : 20;
-        m.triggerValue = m.trigger == Macro.Trigger.HEALTH_BELOW ? Math.max(1, Math.min(40, tv)) : Math.max(1, Math.min(1200, Math.round(tv)));
+        m.triggerValue = m.trigger == Macro.Trigger.HEALTH_BELOW ? Math.max(1, Math.min(40, tv)) : Math.max(1, Math.min(200, Math.round(tv)));
         sanitize(m.steps, 0);
         cap(m.steps, new int[]{Macro.STEPS_MAX});
     }

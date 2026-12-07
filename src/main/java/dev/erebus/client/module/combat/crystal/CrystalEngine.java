@@ -49,6 +49,8 @@ public final class CrystalEngine {
     // extraBoxes per (target, click tick), for this tick and this phantom list: a search asks for the same few lists
     // hundreds of times
     private final Map<TargetTrack, Map<Integer, List<AABB>>> extraCache = new IdentityHashMap<>();
+    // the target's own boxes alone (no ghosts), likewise; the crystal-box check asks for them too
+    private final Map<TargetTrack, Map<Integer, List<AABB>>> bodyCache = new IdentityHashMap<>();
     private List<AABB> phantomsCache;
     private int phantomsVersion;
 
@@ -207,11 +209,25 @@ public final class CrystalEngine {
     /**
      * Whether a crystal placed by a click at {@code clickTick} fits on {@code base}: this tick's snapshot (with {@code t}
      * replaced by the boxes it may hold on the server at the click's arrival, {@link #extraBoxes}), and the phantom boxes
-     * of abandoned ghosts.
+     * of abandoned ghosts. The target's body must also be out of the crystal's whole 2×2×2 box, not just the column:
+     * a crystal is never placed into the opponent, even when only its wider hitbox would reach them.
      */
     public boolean crystalFitsNow(BlockPos base, @Nullable TargetTrack t, int clickTick) {
         if (mc.level == null) return false;
-        return PlaceRules.crystalFits(mc.level, base, entities(), t == null ? null : t.entity(), null, extraBoxes(t, clickTick), false);
+        if (!PlaceRules.crystalFits(mc.level, base, entities(), t == null ? null : t.entity(), null, extraBoxes(t, clickTick), false)) {
+            return false;
+        }
+        return t == null || targetClears(base, t, clickTick);
+    }
+
+    /**
+     * Whether the opponent's own body is out of the crystal's whole 2×2×2 box when a click at {@code clickTick}
+     * arrives: every box it may hold either side of the arrival counts ({@link #targetBoxes}), so a spot the search
+     * picks and the cycle's click gate both judge the same bodies. The box is wider than the block column the game
+     * checks: a body standing on a neighbouring block is inside the crystal.
+     */
+    public boolean targetClears(BlockPos base, TargetTrack t, int clickTick) {
+        return PlaceRules.crystalBoxClear(base, targetBoxes(t, clickTick));
     }
 
     /** Whether obsidian clicked at {@code clickTick} goes into {@code cell}; with requireMargin every box is inflated by 0.25. */
@@ -244,7 +260,7 @@ public final class CrystalEngine {
      * then a body flying into the spot is there a tick sooner. None of it applies to a mob or a player on the same
      * machine, and each tick of it can delay a spot by a tick, so it is spent only where it does.
      */
-    int lagTicks(TargetTrack t) {
+    public int lagTicks(TargetTrack t) {
         int victim = t.victimRttTicks() >= 1 ? 1 : 0;
         return Math.min(MAX_LAG_TICKS, victim + (int) Math.floor(latency.dev() + 1e-9));
     }
@@ -252,11 +268,30 @@ public final class CrystalEngine {
     static final int MAX_LAG_TICKS = 3;
 
     /**
-     * The boxes t may hold on the server when a click at {@code clickTick} arrives, plus the phantoms: its predicted body
-     * from {@link #lagTicks} ticks before the arrival to as many after, each with its keys after our hit's knock held,
-     * let go or turned back (a strafing player strafes on through the flight, or spams the other way: about a tenth of a
-     * block a move either way, {@link TargetTrack#inputX}). Memoised for the tick (the predictions are too) and dropped
-     * when the phantom list changes; the list returned is shared and must not be modified.
+     * The boxes t's own body may hold on the server when a click at {@code clickTick} arrives: its predicted body from
+     * {@link #lagTicks} ticks before the arrival to as many after, each with its keys after our hit's knock held, let go
+     * or turned back (a strafing player strafes on through the flight, or spams the other way: about a tenth of a block a
+     * move either way, {@link TargetTrack#inputX}). Memoised for the tick (the predictions are too); the list returned
+     * is shared and must not be modified.
+     */
+    List<AABB> targetBoxes(TargetTrack t, int clickTick) {
+        t.update(now, latency);
+        return bodyCache.computeIfAbsent(t, k -> new HashMap<>()).computeIfAbsent(clickTick, c -> {
+            int lag = lagTicks(t);
+            List<AABB> out = new ArrayList<>(3 * (2 * lag + 1));
+            for (int k = c - lag; k <= c + lag; k++) {
+                for (int keys = -1; keys <= 1; keys++) {
+                    AABB b = predict(t, k, keys).box();
+                    if (!out.contains(b)) out.add(b);
+                }
+            }
+            return List.copyOf(out);
+        });
+    }
+
+    /**
+     * {@link #targetBoxes} plus the phantoms of abandoned ghosts: every box a placement's column must stay out of.
+     * Memoised for the tick and dropped when the phantom list changes; the list is shared and must not be modified.
      */
     List<AABB> extraBoxes(@Nullable TargetTrack t, int clickTick) {
         if (phantomsCache == null || phantomsVersion != ghosts.version()) {
@@ -266,14 +301,9 @@ public final class CrystalEngine {
         }
         if (t == null) return phantomsCache;
         return extraCache.computeIfAbsent(t, k -> new HashMap<>()).computeIfAbsent(clickTick, c -> {
-            int lag = lagTicks(t);
-            List<AABB> out = new ArrayList<>(3 * (2 * lag + 1) + phantomsCache.size());
-            for (int k = c - lag; k <= c + lag; k++) {
-                for (int keys = -1; keys <= 1; keys++) {
-                    AABB b = predict(t, k, keys).box();
-                    if (!out.contains(b)) out.add(b);
-                }
-            }
+            List<AABB> body = targetBoxes(t, c);
+            List<AABB> out = new ArrayList<>(body.size() + phantomsCache.size());
+            out.addAll(body);
             out.addAll(phantomsCache);
             return List.copyOf(out);
         });
@@ -281,6 +311,7 @@ public final class CrystalEngine {
 
     private void clearExtraCache() {
         extraCache.clear();
+        bodyCache.clear();
         phantomsCache = null;
     }
 

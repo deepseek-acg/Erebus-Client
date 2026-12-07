@@ -161,8 +161,9 @@ public final class ConfigManager {
             } catch (IllegalArgumentException ignored) {
                 e.resetPosition();
             }
-            e.offX = num(j, "x", e.offX);
-            e.offY = num(j, "y", e.offY);
+            // a shared or hand-edited file can park an element far off-screen: keep it recoverable
+            e.offX = Math.max(-4096, Math.min(4096, Math.round(num(j, "x", e.offX))));
+            e.offY = Math.max(-4096, Math.min(4096, Math.round(num(j, "y", e.offY))));
             if (j.has("settings") && j.get("settings").isJsonObject()) loadSettings(e.settings(), j.getAsJsonObject("settings"));
         }
     }

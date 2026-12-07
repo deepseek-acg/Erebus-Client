@@ -155,14 +155,14 @@ public final class SettingsShare {
         return LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH-mm-ss"));
     }
 
-    /** The newest share files first (at most 20), for the import menu. */
+    /** The newest share files first (at most 10), for the import menu. */
     public static List<Path> files() {
         Path dir = folder();
         if (!Files.isDirectory(dir)) return List.of();
         try (var s = Files.list(dir)) {
             return s.filter(p -> p.getFileName().toString().endsWith(".json") && Files.isRegularFile(p))
                     .sorted((a, b) -> Long.compare(modified(b), modified(a)))
-                    .limit(20).toList();
+                    .limit(10).toList(); // a menu of 20 rows is taller than the dashboard
         } catch (IOException e) {
             return List.of();
         }
@@ -202,7 +202,22 @@ public final class SettingsShare {
         }
 
         public boolean has(Part p) {
-            return parts.has(p.id) && parts.get(p.id).isJsonObject();
+            return readable(p, parts.get(p.id));
+        }
+
+        /**
+         * Whether a part is there and shaped like that part. An object of the wrong shape must not count: a macros part
+         * of {} would load as "no macros", wiping the player's own, and an empty theme part resets the theme.
+         */
+        static boolean readable(Part p, JsonElement e) {
+            if (e == null || !e.isJsonObject()) return false;
+            JsonObject o = e.getAsJsonObject();
+            return switch (p) {
+                case MODULES, CLIENT -> true; // their keys are checked one by one as they load
+                case HUD -> o.has("elements") && o.get("elements").isJsonObject();
+                case THEME -> o.has("base") || o.has("colors");
+                case MACROS -> o.has("macros") && o.get("macros").isJsonArray();
+            };
         }
 
         JsonObject part(Part p) {
@@ -234,9 +249,15 @@ public final class SettingsShare {
             return Share.failed(kind.startsWith("macro") ? "that's a macro: import it in the Macro Editor" : "that isn't an Erebus settings share", source);
         }
         if (!o.has("parts") || !o.get("parts").isJsonObject()) return Share.failed("that isn't an Erebus settings share", source);
+        // a file from a newer Erebus can hold parts this version would half-apply: refuse it rather than guess
+        if (o.has("version") && o.get("version").isJsonPrimitive() && o.get("version").getAsJsonPrimitive().isNumber()
+                && o.get("version").getAsInt() > VERSION) {
+            return Share.failed("it was made with a newer Erebus (version " + o.get("version").getAsInt() + "); update Erebus first", source);
+        }
         JsonObject parts = o.getAsJsonObject("parts");
         String from = o.has("from") && o.get("from").isJsonPrimitive() ? o.get("from").getAsString() : "?";
-        if (from.length() > 24) from = from.substring(0, 24) + "…"; // it's only shown
+        from = from.replaceAll("\\p{Cntrl}", ""); // it's only shown, but a newline would break the line it's drawn on
+        if (from.length() > 24) from = from.substring(0, 24) + "…";
         boolean backup = o.has("backup") && o.get("backup").isJsonPrimitive() && o.get("backup").getAsJsonPrimitive().isBoolean()
                 && o.get("backup").getAsBoolean();
         Share s = new Share(parts, from, backup, null, source);
@@ -302,10 +323,21 @@ public final class SettingsShare {
                 case MACROS -> {
                     JsonObject in = s.part(p);
                     int n = in.has("macros") && in.get("macros").isJsonArray() ? in.getAsJsonArray("macros").size() : 0;
-                    out.add(s.backup ? "Macros: yours replaced by the " + n + " from the backup"
-                            : "Macros: " + n + " added next to yours, turned off");
+                    if (s.backup) {
+                        out.add("Macros: yours replaced by the " + n + " from the backup");
+                    } else {
+                        int room = Math.max(0, dev.erebus.client.macro.Macro.COUNT_MAX - Macros.all().size());
+                        int take = Math.min(n, room);
+                        out.add("Macros: " + take + (take == n ? "" : " of " + n) + " added next to yours, turned off"
+                                + (take < n ? " (the editor holds " + dev.erebus.client.macro.Macro.COUNT_MAX + ")" : ""));
+                    }
                 }
             }
+        }
+        // a part that is there but unreadable is skipped, not counted as "nothing changed"
+        for (Part p : Part.values()) {
+            if (!s.parts.has(p.id) || s.has(p)) continue;
+            out.add(p.label + ": unreadable in this file (skipped)");
         }
         if (out.isEmpty()) out.add("Nothing: none of the parts it holds is picked.");
         return out;
@@ -339,8 +371,8 @@ public final class SettingsShare {
     // Applying it
     // =====================================================================================================
 
-    /** What an import did. */
-    public record Result(List<Part> applied, String backup, String problem) {
+    /** What an import did; {@code note} says when a part only partly applied (macros the editor had no room for). */
+    public record Result(List<Part> applied, String backup, String problem, String note) {
     }
 
     /**
@@ -348,19 +380,20 @@ public final class SettingsShare {
      * whole, keys and all), then saves the config.
      */
     public static Result apply(Share s, Options opt) {
-        if (s.problem != null) return new Result(List.of(), null, s.problem);
+        if (s.problem != null) return new Result(List.of(), null, s.problem, null);
         Options use = s.backup ? Options.everything() : opt;
         List<Part> todo = parts(s, use);
-        if (todo.isEmpty()) return new Result(List.of(), null, "none of the parts it holds is picked");
+        if (todo.isEmpty()) return new Result(List.of(), null, "none of the parts it holds is picked", null);
         String backup;
         try {
             backup = write(BACKUP + stamp(), build(Options.everything(), true));
             pruneBackups();
         } catch (IOException e) {
             // without a way back, nothing is changed
-            return new Result(List.of(), null, "couldn't save a backup first, so nothing was changed");
+            return new Result(List.of(), null, "couldn't save a backup first, so nothing was changed", null);
         }
         ConfigManager cfg = Erebus.config();
+        String note = null;
         for (Part p : todo) {
             JsonObject in = s.part(p);
             switch (p) {
@@ -378,13 +411,19 @@ public final class SettingsShare {
                     } else {
                         JsonObject copy = in.deepCopy();
                         if (!use.keys()) unbindMacros(copy);
-                        Macros.importText(COMPACT.toJson(copy));
+                        Macros.ImportResult added = Macros.importText(COMPACT.toJson(copy));
+                        // the toast has to say what really came in: a full editor or a bad entry can bring none
+                        if (added.added().isEmpty()) {
+                            note = "no macros were imported" + (added.problem() == null ? "" : ": " + added.problem());
+                        } else if (added.problem() != null) {
+                            note = added.added().size() + " macros imported; " + added.problem();
+                        }
                     }
                 }
             }
         }
         cfg.save();
-        return new Result(todo, backup, null);
+        return new Result(todo, backup, null, note);
     }
 
     // =====================================================================================================

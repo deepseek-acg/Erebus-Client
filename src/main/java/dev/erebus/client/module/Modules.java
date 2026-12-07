@@ -23,6 +23,7 @@ public final class Modules {
         modules.register(new dev.erebus.client.module.render.Freecam());
         modules.register(new dev.erebus.client.module.render.Fullbright());
         modules.register(new dev.erebus.client.module.render.PlayerESP());
+        modules.register(new dev.erebus.client.module.render.Trajectory());
         modules.register(new dev.erebus.client.module.render.XRay());
         modules.register(new dev.erebus.client.module.combat.AutoSafeAnchor());
         modules.register(new dev.erebus.client.module.combat.AnchorAura());
@@ -30,9 +31,11 @@ public final class Modules {
         modules.register(new dev.erebus.client.module.combat.CrystalAura());
         modules.register(new dev.erebus.client.module.combat.AimAssist());
         modules.register(new dev.erebus.client.module.combat.AutoTotem());
+        modules.register(new dev.erebus.client.module.combat.AntiDTap()); // after Auto Totem (its swap goes first); before the click modules, which see the slot it picked
         modules.register(new dev.erebus.client.module.combat.AutoPot()); // after Auto Totem: a totem swap goes first, a heal waits for it
         modules.register(new dev.erebus.client.module.combat.AutoPCrit()); // before the click modules, so its lock stops a double swing
         modules.register(new dev.erebus.client.module.combat.AutoPearl()); // after Crystal Aura (its hand-off is read next tick), before the click modules (its lock holds them)
+        modules.register(new dev.erebus.client.module.combat.AutoHitCrystal()); // after Auto Pearl: pearls thrown while its lock is held are skipped; before the click modules (its lock holds them)
         modules.register(new dev.erebus.client.module.combat.ShieldBreaker()); // before Trigger Bot: it reads the break this tick
         modules.register(new dev.erebus.client.module.combat.HitSelect()); // before Trigger Bot: its tick count is this tick's
         modules.register(new dev.erebus.client.module.combat.TriggerBot());
@@ -42,5 +45,6 @@ public final class Modules {
         modules.register(new dev.erebus.client.module.combat.AutoClicker()); // after Trigger Bot, so its pause reads this tick's target
         modules.register(new dev.erebus.client.module.player.XpOptimizer());
         modules.register(new dev.erebus.client.module.movement.AutoSprint());
+        modules.register(new dev.erebus.client.module.movement.ElytraFly()); // after the click modules: while it flies it holds the camera
     }
 }

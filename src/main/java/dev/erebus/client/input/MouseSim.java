@@ -72,11 +72,13 @@ public final class MouseSim {
         MouseSim.pull = Mth.clamp((float) pull, 0.01f, 1f);
         holdCamera = hold;
         returning = false;
+        returner = null; // a new turn is not a look back: the old one is gone
         profile = p;
         float goalYaw = overshooting ? finalYaw : targetYaw;
         float goalPitch = overshooting ? finalPitch : targetPitch;
-        boolean newTurn = !active || Math.abs(Mth.wrapDegrees(yaw - goalYaw)) > 0.75f || Math.abs(pitch - goalPitch) > 0.75f;
-        if (!active) {
+        boolean firstAim = !active;
+        boolean newTurn = firstAim || Math.abs(Mth.wrapDegrees(yaw - goalYaw)) > 0.75f || Math.abs(pitch - goalPitch) > 0.75f;
+        if (firstAim) {
             lastFrame = System.nanoTime();
             carryX = carryY = 0;
         }
@@ -90,12 +92,22 @@ public final class MouseSim {
         }
         LocalPlayer pl = Minecraft.getInstance().player;
         double dist = pl == null ? 0 : Math.hypot(Mth.wrapDegrees(yaw - pl.getYRot()), pitch - pl.getXRot());
-        turnStart = Math.max(dist, 1e-3);
-        bendSign = ThreadLocalRandom.current().nextBoolean() ? 1f : -1f;
+        if (firstAim) {
+            // the shape of a turn is chosen once, from rest
+            turnStart = Math.max(dist, 1e-3);
+            bendSign = ThreadLocalRandom.current().nextBoolean() ? 1f : -1f;
+        } else {
+            // a target that keeps moving while the same turn runs (a flight's heading drifting, an opponent
+            // strafing) keeps the bow it started with: choosing a new random bow on every retarget turned each small
+            // step of a tracking turn into a wobble around the line. A farther aim still gets a full bow.
+            turnStart = Math.max(turnStart, Math.min(dist, 180));
+        }
         finalYaw = yaw;
         finalPitch = pitch;
-        overshooting = pl != null && dist >= p.overshootMin() && p.overshootChance() > 0
-                && ThreadLocalRandom.current().nextFloat() < p.overshootChance();
+        if (firstAim) {
+            overshooting = pl != null && dist >= p.overshootMin() && p.overshootChance() > 0
+                    && ThreadLocalRandom.current().nextFloat() < p.overshootChance();
+        }
         if (overshooting) {
             double dy = Mth.wrapDegrees(yaw - pl.getYRot()) / dist, dp = (pitch - pl.getXRot()) / dist;
             double extra = p.overshootDeg() * (0.6 + 0.8 * ThreadLocalRandom.current().nextDouble());
@@ -114,16 +126,25 @@ public final class MouseSim {
 
     /** Turns back to a view, then stops by itself. Moving the mouse cancels it. */
     public static void returnTo(float yaw, float pitch, Profile p) {
-        returnTo(yaw, pitch, p, 0);
+        returnTo(yaw, pitch, p, 0, null);
     }
 
     /** Like {@link #returnTo(float, float, Profile)}, starting after {@code delaySeconds}. */
     public static void returnTo(float yaw, float pitch, Profile p, double delaySeconds) {
+        returnTo(yaw, pitch, p, delaySeconds, null);
+    }
+
+    /** Like {@link #returnTo(float, float, Profile, double)}, recording who asked, so only that caller can stop it. */
+    public static void returnTo(float yaw, float pitch, Profile p, double delaySeconds, Object who) {
         overshooting = false;
         aim(yaw, pitch, new Profile(p.maxSpeed(), p.minSpeed(), p.ease(), p.curve(), 0f, 0f, 1e9f), false);
         returning = true;
         returnAt = System.nanoTime() + (long) (delaySeconds * 1e9);
+        returner = who;
     }
+
+    /** The caller a look back was started for: another module's turn is not stopped by mistake. */
+    private static Object returner;
 
     private static long returnAt;
 
@@ -203,11 +224,22 @@ public final class MouseSim {
         return active && returning;
     }
 
+    /** Stops the look back only when it is the one {@code who} began; another module's turn is left alone. */
+    public static void stopReturn(Object who) {
+        if (returning && returner == who) stop();
+    }
+
+    /** Whether the look back running now was begun by {@code who} (and is still turning). */
+    public static boolean returningFor(Object who) {
+        return returning && returner == who;
+    }
+
     /** Stops turning and gives the mouse back to the player. */
     public static void stop() {
         active = false;
         holdCamera = false;
         returning = false;
+        returner = null;
         overshooting = false;
         pull = 1;
         carryX = carryY = 0;
@@ -302,22 +334,11 @@ public final class MouseSim {
         vy /= vl;
         double sx = vx * move / perCount + carryX;
         double sy = vy * move / perCount + carryY;
-        // a mouse reports whole counts: keep the remainder for the next frame
-        double cx = Math.abs(dYaw) <= perCount / 2 ? 0 : Math.rint(sx);
-        double cy = Math.abs(dPitch) <= perCount / 2 ? 0 : Math.rint(sy);
-        boolean forcedX = false, forcedY = false;
-        if (cx == 0 && Math.abs(dYaw) > perCount / 2 && Math.abs(dYaw) < perCount * 3) {
-            cx = Math.signum(dYaw);
-            forcedX = true;
-        }
-        if (cy == 0 && Math.abs(dPitch) > perCount / 2 && Math.abs(dPitch) < perCount * 3) {
-            cy = Math.signum(dPitch);
-            forcedY = true;
-        }
-        // a forced last count already overshoots the fraction it stood for: carrying the rest would step back the
-        // other way next frame and the camera would wobble a count either side before landing
-        carryX = forcedX ? 0 : sx - cx;
-        carryY = forcedY ? 0 : sy - cy;
+        // a mouse reports whole counts: the fraction is kept for the next frame (see MouseCounts)
+        MouseCounts.Step whole = MouseCounts.step(sx, sy, dYaw, dPitch, perCount);
+        carryX = whole.carryX();
+        carryY = whole.carryY();
+        int cx = whole.x(), cy = whole.y();
         if (mc.options.invertMouseX().get()) cx = -cx;
         if (mc.options.invertMouseY().get()) cy = -cy;
         return new double[]{cx, cy};

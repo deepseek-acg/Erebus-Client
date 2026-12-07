@@ -125,6 +125,11 @@ public final class HitSelect extends Module {
     }
 
     @Override
+    public String warning() {
+        return DEVELOPMENT_NOTE;
+    }
+
+    @Override
     public void onPreTick() {
         ticks++;
         if (mc.player == null) return;

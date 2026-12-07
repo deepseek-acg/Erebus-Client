@@ -12,6 +12,7 @@ import dev.erebus.client.gui.widget.SettingsBuilder;
 import dev.erebus.client.gui.widget.Slider;
 import dev.erebus.client.gui.widget.Switch;
 import dev.erebus.client.notify.Notifications;
+import dev.erebus.client.render.font.Icon;
 import dev.erebus.client.theme.MenuBackdrop;
 import dev.erebus.client.theme.Theme;
 import dev.erebus.client.theme.ThemeColor;
@@ -36,11 +37,6 @@ public final class ThemePage extends Page {
     }
 
     @Override
-    public dev.erebus.client.render.font.Icon icon() {
-        return dev.erebus.client.render.font.Icon.DROP;
-    }
-
-    @Override
     public String label() {
         return "Theme";
     }
@@ -48,18 +44,19 @@ public final class ThemePage extends Page {
     @Override
     public void build(Container root, int x, int y, int w, int h) {
         Theme t = Erebus.theme();
-        int lx = x + 6;
-        int lw = DashboardScreen.LIST - 12;
-        int ry = SettingsBuilder.section(root, "Presets", lx + 2, y + 10, lw - 4);
+        int lx = DashboardScreen.cardX(x);
+        int lw = DashboardScreen.cardWidth();
+        int ry = SettingsBuilder.section(root, "Presets", lx, y + 10, lw);
         for (ThemePreset p : ThemePreset.values()) {
-            root.add(new ListRow(lx, ry, lw, 20, p.label, () -> t.base() == p, null, () -> apply(t, p), null)
+            root.add(new ListRow(lx, ry, lw, ListRow.CARD_HEIGHT, p.label, () -> t.base() == p, null, () -> apply(t, p), null)
+                    .icon(Icon.DROP)
                     .trailing(() -> t.base() == p && t.modified() ? "edited" : null)
                     .swatches(() -> Colors.withAlpha(p.color(ThemeColor.BACKGROUND), 255),
                             () -> p.color(ThemeColor.ACCENT), () -> p.color(ThemeColor.ACCENT_2)));
-            ry += 21;
+            ry += ListRow.CARD_PITCH;
         }
         ry += 8;
-        screen.paragraph(root, lx + 2, ry, lw - 4,
+        screen.paragraph(root, lx, ry, lw,
                 "Start from a preset, then change anything on the right. Edits apply right away and are saved when you close the menu.");
 
         int paneX = x + DashboardScreen.LIST + 1;
@@ -168,8 +165,8 @@ public final class ThemePage extends Page {
     }
 
     private int toggle(Container into, int x, int y, int w, String label, BooleanSupplier get, Consumer<Boolean> set) {
-        into.add(new Drawable(x, y, w - 30, SettingsBuilder.ROW, (ui, self, mx, my) ->
-                ui.text(label, self.x, Ui.centerY(self.y, self.height) - 1, ui.theme.text())));
+        into.add(new Drawable(x, y, Math.max(20, w - Switch.W - 8), SettingsBuilder.ROW, (ui, self, mx, my) ->
+                ui.text(ui.ellipsize(label, self.width), self.x, Ui.centerY(self.y, self.height) - 1, ui.theme.text())));
         into.add(new Switch(x + w - Switch.W, y + (SettingsBuilder.ROW - Switch.H) / 2 - 1, get, set));
         return y + SettingsBuilder.ROW;
     }

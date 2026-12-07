@@ -1,6 +1,7 @@
 package dev.erebus.client.module.combat;
 
 import dev.erebus.client.input.Crosshair;
+import dev.erebus.client.input.MouseSim;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.NumberSetting;
@@ -16,9 +17,12 @@ import net.minecraft.world.phys.HitResult;
  * One press, one anchor: place a respawn anchor where you look, charge it, shield the blast, detonate, then turn
  * off. Held down (with Spam while held), anchors go back to back with no shield and no Anti suicide check until the
  * key is let go. Ported from Mist's AutoSafeAnchor. The sequence itself (and every way it can be tuned) lives in
- * {@link AnchorSequence}; this module only decides where it starts, when it repeats and whether it spams.
+ * {@link AnchorSequence}; this module only decides where it starts, when it repeats and whether it spams, and tells
+ * Anchor Aura when a held key has the hands.
  */
 public final class AutoSafeAnchor extends AnchorSequence {
+    /** The one Auto Safe Anchor, for the modules that yield to its held key. */
+    private static AutoSafeAnchor instance;
     private final BoolSetting useExisting;
     private final BoolSetting spamWhileHeld;
     private final NumberSetting holdTime;
@@ -48,6 +52,21 @@ public final class AutoSafeAnchor extends AnchorSequence {
         repeatDelay = add(new NumberSetting("Repeat delay", "Ticks between anchors while the key is held.", 2, 0, 40, 1)
                 .visibleWhen(() -> spamWhileHeld.get() || repeatWhileHeld.get()));
         addSequenceSettings();
+        instance = this;
+    }
+
+    /**
+     * Whether holding its key is running anchors back to back right now (Spam while held, or Repeat while held), a
+     * sequence from such a hold is still finishing, or the look back after it is still turning. Anchor Aura yields the
+     * hands instead of starting its own.
+     */
+    public static boolean holdingAnchors() {
+        AutoSafeAnchor a = instance;
+        if (a == null) return false;
+        if (MouseSim.returningFor(a)) return true; // the held streak's look back is still the camera's
+        if (!a.isEnabled()) return false;
+        if (a.spamming) return true;
+        return a.keyHeld() && (a.spamWhileHeld.get() || a.repeatWhileHeld.get());
     }
 
     @Override
@@ -164,9 +183,12 @@ public final class AutoSafeAnchor extends AnchorSequence {
 
     @Override
     protected void onSequenceEnd(boolean completed) {
-        boolean more = spamming || repeatWhileHeld.get() && !spamWhileHeld.get();
+        // a held key is the streak, whether or not this sequence got as far as a shield (the first one can abort on
+        // "not looking at a block"): it retries until the key is let go
+        boolean spam = spamming || spamWhileHeld.get() && keyHeld();
+        boolean more = spam || repeatWhileHeld.get() && !spamWhileHeld.get();
         boolean stocked = findItemSlot(Items.RESPAWN_ANCHOR) != -1 && findItemSlot(Items.GLOWSTONE) != -1;
-        if (more && keyHeld() && (completed || spamming && stocked)) {
+        if (more && keyHeld() && (completed || spam && stocked)) {
             cooldown = delay(repeatDelay); // a spammed anchor that failed (blasted floor, nothing to place on) tries the next look
             return;
         }

@@ -54,7 +54,11 @@ public final class Args {
         String w = word();
         Double d = Parse.number(w);
         if (d == null || d != Math.rint(d)) throw new Problem("\"" + w + "\" isn't a whole number.", true);
-        return (int) Math.max(min, Math.min(max, d));
+        int v = (int) Math.round(d);
+        // a value outside the range is refused, not quietly replaced by the end of it: the player asked for something
+        // the command can't do, and should hear why
+        if (v < min || v > max) throw new Problem(v + " is outside " + min + " to " + max + ".", true);
+        return v;
     }
 
     public static Problem usage(String message) {

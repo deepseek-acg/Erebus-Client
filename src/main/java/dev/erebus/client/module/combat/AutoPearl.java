@@ -90,6 +90,10 @@ public final class AutoPearl extends Module {
     private int settled;
     private int replans;
     private int originalSlot = -1;
+    /** The slot this module picked last, so a swap back never undoes the player's own pick. */
+    private int ourSlot = -1;
+    /** Pearls already in the air when the click went out: none of them is this throw. */
+    private java.util.Set<Integer> olderPearls = java.util.Set.of();
     private boolean offhandPearl;
     private int throwTick = -1;
     private int throwTries;
@@ -153,6 +157,11 @@ public final class AutoPearl extends Module {
     }
 
     @Override
+    public String warning() {
+        return DEVELOPMENT_NOTE;
+    }
+
+    @Override
     protected boolean announcesToggle() {
         return false;
     }
@@ -173,6 +182,8 @@ public final class AutoPearl extends Module {
         throwTick = -1;
         throwTries = 0;
         throwConfirmed = false;
+        ourSlot = -1;
+        olderPearls = java.util.Set.of();
         landedTick = -1;
         pearlId = -1;
         pearlGoneTick = -1;
@@ -228,12 +239,16 @@ public final class AutoPearl extends Module {
 
     @Override
     protected void onDisable() {
-        boolean ours = !InputLock.heldByOther(this);
+        // only stop a turn this module started: with no stage it never aimed, and the camera may be AimLock's
+        boolean ours = stage != null && !InputLock.heldByOther(this);
+        // a throw that never went out leaves the pearl in hand: put the player's slot back, unless they picked one
+        boolean neverThrew = stage == Stage.PLAN || stage == Stage.AIM || (stage == Stage.FLY && !throwConfirmed);
         if (ours && MouseSim.active() && !MouseSim.returning()) MouseSim.stop();
-        if (ours && mc.player != null && swapBack.get() && (stage == Stage.PLAN || stage == Stage.AIM) && throwTick < 0
-                && originalSlot >= 0 && InputSim.selectedSlot() != originalSlot) {
+        if (ours && neverThrew && mc.player != null && swapBack.get() && ourSlot >= 0
+                && InputSim.selectedSlot() == ourSlot && originalSlot >= 0 && InputSim.selectedSlot() != originalSlot) {
             InputSim.selectSlot(originalSlot);
         }
+        ourSlot = -1;
         InputLock.release(this);
         stage = null;
         planner = null;
@@ -393,16 +408,6 @@ public final class AutoPearl extends Module {
             info = "using an item";
             return;
         }
-        // the throw as the server will fly it: the exact view the camera is on, from where you stand now
-        float yaw = mc.player.getYRot(), pitch = mc.player.getXRot();
-        PearlPlanner.Plan now = planner.recheck(yaw, pitch);
-        double stay = planner.stay().score();
-        boolean good = now != null && now.landing().ok() && now.landing().score() >= plan.landing().score() - DEGRADED
-                && now.landing().score() >= stay + minGain.get() * 0.5;
-        if (!good) {
-            fallback(now == null ? "it no longer lands" : now.landing().ok() ? "the landing got worse" : now.landing().why());
-            return;
-        }
         // the use click goes to whatever the crosshair is on first: a chest, a door or an entity would take it
         HitResult look = Crosshair.current();
         // a player or a monster under the crosshair passes the click on to the pearl; anything else (a villager, a
@@ -419,7 +424,19 @@ public final class AutoPearl extends Module {
             }
             return;
         }
+        // only now fly the throw again: with something in the way, re-checking it every tick was wasted work
+        // the throw as the server will fly it: the exact view the camera is on, from where you stand now
+        float yaw = mc.player.getYRot(), pitch = mc.player.getXRot();
+        PearlPlanner.Plan now = planner.recheck(yaw, pitch);
+        double stay = planner.stay().score();
+        boolean good = now != null && now.landing().ok() && now.landing().score() >= plan.landing().score() - DEGRADED
+                && now.landing().score() >= stay + minGain.get() * 0.5;
+        if (!good) {
+            fallback(now == null ? "it no longer lands" : now.landing().ok() ? "the landing got worse" : now.landing().why());
+            return;
+        }
         pearlsBefore = countPearls();
+        olderPearls = ownPearlIds(); // a pearl thrown by hand a moment ago is not this throw
         if (!InputSim.use()) {
             fail("the use key has no bind");
             return;
@@ -444,6 +461,8 @@ public final class AutoPearl extends Module {
         }
         if (replans++ < 2) {
             planner = new PearlPlanner(target, options());
+            finalist = 0; // the new plan's first finalist, not the old list's second entry
+            throwTries = 0;
             setStage(Stage.PLAN);
             return;
         }
@@ -554,6 +573,10 @@ public final class AutoPearl extends Module {
             info = "lining up";
             return;
         }
+        if (mc.options.keyAttack.isUnbound()) {
+            fail("the attack key has no bind"); // don't arm the aura for a hit that can't go out
+            return;
+        }
         if (chain.get()) {
             String why = CrystalAura.chain(target); // before the click: it has to be listening when the attack goes out
             if (why != null) chat("hit without the crystal: " + why);
@@ -650,6 +673,7 @@ public final class AutoPearl extends Module {
         int slot = hotbarSlot(Items.ENDER_PEARL);
         if (slot >= 0) {
             InputSim.selectSlot(slot);
+            ourSlot = slot;
             offhandPearl = false;
             return true;
         }
@@ -658,6 +682,7 @@ public final class AutoPearl extends Module {
             for (int i = 0; i < 9; i++) {
                 if (passive(mc.player.getInventory().getItem(i))) {
                     InputSim.selectSlot(i);
+                    ourSlot = i;
                     offhandPearl = true;
                     return true;
                 }
@@ -670,7 +695,10 @@ public final class AutoPearl extends Module {
     private void selectWeapon() {
         if (!weapon.is("Keep") && weaponOk(mc.player.getMainHandItem())) return;
         int slot = weaponSlot();
-        if (slot >= 0) InputSim.selectSlot(slot);
+        if (slot >= 0) {
+            InputSim.selectSlot(slot);
+            ourSlot = slot;
+        }
     }
 
     /** The hotbar slot of the weapon to hit with, or −1 to keep what's in hand. */
@@ -708,15 +736,29 @@ public final class AutoPearl extends Module {
         return hotbarSlot(item) >= 0 || mc.player.getOffhandItem().is(item);
     }
 
-    /** A pearl of ours, just thrown (the newest), near where it was thrown from, or null. */
-    private static net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownEnderpearl ownPearl() {
+    /**
+     * This throw's pearl near where it was thrown from, or null. The oldest one still flying: one thrown by hand
+     * after the click is younger, and must never stand in for it.
+     */
+    private net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownEnderpearl ownPearl() {
         AABB around = mc.player.getBoundingBox().inflate(24);
-        net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownEnderpearl newest = null;
+        net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownEnderpearl oldest = null;
         for (var e : mc.level.getEntitiesOfClass(net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownEnderpearl.class,
                 around)) {
-            if (e.getOwner() == mc.player && e.tickCount < 30 && (newest == null || e.tickCount < newest.tickCount)) newest = e;
+            if (e.getOwner() == mc.player && e.tickCount < 30 && !olderPearls.contains(e.getId())
+                    && (oldest == null || e.tickCount > oldest.tickCount)) oldest = e;
         }
-        return newest;
+        return oldest;
+    }
+
+    /** Every pearl of ours in the air right now, for the throw about to go out to be told apart from them. */
+    private java.util.Set<Integer> ownPearlIds() {
+        java.util.Set<Integer> ids = new java.util.HashSet<>();
+        for (var e : mc.level.getEntitiesOfClass(net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownEnderpearl.class,
+                mc.player.getBoundingBox().inflate(24))) {
+            if (e.getOwner() == mc.player) ids.add(e.getId());
+        }
+        return ids;
     }
 
     private static int countPearls() {

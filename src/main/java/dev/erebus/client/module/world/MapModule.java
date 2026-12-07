@@ -637,6 +637,38 @@ public final class MapModule extends Module {
     }
 
 
+    /**
+     * The y a player would stand at on this column: under a roof (the Nether) the first floor below the open space
+     * under it, otherwise the block you'd see from above (looking through glass and the like). Returns
+     * {@link Integer#MIN_VALUE} where the chunk isn't loaded, so a caller can fall back to something sensible.
+     */
+    public static int surfaceY(int x, int z) {
+        if (mc.level == null || !mc.level.hasChunk(x >> 4, z >> 4)) return Integer.MIN_VALUE;
+        int minY = mc.level.getMinY();
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        if (mc.level.dimensionType().hasCeiling()) {
+            int top = Math.min(minY + mc.level.getHeight() - 1, 126);
+            boolean open = false;
+            for (int y = top; y > minY; y--) {
+                pos.set(x, y, z);
+                if (mc.level.getBlockState(pos).isAir()) {
+                    open = true;
+                } else if (open) {
+                    return y + 1;
+                }
+            }
+            return minY + 1;
+        }
+        int y = mc.level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z) - 1;
+        for (int i = 0; i < 6 && y > minY; i++) {
+            pos.set(x, y, z);
+            BlockState state = mc.level.getBlockState(pos);
+            if (!state.isAir() && (state.getMapColor(mc.level, pos) != MapColor.NONE || !state.getFluidState().isEmpty())) break;
+            y--;
+        }
+        return y + 1;
+    }
+
     private int exploreTick;
     private final Map<MapStore.Mark, Long> nearSince = new HashMap<>();
 

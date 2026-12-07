@@ -167,6 +167,14 @@ public final class PearlPlanner {
     private String failure;
     private boolean done;
     private Landing stay;
+    // the fine pass, continued across step() calls like the coarse sweep (its full ratings use exposure rays)
+    private List<Plan> refineTop;
+    private int refineAt;
+    private int refineDy;
+    private int refineDp;
+    private List<Plan> refineAll;
+    private int refineLast;
+    private List<Plan> refineChecked;
 
     public PearlPlanner(LivingEntity target, Options opt) {
         this.target = target;
@@ -286,8 +294,8 @@ public final class PearlPlanner {
     }
 
     /**
-     * Continues the search for up to {@code budgetNanos}; true once it is finished. The coarse sweep can span several
-     * calls; the fine pass and the spread check run in the call that finishes it.
+     * Continues the search for up to {@code budgetNanos}; true once it is finished. The coarse sweep and the fine
+     * pass (with the spread checks) both span calls, each resuming where the last one ran out of time.
      */
     public boolean step(long budgetNanos) {
         if (done) return true;
@@ -297,7 +305,7 @@ public final class PearlPlanner {
             consider(a[0], a[1]);
             if ((coarseNext & 31) == 0 && System.nanoTime() > end) return false;
         }
-        refine();
+        if (!refine(end)) return false;
         done = true;
         return true;
     }
@@ -310,40 +318,70 @@ public final class PearlPlanner {
         if (had == null || p.landing().score() > had.landing().score()) bestPerBlock.put(key, p);
     }
 
-    /** The fine pass around the best landing blocks, then the spread check on the finalists. */
-    private void refine() {
-        List<Plan> top = new ArrayList<>(bestPerBlock.values());
-        if (top.isEmpty()) {
-            failure = "no throw lands anywhere safe and useful";
-            finalists = List.of();
-            return;
-        }
-        top.sort(Comparator.comparingDouble((Plan p) -> -p.landing().score()));
-        if (top.size() > COARSE_KEEP) top = new ArrayList<>(top.subList(0, COARSE_KEEP));
-        for (Plan p : top) {
-            for (float dy = -2f; dy <= 2f; dy += 1f) {
-                for (float dp = -1.5f; dp <= 1.5f; dp += 0.75f) {
-                    if (dy == 0 && dp == 0) continue;
-                    consider(Mth.wrapDegrees(p.yaw() + dy), Mth.clamp(p.pitch() + dp, -90f, 90f));
-                }
+    /**
+     * The fine pass around the best landing blocks, then the spread check on the finalists, continued across calls
+     * like the coarse sweep: a full rating casts exposure rays, and doing all of them in the tick that ends the search
+     * was the one place a plan could freeze a frame. True once it is finished.
+     */
+    private boolean refine(long end) {
+        if (refineTop == null) {
+            List<Plan> top = new ArrayList<>(bestPerBlock.values());
+            if (top.isEmpty()) {
+                failure = "no throw lands anywhere safe and useful";
+                finalists = List.of();
+                return true;
             }
+            top.sort(Comparator.comparingDouble((Plan p) -> -p.landing().score()));
+            if (top.size() > COARSE_KEEP) top = new ArrayList<>(top.subList(0, COARSE_KEEP));
+            refineTop = top;
+            refineAt = 0;
+            refineDy = 0;
+            refineDp = 0;
         }
-        List<Plan> all = new ArrayList<>(bestPerBlock.values());
-        all.sort(Comparator.comparingDouble((Plan p) -> -p.landing().score()));
-        List<Plan> checked = new ArrayList<>();
-        for (int i = 0; i < all.size() && checked.size() < FINAL_KEEP && i < FINAL_KEEP * 3; i++) {
-            Plan full = fly(all.get(i).yaw(), all.get(i).pitch(), 0, 0, true, false);
-            if (full == null || !full.landing().ok()) continue;
-            Plan robust = spreadChecked(full, all.get(i).landing().score());
-            if (robust != null) checked.add(robust);
+        // the 5×5 window around each of the best throws, minus the centre itself
+        while (refineAt < refineTop.size()) {
+            if (refineDy >= 5) {
+                refineDy = 0;
+                refineAt++;
+                continue;
+            }
+            Plan p = refineTop.get(refineAt);
+            float dy = -2f + refineDy;
+            float dp = -1.5f + refineDp * 0.75f;
+            if (++refineDp >= 5) {
+                refineDp = 0;
+                refineDy++;
+            }
+            if (dy == 0 && dp == 0) continue;
+            consider(Mth.wrapDegrees(p.yaw() + dy), Mth.clamp(p.pitch() + dp, -90f, 90f));
+            if (System.nanoTime() > end) return false;
         }
+        if (refineAll == null) {
+            List<Plan> all = new ArrayList<>(bestPerBlock.values());
+            all.sort(Comparator.comparingDouble((Plan p) -> -p.landing().score()));
+            refineAll = all;
+            refineLast = Math.min(all.size(), FINAL_KEEP * 3);
+            refineAt = 0;
+            refineChecked = new ArrayList<>();
+        }
+        while (refineAt < refineLast && refineChecked.size() < FINAL_KEEP) {
+            Plan from = refineAll.get(refineAt++);
+            Plan full = fly(from.yaw(), from.pitch(), 0, 0, true, false);
+            if (full != null && full.landing().ok()) {
+                Plan robust = spreadChecked(full, from.landing().score());
+                if (robust != null) refineChecked.add(robust);
+            }
+            if (System.nanoTime() > end) return false;
+        }
+        List<Plan> checked = refineChecked;
         checked.sort(Comparator.comparingDouble((Plan p) -> -p.landing().score()));
         finalists = checked;
         if (checked.isEmpty()) {
             failure = "every landing is too risky with the pearl's spread";
-            return;
+            return true;
         }
         best = checked.get(0);
+        return true;
     }
 
     /**

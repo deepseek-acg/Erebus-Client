@@ -134,14 +134,55 @@ public final class Theme {
         return Colors.withAlpha(accent(), 0x2E);
     }
 
+    /**
+     * Whether the window background is light enough that translucent white overlays would disappear into it: a light
+     * built-in theme (the macro editor's ELI5 mode), or a dark preset whose background color the player made pale.
+     */
+    public boolean onLight() {
+        return light || Colors.luminance(get(ThemeColor.BACKGROUND)) > 0.6f;
+    }
+
     /** Background of tracks, inputs and secondary buttons. */
     public int track() {
-        return light ? 0x16000000 : 0x22FFFFFF;
+        return onLight() ? 0x16000000 : 0x22FFFFFF;
     }
 
     /** Recessed background for text inputs. */
     public int inset() {
-        return light ? 0xFFFFFFFF : 0x59000000;
+        return onLight() ? 0xFFFFFFFF : 0x59000000;
+    }
+
+    /**
+     * Lifted surface of a card or list row: barely lighter than the window, so a screen reads as flat panels
+     * floating on one another rather than as a single glowing slab.
+     */
+    public int surface() {
+        return onLight() ? 0x0F000000 : 0x0DFFFFFF;
+    }
+
+    /** Surface of a card or row under the mouse. */
+    public int surfaceHover() {
+        return onLight() ? 0x1B000000 : 0x17FFFFFF;
+    }
+
+    /** Hairline outline of a card or list row. */
+    public int surfaceBorder() {
+        return onLight() ? 0x28000000 : 0x18FFFFFF;
+    }
+
+    /** Background of the small icon tile at the start of a row. */
+    public int tile() {
+        return onLight() ? 0x14000000 : 0x12FFFFFF;
+    }
+
+    /** Surface of the selected row or card: a wash of the accent over the ordinary surface. */
+    public int selectedSurface() {
+        return Colors.withAlpha(accent(), 0x28);
+    }
+
+    /** Outline of the selected row or card. */
+    public int selectedBorder() {
+        return Colors.withAlpha(accent(), 0x80);
     }
 
     /** Text drawn on top of the accent color. */

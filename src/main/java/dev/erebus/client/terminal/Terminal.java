@@ -11,8 +11,9 @@ import java.util.Map;
  * The Client &gt; Terminal page's engine: the scrollback, the command history and the commands. It lives outside the
  * page so closing the dashboard keeps what was typed and printed, like a real terminal left open in the background.
  *
- * <p>Commands only read the game and change Erebus's own state (modules, settings, HUD, macros, config): nothing here
- * sends packets or acts in the world, so the terminal is safe to leave open in a fight.
+ * <p>Commands only read the game and change Erebus's own state (modules, settings, HUD, macros, config): they never
+ * send a packet themselves. What they set up does act once the menu closes (a module switched on, a macro run), so
+ * leaving the terminal open in a fight is only as safe as those are.
  */
 public final class Terminal {
     /** How a line is drawn. */

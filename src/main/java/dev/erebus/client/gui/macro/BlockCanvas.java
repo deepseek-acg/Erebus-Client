@@ -83,6 +83,20 @@ public final class BlockCanvas extends Widget {
             panX = pan[0];
             panY = pan[1];
         }
+        clampPan();
+    }
+
+    /** Keeps at least half the "when" block on the canvas: the stack can be panned around, never lost off it. */
+    private void clampPan() {
+        int baseX = x + paletteW() + 18, baseY = y + 22;
+        double minX = x + paletteW() + 4 - hatW / 2.0 - baseX;
+        double maxX = x + width - 4 - hatW / 2.0 - baseX;
+        double minY = y - HAT_H / 2.0 - baseY;
+        double maxY = y + height - HAT_H / 2.0 - baseY;
+        if (maxX < minX) maxX = minX;
+        if (maxY < minY) maxY = minY;
+        panX = Math.max(minX, Math.min(maxX, panX));
+        panY = Math.max(minY, Math.min(maxY, panY));
     }
 
     // =====================================================================================================
@@ -337,7 +351,7 @@ public final class BlockCanvas extends Widget {
     /**
      * Sizes the palette to the widest block of any family, up to 45% of the canvas, so the stack doesn't jump sideways
      * when another family is picked. A family whose blocks are too wide for that on a narrow window has them drawn
-     * smaller (down to 70%) rather than cut off.
+     * smaller (down to 45%) rather than cut off, and the palette is never wider than leaves a block on the canvas.
      */
     private void sizePalette(Ui ui) {
         int widest = 0, family = 0;
@@ -346,9 +360,11 @@ public final class BlockCanvas extends Widget {
             widest = Math.max(widest, w);
             if (Eli5.family(k) == BlockCanvas.family) family = Math.max(family, w);
         }
-        int room = Math.max(70, width * 45 / 100 - STRIP_W - 16);
-        palScale = Math.max(0.7f, Math.min(1f, room / (float) family));
-        palW = STRIP_W + 16 + Math.min(room, widest);
+        // leave at least a block's width on the canvas: a narrow window gets a smaller palette, not one that covers it
+        int room = Math.max(44, Math.min(width - 150 - STRIP_W - 16, width * 45 / 100 - STRIP_W - 16));
+        palScale = Math.max(0.45f, Math.min(1f, room / (float) family));
+        int wanted = STRIP_W + 16 + Math.max(44, Math.max(Math.round(widest * palScale), Math.min(widest, room)));
+        palW = Math.min(wanted, Math.max(STRIP_W + 30, width - 96)); // never wider than leaves a block on the canvas
     }
 
     /** The palette's blocks top to bottom, as (kind, y) pairs for drawing and hit tests. */
@@ -421,7 +437,7 @@ public final class BlockCanvas extends Widget {
 
     private Eli5.Family familyAt(double mx, double my) {
         if (mx < x || mx >= x + STRIP_W) return null;
-        int i = (int) Math.floor((my - (y + 4)) / 34);
+        int i = (int) Math.floor((my - (y + 6)) / 34); // the family items start at y + 6
         Eli5.Family[] all = Eli5.Family.values();
         return i >= 0 && i < all.length ? all[i] : null;
     }
@@ -501,6 +517,7 @@ public final class BlockCanvas extends Widget {
         if (mode == 3) {
             panX += mx - lastX;
             panY += my - lastY;
+            clampPan();
             PAN.put(macro.name, new double[]{panX, panY});
         }
         lastX = mx;
@@ -515,7 +532,7 @@ public final class BlockCanvas extends Widget {
         if (was == 2 || was == 4) layout(ui); // the slots as they are with the dragged block out of the stack
         Slot s = was == 2 || was == 4 ? target() : null;
         mode = 0;
-        boolean overPalette = mx < x + paletteW();
+        boolean overPalette = contains(mx, my) && mx < x + paletteW(); // outside the canvas is not a throw-away
         if (was == 1 && dragStep != null) {
             onSelect.accept(dragStep); // a click: edit it
         } else if (was == 2 && dragStep != null) {
@@ -548,6 +565,7 @@ public final class BlockCanvas extends Widget {
     public boolean mouseScrolled(Ui ui, double mx, double my, double amount) {
         if (!contains(mx, my) || mx < x + paletteW()) return false;
         panY += amount * 20;
+        clampPan();
         PAN.put(macro.name, new double[]{panX, panY});
         return true;
     }

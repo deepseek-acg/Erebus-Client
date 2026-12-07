@@ -29,11 +29,6 @@ public final class ModulesPage extends Page {
     }
 
     @Override
-    public dev.erebus.client.render.font.Icon icon() {
-        return category == null ? dev.erebus.client.render.font.Icon.SEARCH : category.icon;
-    }
-
-    @Override
     public String label() {
         return category == null ? "Search" : category.label;
     }
@@ -54,6 +49,7 @@ public final class ModulesPage extends Page {
                 ? Erebus.modules().search(screen.search())
                 : Erebus.modules().byCategory(category);
         if (mods.isEmpty()) {
+            emptyContent(true); // no list means no divider either: the empty state gets the whole content area
             if (category == null) {
                 screen.emptyState(root, x, y, w, h, dev.erebus.client.render.font.Icon.SEARCH, "No results",
                         "Nothing matches “" + screen.search().trim() + "”. Try part of a module or category name.");
@@ -70,21 +66,27 @@ public final class ModulesPage extends Page {
         if (selected == null || !mods.contains(selected)) selected = mods.get(0);
         if (category != null) DashboardScreen.PICKED.put(id(), selected.name);
 
-        int lx = x + 6;
-        int lw = DashboardScreen.LIST - 12;
-        ScrollPanel list = screen.listPanel(root, lx, y + 6, lw, h - 12).key("modules-list:" + id());
-        int ry = y + 6;
-        dev.erebus.client.gui.widget.Glide glide = list.add(new dev.erebus.client.gui.widget.Glide("list:" + id(), lx, ry, lw, 20));
+        int lx = DashboardScreen.cardX(x);
+        int rowW = DashboardScreen.cardWidth();
+        ScrollPanel list = screen.cardList(root, x, y + 8, h - 14, "modules-list:" + id());
+        int ry = y + 8;
         for (Module m : mods) {
-            if (m == selected) glide.at(ry);
-            list.add(new ListRow(lx, ry, lw, 20, m.name, () -> m == selected, m::isEnabled,
+            list.add(new ListRow(lx, ry, rowW, ListRow.CARD_HEIGHT, m.name, () -> m == selected, m::isEnabled,
                     () -> {
                         selected = m;
                         screen.rebuild();
-                    }, m::toggle).glided()
-                    .trailing(() -> category == null ? m.category.label : m.keybind.isBound() ? m.keybind.keyName() : m.info())
+                    }, m::toggle)
+                    .icon(m.category.icon)
+                    .detail(() -> {
+                        // the live status when it has one, otherwise the module's first mode: the settings summary the
+                        // row is meant to show
+                        String summary = m.suffix();
+                        if (summary == null && category == null) summary = m.category.label;
+                        return summary;
+                    })
+                    .warning(m::warning)
                     .tooltip(m.description));
-            ry += 21;
+            ry += ListRow.CARD_PITCH;
         }
 
         Module m = selected;
@@ -122,6 +124,6 @@ public final class ModulesPage extends Page {
         }
         py = SettingsBuilder.section(pane, "Controls", px, py, pw);
         py = SettingsBuilder.row(pane, m.keybind, px, py, pw, DashboardScreen.W, DashboardScreen.H, screen::rebuild) + 8;
-        screen.paragraph(pane, px, py, pw, "Tip: right-click a module in the list to turn it on or off.");
+        screen.paragraph(pane, px, py, pw, "Tip: use the switch on a module's row, or right-click the row, to turn it on or off.");
     }
 }

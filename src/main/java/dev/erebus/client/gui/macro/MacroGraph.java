@@ -67,6 +67,20 @@ public final class MacroGraph extends Widget {
             panX = pan[0];
             panY = pan[1];
         }
+        clampPan();
+    }
+
+    /** Keeps at least half the start node on the canvas: the view can be panned around, never lost off it. */
+    private void clampPan() {
+        int baseX = x + paletteW() + 16, baseY = y + 12;
+        double minX = x + paletteW() + 4 - NODE_W / 2.0 - baseX;
+        double maxX = x + width - 4 - NODE_W / 2.0 - baseX;
+        double minY = y - NODE_H / 2.0 - baseY;
+        double maxY = y + height - NODE_H / 2.0 - baseY;
+        if (maxX < minX) maxX = minX;
+        if (maxY < minY) maxY = minY;
+        panX = Math.max(minX, Math.min(maxX, panX));
+        panY = Math.max(minY, Math.min(maxY, panY));
     }
 
     // =====================================================================================================
@@ -113,7 +127,8 @@ public final class MacroGraph extends Widget {
         layout();
         ui.round(x, y, width, height, ui.theme.radius, Colors.withAlpha(ui.theme.background(), 0xF0));
         ui.border(x, y, width, height, ui.theme.radius, ui.theme.border());
-        ui.g.enableScissor(x + 1, y + 1, x + width - 1, y + height - 1);
+        // clip to the canvas only: a panned node must not draw under the palette on the left
+        ui.g.enableScissor(x + paletteW() + 2, y + 1, x + width - 2, y + height - 2);
         // a dot grid that pans with the canvas, so moving it reads as moving
         int dot = Colors.withAlpha(ui.theme.dim(), 0x30);
         int ox = Math.floorMod((int) panX, 16), oy = Math.floorMod((int) panY, 16);
@@ -130,15 +145,15 @@ public final class MacroGraph extends Widget {
                 ui.round(s.x - 6, s.y - 3, 6, 6, 3, ui.theme.accent());
             }
         }
+        if (macro.steps.isEmpty() && mode == 0) {
+            ui.text(ui.ellipsize("Drag a step from the left onto the canvas to start.", width - paletteW() - 30),
+                    canvasX(), canvasY() + ROW + 6, ui.theme.dim());
+        }
         ui.g.disableScissor();
         drawPalette(ui, mx, my);
         drawBin(ui, mx, my);
         if (mode == 2 && dragStep != null) ghost(ui, dragStep.kind, (int) curX, (int) curY);
         if (mode == 4 && dragKind != null) ghost(ui, dragKind, (int) curX, (int) curY);
-        if (macro.steps.isEmpty() && mode == 0) {
-            ui.text(ui.ellipsize("Drag a step from the left onto the canvas to start.", width - paletteW() - 30),
-                    canvasX(), canvasY() + ROW + 6, ui.theme.dim());
-        }
     }
 
     private void drawStart(Ui ui) {
@@ -346,6 +361,7 @@ public final class MacroGraph extends Widget {
         if (mode == 3) {
             panX += mx - lastX;
             panY += my - lastY;
+            clampPan();
             PAN.put(macro.name, new double[]{panX, panY});
         }
         lastX = mx;
@@ -387,6 +403,7 @@ public final class MacroGraph extends Widget {
     public boolean mouseScrolled(Ui ui, double mx, double my, double amount) {
         if (!contains(mx, my)) return false;
         panY += amount * 20;
+        clampPan();
         PAN.put(macro.name, new double[]{panX, panY});
         return true;
     }

@@ -92,6 +92,7 @@ public abstract class AnchorSequence extends Module {
     protected NumberSetting sneakDelay;
     protected NumberSetting standDelay;
     protected NumberSetting randomExtra;
+    protected NumberSetting randomExtraChance;
     protected ModeSetting randomMode;
     protected NumberSetting verifyDelay;
     protected NumberSetting chargeRetries;
@@ -121,6 +122,10 @@ public abstract class AnchorSequence extends Module {
     protected ModeSetting detonateWith;
     protected NumberSetting detonateSlot;
     protected BoolSetting swapBack;
+    /** After a sequence, go to the pearl slot instead of the player's, so the pearl is ready again. */
+    protected BoolSetting pearlBack;
+    /** How far the opponent must have moved since the blast before the pearl is worth going back to. */
+    protected NumberSetting pearlBackRange;
     // safety
     protected BoolSetting antiSuicide;
     protected NumberSetting safetyMargin;
@@ -171,6 +176,9 @@ public abstract class AnchorSequence extends Module {
     // ---- input state ----
     private int originalSlot = -1;
     private boolean restorePending;
+    /** The opponent the anchor was for, and where they were when it went off. */
+    private LivingEntity backWho;
+    private Vec3 backWhere;
     private float startYaw;
     private float startPitch;
     private float lastYaw = Float.NaN;
@@ -197,7 +205,10 @@ public abstract class AnchorSequence extends Module {
                 + "1 is the minimum that guarantees it.", 1, 1, 10, 1));
         sneakDelay = add(new NumberSetting("Crouch delay", "Ticks crouched before a crouch-place click.", 1, 1, 10, 1));
         standDelay = add(new NumberSetting("Stand delay", "Ticks standing up before charging or detonating (a crouched click wouldn't use the anchor).", 1, 1, 10, 1));
-        randomExtra = add(new NumberSetting("Random extra", "Up to this many extra ticks on each delay.", 0, 0, 10, 1));
+        randomExtra = add(new NumberSetting("Random extra", "Up to this many extra ticks on each delay, rolled again for every one.",
+                0, 0, 10, 1));
+        randomExtraChance = add(new NumberSetting("Random extra chance", "Chance that a given delay rolls for its extra at all; the rest go "
+                + "out at exactly the delay you set. Only used when Random extra is above 0.", 100, 0, 100, 5).unit("%"));
         randomMode = add(new ModeSetting("Random spread", "Uniform: any amount up to the maximum equally. Gaussian: usually about half, sometimes more or less.",
                 "Uniform", "Uniform", "Gaussian").visibleWhen(() -> randomExtra.intValue() > 0));
         verifyDelay = add(new NumberSetting("Detonate retry", "Ticks to wait for the blast after a detonate click before clicking again. "
@@ -248,6 +259,15 @@ public abstract class AnchorSequence extends Module {
                 + "that won't place or be used. Slot: a hotbar slot you choose.", "Empty slot", "Empty slot", "Safe item", "Slot"));
         detonateSlot = add(new NumberSetting("Detonate slot", "Hotbar slot (1-9) to detonate with.", 9, 1, 9, 1).visibleWhen(() -> detonateWith.is("Slot")));
         swapBack = add(new BoolSetting("Swap back", "Go back to the hotbar slot you had before.", true));
+        pearlBack = add(new BoolSetting("Switch back to pearl", "After the blast, go to the hotbar slot with your ender pearl if "
+                + "you have one and the opponent has ended up further than Pearl back beyond from where the blast found them, and "
+                + "from you; while they're closer than that, go back to the slot you had. Without an opponent to measure (Auto Safe "
+                + "Anchor), the pearl is used. Swap back alone decides when this is off.", false));
+        pearlBackRange = add(new NumberSetting("Pearl back beyond", "With Switch back to pearl on: how far (blocks, across the "
+                + "ground) the opponent has to be knocked or walk away from where they were when the blast went off, and to be from "
+                + "you when it stops, before the pearl is used. Closer than that they're still in reach, so the slot you had is used "
+                + "instead. 0 always goes to the pearl.", 5, 0, 16, 0.5)
+                .unit(" blocks").visibleWhen(() -> pearlBack.get() && targetsOpponent()));
 
         group("Safety");
         antiSuicide = add(new BoolSetting("Anti suicide", "Cancel before detonating if the blast could kill you.", true));
@@ -270,6 +290,11 @@ public abstract class AnchorSequence extends Module {
     /** The opponent this sequence is for, for the visuals (Anchor Aura has one). */
     protected net.minecraft.world.entity.LivingEntity visualTarget() {
         return null;
+    }
+
+    /** Whether this module works a sequence on an opponent, so the pearl back distance has something to measure. */
+    protected boolean targetsOpponent() {
+        return false;
     }
 
     /** A line about the spot for the visuals, e.g. the damage it should do. */
@@ -449,6 +474,7 @@ public abstract class AnchorSequence extends Module {
             startPitch = mc.player.getXRot();
         }
         restorePending = false;
+        rememberBack(visualTarget()); // from here on, how far they've moved is measured against where they started
         anchorPos = anchor;
         lookHit = look;
         if (startedByPlayer()) InputLock.take(this);
@@ -619,6 +645,7 @@ public abstract class AnchorSequence extends Module {
                         }
                         case CLICKED -> {
                             detonateAttempts++;
+                            rememberBack(visualTarget()); // the blast is going out: this is where the move starts
                             stage = Stage.VERIFY; // the anchor only disappears once the explosion reaches us
                             detonateTick = ticksRunning;
                             wait = 1;
@@ -961,11 +988,23 @@ public abstract class AnchorSequence extends Module {
         if (!restorePending || mc.player == null) return;
         if (InputLock.heldByOther(this)) return; // keep it owed: idleTick retries once the hands are free
         restorePending = false;
-        if (swapBack.get() && originalSlot >= 0) InputSim.selectSlot(originalSlot);
+        // Switch back to pearl answers "where do I end up": the pearl once they've been knocked past **Pearl back
+        // beyond**, the player's own slot while they're still in reach (or there is no pearl). Swap back alone governs
+        // the rest.
+        int back;
+        if (pearlBack.get() && originalSlot >= 0) {
+            int pearl = opponentMovedAway() ? findItemSlot(Items.ENDER_PEARL) : -1;
+            back = pearl >= 0 ? pearl : originalSlot;
+        } else {
+            back = swapBack.get() && originalSlot >= 0 ? originalSlot : -1;
+        }
+        if (back >= 0) InputSim.selectSlot(back);
+        backWho = null; // measured once: the next sequence starts its own
+        backWhere = null;
         if (lookBack.get()) {
             MouseSim.Profile p = profile();
             MouseSim.returnTo(startYaw, startPitch, new MouseSim.Profile(lookBackSpeed.floatValue(), p.minSpeed(), p.ease(), p.curve(), 0, 0, 1e9f),
-                    lookBackDelay.intValue() / 20.0);
+                    lookBackDelay.intValue() / 20.0, this);
         } else {
             MouseSim.stop();
         }
@@ -1010,6 +1049,73 @@ public abstract class AnchorSequence extends Module {
         aim = null;
         stage = Stage.DONE;
         onSequenceEnd(completed);
+    }
+
+    /**
+     * Ends a running sequence at once and gives the camera, hotbar and keys back to the player, without swapping back
+     * or looking back: the player has taken over (drawing a weapon, or Auto Safe Anchor's held spam). Does nothing when
+     * no sequence is running.
+     */
+    protected final void yieldSequence() {
+        if (!sequenceActive()) return;
+        // another module may already have taken the hands; its turn and crouch are not ours to stop
+        Object holder = InputLock.holder();
+        boolean ours = holder == this || holder == null;
+        InputLock.release(this);
+        if (ours) {
+            MouseSim.stop();
+            releaseSneak();
+            if (forcedStand && mc.player != null && InputSim.sneakHeldPhysically()) InputSim.sneak(true);
+        }
+        pressedSneak = false;
+        forcedStand = false;
+        pendingShield = null;
+        aim = null;
+        restorePending = false;
+        originalSlot = -1;
+        stage = Stage.DONE;
+        onSequenceEnd(false);
+    }
+
+    /**
+     * Drops a swap back / look back still owed from a finished sequence (the player has taken the hands), so neither
+     * undoes their slot pick or pulls the camera back from their aim. Another module's turn is left alone.
+     */
+    protected final void cancelRestore() {
+        restorePending = false;
+        originalSlot = -1;
+        backWho = null;
+        backWhere = null;
+        MouseSim.stopReturn(this); // only this sequence's look back; another module's turn is left alone
+    }
+
+    /** Remembers the opponent and where they were, so how far they've moved since can be measured. */
+    private void rememberBack(LivingEntity le) {
+        backWho = le;
+        backWhere = le == null ? null : le.position();
+    }
+
+    /**
+     * Whether the opponent has been knocked or has walked far enough from where the blast went out for the pearl to be
+     * worth going back to. They have to have covered that much ground since the blast and be that far from you now:
+     * running at you covers ground without getting further away. Closer than **Pearl back beyond** they're still in
+     * reach, so the player's own slot is the better place to be. Measured across the ground: an anchor's own knock-up
+     * is mostly straight up. With no opponent to measure (Auto Safe Anchor is for you, not them), the pearl is used;
+     * with an opponent who is gone, it isn't needed.
+     */
+    private boolean opponentMovedAway() {
+        double beyond = pearlBackRange.get();
+        if (beyond <= 0) return true; // 0: always the pearl
+        LivingEntity who = backWho;
+        Vec3 from = backWhere;
+        if (who == null || from == null || mc.player == null) return true;
+        if (!who.isAlive() || who.isRemoved() || who.level() != mc.level) return false;
+        double dx = who.getX() - from.x;
+        double dz = who.getZ() - from.z;
+        if (Math.sqrt(dx * dx + dz * dz) <= beyond) return false;
+        double px = who.getX() - mc.player.getX();
+        double pz = who.getZ() - mc.player.getZ();
+        return Math.sqrt(px * px + pz * pz) > beyond;
     }
 
     // =====================================================================================================
@@ -1212,10 +1318,15 @@ public abstract class AnchorSequence extends Module {
                 && stack.getUseAnimation() == ItemUseAnimation.NONE;
     }
 
-    /** A configured delay plus the random extra, spread uniformly or around half of it. */
+    /**
+     * A configured delay plus, when its chance passes, the random extra: spread uniformly or around half of it.
+     * The chance is rolled again for every delay, so lowering it thins the extra out instead of making it smaller.
+     */
     protected final int delay(NumberSetting base) {
         int extra = randomExtra.intValue();
         if (extra <= 0) return base.intValue();
+        int chance = randomExtraChance.intValue();
+        if (chance <= 0 || (chance < 100 && ThreadLocalRandom.current().nextInt(100) >= chance)) return base.intValue();
         int add;
         if (randomMode.is("Gaussian")) {
             add = (int) Math.round(Math.max(0, Math.min(extra, extra / 2.0 + ThreadLocalRandom.current().nextGaussian() * extra / 4.0)));

@@ -137,6 +137,14 @@ public final class CrystalGuard extends Module {
     private boolean holding;
     private int lastDanger = -1000;
     private boolean warned;
+    /** The hotbar slot this module picked last (0-8), so a swap back never undoes the player's own pick. */
+    private int ourSlot = -1;
+    /** When planning for a wall last came back empty: the whole search is not run again every tick. */
+    private int planFailedTick = -100;
+    /** The world the saved slot and view belong to. */
+    private net.minecraft.client.multiplayer.ClientLevel seenLevel;
+    /** The body the saved slot and view belong to (a respawn is a new one, in the same world). */
+    private net.minecraft.client.player.LocalPlayer seenPlayer;
 
     public CrystalGuard() {
         super("Crystal Guard", "Defends you against the opponent's crystals: when a crystal spot near you could hurt you badly, it "
@@ -184,6 +192,11 @@ public final class CrystalGuard extends Module {
         addVisuals("Marks each dangerous spot with its damage, glows the obsidian it's about to place and shows the arc the shield covers.");
     }
 
+    @Override
+    public String warning() {
+        return DEVELOPMENT_NOTE;
+    }
+
     // =====================================================================================================
     // Lifecycle
     // =====================================================================================================
@@ -205,9 +218,14 @@ public final class CrystalGuard extends Module {
         shielding = false;
         pressedUse = false;
         originalSlot = -1;
+        ourSlot = -1;
         viewSaved = false;
         holding = false;
         warned = false;
+        planFailedTick = -100;
+        seenLevel = mc.level;
+        seenPlayer = mc.player;
+        lastYaw = Float.NaN; // the view has to hold still again after an enable, even with settle time 0
     }
 
     @Override
@@ -215,6 +233,7 @@ public final class CrystalGuard extends Module {
         stopShield();
         resetWall();
         giveBack();
+        releaseHands(); // switching the module off by its key must not leave every other module waiting on it
         threats = List.of();
         info = null;
     }
@@ -234,15 +253,59 @@ public final class CrystalGuard extends Module {
 
     @Override
     public void onPreTick() {
-        if (mc.player == null || mc.level == null) return;
+        if (mc.player == null || mc.level == null) {
+            // a death or a disconnect: nothing saved from the old body is put back on the next one
+            stopShield();
+            resetWall();
+            releaseHands();
+            originalSlot = -1;
+            ourSlot = -1;
+            viewSaved = false;
+            threats = List.of();
+            if (MouseSim.active() && !MouseSim.returning()) MouseSim.stop();
+            return;
+        }
+        if (seenLevel != null && mc.level != seenLevel) {
+            // another dimension: the old world's slot and view mean nothing here
+            stopShield();
+            resetWall();
+            releaseHands();
+            originalSlot = -1;
+            ourSlot = -1;
+            viewSaved = false;
+            threats = List.of();
+            potential = List.of();
+            seenLevel = mc.level;
+            if (!InputLock.heldByOther(this) && MouseSim.active() && !MouseSim.returning()) MouseSim.stop();
+            return;
+        }
+        seenLevel = mc.level;
+        if (seenPlayer != null && mc.player != seenPlayer) {
+            // a respawn in the same world: the old body's slot and view must not be put back on the new one
+            stopShield();
+            resetWall();
+            releaseHands();
+            originalSlot = -1;
+            ourSlot = -1;
+            viewSaved = false;
+            threats = List.of();
+            if (!InputLock.heldByOther(this) && MouseSim.active() && !MouseSim.returning()) MouseSim.stop();
+        }
+        seenPlayer = mc.player;
         ticks++;
         track();
+        if (ourSlot >= 0 && InputSim.selectedSlot() != ourSlot) {
+            // the player picked a slot themselves: the hand is theirs, and what they held before means nothing now
+            ourSlot = -1;
+            originalSlot = -1;
+        }
         if (holding && InputLock.lost(this)) { // something the player triggered took the hands: drop what we were doing
             holding = false;
             stopShield();
             resetWall();
             MouseSim.stop();
         }
+        if (!holding) restoreWhenFree(); // a slot and view saved before a loss go back once the hands are free
 
         float hp = mc.player.getHealth() + mc.player.getAbsorptionAmount();
         ExplosionDamage.Reduction red = ExplosionDamage.reduction(mc.player);
@@ -299,7 +362,7 @@ public final class CrystalGuard extends Module {
         boolean placedThreat = threats.stream().anyMatch(Threat::placed);
         int obsidian = countInHotbar(Items.OBSIDIAN);
         boolean mayWall = !respond.is("Shield") && obsidian > 0 && groundStill >= stillTime.intValue() && placed < maxBlocks.intValue()
-                && !mc.player.isUsingItem();
+                && !mc.player.isUsingItem() && ticks - planFailedTick >= 5;
         List<BlockPos> plan = List.of();
         float after = worst;
         if (mayWall) {
@@ -309,9 +372,15 @@ public final class CrystalGuard extends Module {
             Plan p = planWall(foes, red, budget);
             plan = p.cells();
             after = p.after();
+            if (plan.isEmpty()) planFailedTick = ticks; // nothing helps here: don't run the whole search again next tick
         }
+        // the planner rates the worst few spots; a seventh blast still hurts, so it counts against calling this safe
+        if (threats.size() > PLAN_THREATS) after = Math.max(after, threats.get(PLAN_THREATS).damage());
         boolean safeAfter = after < dangerDamage.floatValue() && after < hp;
-        boolean mayShield = !respond.is("Obsidian") && shieldNeeded && shieldAvailable();
+        // eating or drinking is a decision too: don't take the hands and then stand there (a lethal blast still gets the
+        // shield). The guard already declined to interrupt it in startShield; this keeps the lock out of it as well.
+        boolean mayShield = !respond.is("Obsidian") && shieldNeeded && shieldAvailable()
+                && (!mc.player.isUsingItem() || worst >= hp);
         if (!plan.isEmpty() && (safeAfter || !mayShield)) {
             startWall(plan);
             return;
@@ -328,6 +397,7 @@ public final class CrystalGuard extends Module {
                 : placed >= maxBlocks.intValue() ? "block limit reached"
                 : groundStill < stillTime.intValue() ? "moving"
                 : mc.player.isUsingItem() ? "using an item"
+                : mc.options.keyUse.isUnbound() ? "use key unbound"
                 : "no spot for obsidian";
         info = "danger " + Math.round(worst) + ", " + why;
         if (warnings.get() && !warned && (worst >= hp || placedThreat)) {
@@ -371,13 +441,28 @@ public final class CrystalGuard extends Module {
 
     private void giveBack() {
         if (mc.player == null) return;
-        if (originalSlot >= 0 && swapBack.get() && InputSim.selectedSlot() != originalSlot) InputSim.selectSlot(originalSlot);
+        if (InputLock.heldByOther(this)) return; // another module is working: restoreWhenFree does it later
+        // only a slot this module picked: the player pressing their sword key must never be undone by the swap back
+        if (originalSlot >= 0 && swapBack.get() && ourSlot >= 0 && InputSim.selectedSlot() == ourSlot
+                && InputSim.selectedSlot() != originalSlot) {
+            InputSim.selectSlot(originalSlot);
+        }
         originalSlot = -1;
+        ourSlot = -1;
         if (viewSaved) {
             if (lookBack.get()) MouseSim.returnTo(startYaw, startPitch, profile());
             else if (MouseSim.active() && !MouseSim.returning()) MouseSim.stop();
         }
         viewSaved = false;
+    }
+
+    /** Puts back what was taken (slot, view) once nobody else holds the hands, without keeping the lock. */
+    private void restoreWhenFree() {
+        if (mc.player == null || mc.screen != null) return;
+        if (originalSlot < 0 && !viewSaved) return;
+        if (InputLock.heldByOther(this) || !InputLock.tryClaim(this)) return;
+        giveBack();
+        InputLock.release(this);
     }
 
     private void saveState() {
@@ -431,7 +516,8 @@ public final class CrystalGuard extends Module {
 
     private List<Player> foes() {
         List<Player> out = new ArrayList<>();
-        for (LivingEntity e : Targets.find(targetRange.get(), false, false, false, ignoreNames.get()).list()) {
+        // creative players are attackers too: their crystals hurt you even though an aura can't hurt them
+        for (LivingEntity e : Targets.find(targetRange.get(), false, true, false, ignoreNames.get()).list()) {
             if (e instanceof Player pl) out.add(pl);
         }
         return out;
@@ -465,8 +551,8 @@ public final class CrystalGuard extends Module {
             float d = ExplosionDamage.damage(mc.player, c.position(), ExplosionDamage.CRYSTAL_POWER, null, null, red);
             if (dangerous(d, hp)) out.add(new Threat(c.position(), BlockPos.containing(c.position()).below(), d, true));
         }
-        // spots they could use; walking the box costs, so every other tick
-        if (ticks - potentialTick >= 2) {
+        // spots they could use; walking the box costs, so every third tick (standing crystals are checked every tick)
+        if (ticks - potentialTick >= 3) { // 6.7 Hz is enough for spots they haven't placed yet; standing crystals are checked every tick
             potential = potentialSpots(foes, red, hp, reach);
             potentialTick = ticks;
         }
@@ -534,8 +620,8 @@ public final class CrystalGuard extends Module {
         AABB box = new AABB(cell);
         for (Entity e : entities) if (e.blocksBuilding && e.getBoundingBox().intersects(box)) return false;
         for (Direction d : Direction.values()) {
-            BlockState n = mc.level.getBlockState(cell.relative(d));
-            if (!n.isAir() && !n.canBeReplaced()) return true;
+            // a face they can actually place against: not water, not a chest or a door that a right click would use
+            if (PlaceRules.clickableSolid(mc.level.getBlockState(cell.relative(d)))) return true;
         }
         return false;
     }
@@ -799,6 +885,7 @@ public final class CrystalGuard extends Module {
     private Click useOn(int slot, BlockPos block, Direction face) {
         if (InputSim.selectedSlot() != slot) {
             InputSim.selectSlot(slot);
+            ourSlot = slot;
             swapTick = ticks;
         }
         boolean onIt = Crosshair.hits(Crosshair.current(), block, face);
@@ -835,6 +922,8 @@ public final class CrystalGuard extends Module {
     }
 
     private void startShield() {
+        // a gapple or a potion is a decision too: only a blast that could kill interrupts it
+        if (mc.player.isUsingItem() && worst < mc.player.getHealth() + mc.player.getAbsorptionAmount()) return;
         saveState();
         resetWall();
         int slot;
@@ -845,7 +934,10 @@ public final class CrystalGuard extends Module {
             slot = slotOf(Items.SHIELD);
         }
         if (slot < 0) return;
-        if (InputSim.selectedSlot() != slot) InputSim.selectSlot(slot);
+        if (InputSim.selectedSlot() != slot) {
+            InputSim.selectSlot(slot);
+            ourSlot = slot;
+        }
         shielding = true;
         raiseTick = ticks;
         shieldYaw = Float.NaN;
@@ -871,11 +963,13 @@ public final class CrystalGuard extends Module {
         float yaw = mc.player.getYRot();
         float want = GuardMath.bestYaw(dirs, weights, yaw, SHIELD_MARGIN);
         shieldYaw = want;
-        if (Math.abs(GuardMath.wrap(want - yaw)) > 2) {
-            // keep the crosshair off anything a right click would open (a chest, a door): look a little up if needed
-            float pitch = mc.player.getXRot();
-            if (Crosshair.current() instanceof BlockHitResult b && b.getType() == HitResult.Type.BLOCK
-                    && AnchorSequence.isClickable(mc.level.getBlockState(b.getBlockPos()))) pitch = -20;
+        boolean turning = Math.abs(GuardMath.wrap(want - yaw)) > 2;
+        // keep the crosshair off anything a right click would open (a chest, a door) whether or not the view is turning:
+        // the shield's use key is held down, and one click on a chest drops it to the screen
+        float pitch = mc.player.getXRot();
+        if (Crosshair.current() instanceof BlockHitResult b && b.getType() == HitResult.Type.BLOCK
+                && AnchorSequence.isClickable(mc.level.getBlockState(b.getBlockPos()))) pitch = -20;
+        if (turning || pitch != mc.player.getXRot()) {
             MouseSim.aim(want, pitch, profile(), false);
         } else if (MouseSim.active() && !MouseSim.returning()) {
             MouseSim.stop();
@@ -959,7 +1053,7 @@ public final class CrystalGuard extends Module {
 
     @Override
     public void onRenderOverlay(dev.erebus.client.gui.Ui ui) {
-        if (!showDanger.get() || !visuals() || threats.isEmpty() || mc.options.hideGui) return;
+        if (!showDanger.get() || !visuals() || threats.isEmpty() || mc.options.hideGui || mc.player == null) return;
         Threat t = threats.get(0);
         float hp = mc.player.getHealth() + mc.player.getAbsorptionAmount();
         String state = shielding ? "Shield up" : (!wall.isEmpty() || pending != null) ? "Walling" : t.damage() >= hp ? "Lethal" : "Danger";

@@ -77,16 +77,18 @@ public final class HudEditorScreen extends UiScreen {
         int bh = 16;
         int gap = 3;
         int margin = 6;
-        int titleW = font.width("HUD editor") + 16 <= width - 24 ? font.width("HUD editor") + 16 : 0;
-        int resetW = font.width("Reset") + 14;
-        int doneW = font.width("Done") + 18;
+        // measured through Text, not font: the toolbar is drawn in Erebus Sans when the theme's font is on
+        int titleW = dev.erebus.client.render.font.Text.width("HUD editor", true) + 16 <= width - 24
+                ? dev.erebus.client.render.font.Text.width("HUD editor", true) + 16 : 0;
+        int resetW = dev.erebus.client.render.font.Text.width("Reset") + 14;
+        int doneW = dev.erebus.client.render.font.Text.width("Done") + 18;
         int maxRight = width - margin;
         // presets, reset and done wrap onto another row instead of running off a narrow window
         int count = presets.size() + 2;
         int[] widths = new int[count];
         int[] xs = new int[count];
         int[] ys = new int[count];
-        for (int i = 0; i < presets.size(); i++) widths[i] = font.width(presets.get(i)) + 14;
+        for (int i = 0; i < presets.size(); i++) widths[i] = dev.erebus.client.render.font.Text.width(presets.get(i)) + 14;
         widths[count - 2] = resetW;
         widths[count - 1] = doneW;
         int row = 0;
@@ -204,6 +206,8 @@ public final class HudEditorScreen extends UiScreen {
 
     /** Small squares on the four corners of the outline: grab one to resize. */
     private static void handles(Ui ui, HudElement e) {
+        // the same size rule as gripAt: a tiny element is dragged, not resized by a corner, so it shows no handles
+        if (e.width < HANDLE_REACH * 3 || e.height < HANDLE_REACH * 3) return;
         int x0 = e.x - 2, y0 = e.y - 2, x1 = e.x + e.width + 1, y1 = e.y + e.height + 1;
         int fill = ui.theme.accent();
         for (int[] c : new int[][]{{x0, y0}, {x1, y0}, {x0, y1}, {x1, y1}}) {
@@ -230,6 +234,8 @@ public final class HudEditorScreen extends UiScreen {
         for (int i = all.size() - 1; i >= 0; i--) {
             HudElement e = all.get(i);
             if (!e.isEnabled() || e.width <= 0 || e.height <= 0) continue;
+            // too small to grab a corner without covering the whole element: drag it instead, or scroll / + and -
+            if (e.width < HANDLE_REACH * 3 || e.height < HANDLE_REACH * 3) continue;
             int x0 = e.x - 2, y0 = e.y - 2, x1 = e.x + e.width + 1, y1 = e.y + e.height + 1;
             boolean nearL = Math.abs(mx - x0) <= HANDLE_REACH, nearR = Math.abs(mx - x1) <= HANDLE_REACH;
             boolean nearT = Math.abs(my - y0) <= HANDLE_REACH, nearB = Math.abs(my - y1) <= HANDLE_REACH;
@@ -353,6 +359,11 @@ public final class HudEditorScreen extends UiScreen {
     @Override
     public boolean mouseScrolled(double x, double y, double scrollX, double scrollY) {
         if (dragging == null && resizing == null && scrollY != 0) {
+            // the toolbar floats over the elements: scrolling on it shouldn't resize what's underneath
+            if (!toolbarHidden && !toolbar.isEmpty()) {
+                var bar = toolbar.get(0);
+                if (x >= bar.x && x < bar.x + bar.width && y >= bar.y && y < bar.y + bar.height) return false;
+            }
             Grip grip = gripAt(x, y);
             HudElement e = grip != null ? grip.e : elementAt(x, y);
             if (e != null) {

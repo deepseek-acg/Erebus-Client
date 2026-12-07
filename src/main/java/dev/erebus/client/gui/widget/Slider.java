@@ -29,10 +29,10 @@ public final class Slider extends Widget {
         shown.target((float) fraction.getAsDouble());
         float f = dragging ? shown.target() : shown.update(ui.dt);
         if (dragging) shown.snap(f);
-        int ty = y + height / 2 - 2;
-        ui.round(x, ty, width, 4, 2, ui.theme.track());
+        int ty = y + (height - 3) / 2;
+        ui.round(x, ty, width, 3, 2, ui.theme.track());
         int filled = Math.round(width * f);
-        ui.round(x, ty, Math.max(4, filled), 4, 2, ui.theme.accent());
+        ui.round(x, ty, Math.max(4, filled), 3, 2, ui.theme.accent());
         int knob = hot ? 10 : 8;
         int kx = x + filled - knob / 2;
         kx = Math.max(x - 1, Math.min(x + width - knob + 1, kx));

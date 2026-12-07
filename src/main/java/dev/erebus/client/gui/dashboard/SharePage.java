@@ -7,6 +7,7 @@ import dev.erebus.client.gui.widget.Button;
 import dev.erebus.client.gui.widget.Container;
 import dev.erebus.client.gui.widget.ContextMenu;
 import dev.erebus.client.gui.widget.Drawable;
+import dev.erebus.client.gui.widget.ListRow;
 import dev.erebus.client.gui.widget.ScrollPanel;
 import dev.erebus.client.gui.widget.SettingsBuilder;
 import dev.erebus.client.notify.Notifications;
@@ -42,11 +43,6 @@ public final class SharePage extends Page {
         return "Share settings";
     }
 
-    @Override
-    public Icon icon() {
-        return Icon.COPY;
-    }
-
     /** The options as the page's switches set them. */
     static SettingsShare.Options options() {
         ClientSettings c = Erebus.client();
@@ -61,24 +57,33 @@ public final class SharePage extends Page {
 
     @Override
     public void build(Container root, int x, int y, int w, int h) {
-        int lx = x + 8;
-        int lw = DashboardScreen.LIST - 16;
+        int lx = DashboardScreen.cardX(x);
+        int lw = DashboardScreen.cardWidth();
         int cy = SettingsBuilder.section(root, "Give", lx, y + 10, lw);
-        root.add(new Button(lx, cy, lw, 18, "Copy to clipboard", Button.Style.PRIMARY, this::copy).icon(Icon.COPY));
-        root.add(new Button(lx, cy + 22, lw, 18, "Save to a file", Button.Style.SECONDARY, this::saveFile).icon(Icon.DROP));
-        cy = SettingsBuilder.section(root, "Take", lx, cy + 50, lw);
-        root.add(new Button(lx, cy, lw, 18, "Import from clipboard", Button.Style.SECONDARY, () ->
-                load(SettingsShare.read(Minecraft.getInstance().keyboardHandler.getClipboard(), "the clipboard"))).icon(Icon.PLUS));
-        final int menuY = cy + 40;
-        root.add(new Button(lx, cy + 22, lw, 18, "Import a file", Button.Style.SECONDARY, () -> fileMenu(lx, menuY)).icon(Icon.PLUS));
-        root.add(new Button(lx, cy + 50, lw, 18, "Open shared folder", Button.Style.GHOST, () -> {
+        root.add(new ListRow(lx, cy, lw, ListRow.CARD_HEIGHT, "Copy to clipboard", () -> false, null, this::copy, null)
+                .icon(Icon.COPY).detail(() -> "One line to share").chevron());
+        cy += ListRow.CARD_PITCH;
+        root.add(new ListRow(lx, cy, lw, ListRow.CARD_HEIGHT, "Save to a file", () -> false, null, this::saveFile, null)
+                .icon(Icon.DROP).detail(() -> "config/erebus/shared").chevron());
+        cy += ListRow.CARD_PITCH + 12;
+        cy = SettingsBuilder.section(root, "Take", lx, cy, lw);
+        root.add(new ListRow(lx, cy, lw, ListRow.CARD_HEIGHT, "Import from clipboard", () -> false, null,
+                () -> load(SettingsShare.read(Minecraft.getInstance().keyboardHandler.getClipboard(), "the clipboard")), null)
+                .icon(Icon.PLUS).detail(() -> "Paste a share").chevron());
+        cy += ListRow.CARD_PITCH;
+        int menuY = cy + ListRow.CARD_HEIGHT + 4;
+        root.add(new ListRow(lx, cy, lw, ListRow.CARD_HEIGHT, "Import a file", () -> false, null,
+                () -> fileMenu(lx, menuY), null)
+                .icon(Icon.PLUS).detail(() -> "Newest 20 files").chevron());
+        cy += ListRow.CARD_PITCH;
+        root.add(new ListRow(lx, cy, lw, ListRow.CARD_HEIGHT, "Open shared folder", () -> false, null, () -> {
             try {
                 java.nio.file.Files.createDirectories(SettingsShare.folder());
             } catch (java.io.IOException ignored) {
                 // the file manager shows the config folder's error itself
             }
             Util.getPlatform().openPath(SettingsShare.folder());
-        }));
+        }, null).icon(Icon.MAP).detail(() -> "Browse files").chevron());
 
         int paneX = x + DashboardScreen.LIST + 1;
         ScrollPanel pane = screen.listPanel(root, paneX, y + 1, w - DashboardScreen.LIST - 2, h - 2).key("share");
@@ -119,7 +124,8 @@ public final class SharePage extends Page {
             }));
             py += lh + 2;
         }
-        Set<SettingsShare.Part> missing = EnumSet.copyOf(options().parts());
+        Set<SettingsShare.Part> missing = EnumSet.noneOf(SettingsShare.Part.class);
+        missing.addAll(options().parts()); // copyOf(Collection) throws on an empty set: every share switch can be off
         missing.removeAll(s.present());
         if (!s.backup && !missing.isEmpty()) {
             StringBuilder b = new StringBuilder("It has no ");
@@ -189,7 +195,16 @@ public final class SharePage extends Page {
     private void apply() {
         SettingsShare.Share s = pending;
         if (s == null) return;
-        SettingsShare.Result r = SettingsShare.apply(s, options());
+        SettingsShare.Result r;
+        try {
+            r = SettingsShare.apply(s, options());
+        } catch (RuntimeException e) {
+            // a part that broke must not escape into the click handler; the backup saved before it is on disk
+            Notifications.info("Import failed", "Your settings are in config/erebus/shared as the backup saved before it: " + e);
+            pending = null;
+            screen.rebuild();
+            return;
+        }
         if (r.problem() != null) {
             Notifications.info("Nothing imported", r.problem());
             return;
@@ -197,7 +212,7 @@ public final class SharePage extends Page {
         pending = null;
         // the full backup name is in the folder (and the import menu): the toast stays short enough to read
         Notifications.success(s.backup ? "Settings restored" : "Settings imported", describe(EnumSet.copyOf(r.applied()))
-                + " · backup saved");
+                + " · backup saved" + (r.note() == null ? "" : " · " + r.note()));
         screen.rebuild();
     }
 

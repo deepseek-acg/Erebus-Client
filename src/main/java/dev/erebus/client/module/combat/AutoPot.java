@@ -1,5 +1,6 @@
 package dev.erebus.client.module.combat;
 
+import dev.erebus.client.input.Crosshair;
 import dev.erebus.client.input.CursorLock;
 import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
@@ -33,8 +34,11 @@ import net.minecraft.world.level.block.AbstractCauldronBlock;
 import net.minecraft.world.level.block.AnvilBlock;
 import net.minecraft.world.level.block.CakeBlock;
 import net.minecraft.world.level.block.CartographyTableBlock;
+import net.minecraft.world.level.block.ComparatorBlock;
 import net.minecraft.world.level.block.ComposterBlock;
 import net.minecraft.world.level.block.CraftingTableBlock;
+import net.minecraft.world.level.block.DaylightDetectorBlock;
+import net.minecraft.world.level.block.DragonEggBlock;
 import net.minecraft.world.level.block.FlowerPotBlock;
 import net.minecraft.world.level.block.GrindstoneBlock;
 import net.minecraft.world.level.block.LeverBlock;
@@ -131,6 +135,8 @@ public final class AutoPot extends Module {
     private final List<int[]> moves = new ArrayList<>();
     private int[] move;
     private int originalSlot = -1;
+    /** The hotbar slot this module picked last, so a swap back never undoes the player's own pick. */
+    private int ourSlot = -1;
     private boolean turned;
     private float startYaw, startPitch;
     private float aimYaw, aimPitch;
@@ -285,6 +291,8 @@ public final class AutoPot extends Module {
         rolledRefresh.clear();
         buffBackoff.clear();
         cooldownUntil = 0;
+        why = null;
+        ourSlot = -1;
     }
 
     @Override
@@ -299,6 +307,11 @@ public final class AutoPot extends Module {
         int n = count(healKind);
         String s = n + (n == 1 ? " pot" : " pots");
         return why != null ? s + " · " + why : s;
+    }
+
+    @Override
+    public String warning() {
+        return DEVELOPMENT_NOTE;
     }
 
     // =====================================================================================================
@@ -396,7 +409,9 @@ public final class AutoPot extends Module {
         queue.clear();
         moves.clear();
         if (healNeeded()) {
-            ItemStack best = bestStack(healKind, 0, 36);
+            // what the hotbar really holds: a stronger potion in the inventory can't be counted for a throw from here
+            ItemStack best = bestStack(healKind, 0, 9);
+            if (best == null) best = bestStack(healKind, 9, 36);
             if (best != null) {
                 int each = PotMath.heal(amplifier(best, healKind), 1.0);
                 double h = hp();
@@ -435,6 +450,7 @@ public final class AutoPot extends Module {
             return;
         }
         originalSlot = InputSim.selectedSlot();
+        ourSlot = -1;
         turned = false;
         thrownThisGo = 0;
         midGoRefills = 0;
@@ -603,7 +619,12 @@ public final class AutoPot extends Module {
             return;
         }
         KeyMapping key = mc.options.keyHotbarSlots[move[1]];
-        if (!InputSim.pressInScreen(key)) why = "bind hotbar keys";
+        if (!InputSim.pressInScreen(key)) {
+            why = "bind hotbar keys";
+            finish(true); // no key, no move: don't keep the inventory open for one that can never press
+            return;
+        }
+        ourSlot = move[1];
         CursorLock.release(this);
         phase = Phase.NEXT_MOVE;
         wait = Math.max(1, ticks(throwGap));
@@ -675,6 +696,7 @@ public final class AutoPot extends Module {
             return;
         }
         InputSim.selectSlot(slot);
+        ourSlot = slot;
         // the slot change reaches the server at the end of this tick: throw from a later one
         wait = Math.max(2, ticks(switchPause) + 1);
     }
@@ -708,8 +730,10 @@ public final class AutoPot extends Module {
         }
         float from = Math.min(throwFrom.floatValue(), aimPitch - 0.5f);
         if (!PotMath.lowEnough(mc.player.getXRot(), from)) return;
-        HitResult hit = mc.hitResult;
+        // the pick the click is resolved against is this tick's, made after our turn: sample it now, not last tick's
+        HitResult hit = Crosshair.current();
         if (hit != null && hit.getType() == HitResult.Type.ENTITY) { // a click would use the entity: look past it
+            if (!MouseSim.settled()) return; // wait for the turn before adding another offset, or it spirals
             aimYaw += (ThreadLocalRandom.current().nextBoolean() ? 1 : -1) * 35f;
             return;
         }
@@ -778,7 +802,10 @@ public final class AutoPot extends Module {
         CursorLock.release(this);
         letGoOfSlots();
         if (giveBack && mc.player != null) {
-            if (swapBack.get() && originalSlot >= 0 && mc.screen == null) InputSim.selectSlot(originalSlot);
+            if (swapBack.get() && originalSlot >= 0 && ourSlot >= 0 && InputSim.selectedSlot() == ourSlot
+                    && InputSim.selectedSlot() != originalSlot && mc.screen == null) {
+                InputSim.selectSlot(originalSlot); // only a slot this module picked, never the player's own
+            }
             if (turned) {
                 if (lookBack.get()) MouseSim.returnTo(startYaw, startPitch, backProfile, 0);
                 else if (MouseSim.aimingAt(aimYaw, aimPitch)) MouseSim.stop();
@@ -793,6 +820,7 @@ public final class AutoPot extends Module {
         turned = false;
         aimSince = 0;
         originalSlot = -1;
+        ourSlot = -1;
         thrownThisGo = 0;
         phase = Phase.IDLE;
         cooldownUntil = System.currentTimeMillis() + Math.round(gaussMs(cooldown));
@@ -809,6 +837,8 @@ public final class AutoPot extends Module {
      * is in hand every four ticks on its own, a potion included. It goes back to the player's real key state after.
      */
     private void holdBackUse() {
+        // while you're eating or blocking the use key IS the item use: putting it up would cancel the shield or the eat
+        if (mc.player != null && mc.player.isUsingItem()) return;
         if (mc.options.keyUse.isDown()) {
             mc.options.keyUse.setDown(false);
             useHeldBack = true;
@@ -923,7 +953,8 @@ public final class AutoPot extends Module {
         return b instanceof LeverBlock || b instanceof RepeaterBlock || b instanceof NoteBlock || b instanceof RespawnAnchorBlock
                 || b instanceof CakeBlock || b instanceof CraftingTableBlock || b instanceof AnvilBlock || b instanceof GrindstoneBlock
                 || b instanceof StonecutterBlock || b instanceof LoomBlock || b instanceof CartographyTableBlock
-                || b instanceof AbstractCauldronBlock || b instanceof ComposterBlock || b instanceof FlowerPotBlock;
+                || b instanceof AbstractCauldronBlock || b instanceof ComposterBlock || b instanceof FlowerPotBlock
+                || b instanceof DragonEggBlock || b instanceof ComparatorBlock || b instanceof DaylightDetectorBlock;
     }
 
     // =====================================================================================================

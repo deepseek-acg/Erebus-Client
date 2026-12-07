@@ -2,7 +2,6 @@ package dev.erebus.client.gui.dashboard;
 
 import dev.erebus.client.gui.widget.Container;
 import dev.erebus.client.gui.widget.TerminalView;
-import dev.erebus.client.render.font.Icon;
 
 /**
  * Client &gt; Terminal: commands for checking and debugging the client (see {@link dev.erebus.client.terminal.Terminal}).
@@ -21,11 +20,6 @@ public final class TerminalPage extends Page {
     @Override
     public String label() {
         return "Terminal";
-    }
-
-    @Override
-    public Icon icon() {
-        return Icon.CHEVRON_RIGHT;
     }
 
     @Override

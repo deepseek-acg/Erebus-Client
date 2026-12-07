@@ -2,12 +2,12 @@ package dev.erebus.client.gui.dashboard;
 
 import dev.erebus.client.gui.widget.Button;
 import dev.erebus.client.gui.widget.Container;
-import dev.erebus.client.gui.widget.Glide;
 import dev.erebus.client.gui.widget.ListRow;
 import dev.erebus.client.gui.widget.ScrollPanel;
 import dev.erebus.client.gui.widget.SettingsBuilder;
 import dev.erebus.client.macro.Macro;
 import dev.erebus.client.macro.Macros;
+import dev.erebus.client.module.Module;
 import dev.erebus.client.notify.Notifications;
 import dev.erebus.client.render.font.Icon;
 import dev.erebus.client.setting.KeybindSetting;
@@ -19,6 +19,9 @@ import java.util.List;
  * (like the HUD page's editor, or the map opening fullscreen). The list itself can turn a macro on or off and run it.
  */
 public final class MacroEditorPage extends Page {
+    /** The page's id, also what the full-screen editor files its pick under. */
+    public static final String ID = "macros";
+
     private Macro selected;
 
     public MacroEditorPage(DashboardScreen screen) {
@@ -27,17 +30,12 @@ public final class MacroEditorPage extends Page {
 
     @Override
     public String id() {
-        return "macros";
+        return ID;
     }
 
     @Override
     public String label() {
         return "Macro Editor";
-    }
-
-    @Override
-    public Icon icon() {
-        return Icon.GRID;
     }
 
     @Override
@@ -59,30 +57,32 @@ public final class MacroEditorPage extends Page {
         else DashboardScreen.PICKED.put(id(), selected.name);
 
         // the macros, in the list column (right click turns one on or off, like a module)
-        int lx = x + 6;
-        int lw = DashboardScreen.LIST - 12;
+        int lx = DashboardScreen.cardX(x);
+        int lw = DashboardScreen.cardWidth();
         if (all.isEmpty()) {
-            screen.emptyState(root, lx, y + 6, lw, h - 12, Icon.GRID, "No macros yet",
+            screen.emptyState(root, lx, y + 8, DashboardScreen.LIST - 16, h - 14, Icon.GRID, "No macros yet",
                     "Open the editor and build one: a key, then the steps it runs.");
         } else {
-            ScrollPanel list = screen.listPanel(root, lx, y + 6, lw, h - 12).key("macros-list");
-            int ry = y + 6;
-            Glide glide = list.add(new Glide("macros", lx, ry, lw, 20));
+            ScrollPanel list = screen.cardList(root, x, y + 8, h - 14, "macros-list");
+            int ry = y + 8;
             for (Macro m : all) {
-                if (m == selected) glide.at(ry);
                 final Macro row = m;
-                list.add(new ListRow(lx, ry, lw, 20, m.displayName(), () -> row == selected, () -> row.enabled,
+                list.add(new ListRow(lx, ry, lw, ListRow.CARD_HEIGHT, m.displayName(), () -> row == selected,
+                        () -> row.enabled,
                         () -> {
                             selected = row;
                             DashboardScreen.PICKED.put(id(), row.name);
                             screen.rebuild();
-                        }, () -> Macros.toggle(row)).glided()
-                        .trailing(() -> row.triggerSummary() != null ? row.trigger == Macro.Trigger.INTERVAL ? "timer" : "event"
-                                : row.key >= 0 ? KeybindSetting.keyName(row.key) : row.stepCount())
-                        .tooltip(row.stepCount() + " · left click to pick it, right click to turn it on or off."));
-                ry += 21;
+                        }, () -> Macros.toggle(row))
+                        .icon(Icon.TARGET)
+                        .detail(() -> row.triggerSummary() != null ? row.triggerSummary()
+                                : row.key >= 0 ? KeybindSetting.keyName(row.key) : null)
+                        .trailing(() -> String.valueOf(row.stepCount()))
+                        .tooltip(row.stepCount() + " steps · left click to pick it, right click to turn it on or off."));
+                ry += ListRow.CARD_PITCH;
             }
-            list.add(new Button(lx, ry + 2, lw, 18, "New macro", Button.Style.SECONDARY, () -> {
+            ry += 6;
+            list.add(new ListRow(lx, ry, lw, ListRow.CARD_HEIGHT, "New macro", () -> false, null, () -> {
                 Macro created = Macros.create();
                 if (created == null) {
                     Notifications.info("Macro Editor", "The editor keeps at most " + Macro.COUNT_MAX + " macros.");
@@ -91,9 +91,11 @@ public final class MacroEditorPage extends Page {
                 selected = created;
                 DashboardScreen.PICKED.put(id(), created.name);
                 screen.rebuild();
-            }).icon(Icon.PLUS));
-            list.add(new Button(lx, ry + 23, lw, 18, "Duplicate", Button.Style.SECONDARY, this::duplicate)
-                    .icon(Icon.COPY));
+            }, null).icon(Icon.PLUS).detail(() -> "Key or event, then steps").chevron());
+            ry += ListRow.CARD_PITCH;
+            list.add(new ListRow(lx, ry, lw, ListRow.CARD_HEIGHT, "Duplicate picked macro", () -> false, null,
+                    this::duplicate, null).icon(Icon.COPY)
+                    .detail(() -> selected == null ? "No macro picked" : selected.displayName()).chevron());
         }
 
         // the page: what the editor is, then the picked macro and the way in
@@ -112,6 +114,7 @@ public final class MacroEditorPage extends Page {
         py = screen.paragraph(pane, px, py, pw, "It opens fullscreen, like the map, as a list or a node graph you drag "
                 + "steps around in, or in ELI5 mode as colorful blocks that snap together. Macros save to "
                 + "config/erebus/macros.json, and copy to the clipboard or a file to share.");
+        py = screen.warning(pane, px, py, pw, Module.DEVELOPMENT_NOTE);
         pane.add(new Button(px, py, Math.min(pw, 170), 22, "Open editor", Button.Style.PRIMARY,
                 () -> screen.openMacroEditor(selected)).icon(Icon.GRID));
         py += 30;
@@ -127,13 +130,12 @@ public final class MacroEditorPage extends Page {
             ui.textBold(ui.ellipsize(m.displayName(), self.width), self.x, self.y, ui.theme.text());
             String when = m.triggerSummary();
             String detail = m.stepCount() + " · " + (when != null ? when : m.key >= 0 ? KeybindSetting.keyName(m.key) : "no key");
-            if (m.repeat) detail += " · repeat";
-            ui.text(detail, self.x, self.y + 13, ui.theme.dim());
+            if (m.repeat && m.trigger == Macro.Trigger.KEY) detail += " · repeat";
+            ui.text(ui.ellipsize(detail, self.width), self.x, self.y + 13, ui.theme.dim());
             ui.text(m.enabled ? "On" : "Off", self.x, self.y + 25, ui.theme.dim());
         }));
         py += 42;
         pane.add(new Button(px, py, Math.min(pw, 120), 18, "Run now", Button.Style.SECONDARY, () -> {
-            if (!m.enabled) Macros.toggle(m); // running it means it is on, so the dot matches what happens
             Macros.request(m);
             screen.onClose();
         }).icon(Icon.CHECK));

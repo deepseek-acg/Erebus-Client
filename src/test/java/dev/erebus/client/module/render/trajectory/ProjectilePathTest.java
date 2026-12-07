@@ -1,0 +1,206 @@
+package dev.erebus.client.module.render.trajectory;
+
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** Pure: the launch and the tick-by-tick flight as the game runs them (1.21.11). */
+class ProjectilePathTest {
+    private static final ProjectilePath.World AIR = new ProjectilePath.World() {
+        @Override
+        public double hit(double fx, double fy, double fz, double tx, double ty, double tz) {
+            return -1;
+        }
+
+        @Override
+        public boolean water(double x, double y, double z) {
+            return false;
+        }
+    };
+
+    private static final ProjectilePath.World WET = new ProjectilePath.World() {
+        @Override
+        public double hit(double fx, double fy, double fz, double tx, double ty, double tz) {
+            return -1;
+        }
+
+        @Override
+        public boolean water(double x, double y, double z) {
+            return true;
+        }
+    };
+
+    @Test
+    void launchFollowsTheView() {
+        double[] ahead = ProjectilePath.launch(0, 0, 0, 3, 0, 0, 0, true);
+        assertEquals(0, ahead[0], 1e-9);
+        assertEquals(0, ahead[1], 1e-9);
+        assertEquals(3, ahead[2], 1e-9, "yaw 0 looks at +Z");
+
+        double[] up = ProjectilePath.launch(0, -90, 0, 3, 0, 0, 0, true);
+        assertEquals(3, up[1], 1e-9, "pitch -90 looks straight up");
+
+        double[] right = ProjectilePath.launch(90, 0, 0, 3, 0, 0, 0, true);
+        assertEquals(-3, right[0], 1e-9, "yaw 90 looks at -X");
+        assertEquals(0, right[2], 1e-9);
+    }
+
+    @Test
+    void launchAddsTheThrowersMovement() {
+        double[] air = ProjectilePath.launch(0, 0, 0, 1.5, 0.1, 0.2, -0.1, false);
+        assertEquals(0.1, air[0], 1e-9);
+        assertEquals(0.2, air[1], 1e-9, "airborne: the vertical movement is added");
+        assertEquals(1.4, air[2], 1e-9);
+
+        double[] ground = ProjectilePath.launch(0, 0, 0, 1.5, 0.1, 0.2, -0.1, true);
+        assertEquals(0.1, ground[0], 1e-9);
+        assertEquals(0, ground[1], 1e-9, "on the ground the vertical movement isn't added");
+        assertEquals(1.4, ground[2], 1e-9);
+    }
+
+    @Test
+    void pitchOffsetLetsAPotionGoStraightDown() {
+        // a potion's -20° tilts only the vertical part: looking straight down still throws it straight down
+        double[] v = ProjectilePath.launch(35, 90, -20, 0.5, 0, 0, 0, true);
+        assertEquals(0, v[0], 1e-9);
+        assertEquals(-0.5, v[1], 1e-9);
+        assertEquals(0, v[2], 1e-9);
+    }
+
+    @Test
+    void throwableFallsThenDragsThenMoves() {
+        ProjectilePath.Flight flight = ProjectilePath.fly(0, 0, 0, new double[]{0, 0, 1.5}, 1,
+                ProjectilePath.Kind.THROWABLE, AIR);
+        double[] p = flight.path();
+        assertEquals(0, p[3], 1e-12);
+        assertEquals(-0.0297, p[4], 1e-9, "0.03 of fall, then 1% drag");
+        assertEquals(1.485, p[5], 1e-9);
+        assertEquals(1, flight.ticks());
+        assertFalse(flight.landed());
+    }
+
+    @Test
+    void arrowMovesThenDragsThenFalls() {
+        ProjectilePath.Flight flight = ProjectilePath.fly(0, 0, 0, new double[]{0, 0, 1.5}, 2,
+                ProjectilePath.Kind.ARROW, AIR);
+        double[] p = flight.path();
+        assertEquals(1.5, p[5], 1e-12, "the first move is at the full speed");
+        assertEquals(0, p[4], 1e-12, "and does not fall yet");
+        assertEquals(-0.05, p[7], 1e-12, "the fall comes after the move");
+        assertEquals(2.985, p[8], 1e-12);
+    }
+
+    @Test
+    void windChargeFliesFlat() {
+        ProjectilePath.Flight flight = ProjectilePath.fly(0, 0, 0, new double[]{0, 0, 1.5}, 2,
+                ProjectilePath.Kind.WIND_CHARGE, AIR);
+        double[] p = flight.path();
+        assertEquals(1.425, p[5], 1e-9, "5% drag before the move");
+        assertEquals(0, p[4], 1e-12, "no gravity");
+        assertEquals(2.77875, p[8], 1e-9);
+    }
+
+    @Test
+    void waterStartsSlowingAThrowableOnItsSecondTick() {
+        ProjectilePath.Flight flight = ProjectilePath.fly(0, 0, 0, new double[]{0, 0, 1.5}, 2,
+                ProjectilePath.Kind.THROWABLE, WET);
+        double[] p = flight.path();
+        assertEquals(1.485, p[5], 1e-9, "the first tick still drags as air");
+        assertEquals(2.673, p[8], 1e-9, "the cached state is wet for the second tick (20% drag)");
+    }
+
+    @Test
+    void waterStartsSlowingAnArrowOnItsSecondTick() {
+        ProjectilePath.Flight flight = ProjectilePath.fly(0, 0, 0, new double[]{0, 0, 1}, 2,
+                ProjectilePath.Kind.ARROW, WET);
+        double[] p = flight.path();
+        assertEquals(1, p[5], 1e-12, "the first move is at full speed");
+        assertEquals(1.594, p[8], 1e-9, "the second tick keeps 40% before its move");
+    }
+
+    @Test
+    void arrowEnteringWaterKeepsItsSpeedForThatMove() {
+        // water from z = 1 on: the first tick starts dry and ends wet, so it gets the air drag, not water
+        ProjectilePath.World entering = new ProjectilePath.World() {
+            @Override
+            public double hit(double fx, double fy, double fz, double tx, double ty, double tz) {
+                return -1;
+            }
+
+            @Override
+            public boolean water(double x, double y, double z) {
+                return z >= 1;
+            }
+        };
+        ProjectilePath.Flight flight = ProjectilePath.fly(0, 0, 0, new double[]{0, 0, 1}, 2,
+                ProjectilePath.Kind.ARROW, entering);
+        double[] p = flight.path();
+        assertEquals(1, p[5], 1e-12, "no water drag on the move that enters the water");
+        assertEquals(1.594, p[8], 1e-9, "the next tick is in water and keeps 40%");
+    }
+
+    @Test
+    void theWaterStateIsTheOneFromThePreviousTick() {
+        // the first tick ends in water, so the next (leaving) tick still drags as water and gets no air drag
+        ProjectilePath.World leaving = new ProjectilePath.World() {
+            @Override
+            public double hit(double fx, double fy, double fz, double tx, double ty, double tz) {
+                return -1;
+            }
+
+            @Override
+            public boolean water(double x, double y, double z) {
+                return z < 1.2;
+            }
+        };
+        ProjectilePath.Flight flight = ProjectilePath.fly(0, 0, 0, new double[]{0, 0, 0.8}, 2,
+                ProjectilePath.Kind.ARROW, leaving);
+        double[] p = flight.path();
+        assertEquals(0.8, p[5], 1e-12, "the first move is dry, then 1% drag");
+        assertEquals(1.2752, p[8], 1e-9, "the leaving tick keeps 40% and gets no 1%");
+    }
+
+    @Test
+    void tridentKeepsItsSpeedInWater() {
+        ProjectilePath.Flight flight = ProjectilePath.fly(0, 0, 0, new double[]{0, 0, 1.5}, 2,
+                ProjectilePath.Kind.TRIDENT, WET);
+        double[] p = flight.path();
+        assertEquals(1.5, p[5], 1e-12, "the first move is at full speed");
+        assertEquals(2.97015, p[8], 1e-9, "a trident keeps 99% in water");
+    }
+
+    @Test
+    void stopsWhereTheWorldSays() {
+        ProjectilePath.World half = new ProjectilePath.World() {
+            @Override
+            public double hit(double fx, double fy, double fz, double tx, double ty, double tz) {
+                return tz > 1 ? 0.5 : -1;
+            }
+
+            @Override
+            public boolean water(double x, double y, double z) {
+                return false;
+            }
+        };
+        ProjectilePath.Flight flight = ProjectilePath.fly(0, 0, 0, new double[]{0, 0, 1}, 5,
+                ProjectilePath.Kind.WIND_CHARGE, half);
+        assertEquals(2, flight.ticks());
+        assertTrue(flight.landed());
+        double[] p = flight.path();
+        assertEquals(9, p.length, "start, the first tick and the impact");
+        assertEquals(0, p[6], 1e-12);
+        assertEquals(0, p[7], 1e-12);
+        assertEquals(1.40125, p[8], 1e-9);
+    }
+
+    @Test
+    void aClearFlightRunsItsWholeLength() {
+        ProjectilePath.Flight flight = ProjectilePath.fly(0, 0, 0, new double[]{0, 0, 1}, 5,
+                ProjectilePath.Kind.THROWABLE, AIR);
+        assertEquals(5, flight.ticks());
+        assertFalse(flight.landed());
+        assertEquals(18, flight.path().length);
+    }
+}

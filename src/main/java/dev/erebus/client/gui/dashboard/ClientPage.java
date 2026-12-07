@@ -2,15 +2,15 @@ package dev.erebus.client.gui.dashboard;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.erebus.client.Erebus;
-import dev.erebus.client.gui.Ui;
-import dev.erebus.client.gui.widget.Button;
 import dev.erebus.client.gui.widget.Container;
 import dev.erebus.client.gui.widget.Drawable;
+import dev.erebus.client.gui.widget.ListRow;
 import dev.erebus.client.gui.widget.KeybindButton;
 import dev.erebus.client.gui.widget.ScrollPanel;
 import dev.erebus.client.gui.widget.SettingsBuilder;
 import dev.erebus.client.notify.Notifications;
 import dev.erebus.client.setting.KeybindSetting;
+import dev.erebus.client.util.Colors;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.SharedConstants;
@@ -29,38 +29,44 @@ public final class ClientPage extends Page {
     }
 
     @Override
-    public dev.erebus.client.render.font.Icon icon() {
-        return dev.erebus.client.render.font.Icon.SLIDERS;
-    }
-
-    @Override
     public String label() {
         return "Client";
     }
 
     @Override
     public void build(Container root, int x, int y, int w, int h) {
-        int lx = x + 8;
-        int lw = DashboardScreen.LIST - 16;
+        int lx = DashboardScreen.cardX(x);
+        int lw = DashboardScreen.cardWidth();
         String loader = FabricLoader.getInstance().getModContainer("fabricloader")
                 .map(c -> c.getMetadata().getVersion().getFriendlyString()).orElse("?");
         String mc = SharedConstants.getCurrentVersion().name();
         int cy = SettingsBuilder.section(root, "About", lx, y + 10, lw);
-        root.add(new Drawable(lx, cy, lw, 52, (ui, self, mx, my) -> {
-            int ty = self.y;
-            int gw = ui.gradientText("Erebus", self.x, ty, ui.theme.accent(), ui.theme.accent2(), true);
-            ui.text(" " + Erebus.VERSION, self.x + gw, ty, ui.theme.dim());
-            ui.text("Minecraft " + mc, self.x, ty + 14, ui.theme.dim());
-            ui.text("Fabric Loader " + loader, self.x, ty + 26, ui.theme.dim());
-            ui.text(Erebus.modules().all().size() + " modules loaded", self.x, ty + 38, ui.theme.dim());
+        // a one-off info card, kept in step with the card shell ListRow draws for rows
+        root.add(new Drawable(lx, cy, lw, 58, (ui, self, mx, my) -> {
+            int r = ui.rowRadius();
+            ui.round(self.x, self.y, self.width, self.height, r, ui.theme.surface());
+            ui.border(self.x, self.y, self.width, self.height, r, ui.theme.surfaceBorder());
+            int ts = 26, tx = self.x + 7, ty = self.y + 7;
+            ui.round(tx, ty, ts, ts, Math.max(0, r - 1), Colors.withAlpha(ui.theme.accent(), 0x24));
+            ui.icon(dev.erebus.client.render.font.Icon.LOGO, tx + 7, ty + 7, 12, ui.theme.accent());
+            int bx = tx + ts + 9;
+            int by = self.y + 8;
+            int gw = ui.gradientText("Erebus", bx, by, ui.theme.accent(), ui.theme.accent2(), true);
+            ui.text(" " + Erebus.VERSION, bx + gw, by, ui.theme.dim());
+            ui.text("Minecraft " + mc, bx, by + 12, ui.theme.dim());
+            ui.text("Fabric Loader " + loader, bx, by + 24, ui.theme.dim());
+            ui.text(Erebus.modules().all().size() + " modules loaded", bx, by + 36, ui.theme.dim());
         }));
-        cy += 62;
-        root.add(new Button(lx, cy, lw, 18, "Open config folder", Button.Style.SECONDARY, () ->
-                Util.getPlatform().openPath(FabricLoader.getInstance().getConfigDir().resolve("erebus"))));
-        root.add(new Button(lx, cy + 22, lw, 18, "Save settings now", Button.Style.SECONDARY, () -> {
+        cy += 68;
+        root.add(new ListRow(lx, cy, lw, ListRow.CARD_HEIGHT, "Open config folder", () -> false, null,
+                () -> Util.getPlatform().openPath(FabricLoader.getInstance().getConfigDir().resolve("erebus")), null)
+                .icon(dev.erebus.client.render.font.Icon.MAP).detail(() -> "config/erebus").chevron());
+        cy += ListRow.CARD_PITCH;
+        root.add(new ListRow(lx, cy, lw, ListRow.CARD_HEIGHT, "Save settings now", () -> false, null, () -> {
             Erebus.config().save();
             Notifications.success("Settings", "saved");
-        }));
+        }, null).icon(dev.erebus.client.render.font.Icon.CHECK)
+                .detail(() -> "To config/erebus").chevron());
 
         int paneX = x + DashboardScreen.LIST + 1;
         ScrollPanel pane = screen.listPanel(root, paneX, y + 1, w - DashboardScreen.LIST - 2, h - 2).key("client");

@@ -51,6 +51,14 @@ public abstract class HudElement {
     /** The last measured size before scaling: what {@link #draw} lays out in. */
     private int contentW;
     private int contentH;
+    /**
+     * The screen position and scale of the coordinate frame {@link #draw} is drawing in: a point (px, py) it draws is
+     * at ({@link #renderX()} + px * {@link #renderScale()}, {@link #renderY()} + py * {@link #renderScale()}) on screen.
+     * For elements that clip in screen space, which the pose doesn't move.
+     */
+    private int renderX;
+    private int renderY;
+    private float renderScale = 1f;
 
     protected HudElement(String id, String name, String description, boolean enabled,
                          HAnchor h, VAnchor v, int offX, int offY) {
@@ -126,6 +134,21 @@ public abstract class HudElement {
         return contentH;
     }
 
+    /** Screen x of the origin of the frame {@link #draw} is drawing in right now. */
+    public int renderX() {
+        return renderX;
+    }
+
+    /** Screen y of the origin of the frame {@link #draw} is drawing in right now. */
+    public int renderY() {
+        return renderY;
+    }
+
+    /** The scale of the frame {@link #draw} is drawing in right now (1 when not scaled). */
+    public float renderScale() {
+        return renderScale;
+    }
+
     /** Sets the scale and updates the on-screen size to match, without measuring again (for the editor's live resize). */
     public void setScale(double s) {
         scale.set(s);
@@ -161,24 +184,39 @@ public abstract class HudElement {
     public void render(Ui ui, boolean preview) {
         if (width <= 0 || height <= 0) return;
         float s = scale.floatValue();
-        if (Math.abs(s - 1f) < 1e-3) {
-            draw(ui, x, y, preview);
-            return;
-        }
-        // draw at natural size around the origin, scaled into place: elements read width and height while drawing
-        // (backgrounds, right-aligned text), so for the duration those are the natural size too
-        int sw = width, sh = height;
-        width = contentW;
-        height = contentH;
-        ui.g.pose().pushMatrix();
+        int wasX = renderX, wasY = renderY;
+        float wasScale = renderScale;
+        // unscaled, draw() lays out straight on the screen; scaled, its coordinates are those of the translated pose
+        renderX = 0;
+        renderY = 0;
+        renderScale = 1f;
         try {
-            ui.g.pose().translate(x, y);
-            ui.g.pose().scale(s, s);
-            draw(ui, 0, 0, preview);
+            if (Math.abs(s - 1f) < 1e-3) {
+                draw(ui, x, y, preview);
+                return;
+            }
+            renderX = x;
+            renderY = y;
+            renderScale = s;
+            // draw at natural size around the origin, scaled into place: elements read width and height while drawing
+            // (backgrounds, right-aligned text), so for the duration those are the natural size too
+            int sw = width, sh = height;
+            width = contentW;
+            height = contentH;
+            ui.g.pose().pushMatrix();
+            try {
+                ui.g.pose().translate(x, y);
+                ui.g.pose().scale(s, s);
+                draw(ui, 0, 0, preview);
+            } finally {
+                ui.g.pose().popMatrix();
+                width = sw;
+                height = sh;
+            }
         } finally {
-            ui.g.pose().popMatrix();
-            width = sw;
-            height = sh;
+            renderX = wasX;
+            renderY = wasY;
+            renderScale = wasScale;
         }
     }
 

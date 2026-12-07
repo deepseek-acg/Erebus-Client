@@ -11,6 +11,7 @@ import dev.erebus.client.gui.widget.SettingsBuilder;
 import dev.erebus.client.hud.HudElement;
 import dev.erebus.client.hud.HudManager;
 import dev.erebus.client.notify.Notifications;
+import dev.erebus.client.render.font.Icon;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -28,11 +29,6 @@ public final class HudPage extends Page {
     @Override
     public String id() {
         return "hud";
-    }
-
-    @Override
-    public dev.erebus.client.render.font.Icon icon() {
-        return dev.erebus.client.render.font.Icon.GRID;
     }
 
     @Override
@@ -63,30 +59,31 @@ public final class HudPage extends Page {
         if (selected == null) selected = hud.all().get(0);
         DashboardScreen.PICKED.put(id(), selected.name);
 
-        int lx = x + 6;
-        int lw = DashboardScreen.LIST - 12;
-        root.add(new Button(lx, y + 6, lw, 20, "Open HUD editor", Button.Style.PRIMARY, screen::openHudEditor));
-        // the list is longer than the page on a full layout: keep it in its own clipped, scrolling column
-        ScrollPanel list = root.add(new ScrollPanel(lx, y + 32, lw, h - 34).key("hud:list"));
-        int ry = y + 34;
-        dev.erebus.client.gui.widget.Glide glide = list.add(new dev.erebus.client.gui.widget.Glide("list:hud", lx, ry, lw, 20));
+        int lx = DashboardScreen.cardX(x);
+        int lw = DashboardScreen.cardWidth();
+        // the way into the editor stays above the list (which is long enough to scroll on a full layout)
+        root.add(new ListRow(lx, y + 8, lw, ListRow.CARD_HEIGHT, "Open HUD editor", () -> false, null,
+                screen::openHudEditor, null).icon(Icon.GRID)
+                .detail(() -> "Move and resize").chevron());
+        ScrollPanel list = screen.cardList(root, x, y + 52, h - 58, "hud:list");
+        int ry = y + 52;
         int selectedY = -1;
         for (HudElement e : hud.all()) {
-            if (e == selected) {
-                glide.at(ry);
-                selectedY = ry;
-            }
-            list.add(new ListRow(lx, ry, lw, 20, e.name, () -> e == selected, e::isEnabled,
+            if (e == selected) selectedY = ry;
+            list.add(new ListRow(lx, ry, lw, ListRow.CARD_HEIGHT, e.name, () -> e == selected, e::isEnabled,
                     () -> {
                         selected = e;
                         screen.rebuild();
                     },
-                    () -> hud.setEnabled(e, !e.isEnabled())).glided());
-            ry += 21;
+                    () -> hud.setEnabled(e, !e.isEnabled()))
+                    .icon(Icon.GRID)
+                    .detail(() -> e.anchorLabel() + " · " + Math.round(e.scale.get() * 100) + "%")
+                    .tooltip(e.description));
+            ry += ListRow.CARD_PITCH;
         }
         // a remembered selection near the bottom of the list should be visible when the page opens
         if (!revealedSelection) {
-            if (selectedY >= 0) list.ensureVisible(selectedY, 20);
+            if (selectedY >= 0) list.ensureVisible(selectedY, ListRow.CARD_HEIGHT);
             revealedSelection = true;
         }
         ry += 6;

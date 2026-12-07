@@ -119,19 +119,19 @@ public final class InputSim {
     public static boolean pressInScreen(KeyMapping mapping) {
         InputConstants.Key key = KeyBindingHelper.getBoundKeyOf(mapping);
         if (key == null || key.equals(InputConstants.UNKNOWN)) return false;
-        simulating = true; // the module's own press: SlotGuard holds back only the player's
+        simulating++; // the module's own press: SlotGuard holds back only the player's
         try {
             return pressNow(key);
         } finally {
-            simulating = false;
+            simulating--; // a nested press (one that synchronously causes another) must not clear the outer one
         }
     }
 
-    /** Whether the key or button being handled right now is one of {@link #pressInScreen}'s. */
-    private static boolean simulating;
+    /** Depth of {@link #pressInScreen}}'s presses being handled right now. */
+    private static int simulating;
 
     static boolean simulating() {
-        return simulating;
+        return simulating > 0;
     }
 
     private static boolean pressNow(InputConstants.Key key) {
