@@ -1,6 +1,8 @@
 package dev.erebus.client.module.combat;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import dev.erebus.client.debug.Debuggable;
+import dev.erebus.client.debug.Trace;
 import dev.erebus.client.input.Crosshair;
 import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
@@ -81,7 +83,7 @@ import java.util.concurrent.ThreadLocalRandom;
  * way are aimed around rather than clicked, and a click only goes out once the crosshair has stayed on the target
  * long enough that the server already has the view.
  */
-public abstract class AnchorSequence extends Module {
+public abstract class AnchorSequence extends Module implements Debuggable {
     // timing
     protected NumberSetting startDelay;
     protected NumberSetting placeDelay;
@@ -175,6 +177,19 @@ public abstract class AnchorSequence extends Module {
     private int shieldClickTick = -1;
     private int shieldCheckWaits;
     private final Set<BlockPos> failedShields = new HashSet<>();
+
+    // ---- the terminal's recording and counters ----
+    private final Trace trace = new Trace();
+    private int statStarted;
+    private int statCompleted;
+    private int statTicksSum;
+    private int statTicksMin = Integer.MAX_VALUE;
+    private int statTicksMax;
+    /** Per stage, the clicks made and the sum of the sequence tick each was made on. */
+    private final java.util.EnumMap<Stage, int[]> statClicks = new java.util.EnumMap<>(Stage.class);
+    private final java.util.Map<String, Integer> statAborts = new java.util.HashMap<>();
+    // reasons a press couldn't start one, counted per tick refused (a held key is refused every tick)
+    private final java.util.Map<String, Integer> statRefusals = new java.util.HashMap<>();
 
     // ---- input state ----
     private int originalSlot = -1;
@@ -482,6 +497,8 @@ public abstract class AnchorSequence extends Module {
             startPitch = mc.player.getXRot();
         }
         restorePending = false;
+        statStarted++;
+        trace.add("start at " + anchor.toShortString() + (look == null ? "" : ", looking at " + look.getBlockPos().toShortString()));
         rememberBack(visualTarget()); // from here on, how far they've moved is measured against where they started
         anchorPos = anchor;
         lookHit = look;
@@ -572,6 +589,7 @@ public abstract class AnchorSequence extends Module {
                     }
                     if (holdShieldDecision()) return; // asked again next tick
                     if (reckless() || !shieldHelps() || !needsShield()) {
+                        trace.add("no shield: " + (reckless() ? "spamming (key held)" : !shieldHelps() ? "anchor above your feet" : "the blast wouldn't reach you"));
                         stage = Stage.DETONATE;
                         wait = delay(noShieldDelay);
                         continue;
@@ -806,6 +824,10 @@ public abstract class AnchorSequence extends Module {
         }
         if (MouseSim.active() && !MouseSim.returning()) MouseSim.stop(); // the turn is over: the mouse is the player's until the next stage turns it
         actedThisTick = true;
+        statClicks.computeIfAbsent(stage, k -> new int[2])[0]++;
+        statClicks.get(stage)[1] += ticksRunning;
+        trace.add("click " + stage.name().toLowerCase(java.util.Locale.ROOT).replace('_', ' ') + " on tick " + ticksRunning
+                + (sneaking ? ", crouched" : ""));
         aim = null;
         return Action.CLICKED;
     }
@@ -1030,13 +1052,92 @@ public abstract class AnchorSequence extends Module {
     // End
     // =====================================================================================================
 
+    @Override
+    public Trace trace() {
+        return trace;
+    }
+
+    @Override
+    public String traceWhat() {
+        return "each anchor's start, every click with the sequence tick it went out on, shield decisions, and how it ended";
+    }
+
+    @Override
+    public void debugState(Rows out) {
+        out.row("State", isEnabled() ? "on" : "off");
+        if (!sequenceActive()) {
+            out.row("Sequence", "none running" + (restorePending ? " (look back still owed)" : ""));
+        } else {
+            out.row("Sequence", stage.name().toLowerCase(java.util.Locale.ROOT).replace('_', ' ') + ", tick " + ticksRunning
+                    + (wait > 0 ? ", waiting " + wait + " more" : ""));
+            out.row("Anchor", anchorPos.toShortString() + " · " + mc.level.getBlockState(anchorPos).getBlock().getName().getString());
+            out.row("Attempts", "charge " + chargeAttempts + " · shield " + shieldAttempts + " · detonate " + detonateAttempts);
+            if (anchorPos != null) out.row("Settled views", ViewHistory.ticksOn(anchorPos, null, 11) + " ticks on the anchor (Settle time "
+                    + settleTicks.intValue() + " needs " + (settleTicks.intValue() + 1) + ")");
+        }
+        out.row("Timing", "settle " + settleTicks.intValue() + " · stand " + standDelay.intValue() + " · crouch " + sneakDelay.intValue()
+                + " · random extra " + randomExtra.intValue() + " (" + randomExtraChance.intValue() + "%) · detonate retry " + verifyDelay.intValue());
+        String holder = InputLock.holderName();
+        out.row("Hands", holder == null ? "free" : holder);
+    }
+
+    @Override
+    public void debugStats(Rows out) {
+        out.row("Anchors", statStarted + " started · " + statCompleted + " went off");
+        if (statCompleted > 0) {
+            out.row("Ticks each", String.format(java.util.Locale.ROOT, "%.1f on average (fastest %d, slowest %d), start to blast seen",
+                    (double) statTicksSum / statCompleted, statTicksMin, statTicksMax));
+        }
+        if (!statClicks.isEmpty()) {
+            StringBuilder b = new StringBuilder();
+            for (var e : statClicks.entrySet()) {
+                if (b.length() > 0) b.append(" · ");
+                b.append(e.getKey().name().toLowerCase(java.util.Locale.ROOT).replace('_', ' ')).append(' ').append(e.getValue()[0])
+                        .append(String.format(java.util.Locale.ROOT, " (tick %.1f)", (double) e.getValue()[1] / e.getValue()[0]));
+            }
+            out.row("Clicks", b.toString());
+        }
+        if (!statAborts.isEmpty()) out.row("Cancelled", reasons(statAborts));
+        if (!statRefusals.isEmpty()) out.row("Couldn't start", reasons(statRefusals) + " (ticks refused)");
+    }
+
+    private static String reasons(java.util.Map<String, Integer> counts) {
+        StringBuilder b = new StringBuilder();
+        for (var e : counts.entrySet()) {
+            if (b.length() > 0) b.append(" · ");
+            b.append(e.getKey()).append(" ×").append(e.getValue());
+        }
+        return b.toString();
+    }
+
+    @Override
+    public void resetStats() {
+        statStarted = statCompleted = statTicksSum = statTicksMax = 0;
+        statTicksMin = Integer.MAX_VALUE;
+        statClicks.clear();
+        statAborts.clear();
+        statRefusals.clear();
+    }
+
     private void finish() {
+        statCompleted++;
+        statTicksSum += ticksRunning;
+        statTicksMin = Math.min(statTicksMin, ticksRunning);
+        statTicksMax = Math.max(statTicksMax, ticksRunning);
+        trace.add("done: the anchor went off, " + ticksRunning + " ticks from the start");
         endSequence(true);
     }
 
     /** Ends the sequence with a reason shown to the player (when warnings are on). */
     protected final void abort(String reason) {
-        if (stage == Stage.DONE) return; // already ended this tick
+        if (stage == Stage.DONE) { // already ended this tick (or a repeat that couldn't start)
+            trace.add("not started: " + reason);
+            return;
+        }
+        (sequenceActive() ? statAborts : statRefusals).merge(reason, 1, Integer::sum);
+        trace.add(sequenceActive()
+                ? "cancelled: " + reason + " (at " + stage.name().toLowerCase(java.util.Locale.ROOT).replace('_', ' ') + ", tick " + ticksRunning + ")"
+                : "not started: " + reason);
         if (warnings.get() && shouldWarn(reason)) Notifications.push(name, reason, Notifications.Kind.WARNING);
         if (sequenceActive()) endSequence(false);
         else onSequenceEnd(false);

@@ -124,6 +124,21 @@ The **Terminal** page (under Client in the sidebar) is a command line for lookin
 - **Debugging:** `locks` shows which module has the hands (keys and mouse), the cursor in an inventory and your
   slot keys, and whether the camera is being turned; `log [lines]` shows Erebus's latest lines from the game log;
   `version`; `copy` puts the whole screen on the clipboard.
+- **Looking inside a module:** `crystal` (or `ca`), `anchor` (`asa`, Auto Safe Anchor), `anchoraura` (`aa`) and
+  `mace`, or `debug <module>` for any of them, show what that module is doing right now: its state and what it's
+  waiting for, its target, and the numbers it decides on (Crystal Aura: the spot and its damage, the opponent's hurt
+  time and movement, how far the view is off, a break being held; the anchor modules: the sequence's stage, how many
+  ticks the server has had the view, the delays in use; Auto Mace: your fall, the coming hit, the camera). Each takes:
+  - `stats`: counters since you last cleared them. Crystal Aura counts clicks, blasts and the ones that did no damage
+    (they landed in the opponent's hurt time), expected against actual damage, the **ticks between blasts that hurt**
+    (10 is the soonest a full hit lands again, so this is how well it d-taps) and why spots were dropped. The anchor
+    modules count anchors started and gone off, ticks per anchor, clicks per stage and the reasons a press was
+    cancelled or couldn't start. Auto Mace counts swings, answered hits and their damage, dives and re-glides.
+  - `rec` turns a recording on or off: while it's on, the module writes a line for each thing it decides or clicks,
+    stamped with the tick. Close the terminal and play (modules wait while any menu is open), then `log [lines]`
+    shows the newest lines with how many ticks ago each happened; a line repeated tick after tick is shown once
+    with its count. Up to 400 lines are kept, in memory only, and none are recorded while it's off.
+  - `clear` empties the counters and the recording.
 - **Read-only to the world:** commands read the game and change Erebus's own state. None of them sends anything to
   the server or acts in the world.
 
@@ -539,15 +554,16 @@ damage to them (overkill counts for nothing, a kill or a pop for more), minus ha
 minus a cost for every tick until the blast lands (much higher while they're in the air, so the
 quickest good spot wins a knock-up), minus a little for a fresh obsidian block. The block above the
 base must be air, and nothing may stand in the crystal's column (players, items, XP orbs, arrows,
-another crystal on a neighbouring base). The opponent is also kept out of the crystal's whole 2×2×2
-box, not just that column: a crystal reaches half a block past every side of its base, so a base whose
-crystal would stand inside them is never aimed at, and a free one is worked instead. The server only checks
-the column, but against a moving opponent at real ping that extra half block is what keeps the click from
-landing in them. It only searches
+another crystal on a neighbouring base). That column is all the server checks, so an opponent standing
+still can have a crystal on the block right beside their feet, the strongest base there is. A moving
+opponent is kept further out, by up to half a block past the column on every side (the crystal's whole
+2×2×2 box) at walking speed or faster, and by the whole box while a hit's knock-up is carrying them: where
+they'll be is only a prediction, and the extra room is what keeps the click from landing in them at real
+ping. A base that fails this is never aimed at, and a free one is worked instead. It only searches
 the floor they're on and the blocks just below it (never bases above their feet) and never further
 than the game's own reach. The spot in use is rated again every tick, kept down to two-thirds of
 **Min damage** (half while they're in the air), and swapped for another only when that one is better
-by **Switch if better by** or kills when this one doesn't. A base whose crystal's 2×2×2 box the
+by **Switch if better by** or kills when this one doesn't. A base whose crystal space (above) the
 opponent's own body fills is held only while a click is predicted to clear it by the time the spot's
 own click comes due (their walk, or a hit's knock-up carrying them off); one who stays there is let go
 of at once, so a base that can be clicked now is worked instead. During a hit's knock-up there's one such check only: when

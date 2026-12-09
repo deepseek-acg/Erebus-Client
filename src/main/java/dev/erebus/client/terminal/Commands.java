@@ -1,6 +1,8 @@
 package dev.erebus.client.terminal;
 
 import dev.erebus.client.Erebus;
+import dev.erebus.client.debug.Debuggable;
+import dev.erebus.client.debug.Trace;
 import dev.erebus.client.hud.HudElement;
 import dev.erebus.client.hud.HudManager;
 import dev.erebus.client.input.CursorLock;
@@ -212,6 +214,97 @@ final class Commands {
                 "The modules share one set of hands (keys and mouse): this shows which one holds them, who holds the cursor "
                         + "in an inventory, whether the player's slot keys are held back, and whether the camera is being turned.",
                 Commands::locks, null);
+
+        // ---------------------------------------------------------------- looking into a module while you play
+        lookInto("crystal", List.of("ca"), dev.erebus.client.module.combat.CrystalAura.class,
+                "Crystal Aura: its spot, the opponent's hurt time and movement, blasts and d-tap timing.");
+        lookInto("anchor", List.of("asa"), dev.erebus.client.module.combat.AutoSafeAnchor.class,
+                "Auto Safe Anchor: the sequence's stage and the tick each click went out on.");
+        lookInto("anchoraura", List.of("aa"), dev.erebus.client.module.combat.AnchorAura.class,
+                "Anchor Aura: the sequence's stage and the tick each click went out on.");
+        lookInto("mace", List.of(), dev.erebus.client.module.combat.AutoMace.class,
+                "Auto Mace: its target, the coming hit, swings and whether the server answered them.");
+        add("debug", List.of("dbg"), "<module> [" + LOOK_SUBS + "]", "Look into any module that can be looked into.",
+                "The same as the module's own command (crystal, anchor, anchoraura, mace), by module name. " + LOOK_HELP,
+                (a, o) -> {
+                    Module m = a.module();
+                    if (!(m instanceof Debuggable d)) throw Args.fail(m.name + " has nothing to look into. These do: " + lookable() + ".");
+                    lookInto(m, d, a, o, "debug " + m.name.toLowerCase(Locale.ROOT));
+                }, Commands::completeModule);
+    }
+
+    // ===================================================================================================== looking into modules
+
+    private static final String LOOK_SUBS = "state | stats | log [lines] | rec [on|off] | clear";
+    private static final String LOOK_HELP = "With nothing after it: what the module is doing right now. stats: counters since they "
+            + "were last cleared. rec: start (or stop) recording its decisions while you play, kept in memory only, the newest "
+            + Trace.CAPACITY + " lines. log [lines]: the newest recorded lines (25 by default), each with how many ticks ago it "
+            + "happened. clear: empty the recording and the counters. Close the terminal to play: modules wait while any screen "
+            + "is open, so what they do is recorded between looks.";
+
+    /** A command that looks into one module: its state, its counters, and its recording. */
+    private static void lookInto(String name, List<String> aliases, Class<? extends Module> type, String description) {
+        add(name, aliases, "[" + LOOK_SUBS + "]", description, LOOK_HELP, (a, o) -> {
+            Module m = Erebus.modules().get(type);
+            if (!(m instanceof Debuggable d)) throw Args.fail("That module isn't loaded.");
+            lookInto(m, d, a, o, name);
+        }, rest -> rest.contains(" ") ? List.of() : Parse.words(rest, List.of("state", "stats", "log", "rec", "clear")));
+    }
+
+    private static void lookInto(Module m, Debuggable d, Args a, Terminal.Out o, String cmd) {
+        String sub = a.empty() ? "state" : a.word().toLowerCase(Locale.ROOT);
+        Trace trace = d.trace();
+        switch (sub) {
+            case "state", "now" -> {
+                o.head(m.name + ": now");
+                d.debugState(o::row);
+                if (trace.on()) o.dim("Recording: " + trace.size() + " lines so far. " + cmd + " log shows them.");
+                else o.dim(cmd + " rec records what it decides while you play; " + cmd + " stats counts it.");
+            }
+            case "stats" -> {
+                o.head(m.name + ": counters");
+                d.debugStats(o::row);
+                o.dim(cmd + " clear starts them over.");
+            }
+            case "log" -> {
+                int n = a.integer(25, 1, Trace.CAPACITY);
+                List<Trace.Entry> lines = trace.last(n);
+                if (lines.isEmpty()) {
+                    o.dim(trace.on() ? "Recording, but nothing has happened yet. Close the terminal and play, then look again."
+                            : "Nothing recorded. " + cmd + " rec starts a recording.");
+                    return;
+                }
+                o.head(m.name + ": the last " + lines.size() + " of " + trace.size() + " lines" + (trace.on() ? "" : " (recording stopped)"));
+                long now = Trace.now();
+                for (Trace.Entry e : lines) o.row((now - e.tick()) + "t ago", e.shown());
+            }
+            case "rec", "record" -> {
+                String w = a.empty() ? (trace.on() ? "off" : "on") : a.word().toLowerCase(Locale.ROOT);
+                if (w.equals("on") || w.equals("start")) {
+                    trace.start();
+                    o.ok("Recording " + m.name + ": " + d.traceWhat() + ".");
+                    o.dim("Close the terminal and play, then " + cmd + " log. The newest " + Trace.CAPACITY + " lines are kept, in memory only.");
+                } else if (w.equals("off") || w.equals("stop")) {
+                    trace.stop();
+                    o.ok("Stopped recording " + m.name + "; " + trace.size() + " lines kept (" + cmd + " log).");
+                } else {
+                    throw Args.usage("rec on or rec off?");
+                }
+            }
+            case "clear", "reset" -> {
+                trace.clear();
+                d.resetStats();
+                o.ok("Cleared " + m.name + "'s recording and counters" + (trace.on() ? "; still recording." : "."));
+            }
+            default -> throw Args.usage("Try " + cmd + " " + LOOK_SUBS + ".");
+        }
+    }
+
+    /** The modules the debug command can look into. */
+    private static String lookable() {
+        List<String> n = new ArrayList<>();
+        for (Module m : Erebus.modules().all()) if (m instanceof Debuggable) n.add(m.name);
+        return String.join(", ", n);
     }
 
     // ===================================================================================================== terminal
