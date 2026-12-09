@@ -1513,14 +1513,20 @@ starts the flight.
   end** (on) comes down and lands where the route ends — it starts down about eight heights early, on
   a slope, so it doesn't arrive high and dive at the endpoint — and off leaves you gliding with the
   camera back in your hands.
-- **Take off for me** jumps twice for you to start gliding; off, it waits until you are gliding.
+- **Take off for me** jumps twice for you to start gliding (in creative it waits a little longer
+  between the jumps, so the double jump doesn't toggle creative flight); off, it waits until you are
+  gliding.
 - **Glide trim** noses the aim down (+) for speed or up (-) to trade speed for height, and **Max
   pitch** caps how steeply it points.
 - **Use fireworks** fires rockets from your hotbar (or your off hand) when the speed drops under
   **Rocket under** (22 m/s), while it still has height to gain (**Rocket to climb**), or when a slow
-  nose-up glide is about to stall. **At most every** keeps a stack lasting, and the gap gets a little
-  Gaussian unevenness. Rockets are fired from the selected hotbar slot and your old slot is put back
-  when the flight stops, unless you picked another one.
+  nose-up glide is about to stall. It never lights one while its last rocket is still burning: a
+  boost already holds about 33 m/s, and a second one on top only spends a rocket. **At most every**
+  keeps a stack lasting, and the gap gets a little Gaussian unevenness. Rockets are fired from the
+  selected hotbar slot and your old slot is put back when the flight stops, unless you picked another
+  one. Fireworks in the off hand need an empty hotbar slot to hold while they fire (the use key tries
+  the main hand first); with none it doesn't fire rather than use what you hold, and the module list
+  says so.
 
 **It holds a height instead of pointing at it.** An elytra pointed at a spot above climbs at full
 pitch, spends its speed getting there and then has none left to stay up — which is how a flight ends
@@ -1542,7 +1548,9 @@ While it flies it holds the hands, so the combat modules wait instead of fightin
 it pauses in screens and while another module has them. It needs an elytra in your chest slot and the
 Map module on, and shows what it is doing in the module list (`lane 3/8 · 412m · 28 m/s`). It stops
 itself if it hasn't got any closer for 20 seconds (a route behind a wall, say) and lets go of the
-controls if it ends up in water or a vehicle; the module list says which. Still in development.
+controls if it ends up in water or a vehicle; the module list says which. When the elytra is nearly worn
+out (a glide costs one durability a second) it comes down and lands where it is, rather than flying on
+until the glide stops in mid-air, and changing world or dimension ends the flight. Still in development.
 
 ## Auto Clicker
 
