@@ -310,7 +310,11 @@ public final class CrystalGuard extends Module {
             resetWall();
             MouseSim.stop();
         }
-        if (!holding) restoreWhenFree(); // a slot and view saved before a loss go back once the hands are free
+        // A slot and view saved before a loss are not put back here: once the hands are free, idle() (no danger) or the
+        // no-answer branch gives them back, and a danger that is still there is answered with them still saved, so the
+        // look back and swap back after it go to what the player had. Giving them back first and then answering at once
+        // read the slot before the swap-back key was handled (the obsidian slot became "the player's") and saved the
+        // other module's view as the one to look back to.
 
         float hp = mc.player.getHealth() + mc.player.getAbsorptionAmount();
         ExplosionDamage.Reduction red = ExplosionDamage.reduction(mc.player);
@@ -446,7 +450,7 @@ public final class CrystalGuard extends Module {
 
     private void giveBack() {
         if (mc.player == null) return;
-        if (InputLock.heldByOther(this)) return; // another module is working: restoreWhenFree does it later
+        if (InputLock.heldByOther(this)) return; // another module is working: given back once it lets go (idle)
         // only a slot this module picked: the player pressing their sword key must never be undone by the swap back
         if (originalSlot >= 0 && swapBack.get() && ourSlot >= 0 && InputSim.selectedSlot() == ourSlot
                 && InputSim.selectedSlot() != originalSlot) {
@@ -459,15 +463,6 @@ public final class CrystalGuard extends Module {
             else if (MouseSim.active() && !MouseSim.returning()) MouseSim.stop();
         }
         viewSaved = false;
-    }
-
-    /** Puts back what was taken (slot, view) once nobody else holds the hands, without keeping the lock. */
-    private void restoreWhenFree() {
-        if (mc.player == null || mc.screen != null) return;
-        if (originalSlot < 0 && !viewSaved) return;
-        if (InputLock.heldByOther(this) || !InputLock.tryClaim(this)) return;
-        giveBack();
-        InputLock.release(this);
     }
 
     private void saveState() {
@@ -625,8 +620,11 @@ public final class CrystalGuard extends Module {
         AABB box = new AABB(cell);
         for (Entity e : entities) if (e.blocksBuilding && e.getBoundingBox().intersects(box)) return false;
         for (Direction d : Direction.values()) {
-            // a face they can actually place against: not water, not a chest or a door that a right click would use
-            if (PlaceRules.clickableSolid(mc.level.getBlockState(cell.relative(d)))) return true;
+            // any solid face counts, a chest, a door or a waterlogged slab too: an opponent holding the block and
+            // sneaking places against it without opening it (MC ServerPlayerGameMode.java:348-351). The guard plans
+            // for what they can do, not for what its own clicks avoid.
+            BlockState n = mc.level.getBlockState(cell.relative(d));
+            if (!n.isAir() && !n.canBeReplaced()) return true;
         }
         return false;
     }
