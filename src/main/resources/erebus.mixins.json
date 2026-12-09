@@ -29,6 +29,7 @@
     "KnockbackMixin",
     "MinecraftAccess",
     "CrystalPacketsMixin",
+    "FireworkRocketAccess",
     "KeyMappingAccess",
     "LocalPlayerAccess",
     "LogoRendererMixin",

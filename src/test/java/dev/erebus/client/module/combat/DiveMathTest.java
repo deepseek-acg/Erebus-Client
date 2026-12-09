@@ -74,6 +74,8 @@ class DiveMathTest {
                 10, 1.6, -100, 1);
         assertNotNull(hit);
         assertEquals(1, hit.ticks());
+        assertEquals(9.9216, hit.eye().y, 1e-9); // where the eye is on the hit: one tick of gravity and drag down
+        assertEquals(toTheSide, hit.box()); // a target that isn't moving is where it was
     }
 
     @Test
@@ -87,6 +89,47 @@ class DiveMathTest {
         assertNotNull(lagged);
         assertEquals(4, free.ticks());
         assertEquals(5, lagged.ticks()); // two of the ticks were still gliding, so the fall starts two ticks later
+    }
+
+    @Test
+    void aTickStillGlidingIsNeverTheHit() {
+        // within reach from the first tick and with plenty of fall banked, but the wings are still on for three ticks
+        AABB column = new AABB(-1, -60, -1, 1, 12, 1);
+        DiveMath.Hit hit = DiveMath.solve(new Vec3(0, 10, 0), new Vec3(0, -1, 0), 10, column, Vec3.ZERO,
+                3, 1.6, -100, 60, 3);
+        assertNotNull(hit);
+        assertEquals(4, hit.ticks());
+    }
+
+    @Test
+    void aRocketPullsTheVelocityTowardOneAndAHalfAlongTheLook() {
+        Vec3 look = new Vec3(0, -1, 0);
+        Vec3 v = DiveMath.rocket(Vec3.ZERO, look);
+        assertEquals(-0.85, v.y, 1e-9); // -0.1 + (-1.5 - 0) * 0.5
+        for (int i = 0; i < 40; i++) v = DiveMath.rocket(v, look);
+        assertEquals(-1.7, v.y, 1e-6); // settles where the pull and the tenth balance: 0.5 v = 0.1 l + 0.75 l
+        assertEquals(0, v.x, 1e-9);
+    }
+
+    @Test
+    void aBurningRocketBringsADiveInSooner() {
+        // a slow, level glide toward someone ahead and below: the rocket covers the gap before the wings come off
+        AABB ahead = new AABB(9.5, 0, -0.5, 10.5, 2, 0.5);
+        Vec3 look = new Vec3(1, -1, 0).normalize();
+        Vec3 eye = new Vec3(0, 8, 0);
+        DiveMath.Hit coasting = DiveMath.solve(eye, new Vec3(0.3, 0, 0), 0, ahead, Vec3.ZERO, 3, 1.6, -100, 60, 4);
+        DiveMath.Hit boosted = DiveMath.solve(eye, new Vec3(0.3, 0, 0), 0, ahead, Vec3.ZERO, 3, 1.6, -100, 60, 4, look);
+        assertNotNull(boosted);
+        assertTrue(coasting == null || boosted.ticks() < coasting.ticks());
+    }
+
+    @Test
+    void anOrdinaryJumpBesideSomeoneIsNoSmash() {
+        // standing on the ground (feet at 0, eye at 1.62) and jumping next to a target: the floor is the eye height
+        // above the ground, so the landing ends the fall long before 1.5 blocks bank
+        AABB beside = new AABB(1, 0, -0.5, 2, 1.8, 0.5);
+        assertNull(DiveMath.solve(new Vec3(0, 1.62, 0), new Vec3(0, 0.42, 0), 0, beside, Vec3.ZERO,
+                3, 1.51, 1.62, 40));
     }
 
     @Test

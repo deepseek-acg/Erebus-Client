@@ -48,4 +48,21 @@ public final class MaceTiming {
         int steps = hi - lo + 1;
         return lo + Math.min(steps - 1, (int) Math.floor(Math.max(0, Math.min(1, roll)) * steps));
     }
+
+    /** The fewest and most ticks ahead of the hit a turn may start. */
+    public static final int MIN_WINDOW = 3;
+    public static final int MAX_WINDOW = 12;
+
+    /**
+     * How many ticks before a projected smash the turn onto someone should start: long enough to cover {@code degrees}
+     * at {@code degreesPerTick} (the turn's real pace, easing included) with two to spare for the smooth start, held
+     * between {@link #MIN_WINDOW} and {@link #MAX_WINDOW} so a small turn isn't left to the last tick and a big one
+     * doesn't take the camera for most of the fall, plus the reaction ticks when there are any.
+     */
+    public static int aimWindow(double degrees, double degreesPerTick, int reactionTicks) {
+        double pace = degreesPerTick > 0 && Double.isFinite(degreesPerTick) ? degreesPerTick : 1;
+        double turn = Double.isFinite(degrees) ? Math.max(0, degrees) : 180;
+        int ticks = (int) Math.ceil(turn / pace) + 2;
+        return Math.max(MIN_WINDOW, Math.min(MAX_WINDOW, ticks)) + Math.max(0, reactionTicks);
+    }
 }

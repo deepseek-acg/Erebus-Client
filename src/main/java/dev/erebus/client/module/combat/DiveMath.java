@@ -31,10 +31,10 @@ public final class DiveMath {
     }
 
     /**
-     * A smash that becomes possible {@code ticks} after the glide ends, with the fall banked by then and the distance
-     * from the eye to the hitbox.
+     * A smash that becomes possible {@code ticks} from now, with the fall banked by then, the distance from the eye to
+     * the hitbox, and where the eye and the hitbox are on that tick: what a turn has to line up for the hit.
      */
-    public record Hit(int ticks, double fall, double distance) {
+    public record Hit(int ticks, double fall, double distance, Vec3 eye, AABB box) {
     }
 
     /**
@@ -54,13 +54,27 @@ public final class DiveMath {
      * that are still gliding first: taking the elytra off is a chest swap the server answers a round trip later, and
      * until it does the client keeps flying at the glide's velocity. While gliding the game also clamps the fall to
      * one block unless the descent is steeper than half a block a tick, so a shallow glide banks nothing until it
-     * ends.
+     * ends. A tick that is still gliding is never the hit: the game doesn't smash while gliding.
      */
     public static Hit solve(Vec3 eye, Vec3 velocity, double fall, AABB box, Vec3 targetVelocity,
                             double reach, double minFall, double floorY, int maxTicks, int glideTicks) {
+        return solve(eye, velocity, fall, box, targetVelocity, reach, minFall, floorY, maxTicks, glideTicks, null);
+    }
+
+    /**
+     * Like {@link #solve(Vec3, Vec3, double, AABB, Vec3, double, double, double, int, int)}, with a firework rocket
+     * still burning during the glide ticks: each of them pulls the velocity halfway to 1.5 along {@code boost} (the
+     * look direction) and adds a tenth more ({@code FireworkRocketEntity.tick}). A rocket only pushes while gliding,
+     * so the fall after the wings come off is unpowered. Null {@code boost}: no rocket, the glide keeps its velocity.
+     *
+     * @param floorY the lowest the eye may go: the ground's top plus the eye height, so a fall the feet would already
+     *               have ended is not counted
+     */
+    public static Hit solve(Vec3 eye, Vec3 velocity, double fall, AABB box, Vec3 targetVelocity,
+                            double reach, double minFall, double floorY, int maxTicks, int glideTicks, Vec3 boost) {
         if (maxTicks <= 0 || glideTicks < 0 || !finite(eye) || !finite(velocity) || !Double.isFinite(fall) || !finite(box)
                 || (targetVelocity != null && !finite(targetVelocity)) || !Double.isFinite(reach)
-                || !Double.isFinite(minFall) || !Double.isFinite(floorY)) {
+                || !Double.isFinite(minFall) || !Double.isFinite(floorY) || (boost != null && !finite(boost))) {
             return null;
         }
         Vec3 v = velocity;
@@ -69,17 +83,28 @@ public final class DiveMath {
         AABB target = box;
         for (int tick = 1; tick <= maxTicks; tick++) {
             boolean gliding = tick <= glideTicks;
-            if (!gliding) v = step(v);
+            if (!gliding) {
+                v = step(v);
+            } else if (boost != null) {
+                v = rocket(v, boost);
+            }
             at = at.add(v);
             banked = fallAfter(banked, v);
             if (gliding && v.y > -0.5 && banked > 1.0) banked = 1.0; // the game's own clamp while gliding
             if (targetVelocity != null) target = target.move(targetVelocity);
             if (at.y < floorY) return null;
-            if (banked <= minFall) continue;
+            if (gliding || banked <= minFall) continue;
             double distance = Math.sqrt(target.distanceToSqr(at));
-            if (distance <= reach) return new Hit(tick, banked, distance);
+            if (distance <= reach) return new Hit(tick, banked, distance, at, target);
         }
         return null;
+    }
+
+    /** One tick of a firework rocket's push on a gliding player looking along {@code look}. */
+    public static Vec3 rocket(Vec3 v, Vec3 look) {
+        return v.add(look.x * 0.1 + (look.x * 1.5 - v.x) * 0.5,
+                look.y * 0.1 + (look.y * 1.5 - v.y) * 0.5,
+                look.z * 0.1 + (look.z * 1.5 - v.z) * 0.5);
     }
 
     private static boolean finite(Vec3 v) {
