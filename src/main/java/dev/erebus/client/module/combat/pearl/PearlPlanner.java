@@ -173,6 +173,12 @@ public final class PearlPlanner {
     private int refineDy;
     private int refineDp;
     private List<Plan> refineAll;
+    /**
+     * The spread check's own place in {@link #refineAll}. It can't share {@link #refineAt}: a check cut short by the
+     * budget left a small index there, and the next call's fine-pass loop (guarded by that same index) ran again from
+     * it and pushed it past the fine pass's end, skipping the best-ranked throws of the spread check.
+     */
+    private int refineCheckAt;
     private int refineLast;
     private List<Plan> refineChecked;
 
@@ -361,11 +367,11 @@ public final class PearlPlanner {
             all.sort(Comparator.comparingDouble((Plan p) -> -p.landing().score()));
             refineAll = all;
             refineLast = Math.min(all.size(), FINAL_KEEP * 3);
-            refineAt = 0;
+            refineCheckAt = 0;
             refineChecked = new ArrayList<>();
         }
-        while (refineAt < refineLast && refineChecked.size() < FINAL_KEEP) {
-            Plan from = refineAll.get(refineAt++);
+        while (refineCheckAt < refineLast && refineChecked.size() < FINAL_KEEP) {
+            Plan from = refineAll.get(refineCheckAt++);
             Plan full = fly(from.yaw(), from.pitch(), 0, 0, true, false);
             if (full != null && full.landing().ok()) {
                 Plan robust = spreadChecked(full, from.landing().score());
