@@ -360,10 +360,15 @@ public final class HitSelect extends Module {
     private record Hit(int window, int at, boolean full, boolean crit) {
     }
 
-    /** The game's crit rule for a click now: falling, not sprinting, not in water or on a ladder, not blind or riding. */
+    /**
+     * The game's crit rule for a click now: falling, not sprinting, not in water or on a ladder, not blind or riding. A
+     * 1.8 server's rule has no sprint condition (1.8's EntityPlayer.attackTargetEntityWithCurrentItem), so in 1.8 mode a
+     * sprinting fall is a crit too, and its 1.5x lands into a normal hit's window.
+     */
     private static boolean critNow() {
         Player p = mc.player;
-        return !p.onGround() && p.fallDistance > 0 && !p.onClimbable() && !p.isInWater() && !p.isSprinting()
+        return !p.onGround() && p.fallDistance > 0 && !p.onClimbable() && !p.isInWater()
+                && (!p.isSprinting() || CombatMode.onePointEight())
                 && !p.isPassenger() && !p.hasEffect(MobEffects.BLINDNESS) && !p.getAbilities().flying;
     }
 }

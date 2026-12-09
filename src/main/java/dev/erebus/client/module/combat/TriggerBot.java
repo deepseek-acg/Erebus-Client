@@ -49,8 +49,8 @@ import java.util.concurrent.ThreadLocalRandom;
  * the game could still count a crit: the click waits for the falling part of the jump and for the weapon to charge (the
  * game's own rule), so it lands as a crit instead of a weak hit on the way up. Misses are never held. A crit that
  * cannot happen this airtime (water, climbing, sprinting, blindness, riding or creative flight) does not hold the click.
- * Sprinting can't crit, so let go of sprint before you jump; the hold gives up after 2 s without a crit (levitation),
- * and riding doesn't hold at all.
+ * Sprinting can't crit, so let go of sprint before you jump (in 1.8 mode it can: a 1.8 server's crit has no sprint
+ * rule); the hold gives up after 2 s without a crit (levitation), and riding doesn't hold at all.
  */
 public final class TriggerBot extends Module {
     private static TriggerBot instance;
@@ -136,8 +136,8 @@ public final class TriggerBot extends Module {
         waitForCrit = add(new BoolSetting("Wait for crit", "Hold a hit or an early swing while you're in the air and a crit is still possible, so a "
                 + "jump becomes a full crit when you're falling and the weapon is charged. Misses aren't held; a crit that can't happen this "
                 + "airtime (water, climbing, sprinting, blindness, riding or creative flight) doesn't hold the click. Sprinting can't crit, so "
-                + "let go of sprint before you jump; riding doesn't hold at all. A 1.8 server has no charge to wait for: 1.8 mode only "
-                + "waits for the fall.",
+                + "let go of sprint before you jump; riding doesn't hold at all. A 1.8 server has no charge to wait for and lets a "
+                + "sprinting hit crit: 1.8 mode only waits for the fall, sprinting or not.",
                 true));
         critWait = add(new NumberSetting("Crit wait", "The longest a click is held for a crit, from the moment it could have gone out. A "
                 + "jump falls within about 6 ticks; longer only keeps you from hitting.", 8, 2, 40, 1).unit(" ticks")
@@ -598,13 +598,16 @@ public final class TriggerBot extends Module {
     }
 
     /**
-     * The game's own critical-hit rule, exactly as {@code Player.attack} checks it before the 1.5x damage. With
+     * The game's own critical-hit rule, exactly as {@code Player.attack} checks it before the 1.5x damage
+     * (MC Player.java canCriticalAttack). A 1.8 server's rule has no sprint condition (1.8's
+     * EntityPlayer.attackTargetEntityWithCurrentItem: falling, not on a ladder, not in water, not blind, not riding), so
+     * in 1.8 mode a sprint-jump crits too and the hold waits for it. With
      * {@code falling} false it drops the fall itself, which leaves whether a crit is still possible this airtime.
      */
     private boolean crit(boolean falling) {
         Player p = mc.player;
         return (!falling || p.fallDistance > 0) && !p.onClimbable() && !p.isInWater()
-                && !p.isMobilityRestricted() && !p.isPassenger() && !p.isSprinting();
+                && !p.isMobilityRestricted() && !p.isPassenger() && (!p.isSprinting() || CombatMode.onePointEight());
     }
 
     private boolean critNow() {

@@ -1267,7 +1267,8 @@ Clicks attack for you while your crosshair is on an opponent inside a distance r
 - **Wait for crit.** While you're in the air and the game can still count a crit (not in water, climbing, sprinting,
   blind, riding or flying), a hit or an early swing is held until you're falling and the weapon is charged — the
   game's own rule — so a jump becomes a crit instead of a weak hit on the way up. Misses are never held; if a crit is
-  impossible this airtime nothing waits for the fall; sprinting can't crit, so let go of sprint before you jump; riding
+  impossible this airtime nothing waits for the fall; sprinting can't crit, so let go of sprint before you jump (in 1.8
+  mode it can: a 1.8 server's crit has no sprint rule, so a sprint-jump is held for its crit too); riding
   doesn't hold at all. A jumped full hit still needs the weapon charged. **Crit wait** (default 8 ticks) is the longest
   a click is held for the crit; a jump falls within about 6. **Hit back first** (on) never holds while a player is
   hitting you (hurt in the last half second): you're in the air because they knocked you there, and waiting for the
@@ -1352,7 +1353,8 @@ goes through the game's own attack step and reach.
   in water, on a ladder, while sprinting, blind, riding or in creative flight; an elytra descent can still crit, so
   it waits through those and gives the p-crit up when you land or after 3 seconds. Being hit doesn't stop your
   sprint (only your own sprint hit does), so while you're still sprinting it doesn't click: that would be a plain
-  hit that spends the charge; with Auto Sprint on you're always sprinting, so turn it off for p-crits. While a
+  hit that spends the charge; with Auto Sprint on you're always sprinting, so turn it off for p-crits. In 1.8 mode
+  sprinting doesn't stop it: a 1.8 server's crit has no sprint rule. While a
   p-crit is armed and still to come (you're rising, can crit and hold a weapon), Trigger Bot holds its own click, so it
   doesn't spend the charge on the way up; once you're falling, or when the p-crit can't happen (sprinting, for one),
   Trigger Bot is free to hit.
@@ -1585,7 +1587,9 @@ Presses attack for you while you hold left click, at a click speed that doesn't 
 - **1.8 mode.** For a server that fights the 1.8 way: **1.8 mode** (off by default) treats every click as a full hit,
   because a 1.8 server has no attack cooldown for the client's charge to wait on. The modules that wait for it stop
   waiting — Trigger Bot's hits go out on its reaction instead of at 90% charge, and Auto P Crit, Hit Select, W Tap and
-  Auto Pearl drop their charge gates too — so the whole client clicks on its own timing; W Tap still taps only on its
+  Auto Pearl drop their charge gates too — so the whole client clicks on its own timing. A 1.8 server's crit has no
+  sprint rule either, so Trigger Bot's Wait for crit, Auto P Crit and Hit Select's crit allowance count a sprinting
+  fall as a crit there. W Tap still taps only on its
   Tap chance, so 1.8 mode doesn't turn every click into a tap. Modules that need something a 1.8 server doesn't have
   are switched off and kept off while it is on: Shield Breaker, Crystal Aura, Crystal Guard,
   Auto Hit Crystal, Anchor Aura, Auto Safe Anchor, Auto Totem, Anti D-Tap and Elytra Fly. The ones that were on come
