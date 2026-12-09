@@ -1441,7 +1441,9 @@ and Auto P Crit make; Trigger Bot asks it first and waits instead of spending a 
   charge), so a wasted click also slows the chase. While the window your own full hit opened is still running (and in
   the moment before it shows, while the server's answer is on its way), your click is held. A window from fire, a fall
   or a weak hit isn't held, because a full hit still lands into it. The module remembers your last hit on each
-  opponent, so a window is recognised even when more than one is in reach.
+  opponent, so a window is recognised even when more than one is in reach. A hit that goes into a window still running
+  (a crit let through, or a full hit into a window from fire) opens no new one on the server, so the rest of that
+  window is held for it too.
   **Count your ping** (on) lets the hit go a round trip before the window looks over, because you see it late and your
   click reaches the server late, so the hit lands as the window ends on the server; **Release early** (default 0)
   adds ticks on top. With Auto Clicker spamming 14–16 clicks a second, this gives one 92–100% charged hit every 11–12
@@ -1461,6 +1463,7 @@ and Auto P Crit make; Trigger Bot asks it first and waits instead of spending a 
   the crosshair has moved to someone else, it isn't sent at them.
 - **Limits.** **Always allow crits** (on) lets a charged falling crit through, unless your last hit was a crit too (an
   equal hit into its window does nothing). Spear stabs are never held: their knockback lands even into a hurt window.
+  Neither is Shield Breaker's axe hit: the shield is disabled whatever the charge or the hurt window.
   **Max hold** (default 700 ms) caps any streak of held clicks, so you're never left unable to hit (Min charge isn't
   capped: the charge always comes). **Players only** (on) leaves mobs alone.
 - The module list shows why the last click was held (`they're hurt`, `charging`, `their hit first`, `no sprint`).

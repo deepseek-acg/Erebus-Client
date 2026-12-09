@@ -340,9 +340,15 @@ public final class AntiDTap extends Module {
      */
     private void trackCrystals() {
         Player p = mc.player;
-        // a crystal is yours only when you actually used one: holding one while looking at a base is not a placement
-        boolean used = ((KeyMappingAccess) mc.options.keyUse).erebus$clickCount() != 0;
-        if (used && p.getMainHandItem().is(Items.END_CRYSTAL)) {
+        // a crystal is yours only when you actually used one: holding one while looking at a base is not a placement.
+        // A click is a use, and so is the use key held down: the game repeats the use every 4 ticks while it is
+        // (MC Minecraft.java:2016, rightClickDelay = 4 at :1689), with no click counted. Either hand places: the use
+        // tries the main hand and then the offhand (MC Minecraft.java:1694), so an offhand crystal behind a sword is too.
+        // Not while eating or blocking: that use went to the main hand, and the crystal stayed in the offhand.
+        boolean used = ((KeyMappingAccess) mc.options.keyUse).erebus$clickCount() != 0 || mc.options.keyUse.isDown();
+        boolean crystal = p.getMainHandItem().is(Items.END_CRYSTAL)
+                || p.getOffhandItem().is(Items.END_CRYSTAL) && !p.isUsingItem();
+        if (used && crystal) {
             crystalInHandTick = ticks;
             if (Crosshair.current() instanceof BlockHitResult b && b.getType() == HitResult.Type.BLOCK
                     && PlaceRules.isBase(mc.level.getBlockState(b.getBlockPos()))

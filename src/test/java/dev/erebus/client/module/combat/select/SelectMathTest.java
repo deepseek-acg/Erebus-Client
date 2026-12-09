@@ -45,6 +45,33 @@ class SelectMathTest {
     }
 
     @Test
+    void aHitIntoARunningWindowKeepsThatWindow() {
+        // your full hit at 90 opened a window that showed at 92 (ping 2); at 96 it has 6 hurt ticks left, more than
+        // the round trip: a crit sent now lands inside it and opens nothing, so it stays your window from 90
+        assertEquals(90, SelectMath.windowOf(96, 10, 6, 90, 2, 2));
+        // the same, against a window something else opened (fire at 93): the hit is in that window, counted from 93
+        assertEquals(93, SelectMath.windowOf(96, 10, 7, SelectMath.NO_HIT, 2, 2));
+        assertEquals(93, SelectMath.windowOf(96, 10, 7, 80, 2, 2));
+    }
+
+    @Test
+    void aHitAfterTheWindowOpensItsOwn() {
+        // 2 hurt ticks left with a 2-tick round trip: over on the server by the time the click gets there
+        assertEquals(100, SelectMath.windowOf(100, 10, 2, 90, 2, 2));
+        // nobody hurt, and nothing of yours on its way
+        assertEquals(100, SelectMath.windowOf(100, 10, 0, SelectMath.NO_HIT, 2, 2));
+        assertEquals(100, SelectMath.windowOf(100, 10, 0, 80, 2, 2));
+    }
+
+    @Test
+    void aHitBehindOneStillOnItsWayJoinsItsWindow() {
+        // your hit at 98 hasn't shown yet (ping 2): one sent at 99 lands in the window that hit is opening
+        assertEquals(98, SelectMath.windowOf(99, 10, 0, 98, 2, 2));
+        // two in the same tick share it
+        assertEquals(98, SelectMath.windowOf(98, 10, 0, 98, 2, 2));
+    }
+
+    @Test
     void aHoldIsLetGoAtItsCap() {
         assertFalse(SelectMath.heldLongEnough(1_000, 1_699, 700));
         assertTrue(SelectMath.heldLongEnough(1_000, 1_700, 700));

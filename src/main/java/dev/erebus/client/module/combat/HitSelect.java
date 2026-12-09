@@ -14,6 +14,8 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.Weapon;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.Vec3;
 
@@ -149,7 +151,7 @@ public final class HitSelect extends Module {
     @Override
     public void onPreTick() {
         ticks++;
-        hits.values().removeIf(hit -> ticks - hit.tick() > 60); // their windows last half a second
+        hits.values().removeIf(hit -> ticks - hit.at() > 60); // their windows last half a second
         if (mc.player == null) return;
         if (mc.player.hurtTime > 0 && hurtByPlayer(mc.player)) { // they hit you: the trade is on
             lastExchange = ticks;
@@ -191,7 +193,24 @@ public final class HitSelect extends Module {
         if (m == null || mc.player == null) return;
         if (m.playersOnly.get() && !(target instanceof Player)) return; // a mob is no trade
         float charge = CombatMode.charge(mc.player); // full in 1.8 mode: there is no charge there to waste
-        m.hits.put(target.getId(), new Hit(m.ticks, charge > FULL_CHARGE, charge > FULL_CHARGE && critNow()));
+        boolean full = charge > FULL_CHARGE;
+        boolean crit = full && critNow();
+        int window = m.ticks;
+        if (target instanceof LivingEntity le) {
+            // A hit into a window that is still running (a crit let through into your full hit's window) opens no new
+            // one: the server only raises lastHurt. Recording it as a fresh hit lost the window it is in, since that
+            // window started before it, and every click for the rest of it went out as a wasted hit. It keeps the
+            // window's start, and the strongest hit in it decides what still lands there.
+            Hit prev = m.hits.get(le.getId());
+            int ping = m.pingTicks();
+            window = SelectMath.windowOf(m.ticks, le.hurtDuration, le.hurtTime, prev == null ? SelectMath.NO_HIT : prev.window(),
+                    ping, OWN_WINDOW_SLACK);
+            if (prev != null && window == prev.window()) {
+                full |= prev.full();
+                crit |= prev.crit();
+            }
+        }
+        m.hits.put(target.getId(), new Hit(window, m.ticks, full, crit));
         m.lastExchange = m.ticks;
         m.counterSince = 0;
     }
@@ -242,6 +261,11 @@ public final class HitSelect extends Module {
         if (playersOnly.get() && !(le instanceof Player)) return null;
         // a spear's stab knocks back even into a hurt window, and the game already refuses an uncharged one
         if (mc.player.getMainHandItem().has(DataComponents.PIERCING_WEAPON)) return null;
+        // Shield Breaker's axe hit: the raised shield takes it, and the disable comes before the hurt-window check and
+        // with any charge (MC LivingEntity.java:1182 runs applyItemBlocking, whose blockUsingItem at :1314 disables the
+        // shield, Player.java:725). Holding it for a window or a charge (the swap to the axe has just reset the charge)
+        // left the shield up while Shield Breaker swapped back as if it had broken it.
+        if (ShieldBreaker.busyWith(le) && disablesShields(mc.player.getMainHandItem())) return null;
         float charge = CombatMode.charge(mc.player); // full in 1.8 mode: there is no charge there to waste
         boolean crit = charge > FULL_CHARGE && critNow();
         Hit mine = hits.get(le.getId());
@@ -268,7 +292,7 @@ public final class HitSelect extends Module {
     private boolean openedByOwnHit(LivingEntity le, Hit mine) {
         if (mine == null || !mine.full()) return false;
         int started = SelectMath.windowStart(ticks, le.hurtDuration, le.hurtTime); // the tick the client saw the hurt start
-        return SelectMath.openedByHit(started, mine.tick(), pingTicks(), OWN_WINDOW_SLACK);
+        return SelectMath.openedByHit(started, mine.window(), pingTicks(), OWN_WINDOW_SLACK);
     }
 
     /**
@@ -277,7 +301,7 @@ public final class HitSelect extends Module {
      */
     private boolean windowOnTheWay(LivingEntity le, Hit mine) {
         return mine != null && mine.full()
-                && SelectMath.windowOnTheWay(ticks, mine.tick(), le.hurtTime, pingTicks(), OWN_WINDOW_SLACK);
+                && SelectMath.windowOnTheWay(ticks, mine.window(), le.hurtTime, pingTicks(), OWN_WINDOW_SLACK);
     }
 
     /** Whether they could swing at you now: close and looking roughly your way. */
@@ -306,10 +330,19 @@ public final class HitSelect extends Module {
         Player p = mc.player;
         boolean moving = p.getDeltaMovement().horizontalDistanceSqr() > 1e-4;
         boolean sprintComing = mc.options.keySprint.isDown() || dev.erebus.client.module.movement.AutoSprint.holding()
-                || mine != null && ticks - mine.tick() <= 10;
+                || mine != null && ticks - mine.at() <= 10;
         return moving && sprintComing && p.onGround() && mc.options.keyUp.isDown() && !p.isCrouching()
                 && !p.isUsingItem() && !p.isPassenger() && !p.isInWater() && !p.isFallFlying()
                 && p.getFoodData().getFoodLevel() > 6;
+    }
+
+    /**
+     * Whether a hit with this item disables a raised shield: its weapon component says how long for, the rule the game
+     * reads in getSecondsToDisableBlocking (MC LivingEntity.java:3821). Axes have it.
+     */
+    private static boolean disablesShields(ItemStack stack) {
+        Weapon weapon = stack.get(DataComponents.WEAPON);
+        return weapon != null && weapon.disableBlockingForSeconds() > 0;
     }
 
     /** Your round trip to the server in ticks, as the server last reported it. */
@@ -319,8 +352,12 @@ public final class HitSelect extends Module {
         return info == null ? 0 : Math.round(info.getLatency() / 50f);
     }
 
-    /** Your last hit on one opponent: the tick it went out, whether it was full, and whether it was a crit. */
-    private record Hit(int tick, boolean full, boolean crit) {
+    /**
+     * Your last hit on one opponent: the tick the hurt window it is in counts from (its own tick, unless it went into a
+     * window already running), the tick it went out, and whether the strongest of your hits in that window was full,
+     * and a crit.
+     */
+    private record Hit(int window, int at, boolean full, boolean crit) {
     }
 
     /** The game's crit rule for a click now: falling, not sprinting, not in water or on a ladder, not blind or riding. */
