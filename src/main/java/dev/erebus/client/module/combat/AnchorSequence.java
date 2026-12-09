@@ -389,6 +389,14 @@ public abstract class AnchorSequence extends Module {
         aim = null;
     }
 
+    /**
+     * A tick with no world (the title screen, a disconnect, the loading screen between worlds). A one-shot sequence
+     * ends with it; a module meant to stay on overrides this to drop only what belonged to the old world.
+     */
+    protected void withoutWorld() {
+        setEnabled(false, false);
+    }
+
     public final boolean sequenceActive() {
         return stage != null && stage != Stage.DONE;
     }
@@ -397,7 +405,7 @@ public abstract class AnchorSequence extends Module {
     public void onPreTick() {
         if (mc.player == null || mc.level == null) {
             if (sequenceActive()) endSequence(false);
-            setEnabled(false, false);
+            withoutWorld();
             return;
         }
         trackStillness();
@@ -676,9 +684,12 @@ public abstract class AnchorSequence extends Module {
                         finish();
                         return;
                     }
-                    if (offhandCharges(state) && state.getValue(BlockStateProperties.RESPAWN_ANCHOR_CHARGES) > detonateCharges) {
-                        stage = Stage.DETONATE; // that click charged it (offhand glowstone): click again until it's full and goes
-                        return;
+                    // that click charged it (offhand glowstone): click again at once, the last fill included, so the click
+                    // on the full anchor that sets it off doesn't wait out Detonate retry
+                    if (mc.player.getOffhandItem().is(Items.GLOWSTONE)
+                            && state.getValue(BlockStateProperties.RESPAWN_ANCHOR_CHARGES) > detonateCharges) {
+                        stage = Stage.DETONATE; // in this same pass: no click has gone out this tick
+                        break;
                     }
                     if (ticksRunning - detonateTick < verifyDelay.intValue()) { // checked every tick, retried only after a while
                         return;

@@ -389,6 +389,19 @@ public final class AnchorAura extends AnchorSequence {
         return key < 0 || InputConstants.isKeyDown(mc.getWindow(), key);
     }
 
+    /**
+     * Stays on with no world, as Crystal Aura does: one saved as on is ticked on the title screen first, and
+     * switching off there meant it never came back on after a restart, nor after a disconnect. What belonged to the old
+     * world goes: its target, its swap back and look back, and the slot last seen (the new world's first slot is no
+     * weapon draw).
+     */
+    @Override
+    protected void withoutWorld() {
+        cancelRestore();
+        target = null;
+        lastSlotSeen = -1;
+    }
+
     @Override
     protected void idleTick() {
         idleTicks++;
