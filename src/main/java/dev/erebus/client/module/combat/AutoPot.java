@@ -147,6 +147,13 @@ public final class AutoPot extends Module {
     private boolean sneaking;
     private int sneakTicks;
     private boolean useHeldBack;
+    /**
+     * Whether this go may stop the player eating, drinking or blocking (Interrupt eating and blocking, or healing
+     * below Take over): then the use key is let go even while an item is in use. Decided when the go is planned.
+     */
+    private boolean interruptUse;
+    /** The player pressed a number key while the inventory was held: that slot is where they want to end up. */
+    private boolean pickOwed;
     private boolean deferred;
     private boolean openedByUs;
     private int openTicks;
@@ -385,6 +392,7 @@ public final class AutoPot extends Module {
             why = "using an item";
             return;
         }
+        interruptUse = !stock && (interrupt.get() || urgent); // also for the deferred start a tick later
         // the hands: a free set is claimed; at low health they're taken from anyone but Auto Totem
         if (!InputLock.tryClaim(this)) {
             Object holder = InputLock.holder();
@@ -451,6 +459,7 @@ public final class AutoPot extends Module {
         }
         originalSlot = InputSim.selectedSlot();
         ourSlot = -1;
+        pickOwed = false;
         turned = false;
         thrownThisGo = 0;
         midGoRefills = 0;
@@ -535,7 +544,13 @@ public final class AutoPot extends Module {
     /** The player's slot input goes back to them; a number key they pressed meanwhile is where to switch back to. */
     private void letGoOfSlots() {
         int pick = SlotGuard.release(this);
-        if (pick >= 0) originalSlot = pick;
+        if (pick >= 0) {
+            originalSlot = pick;
+            // the slot held now isn't the player's choice any more, whoever picked it: their key is. A go that only
+            // stocked up throws nothing and picks no slot, and would otherwise drop the key they pressed
+            ourSlot = InputSim.selectedSlot();
+            pickOwed = true;
+        }
     }
 
     private void openInventory() {
@@ -802,9 +817,12 @@ public final class AutoPot extends Module {
         CursorLock.release(this);
         letGoOfSlots();
         if (giveBack && mc.player != null) {
-            if (swapBack.get() && originalSlot >= 0 && ourSlot >= 0 && InputSim.selectedSlot() == ourSlot
+            // only from a slot this module picked (or held while the player's key was kept back), never the player's
+            // own later pick; a number key the player pressed in the inventory is theirs, so it goes in even with Swap
+            // back off, as the inventory guard promises
+            if ((swapBack.get() || pickOwed) && originalSlot >= 0 && ourSlot >= 0 && InputSim.selectedSlot() == ourSlot
                     && InputSim.selectedSlot() != originalSlot && mc.screen == null) {
-                InputSim.selectSlot(originalSlot); // only a slot this module picked, never the player's own
+                InputSim.selectSlot(originalSlot);
             }
             if (turned) {
                 if (lookBack.get()) MouseSim.returnTo(startYaw, startPitch, backProfile, 0);
@@ -821,6 +839,8 @@ public final class AutoPot extends Module {
         aimSince = 0;
         originalSlot = -1;
         ourSlot = -1;
+        pickOwed = false;
+        interruptUse = false;
         thrownThisGo = 0;
         phase = Phase.IDLE;
         cooldownUntil = System.currentTimeMillis() + Math.round(gaussMs(cooldown));
@@ -837,8 +857,10 @@ public final class AutoPot extends Module {
      * is in hand every four ticks on its own, a potion included. It goes back to the player's real key state after.
      */
     private void holdBackUse() {
-        // while you're eating or blocking the use key IS the item use: putting it up would cancel the shield or the eat
-        if (mc.player != null && mc.player.isUsingItem()) return;
+        // while you're eating or blocking the use key IS the item use: putting it up cancels the shield or the eat
+        // (MC Minecraft.java:1983-1985). That is what Interrupt eating and blocking (or healing below Take over) asks
+        // for; any other go leaves it alone and waits for you to stop
+        if (mc.player != null && mc.player.isUsingItem() && !interruptUse) return;
         if (mc.options.keyUse.isDown()) {
             mc.options.keyUse.setDown(false);
             useHeldBack = true;
