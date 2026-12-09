@@ -493,13 +493,13 @@ damage to them (overkill counts for nothing, a kill or a pop for more), minus ha
 minus a cost for every tick until the blast lands (much higher while they're in the air, so the
 quickest good spot wins a knock-up), minus a little for a fresh obsidian block. The block above the
 base must be air, and nothing may stand in the crystal's column (players, items, XP orbs, arrows,
-another crystal on a neighbouring base). The opponent is also kept out of the crystal's whole 2×2×2
-box, not just that column: a crystal reaches half a block past every side of its base, so a base whose
-crystal would stand inside them is never aimed at, and a free one is worked instead. It only searches
+another crystal on a neighbouring base), as on the server. Only that column counts: an opponent standing
+beside the base is inside the new crystal's wider 2×2×2 box, and the crystal still goes down there, right
+next to their feet. It only searches
 the floor they're on and the blocks just below it (never bases above their feet) and never further
 than the game's own reach. The spot in use is rated again every tick, kept down to two-thirds of
 **Min damage** (half while they're in the air), and swapped for another only when that one is better
-by **Switch if better by** or kills when this one doesn't. A base whose crystal's 2×2×2 box the
+by **Switch if better by** or kills when this one doesn't. A base whose cell or crystal column the
 opponent's own body fills is held only while a click is predicted to clear it by the time the spot's
 own click comes due (their walk, or a hit's knock-up carrying them off); one who stays there is let go
 of at once, so a base that can be clicked now is worked instead. During a hit's knock-up there's one such check only: when

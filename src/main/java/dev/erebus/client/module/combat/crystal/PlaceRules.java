@@ -53,23 +53,11 @@ public final class PlaceRules {
     }
 
     /**
-     * Whether the crystal's own 2×2×2 box is free of {@code bodies}: the space a crystal placed here will hold, which
-     * reaches half a block past every side of the base (wider than the block column above it). The opponent's whole
-     * hitbox must be out of it, so a spot is never aimed at when the crystal that would grow there would stand inside
-     * them, nor clicked while one would.
-     */
-    public static boolean crystalBoxClear(BlockPos base, List<AABB> bodies) {
-        AABB box = crystalBox(base);
-        for (AABB b : bodies) if (b.intersects(box)) return false;
-        return true;
-    }
-
-    /**
      * {@code EndCrystalItem.useOn}: the base is OBSIDIAN or BEDROCK, the block above is exactly air
      * ({@code isEmptyBlock}, MC LevelReader.java:90-92: fire, snow, grass and water all fail), and the column meets no
      * non-spectator, non-removed entity of {@code entities} except {@code ignore} (items, XP orbs, arrows, crystals and
      * players all count, MC EntityGetter.java:29-31), nor any extra box. Intersection is strict, like the server's
-     * entity lookup. The target's own body is checked against its full {@link #crystalBox box} instead, by the caller.
+     * entity lookup.
      */
     public static boolean crystalFits(Level level, BlockPos base, List<Entity> entities, @Nullable Entity ignore, List<AABB> extraBoxes) {
         return crystalFits(level, base, entities, ignore, extraBoxes, false);
