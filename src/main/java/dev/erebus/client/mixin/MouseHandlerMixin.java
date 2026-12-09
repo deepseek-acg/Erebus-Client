@@ -28,6 +28,12 @@ public abstract class MouseHandlerMixin {
         if (dev.erebus.client.input.SlotGuard.blocksButton(window, button.button(), action)) ci.cancel();
     }
 
+    @Inject(method = "onButton", at = @At("HEAD"))
+    private void erebus$countClicks(long window, net.minecraft.client.input.MouseButtonInfo button, int action, CallbackInfo ci) {
+        // the player's own presses, for the Inputs HUD; MouseClicks leaves out a module's own and clicks in a screen
+        if (action == org.lwjgl.glfw.GLFW.GLFW_PRESS) dev.erebus.client.input.MouseClicks.press(button.button());
+    }
+
     @Shadow
     private double accumulatedDX;
     @Shadow

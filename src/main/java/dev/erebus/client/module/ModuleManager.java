@@ -31,18 +31,30 @@ public final class ModuleManager {
         return null;
     }
 
-    public List<Module> byCategory(Category category) {
+    /**
+     * Modules of a category, or only those that exist on that side. The legacy side is the whole client's movement,
+     * render, player, world and basefinding modules, and its combat modules are the ones a 1.8 server can actually use:
+     * the ones that need shields, crystals, anchors or totems are not part of it.
+     */
+    public List<Module> byCategory(Category category, boolean legacy) {
         List<Module> out = new ArrayList<>();
         for (Module m : modules) {
-            if (m.category == category) out.add(m);
+            if (m.category != category || (legacy && !onLegacySide(m))) continue;
+            out.add(m);
         }
         return out;
     }
 
-    public List<Module> search(String query) {
+    /** Whether a module is part of the legacy side: every module is, except combat ones that need newer features. */
+    public static boolean onLegacySide(Module m) {
+        return m.category != Category.COMBAT || m.modernOnly() == null;
+    }
+
+    public List<Module> search(String query, boolean legacy) {
         String q = query.trim().toLowerCase(Locale.ROOT);
         List<Module> out = new ArrayList<>();
         for (Module m : modules) {
+            if (legacy && !onLegacySide(m)) continue;
             if (m.name.toLowerCase(Locale.ROOT).contains(q) || m.category.label.toLowerCase(Locale.ROOT).contains(q)
                     || m.description.toLowerCase(Locale.ROOT).contains(q)) out.add(m);
         }

@@ -9,3 +9,7 @@ bin/
 remappedSrc/
 .DS_Store
 logs/
+dist/
+artifacts/
+/base*.png
+/shot*.png

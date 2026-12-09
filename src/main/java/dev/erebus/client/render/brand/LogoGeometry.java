@@ -35,7 +35,7 @@ public final class LogoGeometry {
     /** Cap height of the wordmark. */
     public static final float CAP = 14f;
     /** Space after every letter but the last, at normal tracking. */
-    public static final float TRACKING = 2.8f;
+    public static final float TRACKING = 2.0f;
     /** Centre of the floating ember in the mark's box; the pop scales around it. */
     public static final float EMBER_X = 75.5f, EMBER_Y = 50f;
 

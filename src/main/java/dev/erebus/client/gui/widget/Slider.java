@@ -30,13 +30,16 @@ public final class Slider extends Widget {
         float f = dragging ? shown.target() : shown.update(ui.dt);
         if (dragging) shown.snap(f);
         int ty = y + (height - 3) / 2;
-        ui.round(x, ty, width, 3, 2, ui.theme.track());
+        // the legacy side's theme asks for square controls; every user theme keeps its rounded slider
+        boolean square = ui.theme.square;
+        ui.round(x, ty, width, 3, square ? 0 : 2, ui.theme.track());
         int filled = Math.round(width * f);
-        ui.round(x, ty, Math.max(4, filled), 3, 2, ui.theme.accent());
+        ui.round(x, ty, Math.max(4, filled), 3, square ? 0 : 2, ui.theme.accent());
         int knob = hot ? 10 : 8;
         int kx = x + filled - knob / 2;
         kx = Math.max(x - 1, Math.min(x + width - knob + 1, kx));
-        ui.round(kx, y + height / 2 - knob / 2, knob, knob, knob / 2, Colors.lighten(ui.theme.accent(), 0.35f));
+        ui.round(kx, y + height / 2 - knob / 2, knob, knob, square ? 0 : knob / 2,
+                Colors.lighten(ui.theme.accent(), 0.35f));
     }
 
     @Override

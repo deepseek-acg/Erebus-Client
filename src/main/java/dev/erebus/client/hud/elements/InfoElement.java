@@ -26,7 +26,7 @@ public final class InfoElement extends TextHudElement {
         if (ui.mc.player == null && !preview) return;
         int accent = ui.theme.accent();
         int text = ui.theme.text();
-        if (fps.get()) out.add(new Line().add("FPS ", accent).add(Integer.toString(ui.mc.getFps()), text));
+        if (fps.get()) out.add(new Line().label("FPS ", accent).add(Integer.toString(ui.mc.getFps()), text));
         if (ping.get()) {
             int ms = -1;
             ClientPacketListener conn = ui.mc.getConnection();
@@ -38,12 +38,12 @@ public final class InfoElement extends TextHudElement {
             }
             if (ms >= 0) {
                 int c = ms < 120 ? Theme.GOOD : ms < 250 ? Theme.WARN : Theme.BAD;
-                out.add(new Line().add("Ping ", accent).add(ms + " ms", c));
+                out.add(new Line().label("PING ", accent).add(ms + " ms", c));
             }
         }
         if (speed.get()) {
             double kmh = ui.mc.player == null ? 5.6 : Erebus.hud().speedKmh();
-            out.add(new Line().add("Speed ", accent).add(String.format(Locale.ROOT, "%.1f km/h", kmh), text));
+            out.add(new Line().label("SPEED ", accent).add(String.format(Locale.ROOT, "%.1f km/h", kmh), text));
         }
     }
 }

@@ -58,8 +58,13 @@ To start a development client:
 - **Messages** keeps everything the modules told you this session (finds, alerts, seeds,
   triangulated withers), newest first, grouped by module, with buttons to copy coordinates, the seed
   or the whole message. The sidebar shows how many came in since you last looked.
-- **Client** has the menu scale, menu keybind and general preferences, the World tags settings and
-  **Also in chat**.
+- **Client** has the menu scale, menu keybind and general preferences, the World tags settings, the
+  camera style and **Also in chat**.
+- **Legacy mode** (the button under Client in the sidebar) opens the client's 1.8 side: a square, hard-framed
+  dashboard with its own look, and only the combat modules a 1.8 server can use. A short cinematic squeezes the window
+  shut behind letterbox bars, cuts to a title card and opens on the other side; the same button, now **Modern mode**,
+  brings you back. Movement, render, player, world and basefinding modules are the same modules on both sides, and the
+  side is saved like any other client setting.
 - **Macro Editor** builds your own macros: a key or game event, then the steps it runs, as a list, a node graph or, in
   **ELI5 mode**, colorful snap-together blocks (below).
 - **Share settings** gives your settings to someone else, or takes theirs (below).
@@ -87,8 +92,8 @@ The **Share settings** page (under Client in the sidebar) hands your settings to
   Abyss (edited)") and changes nothing until you press **Import**. Modules from a newer version are skipped and
   counted. Every value goes through the same checks as the config files.
 - **Yours stay yours:** key binds (and other keys, like Crystal Aura's hold key or the minimap's zoom keys), which
-  modules are on, and friend and ignore lists are left out unless **Also include** switches them on. An import
-  without them keeps your own.
+  modules are on, friend and ignore lists, and the camera style are left out unless **Also include** switches them on.
+  An import without them keeps your own.
 - **Macros** from a share are added next to yours, turned off.
 - **Backups:** before every import, all your settings are saved to `config/erebus/shared/` as **Backup before
   import**. Importing that file restores everything as it was, keys, on/off and macros included. The newest 10
@@ -171,23 +176,34 @@ way: away from its screen edge first, then sideways, and back when there's room 
 screen with everything turned on it goes where it covers the least. Notifications are drawn on top
 of everything on a solid background.
 
+The HUD's cards and readouts share one look: a dark rounded card lit along its bottom edge in the
+theme's accent, with a hairline border, small uppercase labels in wide tracking, the value at the
+right and thin bars filled from accent to accent 2. The corner radius, colours and text all come from
+the live theme, so the HUD follows the Theme page (Void's violet, Ember's orange, a palette of your
+own) instead of carrying a set of its own. The minimap keeps its own frame and the notifications stay
+solid so they cover what's behind them; the watermark and module list float without a card.
+
 Built-in elements: Watermark, Module list (modules slide in and out as you toggle them),
 Coordinates (with Nether/Overworld conversion and facing), Server info (FPS, ping, speed), Nearby
 players, Supplies (totems, crystals, golden apples, obsidian, XP bottles; enchanted golden apples
-can be turned on too), Armor, Minimap, Finder legend and Notifications (drawn over the others), and:
+can be turned on too), Armor, Inventory, Inputs, Minimap, Finder legend and Notifications (drawn over
+the others), and:
 
 | Element | What it shows |
 | --- | --- |
 | Compass | A heading tape across the top: directions and degrees sliding past as you turn, your waypoints and the bases and stashes found so far marked where they lie (with a name and distance when you face one, an arrow at the edge for those behind you). |
 | Rotation | Exact yaw and pitch on a heading dial and pitch gauge, the nearest axis or diagonal and how far off it you are, green when you're on it and which way to turn: for lining up on a highway. |
-| Hunger | Ten food segments with the hidden saturation laid over them in gold, the numbers, and when it matters: no regen below 18 food, no sprinting at 6. |
+| Hunger | Food and the hidden saturation as two labelled bars with their values (saturation in gold), and when it matters: no regen below 18 food, no sprinting at 6. |
 | Effects | Potion effects with their level and time left, each with a bar running down; good ones first, harmful ones tinted, ones about to run out blink. |
 | Target | The player you're fighting (looking at, last hit, or nearest in range): face, health with the part just lost draining away and absorption in gold, distance, totem pops, totem in hand, armor wear. |
 | Speed graph | Your speed over the last few seconds as a filled graph, with now, average and peak, in blocks/s or km/h. |
 | World info | Day and time, moon phase, biome, block and sky light at your feet (and whether monsters can spawn there, or will at night), chunk, your spot in it and region file. |
+| Inventory | Your 27 storage slots as a 9×3 grid and the hotbar as a row under it, items left where they are in your inventory, counts in the corner, a wear bar under what's damaged, and the slot you're holding outlined. |
+| Inputs | W, A, S and D as keycaps that light up while you hold them, and the left and right mouse buttons with your clicks per second. It reads the keyboard and mouse themselves, so a key a module presses never shows up as one of yours. |
 
 The new elements start off; turn them on from the HUD page, or with a layout preset (PvP adds Target,
-Effects and Hunger; Travel adds Compass, Rotation and Speed graph; Base adds Compass and World info).
+Effects, Hunger, Inventory and Inputs; Travel adds Compass, Rotation and Speed graph; Base adds
+Compass and World info).
 
 ### Macro Editor
 
@@ -275,6 +291,26 @@ picked one to `config/erebus/macros/`, and imports from the clipboard or from ev
 Imported macros come in turned off, renamed if the name is taken, with every value checked, so a shared macro
 does nothing until you've looked at it and turned it on.
 
+### Camera style
+
+The **Camera style** section on the Client page can learn the shape of your own turns and give it to every module
+that turns the camera with the mouse (Aim Assist adds its pull in the game's own mouse handler, not through it).
+
+- **Record:** press **Start recording**, close the dashboard and turn the camera the way you normally do for a few
+  seconds, then open the dashboard and press **Stop and build**. Three or more turns with at least two flicks are
+  enough; a turn too small or too slow is left out, and looking through a spyglass is ignored.
+- **What it learns:** how quickly a flick gets going, how far its path bows, how often and how far you overshoot, how
+  long the correction takes, and how long you pause between turns. A profile is a handful of distributions, not a
+  recording. The pause, the correction delay and the pitch/yaw ratio are measured but not applied yet: they would
+  change a module's pacing rather than one turn's shape.
+- **What it changes:** every module's turn through the mouse now takes that shape. The turn speed range you set for the module is kept
+  exactly — the style shapes the path between its two ends and never moves either one, so Aim Lock still turns as fast
+  as you set it. What changes is the flick's easing, its bow and whether it overshoots. **Off** puts every module back on its own shape; **Delete recording** forgets the profile, removes
+  `camera.json` and switches the style off.
+- **What it keeps:** only your mouse movement. No names, chat, server address, coordinates or target are read. The
+  profile is a few hundred bytes in `config/erebus/camera.json`, never leaves this computer, and is personal, so
+  **Share settings** leaves it out.
+
 ## Modules
 
 | Module | Category | What it does |
@@ -290,7 +326,7 @@ does nothing until you've looked at it and turned it on.
 | Fullbright | Render | Lights everything up, like a permanent Night Vision only you see. Client-side only. Ported from Nyx. |
 | Logout Spots | Render | Marks where players were standing when they logged out, with name, health and how long ago. |
 | Player ESP | Render | Boxes, tracers and name tags on other players through walls, with health, distance, ping, held item, armor and totem pops. Ported from Nyx. |
-| Trajectory | Render | Draws where the projectile in your hand will fly, following your view: bows, crossbows loaded with arrows, tridents, pearls, snowballs, eggs, potions, bottles and wind charges, with an impact marker. |
+| Trajectory | Render | Draws where the projectile in your hand will fly, following your view: bows, crossbows loaded with arrows (every arrow of a Multishot fan), tridents, pearls, snowballs, eggs, potions, bottles and wind charges, with an impact marker, a highlight on the box it would hit, and optional arcs for other players and for projectiles already in the air. |
 | X-Ray | Render | Shows only ores, spawners, storage and the blocks you pick; dims ores that are probably fakes on anti-xray servers and outlines the real ones; shades caves, lava and water. Ported from Nyx. |
 | Auto Sprint | Movement | Holds the sprint key for you, so you sprint whenever the game lets you. Works with toggle sprint; optional food saver and swim switch. |
 | Elytra Fly | Movement | Flies your elytra to a goal, around an area or along a path planned on the map (M), holding a height over the ground, firing fireworks from your hotbar, and turning the camera through your own mouse settings in one smooth, eased turn. |
@@ -304,14 +340,18 @@ does nothing until you've looked at it and turned it on.
 | Aim Assist | Combat | Pulls your view towards the opponent you're aiming near, on top of your own mouse movement: variable speed with a cap, Gaussian speed and aim-point randomness, friend/team/bot filters, prediction and projectile drop compensation. |
 | Aim Lock | Combat | Turns your view onto the opponent nearest your crosshair so Trigger Bot's charged clicks land: the first hit of a fight and every hit of a combo. It uses Trigger Bot's target filters and starts the turn within its own longer Range, preferring someone Trigger Bot can click; it stops turning once the crosshair is on them, turns again when they move off it, and never sees through walls; simulated mouse movement only. |
 | Auto Pearl | Combat | One key press: pearls to the best spot near the opponent (in reach, on the low ground or in cover, next to a crystal spot), hits them as you land and chains into Crystal Aura's hit crystal. Every throw is simulated through the world first; unsafe landings are refused; if staying put is as good, it skips the pearl and just hits. |
+| Auto Pearl Catch | Combat | One press: throws an ender pearl straight up, then a wind charge up into it, so the pearl catches the charge in mid-air and teleports you to the catch. The charge follows the same line while you are still and it passes with a safe margin; while you move, one direct point-at turn aims it at the pearl's future point. Real use clicks and simulated mouse movement. |
 | Auto Hit Crystal | Combat | Watches your own ender pearls: when one lands within range of an opponent, it takes the hit at once (the weapon went in while the pearl flew, so it is out and charging), aims, waits for reach if needed, hits, and hands the hit to Crystal Aura's hit crystal (even while the aura is off). One hit per pearl it follows; a second pearl while one is in flight, or one thrown while another module has the hands, is ignored. |
 | Auto P Crit | Combat | P-crits the opponent after their hit knocks you into the air: while you fall with a charged weapon and your crosshair on them, it clicks attack for the 1.5x crit. Real attack clicks only; it never aims for you. |
+| Auto Mace | Combat | Swings a mace for you at the end of a fall: it turns your view onto someone in range, leads their movement by their speed and your ping, and clicks attack for the smash, picking the mace from your hotbar first and swapping back after a random wait. The turn is simulated mouse movement with a reaction time, a speed limit and a smooth ease in and out, and a flick of yours gives the camera back. With an elytra you fly the dive and it takes the wings off for the hit, and a Wind Burst mace is kept out for the bounces. Real input throughout; it never writes your rotation. |
+| Attribute Swap | Combat | Turns your own attack click into a spear jab for movement: while you hold its key, left-clicking picks your Lunge spear by its number key for that one click, so Lunge dashes you forward, and your slot goes back afterwards. It needs no target and never aims; holding the key does nothing until you click. |
+| Wind Jump | Combat | Jumps on the tick before your own wind charge bursts, so the jump and the blast launch you together: several blocks more height than the charge alone. It follows the charge's flight to know where and when it will burst, and jumps from the ground when the burst is at your feet; real jump presses. |
 | Trigger Bot | Combat | Clicks attack for you while your crosshair is on an opponent inside a distance range; someone entering it under your crosshair is clicked at once, then after each random reaction time (0–50 ms by default), and every hit goes out at 90% charge (the game's own gate, one tick before full). Miss and early-swing chances default to 0. Real attack clicks only; it never aims for you (Aim Lock does). Auto Clicker stands down while it has a target (with Auto Clicker's Pause for Trigger Bot on). |
 | W Tap | Combat | Taps W after your hit to reset your sprint, so your next hit has a sprinting hit's knockback. A chance decides whether a hit taps (60% by default), so it doesn't tap on every click. Adjustable tap delay and hold with Gaussian jitter; optional S tap steps back after close hits; only after a sprint hit, holding forward and on the ground. |
 | Jump Reset | Combat | Jumps on the tick a hit knocks you back while you sprint at the attacker: the sprint jump's push towards them cancels about half the knockback. Adjustable chance and delay; skips jumps that would only send you further. |
 | Shield Breaker | Combat | When the player you aim at raises a shield towards you, swaps to the axe in your hotbar, hits once to disable it for 5 seconds, and swaps back. Real hotbar and attack key presses. |
 | Hit Select | Combat | Holds back attack clicks that would be wasted: a hit into the hurt window your own last hit opened (ignored by the server, but it still resets your sprint) or an uncharged hit; remembers the window for each opponent; optionally lets them swing first in a new trade or waits for the sprint to come back so the hit is a sprint hit. A held click goes out the moment the hold ends, at the same opponent. Covers your clicks and the other combat modules'. |
-| Auto Clicker | Combat | Clicks attack for you while you hold left click, at a click speed that wanders between two values with Gaussian jitter on every gap; only clicks while the game's crosshair is on an entity, so it never spends your charge or the game's post-miss pause, leaves block breaking to the game and stands down while Trigger Bot has a target (with Pause for Trigger Bot on). Preemptive (on) holds a click for an opponent who is still closing in, so it goes out the tick they come into reach with the weapon left charging. Its **1.8 mode** fits the whole client to a server without the attack cooldown and switches off the modules a 1.8 server can't use. |
+| Auto Clicker | Combat | Clicks attack for you while you hold left click, at a click speed that wanders between two values with Gaussian jitter on every gap; only clicks while the game's crosshair is on an entity, so it never spends your charge or the game's post-miss pause, leaves block breaking to the game and stands down while Trigger Bot has a target (with Pause for Trigger Bot on). Preemptive (on) holds a click for an opponent who is still closing in, so it goes out the tick they come into reach with the weapon left charging. On the **legacy side** it clicks for a 1.8 server, where every click is a full hit. |
 | Anchor Aura | Combat | Runs the same sequence by itself at whichever nearby spot hurts an opponent most, never inside anyone's hitbox and never at a spot that could kill you. Steps aside when you draw a weapon (until your hit) and while Auto Safe Anchor is working from a held key. Ported from Mist. |
 
 Map, Stash ESP, Player Blocks, Old Chunks and Logout Spots are ported from Nyx and adapted to
@@ -323,7 +363,7 @@ navigator integration and editable block lists were not ported.
 
 ## Combat modules and simulated input
 
-Auto Safe Anchor, Anchor Aura, Crystal Aura, Crystal Guard, Auto Pearl, Auto Hit Crystal, Auto Pot, Anti D-Tap, Aim Assist, Aim Lock, Trigger Bot, Auto P Crit, W Tap,
+Auto Safe Anchor, Anchor Aura, Crystal Aura, Crystal Guard, Auto Pearl, Auto Pearl Catch, Auto Hit Crystal, Auto Pot, Anti D-Tap, Aim Assist, Aim Lock, Trigger Bot, Auto P Crit, Auto Mace, Attribute Swap, Wind Jump, W Tap,
 Auto Clicker, Hit Select and Auto Sprint never build
 interactions or packets themselves. Almost everything they do is simulated input that the game then handles exactly like a
 player's:
@@ -341,10 +381,10 @@ player's:
 The anchor and crystal modules turn the camera, so before clicking they predict the crosshair with
 the same raycast the game uses (`input/Crosshair`) and pick a point on the block face that the
 crosshair can actually reach, so a snow layer, plant, berry bush, item frame or crystal in the way is
-aimed around instead of being clicked by mistake. The anchor modules only click once the camera has
-been still for their settle time; Crystal Aura clicks as soon as the crosshair is on the target (its
-Settle time is 0 by default; the game and the server both use the rotation of the tick the click is
-made in). Blocks whose
+aimed around instead of being clicked by mistake. The anchor modules only click once the crosshair has
+stayed on the target for their settle time (moving the mouse while it is still on that target doesn't
+reset it); Crystal Aura clicks as soon as the crosshair is on the target (its Settle time is 0 by
+default; the game and the server both use the rotation of the tick the click is made in). Blocks whose
 right-click does something else (containers, doors, crafting stations, berry bushes, cake, beds...)
 are never used as a support to place against.
 
@@ -545,7 +585,8 @@ if the server goes quiet, and for a moment after a teleport or setback.
   and while a hit's crystals are still going out it doesn't yield at all.
 - It shares the hands with the other combat modules (Auto Totem and the anchor modules can take over;
   it never takes over from them), and with crystals in the offhand it places without leaving your
-  weapon. **Swap back** and **Look back** happen half a second after it stops; **Switch back to pearl**
+  weapon. **Swap back** and **Look back** happen half a second after it stops (**Look back speed** 150–600 °/s
+by default, the high end easing to the low end); **Switch back to pearl**
   sends the slot to your pearl instead when it does, once the opponent has got further than **Pearl
   back beyond** (measured across the ground) from where they came down after your hit crystal knocked
   them up (or from where it found them, for a hit that didn't lift them), and are that far from you:
@@ -640,6 +681,28 @@ gives the hands to) stops it.
 most; a player who turns around is met by the re-check before the throw but not after it. Feather Falling
 and Protection aren't counted against the pearl's 5 damage, so the health check is on the safe side.
 
+### Auto Pearl Catch
+
+Bind it to a key. One press looks straight up, throws an ender pearl, then a wind charge up into it; the pearl
+catches the charge in mid-air and you are teleported to where the pearl was. Press again to cancel.
+
+- **The proven line.** The pearl is thrown straight up, the same way Nyx does its pearl-up. It falls and slows, the
+  wind charge has no gravity and keeps its speed, and while you are still both leave on almost one vertical line (the
+  pearl's drag adds a small gap), so the rising charge runs into the pearl from below. No moving target has to be
+  aimed at.
+- **Charge delay.** Five ticks after the pearl by default, the classic Nyx timing. A longer delay catches higher; a
+  shorter one is quicker. The camera holds the line until the charge is out, and both throws are real use clicks.
+- **Your movement.** Both throws pick up your movement. While you are still, the straight-up line is used when it
+  passes with a safe margin. Moving opens a gap in it (the pearl's drag slows it while you keep going), and a stop,
+  jump or fall moves it further: the module then points the charge at the pearl's future point with one direct turn,
+  takes your movement out of that aim, replays the line tick for tick, and uses it only if it really catches.
+- **The catch.** The label at the catch point shows how many ticks and how many blocks up it is. After the charge goes
+  out the hands come back and the module watches for the teleport: a catch ends it quietly, a miss says so. **Swap
+  back** (on) returns the slot you had. It needs wind charges, so it is not part of the legacy side.
+- **Refused throws.** The line is checked against blocks and entities. A pearl thrown into the floor or into a player
+  or mob, or one that lands before the charge can catch it, is refused with a message instead of spending the charge.
+  The solve is for air; a pearl in water is not modelled.
+
 ### Auto Hit Crystal
 
 Turn it on and leave it on. It watches for ender pearls you throw by hand and, once one lands, takes the
@@ -656,8 +719,8 @@ The early weapon is left alone while you use an item or hold the use key (anothe
 (mining, fighting), and while Trigger Bot has someone in its sights (its click would spend the charge); it
 goes back if the pearl lands with nobody in range.
 One hit per pearl it follows; a pearl already in the air when it is switched on, one thrown while another
-module has the hands (Auto Pearl), or a second pearl thrown while one is still being followed is left
-alone. It keeps listening after the hit, and Crystal Aura keeps the hands for the crystal when it can take
+module has the hands (Auto Pearl or Auto Pearl Catch), or a second pearl thrown while one is still being followed is
+left alone. It keeps listening after the hit, and Crystal Aura keeps the hands for the crystal when it can take
 the hit; **Swap back** returns your slot if the module gives up before the hit, and a weapon that came out
 early goes back if the pearl lands with nobody in range. A pearl that lands in the same tick it leaves your
 hand can be missed.
@@ -686,7 +749,8 @@ head. It keeps adding the best candidate until you're safe, nothing helps by hal
 (6) is spent. Moving on, or the danger ending, gives a fresh budget. Against a crystal already standing
 there's only time for one block.
 
-Blocks go down like yours: the camera turns to a face of the block it clicks against, waits **Settle time**,
+Blocks go down like yours: the camera turns to a face of the block it clicks against (simulated mouse
+movement, **Turn speed** 25–900 °/s by default at the high end, easing to the low end), waits **Settle time**,
 picks the obsidian slot (**Swap delay**), presses use, and checks the block is really there before the next
 (**Place delay** plus up to **Random extra** ticks). Moving away drops the rest of the wall.
 
@@ -723,7 +787,9 @@ synthetic mouse path as the other combat modules: through your sensitivity, in w
 It never holds the camera, and it steps aside while another module is turning it.
 
 - **Speed.** `Base speed + Variable speed × degrees off target`, so it pulls harder when you're far
-  off and eases in as you close on them, never above **Speed cap**. It ramps in over **Ramp up**
+  off and eases in as you close on them, never above **Speed cap**. The speed stays one number rather than a
+  range: it is a pull scaled by how far off the target is, not a turn that eases to a stop, so a low–high pair
+  has no meaning here. It ramps in over **Ramp up**
   after picking a target so it never snaps, drops to **On-target strength** once your crosshair is on
   their hitbox, and has separate **Horizontal** and **Vertical** strength.
 - **Tracking** (default 50%). On top of the pull, it turns with the opponent as they cross your view (a strafe, a
@@ -974,6 +1040,7 @@ group). Both are on by default.
 | --- | --- |
 | Auto Safe Anchor, Anchor Aura | The step the sequence is on, colour-coded at the anchor (placing, charging with its four charges lit up, shielding, detonating), the shield block still to come, the blast radius with a ripple as it goes off, an arc to where it's aiming, and the opponent it's for with the damage the spot should do. |
 | Auto Pearl | A label over the landing with your reach to the opponent from there, your height over them, whether it's a hole or covered, and whether a crystal spot is in reach. |
+| Auto Pearl Catch | A line to the catch point and a label with how many ticks and how high it is. |
 | Crystal Guard | Brackets on each dangerous crystal spot (red when it could kill you, orange with a ring for a crystal already standing), a label on the worst one with its damage and what's being done about it, a soft glow on the obsidian about to go down, and the arc the raised shield covers. |
 | Crystal Aura | Brackets on the locked spot, the crystal with points circling it, the blast radius, the obsidian it's placing, and the opponent with the damage to them and to you ("kill" or "pop" when it would, and "in Nt" while a break waits out their hurt time). |
 | Stash ESP | A shape for each kind of find: brackets and a ring over the lid of chests and other storage, a spinning cage around spawners, sparks circling ender chests and enchanting tables, a pulsing ring on shulkers, halos over villagers, rising embers over furnaces. Beams and labels over each base or stash it marked. |
@@ -1136,10 +1203,19 @@ snowballs, eggs, splash and lingering potions, experience bottles and wind charg
 simulated tick by tick with each projectile's own gravity and drag (including water), plus your own
 movement for everything but a crossbow's arrow (the game doesn't add it there), and it stops at the
 first block or mob in the way, within **Length** (where they stand now; **Entity hits** off
-sees it through to the block). The **Impact marker** marks the landing point on the face it would hit. It
-is hidden in Freecam, where the camera is away from your player. A fishing rod and a firework-loaded
-crossbow are left out: the bobber is pulled back by the rod, and the rocket flies itself.
+sees it through to the block). The **Impact marker** marks the landing point on the face it would hit,
+and **Hitbox highlight** boxes the mob or the block it would hit. It is hidden in Freecam, where the
+camera is away from your player. A fishing rod and a firework-loaded crossbow are left out: the bobber
+is pulled back by the rod, and the rocket flies itself.
 
+- **Multishot:** a crossbow with the enchantment has one arc per arrow it will shoot, fanned 10° apart
+  (the first straight ahead, then alternately right and left), the way the game splits the shot. The
+  arrows still out on the crosshair line up before the shot is taken.
+- **Other players:** every other player's shot is drawn too, dimmed, from their own hand, view and
+  movement: what they are holding and where they are aiming it.
+- **Projectiles in flight:** the arrows, tridents, pearls, snowballs, eggs, potions, bottles and wind
+  charges already in the air are flown on from where they are with the speed they have now, so you can
+  see where a shot in the air is heading. Arrows stuck in blocks have no arc.
 - **Preview before ready:** while a bow, crossbow or trident is held but not drawn, loaded or thrown
   yet, this shows the full-strength arc, dimmed, so the shot can be lined up first. It stays dimmed
   through the first ticks of a draw that the game wouldn't fire yet (a bow under a tenth of its power,
@@ -1157,20 +1233,22 @@ Every bottle is a real press of the use key; looking down is simulated mouse mov
   default): it does the clicking and holds back the game's own repeat, and once your gear is covered
   holding longer throws nothing more. *While enabled* (bind it to a key) picks the bottles from your
   hotbar, looks straight down, throws until your gear is repaired, then puts your slot and view back
-  and turns itself off, with a message saying how many it threw.
+  and turns itself off, with a message saying how many it threw. **Turn speed** (25–900 °/s by default)
+  is the turn down and back, easing from its high end to its low end as it arrives.
 - **Click rhythm**: the click speed wanders between the two ends of its **CPS** range (default 9–13),
   picking a new value to drift towards every **Speed change** seconds, and every gap gets **Jitter**
   (Gaussian, in ms) on top. **Max per tick** caps how many bottles go in one game tick.
-- **Stop when repaired** counts what's on its way two ways: the bottles and orbs it can see, and its
-  own tally of what it threw (7 XP a bottle on average) minus what's been absorbed since. The
+- **Stop when repaired** counts what's on its way two ways: the orbs it can see and in line of sight,
+  and its own tally of the bottles it threw minus what's been absorbed since. A bottle in the air
+  counts at the least it can give (3 XP) until its orb is visible, and visible orbs count at their
+  exact value, so the repair bar and the stop can't call the gear repaired before it really is. The
   orbs alone undercount, because the game merges orbs near each other and doesn't tell the client by
   how many. **Extra bottles** throws a few more on purpose.
 - **Better visuals**: a repair bar under the crosshair with your gear's durability, the XP on its
   way, how much is still needed and the current click speed.
 
-In testing, a diamond chestplate and leggings needing 360 XP took 52 bottles (of 64) at an average
-of 10.7 clicks a second with gaps from 33 to 190 ms, were fully repaired, and 4 XP ended up in the
-XP bar; slot and view went back to where they were.
+In testing, a diamond chestplate and leggings needing 360 XP were fully repaired at an average of
+10.7 clicks a second with gaps from 33 to 190 ms; slot and view went back to where they were.
 
 ## Auto Totem
 
@@ -1235,13 +1313,17 @@ splash potions are ever used: drinkable and lingering ones are left alone.
   slot and brings the next one in then, with the camera still down. **Keep stocked** also does this
   while nothing is due, so one potion of each kind you use is always ready. **Refill slot** names a
   hotbar slot potions always go into (whatever is there moves to the potion's place); 0 uses only
-  empty slots.
+  empty slots. **Safe refill** (on) only opens the inventory when no other player is within **Safe
+  distance** (20 blocks) and you were not hit in the last three seconds; in a fight it throws only the
+  potions already in the hotbar. A heal the hotbar can do always goes out before any screen opens, and
+  if danger arrives while the screen is open it closes it at once.
 - **Timing and chance.** Every pause is a Gaussian draw inside a range you set: **Reaction**,
   **Switch pause**, **Throw gap**, **Return pause**, **Cooldown**, **Recheck**, and the inventory's
   **Open pause**, **Cursor time** and **Close pause**. Most draws land near the middle of the range
   and the ends are rare. **Heal chance** and **Buff chance** roll each time a potion is due; a miss
   rolls again after **Recheck**. The camera's resting point gets **Aim jitter**, and each go varies
-  the **Turn speed** a little.
+  the **Turn speed** (25–800 °/s by default, the high end easing to the low end) a little; **Return speed**
+  (25–650 °/s by default) does the same for the turn back.
 - **Safe clicks.** Standing on a block a click would use (a chest, door, trapdoor, respawn anchor...)
   it holds sneak for the throw, so the potion is thrown and the block is left alone. While you hold
   right-click to block or eat, the use key is kept up during the throws (otherwise the game would
@@ -1337,8 +1419,8 @@ first hit of a fight and every hit of a combo land on a crosshair that is alread
   someone it can click is preferred over one it can only pre-aim at, and a view already on someone clickable is
   kept. **Target mobs** (off) adds hostile mobs, and also needs Trigger Bot's Target mobs. It keeps the current
   target while it's valid.
-- **Aim.** **Turn speed** (default 900°/s) is the fastest the path turns; the last degrees slow down and the
-  path bows slightly so it doesn't look mechanical. **Hold mouse** (on) ignores your own movement while it
+- **Aim.** **Turn speed** (25–900 °/s by default) is the fastest the path turns at the high end, easing down to
+  the low end so the last degrees don't crawl; the path bows slightly so it doesn't look mechanical. **Hold mouse** (on) ignores your own movement while it
   turns, so a flick can't fight the lock; off, your movement is added to the turn. Either way the mouse is
   yours once nobody is left.
 - **Activation.** **Only with Trigger Bot** (on) makes it Trigger Bot's aim, not a general lock; **Weapon
@@ -1360,7 +1442,7 @@ goes through the game's own attack step and reach.
   in water, on a ladder, while sprinting, blind, riding or in creative flight; an elytra descent can still crit, so
   it waits through those and gives the p-crit up when you land or after 3 seconds. Being hit doesn't stop your
   sprint (only your own sprint hit does), so while you're still sprinting it doesn't click: that would be a plain
-  hit that spends the charge; with Auto Sprint on you're always sprinting, so turn it off for p-crits. In 1.8 mode
+  hit that spends the charge; with Auto Sprint on you're always sprinting, so turn it off for p-crits. On the legacy side
   sprinting doesn't stop it: a 1.8 server's crit has no sprint rule. While a
   p-crit is armed and still to come (you're rising, can crit and hold a weapon), Trigger Bot holds its own click, so it
   doesn't spend the charge on the way up; once you're falling, or when the p-crit can't happen (sprinting, for one),
@@ -1370,6 +1452,100 @@ goes through the game's own attack step and reach.
 - **With the other modules.** It takes the hands for its click, so Trigger Bot and Auto Clicker stand down for
   that tick and never send a second swing; Auto Totem's swap has priority over the p-crit. The module list says
   `p crit` while a knock-up is armed.
+
+## Auto Mace
+
+Swings a mace for you at the end of a fall: it turns your view onto someone in range, leads their movement, and presses
+attack for the smash; if you aren't holding a mace, it picks the first one from your hotbar and puts your slot back
+afterwards. The click is a real attack press through the game's own attack step, so its reach and its rules decide the
+hit. The turn is simulated mouse movement as well: through your sensitivity, in whole mouse steps, never a written
+rotation.
+
+- **The aim.** **Aim** (on) picks the opponent nearest your crosshair within **Aim range** (8 blocks) and **Aim FOV**
+  (120 degrees, measured to the nearest part of their hitbox, so anyone you are already aiming at any part of still
+  counts) and turns onto them as soon as you are airborne, so the crosshair is on them when the fall is long enough
+  to smash; **Range** still decides whether the hit can land. A spear in hand keeps the rise for its Lunge: the turn
+  waits until you are falling. **Fast aim** (on) skips **Reaction** (160 ms) in the air and turns at least at 900 °/s,
+  so the click is not lost to the hand-like turn; off, **Turn speed** (30–540 °/s by default, easing from the high end
+  to the low) and Reaction are used exactly as set. The turn starts at a fraction of its speed and climbs to it over
+  the first few ticks, so the camera accelerates into the turn and settles out of it instead of jerking into motion.
+  Once the crosshair is on them it leaves the last fraction of a degree alone, the click ends the turn, and **Flick to
+  release** (on) gives the camera back for the rest of the fall when you flick away yourself. It doesn't take the
+  camera on the ground at all.
+- **The prediction.** **Prediction** (1 tick) leads a moving target by their last tick of movement, and on top of that
+  the aim is led by your ping: at speed the server reads the click a few ticks after it is sent, and the player who
+  was under your crosshair has moved by then. The point is kept inside their current hitbox, because the game only
+  sends an attack when its own crosshair pick is on the entity, but it is pushed to the front edge they are moving
+  towards instead of the middle. A sprinting, strafing or lunging target is held better that way. The click goes out
+  as soon as any part of their hitbox is under the crosshair, not only the point the turn is heading to. The reach is
+  checked where the two of you will be when the server reads the click, so a target already moving out of reach is
+  not clicked. A closing lunge still has to be close enough for the game's own crosshair pick, which is what sends the
+  attack.
+- **The fall.** A smash needs more than 1.5 blocks fallen and no elytra glide; Slow Falling never builds the fall, so
+  the module waits it out. **Min fall** (default 1.6) raises that bar for a stronger hit. A smash resets your fall, so
+  the next one needs a new drop; a click that missed does not reset it, so it doesn't keep swinging on the way down.
+  A swing the server never answers (no health drop and no hurt flash within your ping and a few ticks) is allowed one
+  more try later in a long fall: two swings is the limit, and the wait for the answer comes first, so a short jump has
+  no time for it.
+- **The hands.** **Auto switch** (on) takes the mace out as soon as you are falling with someone in aim range, so it
+  is already in hand and charging when the hit lines up instead of being picked on the tick before the click;
+  **Swap back** (on) returns
+  your slot after **Swap back after** (2–4 ticks), a new draw for every hit, so the swap doesn't land on the same tick
+  each time. It waits while an item is in use, in a screen or Freecam, or while another module has the hands or is
+  still turning the camera, and it holds the hands itself from the swap through the hit. A glide is the exception:
+  the dive is yours, so another module turning the camera does not stop the wings coming off. A lunge swap is fine: the
+  click is computed with the mace in hand first, and the module's own wait is short enough that your spear comes back.
+- **Wind Burst.** A smash made with a Wind Burst mace keeps the mace in hand: the burst throws you back up, so the next
+  fall is smashed too, without a swap between hits. The camera keeps turning onto them on the climb too (a spear in
+  hand is the exception). The chain ends and your slot comes back once you have stood on the ground for a moment, or if
+  you start gliding or flying.
+- **Elytra macing.** A smash can't land while gliding, so an elytra mace is a dive, the wings off at the right moment,
+  and the hit before the ground. You fly the dive: with **Elytra mace** (on) the module never turns the camera while
+  you are gliding. It finds a target in front (inside **Aim FOV**) up to **Elytra range** (40 blocks) without turning,
+  even with Aim off, and works out from your own fall, the dive's
+  banked height and the target's movement how many ticks from now the fall could bring them into reach (counting the
+  ticks still spent gliding while the server answers), and takes the elytra off with one chest swap (a chestplate from
+  your hotbar) once that is close enough, so the server has you falling by the time the click goes out. **Release
+  early** (1 tick) leans that moment earlier for a server whose real lag is worse than the tab list says. It never
+  clicks while the game still thinks you are gliding: that hit would be a plain one and would waste the dive. Once the
+  glide ends it aims the smash, like any other fall. **Auto unequip** (on) does the swap; off, it leaves the wings on
+  and aims the smash once you end the glide yourself. With **Re-equip** (on) the elytra goes back on after the hit, so
+  a Wind Burst bounce can be caught instead of falling without wings. It needs a chestplate or an empty hotbar slot to
+  put the wings in (with **Re-equip** on, any other slot will do, and it is handed back); without one it waits rather
+  than taking them off. It stands down while Elytra Fly has the hands.
+- **The hit.** **Min charge** (0) can wait for a charged hit; 90% and up also makes it a crit when you aren't
+  sprinting. The fall bonus itself does not need a full bar. It only smashes players (never Trigger Bot's Friends,
+  teammates or creative players) and, with **Target mobs**, hostile mobs, within **Range** (3 blocks) and with a clear
+  line of sight. The module list shows the target and its estimated smash damage, or why it is idle.
+- **A 1.21 weapon.** The legacy side has no mace, so the module isn't part of it.
+
+## Attribute Swap
+
+Turns your own attack click into a spear jab for movement. While you hold its key, left-clicking picks your Lunge
+spear by its number key for that one click, so the click is a jab: the server resolves it with the spear, Lunge dashes
+you forward, and your slot goes back after **Swap back after** (1 tick). Holding the key does nothing on its own.
+
+- **Only while holding.** Set a key and it only swaps while that key is held; holding it does nothing until you
+  left-click. Unbound by default, which means every attack click of yours becomes a jab while the module is on. The
+  key is the control: while it is held, a left click at a block is a lunge too. Its own keybind still turns it on and
+  off.
+- **No target.** A spear does not need anything under the crosshair: the game checks the main-hand item for
+  `piercing_weapon` before it looks at what you are aiming at, so the jab and its Lunge go out at nothing, and the dash
+  is the movement. The module never aims or turns the camera.
+- **The bar.** The game drops an attack click below the item's minimum charge, and a spear's is a full bar, so the
+  module only swaps when the bar you built on the item in your hand is full. That is the bar the jab goes out with:
+  the hotbar key and the attack are handled in the same input step, and the item's attack speed only changes on the
+  next player tick. A sword, an axe or an empty hand fills the bar faster than a spear, which is the point of the
+  swap. A click below a full bar is silently dropped, so the module waits rather than spending the swap.
+- **Safe by construction.** The slot goes back after a jab that has already been computed, and the game sends the
+  carried-slot change before the attack packet, so putting the slot back cannot change the jab.
+- **With the other modules.** It takes the hands for the tick of the swap and the swap back, waits while another
+  module holds them, an item is in use, a screen is open, the camera is still turning or the game is ignoring attack
+  clicks after a miss, and it never clicks for you. It also ignores clicks a macro or another module makes: only your
+  own attack click swaps. The module list shows the number of swaps, or why it is waiting (the charge, the hands,
+  riding, gliding, water).
+- **A game bug.** Attribute swapping is not a designed mechanic, and some servers patch it or treat it as cheating;
+  the module says so on its page.
 
 ## W Tap
 
@@ -1389,8 +1565,9 @@ and on the ground; a hit in the air leaves your movement alone.
 - **It brings sprint back.** After the tap it holds the sprint key for a couple of ticks, so a sprint you began by
   double-tapping W comes back too; you don't need to hold the sprint key. With toggle sprint on, the game's own toggle
   already brings it back. Only a charged hit (over 90%, the one with a sprint hit's knockback) can queue a tap, and
-  Tap chance decides whether it does, so Auto Clicker's spam clicks don't tap W every few ticks; in 1.8 mode every hit
-  is charged, so the chance is what keeps it human there. A tap already on its way isn't postponed by more hits.
+  Tap chance decides whether it does, so Auto Clicker's spam clicks don't tap W every few ticks; on the legacy side
+  every hit is charged, so the chance is what keeps it human there. A tap already on its way isn't postponed by more
+  hits.
 - **S tap.** With **S tap** on, a tap also presses S while W is up: you step back for a moment instead of only
   slowing down. It resets the sprint the same way and opens a gap after your hit, so their reply has to close it
   first. **S hold** (default 70 ms) is how long S is held, **S tap chance** (default 100%) mixes S taps with W taps,
@@ -1400,7 +1577,7 @@ and on the ground; a hit in the air leaves your movement alone.
   trade a step back makes their next swing whiff, while you're comboing them a W tap keeps you on them. S is let go
   when the tap ends, unless you're holding it yourself.
 - **Not every hit taps.** No hand resets a sprint on every click, and each tap costs a moment of movement; at Auto
-  Clicker's rates, or in 1.8 mode where every hit counts as full, tapping every hit would look and move like a
+  Clicker's rates, or on the legacy side where every hit counts as full, tapping every hit would look and move like a
   machine. Tap chance keeps some hits without a tap, leaving the sprint to you or Auto Sprint. The sprint hit itself
   stops your sprint on the client, so the tap no longer asks for a sprint once it's queued (before 0.8.19 that check
   dropped every tap before W went up).
@@ -1423,6 +1600,24 @@ less knockback. The game handles the knockback before the tick, so the jump goes
 - **Players only** (on) ignores mobs, explosions and arrows; **Min knockback** (default 0.15) ignores nudges.
 - The jump key is held for one tick and let go, unless you're holding it yourself. The module list shows jumps out of
   knockbacks seen (`3/5`).
+
+## Wind Jump
+
+Jumps on the tick before one of your wind charges bursts, so the jump and the blast launch you together: the blast's
+push adds to the jump you already have, which is several blocks more height than the charge alone. Jumping after the
+blast would overwrite its push with a plain jump, which is why the timing matters.
+
+- **Knowing when.** A wind charge flies in a straight line, picking up speed every tick, and bursts where it hits a
+  block, so each tick the module casts its line of flight ahead and counts the speeding-up steps: the spot it will
+  burst at, and the tick it will take to get there. It jumps for the nearest charge that will burst at your feet.
+- **Timing** (default 1 tick before the burst): the jump has to be in before the blast adds to it. 0 jumps on the
+  bursting tick, where a late tick order can lose the push; a higher number jumps earlier, which suits a high ping.
+- **Where it bursts.** **Distance** (2 blocks, from your hitbox to the burst) keeps it to a charge that goes off at
+  your feet, and **Below only** (on) skips a burst above you, which would push you down. **Own charges only** (on)
+  ignores other players' wind charges; off, theirs get the jump too.
+- **The jump.** Real jump key presses, held for one tick and let go unless you're holding the key yourself. It only
+  jumps from the ground (where a jump adds anything), never while swimming, climbing, riding or gliding, and it
+  leaves the key alone if you are already jumping. The module list counts the jumps (`4 jumps`).
 
 ## Shield Breaker
 
@@ -1542,7 +1737,8 @@ left in your hotbar or off hand it glides down and lands where it is (the module
 fireworks`) rather than stalling and dropping.
 
 The camera is never written directly: the aim is turned through the game's own mouse handling, so it
-moves in your sensitivity, at most **Turn speed** degrees a second, and bowed by **Curve**. The aim
+moves in your sensitivity, at most the high end of **Turn speed** degrees a second (easing down to the low end), and
+bowed by **Curve**. The aim
 itself is eased towards the plan instead of snapped to it (**Smoothing**), so a heading that moves a
 degree at a time — a route point going by, the height control correcting — becomes one continuous
 turn rather than a series of small ones. There is no added wobble or jitter: the movement is smooth
@@ -1599,16 +1795,17 @@ Presses attack for you while you hold left click, at a click speed that doesn't 
   someone in its sights, so Trigger Bot's charged hit lands instead of being cut short by a spam click; the module
   list says `trigger bot` while it waits. With both on, Trigger Bot handles the hits that count and Auto Clicker
   covers everything else you hold left click on.
-- **1.8 mode.** For a server that fights the 1.8 way: **1.8 mode** (off by default) treats every click as a full hit,
-  because a 1.8 server has no attack cooldown for the client's charge to wait on. The modules that wait for it stop
-  waiting — Trigger Bot's hits go out on its reaction instead of at 90% charge, and Auto P Crit, Hit Select, W Tap and
-  Auto Pearl drop their charge gates too — so the whole client clicks on its own timing. A 1.8 server's crit has no
-  sprint rule either, so Trigger Bot's Wait for crit, Auto P Crit and Hit Select's crit allowance count a sprinting
-  fall as a crit there. W Tap still taps only on its
-  Tap chance, so 1.8 mode doesn't turn every click into a tap. Modules that need something a 1.8 server doesn't have
-  are switched off and kept off while it is on: Shield Breaker, Crystal Aura, Crystal Guard,
-  Auto Hit Crystal, Anchor Aura, Auto Safe Anchor, Auto Totem, Anti D-Tap and Elytra Fly. The ones that were on come
-  back when 1.8 mode is turned off, and trying to turn one on meanwhile says why. It changes what the modules expect
+- **The legacy side.** For a server that fights the 1.8 way, the dashboard's **Legacy mode** button opens the
+  client's second side, where every click is a full hit because a 1.8 server has no attack cooldown for the client's
+  charge to wait on. The modules that wait for it stop waiting — Trigger Bot's hits go out on its reaction instead of
+  at 90% charge, and Auto P Crit, Hit Select, W Tap and Auto Pearl drop their charge gates too — so the whole client
+  clicks on its own timing. A 1.8 server's crit has no sprint rule either, so Trigger Bot's Wait for crit, Auto P Crit
+  and Hit Select's crit allowance count a sprinting fall as a crit there. W Tap still taps only on its Tap chance, so
+  the side doesn't turn every click into a tap.
+  The combat modules that need something a 1.8 server doesn't have are not part of it: Shield Breaker, Crystal Aura,
+  Crystal Guard, Auto Pearl Catch, Auto Hit Crystal, Anchor Aura, Auto Safe Anchor, Auto Totem and Anti D-Tap. The ones that were on come
+  back on the modern side, and trying to turn one on while the side is open says why. Only combat changes: movement,
+  render, player, world and basefinding modules are the same modules on both sides. It changes what the modules expect
   from the server, not the game version the client speaks: a 1.8 server still has to be reached some other way (a
   protocol translator, or a server that runs 1.8 combat).
 - **Real input only.** It presses your attack key; the game's own attack step does the rest. It pauses in menus, in
@@ -1647,6 +1844,8 @@ Settings are saved to `config/erebus/` when you close the dashboard or the game:
 - `theme.json`: base preset, colors and effects
 - `hud.json`: element visibility, positions and settings
 - `client.json`: client preferences
+- `camera.json`: the camera style learned from your own mouse, written only after you record one and removed by
+  **Delete recording**
 - `modules.json`: which modules are on, their keybinds and settings
 - `macros.json`: your macros: their triggers, flags and steps (and `macros/` for exported ones)
 - `shared/`: settings saved with Share settings, and the backups made before each import

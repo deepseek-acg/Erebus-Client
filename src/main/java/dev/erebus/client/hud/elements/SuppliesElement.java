@@ -2,6 +2,7 @@ package dev.erebus.client.hud.elements;
 
 import dev.erebus.client.gui.Ui;
 import dev.erebus.client.hud.HudElement;
+import dev.erebus.client.hud.HudStyle;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.ModeSetting;
 import net.minecraft.client.player.LocalPlayer;
@@ -69,7 +70,7 @@ public final class SuppliesElement extends HudElement {
     @Override
     protected void draw(Ui ui, int x, int y, boolean preview) {
         int pad = background.get() ? 3 : 0;
-        if (background.get()) ui.round(x, y, width, height, ui.smallRadius(), ui.theme.hudBackground());
+        if (background.get()) HudStyle.panel(ui, x, y, width, height);
         boolean vertical = layout.is("Vertical");
         for (int i = 0; i < shown.size(); i++) {
             ItemStack stack = shown.get(i);

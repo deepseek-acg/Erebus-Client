@@ -45,12 +45,15 @@ public final class Switch extends Widget {
     public static void draw(Ui ui, int x, int y, int w, int h, boolean on, float knob, boolean hot) {
         int track = Colors.lerp(Colors.mulAlpha(ui.theme.track(), 0.9f), ui.theme.accent(), knob);
         if (hot && !on) track = Colors.lerp(track, Colors.withAlpha(ui.theme.accent(), 0x66), 0.6f);
-        ui.round(x, y, w, h, h / 2, track);
+        // the legacy side's theme asks for square controls; every user theme keeps its pill, even at 0 corner radius
+        boolean square = ui.theme.square;
+        ui.round(x, y, w, h, square ? 0 : h / 2, track);
+        ui.border(x, y, w, h, square ? 0 : h / 2, Colors.withAlpha(ui.theme.border(), square ? 0x90 : 0x00));
         int d = h - 4;
         int kx = x + 2 + Math.round((w - 4 - d) * knob);
         int offKnob = ui.theme.onLight() ? 0xFF7C7C86 : Colors.lighten(ui.theme.dim(), 0.15f);
         int knobColor = Colors.lerp(offKnob, ui.theme.onAccent(), knob);
-        ui.round(kx, y + 2, d, d, d / 2, knobColor);
+        ui.round(kx, y + 2, d, d, square ? 0 : d / 2, knobColor);
     }
 
     @Override

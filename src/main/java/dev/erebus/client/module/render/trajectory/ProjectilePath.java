@@ -113,10 +113,37 @@ public final class ProjectilePath {
      */
     public static double[] launch(float yaw, float pitch, float pitchOffset, double speed,
                                   double knownX, double knownY, double knownZ, boolean onGround) {
+        return launch(yaw, pitch, pitchOffset, 0, speed, knownX, knownY, knownZ, onGround);
+    }
+
+    /**
+     * The same launch, turned by {@code fan} degrees around the thrower's view axis: how a multishot crossbow sends
+     * its arrows sideways ({@code CrossbowItem.shoot} rotates the look vector about
+     * {@code getOppositeRotationVector}).
+     *
+     * @param fan degrees of fan for this shot ({@link #fanAngles}); 0 leaves the shot on the crosshair
+     */
+    public static double[] launch(float yaw, float pitch, float pitchOffset, float fan, double speed,
+                                  double knownX, double knownY, double knownZ, boolean onGround) {
         double y = Math.toRadians(yaw), p = Math.toRadians(pitch), o = Math.toRadians(pitch + pitchOffset);
         double x = -Math.sin(y) * Math.cos(p);
         double vy = -Math.sin(o);
         double z = Math.cos(y) * Math.cos(p);
+        if (fan != 0) {
+            // the axis is the view's own (pitch + 90°) direction; Rodrigues turns the look vector about it
+            double ax = Math.sin(y) * Math.sin(p);
+            double ay = -Math.cos(p);
+            double az = -Math.cos(y) * Math.sin(p);
+            double t = Math.toRadians(fan), c = Math.cos(t), s = Math.sin(t);
+            double dot = ax * x + ay * vy + az * z;
+            double cx = ay * z - az * vy, cy = az * x - ax * z, cz = ax * vy - ay * x;
+            double rx = x * c + cx * s + ax * dot * (1 - c);
+            double ry = vy * c + cy * s + ay * dot * (1 - c);
+            double rz = z * c + cz * s + az * dot * (1 - c);
+            x = rx;
+            vy = ry;
+            z = rz;
+        }
         double len = Math.sqrt(x * x + vy * vy + z * z);
         if (len < 1e-9) return new double[]{knownX, onGround ? 0 : knownY, knownZ}; // no view; never divide by zero
         return new double[]{
@@ -127,10 +154,38 @@ public final class ProjectilePath {
     }
 
     /**
+     * The fan angles, in degrees, that {@code count} projectiles leave in, as {@code RangedWeaponItem.shootAll}
+     * spaces them: the first straight ahead, then alternately right and left by 10° steps. One arrow has no fan.
+     */
+    public static float[] fanAngles(int count) {
+        int n = Math.max(1, count);
+        float[] angles = new float[n];
+        if (n == 1) return angles;
+        // spread is 10° a level and each level adds two arrows, so neighbouring arrows are always 10° apart
+        float gap = 2f * 10f * ((n - 1) / 2) / (n - 1);
+        float half = (n - 1) % 2 * gap / 2f;
+        float sign = 1f;
+        for (int i = 0; i < n; i++) {
+            angles[i] = half + sign * ((i + 1) / 2) * gap;
+            sign = -sign;
+        }
+        return angles;
+    }
+
+    /**
      * Flies a projectile from {@code (x, y, z)} with velocity {@code velocity} for at most {@code maxTicks}, asking
      * {@code world} where it hits and where it is in water.
      */
     public static Flight fly(double x, double y, double z, double[] velocity, int maxTicks, Kind kind, World world) {
+        return fly(x, y, z, velocity, maxTicks, kind, false, world);
+    }
+
+    /**
+     * The same flight, for a projectile already in the air: {@code startWet} is its cached water state now, so the
+     * first tick drags as water when it is already under the surface.
+     */
+    public static Flight fly(double x, double y, double z, double[] velocity, int maxTicks, Kind kind,
+                             boolean startWet, World world) {
         double vx = velocity[0], vy = velocity[1], vz = velocity[2];
         int max = Math.max(1, maxTicks);
         double[] path = new double[(max + 1) * 3];
@@ -138,7 +193,7 @@ public final class ProjectilePath {
         path[1] = y;
         path[2] = z;
         int points = 1;
-        boolean wet = false; // the cached state starts clear: a new projectile hasn't updated it yet
+        boolean wet = startWet; // a new projectile starts clear: it hasn't updated it yet
         for (int tick = 1; tick <= max; tick++) {
             if (kind.movesFirst) {
                 // the move uses the speed read at the top of the tick: the water inertia the game applies first only

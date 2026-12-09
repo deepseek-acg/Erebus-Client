@@ -67,6 +67,9 @@ public final class MouseSim {
      * mouse can steer against. The settle hold ({@code hold}) is a separate, brief freeze before a click.
      */
     public static void aim(float yaw, float pitch, Profile p, boolean hold, double pull) {
+        // the shape of the turn: the module's own, or the one recorded from the player's hand when that style is on.
+        // The module's two speed ends are kept; only ease, bow and overshoot come from the recording.
+        p = CameraStyle.shaped(p);
         pitch = Mth.clamp(pitch, -90f, 90f);
         lastAimAt = System.nanoTime();
         MouseSim.pull = Mth.clamp((float) pull, 0.01f, 1f);
@@ -119,11 +122,6 @@ public final class MouseSim {
         }
     }
 
-    public static void aim(float yaw, float pitch, float degreesPerSecond, boolean hold) {
-        Profile d = Profile.DEFAULT;
-        aim(yaw, pitch, new Profile(degreesPerSecond, d.minSpeed(), d.ease(), d.curve(), 0f, d.overshootDeg(), d.overshootMin()), hold);
-    }
-
     /** Turns back to a view, then stops by itself. Moving the mouse cancels it. */
     public static void returnTo(float yaw, float pitch, Profile p) {
         returnTo(yaw, pitch, p, 0, null);
@@ -158,13 +156,18 @@ public final class MouseSim {
 
     /** Called by the mouse handler with the player's own movement this frame (raw mouse counts). */
     public static void noteUserMovement(double dx, double dy) {
-        if (dx == 0 && dy == 0) return;
         Minecraft mc = Minecraft.getInstance();
         double per = degreesPerCount();
+        double dYaw = dx * per * (mc.options.invertMouseX().get() ? -1 : 1);
+        double dPitch = dy * per * (mc.options.invertMouseY().get() ? -1 : 1);
+        // the player's own hand, at the one point before anything synthetic is added. Recorded only while a
+        // recording is armed; with none armed this is a boolean check and the movement below runs exactly as before.
+        CameraRecorder.record(System.nanoTime(), (float) dYaw, (float) dPitch, (float) per, scoping());
+        if (dx == 0 && dy == 0) return;
         moveHead = (moveHead + 1) % SAMPLES;
         moveAt[moveHead] = System.nanoTime();
-        moveYaw[moveHead] = dx * per * (mc.options.invertMouseX().get() ? -1 : 1);
-        movePitch[moveHead] = dy * per * (mc.options.invertMouseY().get() ? -1 : 1);
+        moveYaw[moveHead] = dYaw;
+        movePitch[moveHead] = dPitch;
     }
 
     /** The player's own net turn over the last {@code millis} milliseconds: {yaw, pitch} degrees. */
@@ -269,15 +272,29 @@ public final class MouseSim {
         return Math.abs(Mth.wrapDegrees(yaw - targetYaw)) < 0.01f && Math.abs(pitch - targetPitch) < 0.01f;
     }
 
+    /**
+     * Whether the turn now running ends at this view, even while it is on the way past it: an overshoot keeps the same
+     * goal, so the module that asked for the turn can stop its own overshoot. {@link #aimingAt} cannot see that, because
+     * the turn is then aimed past the view on purpose.
+     */
+    public static boolean turningTo(float yaw, float pitch) {
+        if (!active) return false;
+        return Math.abs(Mth.wrapDegrees(yaw - finalYaw)) < 1f && Math.abs(pitch - finalPitch) < 1f;
+    }
+
     public static boolean holdingCamera() {
         return active && holdCamera;
     }
 
+    /** Whether a spyglass is being looked through, which divides the turn per mouse count by eight. */
+    public static boolean scoping() {
+        Minecraft mc = Minecraft.getInstance();
+        return mc.player != null && mc.options.getCameraType().isFirstPerson() && mc.player.isScoping();
+    }
+
     /** Degrees the camera turns for one mouse count, given the current sensitivity (and spyglass). */
     public static double degreesPerCount() {
-        Minecraft mc = Minecraft.getInstance();
-        boolean scoping = mc.player != null && mc.options.getCameraType().isFirstPerson() && mc.player.isScoping();
-        return MouseCounts.degreesPerCount(mc.options.sensitivity().get(), scoping);
+        return MouseCounts.degreesPerCount(Minecraft.getInstance().options.sensitivity().get(), scoping());
     }
 
     /**

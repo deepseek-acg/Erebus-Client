@@ -1,6 +1,6 @@
 package dev.erebus.client.module.combat;
 
-import dev.erebus.client.CombatMode;
+import dev.erebus.client.LegacyMode;
 import dev.erebus.client.input.InputSim;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
@@ -100,7 +100,7 @@ public final class HitSelect extends Module {
                 + "release the hit earlier by your ping, so it lands as the window ends on the server. The server only updates "
                 + "your ping now and then, so a sudden lag spike isn't covered.", true).visibleWhen(skipHurt::get));
         minCharge = add(new NumberSetting("Min charge", "Hold a hit until the weapon is charged at least this much. 0 turns it off; "
-                + "1.8 mode ignores it, since there is no charge there.", 0, 0, 100, 5).unit("%"));
+                + "the legacy side ignores it, since there is no charge there.", 0, 0, 100, 5).unit("%"));
         group("Counter");
         letThemFirst = add(new BoolSetting("Let them hit first", "When a new trade starts (nobody hit for a moment), hold your first hit "
                 + "until they hit you, so yours is the counter. Only while they're close and facing you.", false));
@@ -192,7 +192,7 @@ public final class HitSelect extends Module {
         HitSelect m = instance;
         if (m == null || mc.player == null) return;
         if (m.playersOnly.get() && !(target instanceof Player)) return; // a mob is no trade
-        float charge = CombatMode.charge(mc.player); // full in 1.8 mode: there is no charge there to waste
+        float charge = LegacyMode.charge(mc.player); // full on the legacy side: there is no charge there to waste
         boolean full = charge > FULL_CHARGE;
         boolean crit = full && critNow();
         int window = m.ticks;
@@ -266,7 +266,7 @@ public final class HitSelect extends Module {
         // shield, Player.java:725). Holding it for a window or a charge (the swap to the axe has just reset the charge)
         // left the shield up while Shield Breaker swapped back as if it had broken it.
         if (ShieldBreaker.busyWith(le) && disablesShields(mc.player.getMainHandItem())) return null;
-        float charge = CombatMode.charge(mc.player); // full in 1.8 mode: there is no charge there to waste
+        float charge = LegacyMode.charge(mc.player); // full on the legacy side: there is no charge there to waste
         boolean crit = charge > FULL_CHARGE && critNow();
         Hit mine = hits.get(le.getId());
         boolean ownWindow = skipHurt.get() && (SelectMath.stillHurt(le.hurtTime, hurtAllowance())
@@ -362,13 +362,13 @@ public final class HitSelect extends Module {
 
     /**
      * The game's crit rule for a click now: falling, not sprinting, not in water or on a ladder, not blind or riding. A
-     * 1.8 server's rule has no sprint condition (1.8's EntityPlayer.attackTargetEntityWithCurrentItem), so in 1.8 mode a
+     * 1.8 server's rule has no sprint condition (1.8's EntityPlayer.attackTargetEntityWithCurrentItem), so on the legacy side a
      * sprinting fall is a crit too, and its 1.5x lands into a normal hit's window.
      */
     private static boolean critNow() {
         Player p = mc.player;
         return !p.onGround() && p.fallDistance > 0 && !p.onClimbable() && !p.isInWater()
-                && (!p.isSprinting() || CombatMode.onePointEight())
+                && (!p.isSprinting() || LegacyMode.active())
                 && !p.isPassenger() && !p.hasEffect(MobEffects.BLINDNESS) && !p.getAbilities().flying;
     }
 }

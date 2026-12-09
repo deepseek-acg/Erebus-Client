@@ -113,13 +113,15 @@ public final class AutoPot extends Module {
     private final NumberSetting pitch;
     private final NumberSetting aimJitter;
     private final NumberSetting throwFrom;
-    private final NumberSetting turnSpeed;
-    private final NumberSetting returnSpeed;
+    private final RangeSetting turnSpeed;
+    private final RangeSetting returnSpeed;
     private final BoolSetting lookBack;
     private final BoolSetting swapBack;
     private final BoolSetting sneakOverBlocks;
     private final ModeSetting refill;
     private final NumberSetting refillSlot;
+    private final BoolSetting safeOpen;
+    private final NumberSetting safeRange;
     private final RangeSetting openPause;
     private final RangeSetting cursorTime;
     private final RangeSetting closePause;
@@ -255,12 +257,14 @@ public final class AutoPot extends Module {
                 1.5, 0, 6, 0.1).unit("°"));
         throwFrom = add(new NumberSetting("Throw from", "Throw as soon as the view is at least this far down, while it's still "
                 + "turning: lower is quicker.", 80, 45, 90, 0.5).unit("°"));
-        turnSpeed = add(new NumberSetting("Turn speed", "Top speed of the turn down, in degrees a second (each go varies it a "
-                + "little).", 800, 100, 3000, 10).unit("°/s"));
+        turnSpeed = add(new RangeSetting("Turn speed", "The turn down, in degrees per second: the high end is its top speed, "
+                + "easing down to the low end as it lines up (each go varies it a little, never past either end).", 25, 800, 5, 3000, 5)
+                .unit("°/s").logScale().legacyNumber());
         lookBack = add(new BoolSetting("Look back", "Turn back to where you were looking afterwards. Moving the mouse yourself "
                 + "cancels the turn back.", true));
-        returnSpeed = add(new NumberSetting("Return speed", "Top speed of the turn back, in degrees a second.", 650, 100, 3000, 10)
-                .unit("°/s").visibleWhen(lookBack::get));
+        returnSpeed = add(new RangeSetting("Return speed", "The turn back to where you were looking, in degrees per second: the "
+                + "high end is its top speed, easing down to the low end.", 25, 650, 5, 3000, 5).unit("°/s")
+                .logScale().legacyNumber().visibleWhen(lookBack::get));
         swapBack = add(new BoolSetting("Swap back", "Go back to the hotbar slot you had afterwards.", true));
 
         group("Refill");
@@ -271,6 +275,11 @@ public final class AutoPot extends Module {
         refillSlot = add(new NumberSetting("Refill slot", "Hotbar slot (1-9) potions are brought into, whatever is in it (that "
                 + "item goes to the potion's place). 0 = only empty hotbar slots.", 0, 0, 9, 1)
                 .visibleWhen(() -> !refill.is("Off")));
+        safeOpen = add(new BoolSetting("Safe refill", "Only open your inventory when no other player is near and you were not "
+                + "hit in the last few seconds. In a fight it throws only the potions already in your hotbar, so it never "
+                + "stands you still with a screen open.", true).visibleWhen(() -> !refill.is("Off")));
+        safeRange = add(new NumberSetting("Safe distance", "No other player within this many blocks when the inventory opens.",
+                20, 4, 64, 1).unit(" blocks").visibleWhen(() -> !refill.is("Off") && safeOpen.get()));
         openPause = add(new RangeSetting("Open pause", "After the inventory opens, before the cursor moves: a Gaussian time in "
                 + "the range.", 30, 90, 0, 500, 5).unit(" ms").visibleWhen(() -> !refill.is("Off")));
         cursorTime = add(new RangeSetting("Cursor time", "How long the cursor takes to reach each potion: a Gaussian time in the "
@@ -336,6 +345,13 @@ public final class AutoPot extends Module {
             abandon();
             return;
         }
+        if (phase != Phase.IDLE && openedByUs && !safeToOpen()) {
+            // someone came near or a hit landed while the inventory was open: a screen is the one thing that stops
+            // your movement and attacks, so close it now instead of finishing the move
+            why = "refill unsafe";
+            finish(true);
+            return;
+        }
         switch (phase) {
             case IDLE -> idle();
             case OPENING -> opening();
@@ -367,7 +383,9 @@ public final class AutoPot extends Module {
         if (mc.screen != null || now < cooldownUntil || now < recheckAt) return;
         boolean healNeed = healNeeded();
         List<Kind> due = dueBuffs(0);
-        boolean stock = !healNeed && due.isEmpty() && refill.is("Keep stocked") && !stockMoves().isEmpty();
+        boolean wantStock = !healNeed && due.isEmpty() && refill.is("Keep stocked") && !stockMoves().isEmpty();
+        boolean stock = wantStock && safeToOpen();
+        if (wantStock && !stock) why = "refill unsafe";
         if (!healNeed && due.isEmpty() && !stock) {
             pending = false;
             return;
@@ -416,7 +434,8 @@ public final class AutoPot extends Module {
         pending = false;
         queue.clear();
         moves.clear();
-        if (healNeeded()) {
+        boolean healing = healNeeded();
+        if (healing) {
             // what the hotbar really holds: a stronger potion in the inventory can't be counted for a throw from here
             ItemStack best = bestStack(healKind, 0, 9);
             if (best == null) best = bestStack(healKind, 9, 36);
@@ -429,6 +448,18 @@ public final class AutoPot extends Module {
         }
         // buffs that are due now; while healing anyway, also those due soon
         for (Kind k : dueBuffs(!queue.isEmpty() && buffsWithHeal.get() ? 15 : 0)) queue.add(k);
+        // A heal the hotbar can do goes out before any screen: opening the inventory takes your movement and your
+        // attacks away, so it never delays a potion that is already in hand. It waits for a safe moment in any case.
+        boolean hotbarHeal = count(healKind, 0, 9) > 0;
+        boolean safe = safeToOpen();
+        boolean canRefill = safe && !(healing && hotbarHeal);
+        boolean hotbarBuff = queue.stream().anyMatch(k -> !k.heal() && count(k, 0, 9) > 0);
+        if (healing && !hotbarHeal && !canRefill && !hotbarBuff) {
+            why = "no healing in hotbar";
+            InputLock.release(this);
+            recheckAt = System.currentTimeMillis() + 500;
+            return;
+        }
         // what has to come from the inventory: more of a kind than the hotbar holds
         List<Integer> targets = freeHotbarSlots();
         java.util.Set<Integer> takenInv = new java.util.HashSet<>();
@@ -439,8 +470,9 @@ public final class AutoPot extends Module {
             Kind k = e.getKey();
             int missing = e.getValue() - count(k, 0, 9);
             for (int i = 0; i < missing; i++) {
-                int inv = refill.is("Off") ? -1 : bestSlot(k, 9, 36, takenInv);
+                int inv = refill.is("Off") || !canRefill ? -1 : bestSlot(k, 9, 36, takenInv);
                 if (inv < 0) {
+                    if (refill.is("Off") || !canRefill) continue; // throw what the hotbar holds; no refill this go
                     dropped.add(k);
                     continue;
                 }
@@ -450,9 +482,10 @@ public final class AutoPot extends Module {
             }
         }
         for (Kind k : dropped) queue.remove(k);
-        if (queue.isEmpty() && moves.isEmpty() && refill.is("Keep stocked")) moves.addAll(stockMoves()); // nothing due: just stock up
-        if (queue.isEmpty() && moves.isEmpty()) {
-            why = count(healKind) == 0 && healNeeded() ? "no healing potions" : refill.is("Off") ? "none in hotbar" : "no free slot";
+        if (queue.isEmpty() && moves.isEmpty() && refill.is("Keep stocked") && canRefill) moves.addAll(stockMoves());
+        boolean hotbarThrow = queue.stream().anyMatch(k -> count(k, 0, 9) > 0);
+        if (!hotbarThrow && moves.isEmpty()) {
+            why = !safe ? "refill unsafe" : "none in hotbar";
             InputLock.release(this);
             recheckAt = System.currentTimeMillis() + 1000;
             return;
@@ -466,8 +499,11 @@ public final class AutoPot extends Module {
         ThreadLocalRandom r = ThreadLocalRandom.current();
         double vary = 1 + Math.max(-0.25, Math.min(0.25, r.nextGaussian() * 0.1));
         MouseSim.Profile d = MouseSim.Profile.DEFAULT;
-        turnProfile = new MouseSim.Profile((float) (turnSpeed.get() * vary), d.minSpeed(), d.ease(), 0.1f, 0f, 0f, 1e9f);
-        backProfile = new MouseSim.Profile((float) (returnSpeed.get() * vary), d.minSpeed(), d.ease(), 0.1f, 0f, 0f, 1e9f);
+        // the go varies the top speed, but never outside the two ends it was given, so a narrow band stays a band
+        float turnTop = (float) Math.min(turnSpeed.high(), Math.max(turnSpeed.low(), turnSpeed.high() * vary));
+        float backTop = (float) Math.min(returnSpeed.high(), Math.max(returnSpeed.low(), returnSpeed.high() * vary));
+        turnProfile = new MouseSim.Profile(turnTop, turnSpeed.lowFloat(), d.ease(), 0.1f, 0f, 0f, 1e9f);
+        backProfile = new MouseSim.Profile(backTop, returnSpeed.lowFloat(), d.ease(), 0.1f, 0f, 0f, 1e9f);
         holdBackUse();
         if (!moves.isEmpty()) openInventory();
         else beginSwitch();
@@ -508,6 +544,23 @@ public final class AutoPot extends Module {
         double r = playerRange.get();
         for (Player p : mc.level.players()) if (p != mc.player && p.isAlive() && p.distanceTo(mc.player) <= r) return true;
         return false;
+    }
+
+    /**
+     * Whether the inventory can be opened without handing the fight over: on the ground, no other player within Safe
+     * distance, and not hit in the last three seconds. A screen stops your movement and your attacks, so a refill in a
+     * fight costs more than the potion is worth.
+     */
+    private boolean safeToOpen() {
+        if (!safeOpen.get()) return true;
+        if (!mc.player.onGround() || mc.player.isPassenger()) return false;
+        double r = safeRange.get();
+        for (Player p : mc.level.players()) {
+            if (p == mc.player || !p.isAlive() || p.isSpectator()) continue;
+            if (p.distanceToSqr(mc.player) <= r * r) return false;
+        }
+        if (mc.player.hurtTime > 0) return false;
+        return mc.player.tickCount - mc.player.getLastHurtByMobTimestamp() > 60;
     }
 
     /** Keep stocked: one potion of each kind in use brought into the hotbar, if there's one in the inventory and room for it. */
@@ -554,6 +607,11 @@ public final class AutoPot extends Module {
     }
 
     private void openInventory() {
+        if (!safeToOpen()) { // a screen stops your movement: never open it in a fight, whatever asked
+            why = "refill unsafe";
+            finish(true);
+            return;
+        }
         if (!InputSim.click(mc.options.keyInventory)) {
             why = "bind inventory";
             finish(true);
@@ -702,7 +760,7 @@ public final class AutoPot extends Module {
             // last throw emptied, say), then carry on from there with the camera still down
             int inv = refill.is("Off") ? -1 : bestSlot(k, 9, 36, java.util.Set.of());
             List<Integer> free = freeHotbarSlots();
-            if (inv >= 0 && !free.isEmpty() && midGoRefills++ < 4) {
+            if (inv >= 0 && !free.isEmpty() && midGoRefills++ < 4 && safeToOpen()) {
                 moves.add(new int[]{inv, free.get(0)});
                 openInventory();
                 return;

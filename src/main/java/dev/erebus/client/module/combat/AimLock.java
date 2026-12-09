@@ -9,6 +9,7 @@ import dev.erebus.client.module.Module;
 import dev.erebus.client.module.render.Freecam;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.NumberSetting;
+import dev.erebus.client.setting.RangeSetting;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -32,7 +33,7 @@ import java.util.Locale;
 public final class AimLock extends Module {
     private final NumberSetting range;
     private final NumberSetting fov;
-    private final NumberSetting turnSpeed;
+    private final RangeSetting turnSpeed;
     private final BoolSetting holdMouse;
     private final BoolSetting withTrigger;
     private final BoolSetting weaponsOnly;
@@ -47,7 +48,8 @@ public final class AimLock extends Module {
     private float lastYaw;
     private float lastPitch;
     private MouseSim.Profile profile;
-    private float profileSpeed;
+    private float profileHigh;
+    private float profileLow;
 
     public AimLock() {
         super("Aim Lock", "Turns your view onto the opponent nearest your crosshair, so Trigger Bot's clicks land without your " +
@@ -62,9 +64,9 @@ public final class AimLock extends Module {
         mobs = add(new BoolSetting("Target mobs", "Hostile mobs count too (players always do). Also needs Trigger Bot's "
                 + "Target mobs, so this never aims at a mob it wouldn't click.", false));
         group("Aim");
-        turnSpeed = add(new NumberSetting("Turn speed", "Fastest the turn moves, in degrees per second. The last few degrees " +
-                "slow down a little; the path bows slightly sideways so it doesn't look mechanical.", 900, 180, 2400, 30)
-                .unit("°/s"));
+        turnSpeed = add(new RangeSetting("Turn speed", "Fastest the turn moves, in degrees per second, at the high end, easing " +
+                "down to the low end as it lines up so the last few degrees don't crawl; the path bows slightly sideways so " +
+                "it doesn't look mechanical.", 25, 900, 5, 3000, 5).unit("°/s").logScale().legacyNumber());
         holdMouse = add(new BoolSetting("Hold mouse", "Ignore your own mouse movement while it holds the view, so a flick can't "
                 + "fight the lock. Off: your movement is added to the turn. Either way the mouse is yours once nobody is left.", true));
         group("Activation");
@@ -169,12 +171,13 @@ public final class AimLock extends Module {
         return true;
     }
 
-    /** The turn profile, rebuilt only when Turn speed changes. */
+    /** The turn profile, rebuilt only when either end of Turn speed changes. */
     private MouseSim.Profile profile() {
-        float speed = turnSpeed.floatValue();
-        if (profile == null || profileSpeed != speed) {
-            profileSpeed = speed;
-            profile = new MouseSim.Profile(speed, 25f, 14f, 0.15f, 0f, 1.5f, 1e9f);
+        float high = turnSpeed.highFloat(), low = turnSpeed.lowFloat();
+        if (profile == null || profileHigh != high || profileLow != low) {
+            profileHigh = high;
+            profileLow = low;
+            profile = new MouseSim.Profile(high, low, 14f, 0.15f, 0f, 1.5f, 1e9f);
         }
         return profile;
     }

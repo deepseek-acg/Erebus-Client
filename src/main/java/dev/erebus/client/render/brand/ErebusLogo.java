@@ -106,11 +106,19 @@ public final class ErebusLogo {
         }
     }
 
+    /** Extra space between the mark and the wordmark, as a fraction of the wordmark's cap height. */
+    private static final float LOCKUP_GAP = 0.42f;
+
+    /** Width of a whole lockup at {@code markSize} and {@code cap}, for centring it before it is drawn. */
+    public static float lockupWidth(float markSize, float cap) {
+        return markSize + cap * LOCKUP_GAP + wordmarkWidth(cap);
+    }
+
     /** Draws the sigil and wordmark side by side, centred on {@code centerY}; returns the width used. */
     public static float lockup(GuiGraphics g, float left, float centerY, float markSize, float cap,
                                int markFrom, int markTo, int wordFrom, int wordTo, float alpha,
                                float deviceScale) {
-        float gap = cap * 0.55f;
+        float gap = cap * LOCKUP_GAP;
         float wordLeft = left + markSize + gap;
         mark(g, left, centerY - markSize * 0.5f, markSize, markFrom, markTo, alpha, 1f, 0f, deviceScale);
         wordmark(g, wordLeft, centerY + cap * 0.5f, cap, wordFrom, wordTo, alpha, 0f, 1f, deviceScale);

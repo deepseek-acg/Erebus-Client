@@ -549,7 +549,7 @@ public final class CrystalAura extends Module {
         if (!ca.haveCrystals()) return "no end crystals in your hotbar or offhand";
         if (!ca.isEnabled()) {
             ca.setEnabled(true, false);
-            if (!ca.isEnabled()) return "Crystal Aura is locked off"; // 1.8 mode keeps it off
+            if (!ca.isEnabled()) return "Crystal Aura is locked off"; // the legacy side keeps it off
             ca.borrowed = true;
         }
         ca.chainTarget = target;

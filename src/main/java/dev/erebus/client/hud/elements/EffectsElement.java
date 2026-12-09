@@ -2,6 +2,7 @@ package dev.erebus.client.hud.elements;
 
 import dev.erebus.client.gui.Ui;
 import dev.erebus.client.hud.HudElement;
+import dev.erebus.client.hud.HudStyle;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.theme.Theme;
 import dev.erebus.client.util.Colors;
@@ -77,7 +78,7 @@ public final class EffectsElement extends HudElement {
 
     @Override
     protected void draw(Ui ui, int x, int y, boolean preview) {
-        if (background.get()) ui.round(x, y, width, height, ui.smallRadius(), ui.theme.hudBackground());
+        if (background.get()) HudStyle.panel(ui, x, y, width, height);
         float before = ui.alpha;
         long now = System.currentTimeMillis();
         int ry = y + 3;
@@ -88,8 +89,7 @@ public final class EffectsElement extends HudElement {
             ui.textRight(r.time, x + width - 4, ry, r.blink ? Theme.BAD : ui.theme.dim());
             if (bars.get()) {
                 int bw = width - 17;
-                ui.rect(x + 13, ry + 9, bw, 1, ui.theme.track());
-                ui.rect(x + 13, ry + 9, Math.round(bw * Math.max(0f, Math.min(1f, r.left))), 1, Colors.withAlpha(r.color, 0xC0));
+                HudStyle.bar(ui, x + 13, ry + 9, bw, 2, r.left, Colors.withAlpha(r.color, 0xE0));
             }
             ui.alpha = before;
             ry += ROW;

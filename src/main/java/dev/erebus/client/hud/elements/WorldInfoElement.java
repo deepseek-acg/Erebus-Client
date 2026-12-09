@@ -36,10 +36,10 @@ public final class WorldInfoElement extends TextHudElement {
         int a = ui.theme.accent(), t = ui.theme.text(), d = ui.theme.dim();
         if (p == null) {
             if (!preview) return;
-            if (time.get()) out.add(new Line().add("Day ", a).add("132", t).add("  14:32", t).add("  waxing gibbous", d));
-            if (biome.get()) out.add(new Line().add("Biome ", a).add("Dark Forest", t));
-            if (light.get()) out.add(new Line().add("Light ", a).add("0", t).add(" (sky 4)", d).add("  spawnable", Theme.BAD));
-            if (chunk.get()) out.add(new Line().add("Chunk ", a).add("780, -191", t).add(" [3, 12]", d).add("  r.24.-6", d));
+            if (time.get()) out.add(new Line().label("DAY ", a).add("132", t).add("  14:32", t).add("  waxing gibbous", d));
+            if (biome.get()) out.add(new Line().label("BIOME ", a).add("Dark Forest", t));
+            if (light.get()) out.add(new Line().label("LIGHT ", a).add("0", t).add(" (sky 4)", d).add("  spawnable", Theme.BAD));
+            if (chunk.get()) out.add(new Line().label("CHUNK ", a).add("780, -191", t).add(" [3, 12]", d).add("  r.24.-6", d));
             return;
         }
         if (time.get()) {
@@ -48,17 +48,17 @@ public final class WorldInfoElement extends TextHudElement {
             long tod = (dt + 6000L) % 24000L; // 0 is 6:00
             int h = (int) (tod / 1000), m = (int) ((tod % 1000) * 60 / 1000);
             int phase = (int) ((dt / 24000L) % 8);
-            out.add(new Line().add("Day ", a).add(Long.toString(day), t).add(String.format(Locale.ROOT, "  %02d:%02d", h, m), t)
+            out.add(new Line().label("DAY ", a).add(Long.toString(day), t).add(String.format(Locale.ROOT, "  %02d:%02d", h, m), t)
                     .add("  " + MOON[phase], d));
         }
         BlockPos pos = p.blockPosition();
         if (biome.get()) {
             String b = p.level().getBiome(pos).unwrapKey().map(k -> k.identifier().getPath()).orElse("?");
-            out.add(new Line().add("Biome ", a).add(pretty(b), t));
+            out.add(new Line().label("BIOME ", a).add(pretty(b), t));
         }
         if (light.get()) {
             int bl = p.level().getBrightness(LightLayer.BLOCK, pos), sl = p.level().getBrightness(LightLayer.SKY, pos);
-            Line l = new Line().add("Light ", a).add(Integer.toString(bl), t).add(" (sky " + sl + ")", d);
+            Line l = new Line().label("LIGHT ", a).add(Integer.toString(bl), t).add(" (sky " + sl + ")", d);
             // monsters need block light 0 and little enough sky light (the sky counts less at night)
             if (bl == 0) {
                 int sky = sl - p.level().getSkyDarken();
@@ -69,7 +69,7 @@ public final class WorldInfoElement extends TextHudElement {
         }
         if (chunk.get()) {
             int cx = pos.getX() >> 4, cz = pos.getZ() >> 4;
-            out.add(new Line().add("Chunk ", a).add(cx + ", " + cz, t).add(" [" + (pos.getX() & 15) + ", " + (pos.getZ() & 15) + "]", d)
+            out.add(new Line().label("CHUNK ", a).add(cx + ", " + cz, t).add(" [" + (pos.getX() & 15) + ", " + (pos.getZ() & 15) + "]", d)
                     .add("  r." + (cx >> 5) + "." + (cz >> 5), d));
         }
     }

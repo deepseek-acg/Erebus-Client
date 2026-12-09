@@ -25,7 +25,21 @@ public final class InputSim {
         InputConstants.Key key = KeyBindingHelper.getBoundKeyOf(mapping);
         if (key == null || key.equals(InputConstants.UNKNOWN)) return false;
         KeyMapping.click(key);
+        if (mapping == mc().options.keyAttack) simulatedAttacks++;
         return true;
+    }
+
+    /** Attack clicks simulated input has queued since the client tick began (see {@link #beginTick}). */
+    private static int simulatedAttacks;
+
+    /** Starts a client tick: attack clicks simulated from here on are counted, so a module can tell them from the player's own. */
+    public static void beginTick() {
+        simulatedAttacks = 0;
+    }
+
+    /** How many attack clicks a macro or a module has queued since the client tick began. */
+    public static int simulatedAttacks() {
+        return simulatedAttacks;
     }
 
     /** Right mouse button: use the held item on whatever the crosshair is on. */

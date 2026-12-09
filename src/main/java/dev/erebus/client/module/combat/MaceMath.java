@@ -1,0 +1,51 @@
+package dev.erebus.client.module.combat;
+
+/**
+ * The 1.21 mace's smash arithmetic, with no game state so it can be tested. The game's gate is a fall of more than
+ * 1.5 blocks while not gliding ({@code MaceItem.canSmashAttack}); this helper also takes you off the ground, out of
+ * creative flight and out of Slow Falling (which resets the fall, so it could never build). The bonus is +4 per block
+ * for the first 3, +2 per block for blocks 4-8 and +1 beyond 8, plus Density's +0.5 per level per block. A critical
+ * hit multiplies the base and the bonus by 1.5. An attack that isn't fully charged scales only the 6 base damage
+ * (by {@code 0.2 + 0.8 * charge^2}) and leaves the whole fall bonus alone.
+ */
+public final class MaceMath {
+    private MaceMath() {
+    }
+
+    /** The game's own minimum: a fall must be strictly more than this for a smash. */
+    public static final double MIN_FALL = 1.5;
+
+    /** Whether a smash could land at all right now: off the ground, not gliding, no Slow Falling and not flying. */
+    public static boolean possible(boolean onGround, boolean gliding, boolean slowFalling, boolean flying) {
+        return !onGround && !gliding && !slowFalling && !flying;
+    }
+
+    /** Whether the game would count a smash: possible at all, with a fall long enough. */
+    public static boolean smash(boolean onGround, boolean gliding, boolean slowFalling, boolean flying, double fallDistance) {
+        return possible(onGround, gliding, slowFalling, flying) && fallDistance > MIN_FALL;
+    }
+
+    /** The fall bonus, including Density: +4 a block for 1-3, +2 for 4-8, +1 beyond 8, plus 0.5 a level a block. */
+    public static double bonus(double fallDistance, int densityLevel) {
+        double d = Math.max(0, fallDistance);
+        return 4 * Math.min(d, 3)
+                + 2 * Math.min(Math.max(d - 3, 0), 5)
+                + Math.max(d - 8, 0)
+                + 0.5 * Math.max(0, densityLevel) * d;
+    }
+
+    /** One smash hit at a full bar: the mace's 6 base damage plus the fall bonus, times 1.5 on a crit. */
+    public static double hit(double fallDistance, int densityLevel, boolean critical) {
+        return hit(fallDistance, densityLevel, critical, 1);
+    }
+
+    /**
+     * One smash hit at a given attack charge. The game scales only the 6 base damage by {@code 0.2 + 0.8 * charge^2}
+     * ({@code Player.baseDamageScaleFactor}) and adds the fall bonus unscaled ({@code MaceItem.getAttackDamageBonus}),
+     * so a smash straight off a slot swap still lands nearly all of its fall bonus; a crit then multiplies it all.
+     */
+    public static double hit(double fallDistance, int densityLevel, boolean critical, double charge) {
+        double bar = Double.isFinite(charge) ? Math.max(0, Math.min(1, charge)) : 0;
+        return (6 * (0.2 + 0.8 * bar * bar) + bonus(fallDistance, densityLevel)) * (critical ? 1.5 : 1);
+    }
+}

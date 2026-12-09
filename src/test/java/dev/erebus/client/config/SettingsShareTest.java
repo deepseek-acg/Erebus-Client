@@ -1,7 +1,11 @@
 package dev.erebus.client.config;
 
+import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import dev.erebus.client.ClientSettings;
 import org.junit.jupiter.api.Test;
+
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -41,6 +45,24 @@ class SettingsShareTest {
         SettingsShare.Share s = SettingsShare.read("{\"erebus\":\"settings\",\"backup\":true,\"parts\":{\"macros\":{\"macros\":[]}}}", "b");
         assertNull(s.problem);
         assertTrue(s.backup);
+    }
+
+    @Test
+    void aNormalShareLeavesOutPersonalClientSettings() {
+        ClientSettings client = new ClientSettings();
+        JsonObject in = new JsonObject();
+        in.addProperty(client.cameraStyle.id, "Recorded");
+        in.addProperty(client.uiScale.id, 1.0);
+
+        // a share with the personal switch off: the learned camera style stays home, ordinary preferences travel
+        SettingsShare.Options ordinary = new SettingsShare.Options(Set.of(), false, false, false);
+        JsonObject shared = SettingsShare.filterSettings(client.all(), in, ordinary);
+        assertFalse(shared.has(client.cameraStyle.id));
+        assertTrue(shared.has(client.uiScale.id));
+
+        // a backup (Options.everything) keeps it, so importing the backup puts the player's own style back
+        JsonObject backup = SettingsShare.filterSettings(client.all(), in, SettingsShare.Options.everything());
+        assertEquals("Recorded", backup.get(client.cameraStyle.id).getAsString());
     }
 
     @Test

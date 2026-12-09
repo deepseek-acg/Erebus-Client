@@ -8,6 +8,7 @@ import com.google.gson.JsonParser;
 import dev.erebus.client.Erebus;
 import dev.erebus.client.hud.HudElement;
 import dev.erebus.client.hud.elements.NotificationsElement;
+import dev.erebus.client.input.CameraStyle;
 import dev.erebus.client.setting.RangeSetting;
 import dev.erebus.client.setting.Setting;
 import dev.erebus.client.theme.Theme;
@@ -35,10 +36,20 @@ public final class ConfigManager {
     public void load() {
         read("theme.json", this::loadTheme);
         read("hud.json", this::loadHud);
-        read("client.json", json -> loadSettings(Erebus.client().all(), json));
+        // the side is a client setting, and it has to be known before the modules load: a saved on for a combat module the
+        // legacy side rules out is kept for the modern side rather than turned on against a server with nothing for it
+        boolean[] sideStored = {false};
+        read("client.json", json -> {
+            sideStored[0] = json.has(Erebus.client().legacyMode.id);
+            loadSettings(Erebus.client().all(), json);
+        });
         read("macros.json", dev.erebus.client.macro.Macros::load);
+        read("camera.json", CameraStyle::load);
         java.util.Set<String> loaded = new java.util.HashSet<>();
-        read("modules.json", json -> loadModules(json, loaded));
+        read("modules.json", json -> {
+            if (!sideStored[0]) dev.erebus.client.LegacyMode.migrate(json); // an Auto Clicker 1.8 switch from before the side
+            loadModules(json, loaded);
+        });
         for (dev.erebus.client.module.Module m : Erebus.modules().all()) {
             if (!loaded.contains(m.name)) m.loadEnabled(m.defaultEnabled());
         }
@@ -51,6 +62,24 @@ public final class ConfigManager {
         write("client.json", saveSettings(Erebus.client().all()));
         write("macros.json", dev.erebus.client.macro.Macros.save());
         write("modules.json", saveModules());
+        saveCamera();
+    }
+
+    /**
+     * Writes the learned camera style, or removes camera.json when there is none left: a recording of the player's hand
+     * is personal data, so deleting it leaves no file behind.
+     */
+    public void saveCamera() {
+        JsonObject camera = CameraStyle.toJson();
+        if (camera != null) {
+            write("camera.json", camera);
+            return;
+        }
+        try {
+            Files.deleteIfExists(dir.resolve("camera.json"));
+        } catch (IOException e) {
+            LOG.warn("Could not delete camera.json", e);
+        }
     }
 
     // ------------------------------------------------------------------ modules
@@ -68,8 +97,8 @@ public final class ConfigManager {
     }
 
     void loadModules(JsonObject o, java.util.Set<String> loaded) {
-        // settings first for every module, so a saved on/off meets the 1.8 mode it was saved with whichever order the
-        // two happen to be stored in (the switch is a setting too, and it decides which modules may run)
+        // settings first for every module, so a saved on/off meets the side it was saved with whichever order the two
+        // happen to be stored in (the side decides which combat modules may run)
         java.util.Map<dev.erebus.client.module.Module, Boolean> saved = new java.util.LinkedHashMap<>();
         for (dev.erebus.client.module.Module m : Erebus.modules().all()) {
             String key = m.name;
@@ -85,8 +114,8 @@ public final class ConfigManager {
             loaded.add(m.name);
         }
         for (var e : saved.entrySet()) e.getKey().loadEnabled(e.getValue());
-        // an import that turned the mode off puts back what it had switched off, too
-        dev.erebus.client.CombatMode.apply(false);
+        // an import that opened the modern side puts back what the legacy side had switched off, too
+        dev.erebus.client.LegacyMode.apply(false);
     }
 
     // ------------------------------------------------------------------ theme

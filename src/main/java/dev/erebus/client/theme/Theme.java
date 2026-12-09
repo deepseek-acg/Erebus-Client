@@ -26,6 +26,11 @@ public final class Theme {
     public boolean textShadow;
     public boolean animations = true;
     /**
+     * Drawn with hard, square widgets whatever the colours say. Only the legacy side's fixed theme sets it; it is not a
+     * user theme option and is never saved, so a modern preset with 0 corner radius keeps its rounded controls.
+     */
+    public boolean square;
+    /**
      * A light theme (dark text on a pale background): the translucent tracks and inputs are tinted dark instead of
      * light, or they would vanish into the background. Not saved: only built-in screens set it (the Macro Editor's
      * ELI5 mode).
@@ -49,6 +54,7 @@ public final class Theme {
         blur = preset.blur;
         panelOpacity = 1f;
         textShadow = false;
+        square = false;
         base = preset;
         modified = false;
         Anim.Animations.set(animations);

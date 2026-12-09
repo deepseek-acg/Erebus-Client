@@ -48,7 +48,7 @@ public final class NearbyPlayersElement extends TextHudElement {
         int limit = Math.min(entries.size(), max.intValue());
         int nameW = 0;
         for (int i = 0; i < limit; i++) nameW = Math.max(nameW, ui.width(entries.get(i).name));
-        out.add(new Line().add("NEARBY · " + entries.size(), ui.theme.dim()));
+        out.add(new Line().label("NEARBY · " + entries.size(), ui.theme.dim()));
         for (int i = 0; i < limit; i++) {
             Entry e = entries.get(i);
             Line line = new Line().add(e.name, ui.theme.text());

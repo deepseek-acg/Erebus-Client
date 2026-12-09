@@ -2,6 +2,7 @@ package dev.erebus.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.erebus.client.gui.dashboard.DashboardScreen;
+import dev.erebus.client.input.InputSim;
 import dev.erebus.client.module.Modules;
 import dev.erebus.client.module.world.MapModule;
 import dev.erebus.client.module.PreviewModules;
@@ -42,8 +43,10 @@ public final class ErebusClient implements ClientModInitializer {
         });
 
         ClientTickEvents.START_CLIENT_TICK.register(mc -> {
-            // a 1.8-mode restore that couldn't finish when the mode was turned off gets another try on join
-            CombatMode.settle();
+            // from here on, an attack click a macro or a module queues is counted as simulated, not the player's own
+            InputSim.beginTick();
+            // a restore that couldn't finish when the modern side was opened gets another try on join
+            LegacyMode.settle();
             // the player's own macros first: the modules then see the keys a macro pressed or let go and may
             // override them, instead of a module's key press being undone by a macro later in the tick
             dev.erebus.client.macro.Macros.tick();

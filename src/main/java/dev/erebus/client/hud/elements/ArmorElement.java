@@ -2,6 +2,7 @@ package dev.erebus.client.hud.elements;
 
 import dev.erebus.client.gui.Ui;
 import dev.erebus.client.hud.HudElement;
+import dev.erebus.client.hud.HudStyle;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.theme.Theme;
 import net.minecraft.client.player.LocalPlayer;
@@ -9,16 +10,22 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
-/** Worn armor with remaining durability. */
+/**
+ * Worn armor as a card: how much of it is left across the four pieces, then each piece with its own wear bar.
+ */
 public final class ArmorElement extends HudElement {
-    private static final EquipmentSlot[] SLOTS = {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
-    private final BoolSetting percent = add(new BoolSetting("Percentage", "Show durability as a percentage.", true));
+    private static final EquipmentSlot[] SLOTS = {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS,
+            EquipmentSlot.FEET};
+    private static final int CELL = 18;
+    private static final int GAP = 2;
+
     private final BoolSetting background = add(new BoolSetting("Background", true));
     private final ItemStack[] stacks = new ItemStack[4];
+    private final float[] left = new float[4];
     private ItemStack[] previewStacks;
 
     public ArmorElement() {
-        super("armor", "Armor", "Your armor pieces and how much durability is left.", true,
+        super("armor", "Armor", "Your armor pieces and how much durability is left, as bars.", true,
                 HAnchor.RIGHT, VAnchor.BOTTOM, 4, 46);
     }
 
@@ -32,7 +39,13 @@ public final class ArmorElement extends HudElement {
         return previewStacks;
     }
 
-    private int slot = 20;
+    private int naturalW() {
+        return 4 * CELL + 3 * GAP + HudStyle.PAD * 2;
+    }
+
+    private int naturalH() {
+        return HudStyle.PAD * 2 + HudStyle.STAT_H + 4 + CELL;
+    }
 
     @Override
     protected int[] measure(Ui ui, boolean preview) {
@@ -40,35 +53,44 @@ public final class ArmorElement extends HudElement {
         boolean any = false;
         for (int i = 0; i < 4; i++) {
             stacks[i] = p != null ? p.getItemBySlot(SLOTS[i]) : preview ? preview()[i] : ItemStack.EMPTY;
+            left[i] = stacks[i].isEmpty() || !stacks[i].isDamageableItem() ? (stacks[i].isEmpty() ? -1f : 1f)
+                    : 1f - stacks[i].getDamageValue() / (float) stacks[i].getMaxDamage();
             if (!stacks[i].isEmpty()) any = true;
         }
         if (!any && !preview) return new int[]{0, 0};
-        int pad = background.get() ? 3 : 0;
-        // each piece gets room for its percentage ("100%" is wider than an item), so they don't run into each other
-        slot = percent.get() ? Math.max(20, ui.width("100%") + 4) : 20;
-        return new int[]{4 * slot - 4 + pad * 2, 16 + (percent.get() ? 10 : 0) + pad * 2};
+        if (!background.get()) return new int[]{naturalW() - HudStyle.PAD * 2, naturalH() - HudStyle.PAD * 2};
+        return new int[]{naturalW(), naturalH()};
     }
 
     @Override
     protected void draw(Ui ui, int x, int y, boolean preview) {
-        int pad = background.get() ? 3 : 0;
-        if (background.get()) ui.round(x, y, width, height, ui.smallRadius(), ui.theme.hudBackground());
+        int pad = background.get() ? HudStyle.PAD : 0;
+        if (background.get()) HudStyle.panel(ui, x, y, width, height);
+        float average = 0;
+        int worn = 0;
+        for (float f : left) {
+            if (f < 0) continue;
+            average += f;
+            worn++;
+        }
+        average = worn == 0 ? 0 : average / worn;
+        int color = average > 0.5f ? Theme.GOOD : average > 0.25f ? Theme.WARN : Theme.BAD;
+        int bx = x + pad, by = y + pad, bw = width - pad * 2;
+        HudStyle.stat(ui, bx, by, bw, "Armor", Math.round(average * 100) + "%", average, color);
+        int iy = by + HudStyle.STAT_H + 4;
         for (int i = 0; i < 4; i++) {
             ItemStack s = stacks[i];
-            int ix = x + pad + i * slot + (slot - 20) / 2; // centred in its slot
-            int iy = y + pad;
+            int ix = bx + i * (CELL + GAP);
             if (s.isEmpty()) {
-                ui.round(ix + 2, iy + 2, 12, 12, 2, 0x22FFFFFF);
+                ui.round(ix + 1, iy + 1, CELL - 2, CELL - 2, HudStyle.radius(ui, 3), ui.theme.tile());
                 continue;
             }
-            ui.g.renderItem(s, ix, iy);
-            ui.g.renderItemDecorations(ui.font, s, ix, iy, "");
-            if (percent.get() && s.isDamageableItem()) {
-                int pct = Math.round(100f * (s.getMaxDamage() - s.getDamageValue()) / s.getMaxDamage());
-                int c = pct >= 70 ? Theme.GOOD : pct >= 40 ? Theme.WARN : Theme.BAD;
-                String t = pct + "%";
-                ui.textShadowed(t, ix + 8 - ui.width(t) / 2, iy + 17, c, false);
-            }
+            ui.g.renderItem(s, ix + 1, iy);
+            int barW = CELL - 2;
+            float f = Math.max(0f, Math.min(1f, left[i]));
+            int wear = f > 0.5f ? Theme.GOOD : f > 0.25f ? Theme.WARN : Theme.BAD;
+            ui.rect(ix + 1, iy + CELL - 2, barW, 1, ui.theme.track());
+            ui.rect(ix + 1, iy + CELL - 2, Math.max(1, Math.round(barW * f)), 1, wear);
         }
     }
 }

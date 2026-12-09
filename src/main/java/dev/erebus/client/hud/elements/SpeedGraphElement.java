@@ -2,6 +2,7 @@ package dev.erebus.client.hud.elements;
 
 import dev.erebus.client.gui.Ui;
 import dev.erebus.client.hud.HudElement;
+import dev.erebus.client.hud.HudStyle;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.ModeSetting;
 import dev.erebus.client.setting.NumberSetting;
@@ -17,6 +18,8 @@ import java.util.Locale;
  */
 public final class SpeedGraphElement extends HudElement {
     private static final int SAMPLES = 120;
+    private static final int W = 140;
+    private static final int H = 54;
 
     private final NumberSetting seconds = add(new NumberSetting("Length", "How many seconds the graph covers.", 8, 2, 30, 1).unit("s"));
     private final ModeSetting unit = add(ModeSetting.of("Unit", "Blocks/s", "Blocks/s", "km/h"));
@@ -37,7 +40,8 @@ public final class SpeedGraphElement extends HudElement {
     @Override
     protected int[] measure(Ui ui, boolean preview) {
         if (ui.mc.player == null && !preview) return new int[]{0, 0};
-        return new int[]{130, 46};
+        if (!background.get()) return new int[]{W - HudStyle.PAD * 2, H - HudStyle.PAD * 2};
+        return new int[]{W, H};
     }
 
     private void sample(LocalPlayer p) {
@@ -65,7 +69,8 @@ public final class SpeedGraphElement extends HudElement {
         LocalPlayer p = ui.mc.player;
         if (p != null) sample(p);
         else if (preview) for (int i = 0; i < SAMPLES; i++) samples[i] = (float) (18 + 10 * Math.sin(i / 9.0) + 4 * Math.sin(i / 3.1));
-        if (background.get()) ui.round(x, y, width, height, ui.smallRadius(), ui.theme.hudBackground());
+        int pad = background.get() ? HudStyle.PAD : 0;
+        if (background.get()) HudStyle.panel(ui, x, y, width, height);
         float peak = 0, sum = 0;
         for (float s : samples) {
             peak = Math.max(peak, s);
@@ -73,7 +78,22 @@ public final class SpeedGraphElement extends HudElement {
         }
         float now = samples[(head - 1 + SAMPLES) % SAMPLES];
         float scale = Math.max(4.3f, peak * 1.1f); // at least walking speed tall
-        int gx = x + 4, gy = y + 14, gw = width - 8, gh = height - 18;
+
+        // header, laid out from the right so the value and the unit never run into the label
+        boolean kmh = unit.is("km/h");
+        float f = kmh ? 3.6f : 1f;
+        int left = x + pad, right = x + width - pad;
+        HudStyle.label(ui, "Speed", left, y + pad + 1);
+        String unitText = kmh ? "km/h" : "b/s";
+        String value = String.format(Locale.ROOT, "%.1f", now * f);
+        int uw = ui.width(unitText), vw = ui.widthBold(value);
+        ui.text(unitText, right - uw, y + pad, ui.theme.dim());
+        ui.textBold(value, right - uw - 3 - vw, y + pad, ui.theme.text());
+        String stats = String.format(Locale.ROOT, "avg %.1f  max %.1f", sum / SAMPLES * f, peak * f);
+        if (ui.width(stats) <= width - pad * 2) ui.text(stats, left, y + pad + 11, ui.theme.dim());
+
+        int gx = left, gw = width - pad * 2;
+        int gy = y + pad + 22, gh = height - (gy - y) - pad;
         ui.rect(gx, gy + gh, gw, 1, ui.theme.track());
         int accent = ui.theme.accent();
         for (int i = 0; i < gw; i++) {
@@ -81,15 +101,9 @@ public final class SpeedGraphElement extends HudElement {
             float v = samples[idx];
             int h = Math.round(gh * Math.min(1f, v / scale));
             if (h <= 0) continue;
-            ui.rect(gx + i, gy + gh - h, 1, h, Colors.withAlpha(accent, 0x38));
-            ui.rect(gx + i, gy + gh - h, 1, 1, accent);
+            int c = Colors.lerp(accent, ui.theme.accent2(), i / (float) Math.max(1, gw - 1));
+            ui.rect(gx + i, gy + gh - h, 1, h, Colors.withAlpha(c, 0x40));
+            ui.rect(gx + i, gy + gh - h, 1, 1, c);
         }
-        boolean kmh = unit.is("km/h");
-        float f = kmh ? 3.6f : 1f;
-        String u = kmh ? " km/h" : " b/s";
-        ui.text(String.format(Locale.ROOT, "%.1f", now * f), x + 4, y + 3, ui.theme.text());
-        ui.text(u.trim(), x + 6 + ui.width(String.format(Locale.ROOT, "%.1f", now * f)), y + 3, ui.theme.dim());
-        String stats = String.format(Locale.ROOT, "avg %.1f  max %.1f", sum / SAMPLES * f, peak * f);
-        ui.textRight(stats, x + width - 4, y + 3, ui.theme.dim());
     }
 }

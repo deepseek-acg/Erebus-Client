@@ -20,6 +20,7 @@ import dev.erebus.client.module.world.MapModule;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.ModeSetting;
 import dev.erebus.client.setting.NumberSetting;
+import dev.erebus.client.setting.RangeSetting;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.gizmos.Gizmos;
 import net.minecraft.util.Mth;
@@ -71,7 +72,7 @@ public final class ElytraFly extends Module {
     private final NumberSetting rocketBelow;
     private final BoolSetting rocketClimb;
     private final NumberSetting rocketEvery;
-    private final NumberSetting turnSpeed;
+    private final RangeSetting turnSpeed;
     private final NumberSetting smoothing;
     private final NumberSetting curve;
     private final BoolSetting stopOnMouse;
@@ -162,8 +163,9 @@ public final class ElytraFly extends Module {
                 + "and the boosts don't stack into one shove.", 10, 2, 100, 1).unit(" ticks").visibleWhen(rockets::get));
 
         group("Camera");
-        turnSpeed = add(new NumberSetting("Turn speed", "The fastest the camera turns, in degrees per second. Lower turns "
-                + "like a hand, higher like a reflex.", 480, 60, 1080, 20).unit("°/s"));
+        turnSpeed = add(new RangeSetting("Turn speed", "The fastest the camera turns, in degrees per second, at the high end, "
+                + "easing down to the low end. Lower turns like a hand, higher like a reflex.", 50, 480, 5, 3000, 5)
+                .unit("°/s").logScale().legacyNumber());
         smoothing = add(new NumberSetting("Smoothing", "How quickly the view settles onto where it wants to look: lower "
                 + "glides in and feels heavier, higher follows the line closely. The aim itself is eased, so a new "
                 + "heading bends the turn instead of starting a fresh one.", 12, 2, 30, 1));
@@ -241,11 +243,6 @@ public final class ElytraFly extends Module {
     }
 
     // ------------------------------------------------------------------------------------------------ lifecycle
-
-    @Override
-    public String modernOnly() {
-        return "A 1.8 server has no elytra: there is nothing to fly with.";
-    }
 
     @Override
     protected void onEnable() {
@@ -623,8 +620,8 @@ public final class ElytraFly extends Module {
 
         // the camera tracks the eased aim closely: the smoothing is in the aim, so a second lag here would only
         // make the turn feel late
-        MouseSim.Profile profile = new MouseSim.Profile(turnSpeed.floatValue(),
-                Math.max(12f, turnSpeed.floatValue() * 0.1f), 26f, curve.floatValue(), 0f, 0f, 1e9f);
+        MouseSim.Profile profile = new MouseSim.Profile(turnSpeed.highFloat(), turnSpeed.lowFloat(),
+                26f, curve.floatValue(), 0f, 0f, 1e9f);
         MouseSim.aim(yaw, pitch, profile, false);
         lastYaw = yaw;
         lastPitch = pitch;

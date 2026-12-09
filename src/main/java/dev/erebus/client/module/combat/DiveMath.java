@@ -1,0 +1,93 @@
+package dev.erebus.client.module.combat;
+
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+
+/**
+ * What happens to a dive once the elytra comes off, with no game state so it can be tested. A mace only smashes
+ * while not gliding ({@code MaceItem.canSmashAttack}), so an elytra mace has to end the glide before the hit: this
+ * steps the unpowered fall that follows and says on which tick a smash could land.
+ *
+ * <p>The motion is the player's own air movement: gravity of 0.08 a tick, vertical drag of 0.98 and horizontal drag
+ * of 0.91, with the banked fall growing by how far the tick descends. Releasing a glide keeps the momentum, and
+ * nothing resets the fall distance, so a dive's height is still there when the elytra comes off.
+ */
+public final class DiveMath {
+    private DiveMath() {
+    }
+
+    public static final double GRAVITY = 0.08;
+    public static final double VERTICAL_DRAG = 0.98;
+    public static final double HORIZONTAL_DRAG = 0.91;
+
+    /** One tick of an unpowered fall: gravity, then drag. */
+    public static Vec3 step(Vec3 v) {
+        return new Vec3(v.x * HORIZONTAL_DRAG, (v.y - GRAVITY) * VERTICAL_DRAG, v.z * HORIZONTAL_DRAG);
+    }
+
+    /** The fall distance after a tick that moved the entity by {@code v} (the game adds -vy while descending). */
+    public static double fallAfter(double fall, Vec3 v) {
+        return fall + Math.max(0, -v.y);
+    }
+
+    /**
+     * A smash that becomes possible {@code ticks} after the glide ends, with the fall banked by then and the distance
+     * from the eye to the hitbox.
+     */
+    public record Hit(int ticks, double fall, double distance) {
+    }
+
+    /**
+     * Steps an unpowered fall from {@code eye} with {@code velocity} and {@code fall} already banked, moving
+     * {@code box} by {@code targetVelocity} each tick, and returns the first tick where the fall is past
+     * {@code minFall} and the eye is within {@code reach} of the box. Null when it never happens within
+     * {@code maxTicks}, when the eye drops below {@code floorY} first (the ground, the sea), or when the target is
+     * above and the fall carries the eye away from it.
+     */
+    public static Hit solve(Vec3 eye, Vec3 velocity, double fall, AABB box, Vec3 targetVelocity,
+                            double reach, double minFall, double floorY, int maxTicks) {
+        return solve(eye, velocity, fall, box, targetVelocity, reach, minFall, floorY, maxTicks, 0);
+    }
+
+    /**
+     * Like {@link #solve(Vec3, Vec3, double, AABB, Vec3, double, double, double, int)}, with {@code glideTicks} ticks
+     * that are still gliding first: taking the elytra off is a chest swap the server answers a round trip later, and
+     * until it does the client keeps flying at the glide's velocity. While gliding the game also clamps the fall to
+     * one block unless the descent is steeper than half a block a tick, so a shallow glide banks nothing until it
+     * ends.
+     */
+    public static Hit solve(Vec3 eye, Vec3 velocity, double fall, AABB box, Vec3 targetVelocity,
+                            double reach, double minFall, double floorY, int maxTicks, int glideTicks) {
+        if (maxTicks <= 0 || glideTicks < 0 || !finite(eye) || !finite(velocity) || !Double.isFinite(fall) || !finite(box)
+                || (targetVelocity != null && !finite(targetVelocity)) || !Double.isFinite(reach)
+                || !Double.isFinite(minFall) || !Double.isFinite(floorY)) {
+            return null;
+        }
+        Vec3 v = velocity;
+        Vec3 at = eye;
+        double banked = fall;
+        AABB target = box;
+        for (int tick = 1; tick <= maxTicks; tick++) {
+            boolean gliding = tick <= glideTicks;
+            if (!gliding) v = step(v);
+            at = at.add(v);
+            banked = fallAfter(banked, v);
+            if (gliding && v.y > -0.5 && banked > 1.0) banked = 1.0; // the game's own clamp while gliding
+            if (targetVelocity != null) target = target.move(targetVelocity);
+            if (at.y < floorY) return null;
+            if (banked <= minFall) continue;
+            double distance = Math.sqrt(target.distanceToSqr(at));
+            if (distance <= reach) return new Hit(tick, banked, distance);
+        }
+        return null;
+    }
+
+    private static boolean finite(Vec3 v) {
+        return Double.isFinite(v.x) && Double.isFinite(v.y) && Double.isFinite(v.z);
+    }
+
+    private static boolean finite(AABB b) {
+        return Double.isFinite(b.minX) && Double.isFinite(b.minY) && Double.isFinite(b.minZ)
+                && Double.isFinite(b.maxX) && Double.isFinite(b.maxY) && Double.isFinite(b.maxZ);
+    }
+}
