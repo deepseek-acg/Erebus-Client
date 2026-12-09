@@ -2,6 +2,46 @@ Erebus for Minecraft **1.21.11** (Fabric).
 
 **Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11. Requires Fabric Loader 0.20+ and Java 21. Open the dashboard with Right Shift.
 
+### Fixed in 0.9.15
+A review of everything that changed in 0.9.13 and 0.9.14, module by module, checked against the game's own code.
+
+**Crystal modules**
+- **Crystal Aura's Settle time means what it says.** A click goes out before the same tick's rotation reaches the server, so Settle time 1 used to click with the server still holding the old view (the same as 0). It now waits until the server has had the view for that many ticks. The default, 0, is unchanged. A re-solved view that lands on the same angles keeps its count.
+- **Crystal Aura keeps a chained hit after a world change.** Auto Hit Crystal and Auto Pearl switch it on and hit in the same tick, often after a pearl into another dimension; the first tick read a world change and threw that hit away.
+- **Crystal Aura waits out another module's hands** without walking away from a crystal it was finishing, stops only its own mouse turn when switched off, and no longer skips a search tick after putting your slot back.
+- **Crystal Guard** no longer saves the obsidian slot and another module's view as yours after a hand-over, and now sees obsidian the opponent can place by sneaking against a chest, door or waterlogged block.
+- **Auto Hit Crystal** can no longer be armed by a pearl already flying when you change worlds, and Auto Pearl's planner no longer skips the best throws when a search is resumed.
+
+**Anchor modules**
+- **Anchor Aura stays on after a restart or a disconnect.** It switched itself off on the title screen, so one you left on was always off again by the time you joined.
+- **Anchor Aura sets off anchors that are already standing,** including one left charged by a cancelled sequence (for example when you draw your sword), instead of leaving it next to the opponent and spending a new one.
+- **Anchor sequences are a tick or two quicker.** Each delay now waits exactly the ticks you set: the charge is checked on the next tick, a stand or crouch delay of 1 is one tick, and the blast is checked every tick. The shield still goes down before the detonation.
+- **Glowstone in your offhand no longer stops a detonation.** The game turns that click into a charge, so the anchor modules click once a tick until it is full and goes off, instead of giving up after 3 clicks.
+- **Anchors and shields are never clicked into boats, minecarts, primed TNT, falling blocks or a dying mob,** which the server refuses.
+- **Auto Safe Anchor's held key keeps trying** when the first anchor fails (not looking at a block yet), and shows the warning once.
+
+**Melee**
+- **Hit Select keeps track of the hurt window a hit lands in.** A crit let into your own hit's window was recorded as a new window, and every click for the rest of it went out as a wasted hit.
+- **Hit Select lets Shield Breaker's axe hit through.** It held the hit for a window or a charge, and Shield Breaker swapped back as if the shield were broken.
+- **1.8 mode: a sprinting fall is a crit** for Trigger Bot, Auto P Crit and Hit Select, as on a 1.8 server.
+- **Anti D-Tap** counts crystals you place from the offhand, or by holding right click, as your own instead of a threat.
+
+**Sustain**
+- **Auto Pot interrupts blocking and eating again** with Interrupt eating and blocking on, or below Take over (broken in 0.9.13). A number key you press while it refills is the slot you end up on, even when it only stocked up.
+
+**Elytra Fly**
+- **One rocket at a time.** It no longer fires a firework while your last one is still burning, which wasted rockets on every climb.
+- **Lands on a worn elytra** (about 20 seconds plus a third of the height of glide left) instead of flying until it breaks.
+- **Off-hand rockets with a full hotbar** no longer press use on whatever you hold; the module list asks you to free a slot.
+- **Safer starts:** creative takeoff no longer toggles creative flight, Goal mode ignores Go round again, and a change of world ends the flight.
+
+**Trajectory**
+- **Arcs follow each projectile's own physics:** wind charges fly straight, potions and experience bottles drop faster, arrows and tridents slow in water a tick later, and a crossbow's arrow doesn't carry your movement. A bow drawn too little to fire, or a trident not yet charged, shows the dimmed preview.
+
+**Everywhere**
+- **A module that turns itself back off as you switch it on** (Elytra Fly with no elytra, Auto Pearl with no pearls) no longer shows an "off" toast or sets off macros for an "on" that never happened.
+- The simulated mouse turns by the game's exact sensitivity math.
+
 ### New in 0.9.14
 - **1.8 mode** (Auto Clicker, under Compatibility). Fits the whole client to a server that fights the 1.8 way, where an attack has no cooldown, so a click never has to wait for the client's charge. Trigger Bot's hits go out on its reaction instead of at 90% charge, and Auto P Crit, Hit Select, W Tap and Auto Pearl drop their charge gates too, so the client clicks on its own timing. W Tap still taps only on its Tap chance, so 1.8 mode doesn't turn every click into a tap. Auto Pearl stops chaining into Crystal Aura's hit crystal (Crystal Aura is off in 1.8 mode), and the Chain hit crystal switch is hidden. Modules that need something a 1.8 server doesn't have are switched off and kept off while it is on — Shield Breaker, Crystal Aura, Crystal Guard, Auto Hit Crystal, Anchor Aura, Auto Safe Anchor, Auto Totem, Anti D-Tap and Elytra Fly — and the ones that were on come back when it is turned off. It changes what the modules expect from the server, not the game version the client speaks: a 1.8 server still has to be reached some other way (a protocol translator, or a server that runs 1.8 combat). The module list shows **1.8** while it is on.
 - **Preemptive clicks** (Auto Clicker). Watches opponents closing on your crosshair, even outside reach: when one is about to arrive, a click is held for them, so it goes out on the first tick they are in reach, with the weapon left charging during the whole approach instead of being spent on the air. **Look ahead** (300 ms) is how early it starts, up to a second; someone strafing or backing away never counts, and only a shrinking gap does. The module list names whoever is closing and shows `armed` once the click is held for them. On by default.
