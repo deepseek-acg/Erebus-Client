@@ -119,7 +119,13 @@ public final class CombatMode {
      * the player, so nothing else runs until you join.
      */
     public static void settle() {
-        if (mc.player == null || mc.level == null || mc.player == seenPlayer) return;
+        if (mc.player == null || mc.level == null) {
+            // out of a world: let go of the last player, which would otherwise keep its whole level loaded in memory
+            // until the next join (the player holds its level, and the level its chunks)
+            seenPlayer = null;
+            return;
+        }
+        if (mc.player == seenPlayer) return;
         seenPlayer = mc.player; // a world the restore couldn't use doesn't count: the next join tries again
         if (retry && !onePointEight()) apply(false);
     }
