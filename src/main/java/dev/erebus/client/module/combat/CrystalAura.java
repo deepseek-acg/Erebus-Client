@@ -2,6 +2,8 @@ package dev.erebus.client.module.combat;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.erebus.client.input.Crosshair;
+import dev.erebus.client.debug.Debuggable;
+import dev.erebus.client.debug.Trace;
 import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
 import dev.erebus.client.input.MouseSim;
@@ -94,7 +96,7 @@ import java.util.function.Predicate;
  * click gate every click goes through, the camera, the hotbar, the input lock, and "Remove on hit", which takes a
  * crystal we have just hit out of our own world so the next one can be placed without waiting for the server.
  */
-public final class CrystalAura extends Module {
+public final class CrystalAura extends Module implements Debuggable {
     private static final Logger LOG = LoggerFactory.getLogger("Erebus");
     /** One log line per event with -Derebus.crystalDebug=true, for checking the model against a live server. */
     private static final boolean DEBUG = Boolean.getBoolean("erebus.crystalDebug");
@@ -205,6 +207,18 @@ public final class CrystalAura extends Module {
     private enum Cycle { NEED_BLOCK, BLOCK_SENT, EMPTY, PLACE_SENT, ARMED, BREAK_SENT }
 
     private final CrystalEngine engine = new CrystalEngine();
+    /** The terminal's recording of this module's decisions (off until asked for), and its counters. */
+    private final Trace trace = new Trace();
+    private int statBlasts;
+    private int statWasted;
+    private double statPredSum;
+    private double statActualSum;
+    private int statAttacks;
+    private int statUses;
+    /** Ticks between the break clicks of two blasts in a row that both hurt the opponent, and how often each came. */
+    private final java.util.TreeMap<Integer, Integer> statGaps = new java.util.TreeMap<>();
+    private int statLastHurtingBlast = -1;
+    private final java.util.Map<String, Integer> statDrops = new java.util.HashMap<>();
     private final ViewSolver views;
     private int ticks;
     private Mode mode = Mode.IDLE;
@@ -1677,7 +1691,7 @@ public final class CrystalAura extends Module {
         HitResult now = Crosshair.current(); // the same raycast as this tick's pick, which runs right after us
         if (!onTarget.test(now) || MouseSim.overshooting()) {
             double off = view == null ? 0 : Math.hypot(Mth.wrapDegrees(view.yaw() - mc.player.getYRot()), view.pitch() - mc.player.getXRot());
-            if (DEBUG && view != null) dbg("aimwait", "off", String.format(Locale.ROOT, "%.1f", off), "over", MouseSim.overshooting());
+            if ((DEBUG || trace.on()) && view != null) dbg("aimwait", "off", String.format(Locale.ROOT, "%.1f", off), "over", MouseSim.overshooting());
             if (view != null && off <= 1 && !MouseSim.overshooting()) {
                 // on the view, yet something else takes the click (the opponent landing in front of it, another
                 // crystal): another view of the spot from here, at once, instead of waiting out the turn budget
@@ -1729,6 +1743,8 @@ public final class CrystalAura extends Module {
         lastClickTick = ticks;
         clickedForSpot = true;
         if (MouseSim.active() && !MouseSim.returning()) MouseSim.stop(); // the mouse is the player's again
+        if (attack) statAttacks++;
+        else statUses++;
         dbg("click", attack ? "attack" : "use", "cycle", cycle);
         return true;
     }
@@ -1916,6 +1932,7 @@ public final class CrystalAura extends Module {
         if (why != null) {
             dropWhy = why;
             dropTick = ticks;
+            statDrops.merge(why, 1, Integer::sum);
             dbg("drop", "why", why);
         }
         if (MouseSim.active() && !MouseSim.returning() && !InputLock.heldByOther(this)) MouseSim.stop();
@@ -2447,23 +2464,129 @@ public final class CrystalAura extends Module {
         visualLabel = b.toString();
     }
 
+    /**
+     * One measured blast for the terminal's stats: what the break was expected to do against the health they lost. A
+     * blast that took under half a heart landed in their hurt time (or missed them); the gaps are counted between the
+     * break clicks of blasts that hurt, which is what a d-tap lives on: the next one landing on the tick the hurt time
+     * lets it.
+     */
+    private void countBlast() {
+        statBlasts++;
+        statPredSum += blastPred;
+        statActualSum += blastMaxDrop;
+        if (blastMaxDrop < 0.5f) {
+            statWasted++;
+            return;
+        }
+        if (statLastHurtingBlast >= 0 && blastTick - statLastHurtingBlast <= 40) statGaps.merge(blastTick - statLastHurtingBlast, 1, Integer::sum);
+        statLastHurtingBlast = blastTick;
+    }
+
+    @Override
+    public Trace trace() {
+        return trace;
+    }
+
+    @Override
+    public String traceWhat() {
+        return "spots picked and dropped (with why), every click, the server's answers, hurt-time holds, and each blast's "
+                + "predicted against actual damage";
+    }
+
+    @Override
+    public void debugState(Rows out) {
+        out.row("State", (isEnabled() ? "on" : "off") + " · Activation " + activation.get() + " · Speed " + speed.get());
+        out.row("Doing", mode.name().toLowerCase(Locale.ROOT) + (mode == Mode.IDLE ? "" : ", " + cycle.name().toLowerCase(Locale.ROOT).replace('_', ' ')));
+        if (info() != null && !info().isEmpty()) out.row("Info", info());
+        if (dropWhy != null) out.row("Last drop", dropWhy + " (" + (ticks - dropTick) + " ticks ago)");
+        if (spot == null) {
+            out.row("Spot", "none");
+        } else {
+            TargetTrack t = spot.target();
+            LivingEntity e = t.entity();
+            out.row("Target", e.getName().getString() + " · " + String.format(Locale.ROOT, "%.1f", mc.player.distanceTo(e)) + " m · "
+                    + String.format(Locale.ROOT, "%.1f", e.getHealth() + e.getAbsorptionAmount()) + " hp");
+            out.row("Spot", spot.base().toShortString() + " · " + spot.kind().name().toLowerCase(Locale.ROOT) + " · "
+                    + String.format(Locale.ROOT, "%.1f to them, %.1f to you", spot.dealt(), spot.taken())
+                    + (spot.kills() ? " · kills" : spot.pops() ? " · pops" : ""));
+            int free = t.hurtWindow().freeClickTick() - ticks;
+            float lastHurt = t.hurtWindow().lastHurt();
+            // lastHurt is the hit's damage before armor, what the server compares the next hit against
+            out.row("Their hurt time", free <= 0 ? "over: a blast lands in full"
+                    : "a blast lands in full in " + free + " ticks" + (Float.isNaN(lastHurt) ? ""
+                    : String.format(Locale.ROOT, "; until then it only adds what it has over %.1f (the last hit, before armor)", lastHurt)));
+            Vec3 v = t.serverVelocity();
+            out.row("Their movement", String.format(Locale.ROOT, "%.2f blocks a tick across the ground; crystal space margin %.2f",
+                    Math.hypot(v.x, v.z), engine.bodyMargin(t)) + (t.clearing(ticks) ? " (knocked up)" : ""));
+            out.row("View", view == null ? "none solved" : String.format(Locale.ROOT, "%.1f° off", offView()));
+            if (holdLeft > 0) out.row("Break held", holdLeft + " ticks more, for their hurt time");
+        }
+        out.row("Server answer", String.format(Locale.ROOT, "%.1f ticks", engine.latency.answer()));
+        String holder = InputLock.holderName();
+        out.row("Hands", holder == null ? "free" : holder);
+    }
+
+    @Override
+    public void debugStats(Rows out) {
+        out.row("Clicks", statUses + " use (obsidian, crystals) · " + statAttacks + " attack (breaks)");
+        if (statBlasts == 0) {
+            out.row("Blasts", "none measured yet");
+        } else {
+            out.row("Blasts", statBlasts + " measured · " + statWasted + " did no damage (their hurt time)");
+            out.row("Damage", String.format(Locale.ROOT, "%.1f expected, %.1f taken on average", statPredSum / statBlasts,
+                    statActualSum / statBlasts));
+        }
+        if (!statGaps.isEmpty()) {
+            StringBuilder b = new StringBuilder();
+            int n = 0, sum = 0;
+            for (var e : statGaps.entrySet()) {
+                if (b.length() > 0) b.append(", ");
+                b.append(e.getKey()).append("t ×").append(e.getValue());
+                n += e.getValue();
+                sum += e.getKey() * e.getValue();
+            }
+            out.row("Between hurting blasts", b + String.format(Locale.ROOT, " (average %.1f; 10 is the soonest a full hit lands again)", (double) sum / n));
+        }
+        if (!statDrops.isEmpty()) {
+            List<java.util.Map.Entry<String, Integer>> drops = new ArrayList<>(statDrops.entrySet());
+            drops.sort((a, b) -> b.getValue() - a.getValue());
+            StringBuilder b = new StringBuilder();
+            for (int i = 0; i < Math.min(4, drops.size()); i++) {
+                if (i > 0) b.append(" · ");
+                b.append(drops.get(i).getKey()).append(" ×").append(drops.get(i).getValue());
+            }
+            out.row("Spots dropped", b.toString());
+        }
+    }
+
+    @Override
+    public void resetStats() {
+        statBlasts = statWasted = statAttacks = statUses = 0;
+        statPredSum = statActualSum = 0;
+        statGaps.clear();
+        statDrops.clear();
+        statLastHurtingBlast = -1;
+    }
+
     /** The debug line comparing a break's predicted damage with the health the opponent actually lost. */
     private void blastLog() {
         if (blastTick < 0 || blastWho == null) return;
         float hp = blastWho.getHealth() + blastWho.getAbsorptionAmount();
         blastMaxDrop = Math.max(blastMaxDrop, blastHpBefore - hp);
         if (ticks - blastTick > Math.ceil(engine.latency.answer()) + 2) {
-            dbg("blast", "pred", blastPred, "actual", blastMaxDrop);
+            countBlast();
+            dbg("blast", "pred", String.format(Locale.ROOT, "%.1f", blastPred), "actual", String.format(Locale.ROOT, "%.1f", blastMaxDrop));
             blastTick = -1;
         }
     }
 
     private void dbg(String event, Object... kv) {
-        if (!DEBUG) return;
-        StringBuilder b = new StringBuilder("[CA] t=").append(ticks).append(' ').append(event);
+        if (!DEBUG && !trace.on()) return;
+        StringBuilder b = new StringBuilder(event);
         for (int i = 0; i + 1 < kv.length; i += 2) b.append(' ').append(kv[i]).append('=').append(kv[i + 1]);
         if (kv.length % 2 == 1) b.append(' ').append(kv[kv.length - 1]);
-        LOG.info(b.toString());
+        if (DEBUG) LOG.info("[CA] t=" + ticks + " " + b);
+        trace.add(b.toString());
     }
 
     // =====================================================================================================

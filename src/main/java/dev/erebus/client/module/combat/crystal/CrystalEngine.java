@@ -221,13 +221,25 @@ public final class CrystalEngine {
     }
 
     /**
-     * Whether the opponent's own body is out of the crystal's whole 2×2×2 box when a click at {@code clickTick}
-     * arrives: every box it may hold either side of the arrival counts ({@link #targetBoxes}), so a spot the search
-     * picks and the cycle's click gate both judge the same bodies. The box is wider than the block column the game
-     * checks: a body standing on a neighbouring block is inside the crystal.
+     * Whether the opponent's own body is out of the crystal's space when a click at {@code clickTick} arrives: every box
+     * it may hold either side of the arrival counts ({@link #targetBoxes}), so a spot the search picks and the cycle's
+     * click gate both judge the same bodies. The space is the block column the game checks, widened by how fast they
+     * move ({@link PlaceRules#bodyMargin}): the whole 2×2×2 box for a walk or a knock, the column itself for someone
+     * standing still, so the block beside a standing opponent's feet can take the crystal.
      */
     public boolean targetClears(BlockPos base, TargetTrack t, int clickTick) {
-        return PlaceRules.crystalBoxClear(base, targetBoxes(t, clickTick));
+        return PlaceRules.crystalSpaceClear(base, targetBoxes(t, clickTick), bodyMargin(t));
+    }
+
+    /**
+     * {@link PlaceRules#bodyMargin} for t's latest server velocity across the ground. A body our hit is carrying off
+     * keeps the whole box whatever the velocity seen so far: the knock reaches the server before its first position
+     * reaches us.
+     */
+    public double bodyMargin(TargetTrack t) {
+        if (t.clearing(now)) return PlaceRules.MAX_BODY_MARGIN;
+        Vec3 v = t.serverVelocity();
+        return PlaceRules.bodyMargin(Math.hypot(v.x, v.z));
     }
 
     /** Whether obsidian clicked at {@code clickTick} goes into {@code cell}; with requireMargin every box is inflated by 0.25. */

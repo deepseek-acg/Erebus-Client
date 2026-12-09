@@ -53,4 +53,23 @@ class PlaceRulesMathTest {
         assertTrue(PlaceRules.crystalBoxClear(BASE, List.of(above)), "standing above the crystal's top is clear");
         assertTrue(PlaceRules.crystalBoxClear(BASE, List.of()), "no bodies is clear");
     }
+
+    @Test
+    void aStandingBodyBesideTheBaseLeavesTheServersColumnFree() {
+        AABB onEast = new AABB(1.2, 65, 0.2, 1.8, 66.8, 0.8);
+        AABB overTheEdge = new AABB(0.9, 65, 0.2, 1.5, 66.8, 0.8); // a heel over the base's edge
+        assertTrue(PlaceRules.crystalSpaceClear(BASE, List.of(onEast), 0), "the server takes the crystal beside their feet");
+        assertFalse(PlaceRules.crystalSpaceClear(BASE, List.of(overTheEdge), 0), "a body over the column refuses it");
+        assertFalse(PlaceRules.crystalSpaceClear(BASE, List.of(onEast), PlaceRules.MAX_BODY_MARGIN), "the whole box keeps them out");
+        assertFalse(PlaceRules.crystalSpaceClear(BASE, List.of(onEast), PlaceRules.bodyMargin(0.1)), "a slow step is enough to keep it out");
+    }
+
+    @Test
+    void theMarginGrowsWithSpeedUpToTheWholeBox() {
+        assertEquals(0, PlaceRules.bodyMargin(0));
+        assertEquals(0, PlaceRules.bodyMargin(Double.NaN));
+        assertEquals(0.25, PlaceRules.bodyMargin(0.1), 1e-9);
+        assertEquals(PlaceRules.MAX_BODY_MARGIN, PlaceRules.bodyMargin(0.216), 1e-9); // walking
+        assertEquals(PlaceRules.MAX_BODY_MARGIN, PlaceRules.bodyMargin(0.28), 1e-9); // sprinting
+    }
 }

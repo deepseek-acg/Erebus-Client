@@ -45,6 +45,8 @@ public final class ErebusClient implements ClientModInitializer {
         ClientTickEvents.START_CLIENT_TICK.register(mc -> {
             // from here on, an attack click a macro or a module queues is counted as simulated, not the player's own
             InputSim.beginTick();
+            // the tick the terminal's module recordings (crystal rec, anchor rec, ...) stamp their lines with
+            dev.erebus.client.debug.Trace.tick();
             // the view this tick's movement packet will carry, before any module clicks: the anchor modules' settle reads it
             dev.erebus.client.input.ViewHistory.record();
             // a restore that couldn't finish when the modern side was opened gets another try on join

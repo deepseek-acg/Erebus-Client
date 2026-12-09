@@ -54,14 +54,40 @@ public final class PlaceRules {
 
     /**
      * Whether the crystal's own 2×2×2 box is free of {@code bodies}: the space a crystal placed here will hold, which
-     * reaches half a block past every side of the base (wider than the block column above it). The opponent's whole
-     * hitbox must be out of it, so a spot is never aimed at when the crystal that would grow there would stand inside
-     * them, nor clicked while one would.
+     * reaches half a block past every side of the base (wider than the block column above it).
      */
     public static boolean crystalBoxClear(BlockPos base, List<AABB> bodies) {
-        AABB box = crystalBox(base);
-        for (AABB b : bodies) if (b.intersects(box)) return false;
+        return crystalSpaceClear(base, bodies, MAX_BODY_MARGIN);
+    }
+
+    /**
+     * Whether {@code bodies} stay out of the block column above the base (the space the server checks, MC
+     * EndCrystalItem.java:34-39) widened by {@code margin} blocks on every side. {@link #MAX_BODY_MARGIN} is the crystal's
+     * whole 2×2×2 box; 0 is the server's rule exactly.
+     */
+    public static boolean crystalSpaceClear(BlockPos base, List<AABB> bodies, double margin) {
+        AABB space = crystalColumn(base).inflate(margin, 0, margin);
+        for (AABB b : bodies) if (b.intersects(space)) return false;
         return true;
+    }
+
+    /** The widest margin: half a block past the column on every side, the crystal's own box. */
+    public static final double MAX_BODY_MARGIN = 0.5;
+    /** Ticks of the opponent's own movement the margin covers: a walk (0.22 blocks a tick) or faster gets the whole box. */
+    static final double MARGIN_TICKS = 2.5;
+
+    /**
+     * How far past the server's column the opponent's predicted body has to stay, from how fast they move across the
+     * ground (blocks a tick). The server only checks the column, so for someone standing still the column is the rule:
+     * the block beside their feet, the strongest base there is, takes a crystal (0.9.12 placed it there; the whole box
+     * kept it out from 0.9.13 on, and every blast came from a block further away, about 30% weaker). A moving body is
+     * where the prediction can be off, and there the first click on the base beside their feet was refused in 3 of 12
+     * fights against a strafer at 120 ms with the column alone and in none with the whole box; walking speed and up
+     * keeps the whole box.
+     */
+    public static double bodyMargin(double groundSpeed) {
+        if (!(groundSpeed > 0)) return 0;
+        return Math.min(MAX_BODY_MARGIN, groundSpeed * MARGIN_TICKS);
     }
 
     /**

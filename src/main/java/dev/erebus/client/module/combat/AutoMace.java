@@ -1,5 +1,7 @@
 package dev.erebus.client.module.combat;
 
+import dev.erebus.client.debug.Debuggable;
+import dev.erebus.client.debug.Trace;
 import dev.erebus.client.input.Crosshair;
 import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
@@ -99,7 +101,7 @@ import java.util.concurrent.ThreadLocalRandom;
  * back after the hit, and {@code Re-glide} presses jump so you are gliding again, unless the fall is about to carry you
  * back onto them for another smash.
  */
-public final class AutoMace extends Module {
+public final class AutoMace extends Module implements Debuggable {
     /** What the smash is doing at a time: RELEASE waits for the game to agree the glide has ended. */
     private enum Stage { IDLE, SWAPPED, HIT, BACK, RELEASE }
 
@@ -134,6 +136,21 @@ public final class AutoMace extends Module {
     private final BoolSetting reGlide;
 
     private Stage stage = Stage.IDLE;
+
+    // ---- the terminal's recording and counters ----
+    private final Trace trace = new Trace();
+    /** What the recording last saw, so it writes a line only when one of these changes. */
+    private Stage tracedStage = Stage.IDLE;
+    private LivingEntity tracedTarget;
+    private String tracedWhy;
+    private boolean tracedTurning;
+    private boolean tracedGliding;
+    private int statSwings;
+    private int statLanded;
+    private int statWhiffs;
+    private double statDamage;
+    private int statDives;
+    private int statGlides;
     private LivingEntity target;
     /** The slot the player had, when the module swapped to the mace; -1 when it was already holding one. */
     private int originalSlot = -1;
@@ -402,6 +419,7 @@ public final class AutoMace extends Module {
         try {
             tickBody(dropped);
             reGlide(); // after the smash's own decisions, so it knows whether another smash is coming
+            traceChanges();
         } finally {
             if (dropped && !forwardDropped) giveForwardBack();
         }
@@ -628,6 +646,9 @@ public final class AutoMace extends Module {
     /** Notes a swing the server has not answered yet, and counts it against this fall's allowance. */
     private void swingSent(LivingEntity t) {
         releaseAim(); // the click ends this turn: the camera goes back before a bounce can carry it on
+        statSwings++;
+        if (trace.on()) trace.add(String.format(Locale.ROOT, "swing at %s: fell %.1f, %.1f away, ~%.0f damage", t.getName().getString(),
+                mc.player.fallDistance, mc.player.distanceTo(t), damage()));
         swungAt = t;
         swungHealth = t.getHealth();
         swungHurt = t.hurtTime;
@@ -649,9 +670,20 @@ public final class AutoMace extends Module {
                 swingTicks);
         int grace = MaceTiming.grace(rawPingTicks());
         if (MaceTiming.mayRetry(answered, swingTries, swingTicks, grace)) {
+            statWhiffs++;
+            trace.add("no answer to the swing after " + swingTicks + " ticks: one more try this fall");
             smashedThisFall = false; // no health drop and no hurt flash: one more go, while the fall lasts
             swungAt = null;
         } else if (answered || swingTicks > grace) {
+            if (answered) {
+                statLanded++;
+                double lost = Math.max(0, swungHealth - swungAt.getHealth());
+                statDamage += lost;
+                trace.add(String.format(Locale.ROOT, "hit landed after %d ticks: %.1f health lost", swingTicks, lost));
+            } else {
+                statWhiffs++;
+                trace.add("no answer to the swing after " + swingTicks + " ticks");
+            }
             swungAt = null;
         }
     }
@@ -860,6 +892,8 @@ public final class AutoMace extends Module {
         releaseWait = 20;
         smashWait = 15;
         why = "dropping in";
+        statDives++;
+        trace.add("wings off for a dive" + (target != null ? " at " + target.getName().getString() : ""));
         stage(Stage.RELEASE);
     }
 
@@ -1054,6 +1088,8 @@ public final class AutoMace extends Module {
             return;
         }
         glideTries++;
+        statGlides++;
+        trace.add("jump pressed to glide again (try " + glideTries + ")");
         jumpWasDown = mc.options.keyJump.isDown();
         jumpPhysical = InputSim.heldPhysically(mc.options.keyJump);
         if (jumpWasDown) {
@@ -1704,6 +1740,66 @@ public final class AutoMace extends Module {
     private boolean blocked(String reason) {
         why = reason;
         return false;
+    }
+
+    /** Writes a line for each of stage, target, the waiting reason, the turn and the glide that changed this tick. */
+    private void traceChanges() {
+        if (!trace.on() || mc.player == null) return;
+        if (stage != tracedStage) trace.add("stage " + tracedStage.name().toLowerCase(Locale.ROOT) + " → " + stage.name().toLowerCase(Locale.ROOT));
+        if (target != tracedTarget) trace.add(target == null ? "no target" : String.format(Locale.ROOT, "target %s, %.1f away",
+                target.getName().getString(), mc.player.distanceTo(target)));
+        if (!java.util.Objects.equals(why, tracedWhy) && why != null) trace.add("waiting: " + why);
+        if (turning != tracedTurning) trace.add(turning ? String.format(Locale.ROOT, "turn starts (fell %.1f)", mc.player.fallDistance) : "turn ends");
+        boolean gliding = mc.player.isFallFlying();
+        if (gliding != tracedGliding) trace.add(gliding ? "gliding" : "glide over");
+        tracedStage = stage;
+        tracedTarget = target;
+        tracedWhy = why;
+        tracedTurning = turning;
+        tracedGliding = gliding;
+    }
+
+    @Override
+    public Trace trace() {
+        return trace;
+    }
+
+    @Override
+    public String traceWhat() {
+        return "target picks, every turn and swing, whether the server answered it, dives, glides and why it is waiting";
+    }
+
+    @Override
+    public void debugState(Rows out) {
+        out.row("State", (isEnabled() ? "on" : "off") + " · " + stage.name().toLowerCase(Locale.ROOT) + (why != null ? " · " + why : ""));
+        if (mc.player == null) return;
+        out.row("You", String.format(Locale.ROOT, "fell %.1f · moving %.2f down a tick · %s", mc.player.fallDistance,
+                -mc.player.getDeltaMovement().y, mc.player.onGround() ? "on the ground" : mc.player.isFallFlying() ? "gliding" : "in the air"));
+        if (target == null) {
+            out.row("Target", "none");
+        } else {
+            out.row("Target", String.format(Locale.ROOT, "%s · %.1f away · %.1f hp", target.getName().getString(),
+                    mc.player.distanceTo(target), target.getHealth() + target.getAbsorptionAmount()));
+            DiveMath.Hit c = contact(target, 30);
+            out.row("Coming hit", c == null ? "none within 30 ticks of this fall" : String.format(Locale.ROOT,
+                    "in %d ticks, after %.1f fallen", c.ticks(), c.fall()));
+            out.row("Camera", turning ? "turning onto them" : committed ? "committed, not turning" : "yours");
+        }
+        out.row("Smash ready", smashReady() ? "yes" : "no" + (smashedThisFall ? " (already hit this fall)" : ""));
+        if (glideWanted) out.row("Re-glide", "wanted · " + glideTries + " presses so far");
+    }
+
+    @Override
+    public void debugStats(Rows out) {
+        out.row("Swings", statSwings + " · " + statLanded + " answered · " + statWhiffs + " not answered");
+        if (statLanded > 0) out.row("Damage", String.format(Locale.ROOT, "%.1f health on average per answered swing", statDamage / statLanded));
+        out.row("Dives", statDives + " (wings taken off for a smash) · " + statGlides + " jump presses to glide again");
+    }
+
+    @Override
+    public void resetStats() {
+        statSwings = statLanded = statWhiffs = statDives = statGlides = 0;
+        statDamage = 0;
     }
 
     /** Moves to a stage and starts its clock, so none of them waits forever. */
