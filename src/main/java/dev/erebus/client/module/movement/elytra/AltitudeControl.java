@@ -79,8 +79,9 @@ public final class AltitudeControl {
 
     /** How far from the end the approach slope begins, in blocks. */
     public static double approachStart(double clearance) {
-        // an elytra sinks about four blocks a second even level, so a gentle slope is all it can follow without
-        // arriving high and having to dive for the last stretch
+        // an elytra sinks about three blocks a second even level (at about 30 m/s: LivingEntity.updateFallFlyingMovement
+        // at pitch 0), so a gentle slope is all it can follow without arriving high and having to dive for the last
+        // stretch
         return Math.max(32, clearance * 8);
     }
 
