@@ -50,4 +50,14 @@ class MaceTimingTest {
         assertEquals(1, MaceTiming.swapBack(0, 0, 0)); // never zero ticks
         assertEquals(4, MaceTiming.swapBack(4, 2, 1)); // reversed ends are still a range
     }
+
+    @Test
+    void theTurnStartsEarlierForABiggerTurn() {
+        assertEquals(4, MaceTiming.aimWindow(30, 20, 0)); // two ticks of turning, two to spare
+        assertEquals(7, MaceTiming.aimWindow(90, 20, 0));
+        assertEquals(MaceTiming.MIN_WINDOW, MaceTiming.aimWindow(0, 20, 0)); // already on them: still a few ticks
+        assertEquals(MaceTiming.MAX_WINDOW, MaceTiming.aimWindow(180, 5, 0)); // never most of the fall
+        assertEquals(10, MaceTiming.aimWindow(90, 20, 3)); // a reaction pause comes on top
+        assertEquals(MaceTiming.MAX_WINDOW, MaceTiming.aimWindow(Double.NaN, 0, -1));
+    }
 }

@@ -4,6 +4,7 @@ import dev.erebus.client.input.Crosshair;
 import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
 import dev.erebus.client.input.MouseSim;
+import dev.erebus.client.mixin.FireworkRocketAccess;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
 import dev.erebus.client.module.combat.crystal.WeaponMath;
@@ -20,8 +21,10 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.FireworkRocketEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.AttackRange;
 import net.minecraft.world.item.Items;
@@ -48,9 +51,17 @@ import java.util.concurrent.ThreadLocalRandom;
  * has to bring any of it under the crosshair, and the click goes out then. The gate is that pick exactly as the game
  * is about to make it this tick ({@code LocalPlayer.raycastHitResult} from the end of last tick, with the item in hand),
  * not the pick of the last rendered frame: falling two blocks a tick, the two are a block or more apart. The turn
- * starts as soon as you are airborne, so the crosshair is already on them when the fall is long enough to smash, and it
  * aims where the next tick's pick will look from (your eye after this tick's move) at where their box will be by then.
- * A spear in hand is the exception: its Lunge follows your aim, so the rise stays yours until you are falling.
+ *
+ * <p><b>When it turns.</b> Only when a smash is coming: you are on the way down, a mace is ready, and your fall, worked
+ * out tick by tick down to where your feet land, brings them into reach with more than the smash's fall banked. It
+ * starts just early enough for a turn of that size at the turn's pace, and then follows them while the hit is still
+ * coming. Never while rising (a jump, a wind charge, a Wind Burst bounce), and never for a hop that can't smash.
+ * Without the turn, a crosshair already on them still gets the click.
+ *
+ * <p><b>Who.</b> Whoever your crosshair is on comes first. Otherwise it is who you have been looking at over the last
+ * second ({@link LookIntent}), helped by distance and by whether your fall can actually reach them, and it only leaves
+ * the current target for someone clearly better.
  *
  * <p><b>The hands.</b> The mace is picked by its number key in the same input step as the attack click. The game
  * handles hotbar keys before the attack, and sends the slot before the attack packet; the server sets the slot at
@@ -77,12 +88,16 @@ import java.util.concurrent.ThreadLocalRandom;
  * hand across those bounces and the slot only comes back once you stand on the ground for a moment.
  *
  * <p><b>Elytra.</b> Gliding blocks the smash, so an elytra mace is a dive, the elytra off at the right moment, and the
- * hit before the ground. You fly the dive: while you are gliding the module never moves the camera. It works out from
+ * hit before the ground. You fly the dive: while the wings are on, the module never moves the camera. It works out from
  * your own fall (and from the ticks still spent gliding while the server answers) how soon the fall could bring the
  * target into reach, and takes the elytra off (one inventory click, a chestplate from your hotbar) when that is just
  * past your ping, so the server has you falling by the time the click goes out. It never clicks while the game still
- * thinks you are gliding. From the tick the glide ends it turns and hits like any other smash. {@code Re-equip} puts
- * the elytra back after the hit, so a Wind Burst bounce can be caught instead of falling without wings.
+ * thinks you are gliding. Once the wings are off it turns onto them in the tick or two the server takes to end the
+ * glide (at rocket speed those ticks are most of the time there is), then hits like any other smash. A firework still
+ * burning under you is part of the projection: it keeps pushing along your look until the server ends the glide, and
+ * when waiting one more tick would carry the dive past them, the wings come off now. {@code Re-equip} puts the elytra
+ * back after the hit, and {@code Re-glide} presses jump so you are gliding again, unless the fall is about to carry you
+ * back onto them for another smash.
  */
 public final class AutoMace extends Module {
     /** What the smash is doing at a time: RELEASE waits for the game to agree the glide has ended. */
@@ -116,6 +131,7 @@ public final class AutoMace extends Module {
     private final NumberSetting elytraRange;
     private final NumberSetting releaseEarly;
     private final BoolSetting reEquip;
+    private final BoolSetting reGlide;
 
     private Stage stage = Stage.IDLE;
     private LivingEntity target;
@@ -185,6 +201,31 @@ public final class AutoMace extends Module {
     private boolean haveAim;
     /** Ticks the current turn has been running, for the smooth start: a hand speeds up into a turn, it doesn't jerk. */
     private int aimTicks;
+    /** The turn onto the current target has started this fall: it carries on while a smash on them is still coming. */
+    private boolean committed;
+    /** Where the player has been looking lately, per candidate, so the pick follows who they track. */
+    private final LookIntent looks = new LookIntent();
+    /** The ground under the feet, worked out once a tick: the gate, the scan, the dive and the re-glide all ask for it. */
+    private double floorY;
+    private int floorTick = -1;
+
+    // re-glide
+    /** The wings went back on in the air: press jump so the player glides again. */
+    private boolean glideWanted;
+    /** Presses tried, and ticks waited, for this re-glide: neither may go on for long. */
+    private int glideTries;
+    private int glideTicks;
+    /** Who the last smash was on: while the fall is carrying the player back onto them, the glide waits. */
+    private LivingEntity glideAfter;
+    /** Where the jump press is: 0 nothing, 1 let go of for a tick (a held key isn't a press), 2 pressed this tick. */
+    private int jumpStage;
+    /** Whether jump was down before the press, and whether that was the player's own key. */
+    private boolean jumpWasDown;
+    private boolean jumpPhysical;
+    /** Most ticks ahead a committed turn keeps tracking a smash that is still coming. */
+    private static final int COMMITTED_TICKS = 20;
+    /** Blocks of slack on the reach while projecting the fall: the turn should be under way a little before the hit. */
+    private static final double CONTACT_SLACK = 0.5;
 
     public AutoMace() {
         super("Auto Mace", "Swings the mace for you at the end of a fall: it turns your view onto someone in range, leads " +
@@ -210,13 +251,17 @@ public final class AutoMace extends Module {
 
         group("Aim");
         aim = add(new BoolSetting("Aim", "Turn onto the target for you instead of waiting for your crosshair to be on them. " +
+                "Only when a smash is coming: you are falling, a mace is ready, and the fall will bring them into reach " +
+                "within the few ticks the turn needs. Never while you rise, and never for an ordinary jump. " +
                 "The turn is simulated mouse movement: a speed limit, a smooth ease in and out, an optional reaction time, " +
                 "never a snap, and your own flick takes the camera back. Off: it only smashes what is already under your crosshair.", true));
         aimRange = add(new NumberSetting("Aim range", "Farthest it starts turning to someone in the air. Range still " +
                 "decides whether the hit can land.", 8, 2, 24, 0.5).unit(" blocks").visibleWhen(aim::get));
         aimFov = add(new NumberSetting("Aim FOV", "Only someone whose hitbox is within this cone around your crosshair is " +
-                "turned to (full angle), so a target you already aim at any part of still counts. Narrower never spins you " +
-                "round like a turret.", 120, 20, 180, 5).unit("°").visibleWhen(aim::get));
+                "turned to (full angle), so a target you already aim at any part of still counts. Whoever is under your " +
+                "crosshair comes first; otherwise it picks who you have been looking at over the last second, not just " +
+                "who is nearest the crosshair on this tick. Narrower never spins you round like a turret.", 70, 20, 180, 5)
+                .unit("°").visibleWhen(aim::get));
         turnSpeed = add(new RangeSetting("Turn speed", "Fastest the turn moves, in degrees per second, at the high end, easing " +
                 "down to the low end so it lands instead of snapping.", 30, 540, 5, 3000, 5).unit("°/s").logScale().legacyNumber()
                 .visibleWhen(aim::get));
@@ -230,9 +275,9 @@ public final class AutoMace extends Module {
                 .unit(" ticks").visibleWhen(aim::get));
         flickRelease = add(new BoolSetting("Flick to release", "Moving the mouse quickly away from the target gives the camera " +
                 "back for the rest of the fall.", true).visibleWhen(aim::get));
-        quickAim = add(new BoolSetting("Fast aim", "While you are in the air, turn onto the target at full speed and skip the " +
-                "Reaction pause, so the crosshair is on them when the fall is long enough to smash. It does not turn while you " +
-                "are rising with a spear in hand, so a Lunge keeps your aim.", true).visibleWhen(aim::get));
+        quickAim = add(new BoolSetting("Fast aim", "While you are falling into a smash, turn onto the target at full speed and " +
+                "skip the Reaction pause, so the turn can start only a few ticks before the hit and still be on them in time.",
+                true).visibleWhen(aim::get));
 
         group("Hands");
         autoSwitch = add(new BoolSetting("Auto switch", "Pick a mace from the hotbar when you aren't holding one. Off: it only " +
@@ -252,7 +297,7 @@ public final class AutoMace extends Module {
 
         group("Elytra");
         elytra = add(new BoolSetting("Elytra mace", "While gliding, take the elytra off when the dive has brought the target " +
-                "into reach, then smash after it. You fly the dive: this never turns the camera while you are gliding. A smash " +
+                "into reach, then smash after it. You fly the dive: this never turns the camera while the wings are on. A smash " +
                 "can't land while gliding, so this is what an elytra mace is: dive, wings off, hit before the ground.", true));
         autoUnequip = add(new BoolSetting("Auto unequip", "Take the elytra off for you with one chest swap, a chestplate from " +
                 "your hotbar, timed so the server has you falling before the click. Off: it leaves the wings on and aims the " +
@@ -264,6 +309,10 @@ public final class AutoMace extends Module {
                 1, 0, 8, 1).unit(" ticks").visibleWhen(() -> elytra.get() && autoUnequip.get()));
         reEquip = add(new BoolSetting("Re-equip", "Put the elytra back on after the hit, so a Wind Burst bounce doesn't leave " +
                 "you falling without wings.", true).visibleWhen(elytra::get));
+        reGlide = add(new BoolSetting("Re-glide", "Once Re-equip has the wings back on in the air, press jump for you so you " +
+                "are gliding again, ready for the next rocket. It waits while the fall is carrying you back onto the same " +
+                "target (a Wind Burst bounce into a second smash), and lets go of a held jump for a tick first, because the " +
+                "game only starts a glide on a fresh press.", true).visibleWhen(() -> elytra.get() && reEquip.get()));
 
         group("Targets");
         mobs = add(new BoolSetting("Target mobs", "Hostile mobs count too (players always do).", false));
@@ -292,6 +341,7 @@ public final class AutoMace extends Module {
     @Override
     protected void onDisable() {
         if (forwardDropped) giveForwardBack();
+        if (jumpStage != 0) giveJumpBack();
         if (mc.player != null) {
             reEquip();
             if (originalSlot >= 0 && swapBack.get() && InputSim.selectedSlot() == maceSlot) {
@@ -329,6 +379,11 @@ public final class AutoMace extends Module {
         sprintDrops = 0;
         pick = null;
         pickTick = -1;
+        committed = false;
+        looks.clear();
+        floorTick = -1;
+        glideWanted = false;
+        glideAfter = null;
     }
 
     @Override
@@ -346,6 +401,7 @@ public final class AutoMace extends Module {
         forwardDropped = false;
         try {
             tickBody(dropped);
+            reGlide(); // after the smash's own decisions, so it knows whether another smash is coming
         } finally {
             if (dropped && !forwardDropped) giveForwardBack();
         }
@@ -371,7 +427,9 @@ public final class AutoMace extends Module {
             swungAt = null; // and its own swings, so a miss last time can't be counted against this one
             swingTries = 0;
             sprintDrops = 0;
+            committed = false; // a new fall earns its own turn
         }
+        watchLooks();
         if (!mc.player.isFallFlying()) releaseRefused = false; // a glide that ended is a fresh chance
         checkSwing(); // the server's word on the last swing, before anything new goes out
         switch (stage) {
@@ -416,7 +474,7 @@ public final class AutoMace extends Module {
                 return;
             }
             // a scan, not a turn: with Aim off the player still gets the wings timed, they just fly it themselves
-            LivingEntity t = chooseVisible(elytraRange.get());
+            LivingEntity t = chooseVisible(elytraRange.get(), true);
             if (t == null) return; // nothing to take the wings off for; the dive is still yours
             setTarget(t);
             dive(t);
@@ -425,12 +483,15 @@ public final class AutoMace extends Module {
         LivingEntity t = chooseTarget(aim.get() && mayAim() ? aimRange.get() : range.get());
         if (t == null) return;
         setTarget(t);
+        // the camera is only taken when a smash is really coming: everywhere else a crosshair already on them still
+        // gets the click, but nothing is turned
+        boolean needed = aim.get() && mayAim() && aimNeeded(t);
         if (!swapOnHit.get() && earlySwapWanted(t)) {
             swapEarly(); // the mace comes out early in the fall; the turn starts on this tick, not the next
-            steer(t, prediction.get()); // the click waits for the swap, but the aim does not
+            if (needed) steer(t, prediction.get()); // the click waits for the swap, but the aim does not
             return;
         }
-        boolean on = steer(t, prediction.get());
+        boolean on = needed ? steer(t, prediction.get()) : holdOff(t);
         boolean ready = smashReady();
         if (!(ready && on && canReach(t))) {
             // not this tick: if it lines up on the next one, end the sprint now so that hit is a crit
@@ -650,7 +711,8 @@ public final class AutoMace extends Module {
             why = "no mace in hotbar";
             return false;
         }
-        return slot != InputSim.selectedSlot(); // already in hand: nothing to swap
+        if (slot == InputSim.selectedSlot()) return false; // already in hand: nothing to swap
+        return contact(t, COMMITTED_TICKS) != null; // a drop that never reaches them doesn't need the mace out
     }
 
     /** Takes the mace out early; the hit is left for the tick the fall is long enough. */
@@ -678,23 +740,60 @@ public final class AutoMace extends Module {
     // Elytra mace: the dive, the moment the wings come off, and the hit after it
     // =====================================================================================================
 
-    /** From the eye, with this velocity and banked fall, when a smash could land after the glide ends, or null. */
-    private DiveMath.Hit diveHit(LivingEntity t) {
-        Vec3 eye = mc.player.getEyePosition(1f);
+    /**
+     * From the eye, with this velocity and banked fall, when a smash could land if the wings came off after
+     * {@code extraGlide} more ticks of gliding, or null. The first ticks are still gliding whatever happens: the chest
+     * swap only ends the glide when the server answers, a ping and a tick later, and Release early more for a server
+     * whose lag is worse than that. A rocket still burning under the player pushes during them. The eye is where it
+     * will be once the glide is over: standing height above the feet, not the glide's 0.4, since every tick that can
+     * be the hit comes after the glide and the hit looks from there.
+     */
+    private DiveMath.Hit diveHit(LivingEntity t, int extraGlide) {
+        double eyeHeight = mc.player.getDimensions(Pose.STANDING).eyeHeight();
+        Vec3 eye = mc.player.position().add(0, eyeHeight, 0);
         Vec3 v = mc.player.getDeltaMovement();
         AABB box = MaceAim.lead(t.getBoundingBox(), velocity(t), prediction.get());
-        double floor = floorBelow(eye);
-        // the first ticks are still gliding: the chest swap only ends the glide when the server answers
         return DiveMath.solve(eye, v, mc.player.fallDistance, box, velocity(t), reach(),
-                Math.max(MaceMath.MIN_FALL + 0.01, minFall.get()), floor, 60, pingTicks() + 1);
+                Math.max(MaceMath.MIN_FALL + 0.01, minFall.get()), ground() + eyeHeight, 60, glideTicks() + extraGlide,
+                rocketBoost());
     }
 
-    /** The lowest point the fall may reach before the hit: the first block under the eye, a long way down. */
-    private double floorBelow(Vec3 eye) {
+    /** Ticks a glide still lasts after the wing swap goes out: the server's answer, plus Release early's margin. */
+    private int glideTicks() {
+        return pingTicks() + 1 + releaseEarly.intValue();
+    }
+
+    /**
+     * The top of the first block under the player, where the feet will land: a long way down when there is nothing
+     * below. The fall ends when the feet meet it, not the eye, so a projection of the eye has to stop an eye height
+     * above it: down to the block itself, an ordinary jump beside someone looks like a smash. Worked out once a tick.
+     */
+    private double ground() {
+        if (floorTick == mc.player.tickCount) return floorY;
+        Vec3 feet = mc.player.position().add(0, 0.01, 0);
         double reachDown = 96;
-        BlockHitResult hit = mc.level.clip(new ClipContext(eye, eye.add(0, -reachDown, 0),
+        BlockHitResult hit = mc.level.clip(new ClipContext(feet, feet.add(0, -reachDown, 0),
                 ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mc.player));
-        return hit.getType() == HitResult.Type.BLOCK ? hit.getLocation().y : eye.y - reachDown;
+        floorY = hit.getType() == HitResult.Type.BLOCK ? hit.getLocation().y : feet.y - reachDown;
+        floorTick = mc.player.tickCount;
+        return floorY;
+    }
+
+    /**
+     * The look direction a firework rocket is pushing the player along, when one is burning under them, else null.
+     * The game fixes a used rocket to the glider and moves it with them, so the one that is fixed to this player (or
+     * fixed and not yet resolved, right beside them) is theirs. It only pushes while gliding.
+     */
+    private Vec3 rocketBoost() {
+        Player p = mc.player;
+        if (!p.isFallFlying()) return null;
+        for (FireworkRocketEntity r : mc.level.getEntitiesOfClass(FireworkRocketEntity.class, p.getBoundingBox().inflate(3))) {
+            FireworkRocketAccess rocket = (FireworkRocketAccess) r;
+            if (!rocket.erebus$attached()) continue;
+            LivingEntity on = rocket.erebus$attachedTo();
+            if (on == null || on == p) return p.getLookAngle();
+        }
+        return null;
     }
 
     /** While gliding: takes the elytra off once the fall after it lands the hit in time. Never turns the camera. */
@@ -707,7 +806,7 @@ public final class AutoMace extends Module {
             why = "glide won't end"; // swapping again every tick would just burn the fall
             return;
         }
-        DiveMath.Hit hit = diveHit(t);
+        DiveMath.Hit hit = diveHit(t, 0);
         if (hit == null) {
             why = "no way in";
             return;
@@ -720,13 +819,13 @@ public final class AutoMace extends Module {
         }
         // the wing swap takes a round trip to reach the server, so the fall has to have at least that long left: the
         // hit tick is where the fall brings them into reach, and the swap has to be answered before it
-        int budget = pingTicks() + 1 + releaseEarly.intValue();
-        if (hit.ticks() > budget + 2) {
+        int budget = glideTicks();
+        // ticks still gliding are never the hit (DiveMath skips them), so there is no "too close" left to wait out:
+        // whatever it returns lands after the server has us falling
+        if (hit.ticks() > budget + 2 && !(hit.ticks() <= budget + 8 && diveHit(t, 1) == null)) {
+            // a fast dive can go from a few ticks out to past them in one tick, above all on a rocket: when waiting one
+            // more tick would lose the hit, the wings come off now, a little early, rather than not at all
             why = String.format(Locale.ROOT, "dive %dt", hit.ticks());
-            return;
-        }
-        if (hit.ticks() < pingTicks() + 2) {
-            why = "too close"; // the hit lands before the server has us falling: keep the wings and go round again
             return;
         }
         int slot = ChestSwap.slotFor(mc.player, mace, reEquip.get());
@@ -785,7 +884,12 @@ public final class AutoMace extends Module {
         }
         boolean looking = mc.screen == null && mc.mouseHandler.isMouseGrabbed();
         if (mc.player.isFallFlying()) {
-            // the camera is the player's until the server ends the glide: only then does the smash aim it
+            // the wings are already off and the server ends the glide within a tick or two: the smash is committed, and
+            // at rocket speed those ticks are most of the time there is to turn, so the turn starts now. It also bends
+            // the last of the glide (and a burning rocket's push) towards them. The click still waits for the glide to end
+            if (looking && target != null && aim.get() && !mc.player.getItemBySlot(EquipmentSlot.CHEST).is(Items.ELYTRA)) {
+                steerDive(target);
+            }
             if (mc.player.onGround()) {
                 why = "landed";
                 finish();
@@ -815,7 +919,7 @@ public final class AutoMace extends Module {
                 finish();
                 return;
             }
-            if (target != null) steer(target, prediction.get());
+            if (target != null) steerDive(target);
             return; // released a little early: the fall still has to build
         }
         if (target == null || !allowed(target)) {
@@ -823,7 +927,7 @@ public final class AutoMace extends Module {
             finish();
             return;
         }
-        if (!steer(target, prediction.get())) return;
+        if (!steerDive(target)) return;
         if (!canReach(target)) {
             why = String.format(Locale.ROOT, "closing %.1f", reachTo(target));
             return; // the fall is still carrying us in: the release was timed a few ticks early on purpose
@@ -850,6 +954,29 @@ public final class AutoMace extends Module {
         swing(slot); // a bar still charging waits here, for the ticks the fall still gives
     }
 
+    /**
+     * The turn for the end of a dive. A rocket dive passes the target in two or three ticks, most of it straight
+     * over them, so the view they need swings fast; turning to where they are now always lags behind. This turns to
+     * the view of the projected hit instead: from where the eye will be on the first tick they are in reach to where
+     * their box will be then, while they are still ahead rather than underneath. It takes the glide to be over by the
+     * next tick: the server's answer can come any tick now, and every later chance is further past them, so the
+     * earliest one is the one to be ready for. With no hit projected, or the hit on the next tick, it is the ordinary
+     * turn for the next tick's pick. Both look from the standing eye: the glide's eye is 1.2 blocks lower, and the
+     * only pick that can send the smash is the first one after the glide.
+     */
+    private boolean steerDive(LivingEntity t) {
+        double eyeHeight = mc.player.getDimensions(Pose.STANDING).eyeHeight();
+        AABB box = MaceAim.lead(t.getBoundingBox(), velocity(t), prediction.get());
+        DiveMath.Hit hit = DiveMath.solve(mc.player.position().add(0, eyeHeight, 0), mc.player.getDeltaMovement(),
+                mc.player.fallDistance, box, velocity(t), reach(),
+                Math.max(MaceMath.MIN_FALL + 0.01, minFall.get()), ground() + eyeHeight, 20);
+        if (hit == null || hit.ticks() <= 1) {
+            Vec3 next = mc.player.position().add(mc.player.getDeltaMovement()).add(0, eyeHeight, 0);
+            return steer(t, prediction.get(), next, nextBox(t), true);
+        }
+        return steer(t, prediction.get(), hit.eye(), hit.box(), true);
+    }
+
     /** Puts the elytra back on when this module took it off and the player is airborne without it. */
     private void reEquip() {
         if (elytraSlot < 0 || mc.player == null) return;
@@ -867,7 +994,82 @@ public final class AutoMace extends Module {
             elytraSlot = -1; // it moved: the player's inventory is theirs again
             return;
         }
-        if (ChestSwap.swap(mc.player, elytraSlot)) elytraSlot = -1;
+        if (ChestSwap.swap(mc.player, elytraSlot)) {
+            elytraSlot = -1;
+            if (!mc.player.onGround() || mc.player.getDeltaMovement().y > 0.5) {
+                // back on in the air (or being thrown into it: a Wind Burst smash from just over the ground launches
+                // you before the ground flag clears): the glide itself needs a fresh jump press, which reGlide() gives
+                glideWanted = true;
+                glideTries = 0;
+                glideTicks = 0;
+                glideAfter = target != null ? target : swungAt;
+            }
+        }
+    }
+
+    /**
+     * Presses jump so the player glides again after the wings went back on in the air. The game starts a glide only
+     * on a fresh press of jump while airborne ({@code LocalPlayer.aiStep}: jump down this tick and not the last), so
+     * a held key is let go of for one tick first, then pressed for one tick, then given back as the player holds it.
+     * It waits while the fall is carrying them back onto the last target (a Wind Burst bounce into a second smash) and
+     * while anything else is going on, and gives up after three presses or two seconds, or once they land.
+     */
+    private void reGlide() {
+        if (jumpStage == 2) {
+            giveJumpBack(); // pressed last tick: the game has read it
+            if (mc.player != null && mc.player.isFallFlying()) glideWanted = false;
+            return;
+        }
+        Player p = mc.player;
+        if (p == null || mc.level == null) {
+            if (jumpStage != 0) giveJumpBack();
+            glideWanted = false;
+            return;
+        }
+        if (jumpStage == 1) {
+            if (mc.screen != null) {
+                giveJumpBack(); // a screen opened in between: the press would go nowhere
+                return;
+            }
+            mc.options.keyJump.setDown(true); // let go of last tick, so this is a fresh press
+            jumpStage = 2;
+            return;
+        }
+        if (!glideWanted) return;
+        boolean landed = p.onGround() && p.getDeltaMovement().y <= 0.5; // a launch leaves the ground flag set for a tick
+        if (!reGlide.get() || !elytra.get() || landed || p.isFallFlying() || ++glideTicks > 40 || glideTries >= 3) {
+            glideWanted = false; // gliding already, landed, or it isn't going to happen
+            return;
+        }
+        if (p.onGround()) return; // still leaving the ground: the glide needs the air
+        if (stage != Stage.IDLE || mc.screen != null || !mc.mouseHandler.isMouseGrabbed()) return; // the hands are busy
+        if (p.isInWater() || p.isInLava() || p.onClimbable() || p.isPassenger() || p.getAbilities().flying
+                || p.hasEffect(MobEffects.LEVITATION)) {
+            return; // the game wouldn't start a glide here
+        }
+        if (!LivingEntity.canGlideUsing(p.getItemBySlot(EquipmentSlot.CHEST), EquipmentSlot.CHEST)) return; // not on yet
+        if (p.getY() - ground() < 1) return; // about to land: a glide here is just a stumble
+        if (glideAfter != null && allowed(glideAfter) && contact(glideAfter, 30) != null) {
+            why = "bouncing"; // the fall is bringing them back into reach: that is a second smash, not a glide
+            return;
+        }
+        glideTries++;
+        jumpWasDown = mc.options.keyJump.isDown();
+        jumpPhysical = InputSim.heldPhysically(mc.options.keyJump);
+        if (jumpWasDown) {
+            mc.options.keyJump.setDown(false); // held since before: not a press. Let go now, press on the next tick
+            jumpStage = 1;
+        } else {
+            mc.options.keyJump.setDown(true);
+            jumpStage = 2;
+        }
+    }
+
+    /** Gives jump back after a re-glide press: the player's own key, or the held state another input gave it. */
+    private void giveJumpBack() {
+        jumpStage = 0;
+        if (mc.screen != null) return; // a screen let go of every key: the game picks them up again when it closes
+        mc.options.keyJump.setDown(jumpWasDown && !jumpPhysical || InputSim.heldPhysically(mc.options.keyJump));
     }
 
     /** The server's answer to the wing swap, in ticks: the chest click and its answer, plus the click's own tick. */
@@ -891,6 +1093,91 @@ public final class AutoMace extends Module {
         return !mc.player.onGround() && !mc.player.getAbilities().flying && !mc.player.isPassenger();
     }
 
+    /**
+     * Whether the camera is needed for a smash on them now. Being airborne isn't enough: a jump, a rise on a wind
+     * charge or a short hop never becomes a smash, and turning the view then is just in the way. So it needs a fall
+     * that is on its way down, a mace to hit with, and the fall projected ({@link DiveMath}) to bring them into reach
+     * with more than the smash's fall banked, soon enough that the turn needs to start now: within the ticks a turn
+     * of this size takes at the turn's pace, plus any reaction time still to run. Once started, the turn keeps going
+     * while the projected hit stays within {@link #COMMITTED_TICKS}; a new fall, a new target or landing ends that.
+     */
+    private boolean aimNeeded(LivingEntity t) {
+        Player p = mc.player;
+        if (rising()) {
+            committed = false;
+            return blocked("rising"); // the rise is yours: a jump, a wind charge or a Wind Burst bounce
+        }
+        if (p.isInWater() || p.isInLava() || p.onClimbable() || p.isPassenger() || p.hasEffect(MobEffects.LEVITATION)
+                || !MaceMath.possible(p.onGround(), p.isFallFlying(), p.hasEffect(MobEffects.SLOW_FALLING), p.getAbilities().flying)) {
+            committed = false;
+            return false; // no fall to smash with
+        }
+        if (!(autoSwitch.get() ? findMace() >= 0 : isMace(p.getMainHandItem()))) {
+            return blocked(autoSwitch.get() ? "no mace in hotbar" : "hold a mace");
+        }
+        double fall = Math.max(MaceMath.MIN_FALL, minFall.get());
+        if (p.fallDistance > fall && canReach(t)) {
+            committed = true; // the smash is on right now
+            return true;
+        }
+        int window = MaceTiming.aimWindow(angleTo(t), turnPace(), reactionTicks());
+        DiveMath.Hit hit = contact(t, committed ? Math.max(COMMITTED_TICKS, window) : window);
+        if (hit == null) {
+            String reason = committed ? "lost them" : "no smash coming";
+            committed = false;
+            return blocked(reason);
+        }
+        committed = true;
+        return true;
+    }
+
+    /** No turn for them: the camera goes back, and a click still goes out if the crosshair is already on them. */
+    private boolean holdOff(LivingEntity t) {
+        releaseAim();
+        return aimedAt(t);
+    }
+
+    /**
+     * When this fall would bring them into reach with a smash's fall banked, within {@code maxTicks}, or null: the
+     * player's own fall from here (gravity and drag), their movement carried on (none upward while they stand on the
+     * ground: a jump comes back down), down to where the feet land, with a little slack on the reach.
+     */
+    private DiveMath.Hit contact(LivingEntity t, int maxTicks) {
+        Vec3 tv = velocity(t);
+        if (t.onGround()) tv = new Vec3(tv.x, 0, tv.z);
+        return DiveMath.solve(mc.player.getEyePosition(1f), mc.player.getDeltaMovement(), mc.player.fallDistance,
+                t.getBoundingBox(), tv, reach() + CONTACT_SLACK, Math.max(MaceMath.MIN_FALL + 0.01, minFall.get()),
+                ground() + mc.player.getEyeHeight(), maxTicks);
+    }
+
+    /**
+     * Degrees a tick the turn really covers: half its top speed, for the smooth start and the ease into the last
+     * degrees. Used to start a turn early enough, so it is cautious rather than exact.
+     */
+    private double turnPace() {
+        return profile().maxSpeed() / 20.0 * 0.5;
+    }
+
+    /** Ticks of reaction time still to run before the turn may start: none with Fast aim, which skips it in the air. */
+    private int reactionTicks() {
+        if (quickAim.get() && !mc.player.onGround()) return 0;
+        return (int) Math.ceil(Math.max(0, aimFrom - System.currentTimeMillis()) / 50.0);
+    }
+
+    /** Notes how far each possible target is from the crosshair this tick, for {@link LookIntent}. */
+    private void watchLooks() {
+        if (!aim.get() && !elytra.get()) return;
+        int tick = mc.player.tickCount;
+        double scan = Math.max(aimRange.get(), elytra.get() ? elytraRange.get() : 0);
+        Iterable<? extends Entity> pool = mobs.get() ? mc.level.entitiesForRendering() : mc.level.players();
+        for (Entity e : pool) {
+            if (!(e instanceof LivingEntity le) || le == mc.player || !allowed(le)) continue;
+            if (mc.player.distanceTo(le) > scan) continue;
+            looks.see(le.getId(), angleTo(le), tick);
+        }
+        looks.forget(tick);
+    }
+
     /** Whether the player is on the way up: a jump, a Lunge, or the Wind Burst bounce after a smash. */
     private boolean rising() {
         return mc.player.getDeltaMovement().y > 0;
@@ -901,35 +1188,51 @@ public final class AutoMace extends Module {
         return WeaponMath.spear(mc.player.getMainHandItem());
     }
 
-    /** The opponent to smash: the one already picked while they stay fair game, else the nearest the crosshair. */
+    /** The opponent to smash: the one under the crosshair, else the one picked while they stay fair game, else the
+     *  one the player has been looking at. */
     private LivingEntity chooseTarget(double scan) {
         if (!aim.get() || !mayAim()) return crosshairTarget();
-        return chooseVisible(scan);
+        return chooseVisible(scan, false);
     }
 
-    /** The nearest allowed opponent with any part of their hitbox inside the aim cone and {@code scan}: a scan, with
-     *  no turn of the camera. */
-    private LivingEntity chooseVisible(double scan) {
-        // the game's own pick proves that the part of them under the crosshair is in sight, even when the head, middle
-        // and feet the scan samples are not: a shoulder round a corner is still a hit. The cone is measured to the
-        // nearest part of the hitbox, so a target the crosshair is on counts even when their middle is well off to the
-        // side. A held target may drift a little past the cone before the next one is picked, but not to the screen edge.
+    /**
+     * Who to go for, by where the player is looking, with no turn of the camera. Whoever the game's own pick is on
+     * comes first: that is who the player is aiming at, and the pick proves the part of them under the crosshair is
+     * in sight even when the head, middle and feet the scan samples are not. The exception is the sweep of this
+     * module's own turn, which passes over others on its way. Otherwise each allowed opponent with any part of their
+     * hitbox inside the aim cone and within {@code scan} is scored by {@link LookIntent}: the angle now, the angle over
+     * the last second, distance, and (outside a glide) whether this fall can actually smash them. The current target
+     * may drift a little past the cone, and is only left for someone clearly better, so the aim doesn't flick between
+     * two people standing close together.
+     */
+    private LivingEntity chooseVisible(double scan, boolean diving) {
         LivingEntity under = crosshairEntity();
-        if (target != null && pickable(target, scan, under) && angleTo(target) <= aimFov.get() / 2 + 10) return target;
+        if (under != null && under != mc.player && pickable(under, scan, under) && (target == null || under == target || !turning)) {
+            return under;
+        }
+        boolean held = target != null && pickable(target, scan, under) && angleTo(target) <= aimFov.get() / 2 + 10;
         LivingEntity best = null;
         double bestScore = Double.MAX_VALUE;
+        double heldScore = Double.MAX_VALUE;
         Iterable<? extends Entity> pool = mobs.get() ? mc.level.entitiesForRendering() : mc.level.players();
         for (Entity e : pool) {
             if (!(e instanceof LivingEntity le) || le == mc.player) continue;
-            if (!pickable(le, scan, under)) continue; // the kinds of target, the range, the filters and the line of sight
+            boolean current = held && le == target;
             double angle = angleTo(le);
-            if (angle > aimFov.get() / 2) continue; // any part of the hitbox inside the cone keeps them in the scan
-            double score = angle + mc.player.distanceTo(le) * 0.25;
+            if (!current) {
+                if (angle > aimFov.get() / 2) continue; // any part of the hitbox inside the cone keeps them in the scan
+                if (!pickable(le, scan, under)) continue; // the kinds of target, the range, the filters and the line of sight
+            }
+            // a glide's own timing is DiveMath's in dive(): the plain fall projected here says nothing about it
+            boolean reachable = !diving && contact(le, COMMITTED_TICKS) != null;
+            double score = LookIntent.score(angle, looks.recent(le.getId(), angle), mc.player.distanceTo(le), reachable);
+            if (current) heldScore = score;
             if (score < bestScore) {
                 bestScore = score;
                 best = le;
             }
         }
+        if (held && (best == null || best == target || !LookIntent.worthSwitching(bestScore, heldScore))) return target;
         if (best == null) {
             why = "nobody in range";
             target = null;
@@ -1015,6 +1318,7 @@ public final class AutoMace extends Module {
             target = t;
             haveAim = false;
             aimTicks = 0; // a new pick gets its own smooth start
+            committed = false; // and has to earn its own turn
             gaveUp = null;
             aimFrom = 0; // and its own reaction time
         }
@@ -1028,10 +1332,18 @@ public final class AutoMace extends Module {
      * Turns onto the target and says whether the game's own crosshair pick is on them, so the click that follows is an
      * attack on them rather than a swing at air. Any part of their hitbox under the crosshair counts. The turn is a
      * simulated mouse movement (never a written rotation) with a speed limit, a smooth start and an ease into the last
-     * degrees. It starts as soon as you are airborne (a spear in hand keeps the rise for its Lunge), and a flick of the
-     * player's own mouse away from them gives the camera back for the rest of the fall.
+     * degrees. The caller decides whether a turn is needed at all ({@link #aimNeeded}); a spear in hand keeps the rise
+     * for its Lunge, and a flick of the player's own mouse away from them gives the camera back for the rest of the fall.
      */
     private boolean steer(LivingEntity t, double lead) {
+        return steer(t, lead, nextEye(), nextBox(t), false);
+    }
+
+    /**
+     * Like {@link #steer(LivingEntity, double)}, lining the view up from {@code eye} to {@code box} instead of from the
+     * next tick's eye to their next box. {@code urgent} skips the smooth start: the dive's last ticks are all there is.
+     */
+    private boolean steer(LivingEntity t, double lead, Vec3 eye, AABB box, boolean urgent) {
         if (!aim.get() || !mayAim() || (rising() && spearInHand())) {
             // landed, flew away, or still rising with a spear (its Lunge follows the aim): the camera goes back at once,
             // not on a stale timeout. If the crosshair is already on any part of them, the click goes out; nothing is turned here.
@@ -1063,11 +1375,21 @@ public final class AutoMace extends Module {
         // reach, against its own box, so a ping's lead would only aim the crosshair off the box the game picks. The
         // point stays inside that next box, led towards the edge they move to against us; MaceAim clamps a lead that
         // overshoots, so Prediction never sends it past them.
-        Vec3 eye = nextEye();
-        AABB box = nextBox(t);
         Vec3 drift = velocity(t).subtract(mc.player.getDeltaMovement()).scale(Math.max(0, lead));
         Vec3 point = MaceAim.point(box, 0.62, drift);
         MaceAim.View view = MaceAim.view(eye, point);
+        if (eye.y > box.maxY && eye.x > box.minX + 0.05 && eye.x < box.maxX - 0.05
+                && eye.z > box.minZ + 0.05 && eye.z < box.maxZ - 0.05) {
+            // right over them: straight down is on them whatever the yaw, where any lead inside the box would be a point
+            // behind the eye and swing the camera round to face it
+            view = new MaceAim.View(mc.player.getYRot(), 89.9f);
+        } else if (MaceAim.hits(box, eye,
+                eye.add(Vec3.directionFromRotation(view.pitch(), mc.player.getYRot()).scale(reach() + 1)))) {
+            // when the yaw already there finds them at the new pitch, only the pitch moves. Above all close over
+            // them: there the yaw to their middle flips round with every fraction of a block, and following it would
+            // spin the camera while the yaw it has would do
+            view = new MaceAim.View(mc.player.getYRot(), view.pitch());
+        }
         double off = Math.hypot(Mth.wrapDegrees(view.yaw() - mc.player.getYRot()), view.pitch() - mc.player.getXRot());
         if (!haveAim) aimTicks = 0;
         if (!haveAim || off > 0.75) { // the last fraction of a degree is left alone, so the turn can settle
@@ -1078,7 +1400,7 @@ public final class AutoMace extends Module {
         // the camera is held only while the turn is still getting there; once it is on them the player's own mouse is
         // added again and this keeps correcting, which is what tracking looks like, rather than a frozen view
         boolean arriving = off > 0.75;
-        MouseSim.aim(lastYaw, lastPitch, profile(), arriving, arriving ? turnPull(aimTicks) : 1);
+        MouseSim.aim(lastYaw, lastPitch, profile(), arriving, arriving && !urgent ? turnPull(aimTicks) : 1);
         aimTicks++;
         turning = true;
         // the game's own pick is the gate: with the crosshair on them the click is an attack on them, whatever the

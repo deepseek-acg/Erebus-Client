@@ -343,7 +343,7 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 | Auto Pearl Catch | Combat | One press: throws an ender pearl straight up, then a wind charge up into it, so the pearl catches the charge in mid-air and teleports you to the catch. The charge goes out early and straight up, so it reliably catches; running, the pearl leans a degree forward so the line still holds. Each throw is scored by its chance to catch, and a turn is used only when the straight line has none. Real use clicks and simulated mouse movement. |
 | Auto Hit Crystal | Combat | Watches your own ender pearls: when one lands within range of an opponent, it takes the hit at once (the weapon went in while the pearl flew, so it is out and charging), aims, waits for reach if needed, hits, and hands the hit to Crystal Aura's hit crystal (even while the aura is off). One hit per pearl it follows; a second pearl while one is in flight, or one thrown while another module has the hands, is ignored. |
 | Auto P Crit | Combat | P-crits the opponent after their hit knocks you into the air: while you fall with a charged weapon and your crosshair on them, it clicks attack for the 1.5x crit. Real attack clicks only; it never aims for you. |
-| Auto Mace | Combat | Swings a mace for you at the end of a fall: it turns your view onto someone in range, leads their movement, and clicks attack for the smash the tick the game's own pick is on them. The mace is picked in the same input step as the click, so the smash keeps the charge and crit of what you were holding, and Drop sprint makes it a crit while you sprint. The turn is simulated mouse movement with a reaction time, a speed limit and a smooth ease in and out, and a flick of yours gives the camera back. With an elytra you fly the dive and it takes the wings off for the hit, and a Wind Burst mace is kept out for the bounces. Real input throughout; it never writes your rotation. |
+| Auto Mace | Combat | Swings a mace for you at the end of a fall: when a smash is really coming, it turns your view onto the one you are looking at, leads their movement, and clicks attack for the smash the tick the game's own pick is on them. The mace is picked in the same input step as the click, so the smash keeps the charge and crit of what you were holding, and Drop sprint makes it a crit while you sprint. The turn is simulated mouse movement with a reaction time, a speed limit and a smooth ease in and out, and a flick of yours gives the camera back. With an elytra you fly the dive (rockets included) and it takes the wings off for the hit, puts them back on and starts you gliding again, and a Wind Burst mace is kept out for the bounces. Real input throughout; it never writes your rotation. |
 | Attribute Swap | Combat | Turns your own attack click into a spear jab for movement: while you hold its key, left-clicking picks your Lunge spear by its number key for that one click, so Lunge dashes you forward, and your slot goes back afterwards. It needs no target and never aims; holding the key does nothing until you click. |
 | Wind Jump | Combat | Jumps on the tick before your own wind charge bursts, so the jump and the blast launch you together: several blocks more height than the charge alone. It follows the charge's flight to know where and when it will burst, and jumps from the ground when the burst is at your feet; real jump presses. |
 | Trigger Bot | Combat | Clicks attack for you while your crosshair is on an opponent inside a distance range; someone entering it under your crosshair is clicked at once, then after each random reaction time (0–50 ms by default), and every hit goes out at 90% charge (the game's own gate, one tick before full). Miss and early-swing chances default to 0. Real attack clicks only; it never aims for you (Aim Lock does). Auto Clicker stands down while it has a target (with Auto Clicker's Pause for Trigger Bot on). |
@@ -1466,13 +1466,24 @@ afterwards. The click is a real attack press through the game's own attack step,
 hit. The turn is simulated mouse movement as well: through your sensitivity, in whole mouse steps, never a written
 rotation.
 
-- **The aim.** **Aim** (on) picks the opponent nearest your crosshair within **Aim range** (8 blocks) and **Aim FOV**
-  (120 degrees, measured to the nearest part of their hitbox, so anyone you are already aiming at any part of still
-  counts) and turns onto them as soon as you are airborne, so the crosshair is on them when the fall is long enough
-  to smash; **Range** still decides whether the hit can land. A spear in hand keeps the rise for its Lunge: the turn
-  waits until you are falling. **Fast aim** (on) skips **Reaction** (160 ms) in the air and turns at least at 900 °/s,
-  so the click is not lost to the hand-like turn; off, **Turn speed** (30–540 °/s by default, easing from the high end
-  to the low) and Reaction are used exactly as set. The turn starts at a fraction of its speed and climbs to it over
+- **When it turns.** **Aim** (on) only takes the camera when a smash is really coming: you are on the way down, a mace
+  is in your hotbar (or in hand, with Auto switch off), and your fall, worked out tick by tick down to where your feet
+  will land, brings the target into reach with more than 1.5 blocks fallen. It starts just early enough for the size
+  of the turn at the turn's pace (between 3 and 12 ticks before the hit), then follows them while the hit is still
+  coming. It never turns while you rise (a jump, a wind charge, a Wind Burst bounce), and never for a hop or a short
+  drop that can't smash. Without the turn, a crosshair that is already on them still gets the click. In a test, an
+  ordinary jump beside someone and a 6-block Jump Boost rise left the camera alone (both used to swing it onto them),
+  and a 10-block fall turned only in the last few ticks and smashed.
+- **Who it goes for.** Whoever your crosshair is on comes first. Otherwise it picks, within **Aim range** (8 blocks)
+  and **Aim FOV** (now 70 degrees, measured to the nearest part of their hitbox, so anyone you are already aiming at any
+  part of still counts), the one you have been looking at over the last second, not just the one nearest the crosshair
+  on this tick, helped a little by distance and by whether your fall can actually reach them. It only leaves the
+  current target for someone clearly better, so it doesn't flick between two people standing together. **Range** still
+  decides whether the hit can land.
+- **The turn.** **Fast aim** (on) skips **Reaction** (160 ms) in the air and turns at least at 900 °/s, so the click
+  is not lost to the hand-like turn; off, **Turn speed** (30–540 °/s by default, easing from the high end to the low)
+  and Reaction are used exactly as set. When the yaw you already have finds their hitbox at the new pitch, only the
+  pitch moves, and right over them it looks straight down rather than spinning round to face their middle. The turn starts at a fraction of its speed and climbs to it over
   the first few ticks, so the camera accelerates into the turn and settles out of it instead of jerking into motion.
   Once the crosshair is on them it leaves the last fraction of a degree alone, the click ends the turn, and **Flick to
   release** (on) gives the camera back for the rest of the fall when you flick away yourself. It doesn't take the
@@ -1507,23 +1518,30 @@ rotation.
   server before the attack goes out; forward comes back on the tick of the hit, and holding sprint starts it again
   straight after. It only lets go when the fall, the charge, the reach and the crosshair all say the hit is a tick away,
   at most twice a fall. A smash on the last airborne tick before you land does not crit in the game, sprint or not.
-- **Wind Burst.** A Wind Burst smash throws you back up, so the next fall is smashed too, and the camera keeps turning
-  onto them on the climb (a spear in hand is the exception). With Swap on the hit, your slot goes back after every hit,
+- **Wind Burst.** A Wind Burst smash throws you back up, so the next fall is smashed too. The camera is yours on the
+  climb and turns again on the way down, once the fall is bringing them back into reach. With Swap on the hit, your slot goes back after every hit,
   so the item you hold recharges during the bounce and the next smash has its charge again. With it off, the mace
   stays in hand across the bounces, and the chain ends and your slot comes back once you have stood on the ground for a
   moment, or if you start gliding or flying.
 - **Elytra macing.** A smash can't land while gliding, so an elytra mace is a dive, the wings off at the right moment,
   and the hit before the ground. You fly the dive: with **Elytra mace** (on) the module never turns the camera while
-  you are gliding. It finds a target in front (inside **Aim FOV**) up to **Elytra range** (40 blocks) without turning,
+  the wings are on. It finds a target in front (inside **Aim FOV**) up to **Elytra range** (40 blocks) without turning,
   even with Aim off, and works out from your own fall, the dive's
   banked height and the target's movement how many ticks from now the fall could bring them into reach (counting the
   ticks still spent gliding while the server answers), and takes the elytra off with one chest swap (a chestplate from
   your hotbar) once that is close enough, so the server has you falling by the time the click goes out. **Release
-  early** (1 tick) leans that moment earlier for a server whose real lag is worse than the tab list says. It never
+  early** (1 tick) leans that moment earlier for a server whose real lag is worse than the tab list says. A firework
+  burning under you is part of that projection: it keeps pulling you along your look until the server ends the glide.
+  When waiting one more tick would carry a fast dive past them, the wings come off now rather than not at all. It never
   clicks while the game still thinks you are gliding: that hit would be a plain one and would waste the dive. Once the
-  glide ends it aims the smash, like any other fall. **Auto unequip** (on) does the swap; off, it leaves the wings on
+  wings are off it turns onto them in the tick or two the server takes to end the glide, aiming at where they will be
+  from where you will be on the first tick of the hit, since at rocket speed you pass over them in two or three ticks.
+  In a test of rocket dives at about 1.7 blocks a tick, it smashed 16 of 16 (the previous version 1 of 6). **Auto unequip** (on) does the swap; off, it leaves the wings on
   and aims the smash once you end the glide yourself. With **Re-equip** (on) the elytra goes back on after the hit, so
-  a Wind Burst bounce can be caught instead of falling without wings. It needs a chestplate or an empty hotbar slot to
+  a Wind Burst bounce can be caught instead of falling without wings, and **Re-glide** (on) then presses jump for you
+  so you are gliding again, ready for the next rocket. The game only starts a glide on a fresh press of jump, so a jump
+  key you are holding is let go of for one tick first. It waits while the bounce is carrying you back onto the same
+  target for a second smash, and gives up after three presses, two seconds, or landing. It needs a chestplate or an empty hotbar slot to
   put the wings in (with **Re-equip** on, any other slot will do, and it is handed back); without one it waits rather
   than taking them off. It stands down while Elytra Fly has the hands.
 - **The hit.** **Min charge** (0) can wait for a charged hit; 90% and up also makes it a crit when you aren't
