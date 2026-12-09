@@ -361,11 +361,11 @@ went off. Every part of it can be tuned:
 
 | Group | Settings |
 | --- | --- |
-| Timing | Start delay; delays after placing, charging and shielding; delay when no shield is placed; swap delay (or click in the same tick as the slot switch); settle time before a click; crouch and stand delays; random extra ticks with a uniform or Gaussian spread and a chance that a delay skips the roll; detonate retry; charge and detonate attempts; timeout (a weak Pull adds its extra turning time). Delays default to 0 and the sequence ends the moment the anchor is gone. |
+| Timing | Start delay; delays after placing, charging and shielding; delay when no shield is placed; swap delay (or click in the same tick as the slot switch); settle time before a click; crouch and stand delays; random extra ticks with a uniform or Gaussian spread and a chance that a delay skips the roll; detonate retry; charge and detonate attempts; timeout (a weak Pull adds its extra turning time). Delays default to 0, each delay is exactly as many ticks as set (a charge is checked on the next tick, and a crouch or stand delay of 1 is one tick), and the sequence ends the moment the anchor is gone, checked every tick. |
 | Camera | One turn-speed range (the camera starts at the high end and eases down to the low end), easing, how much the path curves, overshoot chance and amount, aim point on a face (nearest, center or random) and edge margin, the Pull strength (5–100%; only the settle before a click holds your mouse still), looking back afterwards with its own delay and speed. |
 | Shield | Always, only when the blast would reach you (with a damage threshold), or never; shield block (glowstone, obsidian, or any full block in your hotbar); crouch-placing against the anchor; how far to search for a shield spot; retries; whether to detonate when the shield never went down. |
 | Items | Detonate with an empty slot, a safe item or a fixed slot; swap back to your slot, or to your pearl (**Switch back to pearl**), which is used once the opponent has ended up further than **Pearl back beyond** (5 blocks, measured across the ground) from where the blast found them and from you; while they're closer than that, your own slot is used instead. |
-| Safety | Anti suicide with a health margin (checked with an explosion damage estimate right before detonating); wait or cancel while you're eating or blocking; only start on the ground; warnings. |
+| Safety | Anti suicide with a health margin (checked with an explosion damage estimate right before detonating); wait or cancel while you're eating or blocking; only start on the ground; warnings. An anchor or shield is never placed into anything that would stop the block going there, by the game's own rule: players and mobs (a dying one too), end crystals, boats, minecarts, primed TNT and falling blocks. With glowstone in your offhand a detonate click charges the anchor instead (the game passes the click to the offhand), so it clicks on until the anchor is full and goes off, without counting those clicks as failed detonations. |
 | Render | Outline the anchor and shield spots while it runs, with their colors. |
 
 Auto Safe Anchor adds using an anchor you're looking at, and two ways to use a held key:
@@ -375,7 +375,7 @@ Auto Safe Anchor adds using an anchor you're looking at, and two ways to use a h
   runs one shielded, checked anchor: when its shield step comes up while the key is still down, it waits
   up to Hold time to see whether you let go. An anchor that's already charging when you let go is still
   detonated, rather than left charged in front of you. A failure (looking at the sky, knocked into the
-  air) is retried on the next anchor, and its warning is shown once. Running out of anchors or glowstone
+  air) is retried on the next anchor, the first one included, and its warning is shown once. Running out of anchors or glowstone
   ends the spam.
 - **Repeat while held** (when Spam while held is off): runs safe, shielded and checked sequences back
   to back while the key is down, and stops where it is when you let go.
@@ -387,7 +387,9 @@ sequence doesn't shield itself out of the detonation. Anchor Aura adds target ra
 target priority (closest, lowest health, most damage), ignoring unarmored players or names, min
 damage, max self damage, how much self damage counts against a spot, a lethal override that will
 take a kill even when it costs more than Max self damage (Anti suicide still applies), a lower min
-damage against low-health opponents, re-arm delay and randomness, per-spot cooldown, search
+damage against low-health opponents, using an anchor that is already standing (one a cancelled or
+handed-back sequence left behind, charged or not, or one of theirs) instead of leaving it there for the
+opponent and spending a new one, re-arm delay and randomness, per-spot cooldown, search
 interval, an optional key to hold for it to run, and a chance to take a nearly-as-good spot so
 cycles don't all look the same. It stands down when you switch to a sword, axe, spear, trident or
 mace yourself and stays out of the way until you hit someone with it (**Wait for your hit**, on by

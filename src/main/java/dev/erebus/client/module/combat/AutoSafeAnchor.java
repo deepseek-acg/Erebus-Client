@@ -125,7 +125,8 @@ public final class AutoSafeAnchor extends AnchorSequence {
 
     @Override
     protected boolean shouldWarn(String reason) {
-        if (!spamming) return true;
+        // a held key retries every Repeat delay: its failure (still not looking at a block) is shown once
+        if (!heldStreak()) return true;
         if (reason.equals(lastWarning)) return false;
         lastWarning = reason;
         return true;
@@ -143,6 +144,7 @@ public final class AutoSafeAnchor extends AnchorSequence {
         cooldown = 0;
         heldTicks = 0;
         spamming = false;
+        lastWarning = null; // a new press: its first warning is shown even if the last streak ended on the same one
         if (mc.player == null || mc.level == null) { // e.g. restored from the config at startup
             setEnabled(false, false);
             return;
@@ -150,9 +152,19 @@ public final class AutoSafeAnchor extends AnchorSequence {
         startFromLook();
     }
 
+    /**
+     * Whether a held key is running anchors back to back: spamming, about to (Spam while held, the key still down
+     * before its first shield decision), or the safe repeat.
+     */
+    private boolean heldStreak() {
+        return keyHeld() && (spamming || repeating());
+    }
+
     @Override
     protected void idleTick() {
-        if ((spamming || repeatWhileHeld.get() && !spamWhileHeld.get()) && keyHeld()) {
+        // the same streak onSequenceEnd kept the module on for: a first anchor that failed before its shield decision
+        // (not looking at a block yet) is retried while the key is down, not dropped on the next tick
+        if (heldStreak()) {
             if (cooldown > 0) {
                 cooldown--;
                 return;
