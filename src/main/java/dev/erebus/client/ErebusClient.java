@@ -49,6 +49,8 @@ public final class ErebusClient implements ClientModInitializer {
             dev.erebus.client.debug.Trace.tick();
             // the view this tick's movement packet will carry, before any module clicks: the anchor modules' settle reads it
             dev.erebus.client.input.ViewHistory.record();
+            // a view held for a module that stopped renewing it is let go of here, and one that can't go on is ended
+            dev.erebus.client.input.HeldView.tick();
             // a restore that couldn't finish when the modern side was opened gets another try on join
             LegacyMode.settle();
             // the player's own macros first: the modules then see the keys a macro pressed or let go and may

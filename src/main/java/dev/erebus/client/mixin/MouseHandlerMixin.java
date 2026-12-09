@@ -11,7 +11,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
  * Feeds {@link MouseSim}'s synthetic mouse counts (and Aim Assist's pull) into the game's own mouse handling, once per
- * frame, holds the cursor still for a module that moved it in a screen ({@link CursorLock}), and keeps the player's
+ * frame, sends your own movement to a held view ({@link dev.erebus.client.input.HeldView}), holds the cursor still for a module that moved it in a screen ({@link CursorLock}), and keeps the player's
  * clicks off an inventory a module is working in ({@link dev.erebus.client.input.SlotGuard}).
  */
 @Mixin(MouseHandler.class)
@@ -44,8 +44,17 @@ public abstract class MouseHandlerMixin {
         // only camera movement counts as the player's aim: in a screen these are cursor pixels (some of them a
         // module's own cursor moves), and reading them as flicks made Crystal Aura give up its spot around an inventory
         net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
-        if (mc.screen == null && mc.mouseHandler.isMouseGrabbed()) MouseSim.noteUserMovement(accumulatedDX, accumulatedDY);
-        if (!MouseSim.active()) { // nothing is turning the camera: Aim Assist may add its pull to the player's own movement
+        boolean inGame = mc.screen == null && mc.mouseHandler.isMouseGrabbed();
+        if (inGame) MouseSim.noteUserMovement(accumulatedDX, accumulatedDY);
+        if (dev.erebus.client.input.HeldView.engaged()) {
+            // a module holds your view: your movement turns the view (and, during the catch-up, your player too), and
+            // Aim Assist stays out of it
+            if (dev.erebus.client.input.HeldView.frame(accumulatedDX, accumulatedDY, inGame)) {
+                accumulatedDX = 0;
+                accumulatedDY = 0;
+            }
+            if (!MouseSim.active()) return;
+        } else if (!MouseSim.active()) { // nothing is turning the camera: Aim Assist may add its pull to the player's own movement
             double[] a = dev.erebus.client.module.combat.AimAssist.frameDelta(accumulatedDX, accumulatedDY);
             if (a != null) {
                 accumulatedDX += a[0];

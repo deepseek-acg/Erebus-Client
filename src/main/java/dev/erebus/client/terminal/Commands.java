@@ -773,6 +773,11 @@ final class Commands {
         o.row("Slot keys", SlotGuard.holderName() == null ? "yours" : "held back by " + SlotGuard.holderName());
         o.row("Camera", MouseSim.active() ? (MouseSim.returning() ? "turning back" : "being turned")
                 + (MouseSim.holdingCamera() ? ", your mouse held off" : "") : "yours");
+        Object holder = dev.erebus.client.input.HeldView.owner();
+        if (holder != null) {
+            o.row("View", (dev.erebus.client.input.HeldView.syncing() ? "your player is turning back onto your view"
+                    : "held for " + (holder instanceof Module m ? m.name : "a module") + ": your mouse turns only your view"));
+        }
         o.row("Screen", mc().screen == null ? "none" : mc().screen.getClass().getSimpleName());
         o.dim("The terminal itself is a screen: modules that wait for no screen are waiting now.");
     }

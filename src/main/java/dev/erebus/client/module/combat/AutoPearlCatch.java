@@ -1,5 +1,6 @@
 package dev.erebus.client.module.combat;
 
+import dev.erebus.client.input.HeldView;
 import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
 import dev.erebus.client.input.MouseSim;
@@ -70,6 +71,8 @@ import java.util.Set;
  *
  * <p>Real use clicks and simulated mouse movement only: the camera turns through the player's sensitivity in whole
  * mouse steps, and the game sends both throws with the view it has at each click. The slot comes back after the charge.
+ * With Keep view on, your screen stays on your own view while your player turns for the throws ({@link HeldView}), and
+ * your player turns back onto it after the charge.
  * The line is checked against blocks and entities on the way; water is not modelled.
  */
 public final class AutoPearlCatch extends Module {
@@ -88,6 +91,7 @@ public final class AutoPearlCatch extends Module {
 
     private final NumberSetting chargeDelay;
     private final RangeSetting turnSpeed;
+    private final BoolSetting keepView;
     private final BoolSetting swapBack;
     private final BoolSetting showPath;
     private final ColorSetting pathColor;
@@ -136,6 +140,11 @@ public final class AutoPearlCatch extends Module {
         group("Camera");
         turnSpeed = add(new RangeSetting("Turn speed", "How fast the camera turns, in degrees per second: it starts at the high "
                 + "end and eases down to the low end.", 350, 1500, 50, 3000, 10).unit("°/s").logScale());
+        keepView = add(new BoolSetting("Keep view", "Your screen stays where you were looking while your player turns for the "
+                + "throws, and your mouse keeps turning your view. Afterwards your player turns back onto your view at Turn "
+                + "speed and the two join up again; meanwhile your mouse turns both, so the gap only closes. The server "
+                + "still sees every turn, as usual: only your screen doesn't show it. Your keys keep walking the way your "
+                + "player faces, and a click before the two join up goes where your player faces.", false));
         swapBack = add(new BoolSetting("Swap back", "Go back to the slot you had after the charge is thrown.", true));
         group("Render");
         showPath = add(new BoolSetting("Show path", "Draw the charge's line and the catch point while it lines up.", true));
@@ -188,6 +197,7 @@ public final class AutoPearlCatch extends Module {
             return;
         }
         InputLock.take(this); // the player pressed the key: the hands are ours
+        if (keepView.get()) HeldView.hold(this, profile());
         stage = Stage.PEARL;
         stageTicks = 0;
         pearlYaw = mc.player.getYRot();
@@ -196,6 +206,7 @@ public final class AutoPearlCatch extends Module {
 
     @Override
     protected void onDisable() {
+        HeldView.release(this); // your player turns back onto your view
         releaseAim();
         if (!released) restoreSlot();
         InputLock.release(this);
@@ -273,6 +284,8 @@ public final class AutoPearlCatch extends Module {
             return;
         }
         stageTicks++;
+        // the view stays held for the throws only; it's let go of with the hands, after the charge
+        if (keepView.get() && !released) HeldView.hold(this, profile());
         switch (stage) {
             case PEARL -> throwPearl();
             case CHARGE -> throwCharge();
@@ -533,6 +546,7 @@ public final class AutoPearlCatch extends Module {
     }
 
     private void releaseHands() {
+        HeldView.release(this);
         releaseAim();
         restoreSlot(); // before the lock goes: another module could pick a slot in between
         InputLock.release(this);
