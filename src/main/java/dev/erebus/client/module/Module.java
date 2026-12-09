@@ -30,6 +30,8 @@ public abstract class Module {
     private boolean enabled;
     /** Whether a mode (1.8 combat) switched it off, so the config keeps it as the player left it. */
     private boolean suspended;
+    /** Whether this module's own onEnable or onDisable is running, so a switch made from inside it isn't reported twice. */
+    private boolean switching;
     private String currentGroup;
     /** Shown in the dashboard and module list when non-null, e.g. how many things a finder has found. */
     protected String info;
@@ -157,13 +159,20 @@ public abstract class Module {
             return;
         }
         boolean was = enabled; // a module can turn itself off inside onEnable (Auto Pearl with no pearls)
+        boolean outer = !switching;
+        switching = true;
         enabled = on;
         try {
             if (on) onEnable();
             else onDisable();
         } catch (Throwable t) {
             org.slf4j.LoggerFactory.getLogger("Erebus").warn("{} failed to {}", name, on ? "enable" : "disable", t);
+        } finally {
+            if (outer) switching = false;
         }
+        // the switch made from inside this module's own onEnable (Elytra Fly with no elytra) is reported by the call
+        // around it, which sees where it ended: reporting it here too would announce an "off" that was never an "on"
+        if (!outer) return;
         // report the state it really ended in, once: a module that turned itself back off never turned on, so neither
         // the toast nor a macro watching its on/off should hear about it
         boolean now = isEnabled();
