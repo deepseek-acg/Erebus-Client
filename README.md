@@ -393,6 +393,11 @@ player's:
 - W Tap holds and releases the forward key, then holds the sprint key for a moment after the tap, which the game's
   own movement handling turns into a sprint reset (with its own checks for starting a sprint).
 
+Every turn is shown on your screen, with one exception you choose: Auto Pearl Catch's **Keep view** (off by default)
+keeps your screen on your own view while your player turns for the throws (`input/HeldView`,
+`mixin/HeldViewCameraMixin`). The turn itself is the same simulated mouse movement, and the server sees the same
+packets; only your screen doesn't show it.
+
 The anchor and crystal modules turn the camera, so before clicking they predict the crosshair with
 the same raycast the game uses (`input/Crosshair`) and pick a point on the block face that the
 crosshair can actually reach, so a snow layer, plant, berry bush, item frame or crystal in the way is
@@ -724,6 +729,16 @@ catches the charge in mid-air and you are teleported to where the pearl was. Pre
 - **The catch.** The label at the catch point shows how many ticks and how many blocks up it is. After the charge goes
   out the hands come back and the module watches for the teleport: a catch ends it quietly, a miss says so. **Swap
   back** (on) returns the slot you had. It needs wind charges, so it is not part of the legacy side.
+- **Keep view** (off). Your screen stays on what you were looking at while your player turns up for the throws, and
+  your mouse turns only your view meanwhile, so you can keep looking around. After the charge, your player turns back
+  onto your view at **Turn speed** and the camera joins your player again where the two meet. During that catch-up
+  your mouse turns your player and your view alike, so you can keep moving it but can't widen the gap; in a test the
+  two met within about a tenth of a second while the mouse kept moving. A menu pauses the catch-up, and cancelling the
+  catch, a failed throw or switching the module off all start it. As a last resort, another module taking the camera,
+  Freecam, death, leaving the world, or a catch-up still unfinished after 2 seconds with the mouse in the game ends
+  it at once, and the screen jumps to your player's real view. The server sees every turn as usual: only your screen
+  doesn't. While it's held, your movement keys walk the way your player faces, and a click of your own goes where
+  your player faces, not where your crosshair is. `locks` in the terminal shows when the view is held.
 - **Refused throws.** The line is checked against blocks and entities. A pearl thrown into the floor or into a player
   or mob, or one that lands before the charge can catch it, is refused with a message instead of spending the charge.
   The solve is for air; a pearl in water is not modelled.
