@@ -40,7 +40,7 @@ public final class SpotSearch {
     /** Longest hurt-time hold (ticks). */
     static final int MAX_HOLD = 12;
     /**
-     * Longest wait (ticks) for the opponent's own body to leave a cell, a crystal's column or its box. The block they
+     * Longest wait (ticks) for the opponent's own body to leave a cell or a crystal's column. The block they
      * stand on, or the cell they stand in, is the best spot of a hit crystal: a full knock-up carries them out in 2 to
      * 4 ticks, but netherite's knockback resistance (0.4) leaves a plain hit only a 0.24 lift and push, and then it
      * takes about 7.
@@ -51,8 +51,7 @@ public final class SpotSearch {
      */
     public static final int MAX_CLEAR_WAIT = 10;
     /**
-     * Longest wait (ticks) for the opponent's own walking to take their body out of a cell or a crystal's column and
-     * box: the ticks the server's copy of them can be ahead of or behind the prediction (the smear the extra boxes
+     * Longest wait (ticks) for the opponent's own walking to take their body out of a cell or a crystal's column: the ticks the server's copy of them can be ahead of or behind the prediction (the smear the extra boxes
      * cover), plus a step or two. A body standing on the base never clears within it, so the spot is let go of at once
      * and another one worked, instead of aiming at a base that cannot be clicked while a free one waits.
      */
@@ -324,16 +323,14 @@ public final class SpotSearch {
         // is timed for the tick it would go out and the search takes a spot that is free then, at once
         boolean lift = c.t.clearing(now);
         int obs = needBlock && lift ? firstClear(k -> PlaceRules.obsidianUnobstructed(c.base, ents, target, engine.extraBoxes(c.t, k), 0), ready) : ready;
-        // obsidianFitsNow(base, t, obs, true), over the candidate's entities, with the opponent's exact body when they
-        // are standing there (the lag/key smear only matters while a lift is carrying them off)
+        // obsidianFitsNow(base, t, obs, true), over the candidate's entities: the gate sets its own confidence the same way
         boolean confident = needBlock
-                && PlaceRules.obsidianUnobstructed(c.base, ents, target, engine.extraBoxes(lift ? c.t : null, obs), 0.25)
-                && (lift || !engine.predict(c.t, obs).box().intersects(new AABB(c.base)));
+                && PlaceRules.obsidianUnobstructed(c.base, ents, target, engine.extraBoxes(c.t, obs), 0.25);
         int placeAt = needBlock ? obs + (confident ? 1 : answer) : ready;
-        // the crystal goes down on the first tick its whole 2×2×2 box clears the lifted opponent, not just the block
-        // column the game checks: a body in either would be a crystal placed inside them
-        int place = standing == null && lift ? firstClear(k -> PlaceRules.columnClear(c.base, ents, target, null, engine.extraBoxes(c.t, k))
-                && engine.targetClears(c.base, c.t, k), placeAt) : placeAt;
+        // the crystal goes down on the first tick the lifted opponent is out of the column the game checks
+        // (MC EndCrystalItem.java:36-37); only that column, not the crystal's wider 2×2×2 box, has to be clear
+        int place = standing == null && lift ? firstClear(k -> PlaceRules.columnClear(c.base, ents, target, null, engine.extraBoxes(c.t, k)),
+                placeAt) : placeAt;
         int earliestBreak = standing != null ? ready + react : place + answer + react;
         return new Timing(turnT, needBlock, obs, place, earliestBreak, confident, (obs - ready) + (place - placeAt));
     }
@@ -362,7 +359,7 @@ public final class SpotSearch {
     }
 
     /**
-     * The wait horizon (ticks) for a spot whose cell, crystal column or crystal box the opponent's own body fills. A
+     * The wait horizon (ticks) for a spot whose cell or crystal column the opponent's own body fills. A
      * lift carries them out within {@link #MAX_CLEAR_WAIT}. Their own walk is waited for while it clears the space by the tick the
      * spot's next click is due ({@code turnTicks} away), plus the {@code lagTicks} the server's copy of them can be
      * behind the prediction by (the gate counts its boxes either side of a click), so a spot taken on a turn is held
@@ -436,25 +433,20 @@ public final class SpotSearch {
     private Reject validity(Cand c, SearchContext ctx, Level level, @Nullable EndCrystal standing, boolean needBlock, Timing tm) {
         List<Entity> ents = ents(c);
         Entity target = c.t.entity();
-        boolean lift = c.t.clearing(ctx.now());
+        // the opponent's body counts over every box it may hold either side of each click's arrival, exactly as the
+        // cycle's gate judges it (CrystalEngine.obsidianFitsNow, crystalFitsNow), whether or not a lift is under way
         if (needBlock) {
-            if (!PlaceRules.obsidianUnobstructed(c.base, ents, target, engine.extraBoxes(lift ? c.t : null, tm.obs()), 0)) return Reject.BLOCKED;
-            if (!lift && engine.predict(c.t, tm.obs()).box().intersects(new AABB(c.base))) return Reject.BLOCKED;
-            if (!PlaceRules.crystalFits(level, c.base, ents, target, null, engine.extraBoxes(lift ? c.t : null, tm.place()), true)) return Reject.BLOCKED;
-            // the crystal's own 2×2×2 box, wider than the column above it: standing on a neighbouring block is inside it
-            if (!engine.targetClears(c.base, c.t, tm.place())) return Reject.BLOCKED;
+            if (!PlaceRules.obsidianUnobstructed(c.base, ents, target, engine.extraBoxes(c.t, tm.obs()), 0)) return Reject.BLOCKED;
+            if (!PlaceRules.crystalFits(level, c.base, ents, target, null, engine.extraBoxes(c.t, tm.place()), true)) return Reject.BLOCKED;
             return Reject.NONE;
         }
         // a crystal on the base is the one to break first: rate the base as it will be once that crystal is gone
         int placeTick = standing != null ? tm.earliestBreak() + 1 : tm.place();
         // a standing crystal needs no free column: the opponent inside it is where we want them, so only the predicted
-        // phantom boxes matter for the break. A fresh crystal does need the column clear when the click lands
-        // (EndCrystalItem), so the opponent's body counts there at that click and not ten ticks on. Its own 2×2×2 box
-        // is checked separately below, always over the boxes they may hold either side of the click.
-        List<AABB> boxes = engine.extraBoxes(standing == null && lift ? c.t : null, placeTick);
+        // phantom boxes matter for the break. A fresh crystal needs the column clear when the click lands
+        // (MC EndCrystalItem.java:36-37), so the opponent's body counts there, at that click.
+        List<AABB> boxes = engine.extraBoxes(standing == null ? c.t : null, placeTick);
         if (!PlaceRules.crystalFits(level, c.base, ents, target, standing, boxes, false)) return Reject.BLOCKED;
-        // a new crystal's own box must be free of the opponent too: beside the base is still inside the crystal
-        if (standing == null && !engine.targetClears(c.base, c.t, placeTick)) return Reject.BLOCKED;
         return Reject.NONE;
     }
 

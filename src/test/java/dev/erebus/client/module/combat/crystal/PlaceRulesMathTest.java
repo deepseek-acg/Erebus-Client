@@ -35,22 +35,25 @@ class PlaceRulesMathTest {
         AABB box = PlaceRules.crystalBox(BASE), column = PlaceRules.crystalColumn(BASE);
         assertTrue(box.minX <= column.minX && box.minY <= column.minY && box.minZ <= column.minZ
                         && box.maxX >= column.maxX && box.maxY >= column.maxY && box.maxZ >= column.maxZ,
-                "the box a body must stay out of contains the column the game checks");
+                "the crystal's box contains the column the game checks");
     }
 
     @Test
-    void aBodyBesideTheBaseIsInsideTheCrystal() {
+    void onlyTheColumnRefusesACrystal() {
+        // MC EndCrystalItem.java:36-37: the server looks for entities in the block column above the base, not in the
+        // crystal's 2×2×2 box. A player standing beside the base is inside the new crystal's box, and still the crystal
+        // goes down: that is the spot right next to their feet, the best one there is.
         AABB onEast = new AABB(1.2, 65, 0.2, 1.8, 66.8, 0.8); // standing on the block east of the base
         AABB diagonal = new AABB(1.2, 65, 1.2, 1.8, 66.8, 1.8); // standing on the block east and south of it
         AABB onBase = new AABB(0.2, 65, 0.2, 0.8, 66.8, 0.8);
-        AABB twoAway = new AABB(2.2, 65, 0.2, 2.8, 66.8, 0.8); // standing two blocks east
+        AABB overTheEdge = new AABB(0.7, 65, 0.2, 1.3, 66.8, 0.8); // straddling the base's east edge
         AABB above = new AABB(0.2, 67.2, 0.2, 0.8, 69.0, 0.8);
-        assertFalse(PlaceRules.crystalBoxClear(BASE, List.of(onEast)), "a player on the next block is inside the crystal");
-        assertFalse(PlaceRules.crystalBoxClear(BASE, List.of(diagonal)), "a diagonal neighbour is inside it too");
-        assertFalse(PlaceRules.crystalBoxClear(BASE, List.of(onBase)), "standing on the base is inside it");
-        assertFalse(PlaceRules.crystalBoxClear(BASE, List.of(twoAway, onEast)), "one body in the box is enough");
-        assertTrue(PlaceRules.crystalBoxClear(BASE, List.of(twoAway)), "two blocks away is out of its reach");
-        assertTrue(PlaceRules.crystalBoxClear(BASE, List.of(above)), "standing above the crystal's top is clear");
-        assertTrue(PlaceRules.crystalBoxClear(BASE, List.of()), "no bodies is clear");
+        assertTrue(PlaceRules.crystalBox(BASE).intersects(onEast), "a player on the next block is inside the crystal's box");
+        assertTrue(PlaceRules.columnClear(BASE, List.of(), null, null, List.of(onEast)), "but not in the column: the crystal fits");
+        assertTrue(PlaceRules.columnClear(BASE, List.of(), null, null, List.of(diagonal)), "a diagonal neighbour doesn't block it either");
+        assertFalse(PlaceRules.columnClear(BASE, List.of(), null, null, List.of(onBase)), "standing on the base does");
+        assertFalse(PlaceRules.columnClear(BASE, List.of(), null, null, List.of(overTheEdge)), "so does a body reaching over the edge");
+        assertFalse(PlaceRules.columnClear(BASE, List.of(), null, null, List.of(onEast, onBase)), "one body in the column is enough");
+        assertTrue(PlaceRules.columnClear(BASE, List.of(), null, null, List.of(above)), "standing above the column's top is clear");
     }
 }
