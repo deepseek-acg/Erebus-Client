@@ -1129,14 +1129,17 @@ element.
 With a projectile in hand, this draws where it will fly, following your view every frame. It covers
 bows (the arc grows as you draw), crossbows loaded with arrows, tridents being charged, ender pearls,
 snowballs, eggs, splash and lingering potions, experience bottles and wind charges. The path is
-simulated tick by tick with the game's gravity, drag (including water) and your own movement, and it
-stops at the first block or mob in the way, within **Length** (where they stand now; **Entity hits** off
+simulated tick by tick with each projectile's own gravity and drag (including water), plus your own
+movement for everything but a crossbow's arrow (the game doesn't add it there), and it stops at the
+first block or mob in the way, within **Length** (where they stand now; **Entity hits** off
 sees it through to the block). The **Impact marker** marks the landing point on the face it would hit. It
 is hidden in Freecam, where the camera is away from your player. A fishing rod and a firework-loaded
 crossbow are left out: the bobber is pulled back by the rod, and the rocket flies itself.
 
 - **Preview before ready:** while a bow, crossbow or trident is held but not drawn, loaded or thrown
-  yet, this shows the full-strength arc, dimmed, so the shot can be lined up first.
+  yet, this shows the full-strength arc, dimmed, so the shot can be lined up first. It stays dimmed
+  through the first ticks of a draw that the game wouldn't fire yet (a bow under a tenth of its power,
+  a trident charged for less than half a second).
 - **Line:** **Color**, **Line width**, **Length** in ticks (20 = one second) and **Through walls**. The
   far end of the arc fades out.
 

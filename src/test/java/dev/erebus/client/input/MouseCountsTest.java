@@ -61,4 +61,17 @@ class MouseCountsTest {
         assertEquals(1, step.y(), "0.6 rounds to one count");
         assertEquals(-0.4, step.carryY(), 1e-9);
     }
+
+    @Test
+    void aCountTurnsAsTheGameTurnsIt() {
+        // the default sensitivity (0.5): (0.5 * 0.6F + 0.2F)^3 * 8, as a float, times 0.15F (MouseHandler.turnPlayer,
+        // Entity.turn)
+        double s = 0.5 * 0.6F + 0.2F;
+        assertEquals((float) (s * s * s * 8.0) * 0.15F, MouseCounts.degreesPerCount(0.5, false), 0);
+        assertEquals(0.15, MouseCounts.degreesPerCount(0.5, false), 1e-6);
+        assertEquals(0.15 / 8, MouseCounts.degreesPerCount(0.5, true), 1e-6, "a spyglass leaves out the 8");
+        // the slider's ends: 0.2^3 * 8 * 0.15 and 0.8^3 * 8 * 0.15
+        assertEquals(0.0096, MouseCounts.degreesPerCount(0, false), 1e-6);
+        assertEquals(0.6144, MouseCounts.degreesPerCount(1, false), 1e-6);
+    }
 }
