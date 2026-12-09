@@ -209,12 +209,25 @@ public final class CrystalEngine {
     /**
      * Whether a crystal placed by a click at {@code clickTick} fits on {@code base}: this tick's snapshot (with {@code t}
      * replaced by the boxes it may hold on the server at the click's arrival, {@link #extraBoxes}), and the phantom boxes
-     * of abandoned ghosts. Only the block column above the base counts, as on the server (MC EndCrystalItem.java:36-37):
-     * a body beside the base that the new crystal's wider 2×2×2 box would reach doesn't refuse it.
+     * of abandoned ghosts. The target's body must also be out of the crystal's whole 2×2×2 box, not just the column:
+     * a crystal is never placed into the opponent, even when only its wider hitbox would reach them.
      */
     public boolean crystalFitsNow(BlockPos base, @Nullable TargetTrack t, int clickTick) {
         if (mc.level == null) return false;
-        return PlaceRules.crystalFits(mc.level, base, entities(), t == null ? null : t.entity(), null, extraBoxes(t, clickTick), false);
+        if (!PlaceRules.crystalFits(mc.level, base, entities(), t == null ? null : t.entity(), null, extraBoxes(t, clickTick), false)) {
+            return false;
+        }
+        return t == null || targetClears(base, t, clickTick);
+    }
+
+    /**
+     * Whether the opponent's own body is out of the crystal's whole 2×2×2 box when a click at {@code clickTick}
+     * arrives: every box it may hold either side of the arrival counts ({@link #targetBoxes}), so a spot the search
+     * picks and the cycle's click gate both judge the same bodies. The box is wider than the block column the game
+     * checks: a body standing on a neighbouring block is inside the crystal.
+     */
+    public boolean targetClears(BlockPos base, TargetTrack t, int clickTick) {
+        return PlaceRules.crystalBoxClear(base, targetBoxes(t, clickTick));
     }
 
     /** Whether obsidian clicked at {@code clickTick} goes into {@code cell}; with requireMargin every box is inflated by 0.25. */
