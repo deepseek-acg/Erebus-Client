@@ -15,7 +15,6 @@ import net.minecraft.core.Holder;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.ExperienceOrb;
-import net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownExperienceBottle;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.enchantment.Enchantment;
@@ -34,10 +33,13 @@ import java.util.concurrent.ThreadLocalRandom;
 public final class XpOptimizer extends Module {
     /** A bottle gives 3 + 0..4 + 0..4 experience: 7 on average. */
     private static final double XP_PER_BOTTLE = 7.0;
+    /** The least a bottle can give. The estimate never promises more than this until its orb is visible. */
+    private static final double XP_PER_BOTTLE_MIN = 3.0;
 
     private final ModeSetting activation;
     private final BoolSetting onlyLookingDown;
     private final BoolSetting lookDown;
+    private final RangeSetting turnSpeed;
     private final BoolSetting autoSwitch;
     private final BoolSetting stopWhenRepaired;
     private final NumberSetting extraBottles;
@@ -59,8 +61,9 @@ public final class XpOptimizer extends Module {
     private int need;
     private double incoming;
     /**
-     * XP thrown but not yet absorbed, by our own count. The orbs on the ground undercount it: the game merges orbs
-     * near each other into one, and doesn't tell the client how many it holds.
+     * XP thrown but not yet absorbed, by our own count. A bottle counts at the least it can give until its orb is
+     * visible (and counts exactly then), so a prediction can't claim a repair its XP might not cover. The orbs alone
+     * undercount, because the game merges orbs near each other and doesn't tell the client how many it holds.
      */
     private double pending;
     private int prevNeed = -1;
@@ -79,6 +82,9 @@ public final class XpOptimizer extends Module {
                 + "thrown at something isn't held back).", true).visibleWhen(() -> activation.is("Hold use")));
         lookDown = add(new BoolSetting("Look down", "With While enabled, turn the view straight down by simulated mouse "
                 + "movement first, and back afterwards.", true).visibleWhen(() -> activation.is("While enabled")));
+        turnSpeed = add(new RangeSetting("Turn speed", "The turn down and back, in degrees per second: the high end is its top "
+                + "speed, easing down to the low end as it arrives.", 25, 900, 5, 3000, 5).unit("°/s").logScale()
+                .visibleWhen(() -> activation.is("While enabled") && lookDown.get()));
         autoSwitch = add(new BoolSetting("Switch to bottles", "With While enabled, pick the bottles from the hotbar with its "
                 + "number key, and go back to the slot you had afterwards.", true).visibleWhen(() -> activation.is("While enabled")));
 
@@ -126,6 +132,12 @@ public final class XpOptimizer extends Module {
         cps = 0;
         lookedDown = false;
         waitTicks = 0;
+        // a run that ended while the player was gone (death, disconnect) never got to put things back: the next run
+        // must not swap to a slot (or report XP) left over from that one
+        previousSlot = -1;
+        incoming = 0;
+        lastThrow = 0;
+        lastActive = 0;
     }
 
     @Override
@@ -141,15 +153,17 @@ public final class XpOptimizer extends Module {
         need = xpNeeded();
         double visible = xpIncoming();
         // what's been absorbed since last tick: repairs (one point per two durability) and the XP bar
-        if (prevNeed >= 0 && need < prevNeed) pending -= prevNeed - need;
+        double absorbed = 0;
+        if (prevNeed >= 0 && need < prevNeed) absorbed += prevNeed - need;
         int total = mc.player.totalExperience;
-        if (prevTotalXp >= 0 && total > prevTotalXp) pending -= total - prevTotalXp;
+        if (prevTotalXp >= 0 && total > prevTotalXp) absorbed += total - prevTotalXp;
         prevNeed = need;
         prevTotalXp = total;
+        pending = Math.max(0, pending - absorbed);
         if (visible <= 0 && System.currentTimeMillis() - lastThrow > 1500) pending = 0; // everything has landed
-        pending = Math.max(0, pending);
+        // a thrown bottle counts only what it is guaranteed to give; orbs it can see count exactly
         incoming = Math.max(visible, pending);
-        boolean covered = stopWhenRepaired.get() && incoming >= need + extraBottles.get() * XP_PER_BOTTLE;
+        boolean covered = stopWhenRepaired.get() && incoming >= need + extraBottles.get() * XP_PER_BOTTLE_MIN;
         if (mc.screen != null || mc.player.isUsingItem() || dev.erebus.client.input.InputLock.heldByOther(this)) {
             nextClick = 0;
             return;
@@ -169,7 +183,8 @@ public final class XpOptimizer extends Module {
         }
         holdBackRepeat(); // whether we throw or not, the game's own hold-repeat doesn't
         lastActive = System.currentTimeMillis();
-        if (covered) {
+        // with Extra bottles set, covered still wants that many more; nothing to repair means none of them
+        if (covered || stopWhenRepaired.get() && need <= 0) {
             nextClick = 0;
             return;
         }
@@ -184,10 +199,14 @@ public final class XpOptimizer extends Module {
             waitTicks--;
             return;
         }
-        boolean done = stopWhenRepaired.get() ? need <= 0 || covered : false;
-        if (done) {
-            if (incoming <= 0.5 || need <= 0) toggle(); // wait until what's in the air has landed, then hand everything back
-            return;
+        // only stop once the gear is actually repaired: a prediction may still be short, and turning off on it could
+        // leave the last points of damage unrepaired
+        if (stopWhenRepaired.get()) {
+            if (need <= 0) {
+                toggle();
+                return;
+            }
+            if (covered) return; // let the thrown XP land; if it falls short, the next tick throws again
         }
         if (!holding()) {
             int slot = hotbarBottles();
@@ -207,7 +226,7 @@ public final class XpOptimizer extends Module {
                 startPitch = mc.player.getXRot();
                 lookedDown = true;
             }
-            MouseSim.aim(mc.player.getYRot(), 90f, MouseSim.Profile.DEFAULT, false);
+            MouseSim.aim(mc.player.getYRot(), 90f, profile(), false);
             return;
         }
         clicks();
@@ -215,7 +234,7 @@ public final class XpOptimizer extends Module {
 
     private void finish() {
         if (mc.player == null) return;
-        if (lookedDown) MouseSim.returnTo(startYaw, startPitch, MouseSim.Profile.DEFAULT);
+        if (lookedDown) MouseSim.returnTo(startYaw, startPitch, profile());
         if (previousSlot >= 0) InputSim.selectSlot(previousSlot);
         previousSlot = -1;
         lookedDown = false;
@@ -225,19 +244,37 @@ public final class XpOptimizer extends Module {
         }
     }
 
+    /** The turn down and back: the high end is its top speed, easing down to the low end as it arrives. */
+    private MouseSim.Profile profile() {
+        MouseSim.Profile d = MouseSim.Profile.DEFAULT;
+        return new MouseSim.Profile(turnSpeed.highFloat(), turnSpeed.lowFloat(), d.ease(), d.curve(), 0f, 0f, 1e9f);
+    }
+
     // ---- Clicking
 
     /** Presses use for every click that's due by now (a few at most per tick, never catching up a backlog). */
     private void clicks() {
+        // the game drops a use entirely while a block is being mined (startUseItem returns before it gets to the
+        // item), so a click now would only be counted: a bottle that was never thrown, counted as on its way
+        if (mc.gameMode == null || mc.gameMode.isDestroying()) {
+            nextClick = 0;
+            return;
+        }
         long now = System.nanoTime();
         if (nextClick == 0) nextClick = now;
         if (now - nextClick > 250_000_000L) nextClick = now; // paused for a while: start fresh, no burst
         int n = 0;
         while (now >= nextClick && n < maxPerTick.intValue()) {
+            // the last bottle may have gone on this tick's earlier click, or something else took the hands: using
+            // again would use whatever is in hand now, and count a bottle that isn't left
+            if (!holding()) {
+                nextClick = 0;
+                return;
+            }
             if (!InputSim.use()) return;
             thrown++;
             n++;
-            pending += XP_PER_BOTTLE;
+            pending += XP_PER_BOTTLE_MIN;
             lastThrow = System.currentTimeMillis();
             nextClick += gapNanos(now);
         }
@@ -297,13 +334,15 @@ public final class XpOptimizer extends Module {
         return false;
     }
 
-    /** XP on its way to you: bottles in the air near you (7 each on average) and orbs close enough to be pulled in. */
+    /**
+     * XP on its way to you: orbs close enough to be pulled in and in sight. Thrown bottles are covered by the pending
+     * tally instead, so a bottle in flight can't be counted at its average before it has broken.
+     */
     private double xpIncoming() {
         AABB box = mc.player.getBoundingBox().inflate(8);
         double xp = 0;
-        for (Entity e : mc.level.getEntities(mc.player, box, e -> e instanceof ThrownExperienceBottle || e instanceof ExperienceOrb)) {
-            if (e instanceof ExperienceOrb orb) xp += orb.getValue();
-            else xp += XP_PER_BOTTLE;
+        for (Entity e : mc.level.getEntities(mc.player, box, e -> e instanceof ExperienceOrb)) {
+            if (e instanceof ExperienceOrb orb && mc.player.hasLineOfSight(orb)) xp += orb.getValue();
         }
         return xp;
     }

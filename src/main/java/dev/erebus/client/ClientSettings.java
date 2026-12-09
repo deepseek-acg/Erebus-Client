@@ -9,6 +9,14 @@ import java.util.List;
 
 /** Client-wide interface preferences shown on the dashboard's Client page. */
 public final class ClientSettings {
+    /**
+     * The client's side: the legacy (1.8) side while on, the modern one while off. It is saved with the client settings
+     * but is not a row on this page: the dashboard has a Legacy mode button for it, under Client in the sidebar.
+     */
+    public final BoolSetting legacyMode = new BoolSetting("Legacy mode",
+            "The 1.8 side of the client: a separate dashboard and combat that fits a server without the attack cooldown. "
+            + "Switch sides with the Legacy mode button under Client in the dashboard's sidebar.", false);
+
     public final NumberSetting uiScale = new NumberSetting("Menu scale",
             "Size of the dashboard relative to Minecraft's GUI scale. It still shrinks to fit small windows.", 1.0, 0.6, 1.6, 0.05)
             .unit("x");
@@ -21,6 +29,13 @@ public final class ClientSettings {
             "Extra, purely cosmetic visuals across the modules: what the combat modules are doing step by step, their blast radius "
             + "and target, a shape for each kind of find in Stash ESP, beams over structures and more. Each module also has its own "
             + "Better visuals switch; both have to be on.", true);
+
+    /** Off: the modules turn the camera their own way. Recorded: the shape of the player's own turns. */
+    public final ModeSetting cameraStyle = new ModeSetting("Camera style",
+            "Off: every module turns the camera its own way. Recorded: its turns take the shape of your own mouse movement "
+            + "\u2014 how quickly the flick gets going, how far it bows, how often it overshoots \u2014 inside the turn speed range the "
+            + "module is set to. Record one under Camera style on the Client page first; it is kept on this computer only.",
+            "Off", "Off", "Recorded").personal();
 
     // ---- World tags: the labels floating over finds, spots, players and waypoints
     public final NumberSetting tagSize = new NumberSetting("Tag size",
@@ -61,7 +76,8 @@ public final class ClientSettings {
     public final BoolSetting shareOnOff = new BoolSetting("Which modules are on",
             "Off: modules stay on or off as they are; only their settings change.", false);
     public final BoolSetting sharePersonal = new BoolSetting("Friend and ignore lists",
-            "The names in Friends and Ignore names settings. Off: everyone keeps their own lists.", false);
+            "The names in Friends and Ignore names settings, and other personal settings such as the camera style. "
+            + "Off: everyone keeps their own.", false);
 
     {
         for (Setting<?> s : List.of(shareModules, shareHud, shareTheme, shareClient, shareMacros)) s.group = "What to share";
@@ -86,6 +102,11 @@ public final class ClientSettings {
         return List.of(messagesInChat);
     }
 
+    /** The recorded camera style and whether the modules use it. */
+    public List<Setting<?>> cameraSettings() {
+        return List.of(cameraStyle);
+    }
+
     public List<Setting<?>> tagSettings() {
         return List.of(tagSize, tagOpacity, tagShrink, tagCrosshairFade, tagDetails);
     }
@@ -94,9 +115,11 @@ public final class ClientSettings {
     public List<Setting<?>> all() {
         List<Setting<?>> l = new java.util.ArrayList<>(interfaceSettings());
         l.addAll(messageSettings());
+        l.addAll(cameraSettings());
         l.addAll(macroSettings());
         l.addAll(shareSettings());
         l.addAll(tagSettings());
+        l.add(legacyMode); // which side the client is on, not an interface row: the sidebar's Legacy mode button switches it
         return l;
     }
 }

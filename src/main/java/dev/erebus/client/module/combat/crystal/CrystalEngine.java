@@ -49,7 +49,7 @@ public final class CrystalEngine {
     // extraBoxes per (target, click tick), for this tick and this phantom list: a search asks for the same few lists
     // hundreds of times
     private final Map<TargetTrack, Map<Integer, List<AABB>>> extraCache = new IdentityHashMap<>();
-    // the target's own boxes alone (no ghosts), likewise; the crystal-box check asks for them too
+    // the target's own boxes alone (no ghosts), likewise; the column check and extraBoxes build on them
     private final Map<TargetTrack, Map<Integer, List<AABB>>> bodyCache = new IdentityHashMap<>();
     private List<AABB> phantomsCache;
     private int phantomsVersion;
@@ -207,27 +207,15 @@ public final class CrystalEngine {
     }
 
     /**
-     * Whether a crystal placed by a click at {@code clickTick} fits on {@code base}: this tick's snapshot (with {@code t}
-     * replaced by the boxes it may hold on the server at the click's arrival, {@link #extraBoxes}), and the phantom boxes
-     * of abandoned ghosts. The target's body must also be out of the crystal's whole 2×2×2 box, not just the column:
-     * a crystal is never placed into the opponent, even when only its wider hitbox would reach them.
+     * Whether a crystal placed by a click at {@code clickTick} fits on {@code base}: this tick's snapshot, the target's
+     * own body where it may be on the server at the arrival ({@link #extraBoxes}), and the phantom boxes of abandoned
+     * ghosts. This is the game's own check: the base, the air above it, and the crystal's 1×2×1 column clear. A body
+     * beside the base may be inside the crystal's wider hitbox, as in any crystal fight; only one in the column would
+     * make the server refuse the placement.
      */
     public boolean crystalFitsNow(BlockPos base, @Nullable TargetTrack t, int clickTick) {
         if (mc.level == null) return false;
-        if (!PlaceRules.crystalFits(mc.level, base, entities(), t == null ? null : t.entity(), null, extraBoxes(t, clickTick), false)) {
-            return false;
-        }
-        return t == null || targetClears(base, t, clickTick);
-    }
-
-    /**
-     * Whether the opponent's own body is out of the crystal's whole 2×2×2 box when a click at {@code clickTick}
-     * arrives: every box it may hold either side of the arrival counts ({@link #targetBoxes}), so a spot the search
-     * picks and the cycle's click gate both judge the same bodies. The box is wider than the block column the game
-     * checks: a body standing on a neighbouring block is inside the crystal.
-     */
-    public boolean targetClears(BlockPos base, TargetTrack t, int clickTick) {
-        return PlaceRules.crystalBoxClear(base, targetBoxes(t, clickTick));
+        return PlaceRules.crystalFits(mc.level, base, entities(), t == null ? null : t.entity(), null, extraBoxes(t, clickTick), false);
     }
 
     /** Whether obsidian clicked at {@code clickTick} goes into {@code cell}; with requireMargin every box is inflated by 0.25. */

@@ -2,6 +2,7 @@ package dev.erebus.client.gui.dashboard;
 
 import com.mojang.blaze3d.platform.cursor.CursorTypes;
 import dev.erebus.client.Erebus;
+import dev.erebus.client.LegacyMode;
 import dev.erebus.client.gui.MenuBackdropRenderer;
 import dev.erebus.client.gui.Ui;
 import dev.erebus.client.gui.UiScreen;
@@ -15,8 +16,10 @@ import dev.erebus.client.gui.widget.TextField;
 import dev.erebus.client.gui.widget.Widget;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
+import dev.erebus.client.module.ModuleManager;
 import dev.erebus.client.render.Render2D;
 import dev.erebus.client.render.brand.ErebusLogo;
+import dev.erebus.client.theme.LegacyTheme;
 import dev.erebus.client.theme.Theme;
 import dev.erebus.client.util.Anim;
 import dev.erebus.client.util.Colors;
@@ -52,8 +55,16 @@ public final class DashboardScreen extends UiScreen {
 
     private final List<Page> modulePages = new ArrayList<>();
     private final List<Page> clientPages = new ArrayList<>();
+    /** The Client pages without the Theme page: the legacy side's look is fixed, so it has nothing to edit there. */
+    private final List<Page> legacyClientPages = new ArrayList<>();
     private final ModulesPage searchPage;
     private final ThemePage themePage;
+    /** Whether the dashboard is showing the legacy (1.8) side of the client. */
+    private boolean legacy;
+    /** The shot that carries the window from one side to the other. */
+    private final LegacyTransition transition = new LegacyTransition();
+    /** Clock for the legacy side's slow backdrop sweep. */
+    private double legacyTime;
     private Page current;
     private String search = "";
     private TextField searchField;
@@ -74,6 +85,9 @@ public final class DashboardScreen extends UiScreen {
         clientPages.add(new MacroEditorPage(this));
         clientPages.add(new SharePage(this));
         clientPages.add(new TerminalPage(this));
+        legacyClientPages.addAll(clientPages);
+        legacyClientPages.remove(themePage);
+        legacy = LegacyMode.active();
         searchPage = new ModulesPage(this, null);
         String wanted = Erebus.client().rememberPage.get() ? lastPageId : "combat";
         current = modulePages.get(0);
@@ -83,10 +97,42 @@ public final class DashboardScreen extends UiScreen {
         open.target(1f);
     }
 
+    /**
+     * The same window is shown again when the map or the HUD editor hands control back to it (a module action asks for a
+     * close, then opens the map with this screen as its parent). A close started before it went away would finish here
+     * and shut the menu again on its first frame, so a re-shown window starts open, with no shot left playing.
+     */
+    @Override
+    protected void init() {
+        super.init();
+        if (closing) {
+            closing = false;
+            transition.cancel();
+            open.snap(0f);
+            open.target(1f);
+        }
+    }
+
+    /** The Client pages the current side has. */
+    private List<Page> clientSidePages() {
+        return legacy ? legacyClientPages : clientPages;
+    }
+
     private List<Page> allPages() {
         List<Page> all = new ArrayList<>(modulePages);
-        all.addAll(clientPages);
+        all.addAll(clientSidePages());
         return all;
+    }
+
+    /** Whether the dashboard is on the legacy (1.8) side: its own look, and only the combat modules that work there. */
+    public boolean legacy() {
+        return legacy;
+    }
+
+    /** The legacy side draws with its own theme; the modern side uses the player's. */
+    @Override
+    protected Theme screenTheme() {
+        return legacy ? LegacyTheme.get() : null;
     }
 
     public String search() {
@@ -144,7 +190,8 @@ public final class DashboardScreen extends UiScreen {
 
     @Override
     protected float frameScale() {
-        return scale * (0.94f + 0.06f * open.get());
+        float s = scale * (0.94f + 0.06f * open.get());
+        return transition.active() ? s * (1f - 0.012f * transition.close()) : s;
     }
 
     @Override
@@ -161,7 +208,7 @@ public final class DashboardScreen extends UiScreen {
 
     @Override
     protected void build() {
-        searchField = root.add(new TextField(120, 8, 230, 18, search, "Search modules", 40)
+        searchField = root.add(new TextField(120, 8, 230, 18, search, legacy ? "Search the 1.8 side" : "Search modules", 40)
                 .icon(dev.erebus.client.render.font.Icon.SEARCH)
                 .onChange(s -> {
                     search = s;
@@ -170,28 +217,34 @@ public final class DashboardScreen extends UiScreen {
         // window actions, as quiet icon buttons in the top right corner
         root.add(new Button(W - 32, 6, 22, 22, "", Button.Style.GHOST, this::onClose)
                 .icon(dev.erebus.client.render.font.Icon.CLOSE).tooltip("Close"));
-        root.add(new Button(W - 58, 6, 22, 22, "", Button.Style.GHOST, () -> show(themePage))
-                .icon(dev.erebus.client.render.font.Icon.SLIDERS).tooltip("Theme"));
+        if (!legacy) { // the legacy side has a fixed look: there is no theme to edit there
+            root.add(new Button(W - 58, 6, 22, 22, "", Button.Style.GHOST, () -> show(themePage))
+                    .icon(dev.erebus.client.render.font.Icon.SLIDERS).tooltip("Theme"));
+        }
         root.add(new Button(W - 84, 6, 22, 22, "", Button.Style.GHOST, this::openMap)
                 .icon(dev.erebus.client.render.font.Icon.MAP).tooltip("Open map"));
 
-        // pages are listed as plain text, stepping a little closer together when they would not all fit
-        int count = modulePages.size() + clientPages.size();
-        int room = H - 24 - (TOP + 12) - 2 * 14 - 8;
-        sidePitch = Math.max(12, Math.min(20, room / count));
+        // pages are listed as plain text, stepping a little closer together when they would not all fit; the side
+        // switch keeps its own strip at the bottom, under Client
+        int count = modulePages.size() + clientSidePages().size();
+        int room = H - 24 - (TOP + 12) - 2 * 14 - 8 - 34;
+        sidePitch = Math.max(11, Math.min(19, room / count));
         int sy = TOP + 12;
-        sy = sideLabel("Modules", sy);
+        sy = sideLabel(legacy ? "1.8 modules" : "Modules", sy);
         for (Page p : modulePages) sy = sideItem(p, sy);
         sy += 8;
         sy = sideLabel("Client", sy);
-        for (Page p : clientPages) sy = sideItem(p, sy);
+        for (Page p : clientSidePages()) sy = sideItem(p, sy);
+        root.add(new SideSwitch(6, H - 50, SIDE - 12, 30));
 
         Page page = search.isBlank() ? current : searchPage;
         builtPage = page;
         page.clearEmptyContent();
+        // the legacy side has a status strip along the bottom: its content stops above it
+        int contentH = legacy ? H - TOP - 16 : H - TOP;
         SlideIn content = root.add(new SlideIn());
-        content.bounds(SIDE, TOP, W - SIDE, H - TOP);
-        page.build(content, SIDE, TOP, W - SIDE, H - TOP);
+        content.bounds(SIDE, TOP, W - SIDE, contentH);
+        page.build(content, SIDE, TOP, W - SIDE, contentH);
     }
 
     private final Anim pageIn = new Anim(1f, 11f);
@@ -226,6 +279,8 @@ public final class DashboardScreen extends UiScreen {
 
     @Override
     public void rebuild() {
+        // a share import can open the other side while the dashboard is open; the button switches at its cut
+        legacy = LegacyMode.active();
         boolean typing = searchField != null && ui.focused() == searchField;
         super.rebuild();
         if (typing) ui.focus(searchField);
@@ -262,8 +317,25 @@ public final class DashboardScreen extends UiScreen {
             hover.target(hot ? 1f : 0f);
             float h = hover.update(ui.dt);
             boolean active = search.isBlank() && current == page;
+            String badge = page.badge();
+            int badgeX = right() - 7;
+            int badgeW = badge == null ? 0 : ui.width(badge);
+            if (legacy) { // uppercase, a marker in front, and a side bar: the menu of an old client
+                String label = page.label().toUpperCase(java.util.Locale.ROOT);
+                int lc = active ? ui.theme.accent2() : Colors.lerp(ui.theme.dim(), ui.theme.text(), h * 0.8f);
+                if (active) ui.rect(x + 2, y + 2, 2, height - 4, ui.fade(ui.theme.accent2()));
+                else if (h > 0.02f) ui.rect(x + 2, y + 2, 1, height - 4, ui.fade(Colors.mulAlpha(ui.theme.accent(), h * 0.5f)));
+                int tx = x + 10;
+                if (active) tx += ui.text(">", tx, Ui.centerY(y, height), ui.theme.accent2()) + 3;
+                int room = badgeX - (badge == null ? 0 : badgeW + 6) - tx;
+                // letterspacing adds a pixel after every letter but the last: leave room for it too
+                ui.textSpaced(ui.ellipsize(label, Math.max(0, room - (label.length() - 1))), tx, Ui.centerY(y, height), lc, 1);
+                if (badge != null) ui.textRight(badge, badgeX, Ui.centerY(y, height) + 1, Colors.mulAlpha(ui.theme.dim(), 0.8f));
+                return;
+            }
             int color = active ? ui.theme.text() : Colors.lerp(ui.theme.dim(), ui.theme.text(), h * 0.75f);
-            int tw = ui.text(page.label(), x + 8, Ui.centerY(y, height), color);
+            int room = badgeX - (badge == null ? 0 : badgeW + 6) - (x + 8);
+            int tw = ui.text(ui.ellipsize(page.label(), Math.max(0, room)), x + 8, Ui.centerY(y, height), color);
             // the page you are on is marked by an accent underline under its name, not a filled pill
             float mark = active ? 1f : h * 0.45f;
             if (mark > 0.01f) {
@@ -271,8 +343,7 @@ public final class DashboardScreen extends UiScreen {
                         ui.fade(Colors.mulAlpha(ui.theme.accent(), mark)),
                         ui.fade(Colors.mulAlpha(ui.theme.accent2(), mark)));
             }
-            String badge = page.badge();
-            if (badge != null) ui.textRight(badge, right() - 7, Ui.centerY(y, height) + 1, Colors.mulAlpha(ui.theme.dim(), 0.75f));
+            if (badge != null) ui.textRight(badge, badgeX, Ui.centerY(y, height) + 1, Colors.mulAlpha(ui.theme.dim(), 0.75f));
         }
 
         @Override
@@ -388,12 +459,16 @@ public final class DashboardScreen extends UiScreen {
     }
 
     public int moduleCount() {
-        return Erebus.modules().all().size();
+        int n = 0;
+        for (Module m : Erebus.modules().all()) if (!legacy || ModuleManager.onLegacySide(m)) n++;
+        return n;
     }
 
     public int enabledCount() {
         int n = 0;
-        for (Module m : Erebus.modules().all()) if (m.isEnabled()) n++;
+        for (Module m : Erebus.modules().all()) {
+            if (m.isEnabled() && (!legacy || ModuleManager.onLegacySide(m))) n++;
+        }
         return n;
     }
 
@@ -405,7 +480,7 @@ public final class DashboardScreen extends UiScreen {
             super.renderBackground(g, mouseX, mouseY, delta);
             return;
         }
-        Theme t = Erebus.theme();
+        Theme t = legacy ? LegacyTheme.get() : Erebus.theme(); // the legacy side is flat: its theme has blur off
         if (t.blur && minecraft.options.getMenuBackgroundBlurriness() >= 1) {
             try {
                 g.blurBeforeThisStratum();
@@ -419,8 +494,19 @@ public final class DashboardScreen extends UiScreen {
 
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float delta) {
-        MenuBackdropRenderer.begin(Erebus.theme());
+        if (!legacy) MenuBackdropRenderer.begin(Erebus.theme()); // the legacy side draws its own backdrop
+        legacyTime += Math.min(0.1f, ui.dt);
         open.update(ui.dt);
+        if (!transition.active() && !closing && legacy != LegacyMode.active()) {
+            rebuild(); // a config or a share opened the other side while the menu is open: follow it now, not at the next rebuild
+        }
+        if (transition.step(ui.dt)) {
+            // the cut: switch the side under the closed picture, so the change is never seen half-done
+            LegacyMode.set(transition.toLegacy(), true);
+            legacy = LegacyMode.active();
+            if (!allPages().contains(current)) current = modulePages.get(0);
+            rebuild();
+        }
         super.render(g, mouseX, mouseY, delta);
         if (closing && (open.get() < 0.03f || !Anim.Animations.enabled())) {
             closing = false;
@@ -430,18 +516,32 @@ public final class DashboardScreen extends UiScreen {
 
     @Override
     public boolean mouseClicked(net.minecraft.client.input.MouseButtonEvent event, boolean doubleClick) {
-        return closing || super.mouseClicked(event, doubleClick);
+        return closing || transition.active() || super.mouseClicked(event, doubleClick);
     }
 
     @Override
     public boolean keyPressed(net.minecraft.client.input.KeyEvent event) {
-        if (closing) return true;
+        if (closing || transition.active()) return true; // the shot takes no input until it arrives
         return super.keyPressed(event);
+    }
+
+    @Override
+    public boolean charTyped(net.minecraft.client.input.CharacterEvent event) {
+        return transition.active() || super.charTyped(event);
+    }
+
+    @Override
+    public boolean mouseScrolled(double x, double y, double scrollX, double scrollY) {
+        return transition.active() || super.mouseScrolled(x, y, scrollX, scrollY);
     }
 
     @Override
     protected void renderFrame(Ui ui, int mx, int my) {
         Theme t = ui.theme;
+        if (legacy) {
+            renderLegacyFrame(ui);
+            return;
+        }
         int r = t.radius;
         if (t.shadow) Render2D.shadow(ui.g, 0, 0, W, H, r, 10, ui.fade(0xA0000000));
         Render2D.roundRect(ui.g, 0, 0, W, H, r, ui.fade(t.background()));
@@ -469,6 +569,144 @@ public final class DashboardScreen extends UiScreen {
 
         String meta = moduleCount() + " modules · " + enabledCount() + " on";
         ui.textRight(meta, W - 94, by, Colors.mulAlpha(t.dim(), 0.85f));
+    }
+
+    @Override
+    protected void renderOverlay(Ui ui, int mx, int my) {
+        if (legacy) legacyOverlay(ui);
+        transition.render(ui, W, H, Minecraft.getInstance().getWindow().getGuiScale() * frameScale());
+    }
+
+    /** No description bubbles over the shot: the mouse stays where the side switch was while the picture is shut. */
+    @Override
+    protected void drawTooltip(String text, int mx, int my) {
+        if (transition.active()) return;
+        super.drawTooltip(text, mx, my);
+    }
+
+    /** Starts the shot to the other side. The side itself changes at the cut, not on the click. */
+    private void beginSideSwitch() {
+        if (closing || transition.active()) return;
+        transition.start(!legacy);
+    }
+
+    /**
+     * The legacy side's window: a hard, square frame with a visible bevel, a recessed sidebar, its own grid and sheen
+     * behind the content, a stamped LEGACY tag beside the same sigil and wordmark, and a status strip along the bottom.
+     * Everything is drawn in the theme {@link #screenTheme()} picks, so widgets square themselves off inside it.
+     */
+    private void renderLegacyFrame(Ui ui) {
+        Theme t = ui.theme;
+        int ink = 0xFF030208;
+        ui.rect(2, 3, W, H, 0x8A000000); // a hard offset shadow, not a soft one
+        ui.rect(0, 0, W, H, ink);
+        ui.rect(1, 1, W - 2, H - 2, t.background());
+
+        // a fine grid and a slow sheen behind the content, like a terminal's backdrop
+        int accent = t.accent();
+        ui.g.enableScissor(1, TOP, W - 1, H - 16);
+        for (int gx = SIDE; gx < W; gx += 24) ui.rect(gx, TOP, 1, H - TOP - 16, Colors.withAlpha(accent, 0x07));
+        for (int gy = TOP + 12; gy < H - 16; gy += 24) ui.rect(SIDE, gy, W - SIDE, 1, Colors.withAlpha(accent, 0x07));
+        int sx = Math.round((float) ((legacyTime * 0.11) % 1.6 - 0.3) * W);
+        Render2D.gradientH(ui.g, sx - 90, TOP, 90, H - TOP - 16, Colors.withAlpha(accent, 0), Colors.withAlpha(accent, 0x10));
+        Render2D.gradientH(ui.g, sx, TOP, 90, H - TOP - 16, Colors.withAlpha(accent, 0x10), Colors.withAlpha(accent, 0));
+        ui.g.disableScissor();
+
+        // recessed sidebar and the rules between the columns
+        ui.rect(1, TOP + 1, SIDE - 1, H - TOP - 17, 0x3A000000);
+        ui.rect(SIDE - 1, TOP + 1, 1, H - TOP - 17, Colors.withAlpha(t.border(), 0x88));
+        boolean noList = builtPage != null && builtPage.emptyContent();
+        if ((!search.isBlank() || !current.fullWidth()) && !noList) {
+            ui.rect(SIDE + LIST, TOP + 1, 1, H - TOP - 17, Colors.withAlpha(t.border(), 0x66));
+        }
+
+        // header and footer chrome, with a row of notches along the header's lower edge
+        ui.rect(1, 1, W - 2, TOP - 1, t.header());
+        for (int hx = 3; hx < W - 3; hx += 8) ui.rect(hx, TOP - 5, 4, 2, Colors.withAlpha(t.accent2(), 0x14));
+        ui.rect(1, TOP, W - 2, 1, ink);
+        ui.rect(1, TOP + 1, W - 2, 1, Colors.withAlpha(t.accent(), 0x22));
+        ui.rect(1, H - 16, W - 2, 15, t.header());
+        ui.rect(1, H - 16, W - 2, 1, Colors.withAlpha(t.border(), 0xA0));
+
+        // bevel: black edge, the visible frame, a lit top and a shaded bottom, and corner brackets
+        Render2D.outline(ui.g, 0, 0, W, H, 0xFF000000);
+        Render2D.outline(ui.g, 1, 1, W - 2, H - 2, t.border());
+        ui.rect(2, 2, W - 4, 1, Colors.mulAlpha(Colors.lighten(t.border(), 0.30f), 0.6f));
+        ui.rect(2, H - 3, W - 4, 1, 0x90000000);
+        int bracket = t.accent2();
+        int len = 9;
+        for (int[] c : new int[][]{{1, 1, 1, 1}, {W - 2, 1, -1, 1}, {1, H - 2, 1, -1}, {W - 2, H - 2, -1, -1}}) {
+            int bx = c[0], by = c[1], dx = c[2], dy = c[3];
+            ui.rect(dx > 0 ? bx : bx - len, by, len, 2, bracket);
+            ui.rect(bx, dy > 0 ? by : by - len, 2, len, bracket);
+        }
+
+        // the same sigil and wordmark as the modern side, with this side's name stamped by the window buttons
+        int by = Ui.centerY(0, TOP);
+        ErebusLogo.lockup(ui.g, 14, TOP * 0.5f, 26, 11f,
+                t.accent(), t.accent2(), t.accent(), t.accent2(), ui.alpha,
+                Minecraft.getInstance().getWindow().getGuiScale() * frameScale());
+        int tagX = W - 154;
+        ui.rect(tagX, by - 6, 46, 12, Colors.withAlpha(t.accent2(), 0x1C));
+        ui.border(tagX, by - 6, 46, 12, 0, Colors.withAlpha(t.accent2(), 0x88));
+        ui.textSpaced("LEGACY", tagX + 6, by - 4, t.accent2(), 1);
+
+        // the status strip: what side this is and what is running on it
+        String status = "EREBUS v" + Erebus.VERSION + "   //   LEGACY 1.8";
+        String counts = "1.8  ·  " + moduleCount() + " MODULES  ·  " + enabledCount() + " ON";
+        int statusRoom = W - 10 - ui.width(counts) - 12 - 8 - (status.length() - 1);
+        ui.textSpaced(ui.ellipsize(status, statusRoom), 8, H - 13, Colors.mulAlpha(t.dim(), 0.75f), 1);
+        ui.textRight(counts, W - 10, H - 13, Colors.mulAlpha(t.dim(), 0.75f));
+    }
+
+    /** CRT scanlines and a vignette over the legacy side's content. */
+    private void legacyOverlay(Ui ui) {
+        for (int y = 1; y < H; y += 3) ui.rect(0, y, W, 1, 0x0E000000);
+        Render2D.gradientV(ui.g, 0, TOP, W, 72, Colors.withAlpha(0xFF000000, 0x20), Colors.withAlpha(0xFF000000, 0));
+        Render2D.gradientV(ui.g, 0, H - 96, W, 80, Colors.withAlpha(0xFF000000, 0), Colors.withAlpha(0xFF000000, 0x2C));
+    }
+
+    /** The side switch at the bottom of the sidebar, under Client: Legacy mode, and back to Modern mode. */
+    private final class SideSwitch extends Widget {
+        private final Anim hover = new Anim(0f, 18f);
+
+        SideSwitch(int x, int y, int w, int h) {
+            bounds(x, y, w, h);
+        }
+
+        @Override
+        public void render(Ui ui, int mx, int my) {
+            boolean hot = contains(mx, my);
+            if (hot) ui.cursor(CursorTypes.POINTING_HAND);
+            if (hot) {
+                ui.tooltip(this, legacy
+                        ? "Open the modern side: 1.9+ combat modules and your own theme."
+                        : "Open the legacy side: a square, 1.8-era dashboard, and only the combat modules a 1.8 server can use.");
+            }
+            hover.target(hot ? 1f : 0f);
+            float hv = hover.update(ui.dt);
+            int accent = legacy ? ui.theme.accent2() : ui.theme.accent();
+            ui.rect(x, y, width, height, Colors.lerp(ui.theme.tile(), Colors.withAlpha(accent, 0x24), hv));
+            ui.border(x, y, width, height, 0, Colors.lerp(ui.theme.surfaceBorder(), accent, 0.5f + hv * 0.4f));
+            ui.rect(x, y, 3, height, accent);
+            ui.textSpaced(legacy ? "MODERN MODE" : "LEGACY MODE", x + 9, y + 6, ui.theme.text(), 1);
+            ui.text(legacy ? "back to 1.9+ combat" : "1.8 combat side", x + 9, y + 17,
+                    Colors.mulAlpha(ui.theme.dim(), 0.9f));
+            // on the title line, clear of the subtitle that runs under it
+            ui.icon(legacy ? dev.erebus.client.render.font.Icon.CHEVRON_LEFT
+                    : dev.erebus.client.render.font.Icon.CHEVRON_RIGHT, x + width - 15, y + 5, 8, ui.fade(accent));
+        }
+
+        @Override
+        public boolean mouseClicked(Ui ui, double mx, double my, int button) {
+            if (button != 0 || !contains(mx, my)) return false;
+            if (Erebus.client().clickSounds.get()) {
+                ui.mc.getSoundManager().play(net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(
+                        net.minecraft.sounds.SoundEvents.UI_BUTTON_CLICK.value(), 1.6f, 0.18f));
+            }
+            beginSideSwitch();
+            return true;
+        }
     }
 
     // ------------------------------------------------------------------ input
@@ -501,6 +739,7 @@ public final class DashboardScreen extends UiScreen {
     @Override
     public void onClose() {
         if (closing) return;
+        transition.cancel(); // a shot in progress must not switch the side while the window is closing
         Erebus.config().save();
         if (!Anim.Animations.enabled()) {
             super.onClose();

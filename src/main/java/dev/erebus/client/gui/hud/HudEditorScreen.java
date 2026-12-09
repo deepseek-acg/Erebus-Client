@@ -173,7 +173,7 @@ public final class HudEditorScreen extends UiScreen {
         else if (grip != null) ui.cursor(diagonal(grip.right == grip.bottom));
         else if (hovered != null) ui.cursor(dragging != null ? CursorTypes.RESIZE_ALL : CursorTypes.POINTING_HAND);
         for (HudElement e : Erebus.hud().all()) {
-            if (!e.isEnabled()) continue;
+            if (!e.isEnabled() || e.isBroken()) continue; // a failed element has no frame to drag
             if (e != dragging && e != resizing) e.layout(ui, width, height, true);
             ui.rect(e.x - 2, e.y - 2, e.width + 4, e.height + 4, e == hovered || e == selected ? 0x1EFFFFFF : 0x0CFFFFFF);
             e.render(ui, true);
@@ -278,7 +278,8 @@ public final class HudEditorScreen extends UiScreen {
         List<HudElement> all = Erebus.hud().all();
         for (int i = all.size() - 1; i >= 0; i--) {
             HudElement e = all.get(i);
-            if (e.isEnabled() && mx >= e.x - 2 && mx < e.x + e.width + 2 && my >= e.y - 2 && my < e.y + e.height + 2) return e;
+            if (e.isEnabled() && !e.isBroken() && mx >= e.x - 2 && mx < e.x + e.width + 2 && my >= e.y - 2
+                    && my < e.y + e.height + 2) return e;
         }
         return null;
     }
@@ -321,6 +322,9 @@ public final class HudEditorScreen extends UiScreen {
 
     @Override
     public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
+        // a failed element is not on screen, so it can't be dragged or resized while it's off
+        if (dragging != null && dragging.isBroken()) dragging = null;
+        if (resizing != null && resizing.isBroken()) resizing = null;
         boolean free = InputConstants.isKeyDown(minecraft.getWindow(), GLFW.GLFW_KEY_LEFT_ALT)
                 || InputConstants.isKeyDown(minecraft.getWindow(), GLFW.GLFW_KEY_RIGHT_ALT);
         if (resizing != null) {
@@ -381,7 +385,10 @@ public final class HudEditorScreen extends UiScreen {
             toolbarHidden = !toolbarHidden;
             return true;
         }
-        if (selected == null) return false;
+        if (selected == null || selected.isBroken()) {
+            selected = null; // a failed element has nothing on screen to nudge, scale or hide
+            return false;
+        }
         int step = (modifiers & GLFW.GLFW_MOD_SHIFT) != 0 ? GRID * 2 : 1;
         int dx = 0;
         int dy = 0;

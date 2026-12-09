@@ -3,6 +3,7 @@ package dev.erebus.client.hud.elements;
 import dev.erebus.client.Erebus;
 import dev.erebus.client.gui.Ui;
 import dev.erebus.client.hud.HudElement;
+import dev.erebus.client.hud.HudStyle;
 import dev.erebus.client.module.basefinding.PlayerBlocks;
 import dev.erebus.client.module.basefinding.StashESP;
 import dev.erebus.client.setting.BoolSetting;
@@ -53,7 +54,7 @@ public final class FinderLegendElement extends HudElement {
             rows.add(new Row("Player-placed", PlayerBlocks.PLACED_COLOR, 186));
         }
         if (rows.isEmpty()) rows.add(new Row("Nothing nearby", 0x00000000, -1));
-        int w = ui.width("FINDER");
+        int w = HudStyle.labelWidth(ui, "Finder");
         for (Row r : rows) w = Math.max(w, 12 + ui.width(r.label) + 12 + (r.count >= 0 ? ui.width(String.valueOf(r.count)) : 0));
         int pad = background.get() ? 5 : 1;
         return new int[]{w + pad * 2, (rows.size() + 1) * LINE + pad * 2 - 1};
@@ -62,9 +63,9 @@ public final class FinderLegendElement extends HudElement {
     @Override
     protected void draw(Ui ui, int x, int y, boolean preview) {
         int pad = background.get() ? 5 : 1;
-        if (background.get()) ui.round(x, y, width, height, ui.smallRadius(), ui.theme.hudBackground());
+        if (background.get()) HudStyle.panel(ui, x, y, width, height);
         int ly = y + pad;
-        ui.textShadowed("FINDER", x + pad, ly, ui.theme.dim(), false);
+        HudStyle.label(ui, "Finder", x + pad, ly);
         ly += LINE;
         for (Row r : rows) {
             if (r.count >= 0) ui.round(x + pad, ly + 2, 6, 6, 2, r.color);

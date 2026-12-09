@@ -13,8 +13,15 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.gizmos.GizmoStyle;
 import net.minecraft.gizmos.Gizmos;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.Projectile;
+import net.minecraft.world.entity.projectile.ThrowableProjectile;
+import net.minecraft.world.entity.projectile.arrow.AbstractArrow;
+import net.minecraft.world.entity.projectile.arrow.ThrownTrident;
+import net.minecraft.world.entity.projectile.hurtingprojectile.windcharge.WindCharge;
 import net.minecraft.world.item.BowItem;
 import net.minecraft.world.item.CrossbowItem;
 import net.minecraft.world.item.ItemStack;
@@ -30,19 +37,30 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.tags.FluidTags;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
 /**
  * Draws where the projectile in your hand will fly, following your view every frame. Bows (the arc grows as the
- * string is drawn), crossbows loaded with arrows, tridents being charged, ender pearls, snowballs, eggs, splash and
- * lingering potions, experience bottles and wind charges are covered. The flight is simulated tick by tick with the
- * game's gravity, drag (including water) and the thrower's own movement, and it stops at the first block or mob in
- * the way.
+ * string is drawn), crossbows loaded with arrows (all three of a Multishot fan), tridents being charged, ender pearls,
+ * snowballs, eggs, splash and lingering potions, experience bottles and wind charges are covered. The flight is
+ * simulated tick by tick with the game's gravity, drag (including water) and the thrower's own movement, and it stops
+ * at the first block or mob in the way. It can also draw other players' shots and where the projectiles already in the
+ * air are heading.
  */
 public final class Trajectory extends Module {
-    /** A projectile ready (or, dimmed, previewed) in the player's hands. */
-    private record Shot(ProjectilePath.Kind kind, double speed, float pitchOffset, boolean preview, String label) {
+    /**
+     * A projectile ready (or, dimmed, previewed) in a player's hands.
+     *
+     * @param fan the multishot angle this arrow leaves at, 0 for a shot on the crosshair
+     */
+    private record Shot(ProjectilePath.Kind kind, double speed, float pitchOffset, float fan, float alpha,
+                        String label) {
+    }
+
+    /** The first thing a flight hits: the path cut at the hit, and the entity when it is one (null for a block). */
+    private record Hit(double[] path, Entity entity) {
     }
 
     /** How far around an entity's box a projectile can still hit it (its largest margin). */
@@ -51,6 +69,8 @@ public final class Trajectory extends Module {
     private static final double BOW_SPEED = 3;
     private static final double CROSSBOW_SPEED = 3.15;
     private static final double TRIDENT_SPEED = 2.5;
+    /** How far around you projectiles already in the air are looked for. */
+    private static final double FLIGHT_SCAN = 192;
 
     private final ColorSetting color;
     private final NumberSetting width;
@@ -58,13 +78,17 @@ public final class Trajectory extends Module {
     private final BoolSetting throughWalls;
     private final BoolSetting impactMarker;
     private final BoolSetting entityHits;
+    private final BoolSetting hitbox;
     private final BoolSetting preview;
+    private final BoolSetting otherPlayers;
+    private final BoolSetting flying;
 
     public Trajectory() {
         super("Trajectory", "Draws where the projectile in your hand will fly, following your view: bows, crossbows "
-                + "loaded with arrows, tridents, ender pearls, snowballs, eggs, potions, experience bottles and wind "
-                + "charges. The arc follows the shot to the impact (or as far as Length allows), with a marker where it "
-                + "lands.", Category.RENDER);
+                + "loaded with arrows (a Multishot fan drawn arrow by arrow), tridents, ender pearls, snowballs, eggs, "
+                + "potions, experience bottles and wind charges. The arc follows the shot to the impact (or as far as "
+                + "Length allows), highlights the box it will hit, and can also show other players' shots and where "
+                + "the projectiles already in the air are heading.", Category.RENDER);
         group("Line");
         color = add(new ColorSetting("Color", 0xFF7CE7FF));
         width = add(new NumberSetting("Line width", "Thickness of the arc.", 2, 0.5, 5, 0.5));
@@ -75,9 +99,16 @@ public final class Trajectory extends Module {
         impactMarker = add(new BoolSetting("Impact marker", "Mark where the projectile would land.", true));
         entityHits = add(new BoolSetting("Entity hits", "Stop the arc at the first player or mob in the way, where they "
                 + "stand now, instead of at the block behind them.", true));
+        hitbox = add(new BoolSetting("Hitbox highlight", "Box whatever the shot would hit: the mob's own box, or the block "
+                + "face it lands on.", true));
         group("When");
         preview = add(new BoolSetting("Preview before ready", "While a bow, crossbow or trident is held but not drawn, "
                 + "loaded or thrown yet, show its full-strength arc, dimmed, so you can line the shot up early.", true));
+        group("Others");
+        otherPlayers = add(new BoolSetting("Other players", "Draw every other player's shot too, dimmed: what they hold "
+                + "and where they aim.", true));
+        flying = add(new BoolSetting("Projectiles in flight", "Draw where the arrows, pearls and other projectiles "
+                + "already in the air will fly next, from their own speed.", true));
     }
 
     @Override
@@ -86,35 +117,87 @@ public final class Trajectory extends Module {
         if (p == null || mc.level == null || p.isDeadOrDying()) return;
         // the detached camera is not where the throw would come from: the hand and its arc are hidden with it
         if (Freecam.active() != null) return;
-        Shot shot = heldShot();
-        if (shot == null) return;
 
         float partial = ctx.partialTick();
-        Vec3 eye = p.getEyePosition(partial).add(0, -shot.kind().spawnDrop, 0);
-        // the server adds the movement of our last move packet; the position change is that movement
-        double[] velocity = ProjectilePath.launch(p.getViewYRot(partial), p.getViewXRot(partial), shot.pitchOffset(),
-                shot.speed(), p.getX() - p.xo, p.getY() - p.yo, p.getZ() - p.zo, p.onGround());
-        ArcWorld world = new ArcWorld();
-        ProjectilePath.Flight flight = ProjectilePath.fly(eye.x, eye.y, eye.z, velocity, length.intValue(),
-                shot.kind(), world);
-
-        double[] path = flight.path();
-        Direction face = flight.landed() ? world.face : null;
-        double[] atEntity = entityHit(flight);
-        if (atEntity != null) {
-            path = atEntity;
-            face = null;
+        for (Shot shot : shotsInHands(p, preview.get())) {
+            shoot(p, shot, partial, 1f);
         }
-        draw(path, shot.preview());
-        if (impactMarker.get() && (flight.landed() || atEntity != null)) {
-            marker(point(path, path.length / 3 - 1), face, shot.preview());
+        if (otherPlayers.get()) {
+            for (Player other : mc.level.players()) {
+                if (other == p || other.isDeadOrDying()) continue;
+                for (Shot shot : shotsInHands(other, false)) {
+                    shoot(other, shot, partial, 0.7f);
+                }
+            }
         }
+        if (flying.get()) inFlight(partial);
     }
 
     @Override
     public String suffix() {
-        Shot shot = heldShot();
-        return shot == null ? null : shot.label();
+        LocalPlayer p = mc.player;
+        if (p == null) return null;
+        List<Shot> shots = shotsInHands(p, preview.get());
+        if (shots.isEmpty()) return null;
+        String label = shots.get(0).label();
+        return shots.size() > 1 ? label + " x" + shots.size() : label;
+    }
+
+    // =====================================================================================================
+    // Flights to draw
+    // =====================================================================================================
+
+    /** One of a shooter's shots: its launch, its arc and where it lands. {@code dim} fades a shot that isn't yours. */
+    private void shoot(Player shooter, Shot shot, float partial, float dim) {
+        Vec3 eye = shooter.getEyePosition(partial).add(0, -shot.kind().spawnDrop, 0);
+        // the server adds the movement of our last move packet; the position change is that movement
+        double[] velocity = ProjectilePath.launch(shooter.getViewYRot(partial), shooter.getViewXRot(partial),
+                shot.pitchOffset(), shot.fan(), shot.speed(), shooter.getX() - shooter.xo, shooter.getY() - shooter.yo,
+                shooter.getZ() - shooter.zo, shooter.onGround());
+        flight(shot.kind(), eye, velocity, false, shooter, null, shot.alpha() * dim);
+    }
+
+    /** Every projectile still moving near you, flown on from where it is now with the speed it has now. */
+    private void inFlight(float partial) {
+        AABB area = new AABB(mc.player.blockPosition()).inflate(FLIGHT_SCAN);
+        List<Entity> projectiles = mc.level.getEntities(mc.player, area, Trajectory::isProjectile);
+        for (Entity e : projectiles) {
+            if (!e.isAlive()) continue;
+            Vec3 v = e.getDeltaMovement();
+            if (v.lengthSqr() < 1e-6) continue; // stuck in the ground or spent
+            Entity owner = e instanceof Projectile projectile ? projectile.getOwner() : null;
+            flight(kindOf(e), e.getPosition(partial), new double[]{v.x, v.y, v.z}, e.isInWater(), owner, e, 0.9f);
+        }
+    }
+
+    /** Flies a shot, draws it and marks and highlights what it hits. */
+    private void flight(ProjectilePath.Kind kind, Vec3 from, double[] velocity, boolean wet, Entity owner,
+                        Entity self, float alpha) {
+        ArcWorld world = new ArcWorld();
+        ProjectilePath.Flight sim = ProjectilePath.fly(from.x, from.y, from.z, velocity, length.intValue(), kind, wet,
+                world);
+        Direction face = sim.landed() ? world.face : null;
+        Hit hit = entityHit(sim, owner, self);
+        double[] path = hit != null ? hit.path() : sim.path();
+        if (hit != null) face = null;
+        draw(path, alpha);
+        if (impactMarker.get() && (hit != null || sim.landed())) {
+            marker(point(path, path.length / 3 - 1), face, alpha);
+        }
+        if (hitbox.get() && (hit != null || sim.landed())) {
+            highlight(hit, face, point(path, path.length / 3 - 1), alpha);
+        }
+    }
+
+    private static boolean isProjectile(Entity e) {
+        return e instanceof AbstractArrow || e instanceof ThrowableProjectile || e instanceof WindCharge;
+    }
+
+    private static ProjectilePath.Kind kindOf(Entity e) {
+        if (e instanceof ThrownTrident) return ProjectilePath.Kind.TRIDENT;
+        if (e instanceof AbstractArrow) return ProjectilePath.Kind.ARROW;
+        if (e instanceof WindCharge) return ProjectilePath.Kind.WIND_CHARGE;
+        return ProjectilePath.Kind.THROWABLE;
     }
 
     // =====================================================================================================
@@ -122,61 +205,88 @@ public final class Trajectory extends Module {
     // =====================================================================================================
 
     /**
-     * The projectile a use click would throw, in the order the game uses: the item being used (a drawn bow or a
-     * charged trident), then the main hand, then the off hand. A held launcher that isn't ready yet gets a dimmed
-     * preview instead, so the shot can be lined up before drawing or loading it.
+     * The projectiles a use click would throw, in the order the game uses: the item being used (a drawn bow or a
+     * charged trident), then the main hand, then the off hand. A crossbow with Multishot has one arrow per shot it
+     * holds, each at its own angle. A held launcher that isn't ready yet gets a dimmed preview instead, when
+     * {@code previews} is on, so the shot can be lined up before drawing or loading it.
      */
-    private Shot heldShot() {
-        LocalPlayer p = mc.player;
-        if (p == null) return null;
+    private List<Shot> shotsInHands(Player p, boolean previews) {
         ItemStack using = p.isUsingItem() ? p.getUseItem() : ItemStack.EMPTY;
         if (using.getItem() instanceof BowItem) {
             double power = BowItem.getPowerForTime(p.getTicksUsingItem());
             // the first tick of a draw has no speed yet: wait a tick for an arc that can be followed
-            return power < 0.05 ? null : new Shot(ProjectilePath.Kind.ARROW, power * BOW_SPEED, 0, false, "bow");
+            return power < 0.05 ? List.of()
+                    : List.of(new Shot(ProjectilePath.Kind.ARROW, power * BOW_SPEED, 0, 0, 1f, "bow"));
         }
         if (using.is(Items.TRIDENT)) {
-            return riptide(using) ? null : new Shot(ProjectilePath.Kind.TRIDENT, TRIDENT_SPEED, 0, false, "trident");
+            return riptide(using) ? List.of()
+                    : List.of(new Shot(ProjectilePath.Kind.TRIDENT, TRIDENT_SPEED, 0, 0, 1f, "trident"));
         }
 
         ItemStack main = p.getMainHandItem();
-        ItemStack off = p.getOffhandItem();
-        Shot shot = ready(main);
-        if (shot == null && preview.get()) shot = preview(main);
+        List<Shot> shots = handShots(main, previews);
         // a main-hand launcher takes the use click even when it isn't ready, so the off hand wouldn't be thrown
-        if (shot == null && !launcher(main)) {
-            shot = ready(off);
-            if (shot == null && preview.get()) shot = preview(off);
-        }
-        return shot;
+        if (shots.isEmpty() && !launcher(main)) shots = handShots(p.getOffhandItem(), previews);
+        return shots;
     }
 
-    /** A hand's ready shot: a charged crossbow's arrow, or a throwable item. */
-    private static Shot ready(ItemStack stack) {
-        Shot crossbow = loadedCrossbow(stack);
-        return crossbow != null ? crossbow : throwable(stack);
+    /** A hand's ready shots (a charged crossbow's arrows, or a throwable), or its dimmed preview when allowed. */
+    private static List<Shot> handShots(ItemStack stack, boolean previews) {
+        List<Shot> shots = loadedCrossbow(stack);
+        if (!shots.isEmpty()) return shots;
+        Shot thrown = throwable(stack);
+        if (thrown != null) return List.of(thrown);
+        return previews ? previewShots(stack) : List.of();
     }
 
     private static boolean launcher(ItemStack stack) {
         return stack.getItem() instanceof BowItem || stack.getItem() instanceof CrossbowItem || stack.is(Items.TRIDENT);
     }
 
-    /** A charged crossbow's arrow: 3.15 blocks a tick. A loaded firework flies itself, so it has no arrow arc. */
-    private static Shot loadedCrossbow(ItemStack stack) {
-        if (!(stack.getItem() instanceof CrossbowItem) || !CrossbowItem.isCharged(stack) || rocketLoaded(stack)) return null;
-        return new Shot(ProjectilePath.Kind.ARROW, CROSSBOW_SPEED, 0, false, "crossbow");
+    /** A charged crossbow's arrows: 3.15 blocks a tick, fanned 10° apart when it has Multishot. */
+    private static List<Shot> loadedCrossbow(ItemStack stack) {
+        if (!(stack.getItem() instanceof CrossbowItem) || !CrossbowItem.isCharged(stack) || rocketLoaded(stack)) {
+            return List.of();
+        }
+        ChargedProjectiles charged = stack.getOrDefault(DataComponents.CHARGED_PROJECTILES,
+                ChargedProjectiles.EMPTY);
+        return fan(charged.getItems().size(), 1f);
     }
 
-    /** The dimmed full-strength arc of a launcher that isn't ready yet. */
-    private Shot preview(ItemStack stack) {
-        if (stack.getItem() instanceof BowItem) return new Shot(ProjectilePath.Kind.ARROW, BOW_SPEED, 0, true, "bow");
+    /** The dimmed full-strength arcs of a launcher that isn't ready yet. */
+    private static List<Shot> previewShots(ItemStack stack) {
+        if (stack.getItem() instanceof BowItem) {
+            return List.of(new Shot(ProjectilePath.Kind.ARROW, BOW_SPEED, 0, 0, 0.55f, "bow"));
+        }
         if (stack.getItem() instanceof CrossbowItem) {
-            return rocketLoaded(stack) ? null : new Shot(ProjectilePath.Kind.ARROW, CROSSBOW_SPEED, 0, true, "crossbow");
+            if (rocketLoaded(stack)) return List.of();
+            // an unloaded crossbow has no charged arrows to count: Multishot adds two per level
+            return fan(1 + 2 * multishot(stack), 0.55f);
         }
         if (stack.is(Items.TRIDENT)) {
-            return riptide(stack) ? null : new Shot(ProjectilePath.Kind.TRIDENT, TRIDENT_SPEED, 0, true, "trident");
+            return riptide(stack) ? List.of()
+                    : List.of(new Shot(ProjectilePath.Kind.TRIDENT, TRIDENT_SPEED, 0, 0, 0.55f, "trident"));
         }
-        return null;
+        return List.of();
+    }
+
+    /** A crossbow's arrows at their Multishot angles. */
+    private static List<Shot> fan(int count, float alpha) {
+        float[] angles = ProjectilePath.fanAngles(count);
+        List<Shot> shots = new ArrayList<>(angles.length);
+        for (float angle : angles) {
+            shots.add(new Shot(ProjectilePath.Kind.ARROW, CROSSBOW_SPEED, 0, angle, alpha, "crossbow"));
+        }
+        return shots;
+    }
+
+    /** How many Multishot levels a stack carries (0 without it). */
+    private static int multishot(ItemStack stack) {
+        ItemEnchantments enchantments = stack.getOrDefault(DataComponents.ENCHANTMENTS, ItemEnchantments.EMPTY);
+        for (Holder<Enchantment> enchantment : enchantments.keySet()) {
+            if (enchantment.is(Enchantments.MULTISHOT)) return enchantments.getLevel(enchantment);
+        }
+        return 0;
     }
 
     /** A Riptide trident is used by the enchantment, not thrown: it has no throw arc. */
@@ -191,14 +301,16 @@ public final class Trajectory extends Module {
 
     /** A thrown item's shot, or null for anything else. Potions and bottles throw 20° below the view. */
     private static Shot throwable(ItemStack stack) {
-        if (stack.is(Items.ENDER_PEARL)) return new Shot(ProjectilePath.Kind.THROWABLE, 1.5, 0, false, "pearl");
-        if (stack.is(Items.SNOWBALL)) return new Shot(ProjectilePath.Kind.THROWABLE, 1.5, 0, false, "snowball");
-        if (stack.is(Items.EGG)) return new Shot(ProjectilePath.Kind.THROWABLE, 1.5, 0, false, "egg");
+        if (stack.is(Items.ENDER_PEARL)) return new Shot(ProjectilePath.Kind.THROWABLE, 1.5, 0, 0, 1f, "pearl");
+        if (stack.is(Items.SNOWBALL)) return new Shot(ProjectilePath.Kind.THROWABLE, 1.5, 0, 0, 1f, "snowball");
+        if (stack.is(Items.EGG)) return new Shot(ProjectilePath.Kind.THROWABLE, 1.5, 0, 0, 1f, "egg");
         if (stack.is(Items.SPLASH_POTION) || stack.is(Items.LINGERING_POTION)) {
-            return new Shot(ProjectilePath.Kind.THROWABLE, 0.5, -20, false, "potion");
+            return new Shot(ProjectilePath.Kind.THROWABLE, 0.5, -20, 0, 1f, "potion");
         }
-        if (stack.is(Items.EXPERIENCE_BOTTLE)) return new Shot(ProjectilePath.Kind.THROWABLE, 0.7, -20, false, "bottle");
-        if (stack.is(Items.WIND_CHARGE)) return new Shot(ProjectilePath.Kind.WIND_CHARGE, 1.5, 0, false, "wind charge");
+        if (stack.is(Items.EXPERIENCE_BOTTLE)) {
+            return new Shot(ProjectilePath.Kind.THROWABLE, 0.7, -20, 0, 1f, "bottle");
+        }
+        if (stack.is(Items.WIND_CHARGE)) return new Shot(ProjectilePath.Kind.WIND_CHARGE, 1.5, 0, 0, 1f, "wind charge");
         return null;
     }
 
@@ -239,11 +351,10 @@ public final class Trajectory extends Module {
     // Drawing
     // =====================================================================================================
 
-    private void draw(double[] path, boolean preview) {
+    private void draw(double[] path, float alpha) {
         int points = path.length / 3;
         if (points < 2) return;
         int base = color.get();
-        float alpha = preview ? 0.55f : 1f;
         float w = width.floatValue();
         boolean top = throughWalls.get();
         for (int i = 1; i < points; i++) {
@@ -255,9 +366,8 @@ public final class Trajectory extends Module {
     }
 
     /** The impact: a point on the block's face with a ring around it, or a small cross on an entity. */
-    private void marker(Vec3 at, Direction face, boolean preview) {
+    private void marker(Vec3 at, Direction face, float alpha) {
         int base = color.get();
-        float alpha = preview ? 0.6f : 1f;
         boolean top = throughWalls.get();
         var dot = Gizmos.point(at, Visuals.fade(base, alpha), 8f);
         if (top) dot.setAlwaysOnTop();
@@ -296,11 +406,28 @@ public final class Trajectory extends Module {
         }
     }
 
+    /** A box around the mob the shot would hit, or around the block it lands on. */
+    private void highlight(Hit hit, Direction face, Vec3 at, float alpha) {
+        int base = color.get();
+        AABB box;
+        if (hit != null) {
+            box = hit.entity().getBoundingBox().inflate(0.03);
+        } else if (face != null) {
+            Vec3 normal = new Vec3(face.getStepX(), face.getStepY(), face.getStepZ());
+            box = new AABB(BlockPos.containing(at.subtract(normal.scale(0.05))));
+        } else {
+            return;
+        }
+        int fill = Visuals.alpha(base, Math.round(0x38 * alpha));
+        var cuboid = Gizmos.cuboid(box, GizmoStyle.strokeAndFill(base, 1.6f, fill));
+        if (throughWalls.get()) cuboid.setAlwaysOnTop();
+    }
+
     /**
      * The part of the path before the first entity it would hit, or null when none is in the way. The block-only
      * path is used to find the entities near it, so this costs one query rather than one a tick.
      */
-    private double[] entityHit(ProjectilePath.Flight flight) {
+    private Hit entityHit(ProjectilePath.Flight flight, Entity owner, Entity self) {
         if (!entityHits.get()) return null;
         double[] path = flight.path();
         int points = path.length / 3;
@@ -312,7 +439,8 @@ public final class Trajectory extends Module {
             area = area == null ? one : area.minmax(one);
         }
         List<Entity> entities = mc.level.getEntities(mc.player, area.inflate(ENTITY_MAX_MARGIN + 0.5),
-                e -> e != mc.player && e.isAlive() && !e.isSpectator() && e.canBeHitByProjectile());
+                e -> e != mc.player && e != owner && e != self && e.isAlive() && !e.isSpectator()
+                        && e.canBeHitByProjectile());
         if (entities.isEmpty()) return null;
         for (int i = 3; i < path.length; i += 3) {
             int tick = i / 3;
@@ -320,10 +448,12 @@ public final class Trajectory extends Module {
             Vec3 from = point(path, tick - 1);
             Vec3 to = point(path, tick);
             Vec3 nearest = null;
+            Entity hitBy = null;
             for (Entity e : entities) {
                 var hit = e.getBoundingBox().inflate(margin).clip(from, to);
                 if (hit.isPresent() && (nearest == null || hit.get().distanceToSqr(from) < nearest.distanceToSqr(from))) {
                     nearest = hit.get();
+                    hitBy = e;
                 }
             }
             if (nearest != null) {
@@ -331,7 +461,7 @@ public final class Trajectory extends Module {
                 cut[i] = nearest.x;
                 cut[i + 1] = nearest.y;
                 cut[i + 2] = nearest.z;
-                return cut;
+                return new Hit(cut, hitBy);
             }
         }
         return null;

@@ -1,6 +1,6 @@
 package dev.erebus.client.module.combat;
 
-import dev.erebus.client.CombatMode;
+import dev.erebus.client.LegacyMode;
 import dev.erebus.client.input.InputSim;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
@@ -98,7 +98,7 @@ public final class HitSelect extends Module {
                 + "release the hit earlier by your ping, so it lands as the window ends on the server. The server only updates "
                 + "your ping now and then, so a sudden lag spike isn't covered.", true).visibleWhen(skipHurt::get));
         minCharge = add(new NumberSetting("Min charge", "Hold a hit until the weapon is charged at least this much. 0 turns it off; "
-                + "1.8 mode ignores it, since there is no charge there.", 0, 0, 100, 5).unit("%"));
+                + "the legacy side ignores it, since there is no charge there.", 0, 0, 100, 5).unit("%"));
         group("Counter");
         letThemFirst = add(new BoolSetting("Let them hit first", "When a new trade starts (nobody hit for a moment), hold your first hit "
                 + "until they hit you, so yours is the counter. Only while they're close and facing you.", false));
@@ -190,7 +190,7 @@ public final class HitSelect extends Module {
         HitSelect m = instance;
         if (m == null || mc.player == null) return;
         if (m.playersOnly.get() && !(target instanceof Player)) return; // a mob is no trade
-        float charge = CombatMode.charge(mc.player); // full in 1.8 mode: there is no charge there to waste
+        float charge = LegacyMode.charge(mc.player); // full on the legacy side: there is no charge there to waste
         m.hits.put(target.getId(), new Hit(m.ticks, charge > FULL_CHARGE, charge > FULL_CHARGE && critNow()));
         m.lastExchange = m.ticks;
         m.counterSince = 0;
@@ -242,7 +242,7 @@ public final class HitSelect extends Module {
         if (playersOnly.get() && !(le instanceof Player)) return null;
         // a spear's stab knocks back even into a hurt window, and the game already refuses an uncharged one
         if (mc.player.getMainHandItem().has(DataComponents.PIERCING_WEAPON)) return null;
-        float charge = CombatMode.charge(mc.player); // full in 1.8 mode: there is no charge there to waste
+        float charge = LegacyMode.charge(mc.player); // full on the legacy side: there is no charge there to waste
         boolean crit = charge > FULL_CHARGE && critNow();
         Hit mine = hits.get(le.getId());
         boolean ownWindow = skipHurt.get() && (SelectMath.stillHurt(le.hurtTime, hurtAllowance())

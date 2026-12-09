@@ -14,6 +14,7 @@ import dev.erebus.client.render.Visuals;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.ModeSetting;
 import dev.erebus.client.setting.NumberSetting;
+import dev.erebus.client.setting.RangeSetting;
 import dev.erebus.client.setting.TextSetting;
 import dev.erebus.client.util.ExplosionDamage;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
@@ -83,7 +84,7 @@ public final class CrystalGuard extends Module {
     private final BoolSetting faceDanger;
     private final NumberSetting releaseDelay;
     // input
-    private final NumberSetting turnSpeed;
+    private final RangeSetting turnSpeed;
     private final NumberSetting settleTicks;
     private final NumberSetting swapDelay;
     private final BoolSetting swapBack;
@@ -180,7 +181,8 @@ public final class CrystalGuard extends Module {
         releaseDelay = add(new NumberSetting("Release delay", "Keep the shield up this many ticks after the danger is gone.", 10, 0, 60, 1));
 
         group("Input");
-        turnSpeed = add(new NumberSetting("Turn speed", "How fast the camera turns, degrees per second.", 900, 120, 2000, 10));
+        turnSpeed = add(new RangeSetting("Turn speed", "How fast the camera turns, in degrees per second: it starts at the high " +
+                "end and eases down to the low end as it lines up.", 25, 900, 5, 3000, 5).unit("°/s").logScale().legacyNumber());
         settleTicks = add(new NumberSetting("Settle time", "Ticks the camera must be still before a click, so the server already has the view.", 1, 0, 5, 1));
         swapDelay = add(new NumberSetting("Swap delay", "Ticks between picking the obsidian slot and the click.", 1, 0, 5, 1));
         swapBack = add(new BoolSetting("Swap back", "Go back to the slot you held afterwards.", true));
@@ -1026,7 +1028,8 @@ public final class CrystalGuard extends Module {
 
     private MouseSim.Profile profile() {
         MouseSim.Profile d = MouseSim.Profile.DEFAULT;
-        return new MouseSim.Profile(turnSpeed.floatValue(), d.minSpeed(), d.ease(), d.curve(), 0f, d.overshootDeg(), d.overshootMin());
+        return new MouseSim.Profile(turnSpeed.highFloat(), turnSpeed.lowFloat(), d.ease(), d.curve(), 0f,
+                d.overshootDeg(), d.overshootMin());
     }
 
     // =====================================================================================================

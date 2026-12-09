@@ -1,8 +1,10 @@
 package dev.erebus.client.hud;
 
 import dev.erebus.client.gui.Ui;
+import dev.erebus.client.notify.Notifications;
 import dev.erebus.client.setting.NumberSetting;
 import dev.erebus.client.setting.Setting;
+import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -36,6 +38,13 @@ public abstract class HudElement {
     private final VAnchor defaultV;
     private final int defaultOffX;
     private final int defaultOffY;
+
+    /**
+     * Set when the element threw while being measured or drawn: a broken card costs a card. Its stack trace is logged
+     * and the element is skipped from then on, so a mistake in one element can't take the whole client down
+     * mid-session. It still counts as on in the HUD page, so toggling it there gives it another try.
+     */
+    private boolean broken;
 
     private boolean enabled;
     public HAnchor hAnchor;
@@ -91,6 +100,12 @@ public abstract class HudElement {
 
     public void setEnabled(boolean enabled) {
         this.enabled = enabled;
+        if (enabled) broken = false; // turning it on again gives a failed element another try
+    }
+
+    /** Whether this element failed this session and is being skipped. */
+    public boolean isBroken() {
+        return broken;
     }
 
     public boolean defaultEnabled() {
@@ -160,8 +175,17 @@ public abstract class HudElement {
         return v <= 0 ? 0 : Math.max(1, (int) Math.round(v * scale.get()));
     }
 
-    /** Measures and positions the element for a screen of the given size. */
+    /** Measures and positions the element for a screen of the given size. Never throws: see {@link #broken}. */
     public void layout(Ui ui, int screenW, int screenH, boolean preview) {
+        if (broken) {
+            width = 0;
+            height = 0;
+            return;
+        }
+        guarded(() -> measureAndPlace(ui, screenW, screenH, preview));
+    }
+
+    private void measureAndPlace(Ui ui, int screenW, int screenH, boolean preview) {
         int[] size = measure(ui, preview);
         contentW = size[0];
         contentH = size[1];
@@ -181,8 +205,43 @@ public abstract class HudElement {
         y = Math.max(0, Math.min(screenH - height, py));
     }
 
+    /** Draws the element where the last layout put it. Never throws: see {@link #broken}. */
     public void render(Ui ui, boolean preview) {
-        if (width <= 0 || height <= 0) return;
+        if (broken || width <= 0 || height <= 0) return;
+        float alpha = ui.alpha;
+        try {
+            guarded(() -> drawFrame(ui, preview));
+        } finally {
+            ui.alpha = alpha; // an element that threw halfway through must not tint the rest of the HUD
+        }
+    }
+
+    /** Runs one of an element's own steps, taking the element out of the frame instead of letting it throw. */
+    private void guarded(Runnable step) {
+        try {
+            step.run();
+        } catch (VirtualMachineError e) {
+            throw e;
+        } catch (Throwable t) {
+            turnOff(t);
+        }
+    }
+
+    /**
+     * Takes a failed element out of the frame for the rest of the session. Its stack trace is logged, and a toast says
+     * in game which card went missing: a bug in one element costs that element, not the client. The HUD page's switch
+     * for it is still on, so toggling it there re-arms it (see {@link #setEnabled}).
+     */
+    private void turnOff(Throwable t) {
+        broken = true;
+        width = 0;
+        height = 0;
+        LoggerFactory.getLogger("Erebus")
+                .error("HUD element '{}' failed and is hidden; turn it off and on in the HUD page to try again", id, t);
+        Notifications.info(name, "failed and is hidden · turn it off and on in the HUD page");
+    }
+
+    private void drawFrame(Ui ui, boolean preview) {
         float s = scale.floatValue();
         int wasX = renderX, wasY = renderY;
         float wasScale = renderScale;

@@ -1,7 +1,7 @@
 package dev.erebus.client.module;
 
-import dev.erebus.client.CombatMode;
 import dev.erebus.client.CombatRules;
+import dev.erebus.client.LegacyMode;
 import dev.erebus.client.notify.Notifications;
 import dev.erebus.client.setting.KeybindSetting;
 import dev.erebus.client.setting.ModeSetting;
@@ -28,7 +28,7 @@ public abstract class Module {
     private final List<Setting<?>> settings = new ArrayList<>();
     private final boolean defaultEnabled;
     private boolean enabled;
-    /** Whether a mode (1.8 combat) switched it off, so the config keeps it as the player left it. */
+    /** Whether legacy mode's 1.8 side switched it off, so the config keeps it as the player left it. */
     private boolean suspended;
     private String currentGroup;
     /** Shown in the dashboard and module list when non-null, e.g. how many things a finder has found. */
@@ -106,9 +106,10 @@ public abstract class Module {
     }
 
     /**
-     * Whether the config saves this module as on: the state the player left it in. A module 1.8 mode switched off keeps
-     * the on it had, and one another module only borrowed for a moment (Crystal Aura run by Auto Pearl's hit crystal)
-     * doesn't become the player's on. Final, so a module can't drop the mode's saved state on the way to the config.
+     * Whether the config saves this module as on: the state the player left it in. A combat module the legacy side
+     * switched off keeps the on it had, and one another module only borrowed for a moment (Crystal Aura run by Auto
+     * Pearl's hit crystal) doesn't become the player's on. Final, so a module can't drop the side's saved state on the
+     * way to the config.
      */
     public final boolean savedEnabled() {
         return CombatRules.savedOn(enabled, suspended, lent());
@@ -119,22 +120,24 @@ public abstract class Module {
         return false;
     }
 
-    /** Whether 1.8 mode switched this module off, so the config keeps it on for when the mode is off. */
+    /** Whether the legacy side switched this module off, so the config keeps it on for when the side is left. */
     public boolean suspended() {
         return suspended;
     }
 
-    /** Marks it as switched off by a mode, not by the player (1.8 mode does this). */
+    /** Marks it as switched off by a side, not by the player (legacy mode does this). */
     public void suspend(boolean suspended) {
         this.suspended = suspended;
     }
 
     /**
-     * Applies an on/off state from a saved config (or a default): a module 1.8 mode rules out is kept for when the mode
-     * is off instead of being turned on against a server that has nothing for it.
+     * Applies an on/off state from a saved config (or a default): a combat module the legacy side rules out is kept for
+     * when the modern side is back instead of being turned on against a server that has nothing for it.
      */
     public void loadEnabled(boolean on) {
-        if (CombatRules.keepOff(CombatMode.onePointEight(), on, modernOnly() != null)) {
+        // only combat modules are ever held off by the side: a movement module can't carry a mark from an older config
+        if (category != Category.COMBAT) suspend(false);
+        if (CombatRules.keepOff(LegacyMode.active(), on, category == Category.COMBAT, modernOnly() != null)) {
             suspend(true);
             setEnabled(false, false); // it may have been left on by the state before this load
             return;
@@ -150,8 +153,8 @@ public abstract class Module {
     /** Turns the module on or off; {@code announce} = show a toast. Config loading turns modules on silently. */
     public void setEnabled(boolean on, boolean announce) {
         if (on == enabled) return;
-        // 1.8 mode rules it out: a config marks it suspended (loadEnabled), a person is told why
-        String blocked = on ? CombatMode.blocked(this) : null;
+        // the legacy side rules it out: a config marks it suspended (loadEnabled), a person is told why
+        String blocked = on ? LegacyMode.blocked(this) : null;
         if (blocked != null) {
             if (announce) alert(blocked + LEGACY_NOTE);
             return;
@@ -205,8 +208,8 @@ public abstract class Module {
     public static final String DEVELOPMENT_NOTE =
             "These features are still currently in development or testing and may not be fully functional, use at your own risk";
 
-    /** What a module ruled out by 1.8 mode says when someone tries to turn it on. */
-    private static final String LEGACY_NOTE = " Turn 1.8 mode off on Auto Clicker to use it.";
+    /** What a module ruled out by legacy mode says when someone tries to turn it on. */
+    private static final String LEGACY_NOTE = " Leave legacy mode (the Legacy mode button under Client) to use it.";
 
     /**
      * A short warning shown under this module's description (a cost users should know about, or a development note), or
@@ -217,16 +220,17 @@ public abstract class Module {
     }
 
     /**
-     * Why this module needs something a 1.8 server doesn't have, or null. 1.8 mode (Auto Clicker's switch) keeps these
-     * off while it is on: there would be nothing for them to work on.
+     * Why this combat module needs something a 1.8 server doesn't have, or null. Legacy mode keeps these off and out of
+     * its module list while it is on: there would be nothing for them to work on. Only combat modules ever return one:
+     * the rest of the client is the same on both sides.
      */
     public String modernOnly() {
         return null;
     }
 
-    /** What a module's page shows as a warning: a mode that rules it out first, then the module's own warning. */
+    /** What a module's page shows as a warning: the legacy side ruling it out first, then the module's own warning. */
     public String shownWarning() {
-        String blocked = CombatMode.blocked(this);
+        String blocked = LegacyMode.blocked(this);
         return blocked == null ? warning() : blocked + LEGACY_NOTE;
     }
 

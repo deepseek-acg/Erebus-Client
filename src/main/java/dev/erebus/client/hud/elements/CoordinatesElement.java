@@ -28,22 +28,22 @@ public final class CoordinatesElement extends TextHudElement {
         int dim = ui.theme.dim();
         if (p == null) {
             if (!preview) return;
-            out.add(new Line().add("XYZ ", accent).add("12480", text).add(" / ", dim).add("118", text).add(" / ", dim).add("-3051", text));
-            if (otherDimension.get()) out.add(new Line().add("Nether ", accent).add("1560", text).add(" / ", dim).add("-381", text));
-            if (facing.get()) out.add(new Line().add("Facing ", accent).add("North", text).add(" [-Z]", dim));
+            out.add(new Line().label("XYZ ", accent).add("12480", text).add(" / ", dim).add("118", text).add(" / ", dim).add("-3051", text));
+            if (otherDimension.get()) out.add(new Line().label("NETHER ", accent).add("1560", text).add(" / ", dim).add("-381", text));
+            if (facing.get()) out.add(new Line().label("FACING ", accent).add("North", text).add(" [-Z]", dim));
             return;
         }
         int x = (int) Math.floor(p.getX());
         int y = (int) Math.floor(p.getY());
         int z = (int) Math.floor(p.getZ());
-        out.add(new Line().add("XYZ ", accent).add(Integer.toString(x), text).add(" / ", dim)
+        out.add(new Line().label("XYZ ", accent).add(Integer.toString(x), text).add(" / ", dim)
                 .add(Integer.toString(y), text).add(" / ", dim).add(Integer.toString(z), text));
         if (otherDimension.get()) {
             boolean nether = p.level().dimension() == Level.NETHER;
             boolean overworld = p.level().dimension() == Level.OVERWORLD;
             if (nether || overworld) {
                 double f = nether ? 8.0 : 0.125;
-                out.add(new Line().add(nether ? "Overworld " : "Nether ", accent)
+                out.add(new Line().label(nether ? "OVERWORLD " : "NETHER ", accent)
                         .add(Integer.toString((int) Math.floor(p.getX() * f)), text).add(" / ", dim)
                         .add(Integer.toString((int) Math.floor(p.getZ() * f)), text));
             }
@@ -59,7 +59,7 @@ public final class CoordinatesElement extends TextHudElement {
             };
             String name = d.getName();
             name = name.substring(0, 1).toUpperCase(Locale.ROOT) + name.substring(1);
-            out.add(new Line().add("Facing ", accent).add(name, text).add(" [" + axis + "]", dim));
+            out.add(new Line().label("FACING ", accent).add(name, text).add(" [" + axis + "]", dim));
         }
     }
 }

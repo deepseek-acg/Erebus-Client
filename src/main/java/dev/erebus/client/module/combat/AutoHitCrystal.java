@@ -1,6 +1,6 @@
 package dev.erebus.client.module.combat;
 
-import dev.erebus.client.CombatMode;
+import dev.erebus.client.LegacyMode;
 import dev.erebus.client.input.Crosshair;
 import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
@@ -207,8 +207,8 @@ public final class AutoHitCrystal extends Module {
         for (ThrownEnderpearl e : ownPearls()) {
             if (!seen.add(e.getId())) continue;
             if (e.isRemoved()) continue;
-            // another module driving the hands threw it (Auto Pearl); its own hit crystal is already coming
-            if (InputLock.heldByOther(this) || CrystalAura.chaining()) continue;
+            // another module driving the hands threw it (Auto Pearl), or it is a catch pearl on its way: leave it alone
+            if (InputLock.heldByOther(this) || CrystalAura.chaining() || AutoPearlCatch.ownsPearl(e.getId())) continue;
             stage = Stage.FLYING;
             stageTick = ticks;
             pearlId = e.getId();
@@ -372,7 +372,7 @@ public final class AutoHitCrystal extends Module {
             fail("couldn't get a clean hit on " + target.getName().getString());
             return;
         }
-        if (waitCharge.get() && CombatMode.charge(mc.player) <= CHARGED) {
+        if (waitCharge.get() && LegacyMode.charge(mc.player) <= CHARGED) {
             info = "charging";
             return;
         }

@@ -545,7 +545,7 @@ public final class CrystalAura extends Module {
         if (!ca.haveCrystals()) return "no end crystals in your hotbar or offhand";
         if (!ca.isEnabled()) {
             ca.setEnabled(true, false);
-            if (!ca.isEnabled()) return "Crystal Aura is locked off"; // 1.8 mode keeps it off
+            if (!ca.isEnabled()) return "Crystal Aura is locked off"; // the legacy side keeps it off
             ca.borrowed = true;
         }
         ca.chainTarget = target;
@@ -1373,7 +1373,7 @@ public final class CrystalAura extends Module {
     }
 
     /**
-     * A blocked cell, column or crystal box: whether to keep aiming at the spot while the opponent's own body fills it,
+     * A blocked cell or crystal column: whether to keep aiming at the spot while the opponent's own body fills it,
      * or let it go. Only a click on one of the next few ticks that fits is worth holding for (see
      * {@link SpotSearch#clearHorizon}): a lift carrying them off, or their own walk out of it by the tick the spot's
      * click is due. A body standing there never fits, so the spot is let go of at once and another one worked instead,
@@ -1489,10 +1489,9 @@ public final class CrystalAura extends Module {
                     return;
                 }
                 if (!engine.crystalFitsNow(spot.base(), track, ticks)) {
-                    // the click goes out the tick the crystal's space is clear (its box, not only the block column): a
-                    // lift carries the opponent out in a few ticks, and their own walk only if it is going somewhere.
-                    // A body standing on the base never clears it, so the spot is let go of at once and another
-                    // obsidian worked instead.
+                    // the click goes out the tick the crystal's column is clear: a lift carries the opponent out in a
+                    // few ticks, and their own walk only if it is going somewhere. A body standing on the base never
+                    // clears it, so the spot is let go of at once and another obsidian worked instead.
                     if (!holdBlocked(track, k -> engine.crystalFitsNow(spot.base(), track, ticks + k))) return;
                     // turned to it while it waits, so the click goes out the tick the crystal's space is clear
                     if (!paused) preAim();

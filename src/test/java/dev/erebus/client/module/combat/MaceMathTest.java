@@ -1,0 +1,72 @@
+package dev.erebus.client.module.combat;
+
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** Pure: the mace's smash gate, its fall bonus, Density and the critical multiplier. */
+class MaceMathTest {
+    @Test
+    void smashNeedsAFallOverOneAndAHalfBlocksAndBothFeetOffTheGround() {
+        assertFalse(MaceMath.smash(false, false, false, false, 1.5)); // exactly 1.5 is not enough
+        assertTrue(MaceMath.smash(false, false, false, false, 1.51));
+        assertFalse(MaceMath.smash(true, false, false, false, 4));
+        assertFalse(MaceMath.smash(false, true, false, false, 4));   // gliding
+        assertFalse(MaceMath.smash(false, false, true, false, 4));   // Slow Falling
+        assertFalse(MaceMath.smash(false, false, false, true, 4));   // flying
+    }
+
+    @Test
+    void aSmashIsPossibleWithoutAFallButNeedsBothFeetOffTheGround() {
+        assertTrue(MaceMath.possible(false, false, false, false));
+        assertFalse(MaceMath.possible(true, false, false, false));
+        assertFalse(MaceMath.possible(false, true, false, false));
+        assertFalse(MaceMath.possible(false, false, true, false));
+        assertFalse(MaceMath.possible(false, false, false, true));
+    }
+
+    @Test
+    void theFallBonusGrowsInSteps() {
+        assertEquals(0, MaceMath.bonus(0, 0), 1e-9);
+        assertEquals(6, MaceMath.bonus(1.5, 0), 1e-9);
+        assertEquals(12, MaceMath.bonus(3, 0), 1e-9);   // 4 a block to 3
+        assertEquals(16, MaceMath.bonus(5, 0), 1e-9);   // then 2 a block
+        assertEquals(22, MaceMath.bonus(8, 0), 1e-9);
+        assertEquals(24, MaceMath.bonus(10, 0), 1e-9);  // then 1 a block
+        assertEquals(34, MaceMath.bonus(20, 0), 1e-9);
+    }
+
+    @Test
+    void densityAddsHalfADamagePerLevelPerBlock() {
+        assertEquals(49, MaceMath.bonus(10, 5), 1e-9); // 24 + 0.5 * 5 * 10
+    }
+
+    @Test
+    void aCritMultipliesTheBaseAndTheBonus() {
+        assertEquals(18, MaceMath.hit(3, 0, false), 1e-9);
+        assertEquals(27, MaceMath.hit(3, 0, true), 1e-9);
+        assertEquals(82.5, MaceMath.hit(10, 5, true), 1e-9);
+    }
+
+    @Test
+    void aPartialBarScalesOnlyTheBaseDamage() {
+        assertEquals(18, MaceMath.hit(3, 0, false, 1), 1e-9);    // full bar: 6 + the 12 bonus
+        assertEquals(13.2, MaceMath.hit(3, 0, false, 0), 1e-9);  // 6 * 0.2 + 12: the bonus is not scaled
+        assertEquals(14.4, MaceMath.hit(3, 0, false, 0.5), 1e-9); // 6 * 0.4 + 12
+        assertEquals(19.8, MaceMath.hit(3, 0, true, 0), 1e-9);   // a crit multiplies base and bonus
+        assertEquals(13.2, MaceMath.hit(3, 0, false, -1), 1e-9); // the bar is clamped to 0..1
+        assertEquals(18, MaceMath.hit(3, 0, false, 2), 1e-9);
+    }
+
+    /** These are the helper's own guards, not the game's: in game neither the fall nor a level can be negative. */
+    @Test
+    void nothingCanGoNegative() {
+        assertEquals(6, MaceMath.hit(-4, 0, false), 1e-9);  // no fall bonus, just the base
+        assertEquals(20, MaceMath.hit(4, -5, false), 1e-9); // the fall bonus still counts
+        assertEquals(0, MaceMath.bonus(-4, 5), 1e-9);
+        assertEquals(14, MaceMath.bonus(4, -5), 1e-9);
+        assertTrue(MaceMath.hit(-4, -5, false) >= 0);
+    }
+}

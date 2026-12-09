@@ -160,8 +160,11 @@ public final class MinimapElement extends HudElement {
             float rs = renderScale();
             ui.g.enableScissor(Math.round(renderX() + mx0 * rs), Math.round(renderY() + my0 * rs),
                     Math.round(renderX() + (mx0 + ms) * rs), Math.round(renderY() + (my0 + ms) * rs));
-            if (mobs.get() || names.get()) radar(ui, mx0, my0, ms, scale, rot);
-            ui.g.disableScissor();
+            try {
+                if (mobs.get() || names.get()) radar(ui, mx0, my0, ms, scale, rot);
+            } finally {
+                ui.g.disableScissor(); // never leave the scissor on for the rest of the frame
+            }
             if (edgeWaypoints.get() && layers.waypoints) edgeWaypoints(ui, mx0, my0, ms, scale, rot);
         } else {
             ui.rect(mx0, my0, ms, ms, MapRenderer.BACKGROUND);

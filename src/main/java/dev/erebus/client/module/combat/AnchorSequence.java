@@ -8,6 +8,7 @@ import dev.erebus.client.input.MouseSim;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
 import dev.erebus.client.module.WorldRender;
+import dev.erebus.client.module.combat.crystal.AimSettle;
 import dev.erebus.client.notify.Notifications;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.ColorSetting;
@@ -77,8 +78,8 @@ import java.util.concurrent.ThreadLocalRandom;
  * number key, the camera turns through synthetic mouse movement ({@link MouseSim}), crouching is the sneak key,
  * and every click is the use key on whatever the game's own crosshair hits. Before each click the crosshair is
  * predicted with the game's raycast ({@link Crosshair}), so snow layers, plants, berry bushes or entities in the
- * way are aimed around rather than clicked, and a click only goes out once the camera has been still long enough
- * that the server already has the view.
+ * way are aimed around rather than clicked, and a click only goes out once the crosshair has stayed on the target
+ * long enough that the server already has the view.
  */
 public abstract class AnchorSequence extends Module {
     // timing
@@ -109,7 +110,7 @@ public abstract class AnchorSequence extends Module {
     protected NumberSetting pull;
     protected BoolSetting lookBack;
     protected NumberSetting lookBackDelay;
-    protected NumberSetting lookBackSpeed;
+    protected RangeSetting lookBackSpeed;
     // shield
     protected ModeSetting shieldMode;
     protected NumberSetting shieldThreshold;
@@ -181,9 +182,11 @@ public abstract class AnchorSequence extends Module {
     private Vec3 backWhere;
     private float startYaw;
     private float startPitch;
-    private float lastYaw = Float.NaN;
-    private float lastPitch = Float.NaN;
-    private int stillTicks;
+    /** Ticks the crosshair has stayed on the click's target: the player's own mouse movement doesn't reset it. */
+    private final AimSettle settle = new AimSettle();
+    /** The click the settle is counting for, observed every active tick (even while a stage waits). */
+    private BlockPos settleBlock;
+    private Direction settleFace;
     private Crosshair.Aim aim;
     private BlockPos aimBlock;
     private Direction aimFace;
@@ -201,8 +204,8 @@ public abstract class AnchorSequence extends Module {
         shieldDelay = add(new NumberSetting("Shield delay", "Ticks to wait after the shield is down, before detonating.", 0, 0, 20, 1));
         noShieldDelay = add(new NumberSetting("No-shield delay", "Ticks to wait before detonating when no shield is placed.", 0, 0, 20, 1));
         swapDelay = add(new NumberSetting("Swap delay", "Ticks between switching hotbar slot and clicking. 0 clicks in the same tick as the switch.", 0, 0, 10, 1));
-        settleTicks = add(new NumberSetting("Settle time", "Ticks the camera must be still before a click, so the server already has the view. "
-                + "1 is the minimum that guarantees it.", 1, 1, 10, 1));
+        settleTicks = add(new NumberSetting("Settle time", "Ticks the crosshair must stay on the target before a click, so the server already has the view. "
+                + "Moving the mouse while it is still on the target doesn't reset it. 1 is the minimum that guarantees it.", 1, 1, 10, 1));
         sneakDelay = add(new NumberSetting("Crouch delay", "Ticks crouched before a crouch-place click.", 1, 1, 10, 1));
         standDelay = add(new NumberSetting("Stand delay", "Ticks standing up before charging or detonating (a crouched click wouldn't use the anchor).", 1, 1, 10, 1));
         randomExtra = add(new NumberSetting("Random extra", "Up to this many extra ticks on each delay, rolled again for every one.",
@@ -231,11 +234,13 @@ public abstract class AnchorSequence extends Module {
                 + "Random: anywhere that works.", "Nearest", "Nearest", "Center", "Random"));
         edgeMargin = add(new NumberSetting("Edge margin", "How far from a face's edges the aim point stays, as a fraction of the face.", 0.12, 0.05, 0.45, 0.01));
         pull = add(new NumberSetting("Pull", "How strongly the camera is pulled to the target. Low is a weak pull you can steer "
-                + "through; 100 is a full-speed turn, essentially direct control. The settle before a click is held still "
-                + "so the click lands.", 100, 5, 100, 1).unit("%"));
+                + "through; 100 is a full-speed turn, essentially direct control. The settle before a click is counted "
+                + "on the target, so the click lands.", 100, 5, 100, 1).unit("%"));
         lookBack = add(new BoolSetting("Look back", "Turn back to where you were looking when it's done. Moving the mouse cancels it.", true));
         lookBackDelay = add(new NumberSetting("Look back delay", "Ticks to wait before turning back.", 0, 0, 40, 1).visibleWhen(lookBack::get));
-        lookBackSpeed = add(new NumberSetting("Look back speed", "Fastest the turn back goes, in degrees per second.", 600, 120, 2400, 30).visibleWhen(lookBack::get));
+        lookBackSpeed = add(new RangeSetting("Look back speed", "The turn back, in degrees per second: the high end is its top speed, "
+                + "easing down to the low end as it arrives.", 150, 600, 5, 3000, 5)
+                .unit("°/s").logScale().legacyNumber().visibleWhen(lookBack::get));
 
         group("Shield");
         shieldMode = add(new ModeSetting("Shield", "Always: always try to wall off the blast. When exposed: only when the blast would reach you. "
@@ -350,8 +355,9 @@ public abstract class AnchorSequence extends Module {
     @Override
     protected void onEnable() {
         restorePending = false;
-        stillTicks = 0;
-        lastYaw = Float.NaN;
+        settle.reset();
+        settleBlock = null;
+        settleFace = null;
         stage = null;
     }
 
@@ -385,6 +391,9 @@ public abstract class AnchorSequence extends Module {
         shieldCheckWaits = 0;
         failedShields.clear();
         aim = null;
+        settle.reset();
+        settleBlock = null;
+        settleFace = null;
     }
 
     public final boolean sequenceActive() {
@@ -398,7 +407,6 @@ public abstract class AnchorSequence extends Module {
             setEnabled(false, false);
             return;
         }
-        trackStillness();
         if (sequenceActive() && InputLock.lost(this)) { // something the player triggered took the hands over
             dropSequence();
             return;
@@ -413,33 +421,41 @@ public abstract class AnchorSequence extends Module {
         }
         // a weak pull turns for longer: credit back the extra time each turning tick takes, so lowering Pull can't
         // make the sequence give up halfway through a turn (Pull 100 adds nothing)
-        // only while actually turning: the settle hold (camera held still) isn't a slow turn and earns no extra time
+        // only while actually turning: a settle (the crosshair on the target, the mouse back to the player) isn't a turn
         if (MouseSim.active() && !MouseSim.returning() && !MouseSim.holdingCamera()) turnCredit += (100.0 - pull.get()) / 100.0;
         if (++ticksRunning > timeout.intValue() + (int) turnCredit) {
             abort("timed out");
             return;
         }
-        // a dead player or an open screen can't click: hold the sequence rather than spend it
-        if (mc.player.isDeadOrDying() || mc.screen != null) return;
+        // a dead player or an open screen can't click: hold the sequence rather than spend it, and start the settle
+        // over, so the first click after the screen can't ride on a count from before it
+        if (mc.player.isDeadOrDying() || mc.screen != null) {
+            settle.reset();
+            return;
+        }
         if (wait > 0) {
             wait--;
+            observeSettle();
             return;
         }
         step();
+        observeSettle();
+    }
+
+    /**
+     * One look at the crosshair per active tick, even while a stage waits: the settle counts the ticks the crosshair
+     * has been on the click it is about to make, and a flick away during a delay has to start it over. The count is
+     * read by the next tick's click, so a click is never made on the first tick the crosshair lands.
+     */
+    private void observeSettle() {
+        if (!sequenceActive() || settleBlock == null) return;
+        settle.tick(Crosshair.hits(Crosshair.current(), settleBlock, settleFace));
     }
 
     /** Whether this module's keybind is physically held. */
     protected final boolean keyHeld() {
         int key = keybind.get();
         return key >= 0 && InputConstants.isKeyDown(mc.getWindow(), key);
-    }
-
-    private void trackStillness() {
-        float yaw = mc.player.getYRot(), pitch = mc.player.getXRot();
-        if (yaw == lastYaw && pitch == lastPitch) stillTicks++;
-        else stillTicks = 0;
-        lastYaw = yaw;
-        lastPitch = pitch;
     }
 
     // =====================================================================================================
@@ -728,7 +744,7 @@ public abstract class AnchorSequence extends Module {
 
     /**
      * Selects {@code slot}, turns the camera so the crosshair lands on {@code face} of {@code block} (any face when
-     * null) and presses use, once the camera has been still long enough, the slot and crouch state have been seen
+     * null) and presses use, once the crosshair has stayed on it long enough, the slot and crouch state have been seen
      * by the server, and the game's crosshair raycast agrees.
      */
     private Action useOn(int slot, BlockPos block, Direction face, boolean sneaking) {
@@ -745,8 +761,15 @@ public abstract class AnchorSequence extends Module {
             InputSim.selectSlot(slot);
             swapTick = ticksRunning;
         }
+        if (!block.equals(settleBlock) || face != settleFace) {
+            // a new click target: the settle belongs to the one it was counting
+            settleBlock = block;
+            settleFace = face;
+            settle.reset();
+        }
         boolean onIt = Crosshair.hits(Crosshair.current(), block, face);
         if (!onIt || MouseSim.overshooting()) {
+            settle.reset(); // the crosshair left the target: the settle belongs to the aim it was on
             boolean sameTarget = block.equals(aimBlock) && face == aimFace;
             if (aim == null || !sameTarget || !Crosshair.hits(aim.yaw(), aim.pitch(), block, face)) {
                 aim = Crosshair.solve(block, face, aimMode(), edgeMargin.get());
@@ -754,14 +777,15 @@ public abstract class AnchorSequence extends Module {
                 aimFace = face;
             }
             if (aim == null) return onIt ? Action.AIMING : Action.REFUSED;
-            // a pull, not a takeover: the player's own movement adds to the turn, and the settle below is the only
-            // moment the camera is held (so the server has the view the click is made from)
+            // a pull, not a takeover: the player's own movement adds to the turn, and the click waits until the
+            // crosshair has stayed on the target so the server has the view it is made from
             MouseSim.aim(aim.yaw(), aim.pitch(), profile(), false, pull.get() / 100.0);
             return Action.AIMING;
         }
-        // on target: stop turning, then wait until the server has this view, the slot and the crouch state
-        MouseSim.aim(mc.player.getYRot(), mc.player.getXRot(), profile(), true, pull.get() / 100.0);
-        if (stillTicks < settleTicks.intValue()) return Action.AIMING;
+        // on target: the mouse is the player's again, and the settle counts the crosshair staying on the target, not
+        // the camera holding perfectly still: tracking with small movements is still aiming at the same face
+        if (MouseSim.active() && !MouseSim.returning()) MouseSim.stop();
+        if (!settle.ready(settleTicks.intValue())) return Action.AIMING;
         if (swapDelay.intValue() > 0 && (InputSim.selectedSlot() != slot || ticksRunning - swapTick < swapDelay.intValue())) return Action.AIMING;
         if (sneaking) {
             // the crouch has to still be there: a screen opening (which lets go of every key) or the player letting go
@@ -1008,7 +1032,8 @@ public abstract class AnchorSequence extends Module {
         backWhere = null;
         if (lookBack.get()) {
             MouseSim.Profile p = profile();
-            MouseSim.returnTo(startYaw, startPitch, new MouseSim.Profile(lookBackSpeed.floatValue(), p.minSpeed(), p.ease(), p.curve(), 0, 0, 1e9f),
+            MouseSim.returnTo(startYaw, startPitch, new MouseSim.Profile(lookBackSpeed.highFloat(), lookBackSpeed.lowFloat(),
+                            p.ease(), p.curve(), 0, 0, 1e9f),
                     lookBackDelay.intValue() / 20.0, this);
         } else {
             MouseSim.stop();

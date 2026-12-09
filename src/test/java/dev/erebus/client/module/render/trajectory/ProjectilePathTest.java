@@ -159,7 +159,7 @@ class ProjectilePathTest {
                 ProjectilePath.Kind.ARROW, leaving);
         double[] p = flight.path();
         assertEquals(0.8, p[5], 1e-12, "the first move is dry, then 1% drag");
-        assertEquals(1.2752, p[8], 1e-9, "the leaving tick keeps 40% and gets no 1%");
+        assertEquals(1.2752, p[8], 1e-9, "the leaving tick keeps 60% and gets no 1%");
     }
 
     @Test
@@ -193,6 +193,55 @@ class ProjectilePathTest {
         assertEquals(0, p[6], 1e-12);
         assertEquals(0, p[7], 1e-12);
         assertEquals(1.40125, p[8], 1e-9);
+    }
+
+    @Test
+    void aMultishotCrossbowFansItsArrowsTenDegreesApart() {
+        assertEquals(1, ProjectilePath.fanAngles(1).length, "one arrow has no fan");
+        assertEquals(0, ProjectilePath.fanAngles(1)[0], 1e-9);
+
+        float[] three = ProjectilePath.fanAngles(3);
+        assertEquals(0, three[0], 1e-6, "the first arrow is the one on the crosshair");
+        assertEquals(-10, three[1], 1e-6);
+        assertEquals(10, three[2], 1e-6);
+
+        float[] five = ProjectilePath.fanAngles(5);
+        assertEquals(0, five[0], 1e-6);
+        assertEquals(-10, five[1], 1e-6);
+        assertEquals(10, five[2], 1e-6);
+        assertEquals(-20, five[3], 1e-6);
+        assertEquals(20, five[4], 1e-6);
+    }
+
+    @Test
+    void aFanTurnsTheShotAcrossTheView() {
+        double[] v = ProjectilePath.launch(0, 0, 0, 10, 3, 0, 0, 0, true);
+        assertEquals(-3 * Math.sin(Math.toRadians(10)), v[0], 1e-9);
+        assertEquals(0, v[1], 1e-9);
+        assertEquals(3 * Math.cos(Math.toRadians(10)), v[2], 1e-9);
+
+        double[] straight = ProjectilePath.launch(0, 0, 0, 0, 3, 0, 0, 0, true);
+        assertEquals(0, straight[0], 1e-9, "no fan leaves the shot on the crosshair");
+        assertEquals(3, straight[2], 1e-9);
+    }
+
+    @Test
+    void aFanStillSpreadsLookingStraightUp() {
+        // the axis is the view's own (pitch + 90°) direction, so a fan turns a vertical shot sideways too
+        double[] v = ProjectilePath.launch(0, -90, 0, 10, 3, 0, 0, 0, true);
+        assertEquals(-3 * Math.sin(Math.toRadians(10)), v[0], 1e-9);
+        assertEquals(3 * Math.cos(Math.toRadians(10)), v[1], 1e-9);
+        assertEquals(0, v[2], 1e-9);
+    }
+
+    @Test
+    void aProjectileAlreadyInWaterDragsAsWaterAtOnce() {
+        ProjectilePath.Flight flight = ProjectilePath.fly(0, 0, 0, new double[]{0, 0, 1.5}, 1,
+                ProjectilePath.Kind.THROWABLE, true, AIR);
+        double[] p = flight.path();
+        assertEquals(0, p[3], 1e-12);
+        assertEquals(-0.024, p[4], 1e-9, "0.03 of fall, then 20% water drag");
+        assertEquals(1.2, p[5], 1e-9);
     }
 
     @Test

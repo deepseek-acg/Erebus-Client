@@ -2,6 +2,8 @@ package dev.erebus.client.hud.elements;
 
 import dev.erebus.client.gui.Ui;
 import dev.erebus.client.hud.HudElement;
+import dev.erebus.client.hud.HudStyle;
+import dev.erebus.client.render.Render2D;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.theme.Theme;
 import dev.erebus.client.util.Colors;
@@ -11,12 +13,15 @@ import net.minecraft.util.Mth;
 import java.util.Locale;
 
 /**
- * Your exact yaw and pitch, on a little dial and a pitch gauge, and how far you are off the nearest axis or diagonal:
- * for lining up on a highway (it goes green when you're on it) or a long straight tunnel.
+ * Your exact yaw and pitch on a labelled dial, and how far you are off the nearest axis or diagonal: for lining up on
+ * a highway (it goes green when you're on it) or a long straight tunnel.
  */
 public final class RotationElement extends HudElement {
     private static final String[] AXES = {"+Z (south)", "-X +Z", "-X (west)", "-X -Z", "-Z (north)", "+X -Z", "+X (east)", "+X +Z"};
     private static final int D = 30;
+    private static final int ROW = 11;
+    /** Width of the text column. Rows are laid out inside it from their measured widths, so nothing overflows. */
+    private static final int TEXT = 104;
 
     private final BoolSetting dial = add(new BoolSetting("Dial", "Draw the heading dial and pitch gauge.", true));
     private final BoolSetting axis = add(new BoolSetting("Axis helper", "How far you are from the nearest axis or diagonal "
@@ -31,8 +36,9 @@ public final class RotationElement extends HudElement {
     @Override
     protected int[] measure(Ui ui, boolean preview) {
         if (ui.mc.player == null && !preview) return new int[]{0, 0};
-        int text = 112;
-        return new int[]{(dial.get() ? D + 14 : 0) + text + 8, (dial.get() ? D : 20) + 8};
+        int pad = background.get() ? HudStyle.PAD : 0;
+        int dialW = dial.get() ? D + 13 : 0; // the dial, then its pitch gauge
+        return new int[]{dialW + TEXT + pad * 2, Math.max(dial.get() ? D : 0, ROW * 4) + pad * 2};
     }
 
     @Override
@@ -40,12 +46,13 @@ public final class RotationElement extends HudElement {
         LocalPlayer p = ui.mc.player;
         float yaw = p == null ? -91.3f : Mth.wrapDegrees(p.getYRot());
         float pitch = p == null ? 12.5f : p.getXRot();
-        if (background.get()) ui.round(x, y, width, height, ui.smallRadius(), ui.theme.hudBackground());
-        int tx = x + 4;
+        int pad = background.get() ? HudStyle.PAD : 0;
+        if (background.get()) HudStyle.panel(ui, x, y, width, height);
+        int tx = x + pad, ty = y + pad;
         if (dial.get()) {
-            int cx = x + 4 + D / 2, cy = y + 4 + D / 2;
-            dev.erebus.client.render.Render2D.circle(ui.g, cx, cy, D / 2, ui.fade(ui.theme.track()));
-            dev.erebus.client.render.Render2D.circle(ui.g, cx, cy, D / 2 - 2, ui.fade(ui.theme.hudBackground()));
+            int cx = tx + D / 2, cy = ty + D / 2;
+            Render2D.circle(ui.g, cx, cy, D / 2, ui.fade(ui.theme.track()));
+            Render2D.circle(ui.g, cx, cy, D / 2 - 2, ui.fade(ui.theme.hudBackground()));
             float b = CompassElement.bearing(yaw);
             for (int i = 0; i < 4; i++) { // N E S W ticks
                 double a = Math.toRadians(i * 90);
@@ -58,31 +65,41 @@ public final class RotationElement extends HudElement {
                 ui.rect(px, py, s > D / 2 - 7 ? 2 : 1, s > D / 2 - 7 ? 2 : 1, ui.theme.accent());
             }
             // pitch gauge: up at the top, down at the bottom
-            int gx = x + D + 9, gy = y + 4;
-            ui.rect(gx, gy, 2, D, ui.theme.track());
-            int my = gy + Math.round((pitch + 90f) / 180f * (D - 3));
+            int gx = tx + D + 4;
+            ui.rect(gx, ty, 2, D, ui.theme.track());
+            int my = ty + Math.round((pitch + 90f) / 180f * (D - 3));
             ui.rect(gx - 1, my, 4, 3, ui.theme.accent());
-            tx = x + D + 18;
+            tx += D + 13;
         }
-        int ty = y + 4;
-        ui.text("Yaw ", tx, ty, ui.theme.accent());
-        ui.text(String.format(Locale.ROOT, "%.1f°", yaw), tx + 26, ty, ui.theme.text());
-        ui.text("Pitch ", tx + 62, ty, ui.theme.accent());
-        ui.text(String.format(Locale.ROOT, "%.1f°", pitch), tx + 92, ty - 0, ui.theme.text());
+
+        int cx = tx;
+        cx += HudStyle.label(ui, "Yaw", cx, ty + 1) + 6;
+        ui.textBold(String.format(Locale.ROOT, "%.1f°", yaw), cx, ty, ui.theme.text());
+
+        int ry = ty + ROW;
+        cx = tx;
+        cx += HudStyle.label(ui, "Pitch", cx, ry + 1) + 6;
+        ui.textBold(String.format(Locale.ROOT, "%.1f°", pitch), cx, ry, ui.theme.text());
+
+        int ay = ty + ROW * 2;
         if (axis.get()) {
             float snapped = Math.round(yaw / 45f) * 45f;
             float off = Mth.wrapDegrees(yaw - snapped);
             int idx = Math.floorMod(Math.round(snapped / 45f), 8);
             boolean on = Math.abs(off) < 0.1f;
             int c = on ? Theme.GOOD : Math.abs(off) < 1f ? Theme.WARN : ui.theme.dim();
-            ui.text(AXES[idx], tx, ty + 11, ui.theme.text());
-            String o = on ? "on axis" : String.format(Locale.ROOT, "%+.2f° off", off);
-            ui.text(o, tx, ty + 21, c);
-            if (!on && Math.abs(off) < 5f) { // which way to turn
-                ui.text(off > 0 ? "‹ turn left" : "turn right ›", tx + 58, ty + 21, Colors.mulAlpha(c, 0.8f));
+            ui.text(AXES[idx], tx, ay, ui.theme.text());
+            if (!on && Math.abs(off) < 5f) { // which way to turn, if it fits beside the axis name
+                String hint = off > 0 ? "‹ turn left" : "turn right ›";
+                int hw = ui.width(hint);
+                if (tx + ui.width(AXES[idx]) + 8 + hw <= x + width - pad) {
+                    ui.textRight(hint, x + width - pad, ay, Colors.mulAlpha(c, 0.8f));
+                }
             }
+            String o = on ? "on axis" : String.format(Locale.ROOT, "%+.2f° off", off);
+            ui.text(o, tx, ty + ROW * 3, c);
         } else {
-            ui.text(String.format(Locale.ROOT, "Bearing %.1f°", CompassElement.bearing(yaw)), tx, ty + 11, ui.theme.dim());
+            ui.text(String.format(Locale.ROOT, "Bearing %.1f°", CompassElement.bearing(yaw)), tx, ay, ui.theme.dim());
         }
     }
 }

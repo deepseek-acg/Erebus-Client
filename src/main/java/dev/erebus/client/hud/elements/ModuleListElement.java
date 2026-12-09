@@ -121,9 +121,9 @@ public final class ModuleListElement extends HudElement {
             int yy = y + Math.round(ly);
             ui.alpha = before * Math.max(0f, Math.min(1f, in));
             int c = lineColor(ui, l.order);
-            if (background.get()) ui.rect(lx, yy, lw, LINE_H, ui.theme.hudBackground());
+            if (background.get()) ui.round(lx, yy, lw, LINE_H, 3, ui.theme.hudBackground());
             int bar = sideBar.get() ? 2 : 0;
-            if (bar > 0) ui.rect(right ? lx + lw - bar : lx, yy, bar, LINE_H, c);
+            if (bar > 0) ui.round(right ? lx + lw - bar - 1 : lx + 1, yy + 1, bar, LINE_H - 2, 1, c);
             int tx = right ? lx + 3 : lx + bar + 3;
             tx += ui.text(e.name, tx, yy + 2, c);
             if (e.suffix != null) ui.text(" " + e.suffix, tx, yy + 2, ui.theme.dim());

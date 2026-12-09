@@ -1,6 +1,6 @@
 package dev.erebus.client.module.combat;
 
-import dev.erebus.client.CombatMode;
+import dev.erebus.client.LegacyMode;
 import dev.erebus.client.input.InputSim;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
@@ -21,7 +21,7 @@ import java.util.concurrent.ThreadLocalRandom;
  * <p>A tap moves the module through one {@link Phase} at a time: a hit queues it, W goes up after the delay, down
  * again after the hold, and the sprint is put back for a couple of ticks. A tap already on its way is not postponed
  * by more hits, and the next one only rolls once it has finished. Tap chance decides whether a hit taps at all: a
- * person doesn't reset their sprint on every click (and at Auto Clicker's rates, or in 1.8 mode where every hit counts
+ * person doesn't reset their sprint on every click (and at Auto Clicker's rates, or on the legacy side where every hit counts
  * as full, every hit would), and each tap costs a moment of movement. The timing is real input, adjusted with Gaussian
  * jitter: the delay after the hit and the time W is held up are each given one standard deviation of noise, and the
  * tap only takes effect on game ticks. If you let go of W while it taps, it doesn't press it back; turning it off puts
@@ -78,7 +78,7 @@ public final class WTap extends Module {
         group("Timing");
         tapChance = add(new NumberSetting("Tap chance", "Chance that a hit taps at all. Tapping on every click looks like a machine "
                 + "and costs you a moment of movement each time; a chance leaves some hits to your own key press or Auto Sprint. "
-                + "In 1.8 mode every hit counts as full, so this is the rate that keeps it human there.", 60, 0, 100, 5).unit("%"));
+                + "On the legacy side every hit counts as full, so this is the rate that keeps it human there.", 60, 0, 100, 5).unit("%"));
         tapDelay = add(new NumberSetting("Tap delay", "How long after your hit before W is released. Timings take effect on game "
                 + "ticks, so they are rounded up to the next 50 ms.", 100, 0, 500, 5).unit(" ms"));
         tapHold = add(new NumberSetting("Tap hold", "How long W is held up, which resets your sprint. Rounded up to the next "
@@ -111,8 +111,8 @@ public final class WTap extends Module {
         if (!m.ready() || !m.canLift() || !mc.player.isSprinting()) return;
         // only a full hit's knockback is what a tap resets for: Auto Clicker's spam clicks would otherwise tap W
         // every few ticks and just slow you down (this runs before the hit resets the charge). A 1.8 server has no
-        // charge at all, so 1.8 mode counts every hit as full, the way the server does.
-        if (CombatMode.charge(player) <= 0.9f) return;
+        // charge at all, so the legacy side counts every hit as full, the way the server does.
+        if (LegacyMode.charge(player) <= 0.9f) return;
         // one tap at a time: a tap on its way is never postponed, and the next roll only happens once it has finished,
         // so the chance sets the real tap rate and not just how many clicks start one
         if (m.phase != Phase.IDLE) return;

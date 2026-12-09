@@ -100,7 +100,7 @@ public final class SettingsShare {
         }
         if (opt.parts().contains(Part.HUD)) parts.add(Part.HUD.id, filterHud(cfg.saveHud(), opt));
         if (opt.parts().contains(Part.THEME)) parts.add(Part.THEME.id, cfg.saveTheme());
-        if (opt.parts().contains(Part.CLIENT)) parts.add(Part.CLIENT.id, filterClient(ConfigManager.saveSettings(Erebus.client().all())));
+        if (opt.parts().contains(Part.CLIENT)) parts.add(Part.CLIENT.id, filterClient(ConfigManager.saveSettings(Erebus.client().all()), opt));
         if (opt.parts().contains(Part.MACROS)) {
             JsonObject macros = Macros.save();
             if (!opt.keys()) unbindMacros(macros);
@@ -314,8 +314,8 @@ public final class SettingsShare {
                     out.add("Theme: " + base + (edited ? " (edited)" : "") + (differs(in, cfg.saveTheme()) ? "" : ", the same as yours"));
                 }
                 case CLIENT -> {
-                    JsonObject in = filterClient(s.part(p));
-                    JsonObject mine = filterClient(ConfigManager.saveSettings(Erebus.client().all()));
+                    JsonObject in = filterClient(s.part(p), opt);
+                    JsonObject mine = filterClient(ConfigManager.saveSettings(Erebus.client().all()), opt);
                     int changed = 0;
                     for (String id : in.keySet()) if (mine.has(id) && differs(in.get(id), mine.get(id))) changed++;
                     out.add("Client settings: " + changed + (changed == 1 ? " setting" : " settings") + " different");
@@ -397,13 +397,21 @@ public final class SettingsShare {
         for (Part p : todo) {
             JsonObject in = s.part(p);
             switch (p) {
-                case MODULES -> cfg.loadModules(filterModules(in, use, null), new HashSet<>());
+                case MODULES -> {
+                    // an old share may carry the Auto Clicker 1.8 switch: take it as the side before the modules load
+                    dev.erebus.client.LegacyMode.migrate(in);
+                    cfg.loadModules(filterModules(in, use, null), new HashSet<>());
+                }
                 case HUD -> {
                     cfg.loadHud(filterHud(in, use));
                     if (Erebus.hud().get("notifications") instanceof NotificationsElement n) n.syncDuration();
                 }
                 case THEME -> cfg.loadTheme(in);
-                case CLIENT -> ConfigManager.loadSettings(Erebus.client().all(), filterClient(in));
+                case CLIENT -> {
+                    ConfigManager.loadSettings(Erebus.client().all(), filterClient(in, use));
+                    // a share can open the legacy side or close it: fit the combat modules to it now, not on the next switch
+                    dev.erebus.client.LegacyMode.apply(false);
+                }
                 case MACROS -> {
                     if (s.backup) {
                         Macros.stopAll(); // let go of the keys running macros hold before they're replaced
@@ -474,14 +482,19 @@ public final class SettingsShare {
         return out;
     }
 
-    /** The Client part, without the share options themselves: what this page is set to stays the player's own. */
-    static JsonObject filterClient(JsonObject in) {
-        JsonObject out = in.deepCopy();
+    /**
+     * The Client part, without the share options themselves (what this page is set to stays the player's own) and with
+     * personal settings left out unless the options ask for them: a camera style learned from your mouse is not a
+     * preference to hand to a friend.
+     */
+    static JsonObject filterClient(JsonObject in, Options opt) {
+        JsonObject out = filterSettings(Erebus.client().all(), in, opt);
         for (Setting<?> s : Erebus.client().shareSettings()) out.remove(s.id);
         return out;
     }
 
-    private static JsonObject filterSettings(List<? extends Setting<?>> settings, JsonObject in, Options opt) {
+    /** Drops key binds and personal settings the options do not carry; package-private so a share's filter can be tested. */
+    static JsonObject filterSettings(List<? extends Setting<?>> settings, JsonObject in, Options opt) {
         JsonObject out = in.deepCopy();
         for (Setting<?> s : settings) {
             if ((!opt.keys() && s instanceof KeybindSetting) || (!opt.personal() && s.personal)) out.remove(s.id);

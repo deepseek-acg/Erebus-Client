@@ -2,6 +2,7 @@ package dev.erebus.client.hud.elements;
 
 import dev.erebus.client.gui.Ui;
 import dev.erebus.client.hud.HudElement;
+import dev.erebus.client.hud.HudStyle;
 import dev.erebus.client.map.MapStore;
 import dev.erebus.client.map.Waypoints;
 import dev.erebus.client.setting.BoolSetting;
@@ -50,7 +51,7 @@ public final class CompassElement extends HudElement {
         int w = width, cx = x + w / 2;
         float half = span.floatValue() / 2f;
         float ppd = (w / 2f) / half;
-        if (background.get()) ui.round(x, y, w, H, ui.smallRadius(), ui.theme.hudBackground());
+        if (background.get()) HudStyle.panel(ui, x, y, w, H);
         float before = ui.alpha;
         int lineY = y + H - 4;
         for (int deg = (int) Math.floor((heading - half) / 5) * 5; deg <= heading + half; deg += 5) {

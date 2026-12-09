@@ -1,6 +1,6 @@
 package dev.erebus.client.module.combat;
 
-import dev.erebus.client.CombatMode;
+import dev.erebus.client.LegacyMode;
 import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
 import dev.erebus.client.module.Category;
@@ -45,11 +45,10 @@ import java.util.concurrent.ThreadLocalRandom;
  * button held), it lets go of the attack key for one tick, the way a finger does between clicks, so the game clears
  * the lockout and the next click is not thrown away.
  *
- * <p>Its <b>1.8 mode</b> fits the whole client to a server that fights the 1.8 way: the attack cooldown the client
- * shows locally doesn't exist there, so the modules that wait for it stop waiting (see {@link CombatMode}), and the
- * modules that need something a 1.8 server doesn't have — shields, end crystals, respawn anchors, totems, elytra —
- * are switched off and kept off while it is on. This clicker never waited for the charge either way: it is 1.8-style
- * spam clicking by design.
+ * <p>On the client's legacy side (see {@link LegacyMode}) it clicks for a server that fights the 1.8 way: the attack
+ * cooldown the client shows locally doesn't exist there, so every click counts as a full hit and the modules that
+ * wait for the charge stop waiting. This clicker never waited for it either way: it is 1.8-style spam clicking by
+ * design. Which side the client is on is chosen in the dashboard, not here.
  */
 public final class AutoClicker extends Module {
     /** A pause longer than this starts the rhythm fresh: a click already due is dropped rather than made up for. */
@@ -65,7 +64,6 @@ public final class AutoClicker extends Module {
     private final BoolSetting preemptive;
     private final NumberSetting lookAhead;
     private final BoolSetting pauseForTrigger;
-    private final BoolSetting legacyMode;
 
     /** When the next click is due (0 = not started), when the speed picks its next value, and where it is heading. */
     private long nextClick;
@@ -89,19 +87,9 @@ public final class AutoClicker extends Module {
         super("Auto Clicker", "Clicks attack for you while you hold left click, at a click speed that wanders between two values "
                 + "with Gaussian jitter on every gap. Only clicks while the game's crosshair is on someone, so it never spends your "
                 + "weapon's charge or the game's pause after a swing at nothing, and it stands down while Trigger Bot has a target. "
-                + "It gets ready before an opponent is in reach, so the first click lands the tick they arrive. Its 1.8 mode "
-                + "fits the whole client to a server without the attack cooldown. Real attack clicks only.",
+                + "It gets ready before an opponent is in reach, so the first click lands the tick they arrive. On the legacy side "
+                + "it clicks for a 1.8 server, where every click is a full hit. Real attack clicks only.",
                 Category.COMBAT);
-        group("Compatibility");
-        legacyMode = add(new BoolSetting("1.8 mode", "Play a server that fights the 1.8 way: its attacks have no cooldown, so a click "
-                + "never has to wait for the client's charge. Trigger Bot, Auto P Crit, Hit Select, W Tap and Auto Pearl stop waiting for "
-                + "it, and every click counts as a full hit. Modules that need something a 1.8 server doesn't have are switched off and kept "
-                + "off while this is on: Shield Breaker, Crystal Aura, Crystal Guard, Auto Hit Crystal, Anchor Aura, Auto Safe Anchor, Auto "
-                + "Totem, Anti D-Tap and Elytra Fly. Which ones were on is remembered, and they come back when this is turned off. It fits "
-                + "the modules to a 1.8 server's rules; it does not change the game version the client speaks. The module list "
-                + "shows 1.8 while it is on.", false));
-        // a player flipping it should hear what it switched off; loading a config is silent (CombatMode.apply does both)
-        legacyMode.onChange(on -> CombatMode.apply(mc.player != null));
         group("Clicking");
         cpsRange = add(new RangeSetting("CPS", "Click speed range, in clicks per second: the speed wanders between the two ends, so it "
                 + "never holds one rate. Drag either end of the slider to set the slowest and the fastest speed.", 8, 12, 1, 20, 0.5)
@@ -123,11 +111,6 @@ public final class AutoClicker extends Module {
         group("Trigger Bot");
         pauseForTrigger = add(new BoolSetting("Pause for Trigger Bot", "Stop clicking while Trigger Bot has someone in its sights, "
                 + "so its own hit lands instead of being cut short by a spam click.", true));
-    }
-
-    /** Whether 1.8 mode is on: this switch fits the whole client to a server without the 1.9 attack cooldown. */
-    public boolean onePointEight() {
-        return legacyMode.get();
     }
 
     @Override
@@ -159,7 +142,7 @@ public final class AutoClicker extends Module {
         String s = a != null ? String.format(Locale.ROOT, "armed · %s %.2fs", a.name(), a.ticks() * 0.05)
                 : why != null ? why
                 : nextClick == 0 ? null : String.format(Locale.ROOT, "%.1f cps", cps);
-        return CombatMode.mark(s); // the mode is client-wide: show it in the module list while it is on
+        return LegacyMode.mark(s); // the side is client-wide: show it in the module list while it is on
     }
 
     @Override
