@@ -5,10 +5,10 @@ import dev.erebus.client.input.Crosshair;
 import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
 import dev.erebus.client.input.MouseSim;
+import dev.erebus.client.input.ViewHistory;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
 import dev.erebus.client.module.WorldRender;
-import dev.erebus.client.module.combat.crystal.AimSettle;
 import dev.erebus.client.notify.Notifications;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.ColorSetting;
@@ -184,11 +184,6 @@ public abstract class AnchorSequence extends Module {
     private Vec3 backWhere;
     private float startYaw;
     private float startPitch;
-    /** Ticks the crosshair has stayed on the click's target: the player's own mouse movement doesn't reset it. */
-    private final AimSettle settle = new AimSettle();
-    /** The click the settle is counting for, observed every active tick (even while a stage waits). */
-    private BlockPos settleBlock;
-    private Direction settleFace;
     private Crosshair.Aim aim;
     private BlockPos aimBlock;
     private Direction aimFace;
@@ -357,9 +352,6 @@ public abstract class AnchorSequence extends Module {
     @Override
     protected void onEnable() {
         restorePending = false;
-        settle.reset();
-        settleBlock = null;
-        settleFace = null;
         stage = null;
     }
 
@@ -393,9 +385,6 @@ public abstract class AnchorSequence extends Module {
         shieldCheckWaits = 0;
         failedShields.clear();
         aim = null;
-        settle.reset();
-        settleBlock = null;
-        settleFace = null;
     }
 
     /**
@@ -426,8 +415,11 @@ public abstract class AnchorSequence extends Module {
             return;
         }
         if (!sequenceActive()) {
-            if (!InputLock.heldByOther(this)) idleTick();
-            return;
+            if (InputLock.heldByOther(this)) return;
+            idleTick();
+            // a sequence started from idle with no start delay acts in this same tick: a held streak's next anchor goes
+            // down the tick after the last blast is seen, not a tick later
+            if (!sequenceActive() || wait > 0) return;
         }
         // a weak pull turns for longer: credit back the extra time each turning tick takes, so lowering Pull can't
         // make the sequence give up halfway through a turn (Pull 100 adds nothing)
@@ -437,29 +429,14 @@ public abstract class AnchorSequence extends Module {
             abort("timed out");
             return;
         }
-        // a dead player or an open screen can't click: hold the sequence rather than spend it, and start the settle
-        // over, so the first click after the screen can't ride on a count from before it
-        if (mc.player.isDeadOrDying() || mc.screen != null) {
-            settle.reset();
-            return;
-        }
+        // a dead player or an open screen can't click: hold the sequence rather than spend it (ViewHistory breaks its
+        // run of views there too, so the first click after the screen can't ride on views from before it)
+        if (mc.player.isDeadOrDying() || mc.screen != null) return;
         if (wait > 0) {
             wait--;
-            observeSettle();
             return;
         }
         step();
-        observeSettle();
-    }
-
-    /**
-     * One look at the crosshair per active tick, even while a stage waits: the settle counts the ticks the crosshair
-     * has been on the click it is about to make, and a flick away during a delay has to start it over. The count is
-     * read by the next tick's click, so a click is never made on the first tick the crosshair lands.
-     */
-    private void observeSettle() {
-        if (!sequenceActive() || settleBlock == null) return;
-        settle.tick(Crosshair.hits(Crosshair.current(), settleBlock, settleFace));
     }
 
     /** Whether this module's keybind is physically held. */
@@ -611,20 +588,24 @@ public abstract class AnchorSequence extends Module {
                         stage = Stage.DETONATE; // a full block already sits between the blast and you
                         wait = delay(shieldDelay);
                     } else if (!plan.needsSneak()) {
-                        if (placeShield(plan) == Action.AIMING) return;
+                        Action a = placeShield(plan);
+                        if (a == Action.AIMING) return;
+                        if (a == Action.CLICKED) aimAhead(anchorPos, plan.pos());
                         stage = Stage.SHIELD_CHECK;
                         wait = 0;
                     } else {
-                        // crouch first: the server only sees it after this tick's input, so the click comes later
+                        // crouch first: the server only sees it after this tick's input, so the click comes later. The
+                        // turn to the shield spot starts in this same pass (the click itself waits for the crouch)
                         pressSneak();
                         pendingShield = plan;
                         stage = Stage.SNEAK_PLACE;
                         wait = 0;
-                        return;
                     }
                 }
                 case SNEAK_PLACE -> {
-                    if (placeShield(pendingShield) == Action.AIMING) return;
+                    Action a = placeShield(pendingShield);
+                    if (a == Action.AIMING) return;
+                    if (a == Action.CLICKED) aimAhead(anchorPos, pendingShield.pos());
                     pendingShield = null;
                     // stay crouched until the click has been sent: the game sends it in this tick's input step, before
                     // the crouch state of this tick, so letting go next tick reaches the server after the click
@@ -788,15 +769,8 @@ public abstract class AnchorSequence extends Module {
             InputSim.selectSlot(slot);
             swapTick = ticksRunning;
         }
-        if (!block.equals(settleBlock) || face != settleFace) {
-            // a new click target: the settle belongs to the one it was counting
-            settleBlock = block;
-            settleFace = face;
-            settle.reset();
-        }
         boolean onIt = Crosshair.hits(Crosshair.current(), block, face);
         if (!onIt || MouseSim.overshooting()) {
-            settle.reset(); // the crosshair left the target: the settle belongs to the aim it was on
             boolean sameTarget = block.equals(aimBlock) && face == aimFace;
             if (aim == null || !sameTarget || !Crosshair.hits(aim.yaw(), aim.pitch(), block, face)) {
                 aim = Crosshair.solve(block, face, aimMode(), edgeMargin.get());
@@ -809,10 +783,12 @@ public abstract class AnchorSequence extends Module {
             MouseSim.aim(aim.yaw(), aim.pitch(), profile(), false, pull.get() / 100.0);
             return Action.AIMING;
         }
-        // on target: the mouse is the player's again, and the settle counts the crosshair staying on the target, not
-        // the camera holding perfectly still: tracking with small movements is still aiming at the same face
+        // on target: the mouse is the player's again. The settle asks whether the views the server already has were on
+        // this target too, not whether the camera held perfectly still (tracking with small movements is still aiming
+        // at the same face), and not since when this block has been the target: the anchor placed a tick ago is
+        // charged at once when the camera that placed it hasn't moved
         if (MouseSim.active() && !MouseSim.returning()) MouseSim.stop();
-        if (!settle.ready(settleTicks.intValue())) return Action.AIMING;
+        if (!ViewHistory.settled(block, face, settleTicks.intValue())) return Action.AIMING;
         if (swapDelay.intValue() > 0 && (InputSim.selectedSlot() != slot || ticksRunning - swapTick < swapDelay.intValue())) return Action.AIMING;
         if (sneaking) {
             // the crouch has to still be there: a screen opening (which lets go of every key) or the player letting go
@@ -832,6 +808,22 @@ public abstract class AnchorSequence extends Module {
         actedThisTick = true;
         aim = null;
         return Action.CLICKED;
+    }
+
+    /**
+     * Starts the turn to the next click's view as soon as this tick's click is queued, instead of on the next tick. The
+     * click goes out in this tick's key step with the view the camera has now (the camera only turns in the frames
+     * after the tick), so turning straight away costs it nothing and the next click is a tick or two sooner. The view
+     * is solved with {@code shield} counted as solid: that block goes down with this click, and a view through it
+     * would have to be turned again.
+     */
+    private void aimAhead(BlockPos block, BlockPos shield) {
+        Crosshair.Aim next = Crosshair.solve(block, null, aimMode(), edgeMargin.get(), 0, shield);
+        if (next == null) return; // the next stage solves (and reports) it the usual way
+        aim = next;
+        aimBlock = block;
+        aimFace = null;
+        MouseSim.aim(next.yaw(), next.pitch(), profile(), false, pull.get() / 100.0);
     }
 
     private Action placeAnchor() {
