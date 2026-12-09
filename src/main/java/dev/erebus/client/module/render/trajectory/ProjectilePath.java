@@ -7,34 +7,43 @@ import java.util.Arrays;
  * through {@link World}, so the flight itself can be tested on its own.
  *
  * <ul>
- * <li>Arrows (from a bow or crossbow) keep 60% of their speed before the move when their cached water state is wet,
- * lose 1% after the move when it is dry, and then lose 0.05 of vertical speed ({@code AbstractArrow.tick}).</li>
- * <li>A trident flies like an arrow, but keeps 99% of its speed in water ({@code ThrownTrident.getWaterInertia}).</li>
- * <li>Thrown items (pearls, snowballs, eggs, potions, experience bottles) lose 0.03 of vertical speed, then 1% of
- * their speed (20% in water), then move ({@code ThrowableProjectile.tick}).</li>
- * <li>A wind charge has no gravity: it loses 5% of its speed (20% in water) and moves
- * ({@code AbstractHurtingProjectile.tick}).</li>
+ * <li>Arrows and tridents move by the speed they started the tick with, then keep 99% of it when their cached water
+ * state is dry (60% for an arrow, 99% for a trident when it is wet), then lose 0.05 of vertical speed
+ * ({@code AbstractArrow.tick}: the water inertia is applied to the stored speed before the move, but the move and its
+ * block clip use the speed read at the top of the tick, so in water it only shows from the next move on).</li>
+ * <li>Thrown items lose their gravity from the vertical speed (0.03 for pearls, snowballs and eggs, 0.05 for potions,
+ * 0.07 for experience bottles), then keep 99% of their speed (80% in water), then move
+ * ({@code ThrowableProjectile.tick}, {@code AbstractThrownPotion.getDefaultGravity},
+ * {@code ThrownExperienceBottle.getDefaultGravity}).</li>
+ * <li>A wind charge has no gravity, no acceleration and an inertia of 1 in air and water alike: it flies straight at
+ * its launch speed ({@code AbstractWindCharge.getInertia}/{@code getLiquidInertia}, {@code accelerationPower = 0}).</li>
  * <li>Every projectile but a wind charge starts 0.1 below the thrower's eyes; a wind charge starts at the eyes
  * ({@code ThrowableItemProjectile}, {@code AbstractArrow} and {@code WindChargeItem} spawn positions).</li>
  * <li>The thrower's own movement is added to the launch, the way {@code Projectile.shootFromRotation} adds it: the
- * horizontal part always, the vertical part only when the thrower is airborne.</li>
+ * horizontal part always, the vertical part only when the thrower is airborne. A crossbow doesn't add it: it calls
+ * {@code Projectile.shoot} with the view vector directly ({@code CrossbowItem.shootProjectile}).</li>
  * <li>Water is the state the game cached at the end of the previous tick ({@code Entity.isInWater}), not the point
  * the projectile is passing through: a newly spawned projectile uses air drag on its first tick, and the tick that
  * enters or leaves water still uses the state from before the move ({@code Projectile.tick} updates it in
- * {@code Entity.baseTick} at the end of the tick).</li>
+ * {@code Entity.baseTick} at the end of the tick). It is read for the projectile's whole box, as
+ * {@code Entity.updateFluidHeightAndDoFluidPushing} reads it.</li>
  * </ul>
  */
 public final class ProjectilePath {
     /** The kinds of flight the items in hand use. */
     public enum Kind {
-        /** A bow's or crossbow's arrow. */
-        ARROW(0.05, 0.99, 0.6, 0.1, true),
-        /** A thrown trident: an arrow with its own (much lower) water inertia. */
-        TRIDENT(0.05, 0.99, 0.99, 0.1, true),
-        /** A thrown item, potion or experience bottle. */
-        THROWABLE(0.03, 0.99, 0.8, 0.1, false),
-        /** A wind charge: no gravity, and 5% drag. */
-        WIND_CHARGE(0, 0.95, 0.8, 0, false);
+        /** A bow's or crossbow's arrow ({@code AbstractArrow}: gravity 0.05, water inertia 0.6; 0.5 wide). */
+        ARROW(0.05, 0.99, 0.6, 0.1, 0.5, true),
+        /** A thrown trident: an arrow with a water inertia of 0.99 ({@code ThrownTrident.getWaterInertia}). */
+        TRIDENT(0.05, 0.99, 0.99, 0.1, 0.5, true),
+        /** An ender pearl, snowball or egg ({@code ThrowableProjectile}: gravity 0.03; 0.25 wide). */
+        THROWABLE(0.03, 0.99, 0.8, 0.1, 0.25, false),
+        /** A splash or lingering potion ({@code AbstractThrownPotion.getDefaultGravity}: 0.05). */
+        POTION(0.05, 0.99, 0.8, 0.1, 0.25, false),
+        /** An experience bottle ({@code ThrownExperienceBottle.getDefaultGravity}: 0.07). */
+        EXPERIENCE_BOTTLE(0.07, 0.99, 0.8, 0.1, 0.25, false),
+        /** A wind charge: no gravity and no drag, in air or water ({@code AbstractWindCharge}; 0.3125 wide). */
+        WIND_CHARGE(0, 1, 1, 0, 0.3125, false);
 
         /** Vertical speed lost each tick, in blocks a tick. */
         public final double gravity;
@@ -44,14 +53,17 @@ public final class ProjectilePath {
         public final double waterDrag;
         /** How far below the thrower's eyes the projectile starts. */
         public final double spawnDrop;
+        /** The entity's width and height (its box is a cube standing on its position). */
+        public final double size;
         /** Arrows move, then drag; thrown items drag, then move. */
         private final boolean movesFirst;
 
-        Kind(double gravity, double airDrag, double waterDrag, double spawnDrop, boolean movesFirst) {
+        Kind(double gravity, double airDrag, double waterDrag, double spawnDrop, double size, boolean movesFirst) {
             this.gravity = gravity;
             this.airDrag = airDrag;
             this.waterDrag = waterDrag;
             this.spawnDrop = spawnDrop;
+            this.size = size;
             this.movesFirst = movesFirst;
         }
     }
@@ -64,8 +76,12 @@ public final class ProjectilePath {
          */
         double hit(double fx, double fy, double fz, double tx, double ty, double tz);
 
-        /** Whether this point is in water. */
-        boolean water(double x, double y, double z);
+        /**
+         * Whether a projectile with this box counts as in water: a water block the box overlaps has its surface at or
+         * above the box's bottom ({@code Entity.updateFluidHeightAndDoFluidPushing}). The box is already deflated by
+         * 0.001 as the game deflates it.
+         */
+        boolean water(double minX, double minY, double minZ, double maxX, double maxY, double maxZ);
     }
 
     /**
@@ -180,26 +196,21 @@ public final class ProjectilePath {
         boolean wet = startWet; // a new projectile starts clear: it hasn't updated it yet
         for (int tick = 1; tick <= max; tick++) {
             if (kind.movesFirst) {
-                // water drag before the move while the cached state is wet; air drag after it while it is dry
-                if (wet) {
-                    vx *= kind.waterDrag;
-                    vy *= kind.waterDrag;
-                    vz *= kind.waterDrag;
-                }
+                // the move uses the speed read at the top of the tick: the water inertia the game applies first only
+                // changes the stored speed, so whichever drag the cached state picks lands after this move
                 double nx = x + vx, ny = y + vy, nz = z + vz;
                 double hit = world.hit(x, y, z, nx, ny, nz);
                 if (hit >= 0) return landed(path, points, tick, x, y, z, vx, vy, vz, hit);
                 x = nx;
                 y = ny;
                 z = nz;
-                if (!wet) {
-                    vx *= kind.airDrag;
-                    vy *= kind.airDrag;
-                    vz *= kind.airDrag;
-                }
+                double drag = wet ? kind.waterDrag : kind.airDrag;
+                vx *= drag;
+                vy *= drag;
+                vz *= drag;
                 vy -= kind.gravity;
             } else {
-                // fall and slow down first, then move (the wind charge skips the fall)
+                // fall and slow down first, then move (the wind charge has neither)
                 vy -= kind.gravity;
                 double drag = wet ? kind.waterDrag : kind.airDrag;
                 vx *= drag;
@@ -216,7 +227,9 @@ public final class ProjectilePath {
             path[points * 3 + 1] = y;
             path[points * 3 + 2] = z;
             points++;
-            wet = world.water(x, y, z); // for the next tick, as the game updates it at the end of this one
+            // for the next tick, as the game updates it at the end of this one: the box standing on the position
+            double half = kind.size / 2 - 0.001;
+            wet = world.water(x - half, y + 0.001, z - half, x + half, y + kind.size - 0.001, z + half);
         }
         return new Flight(Arrays.copyOf(path, points * 3), max, false);
     }

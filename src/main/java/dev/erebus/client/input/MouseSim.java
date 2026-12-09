@@ -294,9 +294,7 @@ public final class MouseSim {
 
     /** Degrees the camera turns for one mouse count, given the current sensitivity (and spyglass). */
     public static double degreesPerCount() {
-        double s = Minecraft.getInstance().options.sensitivity().get() * 0.6 + 0.2;
-        double f = s * s * s;
-        return (scoping() ? f : f * 8.0) * 0.15;
+        return MouseCounts.degreesPerCount(Minecraft.getInstance().options.sensitivity().get(), scoping());
     }
 
     /**

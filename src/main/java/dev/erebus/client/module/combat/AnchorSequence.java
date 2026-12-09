@@ -22,7 +22,6 @@ import net.minecraft.gizmos.GizmoStyle;
 import net.minecraft.gizmos.Gizmos;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -41,6 +40,7 @@ import net.minecraft.world.level.block.CaveVinesPlantBlock;
 import net.minecraft.world.level.block.ComposterBlock;
 import net.minecraft.world.level.block.CraftingTableBlock;
 import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.DragonEggBlock;
 import net.minecraft.world.level.block.EntityBlock;
 import net.minecraft.world.level.block.FallingBlock;
 import net.minecraft.world.level.block.FenceGateBlock;
@@ -164,6 +164,8 @@ public abstract class AnchorSequence extends Module {
     private int chargeAttempts;
     private int detonateAttempts;
     private int detonateTick;
+    /** The anchor's charges when the last detonate click went out, to tell a click that charged it from a dropped one. */
+    private int detonateCharges;
     private int placeChecks;
     private boolean chargeClicked;
     private BlockPos chargeFacePos;
@@ -396,6 +398,14 @@ public abstract class AnchorSequence extends Module {
         settleFace = null;
     }
 
+    /**
+     * A tick with no world (the title screen, a disconnect, the loading screen between worlds). A one-shot sequence
+     * ends with it; a module meant to stay on overrides this to drop only what belonged to the old world.
+     */
+    protected void withoutWorld() {
+        setEnabled(false, false);
+    }
+
     public final boolean sequenceActive() {
         return stage != null && stage != Stage.DONE;
     }
@@ -404,7 +414,7 @@ public abstract class AnchorSequence extends Module {
     public void onPreTick() {
         if (mc.player == null || mc.level == null) {
             if (sequenceActive()) endSequence(false);
-            setEnabled(false, false);
+            withoutWorld();
             return;
         }
         if (sequenceActive() && InputLock.lost(this)) { // something the player triggered took the hands over
@@ -557,7 +567,10 @@ public abstract class AnchorSequence extends Module {
                         case CLICKED -> {
                             chargeAttempts++;
                             stage = Stage.SHIELD;
-                            wait = Math.max(1, delay(chargeDelay)); // the result is checked on a later tick
+                            // the result is checked from the next tick on (this tick's click ends the pass): the game
+                            // predicts the charge, or the glowstone placed instead, as it sends the click
+                            // (MC MultiPlayerGameMode.java:345, RespawnAnchorBlock.java:82), so no extra tick is needed
+                            wait = delay(chargeDelay);
                         }
                     }
                 }
@@ -613,8 +626,10 @@ public abstract class AnchorSequence extends Module {
                 case SNEAK_PLACE -> {
                     if (placeShield(pendingShield) == Action.AIMING) return;
                     pendingShield = null;
-                    stage = Stage.UNSNEAK; // stay crouched until the click has been handled
-                    wait = 1;
+                    // stay crouched until the click has been sent: the game sends it in this tick's input step, before
+                    // the crouch state of this tick, so letting go next tick reaches the server after the click
+                    stage = Stage.UNSNEAK;
+                    wait = 0;
                 }
                 case UNSNEAK -> {
                     releaseSneak();
@@ -660,16 +675,22 @@ public abstract class AnchorSequence extends Module {
                             return;
                         }
                     }
+                    BlockState before = mc.level.getBlockState(anchorPos);
+                    boolean fillsInstead = offhandCharges(before);
                     switch (detonate()) {
                         case REFUSED, AIMING -> {
                             return;
                         }
                         case CLICKED -> {
-                            detonateAttempts++;
+                            // with glowstone in the offhand and room for more charge, the click charges the anchor
+                            // instead of setting it off (MC RespawnAnchorBlock.java:86-89: the main hand passes, then the
+                            // offhand's glowstone is used on it): that isn't a failed detonate
+                            if (!fillsInstead) detonateAttempts++;
+                            detonateCharges = before.getValue(BlockStateProperties.RESPAWN_ANCHOR_CHARGES);
                             rememberBack(visualTarget()); // the blast is going out: this is where the move starts
                             stage = Stage.VERIFY; // the anchor only disappears once the explosion reaches us
                             detonateTick = ticksRunning;
-                            wait = 1;
+                            wait = 0; // checked from the next tick on
                         }
                     }
                 }
@@ -679,8 +700,14 @@ public abstract class AnchorSequence extends Module {
                         finish();
                         return;
                     }
+                    // that click charged it (offhand glowstone): click again at once, the last fill included, so the click
+                    // on the full anchor that sets it off doesn't wait out Detonate retry
+                    if (mc.player.getOffhandItem().is(Items.GLOWSTONE)
+                            && state.getValue(BlockStateProperties.RESPAWN_ANCHOR_CHARGES) > detonateCharges) {
+                        stage = Stage.DETONATE; // in this same pass: no click has gone out this tick
+                        break;
+                    }
                     if (ticksRunning - detonateTick < verifyDelay.intValue()) { // checked every tick, retried only after a while
-                        wait = 1;
                         return;
                     }
                     if (detonateAttempts >= detonateRetries.intValue()) {
@@ -705,7 +732,7 @@ public abstract class AnchorSequence extends Module {
                             case CLICKED -> {
                                 chargeAttempts++;
                                 stage = Stage.DETONATE;
-                                wait = Math.max(1, delay(chargeDelay));
+                                wait = delay(chargeDelay);
                                 return;
                             }
                         }
@@ -968,13 +995,37 @@ public abstract class AnchorSequence extends Module {
         standTick = ticksRunning;
     }
 
+    /**
+     * Stands up if crouched and says whether the stand has lasted Stand delay ticks. Asked again every tick: the
+     * crouch state is sent in the tick it changes, before the next tick's click, so Stand delay 1 is one tick.
+     */
     private boolean readyStanding() {
         if (InputSim.sneakKeyDown() || mc.player.isShiftKeyDown()) standUp();
-        if (ticksRunning - standTick < standDelay.intValue()) {
-            wait = 1;
-            return false;
+        return ticksRunning - standTick >= standDelay.intValue();
+    }
+
+    /**
+     * Whether a detonate click on this anchor (never with glowstone in the main hand) would charge it instead of
+     * setting it off: glowstone in the offhand while it has room for more charge.
+     */
+    private boolean offhandCharges(BlockState state) {
+        return state.is(Blocks.RESPAWN_ANCHOR) && AnchorUse.of(false, mc.player.getOffhandItem().is(Items.GLOWSTONE),
+                state.getValue(BlockStateProperties.RESPAWN_ANCHOR_CHARGES)) == AnchorUse.CHARGE;
+    }
+
+    /**
+     * What a standing use click on a respawn anchor outside the Nether does, by the game's rule (MC
+     * RespawnAnchorBlock.java:81-101, 126-128): glowstone charges it while it has fewer than 4 charges, from the main
+     * hand, or from the offhand when the main hand holds anything else (the main hand passes the click on to it). Any
+     * other click sets a charged anchor off and does nothing to an empty one. Pure, for the tests.
+     */
+    enum AnchorUse {
+        CHARGE, EXPLODE, NOTHING;
+
+        static AnchorUse of(boolean mainHandGlowstone, boolean offhandGlowstone, int charges) {
+            if (charges < 4 && (mainHandGlowstone || offhandGlowstone)) return CHARGE;
+            return charges > 0 ? EXPLODE : NOTHING;
         }
-        return true;
     }
 
     private void releaseSneak() {
@@ -1276,11 +1327,16 @@ public abstract class AnchorSequence extends Module {
         return state.isAir() || (state.canBeReplaced() && state.getFluidState().isEmpty());
     }
 
-    /** Any living entity or crystal whose hitbox overlaps this block (a block can't be placed there). */
+    /**
+     * Any entity whose hitbox overlaps this block in a way that stops a block going there, by the game's own rule
+     * (MC CollisionGetter.java:31-33, EntityGetter.java:33-41): every non-spectator entity that blocks building and
+     * isn't removed. That is living entities (a dying one too, until it's removed), end crystals, boats, minecarts,
+     * primed TNT and falling blocks, but not a marker armor stand, items or arrows.
+     */
     protected final boolean blockedByEntity(BlockPos pos) {
         AABB box = new AABB(pos);
         for (Entity e : mc.level.getEntities((Entity) null, box.inflate(1.0),
-                entity -> entity.isAlive() && !entity.isSpectator() && (entity instanceof LivingEntity || entity instanceof EndCrystal))) {
+                entity -> !entity.isRemoved() && entity.blocksBuilding && !entity.isSpectator())) {
             if (e.getBoundingBox().intersects(box)) return true;
         }
         return false;
@@ -1307,7 +1363,7 @@ public abstract class AnchorSequence extends Module {
     /**
      * Blocks whose right-click does something other than letting you place against them: containers, doors, levers,
      * crafting stations, beds, cake, berry bushes and glow berries (which get harvested), toggling redstone parts,
-     * and anchors.
+     * anchors, and the dragon egg (which teleports away, MC DragonEggBlock.java:38-40).
      */
     public static boolean isClickable(BlockState state) {
         Block b = state.getBlock();
@@ -1317,7 +1373,7 @@ public abstract class AnchorSequence extends Module {
                 || b instanceof CakeBlock || b instanceof CraftingTableBlock || b instanceof AnvilBlock || b instanceof GrindstoneBlock
                 || b instanceof StonecutterBlock || b instanceof LoomBlock || b instanceof CartographyTableBlock || b instanceof BedBlock
                 || b instanceof NoteBlock || b instanceof RepeaterBlock || b instanceof FlowerPotBlock || b instanceof ComposterBlock
-                || b instanceof RedStoneWireBlock;
+                || b instanceof RedStoneWireBlock || b instanceof DragonEggBlock;
     }
 
     private int findDetonateSlot() {

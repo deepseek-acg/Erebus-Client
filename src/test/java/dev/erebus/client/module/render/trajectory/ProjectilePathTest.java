@@ -15,7 +15,7 @@ class ProjectilePathTest {
         }
 
         @Override
-        public boolean water(double x, double y, double z) {
+        public boolean water(double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
             return false;
         }
     };
@@ -27,7 +27,7 @@ class ProjectilePathTest {
         }
 
         @Override
-        public boolean water(double x, double y, double z) {
+        public boolean water(double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
             return true;
         }
     };
@@ -93,13 +93,53 @@ class ProjectilePathTest {
     }
 
     @Test
-    void windChargeFliesFlat() {
-        ProjectilePath.Flight flight = ProjectilePath.fly(0, 0, 0, new double[]{0, 0, 1.5}, 2,
-                ProjectilePath.Kind.WIND_CHARGE, AIR);
-        double[] p = flight.path();
-        assertEquals(1.425, p[5], 1e-9, "5% drag before the move");
-        assertEquals(0, p[4], 1e-12, "no gravity");
-        assertEquals(2.77875, p[8], 1e-9);
+    void windChargeFliesStraightAtItsLaunchSpeed() {
+        // AbstractWindCharge: inertia 1 in air and water, acceleration 0, no gravity
+        for (ProjectilePath.World world : new ProjectilePath.World[]{AIR, WET}) {
+            ProjectilePath.Flight flight = ProjectilePath.fly(0, 0, 0, new double[]{0, 0, 1.5}, 3,
+                    ProjectilePath.Kind.WIND_CHARGE, world);
+            double[] p = flight.path();
+            assertEquals(1.5, p[5], 1e-12, "no drag");
+            assertEquals(0, p[4], 1e-12, "no gravity");
+            assertEquals(4.5, p[11], 1e-12, "water doesn't slow it either");
+        }
+    }
+
+    @Test
+    void potionsAndBottlesFallFasterThanPearls() {
+        // ThrowableProjectile 0.03, AbstractThrownPotion 0.05, ThrownExperienceBottle 0.07: fall, then 1% drag
+        double[] pearl = ProjectilePath.fly(0, 0, 0, new double[]{0, 0, 0}, 1, ProjectilePath.Kind.THROWABLE, AIR).path();
+        double[] potion = ProjectilePath.fly(0, 0, 0, new double[]{0, 0, 0}, 1, ProjectilePath.Kind.POTION, AIR).path();
+        double[] bottle = ProjectilePath.fly(0, 0, 0, new double[]{0, 0, 0}, 1, ProjectilePath.Kind.EXPERIENCE_BOTTLE, AIR).path();
+        assertEquals(-0.0297, pearl[4], 1e-12);
+        assertEquals(-0.0495, potion[4], 1e-12);
+        assertEquals(-0.0693, bottle[4], 1e-12);
+    }
+
+    @Test
+    void theWaterQueryIsTheProjectilesBox() {
+        // Entity.updateFluidHeightAndDoFluidPushing reads the box, deflated by 0.001: an arrow's is 0.5 wide and tall
+        double[][] asked = new double[1][];
+        ProjectilePath.World record = new ProjectilePath.World() {
+            @Override
+            public double hit(double fx, double fy, double fz, double tx, double ty, double tz) {
+                return -1;
+            }
+
+            @Override
+            public boolean water(double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
+                asked[0] = new double[]{minX, minY, minZ, maxX, maxY, maxZ};
+                return false;
+            }
+        };
+        ProjectilePath.fly(0, 0, 0, new double[]{0, 0, 1}, 1, ProjectilePath.Kind.ARROW, record);
+        double[] b = asked[0];
+        assertEquals(-0.249, b[0], 1e-12);
+        assertEquals(0.001, b[1], 1e-12);
+        assertEquals(0.751, b[2], 1e-12);
+        assertEquals(0.249, b[3], 1e-12);
+        assertEquals(0.499, b[4], 1e-12);
+        assertEquals(1.249, b[5], 1e-12);
     }
 
     @Test
@@ -112,12 +152,15 @@ class ProjectilePathTest {
     }
 
     @Test
-    void waterStartsSlowingAnArrowOnItsSecondTick() {
-        ProjectilePath.Flight flight = ProjectilePath.fly(0, 0, 0, new double[]{0, 0, 1}, 2,
+    void waterSlowsAnArrowFromItsThirdMove() {
+        // AbstractArrow.tick: the water inertia is applied to the stored speed, but the move uses the speed read at
+        // the top of the tick, so the first wet tick still moves at the speed the air drag left
+        ProjectilePath.Flight flight = ProjectilePath.fly(0, 0, 0, new double[]{0, 0, 1}, 3,
                 ProjectilePath.Kind.ARROW, WET);
         double[] p = flight.path();
         assertEquals(1, p[5], 1e-12, "the first move is at full speed");
-        assertEquals(1.594, p[8], 1e-9, "the second tick keeps 40% before its move");
+        assertEquals(1.99, p[8], 1e-9, "the second (first wet) tick moves at 99%");
+        assertEquals(2.584, p[11], 1e-9, "the third moves at 60% of that");
     }
 
     @Test
@@ -130,15 +173,16 @@ class ProjectilePathTest {
             }
 
             @Override
-            public boolean water(double x, double y, double z) {
-                return z >= 1;
+            public boolean water(double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
+                return (minZ + maxZ) / 2 >= 1;
             }
         };
-        ProjectilePath.Flight flight = ProjectilePath.fly(0, 0, 0, new double[]{0, 0, 1}, 2,
+        ProjectilePath.Flight flight = ProjectilePath.fly(0, 0, 0, new double[]{0, 0, 1}, 3,
                 ProjectilePath.Kind.ARROW, entering);
         double[] p = flight.path();
         assertEquals(1, p[5], 1e-12, "no water drag on the move that enters the water");
-        assertEquals(1.594, p[8], 1e-9, "the next tick is in water and keeps 40%");
+        assertEquals(1.99, p[8], 1e-9, "the air drag of the entering tick, then a wet tick");
+        assertEquals(2.584, p[11], 1e-9, "whose 60% shows in the move after it");
     }
 
     @Test
@@ -151,24 +195,26 @@ class ProjectilePathTest {
             }
 
             @Override
-            public boolean water(double x, double y, double z) {
-                return z < 1.2;
+            public boolean water(double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
+                return (minZ + maxZ) / 2 < 1.2;
             }
         };
-        ProjectilePath.Flight flight = ProjectilePath.fly(0, 0, 0, new double[]{0, 0, 0.8}, 2,
+        ProjectilePath.Flight flight = ProjectilePath.fly(0, 0, 0, new double[]{0, 0, 0.8}, 3,
                 ProjectilePath.Kind.ARROW, leaving);
         double[] p = flight.path();
         assertEquals(0.8, p[5], 1e-12, "the first move is dry, then 1% drag");
-        assertEquals(1.2752, p[8], 1e-9, "the leaving tick keeps 60% and gets no 1%");
+        assertEquals(1.592, p[8], 1e-9, "the leaving tick moves at 99%, then keeps 60% and gets no 1%");
+        assertEquals(2.0672, p[11], 1e-9, "so the move after it is at 0.792 * 0.6");
     }
 
     @Test
     void tridentKeepsItsSpeedInWater() {
-        ProjectilePath.Flight flight = ProjectilePath.fly(0, 0, 0, new double[]{0, 0, 1.5}, 2,
+        ProjectilePath.Flight flight = ProjectilePath.fly(0, 0, 0, new double[]{0, 0, 1.5}, 3,
                 ProjectilePath.Kind.TRIDENT, WET);
         double[] p = flight.path();
         assertEquals(1.5, p[5], 1e-12, "the first move is at full speed");
-        assertEquals(2.97015, p[8], 1e-9, "a trident keeps 99% in water");
+        assertEquals(2.985, p[8], 1e-9, "the first wet tick still moves at the air-dragged speed");
+        assertEquals(1.5 * 0.99 * 0.99, p[11] - p[8], 1e-9, "a trident keeps 99% in water");
     }
 
     @Test
@@ -180,7 +226,7 @@ class ProjectilePathTest {
             }
 
             @Override
-            public boolean water(double x, double y, double z) {
+            public boolean water(double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
                 return false;
             }
         };
@@ -192,7 +238,7 @@ class ProjectilePathTest {
         assertEquals(9, p.length, "start, the first tick and the impact");
         assertEquals(0, p[6], 1e-12);
         assertEquals(0, p[7], 1e-12);
-        assertEquals(1.40125, p[8], 1e-9);
+        assertEquals(1.5, p[8], 1e-9, "half of the second move");
     }
 
     @Test

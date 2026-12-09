@@ -39,22 +39,18 @@ class PlaceRulesMathTest {
     }
 
     @Test
-    void onlyABodyInTheColumnBlocksThePlacement() {
+    void aBodyBesideTheBaseIsInsideTheCrystal() {
         AABB onEast = new AABB(1.2, 65, 0.2, 1.8, 66.8, 0.8); // standing on the block east of the base
+        AABB diagonal = new AABB(1.2, 65, 1.2, 1.8, 66.8, 1.8); // standing on the block east and south of it
         AABB onBase = new AABB(0.2, 65, 0.2, 0.8, 66.8, 0.8);
-        AABB besideButTall = new AABB(1.2, 67.2, 0.2, 1.8, 69.0, 0.8); // above the crystal's top
-        assertFalse(PlaceRules.crystalColumn(BASE).intersects(onEast), "a player beside the base is outside the column the game checks");
-        assertFalse(PlaceRules.crystalColumn(BASE).intersects(besideButTall), "nor one standing above its top");
-        assertTrue(PlaceRules.crystalColumn(BASE).intersects(onBase), "a body on the base fills the column");
-    }
-
-    @Test
-    void theColumnCheckJudgesTheTargetsPredictedBoxes() {
-        AABB beside = new AABB(1.2, 65, 0.2, 1.8, 66.8, 0.8); // standing on the block east of the base
-        AABB onBase = new AABB(0.2, 65, 0.2, 0.8, 66.8, 0.8);
-        assertTrue(PlaceRules.columnClear(BASE, List.of(), null, null, List.of(beside)),
-                "a predicted body beside the base doesn't fill its column; the crystal may reach into its hitbox");
-        assertFalse(PlaceRules.columnClear(BASE, List.of(), null, null, List.of(onBase)),
-                "a predicted body on the base fills the column, and the server would refuse the crystal");
+        AABB twoAway = new AABB(2.2, 65, 0.2, 2.8, 66.8, 0.8); // standing two blocks east
+        AABB above = new AABB(0.2, 67.2, 0.2, 0.8, 69.0, 0.8);
+        assertFalse(PlaceRules.crystalBoxClear(BASE, List.of(onEast)), "a player on the next block is inside the crystal");
+        assertFalse(PlaceRules.crystalBoxClear(BASE, List.of(diagonal)), "a diagonal neighbour is inside it too");
+        assertFalse(PlaceRules.crystalBoxClear(BASE, List.of(onBase)), "standing on the base is inside it");
+        assertFalse(PlaceRules.crystalBoxClear(BASE, List.of(twoAway, onEast)), "one body in the box is enough");
+        assertTrue(PlaceRules.crystalBoxClear(BASE, List.of(twoAway)), "two blocks away is out of its reach");
+        assertTrue(PlaceRules.crystalBoxClear(BASE, List.of(above)), "standing above the crystal's top is clear");
+        assertTrue(PlaceRules.crystalBoxClear(BASE, List.of()), "no bodies is clear");
     }
 }

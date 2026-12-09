@@ -36,6 +36,10 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.tags.FluidTags;
+import net.minecraft.util.Mth;
+import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.entity.projectile.throwableitemprojectile.AbstractThrownPotion;
+import net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownExperienceBottle;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -53,10 +57,15 @@ public final class Trajectory extends Module {
     /**
      * A projectile ready (or, dimmed, previewed) in a player's hands.
      *
-     * @param fan the multishot angle this arrow leaves at, 0 for a shot on the crosshair
+     * @param fan     the multishot angle this arrow leaves at, 0 for a shot on the crosshair
+     * @param carries whether the thrower's own movement is added to the launch: everything thrown through
+     *                {@code Projectile.shootFromRotation}, not a crossbow
      */
     private record Shot(ProjectilePath.Kind kind, double speed, float pitchOffset, float fan, float alpha,
-                        String label) {
+                        String label, boolean carries) {
+        Shot(ProjectilePath.Kind kind, double speed, float pitchOffset, float fan, float alpha, String label) {
+            this(kind, speed, pitchOffset, fan, alpha, label, true);
+        }
     }
 
     /** The first thing a flight hits: the path cut at the hit, and the entity when it is one (null for a block). */
@@ -66,9 +75,18 @@ public final class Trajectory extends Module {
     /** How far around an entity's box a projectile can still hit it (its largest margin). */
     private static final double ENTITY_MAX_MARGIN = 0.3;
     private static final int RING_SEGMENTS = 24;
+    /** A full draw's arrow speed: power times 3 (MC BowItem.java:41). */
     private static final double BOW_SPEED = 3;
+    /** A release below this power shoots nothing (MC BowItem.java:36). */
+    private static final double BOW_MIN_POWER = 0.1;
+    /** MC CrossbowItem.java:43 (ARROW_POWER). */
     private static final double CROSSBOW_SPEED = 3.15;
+    /** MC TridentItem.java:81. */
     private static final double TRIDENT_SPEED = 2.5;
+    /** A trident let go sooner than this many ticks into the charge isn't thrown (MC TridentItem.java:65). */
+    private static final int TRIDENT_MIN_TICKS = 10;
+    /** How bright a preview of a shot that isn't ready yet is drawn. */
+    private static final float PREVIEW_ALPHA = 0.55f;
     /** How far around you projectiles already in the air are looked for. */
     private static final double FLIGHT_SCAN = 192;
 
@@ -150,10 +168,16 @@ public final class Trajectory extends Module {
     /** One of a shooter's shots: its launch, its arc and where it lands. {@code dim} fades a shot that isn't yours. */
     private void shoot(Player shooter, Shot shot, float partial, float dim) {
         Vec3 eye = shooter.getEyePosition(partial).add(0, -shot.kind().spawnDrop, 0);
-        // the server adds the movement of our last move packet; the position change is that movement
+        // the server adds the movement of the shooter's last move packet; the position change is that movement. A
+        // crossbow's arrow doesn't get it (MC CrossbowItem.java:122 shoots along the view vector with Projectile.shoot)
+        double mx = 0, my = 0, mz = 0;
+        if (shot.carries()) {
+            mx = shooter.getX() - shooter.xo;
+            my = shooter.getY() - shooter.yo;
+            mz = shooter.getZ() - shooter.zo;
+        }
         double[] velocity = ProjectilePath.launch(shooter.getViewYRot(partial), shooter.getViewXRot(partial),
-                shot.pitchOffset(), shot.fan(), shot.speed(), shooter.getX() - shooter.xo, shooter.getY() - shooter.yo,
-                shooter.getZ() - shooter.zo, shooter.onGround());
+                shot.pitchOffset(), shot.fan(), shot.speed(), mx, my, mz, shooter.onGround());
         flight(shot.kind(), eye, velocity, false, shooter, null, shot.alpha() * dim);
     }
 
@@ -197,6 +221,8 @@ public final class Trajectory extends Module {
         if (e instanceof ThrownTrident) return ProjectilePath.Kind.TRIDENT;
         if (e instanceof AbstractArrow) return ProjectilePath.Kind.ARROW;
         if (e instanceof WindCharge) return ProjectilePath.Kind.WIND_CHARGE;
+        if (e instanceof AbstractThrownPotion) return ProjectilePath.Kind.POTION;
+        if (e instanceof ThrownExperienceBottle) return ProjectilePath.Kind.EXPERIENCE_BOTTLE;
         return ProjectilePath.Kind.THROWABLE;
     }
 
@@ -214,13 +240,15 @@ public final class Trajectory extends Module {
         ItemStack using = p.isUsingItem() ? p.getUseItem() : ItemStack.EMPTY;
         if (using.getItem() instanceof BowItem) {
             double power = BowItem.getPowerForTime(p.getTicksUsingItem());
-            // the first tick of a draw has no speed yet: wait a tick for an arc that can be followed
-            return power < 0.05 ? List.of()
-                    : List.of(new Shot(ProjectilePath.Kind.ARROW, power * BOW_SPEED, 0, 0, 1f, "bow"));
+            // the first ticks of a draw shoot nothing if let go: until they would, it is still the preview
+            if (power < BOW_MIN_POWER) return previews ? previewShots(using) : List.of();
+            return List.of(new Shot(ProjectilePath.Kind.ARROW, power * BOW_SPEED, 0, 0, 1f, "bow"));
         }
         if (using.is(Items.TRIDENT)) {
-            return riptide(using) ? List.of()
-                    : List.of(new Shot(ProjectilePath.Kind.TRIDENT, TRIDENT_SPEED, 0, 0, 1f, "trident"));
+            if (riptide(using)) return List.of();
+            // a trident let go too early isn't thrown: dimmed until the charge is long enough
+            if (p.getTicksUsingItem() < TRIDENT_MIN_TICKS) return previews ? previewShots(using) : List.of();
+            return List.of(new Shot(ProjectilePath.Kind.TRIDENT, TRIDENT_SPEED, 0, 0, 1f, "trident"));
         }
 
         ItemStack main = p.getMainHandItem();
@@ -243,7 +271,10 @@ public final class Trajectory extends Module {
         return stack.getItem() instanceof BowItem || stack.getItem() instanceof CrossbowItem || stack.is(Items.TRIDENT);
     }
 
-    /** A charged crossbow's arrows: 3.15 blocks a tick, fanned 10° apart when it has Multishot. */
+    /**
+     * A charged crossbow's arrows: 3.15 blocks a tick without the thrower's movement, fanned 10° apart when it has
+     * Multishot.
+     */
     private static List<Shot> loadedCrossbow(ItemStack stack) {
         if (!(stack.getItem() instanceof CrossbowItem) || !CrossbowItem.isCharged(stack) || rocketLoaded(stack)) {
             return List.of();
@@ -256,16 +287,16 @@ public final class Trajectory extends Module {
     /** The dimmed full-strength arcs of a launcher that isn't ready yet. */
     private static List<Shot> previewShots(ItemStack stack) {
         if (stack.getItem() instanceof BowItem) {
-            return List.of(new Shot(ProjectilePath.Kind.ARROW, BOW_SPEED, 0, 0, 0.55f, "bow"));
+            return List.of(new Shot(ProjectilePath.Kind.ARROW, BOW_SPEED, 0, 0, PREVIEW_ALPHA, "bow"));
         }
         if (stack.getItem() instanceof CrossbowItem) {
             if (rocketLoaded(stack)) return List.of();
             // an unloaded crossbow has no charged arrows to count: Multishot adds two per level
-            return fan(1 + 2 * multishot(stack), 0.55f);
+            return fan(1 + 2 * multishot(stack), PREVIEW_ALPHA);
         }
         if (stack.is(Items.TRIDENT)) {
             return riptide(stack) ? List.of()
-                    : List.of(new Shot(ProjectilePath.Kind.TRIDENT, TRIDENT_SPEED, 0, 0, 0.55f, "trident"));
+                    : List.of(new Shot(ProjectilePath.Kind.TRIDENT, TRIDENT_SPEED, 0, 0, PREVIEW_ALPHA, "trident"));
         }
         return List.of();
     }
@@ -275,7 +306,7 @@ public final class Trajectory extends Module {
         float[] angles = ProjectilePath.fanAngles(count);
         List<Shot> shots = new ArrayList<>(angles.length);
         for (float angle : angles) {
-            shots.add(new Shot(ProjectilePath.Kind.ARROW, CROSSBOW_SPEED, 0, angle, alpha, "crossbow"));
+            shots.add(new Shot(ProjectilePath.Kind.ARROW, CROSSBOW_SPEED, 0, angle, alpha, "crossbow", false));
         }
         return shots;
     }
@@ -305,10 +336,10 @@ public final class Trajectory extends Module {
         if (stack.is(Items.SNOWBALL)) return new Shot(ProjectilePath.Kind.THROWABLE, 1.5, 0, 0, 1f, "snowball");
         if (stack.is(Items.EGG)) return new Shot(ProjectilePath.Kind.THROWABLE, 1.5, 0, 0, 1f, "egg");
         if (stack.is(Items.SPLASH_POTION) || stack.is(Items.LINGERING_POTION)) {
-            return new Shot(ProjectilePath.Kind.THROWABLE, 0.5, -20, 0, 1f, "potion");
+            return new Shot(ProjectilePath.Kind.POTION, 0.5, -20, 0, 1f, "potion");
         }
         if (stack.is(Items.EXPERIENCE_BOTTLE)) {
-            return new Shot(ProjectilePath.Kind.THROWABLE, 0.7, -20, 0, 1f, "bottle");
+            return new Shot(ProjectilePath.Kind.EXPERIENCE_BOTTLE, 0.7, -20, 0, 1f, "bottle");
         }
         if (stack.is(Items.WIND_CHARGE)) return new Shot(ProjectilePath.Kind.WIND_CHARGE, 1.5, 0, 0, 1f, "wind charge");
         return null;
@@ -342,8 +373,19 @@ public final class Trajectory extends Module {
         }
 
         @Override
-        public boolean water(double x, double y, double z) {
-            return mc.level.getFluidState(BlockPos.containing(x, y, z)).is(FluidTags.WATER);
+        public boolean water(double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
+            // MC Entity.updateFluidHeightAndDoFluidPushing: any water block in the box whose surface reaches its bottom
+            BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+            for (int bx = Mth.floor(minX); bx < Mth.ceil(maxX); bx++) {
+                for (int by = Mth.floor(minY); by < Mth.ceil(maxY); by++) {
+                    for (int bz = Mth.floor(minZ); bz < Mth.ceil(maxZ); bz++) {
+                        pos.set(bx, by, bz);
+                        FluidState fluid = mc.level.getFluidState(pos);
+                        if (fluid.is(FluidTags.WATER) && by + fluid.getHeight(mc.level, pos) >= minY) return true;
+                    }
+                }
+            }
+            return false;
         }
     }
 

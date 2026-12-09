@@ -21,11 +21,16 @@ import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.ModeSetting;
 import dev.erebus.client.setting.NumberSetting;
 import dev.erebus.client.setting.RangeSetting;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.gizmos.Gizmos;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.projectile.FireworkRocketEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.equipment.Equippable;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
@@ -101,6 +106,12 @@ public final class ElytraFly extends Module {
     private final AltitudeControl altitude = new AltitudeControl();
     /** Whether it has actually glided yet: a takeoff that never leaves the ground isn't a landing. */
     private boolean flew;
+    /** The world the flight began in: the plan is in its coordinates, so another one ends the flight. */
+    private Level flightLevel;
+    /** The tick a rocket was last fired, until it shows up pushing the player; -1 when none is on its way. */
+    private int firedAt = -1;
+    /** The elytra is about to wear out: the flight is coming down where it is instead of falling out of the sky. */
+    private boolean wornDown;
 
     public ElytraFly() {
         super("Elytra Fly", "Flies your elytra to a goal, around an area or along a path drawn on the map, keeping a "
@@ -142,8 +153,9 @@ public final class ElytraFly extends Module {
         group("Rockets");
         rockets = add(new BoolSetting("Use fireworks", "Use firework rockets from your hotbar to keep the speed up and to "
                 + "climb. Off: pure gliding, which always loses height.", true));
-        rocketBelow = add(new NumberSetting("Rocket under", "Fire a rocket when the speed drops under this. Level gliding "
-                + "without rockets sits around 20-25 m/s.", 22, 5, 40, 1).unit(" m/s")
+        rocketBelow = add(new NumberSetting("Rocket under", "Fire a rocket when the speed drops under this. A level glide "
+                + "settles near 30 m/s but sinks 3 blocks a second, so holding the height costs speed; a rocket pulls "
+                + "it back up to about 33.", 22, 5, 40, 1).unit(" m/s")
                 .visibleWhen(rockets::get));
         rocketClimb = add(new BoolSetting("Rocket to climb", "Also fire while it still has height to gain, even if the speed "
                 + "is fine.", true).visibleWhen(rockets::get));
@@ -266,6 +278,9 @@ public final class ElytraFly extends Module {
         lastYaw = Float.NaN;
         warnedTakeoff = false;
         flew = false;
+        wornDown = false;
+        firedAt = -1;
+        flightLevel = null;
         altitude.reset();
         aim.reset();
     }
@@ -289,6 +304,9 @@ public final class ElytraFly extends Module {
         watchdog.reset();
         altitude.reset();
         flew = false;
+        wornDown = false;
+        firedAt = -1;
+        flightLevel = mc.level;
         drawnRoute = null;
         drawnNodes = null;
         planDirty = true;
@@ -314,6 +332,13 @@ public final class ElytraFly extends Module {
         watchdog.tick();
         releaseJump();
         if (mc.player.isSpectator() || mc.player.isDeadOrDying()) {
+            setEnabled(false);
+            return;
+        }
+        if (mc.level != flightLevel) {
+            // another dimension or server: the plan was in the old world's coordinates, and the flight's state (that it
+            // glided, the hotbar slot it changed) belongs to it, so carrying on would take off on a plan never asked for
+            chat("Elytra Fly: the world changed, so the flight stopped.");
             setEnabled(false);
             return;
         }
@@ -391,7 +416,11 @@ public final class ElytraFly extends Module {
         if (tick < nextJump || InputSim.heldPhysically(mc.options.keyJump)) return;
         mc.options.keyJump.setDown(true);
         jumpUpAt = tick + 1;
-        nextJump = tick + (mc.player.onGround() ? 4 : 10);
+        // with creative flight allowed, a second press within 7 ticks toggles flying instead of opening the elytra
+        // (LocalPlayer.java:811-822; Player.aiStep counts the timer down after it is set): the 7th tick is the first
+        // safe one, and a jump is still in the air then (it lands about 11 ticks after leaving the ground)
+        boolean mayFly = mc.player.getAbilities().mayfly;
+        nextJump = tick + (mc.player.onGround() ? (mayFly ? 7 : 4) : 10);
         if (!warnedTakeoff && tick > 100 && !mc.player.onGround()) {
             warnedTakeoff = true;
             chat("Couldn't start gliding: jump twice in the air, from the ground, with a working elytra on.");
@@ -448,6 +477,9 @@ public final class ElytraFly extends Module {
         double px = mc.player.getX(), py = mc.player.getY(), pz = mc.player.getZ();
         double steerX, steerY, steerZ, remaining;
         boolean atEnd;
+        // the setting is hidden for a goal, but keeps whatever it was set to for a path: it must not change a goal's
+        // landing (no approach slope, then circling the goal too high to land)
+        boolean looping = repeat.get() && !mode.is(GOAL);
         if (mode.is(GOAL)) {
             steerX = goal.x();
             steerY = goal.y();
@@ -466,7 +498,7 @@ public final class ElytraFly extends Module {
             atEnd = follower.finished(px, pz, arriveWithin.get());
         }
 
-        if (atEnd && repeat.get() && follower != null && !landing) {
+        if (atEnd && looping && follower != null && !landing) {
             follower.reset();
             watchdog.reset();
             atEnd = false;
@@ -488,7 +520,8 @@ public final class ElytraFly extends Module {
         }
 
         if (flew && !landing && !mc.player.isFallFlying() && mc.player.onGround()) {
-            chat(hasRockets() ? "Landed before the end: the way there may be blocked."
+            chat(wornDown ? "Landed: your elytra is nearly worn out. Mend or swap it, then turn Elytra Fly on again."
+                    : hasRockets() ? "Landed before the end: the way there may be blocked."
                     : "Landed before the end: without fireworks an elytra can only glide down.");
             setEnabled(false);
             return;
@@ -518,29 +551,43 @@ public final class ElytraFly extends Module {
         double horizontal = Math.hypot(dx, dz);
         double ground = groundAt(steerX, steerZ);
         double here = groundAt(px, pz);
-        boolean approaching = !landing && landAtEnd.get() && !repeat.get()
+        if (!wornDown && !landing && mc.player.isFallFlying()
+                && glideSecondsLeft() <= 20 + Math.max(0, py - here) / 3) {
+            // the glide stops for good one use before the elytra breaks (LivingEntity.canGlideUsing, nextDamageWillBreak),
+            // and that would drop the player from the full height: come down while there is time, along the route,
+            // instead of falling out of the sky. A nose-down glide turns most of the height into speed and sinks only
+            // about 5 blocks a second (updateFallFlyingMovement), so allow 3, and the flare at the bottom
+            wornDown = true;
+            altitude.reset();
+            chat("Elytra Fly: your elytra is nearly worn out, so it is coming down here.");
+        }
+        boolean approaching = !landing && !wornDown && landAtEnd.get() && !looping
                 && remaining < AltitudeControl.approachStart(clearance.get());
         double targetY = steerY + clearance.get();
         // come in on a glide slope instead of arriving at the height and diving at the end
         if (approaching) targetY = Math.min(targetY, AltitudeControl.approachHeight(clearance.get(), endGround, remaining));
-        // the slope still has to clear the ground it comes down onto, so its floor is a low one, not the full lift
-        double liftClear = approaching ? 6 : clearance.get() * 0.5;
+        if (wornDown && !landing) targetY = here + 1; // down onto the ground under it
+        // the slope still has to clear the ground it comes down onto, so its floor is a low one, not the full lift; a
+        // worn elytra only has to clear the next rise, as it is setting down anywhere
+        double liftClear = wornDown ? 2 : approaching ? 6 : clearance.get() * 0.5;
         // plan the height from the ground further ahead than the aim point: at 30 m/s a hill 24 blocks out is already
-        // too close to climb over, and the aim point is only about a second away
-        double highestAhead = follower != null ? follower.highestAhead(160) : Double.NEGATIVE_INFINITY;
+        // too close to climb over, and the aim point is only about a second away. Coming down on a worn elytra only
+        // the next stretch matters: a hill further on is not one it will reach
+        double reach = wornDown ? 48 : 160;
+        double highestAhead = follower != null && !wornDown ? follower.highestAhead(reach) : Double.NEGATIVE_INFINITY;
         if (loaded(px, pz)) {
             double ux = dx / Math.max(1e-3, horizontal), uz = dz / Math.max(1e-3, horizontal);
-            for (double d = lookahead.get(); d <= 160 && d < Math.max(32, remaining); d += lookahead.get()) {
+            for (double d = lookahead.get(); d <= reach && d < Math.max(32, remaining); d += lookahead.get()) {
                 double sx = px + ux * d, sz = pz + uz * d;
                 if (loaded(sx, sz)) highestAhead = Math.max(highestAhead, groundAt(sx, sz));
             }
             if (approaching) highestAhead = Math.max(highestAhead, here); // a rise right under it
         }
-        if ((followTerrain.get() || approaching) && highestAhead > Double.NEGATIVE_INFINITY) {
+        if ((followTerrain.get() || approaching || wornDown) && highestAhead > Double.NEGATIVE_INFINITY) {
             targetY = Math.max(targetY, highestAhead + liftClear);
         }
         // the map's height can be stale or unknown (a click in a chunk that wasn't loaded): never aim at the ground
-        if (!landing && !approaching && loaded(px, pz)) {
+        if (!landing && !approaching && !wornDown && loaded(px, pz)) {
             targetY = Math.max(targetY, here + Math.max(6, clearance.get() * 0.5));
         }
         if (mc.level.dimensionType().hasCeiling()) {
@@ -588,7 +635,7 @@ public final class ElytraFly extends Module {
                 noRockets = " · no fireworks";
             } else {
                 boolean stall = FlightModel.stalling(speed, goalPitch, mc.player.getDeltaMovement().y);
-                boost(speed, targetY - py, stall);
+                noRockets = boost(speed, targetY - py, stall);
             }
         }
 
@@ -601,36 +648,66 @@ public final class ElytraFly extends Module {
         StringBuilder line = new StringBuilder();
         if (!mc.player.isFallFlying() && !landing) line.append(takeOff.get() ? "taking off · " : "jump twice · ");
         if (landing) line.append("landing · ");
+        else if (wornDown) line.append("elytra worn, coming down · ");
         if (!place.isEmpty()) line.append(place).append(" · ");
         line.append(distance(remaining));
         if (!landing) line.append(" · ").append(Math.round(speed)).append(" m/s");
         show(line.append(noRockets).toString());
     }
 
-    /** Fires a firework when the speed is low or the height is still to be gained. */
-    private void boost(double speed, double climbLeft, boolean stalling) {
-        if (mc.player.isUsingItem() || tick < nextRocket) return;
-        boolean slow = speed < rocketBelow.get();
-        boolean climbing = rocketClimb.get() && climbLeft > 6 && speed < rocketBelow.get() + 12;
-        if (!slow && !climbing && !stalling) return;
+    /**
+     * Fires a firework when the speed is low or the height is still to be gained. Returns a note for the status line
+     * when it can't, or "".
+     */
+    private String boost(double speed, double climbLeft, boolean stalling) {
+        if (mc.player.isUsingItem() || tick < nextRocket) return "";
+        // a rocket pulls the player towards 1.5 blocks a tick along the look for its whole life, 20-31 ticks for a
+        // flight duration of 1 (FireworkRocketEntity.java:67, 125-133): a second one while it burns only pulls towards
+        // the same speed, so it would be a rocket spent for nothing. Without this a climb fired one every 10 ticks: it
+        // wants the speed under 34 m/s, and a boost holds it at about 33
+        if (boostBurning()) {
+            firedAt = -1;
+            return "";
+        }
+        if (firedAt >= 0 && tick - firedAt < 10) return ""; // the one just fired hasn't reached this client yet
+        firedAt = -1;
+        // coming down on a worn elytra, speed is no reason to fire: only a rise ahead that it has to climb over is
+        boolean slow = !wornDown && speed < rocketBelow.get();
+        boolean climbing = (rocketClimb.get() || wornDown) && climbLeft > 6 && speed < rocketBelow.get() + 12;
+        if (!slow && !climbing && !(stalling && !wornDown)) return "";
         int slot = rocketSlot();
-        if (slot == -1) return;
+        if (slot == -1) return "";
         if (slot == OFFHAND && !mc.player.getInventory().getItem(InputSim.selectedSlot()).isEmpty()) {
-            // an off-hand rocket only fires when the hand on the mouse has nothing to use: hold nothing for a moment
+            // the use key tries the main hand first (Minecraft.startUseItem, Minecraft.java:1695-1753): an off-hand
+            // rocket only fires when the hand on the mouse has nothing to use, so hold nothing for a moment. With no
+            // empty slot it would use what is held instead: throw a pearl or a potion, start eating, place a block
             int empty = emptyHotbarSlot();
-            if (empty >= 0) slot = empty;
+            if (empty < 0) return " · free a hotbar slot for the off-hand fireworks";
+            slot = empty;
         }
         if (slot >= 0 && slot != InputSim.selectedSlot()) {
             if (switchedTo < 0) switchedFrom = InputSim.selectedSlot();
             switchedTo = slot;
             InputSim.selectSlot(slot);
             nextRocket = tick + 2; // the game applies the slot change this tick; use on the next
-            return;
+            return "";
         }
-        if (!InputSim.use()) return;
+        if (!InputSim.use()) return "";
+        firedAt = tick;
         // a little unevenness in the rhythm, so the boosts don't land on a metronome
         double uneven = Mth.clamp(1 + 0.25 * ThreadLocalRandom.current().nextGaussian(), 0.5, 2.0);
         nextRocket = tick + (int) Math.max(2, Math.round(rocketEvery.get() * uneven));
+        return "";
+    }
+
+    /**
+     * Whether a firework this player set off is still pushing it. One fixed to its user is moved onto them every tick
+     * (FireworkRocketEntity.java:139), and its owner comes with it to the client (Projectile.java:323-335), so one of
+     * the player's own rockets right next to them is a boost still burning.
+     */
+    private boolean boostBurning() {
+        return !mc.level.getEntitiesOfClass(FireworkRocketEntity.class, mc.player.getBoundingBox().inflate(4),
+                r -> r.isAlive() && r.getOwner() == mc.player).isEmpty();
     }
 
     /** The hotbar slot of a rocket, {@link #OFFHAND} for one in the off hand, or -1 for none. */
@@ -670,13 +747,38 @@ public final class ElytraFly extends Module {
         return blocks >= 1000 ? String.format(Locale.ROOT, "%.1fk", blocks / 1000) : Math.round(blocks) + "m";
     }
 
-    /** Why the elytra can't be flown right now, or null. */
+    /**
+     * Why the elytra can't be flown right now, or null. The game's own rule (LivingEntity.canGlide and canGlideUsing,
+     * LivingEntity.java:3055-3065, 3855-3862): any item that glides, worn in the slot it is made for, one use short of
+     * breaking. A data pack's glider counts as much as an elytra does.
+     */
     private static String elytraProblem() {
         if (mc.player == null) return "no player";
-        ItemStack chest = mc.player.getItemBySlot(EquipmentSlot.CHEST);
-        if (!chest.is(Items.ELYTRA)) return "no elytra in your chest slot";
-        if (chest.getMaxDamage() > 0 && chest.getDamageValue() >= chest.getMaxDamage() - 1) return "your elytra is worn out";
-        return null;
+        boolean worn = false;
+        for (EquipmentSlot slot : EquipmentSlot.VALUES) {
+            ItemStack stack = mc.player.getItemBySlot(slot);
+            if (LivingEntity.canGlideUsing(stack, slot)) return null;
+            Equippable equippable = stack.get(DataComponents.EQUIPPABLE);
+            if (stack.has(DataComponents.GLIDER) && equippable != null && equippable.slot() == slot) worn = true;
+        }
+        return worn ? "your elytra is worn out" : "no elytra in your chest slot";
+    }
+
+    /**
+     * How many seconds of gliding the elytra has left, at least: a glide costs one durability a second (on every 20th
+     * tick of it, LivingEntity.java:3038-3046), and stops for good one use before the elytra would break. Unbreaking
+     * only makes it last longer. With more than one glider worn the use goes to one of them at random, so the best one
+     * is what is sure to be left.
+     */
+    private static int glideSecondsLeft() {
+        int best = -1;
+        for (EquipmentSlot slot : EquipmentSlot.VALUES) {
+            ItemStack stack = mc.player.getItemBySlot(slot);
+            if (!LivingEntity.canGlideUsing(stack, slot)) continue;
+            if (!stack.isDamageableItem()) return Integer.MAX_VALUE;
+            best = Math.max(best, stack.getMaxDamage() - 1 - stack.getDamageValue());
+        }
+        return Math.max(0, best);
     }
 
     /** The surface height at a spot (under a roof too), or your own height where the chunk isn't loaded. */

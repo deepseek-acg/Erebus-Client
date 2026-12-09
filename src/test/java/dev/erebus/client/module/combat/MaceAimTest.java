@@ -52,16 +52,6 @@ class MaceAimTest {
     }
 
     @Test
-    void theArrivalDistanceMovesBothOfUs() {
-        Vec3 eye = new Vec3(0, 1.2, -4);
-        assertEquals(3.7, MaceAim.arrivalDistance(eye, Vec3.ZERO, BOX, Vec3.ZERO, 2), 1e-9);
-        // closing at a block a tick: two ticks bring the eye to the box's own edge, 1.7 away
-        assertEquals(1.7, MaceAim.arrivalDistance(eye, new Vec3(0, 0, 1), BOX, Vec3.ZERO, 2), 1e-9);
-        // moving with the target at the same speed keeps the gap
-        assertEquals(3.7, MaceAim.arrivalDistance(eye, new Vec3(0, 0, 1), BOX, new Vec3(0, 0, 1), 2), 1e-9);
-    }
-
-    @Test
     void theLeadMovesTheBoxByTheVelocityOverTheTicks() {
         AABB led = MaceAim.lead(BOX, new Vec3(0.2, 0, -0.1), 2);
         assertEquals(0.4, led.minX - BOX.minX, 1e-9);

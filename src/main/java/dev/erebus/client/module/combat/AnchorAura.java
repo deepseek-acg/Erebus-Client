@@ -35,11 +35,12 @@ import java.util.concurrent.ThreadLocalRandom;
  * Mist's AnchorAura.
  *
  * <p>A spot is a candidate if an anchor there could be placed (free or replaceable, outside every entity's
- * hitbox, the opponent's included), is in reach, has a face the crosshair can actually click, and is worth it:
- * at least Min damage to them, at most Max self damage to you (a spot that kills them may cost more, with Lethal
- * override), and never lethal to you. Candidates are scored by damage dealt minus a weighted share of the damage
- * taken. Damage is estimated with the anchor's block treated as air (it's gone when the blast happens) and without
- * the shield the sequence adds, so it errs towards not firing when you'd be standing in the blast.
+ * hitbox, the opponent's included) or already stands there (charged or not), is in reach, has a face the crosshair
+ * can actually click, and is worth it: at least Min damage to them, at most Max self damage to you (a spot that
+ * kills them may cost more, with Lethal override), and never lethal to you. Candidates are scored by damage dealt
+ * minus a weighted share of the damage taken. Damage is estimated with the anchor's block treated as air (it's gone
+ * when the blast happens) and without the shield the sequence adds, so it errs towards not firing when you'd be
+ * standing in the blast.
  *
  * <p>Like Auto Safe Anchor, it only ever presses keys and moves the mouse.
  */
@@ -388,6 +389,19 @@ public final class AnchorAura extends AnchorSequence {
         return key < 0 || InputConstants.isKeyDown(mc.getWindow(), key);
     }
 
+    /**
+     * Stays on with no world, as Crystal Aura does: one saved as on is ticked on the title screen first, and
+     * switching off there meant it never came back on after a restart, nor after a disconnect. What belonged to the old
+     * world goes: its target, its swap back and look back, and the slot last seen (the new world's first slot is no
+     * weapon draw).
+     */
+    @Override
+    protected void withoutWorld() {
+        cancelRestore();
+        target = null;
+        lastSlotSeen = -1;
+    }
+
     @Override
     protected void idleTick() {
         idleTicks++;
@@ -512,14 +526,18 @@ public final class AnchorAura extends AnchorSequence {
                 failedSpots.remove(pos); // waited out: this spot is usable again
             }
             BlockState state = mc.level.getBlockState(pos);
-            if (state.is(Blocks.RESPAWN_ANCHOR) || !canPlaceBlockAt(state)) continue;
-            boolean replace = state.canBeReplaced() && !state.isAir();
+            // an anchor already standing there (one a cancelled or handed-back sequence left, maybe charged, or one of
+            // theirs) is a spot too: the sequence charges or detonates it where it is. Skipping it left a charged
+            // anchor next to the opponent for them to set off, and spent a new anchor elsewhere
+            boolean existing = state.is(Blocks.RESPAWN_ANCHOR);
+            if (!existing && !canPlaceBlockAt(state)) continue;
+            boolean replace = !existing && state.canBeReplaced() && !state.isAir();
             if (state.is(Blocks.SNOW) && state.getValue(BlockStateProperties.LAYERS) > 1) continue; // thick snow can't be replaced
             // cheap upper bound before the support search, the entity query and the exposure raycast
             float bestCase = ExplosionDamage.maxDamage(opponent, center, ExplosionDamage.ANCHOR_POWER, theirs);
             if (bestCase < min && !(lethalOverride.get() && bestCase >= hp)) continue;
-            if (!replace && supportSides(pos).isEmpty()) continue;
-            if (blockedByEntity(pos)) continue;
+            if (!existing && !replace && supportSides(pos).isEmpty()) continue;
+            if (!existing && blockedByEntity(pos)) continue;
 
             float dealt = ExplosionDamage.damage(opponent, center, ExplosionDamage.ANCHOR_POWER, null, pos, theirs);
             boolean lethal = lethalOverride.get() && dealt >= hp;
@@ -569,11 +587,15 @@ public final class AnchorAura extends AnchorSequence {
         return Math.toDegrees(Math.acos(Math.max(-1, Math.min(1, u.dot(v)))));
     }
 
-    /** Whether the crosshair can be turned onto something that places an anchor at {@code pos}. */
+    /**
+     * Whether the crosshair can be turned onto something that places an anchor at {@code pos}, or onto the anchor
+     * already standing there.
+     */
     private boolean reachable(BlockPos pos) {
         BlockState state = mc.level.getBlockState(pos);
         Crosshair.AimPoint mode = Crosshair.AimPoint.NEAREST;
         double margin = edgeMargin.get();
+        if (state.is(Blocks.RESPAWN_ANCHOR)) return Crosshair.solve(pos, null, mode, margin) != null;
         if (state.canBeReplaced() && !state.isAir() && !state.getShape(mc.level, pos).isEmpty()
                 && Crosshair.solve(pos, null, mode, margin) != null) return true;
         for (Direction side : supportSides(pos)) {

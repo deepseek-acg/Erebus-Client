@@ -43,6 +43,29 @@ public final class SelectMath {
         return hurtTime == 0 && since >= 0 && since <= pingTicks + slack;
     }
 
+    /** No earlier hit on them to compare with (for {@link #windowOf}). */
+    public static final int NO_HIT = Integer.MIN_VALUE;
+
+    /**
+     * The tick the hurt window a hit sent now lands in counts from. A hit that reaches the server while a window is
+     * still running there opens no window of its own: inside one, {@code LivingEntity.hurtServer} only raises
+     * {@code lastHurt} (MC LivingEntity.java:1199-1205) and sends no damage event, so the client's hurt time keeps
+     * counting down from the window already running. Such a hit belongs to that window: {@code ownTick} when your
+     * earlier hit opened it (or its window is still on its way to you), otherwise the tick that window started. A hit
+     * that arrives after the window is over opens a new one at {@code nowTick}.
+     *
+     * @param ownTick the tick of your last hit on them, or {@link #NO_HIT}
+     */
+    public static int windowOf(int nowTick, int hurtDuration, int hurtTime, int ownTick, int pingTicks, int slack) {
+        boolean own = ownTick != NO_HIT;
+        if (stillHurt(hurtTime, pingTicks)) { // still running on the server when this click gets there
+            int start = windowStart(nowTick, hurtDuration, hurtTime);
+            return own && openedByHit(start, ownTick, pingTicks, slack) ? ownTick : start;
+        }
+        if (own && windowOnTheWay(nowTick, ownTick, hurtTime, pingTicks, slack)) return ownTick;
+        return nowTick;
+    }
+
     /** Whether a hold that started at {@code since} has run for its cap. */
     public static boolean heldLongEnough(long since, long now, long cap) {
         return now - since >= cap;

@@ -90,16 +90,6 @@ public final class MaceAim {
         return box.move(velocity.scale(ticks));
     }
 
-    /**
-     * The distance from {@code eye} to the box {@code ticks} from now, with the eye moving at {@code eyeVelocity} and
-     * the box at {@code velocity}: the reach the server checks at the click's arrival, not where things are now.
-     */
-    public static double arrivalDistance(Vec3 eye, Vec3 eyeVelocity, AABB box, Vec3 velocity, double ticks) {
-        Vec3 at = eye.add(eyeVelocity.scale(ticks));
-        AABB moved = velocity == null || ticks == 0 ? box : box.move(velocity.scale(ticks));
-        return Math.sqrt(moved.distanceToSqr(at));
-    }
-
     /** The view from {@code eye} to {@code point}. */
     public static View view(Vec3 eye, Vec3 point) {
         Vec3 d = point.subtract(eye);

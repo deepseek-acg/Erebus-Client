@@ -2,10 +2,54 @@ Erebus for Minecraft **1.21.11** (Fabric).
 
 **Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11. Requires Fabric Loader 0.20+ and Java 21. Open the dashboard with Right Shift.
 
+### New in 0.9.15
+- **Auto Mace hits much harder out of a charged weapon.** New **Swap on the hit** (on): the mace is picked by its number key in the same input step as the attack click. The server only re-reads your held item's damage and attack charge on your next tick, so the smash keeps the charge, crit and base damage of what you were holding, with the mace's fall bonus and enchantments. In a test at 60 ms ping, a smash out of a charged sword hit about 1.9 times as hard as one with the mace taken out mid-fall (43.7 against 23.5 from 7.6 blocks, 53.9 against 28.5 from 13.3). A spear in hand also picks the target at its 4.5-block reach, so **Range** now defaults to 4.5. With a Wind Burst mace your slot goes back after each hit so the item recharges during the bounce. Turn it off for a server that patches this, and the mace comes out early in the fall as before.
+- **Auto Mace crits while you sprint.** New **Drop sprint** (on) lets go of forward for the tick before a hit lines up, so the game ends the sprint and tells the server before the attack, and the smash is a critical hit; forward comes back on the tick of the hit. A smash on the last airborne tick before landing still doesn't crit: the game doesn't give one there, sprint or not.
+
 ### Fixed in 0.9.15
-- **Auto Mace aims before the fall, not after it.** It now turns onto the target from the first airborne tick (a spear in hand keeps the rise for its Lunge), and the mace comes out early in the fall, so the crosshair and the mace are ready when the fall is long enough to smash instead of the turn starting on the last ticks. **Fast aim** (on) skips the reaction pause in the air and turns at 900 °/s or more. It also works while another camera module is already on the target instead of waiting for the camera, and no longer needs the **Equip early** setting.
-- **Auto Pearl Catch aims whenever you move.** Moving opens a gap in the straight-up line: a sprint still reaches the pearl in the model, but only near the edge of the collision radius, which is what missed in the game. The straight throw is now used only when you are still and it passes with a safe margin; while you move, the charge is pointed at the pearl's future point with the thrower's movement taken out, which catches while moving.
+- **Auto Mace aims before the fall, not after it.** It now turns onto the target from the first airborne tick (a spear in hand keeps the rise for its Lunge), so the crosshair is ready when the fall is long enough to smash instead of the turn starting on the last ticks. **Fast aim** (on) skips the reaction pause in the air and turns at 900 °/s or more. It also works while another camera module is already on the target instead of waiting for the camera, and no longer needs the **Equip early** setting.
+- **Auto Mace clicks on the game's real pick.** It checks the crosshair pick the attack will use this tick instead of the last drawn frame, which at fall speed looks from a block or more higher, and it aims for the next tick's pick from where your eyes will be after this tick's fall. It no longer leads the target by your ping or refuses a hit because of where you will both be when the server reads it: the server accepts a hit three blocks past your reach, so that only cost hits that would have landed.
+- **Auto Pearl Catch catches reliably.** The game only counts the pearl moving into the charge from outside, once a tick, so a slow pearl high in its flight can be passed between two ticks and a charge on a dead-straight line still misses; the throws' random spread decides it near that edge. The default **Charge delay** is now 3 ticks (about 17 blocks up), where the pearl is still fast enough that this can't happen; Nyx's 5 (about 20 blocks) catches roughly three times in four. Each throw is now scored by its chance to catch over the spread, and the charge waits a tick when the next one is much surer. The pearl is planned where the server will have it, a round trip ahead of the one your client shows. Running forward, the pearl leans a degree along your view so the charge can still go straight up, and while you move the camera only turns when neither the straight line nor a forward lean has a fair chance (a turned view turns your run too). At a 120 ms round trip it caught 24 of 25 throws while sprinting, strafing, walking backwards and jumping, and every throw standing still.
 - **Auto Pot does not open the inventory in a fight.** **Safe refill** (on) only opens it when no other player is within **Safe distance** (20 blocks) and you were not hit in the last three seconds; in a fight it throws only what the hotbar holds. A heal that is already in the hotbar goes out before any screen opens, so a refill can never delay the potion that keeps you alive.
+
+**From a review of everything that changed in 0.9.13 and 0.9.14,** module by module, checked against the game's own code:
+
+**Crystal modules**
+- **Crystal Aura's Settle time means what it says.** A click goes out before the same tick's rotation reaches the server, so Settle time 1 used to click with the server still holding the old view (the same as 0). It now waits until the server has had the view for that many ticks. The default, 0, is unchanged. A re-solved view that lands on the same angles keeps its count.
+- **Crystal Aura keeps a chained hit after a world change.** Auto Hit Crystal and Auto Pearl switch it on and hit in the same tick, often after a pearl into another dimension; the first tick read a world change and threw that hit away.
+- **Crystal Aura waits out another module's hands** without walking away from a crystal it was finishing, stops only its own mouse turn when switched off, and no longer skips a search tick after putting your slot back.
+- **Crystal Guard** no longer saves the obsidian slot and another module's view as yours after a hand-over, and now sees obsidian the opponent can place by sneaking against a chest, door or waterlogged block.
+- **Auto Hit Crystal** can no longer be armed by a pearl already flying when you change worlds, and Auto Pearl's planner no longer skips the best throws when a search is resumed.
+
+**Anchor modules**
+- **Anchor Aura stays on after a restart or a disconnect.** It switched itself off on the title screen, so one you left on was always off again by the time you joined.
+- **Anchor Aura sets off anchors that are already standing,** including one left charged by a cancelled sequence (for example when you draw your sword), instead of leaving it next to the opponent and spending a new one.
+- **Anchor sequences are a tick or two quicker.** Each delay now waits exactly the ticks you set: the charge is checked on the next tick, a stand or crouch delay of 1 is one tick, and the blast is checked every tick. The shield still goes down before the detonation.
+- **Glowstone in your offhand no longer stops a detonation.** The game turns that click into a charge, so the anchor modules click once a tick until it is full and goes off, instead of giving up after 3 clicks.
+- **Anchors and shields are never clicked into boats, minecarts, primed TNT, falling blocks or a dying mob,** which the server refuses.
+- **Auto Safe Anchor's held key keeps trying** when the first anchor fails (not looking at a block yet), and shows the warning once.
+
+**Melee**
+- **Hit Select keeps track of the hurt window a hit lands in.** A crit let into your own hit's window was recorded as a new window, and every click for the rest of it went out as a wasted hit.
+- **Hit Select lets Shield Breaker's axe hit through.** It held the hit for a window or a charge, and Shield Breaker swapped back as if the shield were broken.
+- **The legacy side: a sprinting fall is a crit** for Trigger Bot, Auto P Crit and Hit Select, as on a 1.8 server.
+- **Anti D-Tap** counts crystals you place from the offhand, or by holding right click, as your own instead of a threat.
+
+**Sustain**
+- **Auto Pot interrupts blocking and eating again** with Interrupt eating and blocking on, or below Take over (broken in 0.9.13). A number key you press while it refills is the slot you end up on, even when it only stocked up.
+
+**Elytra Fly**
+- **One rocket at a time.** It no longer fires a firework while your last one is still burning, which wasted rockets on every climb.
+- **Lands on a worn elytra** (about 20 seconds plus a third of the height of glide left) instead of flying until it breaks.
+- **Off-hand rockets with a full hotbar** no longer press use on whatever you hold; the module list asks you to free a slot.
+- **Safer starts:** creative takeoff no longer toggles creative flight, Goal mode ignores Go round again, and a change of world ends the flight.
+
+**Trajectory**
+- **Arcs follow each projectile's own physics:** wind charges fly straight, potions and experience bottles drop faster, arrows and tridents slow in water a tick later, and a crossbow's arrow doesn't carry your movement. A bow drawn too little to fire, or a trident not yet charged, shows the dimmed preview.
+
+**Everywhere**
+- **A module that turns itself back off as you switch it on** (Elytra Fly with no elytra, Auto Pearl with no pearls) no longer shows an "off" toast or sets off macros for an "on" that never happened.
+- The simulated mouse turns by the game's exact sensitivity math.
 
 ### New in 0.9.14
 - **Auto Pearl Catch** (Combat, new). One press: looks straight up, throws an ender pearl, then a wind charge up into it, and the pearl catches the charge in mid-air and teleports you to the catch. It is the proven Nyx pearl-up: the view is locked straight up for both throws, so the two leave almost on one vertical line. (0.9.15: moving opens a gap near the collision edge, so the straight line is now used only while you are still.) The charge leaves after **Charge delay** (five ticks by default). Both throws carry your own movement: a steady sprint keeps both close to the line, and if a stop, jump or fall moves the pearl off it, the charge makes one direct point-at turn to the catch point and is only thrown after a replay shows it catches. Real use clicks and simulated mouse movement; the catch point is labelled, the slot comes back, and a throw that lands first says so instead of spending the charge.

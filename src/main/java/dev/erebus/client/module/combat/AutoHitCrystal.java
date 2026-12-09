@@ -153,10 +153,12 @@ public final class AutoHitCrystal extends Module {
             return;
         }
         if (level != mc.level) { // a new world: an armed pearl id means nothing here
-            abort();
+            // entity ids are reused from world to world: forget the old ones first, so the snapshot abort() takes of
+            // the pearls already in this world (thrown before you got here) is kept, and none of them arms it
+            seen.clear();
             level = mc.level;
+            abort();
             lastPos = mc.player.position();
-            seen.clear(); // entity ids are reused from world to world
             return;
         }
         if (stage == Stage.ENGAGE && InputLock.lost(this)) {

@@ -26,7 +26,8 @@ import java.util.concurrent.ThreadLocalRandom;
  * downward knock-up, a hit that can't crit (water, climbing, sprinting, blindness, riding or creative flight), a
  * landed player or a wait longer than 3 seconds gives that p-crit up; an elytra descent can still crit. Being hit
  * doesn't stop your sprint (only your own sprint hit does), so while you sprint the click would be a plain hit and is
- * not sent. Chance decides per knock-up whether it tries; the game's own reach still limits the click.
+ * not sent (on the legacy side it is: a 1.8 server's crit has no sprint rule). Chance decides per knock-up whether it tries;
+ * the game's own reach still limits the click.
  */
 public final class AutoPCrit extends Module {
     private static AutoPCrit instance;
@@ -51,7 +52,7 @@ public final class AutoPCrit extends Module {
     public AutoPCrit() {
         super("Auto P Crit", "P-crits the opponent after their hit knocks you into the air: while you fall with a charged weapon "
                 + "and your crosshair on them, it clicks attack for the 1.5x crit. Real attack clicks only; it never aims or "
-                + "takes the camera. A 1.8 server has no charge, so the legacy side only waits for the fall.", Category.COMBAT);
+                + "takes the camera. A 1.8 server has no charge and lets a sprinting hit crit, so the legacy side only waits for the fall.", Category.COMBAT);
         group("P crit");
         chance = add(new NumberSetting("Chance", "Chance to p-crit each time a hit knocks you into the air; a failed roll sits "
                 + "that one out.", 100, 0, 100, 1).unit("%"));
@@ -114,7 +115,8 @@ public final class AutoPCrit extends Module {
     public String warning() {
         var modules = dev.erebus.client.Erebus.modules();
         var sprint = modules == null ? null : modules.get(dev.erebus.client.module.movement.AutoSprint.class);
-        return sprint != null && sprint.isEnabled()
+        // a 1.8 server lets a sprinting hit crit: Auto Sprint costs nothing there
+        return sprint != null && sprint.isEnabled() && !LegacyMode.active()
                 ? "Auto Sprint keeps you sprinting, and a sprinting hit can't crit. Turn it off (or let go of sprint) for p-crits."
                 : null;
     }
@@ -201,11 +203,14 @@ public final class AutoPCrit extends Module {
 
     /**
      * The game's crit rule minus the fall itself. Sprint counts: being hit doesn't stop it (the client's flag is the
-     * server's, and your own sprint hit clears both), and a sprinting click is a plain hit that spends the charge.
+     * server's, and your own sprint hit clears both), and a sprinting click is a plain hit that spends the charge. Not in
+     * The legacy side: a 1.8 server's crit has no sprint condition (1.8's EntityPlayer.attackTargetEntityWithCurrentItem), so a
+     * sprinting fall crits there.
      */
     private boolean canCrit() {
         Player p = mc.player;
-        return !p.onClimbable() && !p.isInWater() && !p.isMobilityRestricted() && !p.isPassenger() && !p.isSprinting()
+        return !p.onClimbable() && !p.isInWater() && !p.isMobilityRestricted() && !p.isPassenger()
+                && (!p.isSprinting() || LegacyMode.active())
                 && !p.getAbilities().flying; // elytra flight can still crit: the game does not check isFallFlying
     }
 

@@ -23,6 +23,18 @@ public final class MouseCounts {
     }
 
     /**
+     * Degrees the camera turns for one mouse count, with the game's own float constants and rounding: MC
+     * MouseHandler.turnPlayer ({@code sensitivity * 0.6F + 0.2F}, cubed, times 8 unless scoping through a spyglass in
+     * first person) and Entity.turn ({@code (float) d * 0.15F}). Cinematic camera smooths the counts instead, so this
+     * holds only with it off.
+     */
+    public static double degreesPerCount(double sensitivity, boolean scoping) {
+        double s = sensitivity * 0.6F + 0.2F;
+        double f = s * s * s;
+        return (float) (scoping ? f : f * 8.0) * 0.15F;
+    }
+
+    /**
      * @param wantedX   mouse counts wanted this frame, carry included
      * @param wantedY   mouse counts wanted this frame, carry included
      * @param errorYaw  degrees still to turn in yaw
