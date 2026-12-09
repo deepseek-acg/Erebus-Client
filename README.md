@@ -340,10 +340,10 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 | Aim Assist | Combat | Pulls your view towards the opponent you're aiming near, on top of your own mouse movement: variable speed with a cap, Gaussian speed and aim-point randomness, friend/team/bot filters, prediction and projectile drop compensation. |
 | Aim Lock | Combat | Turns your view onto the opponent nearest your crosshair so Trigger Bot's charged clicks land: the first hit of a fight and every hit of a combo. It uses Trigger Bot's target filters and starts the turn within its own longer Range, preferring someone Trigger Bot can click; it stops turning once the crosshair is on them, turns again when they move off it, and never sees through walls; simulated mouse movement only. |
 | Auto Pearl | Combat | One key press: pearls to the best spot near the opponent (in reach, on the low ground or in cover, next to a crystal spot), hits them as you land and chains into Crystal Aura's hit crystal. Every throw is simulated through the world first; unsafe landings are refused; if staying put is as good, it skips the pearl and just hits. |
-| Auto Pearl Catch | Combat | One press: throws an ender pearl straight up, then a wind charge up into it, so the pearl catches the charge in mid-air and teleports you to the catch. The charge follows the same line while you are still and it passes with a safe margin; while you move, one direct point-at turn aims it at the pearl's future point. Real use clicks and simulated mouse movement. |
+| Auto Pearl Catch | Combat | One press: throws an ender pearl straight up, then a wind charge up into it, so the pearl catches the charge in mid-air and teleports you to the catch. The charge goes out early and straight up, so it reliably catches; running, the pearl leans a degree forward so the line still holds. Each throw is scored by its chance to catch, and a turn is used only when the straight line has none. Real use clicks and simulated mouse movement. |
 | Auto Hit Crystal | Combat | Watches your own ender pearls: when one lands within range of an opponent, it takes the hit at once (the weapon went in while the pearl flew, so it is out and charging), aims, waits for reach if needed, hits, and hands the hit to Crystal Aura's hit crystal (even while the aura is off). One hit per pearl it follows; a second pearl while one is in flight, or one thrown while another module has the hands, is ignored. |
 | Auto P Crit | Combat | P-crits the opponent after their hit knocks you into the air: while you fall with a charged weapon and your crosshair on them, it clicks attack for the 1.5x crit. Real attack clicks only; it never aims for you. |
-| Auto Mace | Combat | Swings a mace for you at the end of a fall: it turns your view onto someone in range, leads their movement by their speed and your ping, and clicks attack for the smash, picking the mace from your hotbar first and swapping back after a random wait. The turn is simulated mouse movement with a reaction time, a speed limit and a smooth ease in and out, and a flick of yours gives the camera back. With an elytra you fly the dive and it takes the wings off for the hit, and a Wind Burst mace is kept out for the bounces. Real input throughout; it never writes your rotation. |
+| Auto Mace | Combat | Swings a mace for you at the end of a fall: it turns your view onto someone in range, leads their movement, and clicks attack for the smash the tick the game's own pick is on them. The mace is picked in the same input step as the click, so the smash keeps the charge and crit of what you were holding, and Drop sprint makes it a crit while you sprint. The turn is simulated mouse movement with a reaction time, a speed limit and a smooth ease in and out, and a flick of yours gives the camera back. With an elytra you fly the dive and it takes the wings off for the hit, and a Wind Burst mace is kept out for the bounces. Real input throughout; it never writes your rotation. |
 | Attribute Swap | Combat | Turns your own attack click into a spear jab for movement: while you hold its key, left-clicking picks your Lunge spear by its number key for that one click, so Lunge dashes you forward, and your slot goes back afterwards. It needs no target and never aims; holding the key does nothing until you click. |
 | Wind Jump | Combat | Jumps on the tick before your own wind charge bursts, so the jump and the blast launch you together: several blocks more height than the charge alone. It follows the charge's flight to know where and when it will burst, and jumps from the ground when the burst is at your feet; real jump presses. |
 | Trigger Bot | Combat | Clicks attack for you while your crosshair is on an opponent inside a distance range; someone entering it under your crosshair is clicked at once, then after each random reaction time (0–50 ms by default), and every hit goes out at 90% charge (the game's own gate, one tick before full). Miss and early-swing chances default to 0. Real attack clicks only; it never aims for you (Aim Lock does). Auto Clicker stands down while it has a target (with Auto Clicker's Pause for Trigger Bot on). |
@@ -687,15 +687,20 @@ Bind it to a key. One press looks straight up, throws an ender pearl, then a win
 catches the charge in mid-air and you are teleported to where the pearl was. Press again to cancel.
 
 - **The proven line.** The pearl is thrown straight up, the same way Nyx does its pearl-up. It falls and slows, the
-  wind charge has no gravity and keeps its speed, and while you are still both leave on almost one vertical line (the
-  pearl's drag adds a small gap), so the rising charge runs into the pearl from below. No moving target has to be
-  aimed at.
-- **Charge delay.** Five ticks after the pearl by default, the classic Nyx timing. A longer delay catches higher; a
-  shorter one is quicker. The camera holds the line until the charge is out, and both throws are real use clicks.
-- **Your movement.** Both throws pick up your movement. While you are still, the straight-up line is used when it
-  passes with a safe margin. Moving opens a gap in it (the pearl's drag slows it while you keep going), and a stop,
-  jump or fall moves it further: the module then points the charge at the pearl's future point with one direct turn,
-  takes your movement out of that aim, replays the line tick for tick, and uses it only if it really catches.
+  wind charge has no gravity and keeps its speed, and both leave on almost one vertical line, so the rising charge runs
+  into the pearl from below. No moving target has to be aimed at.
+- **Charge delay.** Three ticks after the pearl by default, which catches about 17 blocks up. The game only counts the
+  pearl moving into the charge from outside, once a tick: a slow pearl moves less in a tick than the charge gains on
+  it, so the charge can pass it between two ticks and miss on a dead-straight line, and the throws' random spread
+  decides it near that edge. A later charge catches higher (about 20 blocks at 5, Nyx's timing) but meets a slower
+  pearl, and from 4 up a share of throws miss however well they are aimed. Each throw is scored by its chance to catch
+  over that spread; when the next tick is much surer, the charge waits for it. Both throws are real use clicks.
+- **Your movement.** Both throws pick up your movement, but the pearl's drag slows it while you keep going. Running
+  forward, the pearl is thrown leaning a degree or so along your view to make up for that, so the charge can still go
+  straight up with the camera where it is. While you move, the camera is never turned when the straight line or a
+  small forward lean of the charge has a fair chance, because a turned view turns your run too. Only when a stop, a
+  jump or a fall has taken the pearl off the line does it point the charge at the pearl's future point with one
+  direct turn. Every plan is replayed tick for tick, and no charge is thrown when nothing catches.
 - **The catch.** The label at the catch point shows how many ticks and how many blocks up it is. After the charge goes
   out the hands come back and the module watches for the teleport: a catch ends it quietly, a miss says so. **Swap
   back** (on) returns the slot you had. It needs wind charges, so it is not part of the legacy side.
@@ -1472,33 +1477,41 @@ rotation.
   Once the crosshair is on them it leaves the last fraction of a degree alone, the click ends the turn, and **Flick to
   release** (on) gives the camera back for the rest of the fall when you flick away yourself. It doesn't take the
   camera on the ground at all.
-- **The prediction.** **Prediction** (1 tick) leads a moving target by their last tick of movement, and on top of that
-  the aim is led by your ping: at speed the server reads the click a few ticks after it is sent, and the player who
-  was under your crosshair has moved by then. The point is kept inside their current hitbox, because the game only
-  sends an attack when its own crosshair pick is on the entity, but it is pushed to the front edge they are moving
-  towards instead of the middle. A sprinting, strafing or lunging target is held better that way. The click goes out
-  as soon as any part of their hitbox is under the crosshair, not only the point the turn is heading to. The reach is
-  checked where the two of you will be when the server reads the click, so a target already moving out of reach is
-  not clicked. A closing lunge still has to be close enough for the game's own crosshair pick, which is what sends the
-  attack.
+- **The prediction.** The click goes out on the tick the game's own crosshair pick is on any part of their hitbox:
+  the pick the attack will really use, made from where you are at that tick, not the last drawn frame, which at fall
+  speed looks from a block or more higher. The turn aims for the next tick's pick: from where your eyes will be after
+  this tick's fall, at where their box will be by then. **Prediction** (1 tick) leads the point further inside that box
+  by how you are moving against each other, towards the edge they are moving to, and never past it. The server does
+  not need a lead for your ping: it accepts an attack up to three blocks past your reach, against its own copy of their
+  box, so leading for it would only aim off the box the game picks.
 - **The fall.** A smash needs more than 1.5 blocks fallen and no elytra glide; Slow Falling never builds the fall, so
   the module waits it out. **Min fall** (default 1.6) raises that bar for a stronger hit. A smash resets your fall, so
   the next one needs a new drop; a click that missed does not reset it, so it doesn't keep swinging on the way down.
   A swing the server never answers (no health drop and no hurt flash within your ping and a few ticks) is allowed one
   more try later in a long fall: two swings is the limit, and the wait for the answer comes first, so a short jump has
   no time for it.
-- **The hands.** **Auto switch** (on) takes the mace out as soon as you are falling with someone in aim range, so it
-  is already in hand and charging when the hit lines up instead of being picked on the tick before the click;
-  **Swap back** (on) returns
-  your slot after **Swap back after** (2–4 ticks), a new draw for every hit, so the swap doesn't land on the same tick
-  each time. It waits while an item is in use, in a screen or Freecam, or while another module has the hands or is
+- **The hands.** **Auto switch** (on) picks a mace from your hotbar. With **Swap on the hit** (on), its number key is
+  pressed in the same input step as the attack click. The server sets the slot at once but only re-reads your held
+  item's attack damage and resets its charge in your next tick, so the smash goes out with the charge, the crit and the
+  base damage of what you were holding, and the fall bonus, enchantments and Wind Burst of the mace. A charged sword
+  makes a critical smash, where a mace taken out mid-fall would still be recharging; in a test at 60 ms ping, a
+  smash out of a charged sword hit about 1.9 times as hard at every fall height. A spear in hand also picks the target at its own 4.5-block reach.
+  **Min charge** reads the item you hold for the same reason. Off, the mace comes out early in the fall and charges in
+  hand, for a server that patches this. **Swap back** (on) returns your slot after **Swap back after** (2–4 ticks), a
+  new draw for every hit, so the swap doesn't land on the same tick each time. It waits while an item is in use, in a screen or Freecam, or while another module has the hands or is
   still turning the camera, and it holds the hands itself from the swap through the hit. A glide is the exception:
   the dive is yours, so another module turning the camera does not stop the wings coming off. A lunge swap is fine: the
   click is computed with the mace in hand first, and the module's own wait is short enough that your spear comes back.
-- **Wind Burst.** A smash made with a Wind Burst mace keeps the mace in hand: the burst throws you back up, so the next
-  fall is smashed too, without a swap between hits. The camera keeps turning onto them on the climb too (a spear in
-  hand is the exception). The chain ends and your slot comes back once you have stood on the ground for a moment, or if
-  you start gliding or flying.
+- **Drop sprint.** A critical hit needs a charged item and no sprint on the server's side. With **Drop sprint** (on),
+  forward is let go for the tick before a hit lines up, so the game's own movement step ends the sprint and tells the
+  server before the attack goes out; forward comes back on the tick of the hit, and holding sprint starts it again
+  straight after. It only lets go when the fall, the charge, the reach and the crosshair all say the hit is a tick away,
+  at most twice a fall. A smash on the last airborne tick before you land does not crit in the game, sprint or not.
+- **Wind Burst.** A Wind Burst smash throws you back up, so the next fall is smashed too, and the camera keeps turning
+  onto them on the climb (a spear in hand is the exception). With Swap on the hit, your slot goes back after every hit,
+  so the item you hold recharges during the bounce and the next smash has its charge again. With it off, the mace
+  stays in hand across the bounces, and the chain ends and your slot comes back once you have stood on the ground for a
+  moment, or if you start gliding or flying.
 - **Elytra macing.** A smash can't land while gliding, so an elytra mace is a dive, the wings off at the right moment,
   and the hit before the ground. You fly the dive: with **Elytra mace** (on) the module never turns the camera while
   you are gliding. It finds a target in front (inside **Aim FOV**) up to **Elytra range** (40 blocks) without turning,
@@ -1515,8 +1528,8 @@ rotation.
   than taking them off. It stands down while Elytra Fly has the hands.
 - **The hit.** **Min charge** (0) can wait for a charged hit; 90% and up also makes it a crit when you aren't
   sprinting. The fall bonus itself does not need a full bar. It only smashes players (never Trigger Bot's Friends,
-  teammates or creative players) and, with **Target mobs**, hostile mobs, within **Range** (3 blocks) and with a clear
-  line of sight. The module list shows the target and its estimated smash damage, or why it is idle.
+  teammates or creative players) and, with **Target mobs**, hostile mobs, within **Range** (4.5 blocks) and with a
+  clear line of sight. The game's own pick limits the reach too: 3 blocks with most items in hand, 4.5 with a spear. The module list shows the target and its estimated smash damage, or why it is idle.
 - **A 1.21 weapon.** The legacy side has no mace, so the module isn't part of it.
 
 ## Attribute Swap

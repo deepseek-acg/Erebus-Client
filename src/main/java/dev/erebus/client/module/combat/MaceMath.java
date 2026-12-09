@@ -5,8 +5,12 @@ package dev.erebus.client.module.combat;
  * 1.5 blocks while not gliding ({@code MaceItem.canSmashAttack}); this helper also takes you off the ground, out of
  * creative flight and out of Slow Falling (which resets the fall, so it could never build). The bonus is +4 per block
  * for the first 3, +2 per block for blocks 4-8 and +1 beyond 8, plus Density's +0.5 per level per block. A critical
- * hit multiplies the base and the bonus by 1.5. An attack that isn't fully charged scales only the 6 base damage
+ * hit multiplies the base and the bonus by 1.5. An attack that isn't fully charged scales only the base damage
  * (by {@code 0.2 + 0.8 * charge^2}) and leaves the whole fall bonus alone.
+ *
+ * <p>The base is the attack damage of the item the server reads at the hit: the mace's 6 when it is in hand, and the
+ * previous item's when the mace is picked in the same input step as the attack (the server only re-reads the held
+ * item's attributes, and resets its charge, in the player's next tick). The charge and the crit are that item's too.
  */
 public final class MaceMath {
     private MaceMath() {
@@ -14,6 +18,9 @@ public final class MaceMath {
 
     /** The game's own minimum: a fall must be strictly more than this for a smash. */
     public static final double MIN_FALL = 1.5;
+
+    /** A player's attack damage with a mace in hand: 1 of their own and 5 from the mace. */
+    public static final double MACE_DAMAGE = 6;
 
     /** Whether a smash could land at all right now: off the ground, not gliding, no Slow Falling and not flying. */
     public static boolean possible(boolean onGround, boolean gliding, boolean slowFalling, boolean flying) {
@@ -40,12 +47,22 @@ public final class MaceMath {
     }
 
     /**
-     * One smash hit at a given attack charge. The game scales only the 6 base damage by {@code 0.2 + 0.8 * charge^2}
-     * ({@code Player.baseDamageScaleFactor}) and adds the fall bonus unscaled ({@code MaceItem.getAttackDamageBonus}),
-     * so a smash straight off a slot swap still lands nearly all of its fall bonus; a crit then multiplies it all.
+     * One smash hit at a given attack charge, with the mace in hand. The game scales only the 6 base damage by
+     * {@code 0.2 + 0.8 * charge^2} ({@code Player.baseDamageScaleFactor}) and adds the fall bonus unscaled
+     * ({@code MaceItem.getAttackDamageBonus}), so a smash straight off a slot swap still lands nearly all of its fall
+     * bonus; a crit then multiplies it all.
      */
     public static double hit(double fallDistance, int densityLevel, boolean critical, double charge) {
+        return hit(fallDistance, densityLevel, critical, charge, MACE_DAMAGE);
+    }
+
+    /**
+     * One smash hit with {@code attackDamage} as the base: the attack damage attribute the server reads at the hit
+     * ({@code Player.attack}), scaled by the charge, then the fall bonus, then 1.5 on a crit for the lot.
+     */
+    public static double hit(double fallDistance, int densityLevel, boolean critical, double charge, double attackDamage) {
         double bar = Double.isFinite(charge) ? Math.max(0, Math.min(1, charge)) : 0;
-        return (6 * (0.2 + 0.8 * bar * bar) + bonus(fallDistance, densityLevel)) * (critical ? 1.5 : 1);
+        double base = Double.isFinite(attackDamage) ? Math.max(0, attackDamage) : MACE_DAMAGE;
+        return (base * (0.2 + 0.8 * bar * bar) + bonus(fallDistance, densityLevel)) * (critical ? 1.5 : 1);
     }
 }

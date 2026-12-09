@@ -12,6 +12,7 @@ import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.NumberSetting;
 import dev.erebus.client.setting.RangeSetting;
 import net.minecraft.core.Holder;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.util.Mth;
@@ -22,6 +23,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.AttackRange;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.enchantment.Enchantment;
 import net.minecraft.world.item.enchantment.EnchantmentHelper;
@@ -43,10 +45,22 @@ import java.util.concurrent.ThreadLocalRandom;
  * your sensitivity and a speed limit, never a written rotation.
  *
  * <p>Any part of the opponent's hitbox is enough: the game's crosshair pick is what sends the attack, so the turn only
- * has to bring any of it under the crosshair, and the click goes out then. The turn starts as soon as you are airborne,
- * so the crosshair is already on them when the fall is long enough to smash. A spear in hand is the exception: its Lunge
- * follows your aim, so the rise stays yours until you are falling. The mace comes out early in the fall for the same
- * reason: it is in hand and charging when the hit lines up, not picked on the tick before it.
+ * has to bring any of it under the crosshair, and the click goes out then. The gate is that pick exactly as the game
+ * is about to make it this tick ({@code LocalPlayer.raycastHitResult} from the end of last tick, with the item in hand),
+ * not the pick of the last rendered frame: falling two blocks a tick, the two are a block or more apart. The turn
+ * starts as soon as you are airborne, so the crosshair is already on them when the fall is long enough to smash, and it
+ * aims where the next tick's pick will look from (your eye after this tick's move) at where their box will be by then.
+ * A spear in hand is the exception: its Lunge follows your aim, so the rise stays yours until you are falling.
+ *
+ * <p><b>The hands.</b> The mace is picked by its number key in the same input step as the attack click. The game
+ * handles hotbar keys before the attack, and sends the slot before the attack packet; the server sets the slot at
+ * once but only re-reads the held item's attack damage and resets its attack charge in the player's next tick. So the
+ * smash goes out with the charge, the critical hit and the base damage of the item you were holding, and the fall
+ * bonus, enchantments and Wind Burst of the mace. A charged sword makes a critical smash, where a mace taken out
+ * mid-fall would still be recharging; a spear in hand also picks the target at its own longer reach, and the mace hit
+ * that follows is inside the server's reach allowance. Swapping back straight after the hit lets that item recharge
+ * for the next fall. With Swap on the hit off, the mace comes out early in the fall instead, for servers that patch
+ * this.
  *
  * <p>The fall is what the game checks for a smash ({@code MaceItem.canSmashAttack}: more than 1.5 blocks and not
  * gliding), so the module waits for it and adds a configurable minimum on top. A smash hit resets your fall, and the
@@ -54,9 +68,13 @@ import java.util.concurrent.ThreadLocalRandom;
  * retry is allowed when the server never answered the swing (no health drop and no hurt flash), so a miss at speed
  * costs that swing and not the whole fall.
  *
- * <p>With a Wind Burst mace the smash throws you back up, which is the new drop the next smash needs, so the module
- * keeps the mace in hand across those bounces and smashes the next fall straight away instead of swapping back and
- * forth between hits; the slot only comes back once you stand on the ground for a moment.
+ * <p>A critical hit needs a charged item and no sprint on the server's side. With Drop sprint on, the forward key is
+ * let go for the one tick before a hit lines up, so the game's own sprint check ends the sprint and tells the server
+ * before the attack goes out; the key comes back on the tick of the hit.
+ *
+ * <p>With a Wind Burst mace the smash throws you back up, which is the new drop the next smash needs. With Swap on the
+ * hit, the slot goes back after every hit so your item recharges during the bounce; with it off, the mace stays in
+ * hand across those bounces and the slot only comes back once you stand on the ground for a moment.
  *
  * <p><b>Elytra.</b> Gliding blocks the smash, so an elytra mace is a dive, the elytra off at the right moment, and the
  * hit before the ground. You fly the dive: while you are gliding the module never moves the camera. It works out from
@@ -77,7 +95,9 @@ public final class AutoMace extends Module {
     private final NumberSetting minFall;
     private final NumberSetting range;
     private final NumberSetting minCharge;
+    private final BoolSetting dropSprint;
     private final BoolSetting autoSwitch;
+    private final BoolSetting swapOnHit;
     private final BoolSetting swapBack;
     private final RangeSetting backDelay;
     private final BoolSetting mobs;
@@ -134,6 +154,23 @@ public final class AutoMace extends Module {
     private boolean releaseRefused;
     /** Why it isn't smashing right now (shown in the module list) or null. */
     private String why;
+    /** The forward key was let go this tick to end the sprint before a hit: it is given back on the next one. */
+    private boolean forwardDropped;
+    /** Whether forward was the player's own key when it was let go, rather than held by a macro or another module. */
+    private boolean forwardPhysical;
+    /** Sprint drops this fall: a hit that doesn't line up after two of them is left to the player's sprint. */
+    private int sprintDrops;
+    /** Ticks the current drop has kept forward let go of. */
+    private int dropTicks;
+    /** Forward was let go of last tick, and may be kept that way this tick. */
+    private boolean holdingDrop;
+    /** The most ticks one drop keeps forward let go of while the hit is still a tick away. */
+    private static final int DROP_TICKS = 4;
+    /** The game's pick for this tick, worked out once and reused while the view has not moved. */
+    private HitResult pick;
+    private int pickTick = -1;
+    private float pickYaw;
+    private float pickPitch;
 
     // aim
     /** When the current target may be turned to: the reaction time after picking them. */
@@ -161,10 +198,15 @@ public final class AutoMace extends Module {
                 "than 1.5 blocks, and a hit resets your fall, so the next one needs a new drop. Higher is a stronger hit but a " +
                 "harder one to line up.", 1.6, 1.6, 20, 0.1).unit(" blocks"));
         range = add(new NumberSetting("Range", "Only smash someone within this many blocks, eyes to the nearest point of their " +
-                "hitbox. The game's own reach still limits the hit.", 3, 1, 6, 0.1).unit(" blocks"));
-        minCharge = add(new NumberSetting("Min charge", "Only hit once the mace is at least this charged. The fall bonus doesn't " +
-                "need a full bar: 0 hits at any charge. Above 90% also makes it a crit when you aren't sprinting (the mace " +
-                "takes 34 ticks to recharge).", 0, 0, 100, 5).unit("%"));
+                "hitbox. The game's own crosshair pick still limits the hit: 3 blocks with most items in hand, 4.5 with a " +
+                "spear, whose pick the mace hit uses when it is swapped in on the hit.", 4.5, 1, 6, 0.1).unit(" blocks"));
+        minCharge = add(new NumberSetting("Min charge", "Only hit once the item the hit is made with is at least this charged: " +
+                "the one in your hand at the click (with Swap on the hit, the item you were holding, not the mace). The fall " +
+                "bonus doesn't need a full bar: 0 hits at any charge. Above 90% also makes it a crit when you aren't " +
+                "sprinting.", 0, 0, 100, 5).unit("%"));
+        dropSprint = add(new BoolSetting("Drop sprint", "Let go of forward for the one tick before a hit lines up, so the " +
+                "sprint ends before the attack and the smash is a critical hit (x1.5 on the whole hit, fall bonus included). " +
+                "Forward comes back on the tick of the hit; holding sprint starts it again straight after.", true));
 
         group("Aim");
         aim = add(new BoolSetting("Aim", "Turn onto the target for you instead of waiting for your crosshair to be on them. " +
@@ -181,9 +223,10 @@ public final class AutoMace extends Module {
         reaction = add(new NumberSetting("Reaction", "How long after picking someone before the turn starts. Fast aim skips " +
                 "it in the air, where the fall is too short for the pause.", 160, 0, 600, 10)
                 .unit(" ms").visibleWhen(aim::get));
-        prediction = add(new NumberSetting("Prediction", "Lead their movement by up to this many ticks. The aim point is " +
-                "kept inside their hitbox, because the game only sends an attack when its own crosshair pick is on them, so " +
-                "higher pushes the point towards the edge they are moving to rather than past them.", 1, 0, 4, 0.25)
+        prediction = add(new NumberSetting("Prediction", "The aim always looks from where your eyes will be at the next " +
+                "tick to where their box will be by then. This leads the point further inside that box, by this many ticks of " +
+                "how you are moving against each other, towards the edge they are moving to; it never goes past them, " +
+                "because the game only sends an attack when its own crosshair pick is on them.", 1, 0, 4, 0.25)
                 .unit(" ticks").visibleWhen(aim::get));
         flickRelease = add(new BoolSetting("Flick to release", "Moving the mouse quickly away from the target gives the camera " +
                 "back for the rest of the fall.", true).visibleWhen(aim::get));
@@ -192,10 +235,16 @@ public final class AutoMace extends Module {
                 "are rising with a spear in hand, so a Lunge keeps your aim.", true).visibleWhen(aim::get));
 
         group("Hands");
-        autoSwitch = add(new BoolSetting("Auto switch", "Pick a mace from the hotbar when you aren't holding one. It comes out " +
-                "early in the fall, so it is already in hand and charging when the hit lines up. Off: it only smashes with the " +
-                "mace already in your hand.", true));
-        swapBack = add(new BoolSetting("Swap back", "Go back to the slot you had after the smash.", true)
+        autoSwitch = add(new BoolSetting("Auto switch", "Pick a mace from the hotbar when you aren't holding one. Off: it only " +
+                "smashes with the mace already in your hand.", true));
+        swapOnHit = add(new BoolSetting("Swap on the hit", "Pick the mace with its number key in the same input step as the " +
+                "attack click. The server only re-reads your held item's damage and attack charge on your next tick, so the " +
+                "smash keeps the charge, crit and base damage of what you were holding (a charged sword: a critical smash) " +
+                "with the mace's fall bonus and enchantments, and a spear's longer reach picks the target. Off: the mace " +
+                "comes out early in the fall and charges in hand, for a server that patches this.", true)
+                .visibleWhen(autoSwitch::get));
+        swapBack = add(new BoolSetting("Swap back", "Go back to the slot you had after the smash. With Swap on the hit, that " +
+                "item recharges during a Wind Burst bounce for the next smash.", true)
                 .visibleWhen(autoSwitch::get));
         backDelay = add(new RangeSetting("Swap back after", "Ticks after the hit before swapping back: the wait is drawn " +
                 "from this range for every hit, so it doesn't land on the same tick every time.", 2, 4, 1, 10, 1)
@@ -228,8 +277,8 @@ public final class AutoMace extends Module {
     @Override
     public String warning() {
         if (mc.player == null) return null;
-        if (mc.player.isSprinting()) {
-            return "Sprinting: the smash still lands, but it won't crit. Let go of sprint before you fall.";
+        if (mc.player.isSprinting() && !dropSprint.get()) {
+            return "Sprinting: the smash still lands, but it won't crit. Let go of sprint before you fall, or turn on Drop sprint.";
         }
         return null;
     }
@@ -242,6 +291,7 @@ public final class AutoMace extends Module {
 
     @Override
     protected void onDisable() {
+        if (forwardDropped) giveForwardBack();
         if (mc.player != null) {
             reEquip();
             if (originalSlot >= 0 && swapBack.get() && InputSim.selectedSlot() == maceSlot) {
@@ -276,6 +326,9 @@ public final class AutoMace extends Module {
         swungAt = null;
         swingTicks = 0;
         swingTries = 0;
+        sprintDrops = 0;
+        pick = null;
+        pickTick = -1;
     }
 
     @Override
@@ -287,6 +340,19 @@ public final class AutoMace extends Module {
 
     @Override
     public void onPreTick() {
+        // forward let go of last tick for a hit expected on this one: it comes back at the end of this pre-tick, before
+        // the game reads the movement keys, unless the hit is still a tick away and the drop is held for one more
+        boolean dropped = forwardDropped;
+        forwardDropped = false;
+        try {
+            tickBody(dropped);
+        } finally {
+            if (dropped && !forwardDropped) giveForwardBack();
+        }
+    }
+
+    private void tickBody(boolean dropped) {
+        holdingDrop = dropped;
         if (mc.player == null || mc.level == null) {
             releaseAim();
             reset();
@@ -304,6 +370,7 @@ public final class AutoMace extends Module {
             gaveUp = null; // a new fall: a flick away in the last one doesn't carry over
             swungAt = null; // and its own swings, so a miss last time can't be counted against this one
             swingTries = 0;
+            sprintDrops = 0;
         }
         if (!mc.player.isFallFlying()) releaseRefused = false; // a glide that ended is a fresh chance
         checkSwing(); // the server's word on the last swing, before anything new goes out
@@ -358,31 +425,34 @@ public final class AutoMace extends Module {
         LivingEntity t = chooseTarget(aim.get() && mayAim() ? aimRange.get() : range.get());
         if (t == null) return;
         setTarget(t);
-        if (earlySwapWanted(t)) {
+        if (!swapOnHit.get() && earlySwapWanted(t)) {
             swapEarly(); // the mace comes out early in the fall; the turn starts on this tick, not the next
             steer(t, prediction.get()); // the click waits for the swap, but the aim does not
             return;
         }
         boolean on = steer(t, prediction.get());
-        if (!smashReady()) return;
-        if (!on) return;
-        if (!canReach(t)) {
-            why = "out of reach";
-            return; // the aim can be on them before they are close enough to hit
+        boolean ready = smashReady();
+        if (!(ready && on && canReach(t))) {
+            // not this tick: if it lines up on the next one, end the sprint now so that hit is a crit
+            if (dropSprint.get()) dropSprintBefore(t, holdingDrop);
+            if (ready && on) why = "out of reach"; // the aim can be on them before they are close enough to hit
+            return;
         }
-        maceSlot = findMace();
-        if (maceSlot < 0) {
+        int mace = findMace();
+        if (mace < 0) {
             why = autoSwitch.get() ? "no mace in hotbar" : "hold a mace";
             return;
         }
-        if (InputSim.selectedSlot() == maceSlot) {
-            swing();
-            return;
-        }
-        if (!autoSwitch.get()) {
+        boolean inHand = InputSim.selectedSlot() == mace;
+        if (!inHand && !autoSwitch.get()) {
             why = "hold a mace";
             return;
         }
+        if (inHand || swapOnHit.get()) {
+            swing(mace); // in hand already, or picked by its key in this same input step
+            return;
+        }
+        maceSlot = mace;
         if (!InputLock.tryClaim(this)) {
             why = hands();
             return;
@@ -443,34 +513,55 @@ public final class AutoMace extends Module {
         wait = swapBackTicks();
     }
 
-    /** The hit is out while the mace was already in hand; hold the hands for the tick and then swap back. */
-    private void swing() {
+    /**
+     * Clicks attack for the smash, then holds the hands until the old slot goes back. With the mace elsewhere in the
+     * hotbar its number key is pressed first, in this same input step: the game handles hotbar keys before the attack
+     * and sends the slot ahead of the attack packet, so the hit lands with the mace while the server still reads the
+     * attack charge and damage of the item that was in hand. The charge gate is that item's bar for the same reason.
+     */
+    private void swing(int mace) {
+        boolean picking = InputSim.selectedSlot() != mace;
         if (charge() * 100 < minCharge.get()) {
             why = String.format(Locale.ROOT, "charge %.0f%%", charge() * 100);
-            return; // already in hand: wait out the bar instead of spending an uncharged hit
+            return; // wait out the bar instead of spending an uncharged hit
+        }
+        if (!attackBound()) {
+            why = "bind attack"; // checked before the slot key, so a click that can't go out doesn't leave the mace in hand
+            return;
         }
         if (!InputLock.tryClaim(this)) {
             why = hands();
             return;
         }
-        if (!InputSim.click(mc.options.keyAttack)) {
-            why = "bind attack";
-            InputLock.release(this);
-            return;
+        if (picking) {
+            if (originalSlot < 0) originalSlot = InputSim.selectedSlot(); // an early swap already noted the slot to give back
+            InputSim.selectSlot(mace);
         }
+        maceSlot = mace;
+        InputSim.click(mc.options.keyAttack);
         smashedThisFall = true;
         swingSent(target);
         chain = chaining();
-        holding = chain; // a Wind Burst hit is followed by the next fall on the same mace
+        holding = chain; // with the mace held between falls, a Wind Burst hit is followed by the next fall on it
         why = null;
         stage(Stage.HIT);
         wait = originalSlot >= 0 ? swapBackTicks() : 1;
     }
 
-    /** Whether this hit can be followed by another on the same mace: Wind Burst throws you up into the next fall. */
+    /** Whether the attack key has a binding, so a click queued on it will really go out. */
+    private static boolean attackBound() {
+        var key = net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper.getBoundKeyOf(mc.options.keyAttack);
+        return key != null && !key.equals(com.mojang.blaze3d.platform.InputConstants.UNKNOWN);
+    }
+
+    /**
+     * Whether this hit is followed by another on the same mace: Wind Burst throws you up into the next fall. Only when
+     * the mace stays out between falls (Swap on the hit off): swapped in on the hit, the slot goes back after every
+     * smash instead, so the item you hold recharges during the bounce and the next smash has its charge again.
+     */
     private boolean chaining() {
-        // Wind Burst always chains: the bounce is the next fall, so the mace stays out for it
-        return originalSlot >= 0 && enchantmentLevel(Enchantments.WIND_BURST, mc.player.getMainHandItem()) > 0;
+        if (swapOnHit.get() || originalSlot < 0 || maceSlot < 0) return false;
+        return enchantmentLevel(Enchantments.WIND_BURST, mc.player.getInventory().getItem(maceSlot)) > 0;
     }
 
     /** Notes a swing the server has not answered yet, and counts it against this fall's allowance. */
@@ -647,8 +738,9 @@ public final class AutoMace extends Module {
             why = hands();
             return;
         }
-        if (InputSim.selectedSlot() != mace) {
-            // in hand before the wings come off: the glide ends and the click can go out on the same answered tick
+        if (InputSim.selectedSlot() != mace && !swapOnHit.get()) {
+            // in hand before the wings come off: the glide ends and the click can go out on the same answered tick.
+            // Swapped in on the hit, it stays where it is: the item in hand keeps its charge for the smash
             originalSlot = InputSim.selectedSlot();
             maceSlot = mace;
             InputSim.selectSlot(mace);
@@ -736,40 +828,26 @@ public final class AutoMace extends Module {
             why = String.format(Locale.ROOT, "closing %.1f", reachTo(target));
             return; // the fall is still carrying us in: the release was timed a few ticks early on purpose
         }
-        if (InputSim.selectedSlot() != maceSlot || !isMace(mc.player.getMainHandItem())) {
-            int slot = isMace(mc.player.getMainHandItem()) ? InputSim.selectedSlot()
-                    : autoSwitch.get() ? findMace() : -1;
-            if (slot < 0) {
-                why = autoSwitch.get() ? "no mace in hotbar" : "hold a mace";
-                finish();
-                return;
-            }
-            if (InputSim.selectedSlot() == slot) {
-                maceSlot = slot;
-            } else {
-                originalSlot = InputSim.selectedSlot();
-                maceSlot = slot;
-                InputSim.selectSlot(slot);
-                stage(Stage.SWAPPED);
-                return;
-            }
-        }
-        if (charge() * 100 < minCharge.get()) {
-            why = String.format(Locale.ROOT, "charge %.0f%%", charge() * 100);
+        int slot = isMace(mc.player.getMainHandItem()) ? InputSim.selectedSlot()
+                : autoSwitch.get() ? findMace() : -1;
+        if (slot < 0) {
+            why = autoSwitch.get() ? "no mace in hotbar" : "hold a mace";
+            finish();
             return;
         }
-        if (!InputSim.click(mc.options.keyAttack)) {
+        if (InputSim.selectedSlot() != slot && !swapOnHit.get()) {
+            originalSlot = InputSim.selectedSlot();
+            maceSlot = slot;
+            InputSim.selectSlot(slot);
+            stage(Stage.SWAPPED); // the hit goes out next tick, with the mace in hand
+            return;
+        }
+        if (!attackBound()) {
             why = "bind attack";
             finish();
             return;
         }
-        smashedThisFall = true;
-        swingSent(target);
-        chain = chaining();
-        holding = chain;
-        why = null;
-        stage(Stage.HIT);
-        wait = swapBackTicks();
+        swing(slot); // a bar still charging waits here, for the ticks the fall still gives
     }
 
     /** Puts the elytra back on when this module took it off and the player is airborne without it. */
@@ -904,8 +982,26 @@ public final class AutoMace extends Module {
     }
 
     /** The game's own crosshair pick on a living target, or null. */
-    private static LivingEntity crosshairEntity() {
-        return Crosshair.current() instanceof EntityHitResult e && e.getEntity() instanceof LivingEntity le ? le : null;
+    private LivingEntity crosshairEntity() {
+        return gamePick() instanceof EntityHitResult e && e.getEntity() instanceof LivingEntity le ? le : null;
+    }
+
+    /**
+     * The pick the game's attack will use this tick. {@code Minecraft.tick} picks with {@code raycastHitResult(1.0F)}
+     * right after this pre-tick and before it handles the attack key, from the end of last tick's movement and with
+     * the item in hand (a spear picks at its own reach), so the same call made now gives the same answer. The pick of
+     * the last rendered frame ({@code mc.hitResult}) looked from somewhere between the last two ticks: falling fast,
+     * that eye is a block or more from this one. Kept for the tick while the view has not moved.
+     */
+    private HitResult gamePick() {
+        Player p = mc.player;
+        if (pick == null || pickTick != p.tickCount || pickYaw != p.getYRot() || pickPitch != p.getXRot()) {
+            pick = mc.player.raycastHitResult(1f, mc.getCameraEntity() != null ? mc.getCameraEntity() : p);
+            pickTick = p.tickCount;
+            pickYaw = p.getYRot();
+            pickPitch = p.getXRot();
+        }
+        return pick;
     }
 
     /** Degrees from the crosshair to the nearest part of their hitbox: 0 when any part of it is under the crosshair. */
@@ -961,14 +1057,16 @@ public final class AutoMace extends Module {
             why = "you took over";
             return false;
         }
-        float pt = mc.getDeltaTracker().getGameTimeDeltaPartialTick(false);
-        Vec3 eye = mc.player.getEyePosition(pt);
-        // The aim point stays inside their CURRENT hitbox, because the game only sends an attack when its own
-        // crosshair pick is on the entity. Within that box it is led to the front edge they are moving towards, by the
-        // ticks until the server reads the attack: at speed, where the server must see them is ahead of the box the
-        // client draws. MaceAim clamps a lead that overshoots, so Prediction adds to this and never sends it past them.
-        AABB box = t.getBoundingBox();
-        Vec3 point = MaceAim.point(box, 0.62, velocity(t).scale(Math.max(0, lead) + leadTicks()));
+        // This tick's pick is already settled: the camera only moves in the frames after it. What the turn can still
+        // change is the next tick's pick, which looks from the eye after this tick's move to their box after theirs, so
+        // that is where it aims. The server is no constraint here: it accepts an attack up to three blocks past the
+        // reach, against its own box, so a ping's lead would only aim the crosshair off the box the game picks. The
+        // point stays inside that next box, led towards the edge they move to against us; MaceAim clamps a lead that
+        // overshoots, so Prediction never sends it past them.
+        Vec3 eye = nextEye();
+        AABB box = nextBox(t);
+        Vec3 drift = velocity(t).subtract(mc.player.getDeltaMovement()).scale(Math.max(0, lead));
+        Vec3 point = MaceAim.point(box, 0.62, drift);
         MaceAim.View view = MaceAim.view(eye, point);
         double off = Math.hypot(Mth.wrapDegrees(view.yaw() - mc.player.getYRot()), view.pitch() - mc.player.getXRot());
         if (!haveAim) aimTicks = 0;
@@ -986,8 +1084,19 @@ public final class AutoMace extends Module {
         // the game's own pick is the gate: with the crosshair on them the click is an attack on them, whatever the
         // turn is still doing; off them it would send no attack at all
         boolean on = aimedAt(t);
-        why = on ? null : MaceAim.hits(box, eye, eye.add(mc.player.getViewVector(pt).scale(64))) ? "blocked" : null;
+        Vec3 now = mc.player.getEyePosition(1f);
+        why = on ? null : MaceAim.hits(t.getBoundingBox(), now, now.add(mc.player.getViewVector(1f).scale(64))) ? "blocked" : null;
         return on;
+    }
+
+    /** Where the eye will be at the next tick's pick: this tick's move is the velocity the player has now. */
+    private Vec3 nextEye() {
+        return mc.player.getEyePosition(1f).add(mc.player.getDeltaMovement());
+    }
+
+    /** Their box at the next tick's pick, moved on as far as the client moved it last tick. */
+    private static AABB nextBox(LivingEntity t) {
+        return t.getBoundingBox().move(velocity(t));
     }
 
     /**
@@ -1013,23 +1122,60 @@ public final class AutoMace extends Module {
         return new MouseSim.Profile(high, low, 14f, 0.15f, 0f, 1.5f, 1e9f);
     }
 
-    /** The ticks until the server reads an attack sent now: half its round trip, plus the tick the click goes out on. */
-    private double leadTicks() {
-        return 1 + pingTicks() * 0.5;
-    }
-
-    /** How far the target is at the click's arrival, with both of us still moving. */
-    private double reachAtArrival(LivingEntity t) {
-        return MaceAim.arrivalDistance(mc.player.getEyePosition(), mc.player.getDeltaMovement(),
-                t.getBoundingBox(), velocity(t), leadTicks());
+    /**
+     * Whether they are within the Range setting from where this tick's pick looks. The game's pick (the gate in
+     * {@link #aimedAt}) already holds the hit to the reach of the item in hand; this only adds the player's own limit.
+     * The server is not the constraint: it checks the attack against its own box with three blocks to spare
+     * ({@code ServerGamePacketListenerImpl.handleInteract}), so a ping's projection of where both of you will be
+     * would only refuse hits that land. Falling two blocks a tick, that projection put the eye below them.
+     */
+    private boolean canReach(LivingEntity t) {
+        return reachTo(t) <= reach();
     }
 
     /**
-     * Whether the smash can reach them where they will be when the server reads it. The click travels, so a target
-     * moving into reach can be hit a tick early, and one already moving out of it must not be clicked at all.
+     * Ends the sprint before a hit lines up, so the server has it off when the attack arrives and the smash is a
+     * critical hit ({@code Player.canCriticalAttack} wants no sprint). The game's own rule ends it: with no forward in
+     * the tick's movement input, {@code LocalPlayer.aiStep} stops the sprint, and that tick's position update tells
+     * the server, ahead of the next tick's attack. Only when the hit looks a tick away: the fall will be long enough,
+     * the item will be charged past the crit line, they will be in reach, and the crosshair is close enough for the
+     * turn to cover the rest. Forward stays let go while that still holds (a held sprint key would start the sprint
+     * again the moment it came back), at most {@link #DROP_TICKS} ticks, and comes back on the tick of the hit, after
+     * the attack has gone out; a fall loses a tick or two of forward input in the air.
      */
-    private boolean canReach(LivingEntity t) {
-        return reachAtArrival(t) <= reach();
+    private void dropSprintBefore(LivingEntity t, boolean holding) {
+        Player p = mc.player;
+        if (smashedThisFall) return;
+        if (holding) {
+            if (++dropTicks > DROP_TICKS) return; // the hit isn't coming: forward goes back
+        } else {
+            if (!p.isSprinting() || sprintDrops >= 2) return;
+            if (!mc.options.keyUp.isDown()) return; // no forward to let go of: the sprint ends by itself without it
+        }
+        if (p.getDeltaMovement().y >= 0) return; // still rising: the rise is yours
+        if (!MaceMath.possible(p.onGround(), p.isFallFlying(), p.hasEffect(MobEffects.SLOW_FALLING), p.getAbilities().flying)) return;
+        double fallNext = p.fallDistance - p.getDeltaMovement().y;
+        if (fallNext <= Math.max(MaceMath.MIN_FALL, minFall.get())) return;
+        if (p.getAttackStrengthScale(1.5f) <= 0.9f) return; // a tick from now: no crit to gain from an uncharged item
+        Vec3 eye = nextEye();
+        AABB box = nextBox(t);
+        if (Math.sqrt(box.distanceToSqr(eye)) > reach()) return;
+        double turn = aim.get() && turning ? profile().minSpeed() / 20.0 : 0.25; // degrees the turn surely covers in a tick
+        if (MaceAim.angleTo(box, eye, p.getViewVector(1f)) > turn) return;
+        if (!holding) {
+            forwardPhysical = InputSim.heldPhysically(mc.options.keyUp);
+            dropTicks = 1;
+            sprintDrops++;
+        }
+        mc.options.keyUp.setDown(false);
+        forwardDropped = true;
+    }
+
+    /** Gives the forward key back after a sprint drop: the player's own key, or the held state another input gave it. */
+    private void giveForwardBack() {
+        forwardDropped = false;
+        if (mc.screen != null) return; // a screen let go of every key: the game picks them up again when it closes
+        mc.options.keyUp.setDown(!forwardPhysical || InputSim.heldPhysically(mc.options.keyUp));
     }
 
     /** Gives the camera back if this module is the one holding it. */
@@ -1147,17 +1293,26 @@ public final class AutoMace extends Module {
         return true;
     }
 
-    /**
-     * Whether the game's own crosshair pick, the one its attack uses this tick, is on them. {@link Crosshair#current()}
-     * is a fresh prediction from the current rotation; the click is resolved against {@code mc.hitResult}, the pick from
-     * the last rendered frame, so the two can disagree while the camera is still moving. The actual pick is the gate.
-     */
+    /** Whether the game's own crosshair pick, the one its attack uses this tick, is on them (see {@link #gamePick}). */
     private boolean aimedAt(LivingEntity le) {
-        return mc.hitResult instanceof EntityHitResult e && e.getEntity() == le;
+        return gamePick() instanceof EntityHitResult e && e.getEntity() == le;
     }
 
+    /** The farthest a smash goes out from: the Range setting, within the reach the item in hand picks at. */
     private double reach() {
-        return Math.min(range.get(), mc.player.entityInteractionRange());
+        return Math.min(range.get(), pickReach());
+    }
+
+    /**
+     * The reach of this tick's pick, from the item in hand: a spear's attack range (its own reach plus its hitbox
+     * margin, {@code AttackRange.getClosesetHit}), anything else the player's entity reach. A mace swapped in on the
+     * hit has no attack range of its own, so {@code Minecraft.startAttack} sends the attack on whatever the spear
+     * picked, and the server allows a hit within its own reach plus three blocks, which that is well inside.
+     */
+    private double pickReach() {
+        double reach = mc.player.entityInteractionRange();
+        AttackRange r = mc.player.getActiveItem().get(DataComponents.ATTACK_RANGE);
+        return r == null ? reach : Math.max(reach, r.effectiveMaxRange(mc.player) + r.hitboxMargin());
     }
 
     private static double reachTo(LivingEntity le) {
@@ -1180,11 +1335,28 @@ public final class AutoMace extends Module {
         return mc.player.getAttackStrengthScale(0.5f);
     }
 
-    /** The smash's damage right now at the bar we have, with the Density on the mace we have or are about to take out. */
+    /**
+     * The smash's damage if it went out now. The base and the bar are the item in hand: a mace already there, or the
+     * item a mace swapped in on the hit leaves the server reading. The fall bonus and its Density are the mace's,
+     * whichever slot it is in. A crit when the bar and the fall allow one. Enchantments like Smite are left out.
+     */
     private double damage() {
-        ItemStack mace = isMace(mc.player.getMainHandItem()) ? mc.player.getMainHandItem()
-                : maceSlot >= 0 ? mc.player.getInventory().getItem(maceSlot) : ItemStack.EMPTY;
-        return MaceMath.hit(Math.max(0, mc.player.fallDistance), density(mace), false, charge());
+        Player p = mc.player;
+        int slot = isMace(p.getMainHandItem()) ? InputSim.selectedSlot() : maceSlot >= 0 ? maceSlot : findMace();
+        ItemStack mace = slot >= 0 ? p.getInventory().getItem(slot) : ItemStack.EMPTY;
+        // the client is never sent the attack damage attribute, so it is worked out from the item's own modifiers
+        boolean held = swapOnHit.get() || isMace(p.getMainHandItem());
+        double base = WeaponMath.attackDamage(held ? p.getMainHandItem() : mace, (net.minecraft.client.player.LocalPlayer) p);
+        double bar = held ? charge() : 0; // a mace that comes out early is in hand, recharging, by the hit
+        boolean crit = bar > 0.9 && critPossible();
+        return MaceMath.hit(Math.max(0, p.fallDistance), density(mace), crit, bar, base);
+    }
+
+    /** Whether a hit now could be critical, but for the bar: {@code Player.canCriticalAttack} on the player's side. */
+    private static boolean critPossible() {
+        Player p = mc.player;
+        return p.fallDistance > 0 && !p.onGround() && !p.onClimbable() && !p.isInWater() && !p.isMobilityRestricted()
+                && !p.isPassenger() && !p.isSprinting();
     }
 
     private static int density(ItemStack stack) {

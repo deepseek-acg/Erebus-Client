@@ -14,7 +14,6 @@ import dev.erebus.client.setting.NumberSetting;
 import dev.erebus.client.setting.RangeSetting;
 import net.minecraft.gizmos.Gizmos;
 import net.minecraft.tags.ItemTags;
-import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownEnderpearl;
 import net.minecraft.world.item.ItemStack;
@@ -38,18 +37,36 @@ import java.util.Set;
  * mid-air and its owner is teleported to where the pearl was at the catch, which is a pearl catch: the fastest way to
  * gain height for a mace, or a short teleport.
  *
- * <p>The throw is the Nyx pearl-up. The pearl is thrown with the view at pitch −90; the wind charge follows on the same
- * line while you are still and it passes with a safe margin, and is aimed at the pearl's future point while you move.
- * The pearl falls and slows; the wind charge has no gravity and keeps all of its speed, so it runs into the pearl from
- * below. The charge goes out after a short delay (five ticks by default, the same as Nyx), and the camera stays on the
- * line until it is out.
+ * <p>The throw is the Nyx pearl-up. The pearl is thrown with the view at pitch −90 and the wind charge follows on the
+ * same line. The pearl falls and slows; the wind charge has no gravity and keeps all of its speed, so it runs into the
+ * pearl from below.
  *
- * <p>Both throws pick up the thrower's movement ({@code Projectile.shootFromRotation} adds it). Moving opens a gap that
- * grows with the catch's height, so the straight line is trusted only when you are still and it passes with a safe
- * margin. A stop, a jump or a fall can take the pearl further off it. When you move, or the line is thin or gone, the
- * module points the charge at the pearl's future point, by one direct point-at turn with the charge's own movement
- * taken out of it. That plan is replayed tick by tick and chosen only when it passes closer than the straight line; no
- * charge is spent when nothing catches.
+ * <p>The catch is decided to the tick. The pearl is what hits: each tick it clips its own move against the charge's
+ * box, and only a move that starts outside the box counts. A slow pearl moves less in a tick than the charge gains on it, so
+ * the box can pass it between two ticks and a charge on a dead-straight line still misses; near that edge the throws'
+ * random spread decides it. So a late charge, which meets the pearl high and slow, catches only some of the time, and
+ * the charge goes out early: three ticks after the pearl by default (Nyx used five, which in the model catches about
+ * three times in four). Every throw is scored by its chance to catch over the spread ({@link PearlCatchMath}). When the
+ * charge is due, it goes out as soon as the view the camera has at that tick replays about as surely as the best plan:
+ * the click carries that view, so the throw doesn't wait for a turn to settle while the pearl slows. When the next tick
+ * would be much surer, it waits that one tick.
+ *
+ * <p>The pearl is planned where the server will have it when the charge arrives. The one this client shows is about a
+ * round trip behind (its spawn packet comes half a round trip after the server spawned it, and the charge reaches the
+ * server half a round trip after the click), which at 100 ms is two ticks of a pearl rising a block and a half a
+ * tick. So the throw is flown from its own launch state, and the real pearl, once seen, is matched to that flight and
+ * flown on for the ticks it is behind; it carries the throw's random spread, which the launch state can't know.
+ *
+ * <p>Both throws pick up the thrower's movement ({@code Projectile.shootFromRotation} adds it), but the pearl loses 1%
+ * of it a tick to drag and the charge, thrown later, keeps all of it: running, you and the charge get ahead of the
+ * pearl, and a straight-up charge passes in front of it. So while you run forward the pearl is thrown leaning a degree
+ * or so along your view, by the speed its drag will take off it, and the charge can still go straight up with the
+ * camera where it is. Tilting the charge back instead would need the yaw turned round, and a turned yaw turns your run
+ * with it, which moves the catch again. The straight line is used when it is sure; while you move, a forward lean of
+ * the charge along your view comes next. Only when neither has a fair chance (a stop, a jump or a fall that took the
+ * pearl off the line) does the module turn the camera to point the charge at the pearl's future point, with the
+ * charge's own movement taken out of it. Every plan is replayed tick by tick before it is used; no charge is spent when
+ * nothing catches.
  *
  * <p>Real use clicks and simulated mouse movement only: the camera turns through the player's sensitivity in whole
  * mouse steps, and the game sends both throws with the view it has at each click. The slot comes back after the charge.
@@ -64,6 +81,8 @@ public final class AutoPearlCatch extends Module {
     private static final int AIM_WAIT = 40;
     /** How long a catch may take to appear in the pearl's path before it is given up. */
     private static final int CATCH_WAIT = 45;
+    /** How many ticks past the charge delay the charge may wait for a surer tick to throw on. */
+    private static final int WAIT_TICKS = 3;
     /** The view both throws are made with: straight up. */
     private static final float UP_PITCH = -90f;
 
@@ -103,13 +122,16 @@ public final class AutoPearlCatch extends Module {
 
     public AutoPearlCatch() {
         super("Auto Pearl Catch", "One press: throws an ender pearl straight up, then a wind charge up into it. "
-                + "The charge follows the same line while you are still and it catches with a margin; while you move, one "
-                + "direct turn aims it at the pearl's future point. It is held back when no catch exists. Real use clicks, "
-                + "simulated mouse movement, and your slot goes back.", Category.COMBAT);
+                + "Running, the pearl leans a degree forward so the charge can still go straight up. Each throw is scored "
+                + "by its chance to catch over the game's random spread; when the straight line isn't sure, one direct "
+                + "turn aims the charge at the pearl's future point. It is held back when no catch exists. Real use "
+                + "clicks, simulated mouse movement, and your slot goes back.", Category.COMBAT);
         group("Throw");
-        chargeDelay = add(new NumberSetting("Charge delay", "Ticks after the pearl before the wind charge goes out. Five "
-                + "is the classic Nyx timing: quick, and still high enough for a mace. The module waits longer only while "
-                + "the camera settles, and it never throws when no catch exists.", 5, 1, 20, 1)
+        chargeDelay = add(new NumberSetting("Charge delay", "Ticks after the pearl before the wind charge goes out. A later "
+                + "charge catches higher (about 17 blocks up at 3, 20 at 5) but less surely: the pearl is slower by then "
+                + "and can slip past the charge between two ticks, so from 4 up a share of throws miss however well they "
+                + "are aimed. The module waits a tick more when the next one is much surer, and never throws when no "
+                + "catch exists.", 3, 1, 20, 1)
                 .unit(" ticks"));
         group("Camera");
         turnSpeed = add(new RangeSetting("Turn speed", "How fast the camera turns, in degrees per second: it starts at the high "
@@ -285,7 +307,15 @@ public final class AutoPearlCatch extends Module {
             if (stageTicks > AIM_WAIT) fail("ender pearl on cooldown");
             return;
         }
-        aimAt(pearlYaw, UP_PITCH);
+        // running, the pearl leans forward along your view by the speed its drag will take off it, so the charge can
+        // still go straight up and the camera needn't turn (a turned yaw would turn your run with it)
+        double lx = mc.player.getX() - mc.player.xo;
+        double ly = mc.player.getY() - mc.player.yo;
+        double lz = mc.player.getZ() - mc.player.zo;
+        List<Entity> around = nearbyBlockers();
+        float lead = PearlCatchMath.leadPitch(mc.player.getEyeY(), lx, ly, lz, mc.player.onGround(), pearlYaw,
+                chargeDelay.intValue(), (fx, fy, fz, tx, ty, tz) -> clipHit(fx, fy, fz, tx, ty, tz, around));
+        aimAt(pearlYaw, lead);
         if (!MouseSim.settled()) {
             info = "aiming up";
             if (stageTicks > AIM_WAIT) fail("the camera couldn't line up the throw");
@@ -361,8 +391,9 @@ public final class AutoPearlCatch extends Module {
         double my = mc.player.getY() - mc.player.yo;
         double mz = mc.player.getZ() - mc.player.zo;
         List<Entity> blockers = nearbyBlockers();
+        double spread = PearlCatchMath.spread(pearlSeen);
         PearlCatchMath.Plan p = PearlCatchMath.solve(pearl, mc.player.getX(), mc.player.getEyeY(), mc.player.getZ(),
-                mx, my, mz, mc.player.onGround(), mc.player.getYRot(),
+                mx, my, mz, mc.player.onGround(), mc.player.getYRot(), spread,
                 (fx, fy, fz, tx, ty, tz) -> clipHit(fx, fy, fz, tx, ty, tz, blockers));
         if (p == null) {
             info = "no catch";
@@ -374,7 +405,27 @@ public final class AutoPearlCatch extends Module {
         info = p.straight() ? "straight up, in " + p.tick() : "steering, in " + p.tick();
         aimAt(p.yaw(), p.pitch());
         if (elapsed < chargeDelay.intValue()) return;
-        if (!MouseSim.settled() || !viewOn(p)) return;
+        // the use click carries the camera as it is now, not the view the turn is heading for: replay that one, and
+        // throw as soon as it catches about as well as the best plan, instead of waiting for the turn to settle while
+        // the pearl drifts on
+        PearlCatchMath.World world = (fx, fy, fz, tx, ty, tz) -> clipHit(fx, fy, fz, tx, ty, tz, blockers);
+        PearlCatchMath.Plan now = PearlCatchMath.check(pearl, mc.player.getX(), mc.player.getEyeY(), mc.player.getZ(),
+                mx, my, mz, mc.player.onGround(), mc.player.getYRot(), mc.player.getXRot(), spread, world);
+        if (!PearlCatchMath.goodEnough(now, p)) return;
+        // the catch is decided to the tick: when this tick's charge would likely slip past the pearl and the next
+        // tick's wouldn't, wait one (only just past the delay: later charges are the less reliable ones)
+        if (elapsed < chargeDelay.intValue() + WAIT_TICKS) {
+            boolean air = !mc.player.onGround();
+            double nextMy = air ? (my - 0.08) * 0.98 : my;
+            PearlCatchMath.Plan next = PearlCatchMath.check(pearl.step(), mc.player.getX() + mx,
+                    mc.player.getEyeY() + (air ? nextMy : 0), mc.player.getZ() + mz, mx, nextMy, mz,
+                    mc.player.onGround(), mc.player.getYRot(), mc.player.getXRot(), spread, world);
+            if (PearlCatchMath.worthWaiting(now, next)) {
+                info = "waiting a tick for a surer catch";
+                return;
+            }
+        }
+        plan = now;
         if (!InputSim.use()) {
             fail("the use key has no bind");
             return;
@@ -513,11 +564,6 @@ public final class AutoPearlCatch extends Module {
         turning = false;
     }
 
-    private static boolean viewOn(PearlCatchMath.Plan p) {
-        return Math.abs(Mth.wrapDegrees(mc.player.getYRot() - p.yaw())) <= 0.75f
-                && Math.abs(mc.player.getXRot() - p.pitch()) <= 0.75f;
-    }
-
     private static int pingTicks() {
         if (mc.getConnection() == null || mc.player == null) return 2;
         var info = mc.getConnection().getPlayerInfo(mc.player.getUUID());
@@ -529,21 +575,26 @@ public final class AutoPearlCatch extends Module {
     // =====================================================================================================
 
     /**
-     * The pearl as it is now: the real entity once the server has sent it, otherwise the throw flown from the exact
-     * state the use click was made with. Null once a pearl we saw is gone: it has landed or been caught, and a charge
-     * now has nothing to meet.
+     * The pearl as the server will have it when a charge thrown now arrives: the throw flown from the exact state the
+     * use click was made with, and once the server has sent the real pearl, that one flown on for the ticks it runs
+     * behind (it carries the throw's random spread, which the flown throw can't know). Null once a pearl we saw is
+     * gone: it has landed or been caught, and a charge now has nothing to meet.
      */
     private PearlCatchMath.Pearl pearlNow() {
+        int elapsed = ticks - pearlTick;
+        PearlCatchMath.Pearl launched = PearlCatchMath.Pearl.launch(throwEye.x, throwEye.y, throwEye.z,
+                pearlYaw, pearlPitch, knownX, knownY, knownZ, throwOnGround);
         var real = ownPearl();
         if (real != null) {
             pearlSeen = true;
             Vec3 v = real.getDeltaMovement();
-            return new PearlCatchMath.Pearl(real.getX(), real.getY(), real.getZ(), v.x, v.y, v.z);
+            // the pearl this client shows is a round trip behind the one the charge will meet on the server: fly it on
+            PearlCatchMath.Pearl seen = new PearlCatchMath.Pearl(real.getX(), real.getY(), real.getZ(), v.x, v.y, v.z);
+            return PearlCatchMath.catchUp(seen, launched, elapsed);
         }
         if (pearlSeen) return null;
-        PearlCatchMath.Pearl p = PearlCatchMath.Pearl.launch(throwEye.x, throwEye.y, throwEye.z,
-                pearlYaw, pearlPitch, knownX, knownY, knownZ, throwOnGround);
-        for (int i = 0; i < ticks - pearlTick; i++) p = p.step();
+        PearlCatchMath.Pearl p = launched;
+        for (int i = 0; i < elapsed; i++) p = p.step();
         return p;
     }
 

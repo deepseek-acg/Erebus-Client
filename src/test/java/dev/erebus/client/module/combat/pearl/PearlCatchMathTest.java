@@ -16,99 +16,119 @@ class PearlCatchMathTest {
     /** A flat floor whose top is y = 0. */
     static final PearlCatchMath.World FLOOR = (fx, fy, fz, tx, ty, tz) -> fy >= 0 && ty < 0 ? fy / (fy - ty) : -1;
 
-    /** A pearl thrown from the eyes at (0, {@code eyeY}, 0) and flown three ticks. */
+    /** A pearl thrown from the eyes at (0, {@code eyeY}, 0) and flown {@code ticks} ticks. */
     private static PearlCatchMath.Pearl thrown(float yaw, float pitch, double mx, double my, double mz,
-                                               boolean onGround, double eyeY) {
+                                               boolean onGround, double eyeY, int ticks) {
         PearlCatchMath.Pearl p = PearlCatchMath.Pearl.launch(0, eyeY, 0, yaw, pitch, mx, my, mz, onGround);
-        for (int i = 0; i < 3; i++) p = p.step();
+        for (int i = 0; i < ticks; i++) p = p.step();
         return p;
+    }
+
+    /** A still player's straight-up charge, thrown {@code delay} ticks after a straight-up pearl. */
+    private static PearlCatchMath.Plan stillCharge(int delay) {
+        PearlCatchMath.Pearl p = thrown(0, -90, 0, 0, 0, true, 80, delay);
+        return PearlCatchMath.check(p, 0, 80, 0, 0, 0, 0, true, 0, -90, AIR);
     }
 
     @Test
     void straightUpPearlIsCaughtAboveTheEye() {
-        PearlCatchMath.Pearl p = thrown(0, -90, 0, 0, 0, true, 80);
+        PearlCatchMath.Pearl p = thrown(0, -90, 0, 0, 0, true, 80, 3);
         PearlCatchMath.Plan plan = PearlCatchMath.solve(p, 0, 80, 0, 0, 0, 0, true, 0, AIR);
         assertNotNull(plan);
         assertTrue(plan.straight(), "the untouched up-line is used: " + plan.pitch());
-        assertEquals(-90f, plan.pitch(), 1e-6);
         assertEquals(0f, plan.yaw(), 1e-6);
-        assertTrue(plan.miss() <= PearlCatchMath.CATCH_RADIUS, "miss " + plan.miss());
-        assertTrue(plan.tick() >= 2, "the charge has to travel: tick " + plan.tick());
-        assertTrue(plan.y() > 82, "caught above the eyes: " + plan.y());
-        assertTrue(replay(plan, p, 0, 80, 0, 0, 0, 0, AIR) <= plan.miss() + 1e-6,
-                "the plan's own line really passes that close");
+        assertTrue(plan.chance() >= PearlCatchMath.SURE, "chance " + plan.chance());
+        assertTrue(plan.y() > 95, "caught well above the eyes: " + plan.y());
+        assertEquals(plan.tick(), serverCatch(plan, p, 0, 80, 0, 0, 0, 0), "the server's own rule catches it then");
     }
 
     @Test
-    void aSlowWalkIsAimedAtThePearl() {
-        // the pearl was thrown while walking; the charge is thrown a few ticks later with the same movement. The
-        // straight line has a gap that grows with the catch, so moving takes it out of the trusted case; the aimed
-        // throw takes the movement out and is the default while the player moves.
-        PearlCatchMath.Pearl p = thrown(37, -90, 0.2, 0, 0.1, false, 80);
-        // three ticks of walking since the pearl left the hand: the player has moved too, so this is a steady walk,
-        // not a thrown pearl left behind by a still thrower
-        PearlCatchMath.Plan plan = PearlCatchMath.solve(p, 0.6, 80, 0.3, 0.2, 0, 0.1, false, 37, AIR);
-        assertNotNull(plan);
-        assertFalse(plan.straight(), "moving takes the straight line out of the trusted case");
-        assertTrue(plan.miss() <= PearlCatchMath.CATCH_RADIUS, "miss " + plan.miss());
-        assertTrue(replay(plan, p, 0.6, 80, 0.3, 0.2, 0, 0.1, AIR) <= plan.miss() + 1e-6);
+    void aDeadStraightChargeCanStillSlipPastTheSlowPearl() {
+        // seven ticks late, the charge gains more on the pearl each tick than the pearl moves: its box passes the
+        // pearl between two ticks, and the pearl never enters it from outside
+        assertNull(stillCharge(7));
+        assertEquals(-1, serverCatch(new PearlCatchMath.Plan(0, -90, 0, 0, 0, 0, 1, 0),
+                thrown(0, -90, 0, 0, 0, true, 80, 7), 0, 80, 0, 0, 0, 0));
+        // while one tick either side it catches
+        assertNotNull(stillCharge(6));
+        assertNotNull(stillCharge(8));
     }
 
     @Test
-    void aStillPlayerKeepsTheStraightLine() {
-        PearlCatchMath.Pearl p = thrown(37, -90, 0, 0, 0, true, 80);
-        PearlCatchMath.Plan plan = PearlCatchMath.solve(p, 0, 80, 0, 0, 0, 0, true, 37, AIR);
-        assertNotNull(plan);
-        assertTrue(plan.straight(), "still: the unturned line is used");
-        assertEquals(37f, plan.yaw(), 1e-6);
-        assertTrue(plan.miss() <= PearlCatchMath.CATCH_RADIUS);
+    void anEarlyChargeIsTheSureOne() {
+        PearlCatchMath.Plan early = stillCharge(3);
+        PearlCatchMath.Plan late = stillCharge(5);
+        assertNotNull(early);
+        assertNotNull(late);
+        assertTrue(early.chance() >= 0.95, "three ticks: " + early.chance());
+        assertTrue(late.chance() < PearlCatchMath.SURE, "five ticks is near the edge: " + late.chance());
+        assertTrue(late.y() > early.y(), "but it catches higher: " + late.y() + " against " + early.y());
     }
 
     @Test
-    void aSteadySprintIsAimed() {
-        // the pearl is thrown five ticks before the charge, both while sprinting at 0.25 a tick: the straight line
-        // still passes the pearl in the model, but only near the edge of the collision radius, which is what missed
-        // in the game. The aimed throw takes the movement out and passes with room to spare.
-        PearlCatchMath.Pearl p = PearlCatchMath.Pearl.launch(0, 80, 0, 0, -90, 0.25, 0, 0, false);
-        for (int i = 0; i < 5; i++) p = p.step();
-        PearlCatchMath.Plan plan = PearlCatchMath.solve(p, 1.25, 80, 0, 0.25, 0, 0, false, 0, AIR);
+    void anUnseenPearlIsScoredWithBothSpreads() {
+        assertTrue(PearlCatchMath.spread(false) > PearlCatchMath.spread(true));
+        PearlCatchMath.Pearl p = thrown(0, -90, 0, 0, 0, true, 80, 5);
+        PearlCatchMath.Plan known = PearlCatchMath.check(p, 0, 80, 0, 0, 0, 0, true, 0, -90,
+                PearlCatchMath.spread(true), AIR);
+        PearlCatchMath.Plan unknown = PearlCatchMath.check(p, 0, 80, 0, 0, 0, 0, true, 0, -90,
+                PearlCatchMath.spread(false), AIR);
+        assertTrue(unknown.chance() <= known.chance() + 1e-9, unknown.chance() + " against " + known.chance());
+    }
+
+    @Test
+    void aRunningPearlLeansForwardSoTheChargeCanStillGoStraightUp() {
+        // sprinting along +z (yaw 0) at 0.28 a tick: the pearl's drag leaves it behind the straight-up charge
+        float lean = PearlCatchMath.leadPitch(80, 0, 0, 0.28, true, 0, 3, AIR);
+        assertTrue(lean > -90f && lean < -90f + PearlCatchMath.MAX_LEAD, "a small forward lean: " + lean);
+        PearlCatchMath.Pearl leaned = thrown(0, lean, 0, 0, 0.28, true, 80, 3);
+        PearlCatchMath.Pearl upright = thrown(0, -90, 0, 0, 0.28, true, 80, 3);
+        PearlCatchMath.Plan withLean = PearlCatchMath.check(leaned, 0, 80, 0.84, 0, 0, 0.28, true, 0, -90, AIR);
+        PearlCatchMath.Plan without = PearlCatchMath.check(upright, 0, 80, 0.84, 0, 0, 0.28, true, 0, -90, AIR);
+        assertNotNull(withLean);
+        assertTrue(without == null || withLean.offset() < without.offset(),
+                "the pearl enters nearer the charge's middle");
+        assertTrue(withLean.chance() >= PearlCatchMath.SURE, "chance " + withLean.chance());
+        // standing still or backing off keeps the straight throw
+        assertEquals(-90f, PearlCatchMath.leadPitch(80, 0, 0, 0, true, 0, 3, AIR), 1e-6);
+        assertEquals(-90f, PearlCatchMath.leadPitch(80, 0, 0, -0.2, true, 0, 3, AIR), 1e-6);
+    }
+
+    @Test
+    void aRunningChargeLeansAlongTheViewInsteadOfTurningIt() {
+        // sprinting along +z (yaw 0) with an unleaned pearl five ticks out: the drag has left the pearl behind
+        PearlCatchMath.Pearl p = thrown(0, -90, 0, 0, 0.28, true, 80, 5);
+        PearlCatchMath.Plan plan = PearlCatchMath.solve(p, 0, 80, 1.4, 0, 0, 0.28, true, 0, AIR);
         assertNotNull(plan);
-        assertFalse(plan.straight(), "a line this thin is replaced by the aimed throw: yaw " + plan.yaw()
-                + " pitch " + plan.pitch());
-        assertTrue(plan.miss() < PearlCatchMath.STRAIGHT_MARGIN, "with room to spare: miss " + plan.miss());
-        assertTrue(plan.miss() <= PearlCatchMath.CATCH_RADIUS, "miss " + plan.miss());
-        assertTrue(replay(plan, p, 1.25, 80, 0, 0.25, 0, 0, AIR) <= plan.miss() + 1e-6);
+        // a turned yaw would turn the run: whatever is thrown keeps the yaw and at most leans forward
+        assertEquals(0f, plan.yaw(), 1e-6);
+        assertTrue(plan.pitch() >= -90f && plan.pitch() <= -90f + PearlCatchMath.MAX_LEAD, "pitch " + plan.pitch());
+        assertTrue(plan.chance() >= PearlCatchMath.FAIR, "chance " + plan.chance());
     }
 
     @Test
     void aStopBetweenTheThrowsTiltsTheChargeBackOntoThePearl() {
         // the pearl was thrown while moving +x; by the charge's throw the player has stopped
-        PearlCatchMath.Pearl p = thrown(0, -90, 0.25, 0, 0, false, 80);
+        PearlCatchMath.Pearl p = thrown(0, -90, 0.25, 0, 0, false, 80, 3);
+        assertNull(PearlCatchMath.check(p, 0, 80, 0, 0, 0, 0, false, 0, -90, AIR),
+                "a straight-up charge doesn't reach a pearl that drifted off the line");
         PearlCatchMath.Plan plan = PearlCatchMath.solve(p, 0, 80, 0, 0, 0, 0, false, 0, AIR);
         assertNotNull(plan, "the point-at turn finds the drifting pearl");
-        assertTrue(!plan.straight(), "the straight line is no longer on the pearl");
-        assertTrue(plan.miss() <= PearlCatchMath.CATCH_RADIUS, "miss " + plan.miss());
+        assertFalse(plan.straight());
+        assertTrue(plan.chance() > 0.5, "chance " + plan.chance());
         assertTrue(Math.abs(plan.yaw()) > 20, "the charge is turned towards +x: yaw " + plan.yaw());
-        assertTrue(plan.pitch() > -89, "and away from straight up: pitch " + plan.pitch());
-        assertTrue(replay(plan, p, 0, 80, 0, 0, 0, 0, AIR) <= plan.miss() + 1e-6,
-                "the plan's own line really passes that close");
-
-        // the same charge aimed straight up drifts away from the pearl and misses
-        PearlCatchMath.Plan straight = new PearlCatchMath.Plan(0, -90, 1, 0, 0, 0, 0);
-        assertTrue(replay(straight, p, 0, 80, 0, 0, 0, 0, AIR) > PearlCatchMath.CATCH_RADIUS,
-                "a straight-up charge would not catch a pearl that drifted off the line");
+        assertEquals(plan.tick(), serverCatch(plan, p, 0, 80, 0, 0, 0, 0));
     }
 
     @Test
     void aStartingMovementIsTakenOutOfTheAim() {
         // the pearl was thrown while still; the charge is thrown while the player moves +x
-        PearlCatchMath.Pearl p = thrown(0, -90, 0, 0, 0, false, 80);
+        PearlCatchMath.Pearl p = thrown(0, -90, 0, 0, 0, false, 80, 3);
         PearlCatchMath.Plan plan = PearlCatchMath.solve(p, 0, 80, 0, 0.25, 0, 0, false, 0, AIR);
         assertNotNull(plan);
-        assertTrue(!plan.straight(), "the inherited movement is compensated: pitch " + plan.pitch());
-        assertTrue(plan.miss() <= PearlCatchMath.CATCH_RADIUS, "miss " + plan.miss());
+        assertFalse(plan.straight(), "the inherited movement is compensated: pitch " + plan.pitch());
         assertTrue(plan.yaw() > 20, "the charge leans against +x, towards -x: yaw " + plan.yaw());
-        assertTrue(replay(plan, p, 0, 80, 0, 0.25, 0, 0, AIR) <= plan.miss() + 1e-6);
+        assertEquals(plan.tick(), serverCatch(plan, p, 0, 80, 0, 0.25, 0, 0));
     }
 
     @Test
@@ -120,52 +140,110 @@ class PearlCatchMathTest {
     }
 
     @Test
-    void segmentDistanceHandlesCrossingParallelAndDegenerateSegments() {
-        assertEquals(0, PearlCatchMath.segmentDistance(-1, 0, 0, 1, 0, 0, 0, -1, 0, 0, 1, 0), 1e-9);
-        assertEquals(1, PearlCatchMath.segmentDistance(0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0), 1e-9);
-        assertEquals(0, PearlCatchMath.segmentDistance(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0), 1e-9);
-        assertEquals(0.5, PearlCatchMath.segmentDistance(0, 0, 0, 1, 0, 0, 0, 0.5, 0, 1, 0.5, 0), 1e-9);
+    void aPearlSeenARoundTripLateIsFlownOnToWhereTheServerHasIt() {
+        PearlCatchMath.Pearl launched = PearlCatchMath.Pearl.launch(0, 80, 0, 37, -80, 0.25, 0, 0.1, false);
+        // the server's pearl, six ticks on, with a bit of the throw's spread the launch state can't know
+        PearlCatchMath.Pearl server = new PearlCatchMath.Pearl(launched.x() + 0.02, launched.y(), launched.z() - 0.01,
+                launched.vx() + 0.02, launched.vy(), launched.vz() - 0.01);
+        PearlCatchMath.Pearl[] flight = new PearlCatchMath.Pearl[7];
+        flight[0] = server;
+        for (int k = 1; k <= 6; k++) flight[k] = flight[k - 1].step();
+        // this client shows it two ticks behind: a 100 ms round trip
+        PearlCatchMath.Pearl caught = PearlCatchMath.catchUp(flight[4], launched, 6);
+        assertEquals(flight[6].x(), caught.x(), 1e-9);
+        assertEquals(flight[6].y(), caught.y(), 1e-9);
+        assertEquals(flight[6].z(), caught.z(), 1e-9);
+        // a pearl already level with the flight is taken as it is
+        PearlCatchMath.Pearl level = PearlCatchMath.catchUp(flight[6], launched, 6);
+        assertEquals(flight[6].y(), level.y(), 1e-9);
+        // the gap is real: two ticks of a rising pearl is more than the charge's whole box
+        assertTrue(flight[6].y() - flight[4].y() > 1.2);
     }
 
-    /** Flies the charge from the plan's view and returns the closest it comes to the pearl, tick for tick. */
-    private static double replay(PearlCatchMath.Plan plan, PearlCatchMath.Pearl p, double ex, double ey, double ez,
-                                 double mx, double my, double mz, PearlCatchMath.World world) {
+    @Test
+    void theViewInHandIsThrownWhenItCatchesAboutAsWellAsTheBestPlan() {
+        PearlCatchMath.Pearl p = thrown(0, -90, 0.25, 0, 0, false, 80, 3);
+        PearlCatchMath.Plan best = PearlCatchMath.solve(p, 0, 80, 0, 0, 0, 0, false, 0, AIR);
+        assertNotNull(best);
+        // the plan's own view replays as the plan
+        PearlCatchMath.Plan same = PearlCatchMath.check(p, 0, 80, 0, 0, 0, 0, false, best.yaw(), best.pitch(), AIR);
+        assertNotNull(same);
+        assertEquals(best.chance(), same.chance(), 1e-9);
+        assertTrue(PearlCatchMath.goodEnough(same, best));
+        // a view well off the line is held back
+        PearlCatchMath.Plan off = PearlCatchMath.check(p, 0, 80, 0, 0, 0, 0, false,
+                best.yaw() + 25f, best.pitch() + 12f, AIR);
+        assertFalse(PearlCatchMath.goodEnough(off, best));
+        assertFalse(PearlCatchMath.goodEnough(null, best));
+    }
+
+    @Test
+    void aTickIsWaitedOnlyForAMuchSurerCatch() {
+        PearlCatchMath.Plan sure = new PearlCatchMath.Plan(0, -90, 10, 0, 0, 0, 0.95, 0);
+        PearlCatchMath.Plan thin = new PearlCatchMath.Plan(0, -90, 10, 0, 0, 0, 0.4, 0);
+        assertTrue(PearlCatchMath.worthWaiting(thin, sure));
+        assertTrue(PearlCatchMath.worthWaiting(null, thin));
+        assertFalse(PearlCatchMath.worthWaiting(sure, thin));
+        assertFalse(PearlCatchMath.worthWaiting(thin, null));
+        assertFalse(PearlCatchMath.worthWaiting(thin, new PearlCatchMath.Plan(0, -90, 10, 0, 0, 0, 0.5, 0)));
+    }
+
+    @Test
+    void aMoveOnlyEntersABoxFromOutside() {
+        // up through the bottom face, halfway along
+        assertEquals(0.5, PearlCatchMath.enter(-1, 0, -1, 1, 1, 1, 0, -1, 0, 0, 1, 0), 1e-9);
+        // starting inside: no hit, which is how a pearl can be passed between two ticks
+        assertEquals(-1, PearlCatchMath.enter(-1, 0, -1, 1, 1, 1, 0, 0.5, 0, 0, 2, 0), 1e-9);
+        // beside the box
+        assertEquals(-1, PearlCatchMath.enter(-1, 0, -1, 1, 1, 1, 2, -1, 0, 2, 1, 0), 1e-9);
+        // short of it
+        assertEquals(-1, PearlCatchMath.enter(-1, 0, -1, 1, 1, 1, 0, -2, 0, 0, -0.5, 0), 1e-9);
+    }
+
+    /**
+     * The server's rule, written out on its own: each pearl tick clips its move against the charge's box where the
+     * charge stood when the tick began (0.3125 wide, from 0.15 below its position, grown by the pearl's 0.3 margin),
+     * and only a move that starts outside the box can enter it. Returns the pearl's tick of the catch, or −1.
+     */
+    private static int serverCatch(PearlCatchMath.Plan plan, PearlCatchMath.Pearl p, double ex, double ey, double ez,
+                                   double mx, double my, double mz) {
         double[] look = PearlPhysics.look(plan.yaw(), plan.pitch());
         double cvx = look[0] * 1.5 + mx, cvy = look[1] * 1.5 + my, cvz = look[2] * 1.5 + mz;
         double cx = ex, cy = ey, cz = ez;
-        double px = p.x(), py = p.y(), pz = p.z(), pvx = p.vx(), pvy = p.vy(), pvz = p.vz();
-        double closest = Double.MAX_VALUE;
+        double px = p.x(), py = p.y(), pz = p.z(), vx = p.vx(), vy = p.vy(), vz = p.vz();
         for (int k = 1; k <= PearlCatchMath.MAX_TICKS; k++) {
-            double nvx = pvx * 0.99, nvy = (pvy - 0.03) * 0.99, nvz = pvz * 0.99;
-            double pnx = px + nvx, pny = py + nvy, pnz = pz + nvz;
-            double ph = world.hit(px, py, pz, pnx, pny, pnz);
-            double pex = pnx, pey = pny, pez = pnz;
-            if (ph >= 0) {
-                pex = px + (pnx - px) * ph;
-                pey = py + (pny - py) * ph;
-                pez = pz + (pnz - pz) * ph;
-            }
-            double cnx = cx + cvx, cny = cy + cvy, cnz = cz + cvz;
-            double ch = world.hit(cx, cy, cz, cnx, cny, cnz);
-            double cex = cnx, cey = cny, cez = cnz;
-            if (ch >= 0) {
-                cex = cx + (cnx - cx) * ch;
-                cey = cy + (cny - cy) * ch;
-                cez = cz + (cnz - cz) * ch;
-            }
-            closest = Math.min(closest, PearlCatchMath.segmentDistance(cx, cy, cz, cex, cey, cez,
-                    px, py, pz, pex, pey, pez));
-            if (ph >= 0 || ch >= 0) break;
-            px = pex;
-            py = pey;
-            pz = pez;
-            pvx = nvx;
-            pvy = nvy;
-            pvz = nvz;
-            cx = cex;
-            cy = cey;
-            cz = cez;
+            vx *= 0.99;
+            vy = (vy - 0.03) * 0.99;
+            vz *= 0.99;
+            double[] lo = {cx - 0.45625, cy - 0.45, cz - 0.45625};
+            double[] hi = {cx + 0.45625, cy - 0.15 + 0.3125 + 0.3, cz + 0.45625};
+            double[] from = {px, py, pz};
+            double[] d = {vx, vy, vz};
+            boolean inside = true;
+            for (int a = 0; a < 3; a++) inside &= from[a] > lo[a] && from[a] < hi[a];
+            if (!inside && slab(lo, hi, from, d)) return k;
+            px += vx;
+            py += vy;
+            pz += vz;
+            cx += cvx;
+            cy += cvy;
+            cz += cvz;
         }
-        return closest;
+        return -1;
+    }
+
+    /** Whether the segment {@code from → from + d} meets the box (slab test). */
+    private static boolean slab(double[] lo, double[] hi, double[] from, double[] d) {
+        double t0 = 0, t1 = 1;
+        for (int a = 0; a < 3; a++) {
+            if (Math.abs(d[a]) < 1e-12) {
+                if (from[a] < lo[a] || from[a] > hi[a]) return false;
+                continue;
+            }
+            double ta = (lo[a] - from[a]) / d[a], tb = (hi[a] - from[a]) / d[a];
+            t0 = Math.max(t0, Math.min(ta, tb));
+            t1 = Math.min(t1, Math.max(ta, tb));
+        }
+        return t0 <= t1;
     }
 }
