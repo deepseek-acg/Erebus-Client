@@ -2,6 +2,9 @@ Erebus for Minecraft **1.21.11** (Fabric).
 
 **Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11. Requires Fabric Loader 0.20+ and Java 21. Open the dashboard with Right Shift.
 
+### Fixed in 0.9.17
+- **Auto Safe Anchor and Anchor Aura are fast again.** Since 0.9.15 each click waited for the crosshair to be seen on its new target for Settle time plus two more ticks, even when the camera hadn't moved: placing, then charging the anchor just placed, each waited about three ticks. The check now looks at the views the server already has, so with the camera still on the spot the anchor is placed, charged and set off on three ticks in a row, and a held key's next anchor goes down on the tick the last blast is seen. The turn to a crouch-placed shield starts with the crouch, and the turn back to the anchor starts as soon as the shield click has gone out. In a test at about 60 ms ping with every delay at its minimum, holding the key for three seconds set off 10 or 11 anchors, against 6 or 7 before; each anchor now takes 5 to 7 ticks instead of 9 to 11, most of the rest being the blast's round trip and **Random extra**.
+
 ### New in 0.9.16
 - **Auto Mace puts you back in the air after a dive.** New **Re-glide** (on): once **Re-equip** has the elytra back on in the air, it presses jump for you so you are gliding again, ready for the next rocket. The game only starts a glide on a fresh press of jump, so a jump key you are holding is let go of for one tick first. It waits while a Wind Burst bounce is carrying you back onto the same target for a second smash, and gives up after three presses, two seconds, or landing. In a test it had the player gliding again after every one of 16 rocket-dive smashes.
 

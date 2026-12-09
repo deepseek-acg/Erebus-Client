@@ -381,9 +381,13 @@ player's:
 The anchor and crystal modules turn the camera, so before clicking they predict the crosshair with
 the same raycast the game uses (`input/Crosshair`) and pick a point on the block face that the
 crosshair can actually reach, so a snow layer, plant, berry bush, item frame or crystal in the way is
-aimed around instead of being clicked by mistake. The anchor modules only click once the crosshair has
-stayed on the target for their settle time (moving the mouse while it is still on that target doesn't
-reset it); Crystal Aura clicks as soon as the crosshair is on the target (its Settle time is 0 by
+aimed around instead of being clicked by mistake. The anchor modules only click once the server has
+had views with the crosshair on the target for their settle time. They read that from the views of the
+last few ticks (`input/ViewHistory`), not from when the target was chosen, so a camera that hasn't
+moved clicks straight away even when the target is new (charging the anchor it placed a tick ago), and
+moving the mouse while it is still on the target doesn't start it over. After a shield click the turn
+back to the anchor starts at once, since the click has already gone out with the view it was made from;
+Crystal Aura clicks as soon as the crosshair is on the target (its Settle time is 0 by
 default; the game and the server both use the rotation of the tick the click is made in). Blocks whose
 right-click does something else (containers, doors, crafting stations, berry bushes, cake, beds...)
 are never used as a support to place against.
