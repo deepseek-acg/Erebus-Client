@@ -517,6 +517,10 @@ public final class AutoMace extends Module implements Debuggable {
             if (ready && on) why = "out of reach"; // the aim can be on them before they are close enough to hit
             return;
         }
+        if (AutoStunSlam.handles(t)) {
+            why = "stun slam"; // their shield would eat the smash: Auto Stun Slam's axe goes first, then its mace
+            return;
+        }
         int mace = findMace();
         if (mace < 0) {
             why = autoSwitch.get() ? "no mace in hotbar" : "hold a mace";

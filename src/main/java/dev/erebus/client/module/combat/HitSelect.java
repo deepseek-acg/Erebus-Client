@@ -266,6 +266,10 @@ public final class HitSelect extends Module {
         // shield, Player.java:725). Holding it for a window or a charge (the swap to the axe has just reset the charge)
         // left the shield up while Shield Breaker swapped back as if it had broken it.
         if (ShieldBreaker.busyWith(le) && disablesShields(mc.player.getMainHandItem())) return null;
+        // Auto Stun Slam's two hits: the axe disables the shield whatever its charge, and the blocked hit leaves a hurt
+        // window with nothing taken, so the mace a tick later lands in full. Holding either would leave the shield up
+        // for the smash.
+        if (AutoStunSlam.handles(le)) return null;
         float charge = LegacyMode.charge(mc.player); // full on the legacy side: there is no charge there to waste
         boolean crit = charge > FULL_CHARGE && critNow();
         Hit mine = hits.get(le.getId());

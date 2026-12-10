@@ -1,0 +1,73 @@
+package dev.erebus.client.module.combat;
+
+import org.junit.jupiter.api.Test;
+
+import static dev.erebus.client.module.combat.StunSlamMath.Call.FIRE;
+import static dev.erebus.client.module.combat.StunSlamMath.Call.NO;
+import static dev.erebus.client.module.combat.StunSlamMath.Call.WAIT;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** When the stun slam's axe goes out, and when a shield faces you. */
+class StunSlamMathTest {
+    /** In the air with them in reach for the first {@code n} ticks (0 = this tick), the fall growing as given. */
+    private static boolean[] okFor(int n, int length) {
+        boolean[] ok = new boolean[length];
+        for (int i = 0; i < n && i < length; i++) ok[i] = true;
+        return ok;
+    }
+
+    private static double[] fall(double start, double step, int length) {
+        double[] f = new double[length];
+        for (int i = 0; i < length; i++) f[i] = start + step * i;
+        return f;
+    }
+
+    @Test
+    void earlyFiresAsSoonAsTheMaceFits() {
+        assertEquals(FIRE, StunSlamMath.decide(okFor(6, 13), fall(3, 0.5, 13), 1, false, 2));
+    }
+
+    @Test
+    void lateWaitsForTheLastTickThatLeavesRoomForTheMace() {
+        // in the air and in reach on ticks 0 to 5: with the mace a tick after the axe, the axe's last chance is tick 4
+        boolean[] ok = okFor(6, 13);
+        assertEquals(WAIT, StunSlamMath.decide(ok, fall(3, 0.5, 13), 1, true, 2));
+        // four ticks on, only ticks 0 and 1 are left: fire now
+        assertEquals(FIRE, StunSlamMath.decide(okFor(2, 13), fall(5, 0.5, 13), 1, true, 2));
+    }
+
+    @Test
+    void aLongerDelayNeedsMoreTimeInTheAir() {
+        assertEquals(FIRE, StunSlamMath.decide(okFor(3, 13), fall(3, 0.5, 13), 2, true, 2));
+        assertEquals(NO, StunSlamMath.decide(okFor(2, 13), fall(3, 0.5, 13), 2, false, 2));
+    }
+
+    @Test
+    void aShortFallWaitsUntilTheMaceWouldSmash() {
+        // 0.5 blocks fallen and 0.4 more a tick: the mace a tick on would have 0.9, not past 1.5; later ones would
+        assertEquals(WAIT, StunSlamMath.decide(okFor(8, 13), fall(0.5, 0.4, 13), 1, false, 1.5));
+        // and Min fall above the smash's own threshold is waited for too
+        assertEquals(WAIT, StunSlamMath.decide(okFor(13, 13), fall(2, 0.4, 13), 1, false, 4));
+    }
+
+    @Test
+    void noSlamWhenYouLandOrPassThemFirst() {
+        assertEquals(NO, StunSlamMath.decide(okFor(1, 13), fall(3, 0.5, 13), 1, false, 2));
+        assertEquals(NO, StunSlamMath.decide(okFor(0, 13), fall(3, 0.5, 13), 1, false, 2));
+        // the fall never gets long enough before the ground
+        assertEquals(NO, StunSlamMath.decide(okFor(3, 13), fall(0.2, 0.2, 13), 1, false, 1.5));
+    }
+
+    @Test
+    void aShieldBlocksWithinNinetyDegreesOfWhereTheyLook() {
+        // yaw 0 looks toward +z
+        assertTrue(StunSlamMath.facing(0f, 0, 3, 90));
+        assertTrue(StunSlamMath.facing(0f, 2.9, 3, 90)); // well to the side, still in front
+        assertFalse(StunSlamMath.facing(0f, 3, -0.1, 90)); // just behind their shoulder
+        assertFalse(StunSlamMath.facing(0f, 0, -3, 90));
+        assertTrue(StunSlamMath.facing(90f, -3, 0, 90)); // yaw 90 looks toward -x
+        assertTrue(StunSlamMath.facing(0f, 0, 0, 90)); // straight above them: the shield's edge, which still blocks
+    }
+}
