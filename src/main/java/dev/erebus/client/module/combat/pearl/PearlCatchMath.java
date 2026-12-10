@@ -31,12 +31,12 @@ package dev.erebus.client.module.combat.pearl;
  * two ticks without the pearl ever entering: a charge on a dead-straight line can still miss, and whether it catches is
  * decided by the timing to the tick. Near that edge the spread decides it. So every plan is scored by its chance of
  * catching over the spread ({@link Plan#chance}), not by how close the two lines pass, and an early charge, which meets
- * the pearl while it is still fast, is the reliable one.
+ * the pearl while it is still fast, is the reliable one. The chance also covers a charge the server runs a tick early
+ * or late ({@link #TIMING_SHIFT}).
  *
  * <p>The straight-up throw is tried first, with no camera solve at all, and it is used when it is {@link #SURE}.
  * Moving, a lean of the charge along the yaw you have comes next, since your keys move you along your view and a
- * turned yaw turns your run. Last, one direct point-at aim at the pearl's future point is tried for each tick of its
- * path. A plan that moves the camera more is used only when it is clearly more likely to catch. A plan is never
+ * turned yaw turns your run. Last, one direct point-at aim at each tick's point of the pearl's future path is tried. A plan that moves the camera more is used only when it is clearly more likely to catch. A plan is never
  * returned unless the throw as aimed catches in the replay.
  *
  * <p>Air only: a pearl in water keeps 80% of its speed a tick instead of 99%, which is not modelled here. A catch
@@ -88,6 +88,14 @@ public final class PearlCatchMath {
     public static final double VIEW_SLACK = 0.1;
     /** Two plans closer than this in chance count as equal. */
     private static final double TIE = 0.02;
+    /**
+     * How likely the server is to run the charge a tick earlier, and as likely a tick later, than it ran the pearl
+     * plus the ticks between the two clicks. Both clicks travel the same road, but each waits for the server's next
+     * tick, so a little jitter in the connection, an uneven frame on your side or a lagging server moves one of them
+     * across a tick boundary. A catch that only works on the exact tick is then a coin toss, so every plan is scored over
+     * the three: the pearl is a tick further along, or a tick behind, when the charge appears.
+     */
+    public static final double TIMING_SHIFT = 0.1;
 
     /**
      * The spread is replayed at the middles of equal bins of the triangle, in half-widths, each weighted with the
@@ -128,6 +136,11 @@ public final class PearlCatchMath {
             double nvy = (vy - PEARL_GRAVITY) * PEARL_DRAG;
             double nvz = vz * PEARL_DRAG;
             return new Pearl(x + nvx, y + nvy, z + nvz, nvx, nvy, nvz);
+        }
+
+        /** The state a tick earlier: {@link #step} undone (for a pearl that has flown at least one tick). */
+        public Pearl back() {
+            return new Pearl(x - vx, y - vy, z - vz, vx / PEARL_DRAG, vy / PEARL_DRAG + PEARL_GRAVITY, vz / PEARL_DRAG);
         }
     }
 
@@ -189,14 +202,13 @@ public final class PearlCatchMath {
     public static Plan solve(Pearl pearl, double eyeX, double eyeY, double eyeZ,
                              double mx, double my, double mz, boolean onGround, float yaw, double spread, World world) {
         if (onGround) my = 0; // the game adds no vertical movement to a throw from the ground
-        double[] xs = new double[MAX_TICKS + 1];
-        double[] ys = new double[MAX_TICKS + 1];
-        double[] zs = new double[MAX_TICKS + 1];
-        int ticks = path(pearl, world, xs, ys, zs);
+        Paths paths = Paths.of(pearl, world);
+        int ticks = paths.ticks();
         if (ticks < 1) return null;
+        double[] xs = paths.on()[0], ys = paths.on()[1], zs = paths.on()[2];
 
         // 1. The Nyx throw: straight up, no camera solve.
-        Plan straight = replay(yaw, -90f, eyeX, eyeY, eyeZ, mx, my, mz, spread, world, xs, ys, zs, ticks);
+        Plan straight = replay(yaw, -90f, eyeX, eyeY, eyeZ, mx, my, mz, spread, world, paths);
         if (straight != null && straight.chance() >= SURE) return straight;
 
         if (mx * mx + mz * mz > STILL_SPEED * STILL_SPEED) {
@@ -205,8 +217,7 @@ public final class PearlCatchMath {
             // have, by its pitch alone, and keep that or the straight throw while either has a fair chance.
             Plan lean = null;
             for (float l = LEAN_STEP; l <= MAX_LEAD + 1e-4f; l += LEAN_STEP) {
-                lean = better(lean, replay(yaw, -90f + l, eyeX, eyeY, eyeZ, mx, my, mz, spread, world,
-                        xs, ys, zs, ticks));
+                lean = better(lean, replay(yaw, -90f + l, eyeX, eyeY, eyeZ, mx, my, mz, spread, world, paths));
             }
             Plan kept = preferred(straight, lean);
             if (kept != null && kept.chance() >= FAIR) return kept;
@@ -214,7 +225,11 @@ public final class PearlCatchMath {
         }
 
         // 3. Point the charge at where the pearl will be, from where the charge would be without a throw: one direct
-        // aim (the Nyx point-at rotation) per tick of the path, each replayed over the spread.
+        // aim (the Nyx point-at rotation) per tick of the path, each replayed over the spread. Every tick's point is
+        // tried, not only the one the charge reaches on that very tick: aimed exactly at the pearl, the charge often
+        // meets it where it is already slow and passes it between two ticks, while the line to a later point, a
+        // fraction of a degree off, makes it overtake the pearl from below and catch (a pearl 8 blocks up after a stop
+        // was caught by none of the exact meetings and by 7 lines in 10 of the others).
         Plan best = null;
         for (int n = 1; n <= ticks; n++) {
             double ax = eyeX + mx * n;
@@ -223,10 +238,8 @@ public final class PearlCatchMath {
             double dx = xs[n] - ax, dy = ys[n] - ay, dz = zs[n] - az;
             double len = Math.sqrt(dx * dx + dy * dy + dz * dz);
             if (len < 1e-9) continue;
-            // a point the charge cannot be at on that tick gives an aim far off the pearl: skip it
-            if (Math.abs(len - SPEED * n) > 0.75) continue;
             best = better(best, replay(toYaw(dx / len, dz / len), toPitch(dy / len),
-                    eyeX, eyeY, eyeZ, mx, my, mz, spread, world, xs, ys, zs, ticks));
+                    eyeX, eyeY, eyeZ, mx, my, mz, spread, world, paths));
         }
         return preferred(straight, best);
     }
@@ -251,12 +264,9 @@ public final class PearlCatchMath {
     public static Plan check(Pearl pearl, double eyeX, double eyeY, double eyeZ, double mx, double my, double mz,
                              boolean onGround, float yaw, float pitch, double spread, World world) {
         if (onGround) my = 0;
-        double[] xs = new double[MAX_TICKS + 1];
-        double[] ys = new double[MAX_TICKS + 1];
-        double[] zs = new double[MAX_TICKS + 1];
-        int ticks = path(pearl, world, xs, ys, zs);
-        if (ticks < 1) return null;
-        return replay(yaw, pitch, eyeX, eyeY, eyeZ, mx, my, mz, spread, world, xs, ys, zs, ticks);
+        Paths paths = Paths.of(pearl, world);
+        if (paths.ticks() < 1) return null;
+        return replay(yaw, pitch, eyeX, eyeY, eyeZ, mx, my, mz, spread, world, paths);
     }
 
     /** The steepest forward lean {@link #leadPitch} and a moving charge try: anything flatter is thrown away, not up. */
@@ -278,24 +288,48 @@ public final class PearlCatchMath {
      */
     public static float leadPitch(double eyeY, double mx, double my, double mz, boolean onGround, float yaw, int delay,
                                   World world) {
-        double[] look = PearlPhysics.look(yaw, 0);
-        double ahead = mx * look[0] + mz * look[2];
-        if (ahead <= STILL_SPEED || delay < 1) return -90f;
-        // where the thrower will be, and how they will be moving, when the charge goes out
-        double ex = mx * delay, ez = mz * delay, ey = eyeY, vy = onGround ? 0 : my;
+        // where the thrower will be, and how they will be moving, when the charge goes out, if they keep moving as now
+        double ey = eyeY, vy = onGround ? 0 : my;
         double cy = onGround ? 0 : my;
         for (int k = 0; k < delay && !onGround; k++) {
             ey += vy;
             cy = vy;
             vy = (vy - 0.08) * 0.98;
         }
+        return leadPitch(eyeY, mx, my, mz, onGround, yaw, delay, mx * delay, ey, mz * delay, mx, cy, mz, onGround, world);
+    }
+
+    /**
+     * {@link #leadPitch(double, double, double, double, boolean, float, int, World)} with the thrower's state when the
+     * charge goes out given, as {@link SelfMotion} predicts it from the keys: a sprint still picking up, a stop, a jump
+     * or a landing all move the charge's start away from where constant movement puts it, and the lean that suits
+     * constant movement then throws the pearl off the charge's line.
+     *
+     * @param chargeDx       how far the eyes will have moved along x when the charge goes out
+     * @param chargeEyeY     the eyes' height then
+     * @param chargeDz       how far they will have moved along z
+     * @param cmx            the movement the server will add to the charge (the move of the tick before it), x
+     * @param cmy            the same, vertically
+     * @param cmz            the same
+     * @param chargeOnGround whether the thrower will be on the ground then
+     */
+    public static float leadPitch(double eyeY, double mx, double my, double mz, boolean onGround, float yaw, int delay,
+                                  double chargeDx, double chargeEyeY, double chargeDz,
+                                  double cmx, double cmy, double cmz, boolean chargeOnGround, World world) {
+        if (delay < 1) return -90f;
+        double[] look = PearlPhysics.look(yaw, 0);
+        double ahead = mx * look[0] + mz * look[2];
+        double chargeAhead = (chargeDx * look[0] + chargeDz * look[2]) / delay;
+        // only a thrower who runs forward, now or by the charge, gains on the pearl: anyone else keeps the straight throw
+        if (ahead <= STILL_SPEED && chargeAhead <= STILL_SPEED) return -90f;
         float best = -90f;
         Plan bestPlan = null;
         for (int step = 0; step * 0.05f <= MAX_LEAD + 1e-4f; step++) {
             float lean = step * 0.05f;
             Pearl p = Pearl.launch(0, eyeY, 0, yaw, -90f + lean, mx, my, mz, onGround);
             for (int k = 0; k < delay; k++) p = p.step();
-            Plan up = check(p, ex, ey, ez, mx, cy, mz, onGround, yaw, -90f, spread(false), world);
+            Plan up = check(p, chargeDx, chargeEyeY, chargeDz, cmx, cmy, cmz, chargeOnGround, yaw, -90f,
+                    spread(false), world);
             if (up == null) continue;
             boolean wins = bestPlan == null
                     || up.chance() > bestPlan.chance() + TIE
@@ -361,6 +395,22 @@ public final class PearlCatchMath {
         return dx * dx + dy * dy + dz * dz;
     }
 
+    /**
+     * The pearl's path for a charge that appears on the planned tick ({@code on}), and for one the server runs a tick
+     * early (the pearl a tick behind) or late (a tick further along): see {@link #TIMING_SHIFT}.
+     */
+    private record Paths(double[][] on, double[][] early, double[][] late, int ticks, int earlyTicks, int lateTicks) {
+        static Paths of(Pearl pearl, World world) {
+            double[][] on = new double[3][MAX_TICKS + 1];
+            double[][] early = new double[3][MAX_TICKS + 1];
+            double[][] late = new double[3][MAX_TICKS + 1];
+            int t = path(pearl, world, on[0], on[1], on[2]);
+            int te = path(pearl.back(), world, early[0], early[1], early[2]);
+            int tl = path(pearl.step(), world, late[0], late[1], late[2]);
+            return new Paths(on, early, late, t, te, tl);
+        }
+    }
+
     /** The pearl's positions for the next ticks, stopping where a block does. Returns the ticks it really flies. */
     private static int path(Pearl pearl, World world, double[] xs, double[] ys, double[] zs) {
         xs[0] = pearl.x();
@@ -392,10 +442,13 @@ public final class PearlCatchMath {
      * charge where the charge stood when the tick began: the charge thrown now stands at the eyes for the pearl's first
      * tick and moves after it. The charge is gone once a block or an entity stops it. The spread is a constant error in
      * the charge's velocity, so it grows with the charge's flight; it is replayed on the bins of {@link #ACROSS} and {@link #UP}.
+     * The chance is the on-time path's, blended with the paths for a charge the server runs a tick early or late
+     * ({@link #TIMING_SHIFT}); the throw as aimed has to catch on time.
      */
     private static Plan replay(float yaw, float pitch, double eyeX, double eyeY, double eyeZ,
-                               double mx, double my, double mz, double spread, World world,
-                               double[] xs, double[] ys, double[] zs, int ticks) {
+                               double mx, double my, double mz, double spread, World world, Paths paths) {
+        double[] xs = paths.on()[0], ys = paths.on()[1], zs = paths.on()[2];
+        int ticks = Math.max(paths.ticks(), Math.max(paths.earlyTicks(), paths.lateTicks()));
         double[] look = PearlPhysics.look(yaw, pitch);
         double vx = look[0] * SPEED + mx;
         double vy = look[1] * SPEED + my;
@@ -417,20 +470,31 @@ public final class PearlCatchMath {
             there++;
         }
         double[] at = new double[4];
-        int tick = enters(xs, ys, zs, cx, cy, cz, there, 0, 0, 0, at);
+        int tick = enters(xs, ys, zs, cx, cy, cz, Math.min(there, paths.ticks()), 0, 0, 0, at);
         if (tick < 0) return null;
+        double chance = (1 - 2 * TIMING_SHIFT) * chance(paths.on(), paths.ticks(), cx, cy, cz, there, spread)
+                + TIMING_SHIFT * chance(paths.early(), paths.earlyTicks(), cx, cy, cz, there, spread)
+                + TIMING_SHIFT * chance(paths.late(), paths.lateTicks(), cx, cy, cz, there, spread);
+        return new Plan(yaw, pitch, tick, at[0], at[1], at[2], Math.min(1, chance), at[3]);
+    }
+
+    /** The share of the spread's replays in which the pearl on this path enters the charge. */
+    private static double chance(double[][] path, int pathTicks, double[] cx, double[] cy, double[] cz, int there,
+                                 double spread) {
+        int n = Math.min(there, pathTicks);
+        if (n < 1) return 0;
         double chance = 0;
         for (int i = 0; i < ACROSS[0].length; i++) {
             for (int k = 0; k < ACROSS[0].length; k++) {
                 for (int j = 0; j < UP[0].length; j++) {
-                    if (enters(xs, ys, zs, cx, cy, cz, there,
+                    if (enters(path[0], path[1], path[2], cx, cy, cz, n,
                             ACROSS[0][i] * spread, UP[0][j] * spread, ACROSS[0][k] * spread, null) >= 0) {
                         chance += ACROSS[1][i] * UP[1][j] * ACROSS[1][k];
                     }
                 }
             }
         }
-        return new Plan(yaw, pitch, tick, at[0], at[1], at[2], Math.min(1, chance), at[3]);
+        return chance;
     }
 
     /**
