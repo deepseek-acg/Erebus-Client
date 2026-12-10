@@ -28,6 +28,17 @@ public abstract class KeyboardHandlerMixin {
             Erebus.modules().onKey(event.key());
             dev.erebus.client.macro.Macros.onKey(event.key()); // the player's own macros, on their own keys
             dev.erebus.client.sets.ModuleSets.onKey(event.key()); // the module sets' cycle key and each set's own key
+            if (mc.player != null) {
+                var hotbar = mc.options.keyHotbarSlots;
+                for (int i = 0; i < hotbar.length; i++) {
+                    // the player reaching for another slot (InputSim's own presses never come this way); the key of the
+                    // slot already in hand switches nothing
+                    if (hotbar[i].matches(event)) {
+                        if (i != mc.player.getInventory().getSelectedSlot()) dev.erebus.client.input.PlayerSlots.note();
+                        break;
+                    }
+                }
+            }
         }
     }
 }

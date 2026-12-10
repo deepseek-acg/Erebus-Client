@@ -70,6 +70,31 @@ public final class InputSim {
         pickCount++;
     }
 
+    /**
+     * Turns the hotbar selection to a slot the way the scroll wheel does: at once, between ticks, rather than in the
+     * game's input step the way a number key is. {@code MouseHandler.onScroll} sets the selected slot the moment the
+     * wheel turns, and the game sends the slot itself the next time it checks ({@code ensureHasSentCarriedItem}).
+     *
+     * <p>That timing is the point: a slot picked this way is already in hand for this tick's crosshair pick, which
+     * the game makes before it handles the number keys. Spear Swap uses it to have a spear's reach picked with, then
+     * the weapon's number key in the same input step. Not in a screen, where the wheel scrolls the screen instead.
+     */
+    public static boolean scrollTo(int slot) {
+        if (mc().player == null || mc().screen != null || slot < 0 || slot > 8) return false;
+        if (mc().player.getInventory().getSelectedSlot() == slot) return true;
+        mc().player.getInventory().setSelectedSlot(slot);
+        pickedSlot = slot;
+        pickCount++;
+        return true;
+    }
+
+    /** Whether a hotbar slot's number key is bound, so {@link #selectSlot} presses it rather than scrolling. */
+    public static boolean slotKeyBound(int slot) {
+        if (slot < 0 || slot > 8) return false;
+        InputConstants.Key key = KeyBindingHelper.getBoundKeyOf(mc().options.keyHotbarSlots[slot]);
+        return key != null && !key.equals(InputConstants.UNKNOWN);
+    }
+
     /** How many hotbar picks the simulated input has made (see {@link #selectSlot}). */
     public static int pickCount() {
         return pickCount;

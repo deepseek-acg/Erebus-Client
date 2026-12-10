@@ -49,6 +49,7 @@ public final class Modules {
         modules.register(new dev.erebus.client.module.combat.JumpReset());
         modules.register(new dev.erebus.client.module.combat.WindJump()); // after Jump Reset: both tap the jump key, this one for a wind charge
         modules.register(new dev.erebus.client.module.combat.AutoClicker()); // after Trigger Bot, so its pause reads this tick's target
+        modules.register(new dev.erebus.client.module.combat.SpearSwap()); // after the click modules: it sees every attack click queued this tick
         modules.register(new dev.erebus.client.module.player.XpOptimizer());
         modules.register(new dev.erebus.client.module.movement.AutoSprint());
         modules.register(new dev.erebus.client.module.movement.ElytraFly()); // after the click modules: while it flies it holds the camera

@@ -2,6 +2,13 @@ Erebus for Minecraft **1.21.11** (Fabric).
 
 **Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11. Requires Fabric Loader 0.20+ and Java 21. Open the dashboard with Right Shift.
 
+### New in 0.9.25
+- **Spear Swap** (Combat). Hits with your weapon at a spear's reach. When your click would miss someone just past your weapon's 3 blocks, the game's crosshair pick is made with a spear from your hotbar and your weapon's number key goes down in the same input step, so the hit lands at up to about 4.6 blocks (more while moving forward) with your weapon's full damage, charge and enchantments. **With Auto Mace** gives Auto Mace's smashes the same reach. In a test, sword clicks at 3.9 blocks went from 0 of 3 to 16 of 17 hits.
+
+### Changed in 0.9.25
+- **Auto Mace connects on fast passes.** Carried sideways by a Lunge or a wind charge, it now picks the target even far below your crosshair, starts the turn as soon as the pass is projected, and counts the extra reach a spear gets while you move forward. In a test of Lunge III spear-mace passes it smashed 26 of 26 (11 of 14 before). Its **Range** default is now 6.
+- **Auto Shield stands down when you switch slots.** A number key or the scroll wheel lowers the shield, keeps your slot and keeps it down for 30 ticks (**Stand down on swap**, **Stand down for**), so it no longer gets in the way of a pearl or wind charge escape.
+
 ### New in 0.9.24
 - **Auto Shield** (Combat). Raises your shield before a mace smash or an elytra mace dive lands on you. It follows other players' fall the way the server counts it, plays their dive forward, and puts the shield up early enough for its 5-tick raise, your ping and the lag in how other players are shown. If they come from the side or behind, it turns you to face where they will be. It also covers a swap to a mace on the last tick (**Any faller**) and elytra divers (**Gliders**). A mace never disables a shield. In a test, 12-block mace drops did about 25 damage without a shield; with Auto Shield every smash hit the shield, including from behind and from an elytra dive.
 

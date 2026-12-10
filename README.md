@@ -405,6 +405,7 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 | Auto Mace | Combat | Swings a mace for you at the end of a fall: when a smash is really coming, it turns your view onto the one you are looking at, leads their movement, and clicks attack for the smash the tick the game's own pick is on them. The mace is picked in the same input step as the click, so the smash keeps the charge and crit of what you were holding, and Drop sprint makes it a crit while you sprint. The turn is simulated mouse movement with a reaction time, a speed limit and a smooth ease in and out, and a flick of yours gives the camera back. With an elytra you fly the dive (rockets included) and it takes the wings off for the hit, puts them back on and starts you gliding again, and a Wind Burst mace is kept out for the bounces. Real input throughout; it never writes your rotation. |
 | Auto Stun Slam | Combat | Falling onto a player who holds a shield up at you: an axe hit disables the shield, and a mace smash on the next tick lands in full. Picks both from your hotbar with their number keys, clicks attack for each and swaps back, with an adjustable success rate, reaction time and hit timing. You (or Auto Mace) aim; it never turns the camera. |
 | Attribute Swap | Combat | Turns your own attack click into a spear jab for movement: while you hold its key, left-clicking picks your Lunge spear by its number key for that one click, so Lunge dashes you forward, and your slot goes back afterwards. It needs no target and never aims; holding the key does nothing until you click. |
+| Spear Swap | Combat | Hits with your weapon at a spear's reach: when your attack click would miss someone just past your weapon's 3 blocks, the game's crosshair pick is made with a spear from your hotbar (about 4.6 blocks, more while you move forward) and your weapon's number key goes down in the same input step as the click. The hit keeps your weapon's damage, charge and enchantments. Also gives Auto Mace's smashes the spear's reach. |
 | Wind Jump | Combat | Jumps on the tick before your own wind charge bursts, so the jump and the blast launch you together: several blocks more height than the charge alone. It follows the charge's flight to know where and when it will burst, and jumps from the ground when the burst is at your feet; real jump presses. |
 | Trigger Bot | Combat | Clicks attack for you while your crosshair is on an opponent inside a distance range; someone entering it under your crosshair is clicked at once, then after each random reaction time (0–50 ms by default), and every hit goes out at 90% charge (the game's own gate, one tick before full). Miss and early-swing chances default to 0. Real attack clicks only; it never aims for you (Aim Lock does). Auto Clicker stands down while it has a target (with Auto Clicker's Pause for Trigger Bot on). |
 | W Tap | Combat | Taps W after your hit to reset your sprint, so your next hit has a sprinting hit's knockback. A chance decides whether a hit taps (60% by default), so it doesn't tap on every click. Adjustable tap delay and hold with Gaussian jitter; optional S tap steps back after close hits; only after a sprint hit, holding forward and on the ground. |
@@ -462,12 +463,14 @@ test. The HUD's module list is rebuilt once a tick instead of every frame.
 
 ## Combat modules and simulated input
 
-Auto Safe Anchor, Anchor Aura, Crystal Aura, Crystal Guard, Auto Pearl, Auto Pearl Catch, Auto Hit Crystal, Auto Pot, Anti D-Tap, Aim Assist, Aim Lock, Trigger Bot, Auto P Crit, Auto Mace, Auto Stun Slam, Auto Shield, Attribute Swap, Wind Jump, W Tap,
+Auto Safe Anchor, Anchor Aura, Crystal Aura, Crystal Guard, Auto Pearl, Auto Pearl Catch, Auto Hit Crystal, Auto Pot, Anti D-Tap, Aim Assist, Aim Lock, Trigger Bot, Auto P Crit, Auto Mace, Auto Stun Slam, Auto Shield, Attribute Swap, Spear Swap, Wind Jump, W Tap,
 Auto Clicker, Hit Select and Auto Sprint never build
 interactions or packets themselves. Almost everything they do is simulated input that the game then handles exactly like a
 player's:
 
-- the hotbar slot is picked by pressing its number key (`input/InputSim`),
+- the hotbar slot is picked by pressing its number key (`input/InputSim`); Spear Swap alone also turns the selection
+  to the spear the way the scroll wheel does, at once, so the spear is in hand for the game's crosshair pick that
+  comes before the number keys,
 - the camera turns through synthetic mouse movement fed into Minecraft's own mouse handling, so
   the turn goes through your sensitivity, comes in whole mouse steps and respects inverted mouse
   settings (`input/MouseSim`, `mixin/MouseHandlerMixin`),
@@ -1637,6 +1640,12 @@ rotation.
   by how you are moving against each other, towards the edge they are moving to, and never past it. The server does
   not need a lead for your ping: it accepts an attack up to three blocks past your reach, against its own copy of their
   box, so leading for it would only aim off the box the game picks.
+- **Carried passes.** Moving sideways fast in the air (a Lunge, a wind charge's push, more than 0.45 blocks a tick),
+  you are in reach for two or three ticks, and a Lunge goes out looking level with them well below the crosshair. So
+  anyone the fall and that momentum will carry you into reach of counts as a target even outside **Aim FOV**, the
+  turn starts as soon as the pass is projected (up to 8 ticks ahead) and skips the smooth start. In a test of Lunge III
+  passes falling 6 to 14 blocks onto a player, from straight behind and from 2.5 blocks to the side, it smashed 26 of
+  26; the previous version smashed 11 of 14 of the same passes, missing the side and the high ones.
 - **Airborne opponents.** Someone in the air (jumping, knocked up, falling) is followed the way the game moves them:
   gravity and air drag, until they land on the ground under them, instead of along a straight line from their speed
   that would carry them up and away or down through the floor. That decides both whether your fall meets them and
@@ -1652,7 +1661,9 @@ rotation.
   item's attack damage and resets its charge in your next tick, so the smash goes out with the charge, the crit and the
   base damage of what you were holding, and the fall bonus, enchantments and Wind Burst of the mace. A charged sword
   makes a critical smash, where a mace taken out mid-fall would still be recharging; in a test at 60 ms ping, a
-  smash out of a charged sword hit about 1.9 times as hard at every fall height. A spear in hand also picks the target at its own 4.5-block reach.
+  smash out of a charged sword hit about 1.9 times as hard at every fall height. A spear in hand also picks the target at its own 4.5-block reach,
+  and with **Spear Swap** on (and its **With Auto Mace**) a spear in your hotbar does the same with a sword or the
+  mace in hand: see [Spear Swap](#spear-swap).
   **Min charge** reads the item you hold for the same reason. Off, the mace comes out early in the fall and charges in
   hand, for a server that patches this. **Swap back** (on) returns your slot after **Swap back after** (2–4 ticks), a
   new draw for every hit, so the swap doesn't land on the same tick each time. It waits while an item is in use, in a screen or Freecam, or while another module has the hands or is
@@ -1692,8 +1703,10 @@ rotation.
   than taking them off. It stands down while Elytra Fly has the hands.
 - **The hit.** **Min charge** (0) can wait for a charged hit; 90% and up also makes it a crit when you aren't
   sprinting. The fall bonus itself does not need a full bar. It only smashes players (never Trigger Bot's Friends,
-  teammates or creative players) and, with **Target mobs**, hostile mobs, within **Range** (4.5 blocks) and with a
-  clear line of sight. The game's own pick limits the reach too: 3 blocks with most items in hand, 4.5 with a spear. The module list shows the target and its estimated smash damage, or why it is idle.
+  teammates or creative players) and, with **Target mobs**, hostile mobs, within **Range** (now 6 blocks, what the
+  server takes for a mace hit) and with a clear line of sight. The game's own pick limits the reach too: 3 blocks with
+  most items in hand, 4.5 with a spear (in hand, or from the hotbar with Spear Swap) plus how fast you move forward. A
+  Range you saved before stays as it was. The module list shows the target and its estimated smash damage, or why it is idle.
 - **A 1.21 weapon.** The legacy side has no mace, so the module isn't part of it.
 
 ## Attribute Swap
@@ -1723,6 +1736,40 @@ you forward, and your slot goes back after **Swap back after** (1 tick). Holding
   riding, gliding, water).
 - **A game bug.** Attribute swapping is not a designed mechanic, and some servers patch it or treat it as cheating;
   the module says so on its page.
+
+## Spear Swap
+
+Hits with your weapon at a spear's reach. When your attack click would miss someone just past your weapon's reach,
+the game's crosshair pick is made with a spear from your hotbar, and your weapon's number key goes down in the same
+input step as the click, so your weapon hits whoever the spear found.
+
+- **Why it works.** Every tick the game first picks what your crosshair is on, with the item in hand: a spear picks at
+  its own reach (4.5 blocks plus a small margin, and longer by how fast you move forward), anything else at 3. Only
+  after that does it handle the number keys and the attack click, and the attack goes to whatever was picked; the reach
+  is only checked against the item in hand's own attack range, which a sword, an axe or a mace doesn't have. The server
+  takes a hit up to three blocks past the reach of the item you hit with, 6 for a sword.
+- **Your weapon's hit.** The spear is in hand only for the pick. Its slot reaches the server in the same tick's packets
+  as the weapon's slot and the attack, so the server never runs a tick with the spear in hand, which is when it would
+  re-read the held item's damage and restart the attack charge. The hit has the weapon's damage, charge, crit and
+  enchantments, and your own charge bar isn't touched. If a slow connection splits those packets across a server tick,
+  that one hit goes out uncharged (1 in 17 clicks in a test through a proxy adding 20–40 ms with independent jitter on
+  every packet, which splits far more often than a real connection).
+- **When.** Only when an attack click (yours, or Auto Clicker's) is waiting, the item in hand isn't a spear, the game's
+  pick with it finds nobody, and the spear's pick finds a player or a mob (**Players only**, off). With **Any item**
+  (off), only a sword, an axe, a mace or a trident. Never a friend or teammate (Trigger Bot's list), never in creative,
+  a menu, Freecam, while an item is in use or in the game's cooldown after a miss (where the click would be dropped and
+  the spear left in hand), or while another module has the hands. Your weapon's number key has to be bound.
+- **Real input.** The spear is picked the way the scroll wheel does it: the wheel sets the slot the moment it turns,
+  before the pick, where a number key is only handled after it. The weapon comes back by its number key, and the click
+  is your own.
+- **With Auto Mace.** **With Auto Mace** (on) lets its smash use the spear's reach the same way: the spear for the
+  pick, then the mace's key and the click. It counts the spear's reach when it projects your fall, and only swaps
+  through the spear when the item in hand can't pick them.
+
+In a test with a netherite sword 3.9 blocks from a player, clicks without the module all missed (0 of 3). With it, 16
+of 17 hit for the sword's full 8 damage, and it hit at 2.5 and 4.5 blocks too, but not at 5 (past the spear's reach
+standing still). Falling 10 blocks beside a player 3.8 blocks away with a sword in hand, Auto Mace smashed 5 of 5 for
+about 44 damage, a critical smash with the sword's charge, and 0 of 3 without a spear in the hotbar.
 
 ## W Tap
 
@@ -1834,6 +1881,11 @@ been held for 5 ticks, though, so raising it when you see them arrive is too lat
   (on) picks the one in your hotbar. **Interrupt items** (on) lets it stop you eating or drawing a bow for it.
 - Once nobody is coming, the shield stays up a random **Lower after** (3–8 ticks), then the use key goes back to how
   you hold it and **Swap back** (on) returns your slot.
+- **Stand down on swap** (on). When you switch slots yourself, with a number key for another slot or the scroll wheel,
+  the shield comes down at once, your slot stays where you put it, and it stays down for **Stand down for** (30 ticks,
+  started over by every switch): you're reaching for a pearl, a wind charge or a weapon to get away, and the shield
+  would otherwise take the slot back or hold your right click. In a test, a number key pressed with the shield up
+  against a diving mace lowered it on the next tick, kept your slot, and kept it down for the 30 ticks.
 - Friends and teammates (Trigger Bot's list) and players in creative or spectator are left alone. The module list shows
   who is coming and in how many ticks, or why it can't raise (no shield, a menu open, another module has the hands).
 - It only uses the use key, hotbar keys and simulated mouse movement, and claims the hands like the other defensive

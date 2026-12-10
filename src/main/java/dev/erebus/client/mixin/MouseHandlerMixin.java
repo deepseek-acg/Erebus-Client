@@ -35,6 +35,13 @@ public abstract class MouseHandlerMixin {
         if (action == org.lwjgl.glfw.GLFW.GLFW_PRESS) dev.erebus.client.input.MouseClicks.press(button.button());
     }
 
+    @Inject(method = "onScroll", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/world/entity/player/Inventory;setSelectedSlot(I)V"))
+    private void erebus$playerScrolledSlot(long window, double dx, double dy, CallbackInfo ci) {
+        // the wheel moving the hotbar selection in game: the player switching slots by hand
+        dev.erebus.client.input.PlayerSlots.note();
+    }
+
     @Shadow
     private double accumulatedDX;
     @Shadow
