@@ -1,0 +1,826 @@
+package dev.erebus.client.module.movement;
+
+import dev.erebus.client.input.Crosshair;
+import dev.erebus.client.input.InputLock;
+import dev.erebus.client.input.InputSim;
+import dev.erebus.client.input.MouseSim;
+import dev.erebus.client.module.Category;
+import dev.erebus.client.module.Module;
+import dev.erebus.client.module.combat.AutoTotem;
+import dev.erebus.client.module.render.Freecam;
+import dev.erebus.client.setting.BoolSetting;
+import dev.erebus.client.setting.NumberSetting;
+import dev.erebus.client.setting.RangeSetting;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.Holder;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.network.protocol.game.ClientboundExplodePacket;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.tags.FluidTags;
+import net.minecraft.util.Mth;
+import net.minecraft.world.attribute.EnvironmentAttributes;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.enchantment.Enchantment;
+import net.minecraft.world.item.enchantment.EnchantmentHelper;
+import net.minecraft.world.item.enchantment.Enchantments;
+import net.minecraft.world.level.block.BedBlock;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.HayBlock;
+import net.minecraft.world.level.block.HoneyBlock;
+import net.minecraft.world.level.block.PowderSnowBlock;
+import net.minecraft.world.level.block.SlimeBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.phys.shapes.VoxelShape;
+
+import java.util.Locale;
+import java.util.concurrent.ThreadLocalRandom;
+
+/**
+ * Saves you from fall damage with whatever is in your hotbar: a water bucket (picked back up after), a powder snow
+ * bucket, a slime block, a hay bale or honey block, or, when none of those can be put down in time, an ender pearl
+ * thrown down ahead of you. It acts only on a fall that would cost at least the damage you set, or any fall that would
+ * kill you.
+ *
+ * <p>Every tick in the air it follows the fall to the ground ({@link ClutchMath#land}): the blocks under your hitbox,
+ * your motion, gravity and air drag. The fall it expects is worked out the way the server will: the fall distance so far,
+ * Feather Falling, Protection, Resistance, the safe fall distance and fall damage attributes, and the block you will land
+ * on (water, powder snow and slime already save you; hay, honey and beds take some off).
+ *
+ * <p>Then it picks the first resource that can work, and when: a bucket or a block is put down by clicking the top of the
+ * block you will land on, which has to be within your block reach (4.5 from the eye) while you are still above it. A
+ * fall gets faster each tick, up to 3.9 blocks, and that window is only 2.9 blocks tall, so a long fall can skip right
+ * past it. The forecast knows ahead which tick (if any) is in the window. Crouching lowers your eye and makes the window
+ * taller, so for a bucket the module crouches on the way down. A block has to fit under you too, so it needs a tick with
+ * a block of room. When no tick will do, a pearl thrown early enough lands before you do: it teleports you to the ground
+ * a few blocks to the side (it is thrown 10 degrees off straight down, see {@link #PEARL_PITCH}) for 5 damage (2.5 hearts, less with Feather Falling), so it is spent only on a fall that would cost more.
+ *
+ * <p>All real input: the hotbar slot picked with its number key, the camera turned down by simulated mouse movement
+ * (visible, as it must be), and a use click when the crosshair is on the block. Afterwards it picks the water back up,
+ * goes back to your slot and turns the view back.
+ *
+ * <p>Two things change the fall the server counts without the client hearing of it, and both are followed here:
+ * <ul>
+ *   <li>A mace smash resets your fall distance on the server ({@code MaceItem.postHurtEnemy}). The server then sends your
+ *       motion with an upward 0.01 ({@code MaceItem.hurtEnemy}), which is how the client recognises it.</li>
+ *   <li>A wind charge's blast caps the fall of the next landing at the height it hit you
+ *       ({@code ServerPlayer.onExplosionHit}, {@code Player.causeFallDamage}). The explosion packet carries your push and
+ *       the wind charge's sound.</li>
+ * </ul>
+ */
+public final class AutoClutch extends Module {
+    private enum Kind {
+        WATER("water", 0, true),
+        SNOW("powder snow", 1.0, true),
+        SLIME("slime", 1.0, false),
+        CUSHION("cushion block", 1.0, false),
+        PEARL("pearl", 0, false);
+
+        final String label;
+        /** How far above the ground the feet must still be for the click: a block needs room to go in under you. */
+        final double clearance;
+        /** Whether crouching helps: it lowers the eye, but on slime it takes the bounce (and the save) away. */
+        final boolean crouches;
+
+        Kind(String label, double clearance, boolean crouches) {
+            this.label = label;
+            this.clearance = clearance;
+            this.crouches = crouches;
+        }
+    }
+
+    /** What the fall needs now: the resource and slot, the tick to click on, and where. */
+    private record Plan(Kind kind, int slot, int clickIn, double tx, double ty, double tz, ClutchMath.Landing landing,
+                        double damage, boolean lethal, float yaw) {
+    }
+
+    private enum Phase { IDLE, ARMED, PLACED, PICKUP, THROWN }
+
+    /** Ticks a plan has to be within before the camera starts to turn: about how long a fast turn takes, with room. */
+    private static final int TURN_LEAD = 12;
+    /** Ticks between a pearl's landing and yours that the plan keeps, for the order the server sees them in. */
+    private static final int PEARL_MARGIN = 3;
+    /**
+     * Ticks before the landing a pearl is thrown from: close enough that the forecast is sure of the gap, far enough
+     * that the pearl, about 1.5 blocks a tick faster than you, lands well first.
+     */
+    private static final int PEARL_LEAD = 40;
+    /**
+     * The pitch a pearl is thrown at. Not straight down: with the network bunching your movement up, the server can move
+     * you down past the pearl in the tick it is thrown, and a pearl coming down your own column then lands on you and
+     * teleports you to where it is, in mid-air. Ten degrees off, it is clear of your hitbox in two ticks; the forecast
+     * follows it to where it really lands.
+     */
+    private static final float PEARL_PITCH = 80f;
+    /** How far off {@link #PEARL_PITCH} and the planned yaw the view may be for the throw. */
+    private static final float PEARL_SLACK = 1.5f;
+    /** How long to wait at most on one plan. */
+    private static final int TIMEOUT = 120;
+
+    private static AutoClutch instance;
+
+    private final NumberSetting minDamage;
+    private final BoolSetting lethal;
+    private final NumberSetting pearlAt;
+    private final BoolSetting water;
+    private final BoolSetting snow;
+    private final BoolSetting slime;
+    private final BoolSetting cushions;
+    private final BoolSetting pearl;
+    private final BoolSetting pickUp;
+    private final BoolSetting crouch;
+    private final BoolSetting maceDives;
+    private final RangeSetting turnSpeed;
+    private final BoolSetting lookBack;
+    private final BoolSetting swapBack;
+
+    private Phase phase = Phase.IDLE;
+    private Plan plan;
+    private int ticks;
+    private int originalSlot = -1;
+    private int ourSlot = -1;
+    private boolean turned;
+    private float startYaw, startPitch;
+    private float aimYaw, aimPitch;
+    private boolean sneaking;
+    private int sneakTicks;
+    private boolean useHeldBack;
+    private int clicks;
+    private int clickedAt;
+    private ItemStack clickedWith = ItemStack.EMPTY;
+    private BlockPos placedAt;
+    /** The client's fall distance when a mace smash reset the server's, so only what is fallen since counts. */
+    private double fallOffset;
+    /** Height a wind charge blast caps the next landing's fall at (NaN: none). */
+    private double impactY = Double.NaN;
+    /** Ticks left of the server's grace after a blast, during which standing on the ground keeps the cap. */
+    private int impactGrace;
+    private boolean wasDown = true;
+    private double lastFall;
+    private String why;
+
+    public AutoClutch() {
+        super("Auto Clutch", "Saves you from fall damage with what's in your hotbar: a water bucket (picked back up), powder "
+                + "snow, a slime block, a hay bale or honey block, or an ender pearl thrown down when nothing else can go "
+                + "down in time. Follows your fall to the ground, acts only on falls past the damage you set (or any that "
+                + "would kill you), and uses real input: number keys, a visible turn of the camera and use clicks.",
+                Category.MOVEMENT);
+        instance = this;
+        group("When");
+        minDamage = add(new NumberSetting("Min damage", "Only clutch a fall that would take at least this many hearts, "
+                + "counting Feather Falling, Protection, Resistance and what you land on.", 2, 0.5, 20, 0.5).unit(" hearts"));
+        lethal = add(new BoolSetting("Always save lethal falls", "Clutch any fall that would kill you, whatever Min damage "
+                + "says, and take the hands from another module for it (never from Auto Totem).", true));
+        maceDives = add(new BoolSetting("Leave mace dives", "Don't clutch while you hold a mace over another player: the "
+                + "smash resets your fall, and turning the camera down would throw the dive away.", true));
+
+        group("Resources");
+        water = add(new BoolSetting("Water bucket", "Put water down where you land (not where water boils away, like the "
+                + "Nether).", true));
+        snow = add(new BoolSetting("Powder snow", "Put powder snow down where you land: landing in it does no damage.", true));
+        slime = add(new BoolSetting("Slime block", "Put a slime block down where you land: bouncing off it does no damage. "
+                + "Not while you hold sneak, which takes the bounce away.", true));
+        cushions = add(new BoolSetting("Hay and honey", "Put a hay bale or honey block down where you land: they take 80% of "
+                + "the damage off, so they are used only when no full save is in the hotbar.", true));
+        pearl = add(new BoolSetting("Ender pearl", "Throw a pearl down ahead of you when nothing else can be put down in "
+                + "time. It has to land before you, so it goes up to 2 seconds early, and a little off straight down so it "
+                + "can't land on you: you end up a few blocks to the side.", true));
+        pearlAt = add(new NumberSetting("Pearl at", "Only spend an ender pearl on a fall of at least this many hearts. The pearl "
+                + "costs 2.5 hearts of its own (less with Feather Falling), so it is only thrown when the fall would cost "
+                + "more, and a lethal fall gets one whatever this says.", 5, 1, 20, 0.5).unit(" hearts")
+                .visibleWhen(pearl::get));
+        pickUp = add(new BoolSetting("Pick water back up", "Fill the bucket again from the water (or powder snow) after "
+                + "landing.", true));
+        crouch = add(new BoolSetting("Crouch for reach", "Hold sneak on the way down when a bucket is used: a crouching eye is "
+                + "lower, so the ground comes into reach on more of the ticks of a fast fall.", true));
+
+        group("Camera");
+        turnSpeed = add(new RangeSetting("Turn speed", "How fast the camera turns down to the ground, in degrees per second: "
+                + "the high end is its top speed, easing down to the low end as it lines up.", 150, 1800, 30, 3600, 10)
+                .unit("°/s").logScale());
+        lookBack = add(new BoolSetting("Look back", "Turn back to where you were looking afterwards.", true));
+        swapBack = add(new BoolSetting("Swap back", "Go back to the hotbar slot you had afterwards.", true));
+    }
+
+    @Override
+    protected void onEnable() {
+        reset();
+        fallOffset = 0;
+        impactY = Double.NaN;
+    }
+
+    @Override
+    protected void onDisable() {
+        if (phase != Phase.IDLE) finish(true);
+        InputLock.release(this);
+    }
+
+    @Override
+    public String suffix() {
+        return why;
+    }
+
+    // =====================================================================================================
+    // What the server counts that the client doesn't
+    // =====================================================================================================
+
+    /**
+     * The server sent the player a new motion. A mace smash sets it to an upward 0.01 and resets the fall distance on
+     * the server (MaceItem.hurtEnemy and postHurtEnemy), so from here only what is fallen since counts.
+     */
+    public static void motion(Vec3 movement) {
+        AutoClutch m = instance;
+        LocalPlayer p = mc.player;
+        if (m == null || !m.isEnabled() || p == null) return;
+        if (Math.abs(movement.y - 0.01) < 0.004 && p.getMainHandItem().is(Items.MACE) && p.fallDistance > 1.5) {
+            m.fallOffset = p.fallDistance;
+        }
+    }
+
+    /**
+     * An explosion pushed the player. A wind charge's sets the height the next landing's fall is capped at
+     * (ServerPlayer.onExplosionHit, Player.causeFallDamage): the server's position at the blast, which is the client's
+     * from about a ping ago. A blast pushes you up, so the lowest point over that time is where it hit.
+     */
+    public static void exploded(ClientboundExplodePacket packet) {
+        AutoClutch m = instance;
+        if (m == null || !m.isEnabled() || mc.player == null || packet.playerKnockback().isEmpty()) return;
+        if (packet.explosionSound().value() != SoundEvents.WIND_CHARGE_BURST.value()) return;
+        double y = mc.player.getY();
+        int back = Math.min(m.recentY.length, m.pingTicks() + 2);
+        for (int i = 1; i <= back; i++) {
+            double h = m.recentY[Math.floorMod(m.recentAt - i, m.recentY.length)];
+            if (!Double.isNaN(h)) y = Math.min(y, h);
+        }
+        // each blast sets the cap afresh where it hit (ServerPlayer.onExplosionHit)
+        m.impactY = y;
+        m.impactGrace = 40;
+    }
+
+    /** The player's height over the last ticks, for {@link #exploded}. */
+    private final double[] recentY = new double[12];
+    {
+        java.util.Arrays.fill(recentY, Double.NaN);
+    }
+    private int recentAt;
+
+    // =====================================================================================================
+    // Each tick
+    // =====================================================================================================
+
+    @Override
+    public void onPreTick() {
+        LocalPlayer p = mc.player;
+        if (p == null || mc.level == null || mc.gameMode == null) {
+            if (phase != Phase.IDLE) finish(false);
+            return;
+        }
+        recentY[recentAt] = p.getY();
+        recentAt = (recentAt + 1) % recentY.length;
+        if (p.fallDistance < fallOffset) fallOffset = 0; // the client reset it too (landed, water...)
+        boolean down = p.onGround() || p.isInWater() || p.isInLava() || p.onClimbable() || p.isPassenger();
+        // How the server ends a blast's cap (Player.causeFallDamage, tryResetCurrentImpulseContext and the 40-tick grace
+        // of setIgnoreFallDamageFromCurrentImpulse, the reset on the ground in ServerGamePacketListenerImpl.handleMovePlayer):
+        // a landing at or above the blast, or one that hurts anyway, ends it; on the ground it lasts out the grace.
+        if (impactGrace > 0) impactGrace--;
+        if (!Double.isNaN(impactY) && down) {
+            boolean landing = !wasDown && lastFall > 0;
+            double capped = impactY - p.getY();
+            boolean hurts = capped > p.getAttributeValue(Attributes.SAFE_FALL_DISTANCE);
+            if (impactGrace == 0 || landing && (capped <= 0 || hurts)) impactY = Double.NaN;
+        }
+        wasDown = down;
+        lastFall = p.fallDistance;
+
+        if (phase != Phase.IDLE && InputLock.lost(this)) { // another module took the hands: it handles slot and view now
+            finish(false);
+            return;
+        }
+        if (phase != Phase.IDLE && ++ticks > TIMEOUT) {
+            why = "gave up";
+            finish(true);
+            return;
+        }
+        switch (phase) {
+            case IDLE, ARMED -> decide(p, down);
+            case PLACED -> placed(p, down);
+            case PICKUP -> pickup(p);
+            case THROWN -> {
+                keepAim();
+                if (down || ticks > 40) finish(true);
+            }
+        }
+    }
+
+    private void decide(LocalPlayer p, boolean down) {
+        Plan next = down || !eligible(p) ? null : plan(p);
+        if (next == null) {
+            if (phase == Phase.ARMED) finish(true);
+            else why = null;
+            return;
+        }
+        if (phase == Phase.IDLE) {
+            // not yet: the camera stays yours until the turn has to start
+            int wait = next.kind() == Kind.PEARL ? next.landing().tick() - PEARL_LEAD : next.clickIn() - TURN_LEAD;
+            if (wait > 0) {
+                why = next.kind().label + " in " + wait;
+                return;
+            }
+            if (!claim(next)) return;
+            arm(p);
+        }
+        plan = next;
+        why = String.format(Locale.ROOT, "%s, %.1f♥", next.kind().label, next.damage() / 2);
+        act(p);
+    }
+
+    /** Takes the hands for the clutch: when they are free, or from anyone but Auto Totem when the fall would kill. */
+    private boolean claim(Plan next) {
+        if (InputLock.tryClaim(this)) return true;
+        Object holder = InputLock.holder();
+        if (next.lethal() && lethal.get() && !(holder instanceof AutoTotem)) {
+            InputLock.take(this);
+            return true;
+        }
+        why = "hands busy";
+        return false;
+    }
+
+    private void arm(LocalPlayer p) {
+        phase = Phase.ARMED;
+        ticks = 0;
+        clicks = 0;
+        originalSlot = InputSim.selectedSlot();
+        ourSlot = -1;
+        startYaw = p.getYRot();
+        startPitch = p.getXRot();
+        turned = false;
+    }
+
+    /** One tick of a plan: the slot, the crouch, the camera, and the click when the crosshair is on the spot. */
+    private void act(LocalPlayer p) {
+        Plan pl = plan;
+        if (p.isUsingItem() || mc.options.keyUse.isDown()) {
+            // a held use key eats clicks (Minecraft.handleKeybinds drops them while an item is in use): let go of it
+            if (mc.options.keyUse.isDown()) {
+                mc.options.keyUse.setDown(false);
+                useHeldBack = true;
+            }
+            if (p.isUsingItem()) return;
+        }
+        if (InputSim.selectedSlot() != pl.slot()) {
+            InputSim.selectSlot(pl.slot());
+            ourSlot = pl.slot();
+        }
+        boolean wantSneak = pl.kind().crouches && crouch.get();
+        if (wantSneak && !sneaking) {
+            InputSim.sneak(true);
+            sneaking = true;
+            sneakTicks = 0;
+        } else if (!wantSneak && sneaking) {
+            InputSim.sneak(InputSim.sneakHeldPhysically());
+            sneaking = false;
+        }
+        if (sneaking) sneakTicks++;
+
+        aimAt(p, pl);
+        keepAim();
+        if (mc.screen != null) return;
+        // the number key and the click are both handled in this tick's input step, the key first, so the click
+        // already uses the item the key picks (Minecraft.handleKeybinds)
+        ItemStack held = p.getInventory().getItem(pl.slot());
+        if (pl.kind() == Kind.PEARL) {
+            if (Math.abs(p.getXRot() - PEARL_PITCH) > PEARL_SLACK || Math.abs(Mth.wrapDegrees(p.getYRot() - pl.yaw())) > PEARL_SLACK
+                    || p.getCooldowns().isOnCooldown(held)) {
+                return;
+            }
+            // the throw goes along the view as it is now: check that view still lands the pearl in time
+            if (pearlCost(p, pl.landing(), p.getXRot(), p.getYRot()) == null) return;
+            if (InputSim.use()) {
+                phase = Phase.THROWN;
+                why = "pearl thrown";
+            }
+            return;
+        }
+        if (pl.clickIn() > 0) return;
+        HitResult hit = Crosshair.current();
+        if (!(hit instanceof BlockHitResult bh) || bh.getType() != HitResult.Type.BLOCK || bh.getDirection() != Direction.UP
+                || Math.abs(bh.getLocation().y - pl.ty()) > 0.01 || !overFootprint(bh.getLocation(), pl.landing())) {
+            return;
+        }
+        if (clicks >= 3) return;
+        if (InputSim.use()) {
+            clicks++;
+            clickedAt = ticks;
+            clickedWith = held.copy();
+            BlockState at = mc.level.getBlockState(bh.getBlockPos());
+            boolean logged = pl.kind() == Kind.WATER && at.getBlock() instanceof net.minecraft.world.level.block.LiquidBlockContainer;
+            placedAt = logged ? bh.getBlockPos() : bh.getBlockPos().above();
+            phase = Phase.PLACED;
+        }
+    }
+
+    /** After the click: watch it go down, click again if it didn't, and see the landing. */
+    private void placed(LocalPlayer p, boolean down) {
+        keepAim();
+        if (down) {
+            if (sneaking) { // crouching in water sinks you; the crouch was only for the reach
+                InputSim.sneak(InputSim.sneakHeldPhysically());
+                sneaking = false;
+            }
+            boolean bucket = plan.kind() == Kind.WATER || plan.kind() == Kind.SNOW;
+            if (bucket && pickUp.get()) {
+                phase = Phase.PICKUP;
+                ticks = 0;
+                clicks = 0;
+                clickedAt = -2;
+                why = "picking up";
+            } else {
+                finish(true);
+            }
+            return;
+        }
+        // still falling: if the item is still in hand untouched the server turned the click down, so try again
+        ItemStack held = p.getMainHandItem();
+        if (ItemStack.matches(held, clickedWith) && ticks - clickedAt >= 2) {
+            phase = Phase.ARMED;
+            decide(p, false);
+        }
+    }
+
+    /**
+     * Fills the bucket again from what it put down, from a tick or two after landing. You may be walking off by then,
+     * so the camera follows the source, and the click waits until the bucket's own raycast (fluid sources and block
+     * outlines, BucketItem.use) is on it: off it, the click would land on flowing water, which a bucket can't take.
+     */
+    private void pickup(LocalPlayer p) {
+        BlockState at = placedAt == null ? null : mc.level.getBlockState(placedAt);
+        FluidState fluid = at == null ? null : at.getFluidState();
+        boolean water = fluid != null && fluid.is(FluidTags.WATER) && fluid.isSource();
+        boolean powder = at != null && at.getBlock() instanceof PowderSnowBlock;
+        Vec3 eye = p.getEyePosition();
+        Vec3 spot = placedAt == null ? eye : Vec3.atCenterOf(placedAt);
+        if (!water && !powder || !p.getMainHandItem().is(Items.BUCKET) || clicks >= 3 || ticks > 25
+                || eye.distanceTo(spot) > p.blockInteractionRange()) {
+            finish(true);
+            return;
+        }
+        Vec3 to = spot.subtract(eye);
+        double flat = Math.sqrt(to.x * to.x + to.z * to.z);
+        aimYaw = flat < 0.2 ? p.getYRot() : (float) Math.toDegrees(Math.atan2(-to.x, to.z));
+        aimPitch = (float) Math.toDegrees(-Math.atan2(to.y, flat));
+        keepAim();
+        if (ticks < 2) return;
+        Vec3 view = Vec3.directionFromRotation(p.getXRot(), p.getYRot());
+        BlockHitResult ray = mc.level.clip(new ClipContext(eye, eye.add(view.scale(p.blockInteractionRange())),
+                ClipContext.Block.OUTLINE, ClipContext.Fluid.SOURCE_ONLY, p));
+        if (ray.getType() != HitResult.Type.BLOCK || !ray.getBlockPos().equals(placedAt)) return;
+        if (ticks - clickedAt >= 2 && InputSim.use()) {
+            clicks++;
+            clickedAt = ticks;
+        }
+    }
+
+    // =====================================================================================================
+    // Planning
+    // =====================================================================================================
+
+    /** Whether a fall can hurt here at all, and the module may act. */
+    private boolean eligible(LocalPlayer p) {
+        if (p.isCreative() || p.isSpectator() || p.getAbilities().mayfly || p.getAbilities().invulnerable) return false;
+        if (p.isFallFlying() || p.hasEffect(MobEffects.SLOW_FALLING) || p.hasEffect(MobEffects.LEVITATION)) return false;
+        if (mc.screen != null || Freecam.active() != null) return false;
+        if (maceDives.get() && p.getMainHandItem().is(Items.MACE) && playerBelow(p)) {
+            why = "mace dive";
+            return false;
+        }
+        return true;
+    }
+
+    private boolean playerBelow(LocalPlayer p) {
+        for (Player o : mc.level.players()) {
+            if (o == p || !o.isAlive() || o.isSpectator()) continue;
+            double dx = o.getX() - p.getX(), dz = o.getZ() - p.getZ();
+            if (dx * dx + dz * dz < 16 && o.getY() < p.getY()) return true;
+        }
+        return false;
+    }
+
+    private Plan plan(LocalPlayer p) {
+        Vec3 v = p.getDeltaMovement();
+        boolean steering = p.input.getMoveVector().lengthSquared() > 0;
+        double fallSoFar = Math.max(0, p.fallDistance - fallOffset);
+        ClutchMath.Landing l = ClutchMath.land(p.getX(), p.getY(), p.getZ(), v.x, v.y, v.z, p.getGravity(),
+                p.getBbWidth() / 2, fallSoFar, steering, this::floor, 200);
+        if (l == null) return null;
+        BlockPos ground = groundAt(l);
+        double fall = l.fall();
+        if (!Double.isNaN(impactY)) fall = Math.min(fall, impactY - l.y());
+        boolean sneak = InputSim.sneakHeldPhysically();
+        double dmg = damage(fall, multiplier(ground, l.y(), sneak || sneaking));
+        double hp = p.getHealth() + p.getAbsorptionAmount();
+        boolean dies = dmg >= hp;
+        boolean wanted = dmg >= minDamage.get() * 2 || (dies && lethal.get());
+        if (!wanted || ground == null) return null;
+
+        // the top of the block landed on, under the hitbox where it lands, kept inside that block
+        double tx = Mth.clamp(l.x(), ground.getX() + 0.15, ground.getX() + 0.85);
+        double tz = Mth.clamp(l.z(), ground.getZ() + 0.15, ground.getZ() + 0.85);
+        double ty = l.y();
+        double reach = p.blockInteractionRange();
+        boolean evaporates = mc.level.environmentAttributes().getValue(EnvironmentAttributes.WATER_EVAPORATES, ground.above());
+
+        if (water.get() && !evaporates) {
+            Plan w = clickPlan(p, Kind.WATER, slotOf(p, Items.WATER_BUCKET), l, tx, ty, tz, reach, dmg, dies);
+            if (w != null) return w;
+        }
+        if (snow.get()) {
+            Plan s = clickPlan(p, Kind.SNOW, slotOf(p, Items.POWDER_SNOW_BUCKET), l, tx, ty, tz, reach, dmg, dies);
+            if (s != null) return s;
+        }
+        if (slime.get() && !sneak) {
+            Plan s = clickPlan(p, Kind.SLIME, slotOf(p, Items.SLIME_BLOCK), l, tx, ty, tz, reach, dmg, dies);
+            if (s != null) return s;
+        }
+        // hay and honey take 80% off a fall one block shorter: only worth it if that brings it under the line
+        if (cushions.get()) {
+            double cushioned = damage(fall - 1, 0.2);
+            if (cushioned < dmg && (cushioned < minDamage.get() * 2 || (dies && cushioned < hp))) {
+                int slot = slotOf(p, Items.HAY_BLOCK);
+                if (slot < 0) slot = slotOf(p, Items.HONEY_BLOCK);
+                Plan c = clickPlan(p, Kind.CUSHION, slot, l, tx, ty, tz, reach, dmg, dies);
+                if (c != null) return c;
+            }
+        }
+        if (pearl.get()) return pearlPlan(p, l, dmg, dies, hp);
+        return null;
+    }
+
+    private Plan clickPlan(LocalPlayer p, Kind kind, int slot, ClutchMath.Landing l, double tx, double ty, double tz,
+                           double reach, double dmg, boolean dies) {
+        if (slot < 0) return null;
+        double now = p.getEyeHeight();
+        double[] eye;
+        if (kind.crouches && crouch.get()) {
+            // the server crouches the tick after it hears the sneak key: count on the lower eye from the third tick on
+            int held = sneaking ? sneakTicks : 0;
+            eye = new double[3];
+            for (int i = 0; i < 3; i++) eye[i] = held + i >= 2 ? ClutchMath.CROUCH_EYE : Math.max(now, ClutchMath.STAND_EYE);
+        } else {
+            eye = new double[]{sneaking ? ClutchMath.STAND_EYE : now};
+        }
+        int t = ClutchMath.clickTick(l, tx, ty, tz, kind.clearance, reach, eye);
+        if (t < 0) return null;
+        return new Plan(kind, slot, t, tx, ty, tz, l, dmg, dies, Float.NaN);
+    }
+
+    private Plan pearlPlan(LocalPlayer p, ClutchMath.Landing l, double dmg, boolean dies, double hp) {
+        int slot = slotOf(p, Items.ENDER_PEARL);
+        if (slot < 0 || p.getCooldowns().isOnCooldown(p.getInventory().getItem(slot))) return null;
+        if (!(dmg >= pearlAt.get() * 2 || (dies && lethal.get()))) return null;
+        // the way you face first (the least turn), then the other three, for a pearl that would land somewhere worse
+        float yaw0 = p.getYRot();
+        for (int k = 0; k < 4; k++) {
+            float yaw = yaw0 + 90f * k;
+            Double cost = pearlCost(p, l, PEARL_PITCH, yaw);
+            if (cost != null && cost < dmg && cost < hp) return new Plan(Kind.PEARL, slot, 0, p.getX(), l.y(), p.getZ(), l, dmg, dies, yaw);
+        }
+        return null;
+    }
+
+    /**
+     * What a pearl thrown now along this view costs: its own 5 damage, and the fall from where it teleports you (where it
+     * started its last tick, with your speed kept) to what it hit. Null if it doesn't land well before you do.
+     */
+    private Double pearlCost(LocalPlayer p, ClutchMath.Landing l, float pitch, float yaw) {
+        Vec3 v = p.getDeltaMovement();
+        double[] hit = ClutchMath.pearl(p.getX(), p.getEyeY(), p.getZ(), v.x, v.y, v.z, pitch, yaw, this::floor, 200);
+        if (hit == null || hit[0] > l.tick() - PEARL_MARGIN) return null;
+        BlockPos at = BlockPos.containing(hit[1], hit[4] - 1.0E-4, hit[3]);
+        double after = damage(hit[2] - hit[4], multiplier(at, hit[4], sneaking || InputSim.sneakHeldPhysically()));
+        return reducedHit(ClutchMath.PEARL_DAMAGE) + after;
+    }
+
+    // =====================================================================================================
+    // Camera and hands
+    // =====================================================================================================
+
+    private void aimAt(LocalPlayer p, Plan pl) {
+        if (pl.kind() == Kind.PEARL) {
+            aimYaw = pl.yaw();
+            aimPitch = PEARL_PITCH;
+        } else {
+            Vec3 eye = p.getEyePosition();
+            double dx = pl.tx() - eye.x, dy = pl.ty() - eye.y, dz = pl.tz() - eye.z;
+            double flat = Math.sqrt(dx * dx + dz * dz);
+            // nearly straight down: keep the yaw, so the view doesn't spin round for a few centimetres
+            aimYaw = flat < 0.2 ? p.getYRot() : (float) Math.toDegrees(Math.atan2(-dx, dz));
+            aimPitch = flat < 0.2 ? 90 : (float) Math.min(90, Math.toDegrees(-Math.atan2(dy, flat)));
+        }
+        turned = true;
+    }
+
+    private void keepAim() {
+        if (!turned || mc.player == null) return;
+        float yaw = mc.player.getYRot();
+        MouseSim.aim(yaw + Mth.wrapDegrees(aimYaw - yaw), aimPitch, profile(), true);
+    }
+
+    private MouseSim.Profile profile() {
+        MouseSim.Profile d = MouseSim.Profile.DEFAULT;
+        float top = (float) (turnSpeed.high() * (1 + ThreadLocalRandom.current().nextGaussian() * 0.04));
+        top = (float) Mth.clamp(top, turnSpeed.low(), turnSpeed.high());
+        return new MouseSim.Profile(top, turnSpeed.lowFloat(), d.ease(), d.curve(), 0f, d.overshootDeg(), d.overshootMin());
+    }
+
+    /** Done or called off: crouch and use key as the player holds them, slot and view back, the hands let go. */
+    private void finish(boolean giveBack) {
+        if (sneaking) {
+            InputSim.sneak(InputSim.sneakHeldPhysically());
+            sneaking = false;
+        }
+        if (useHeldBack) {
+            useHeldBack = false;
+            if (mc.screen == null) mc.options.keyUse.setDown(InputSim.heldPhysically(mc.options.keyUse));
+        }
+        if (giveBack && mc.player != null) {
+            if (swapBack.get() && originalSlot >= 0 && ourSlot >= 0 && InputSim.selectedSlot() == ourSlot
+                    && originalSlot != ourSlot && mc.screen == null) {
+                InputSim.selectSlot(originalSlot);
+            }
+            if (turned) {
+                if (lookBack.get()) MouseSim.returnTo(startYaw, startPitch, profile(), 0);
+                else if (MouseSim.aimingAt(aimYaw, aimPitch)) MouseSim.stop();
+            }
+        } else if (turned && MouseSim.aimingAt(aimYaw, aimPitch)) {
+            MouseSim.stop();
+        }
+        InputLock.release(this);
+        reset();
+    }
+
+    private void reset() {
+        phase = Phase.IDLE;
+        plan = null;
+        ticks = 0;
+        originalSlot = -1;
+        ourSlot = -1;
+        turned = false;
+        clicks = 0;
+        clickedWith = ItemStack.EMPTY;
+        placedAt = null;
+        sneakTicks = 0;
+    }
+
+    // =====================================================================================================
+    // The world below
+    // =====================================================================================================
+
+    /**
+     * The highest thing under a footprint that ends a fall: the top of a block's collision (taken with the player as the
+     * one colliding, so powder snow stops a fall at 0.9) or the surface of water.
+     */
+    private double floor(double minX, double minZ, double maxX, double maxZ, double fromY, double toY) {
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        CollisionContext ctx = CollisionContext.of(mc.player);
+        int x0 = Mth.floor(minX), z0 = Mth.floor(minZ);
+        // a point (a pearl) has a footprint of no width: it is still in the block it is in
+        int x1 = Math.max(x0, Mth.floor(maxX - 1.0E-7)), z1 = Math.max(z0, Mth.floor(maxZ - 1.0E-7));
+        for (int y = Mth.floor(fromY); y >= Mth.floor(toY) - 1; y--) {
+            double best = Double.NEGATIVE_INFINITY;
+            for (int x = x0; x <= x1; x++) {
+                for (int z = z0; z <= z1; z++) {
+                    pos.set(x, y, z);
+                    BlockState state = mc.level.getBlockState(pos);
+                    VoxelShape shape = state.getCollisionShape(mc.level, pos, ctx);
+                    double top = shape.isEmpty() ? Double.NEGATIVE_INFINITY : y + shape.max(Direction.Axis.Y);
+                    FluidState fluid = state.getFluidState();
+                    if (fluid.is(FluidTags.WATER)) top = Math.max(top, y + fluid.getHeight(mc.level, pos));
+                    if (top <= fromY + 1.0E-6) best = Math.max(best, top);
+                }
+            }
+            if (best != Double.NEGATIVE_INFINITY) return best;
+        }
+        return Double.NEGATIVE_INFINITY;
+    }
+
+    /** The block the landing is on: the one under the middle of the hitbox if it holds you up, else another under it. */
+    private BlockPos groundAt(ClutchMath.Landing l) {
+        double hw = mc.player.getBbWidth() / 2;
+        BlockPos best = null;
+        double bestD = Double.MAX_VALUE;
+        int y = Mth.floor(l.y() - 1.0E-4);
+        for (int x = Mth.floor(l.x() - hw); x <= Mth.floor(l.x() + hw - 1.0E-7); x++) {
+            for (int z = Mth.floor(l.z() - hw); z <= Mth.floor(l.z() + hw - 1.0E-7); z++) {
+                for (int dy = 0; dy >= -1; dy--) {
+                    BlockPos pos = new BlockPos(x, y + dy, z);
+                    if (Math.abs(topOf(pos) - l.y()) > 1.0E-4) continue;
+                    double cx = x + 0.5 - l.x(), cz = z + 0.5 - l.z();
+                    double d = cx * cx + cz * cz;
+                    if (d < bestD) {
+                        bestD = d;
+                        best = pos;
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    private double topOf(BlockPos pos) {
+        BlockState state = mc.level.getBlockState(pos);
+        VoxelShape shape = state.getCollisionShape(mc.level, pos, CollisionContext.of(mc.player));
+        double top = shape.isEmpty() ? Double.NEGATIVE_INFINITY : pos.getY() + shape.max(Direction.Axis.Y);
+        FluidState fluid = state.getFluidState();
+        if (fluid.is(FluidTags.WATER)) top = Math.max(top, pos.getY() + fluid.getHeight(mc.level, pos));
+        return top;
+    }
+
+    /** What landing on this block multiplies the fall damage by ({@code Block.fallOn} and its overrides). */
+    private double multiplier(BlockPos ground, double top, boolean sneak) {
+        if (ground == null) return 1;
+        BlockState state = mc.level.getBlockState(ground);
+        if (state.getFluidState().is(FluidTags.WATER)) return 0; // in water before the ground: the fall is reset
+        Block b = state.getBlock();
+        if (b instanceof PowderSnowBlock) return 0;
+        if (b instanceof SlimeBlock) return sneak ? 1 : 0;
+        if (b instanceof HayBlock || b instanceof HoneyBlock) return 0.2;
+        if (b instanceof BedBlock) return sneak ? 1 : 0.5;
+        return 1;
+    }
+
+    private boolean overFootprint(Vec3 at, ClutchMath.Landing l) {
+        double hw = mc.player.getBbWidth() / 2 + 0.3;
+        return Math.abs(at.x - l.x()) <= hw && Math.abs(at.z - l.z()) <= hw;
+    }
+
+    // =====================================================================================================
+    // Damage
+    // =====================================================================================================
+
+    /** The damage a fall would do after attributes, enchantments and Resistance, in health points. */
+    private double damage(double fall, double blockMultiplier) {
+        LocalPlayer p = mc.player;
+        int raw = ClutchMath.rawDamage(fall, p.getAttributeValue(Attributes.SAFE_FALL_DISTANCE), blockMultiplier,
+                p.getAttributeValue(Attributes.FALL_DAMAGE_MULTIPLIER));
+        return reducedHit(raw);
+    }
+
+    /** A fall-type hit (a fall or a pearl) after Protection, Feather Falling and Resistance. */
+    private double reducedHit(double raw) {
+        LocalPlayer p = mc.player;
+        MobEffectInstance res = p.getEffect(MobEffects.RESISTANCE);
+        return ClutchMath.reduced(raw, protection(p), res == null ? -1 : res.getAmplifier());
+    }
+
+    /** Protection levels on all armour plus 3 per Feather Falling level on the boots. */
+    private int protection(LocalPlayer p) {
+        int points = 0;
+        for (EquipmentSlot slot : new EquipmentSlot[]{EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET}) {
+            ItemStack s = p.getItemBySlot(slot);
+            if (s.isEmpty()) continue;
+            points += level(Enchantments.PROTECTION, s);
+            if (slot == EquipmentSlot.FEET) points += 3 * level(Enchantments.FEATHER_FALLING, s);
+        }
+        return points;
+    }
+
+    private int level(ResourceKey<Enchantment> key, ItemStack s) {
+        try {
+            Holder<Enchantment> h = mc.level.registryAccess().lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(key);
+            return EnchantmentHelper.getItemEnchantmentLevel(h, s);
+        } catch (RuntimeException e) { // a datapack without it
+            return 0;
+        }
+    }
+
+    /** The tab list's ping in whole ticks, at most 10. */
+    private int pingTicks() {
+        if (mc.getConnection() == null || mc.player == null) return 2;
+        var info = mc.getConnection().getPlayerInfo(mc.player.getUUID());
+        return info == null ? 2 : Math.min(10, Math.max(0, Math.round(info.getLatency() / 50f)));
+    }
+
+    /** The hotbar slot holding this item, or -1: the one in hand first. */
+    private static int slotOf(LocalPlayer p, Item item) {
+        int sel = p.getInventory().getSelectedSlot();
+        if (p.getInventory().getItem(sel).is(item)) return sel;
+        for (int i = 0; i < 9; i++) if (p.getInventory().getItem(i).is(item)) return i;
+        return -1;
+    }
+}

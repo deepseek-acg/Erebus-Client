@@ -389,6 +389,7 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 | X-Ray | Render | Shows only ores, spawners, storage and the blocks you pick; dims ores that are probably fakes on anti-xray servers and outlines the real ones; shades caves, lava and water. Ported from Nyx. |
 | Auto Sprint | Movement | Holds the sprint key for you, so you sprint whenever the game lets you. Works with toggle sprint; optional food saver and swim switch. |
 | Elytra Fly | Movement | Flies your elytra to a goal, around an area or along a path planned on the map (M), holding a height over the ground, firing fireworks from your hotbar, and turning the camera through your own mouse settings in one smooth, eased turn. |
+| Auto Clutch | Movement | Saves you from fall damage with what's in your hotbar: a water bucket (picked back up), powder snow, a slime block, a hay bale or honey block, or an ender pearl thrown down when nothing else can go down in time. Follows your fall to the ground, acts on falls past the damage you set (**Min damage**) or any that would kill you, and uses real input: number keys, a visible turn of the camera and use clicks. |
 | XP Optimizer | Player | Throws experience bottles with a human click rhythm (wandering click speed, Gaussian jitter) and stops as soon as the XP on its way will finish repairing your mending gear. Hold right-click, or bind it to throw until repaired and turn off. |
 | Auto Totem | Combat | Keeps a totem in your offhand with a random, ping-adjusted delay, by real key presses and cursor moves; Smart mode reacts to crystals, anchors, beds, falls and maces, not just low health. Ported from Nyx. |
 | Anti D-Tap | Combat | Keeps a totem in a hotbar slot and picks it when an opponent is about to land a crystal on you (one already in their reach, or one they are aiming to place on a nearby base), holds it through the danger and puts your slot back. Restocks the slot from your inventory when it is safe; real hotbar and inventory input. |
@@ -464,7 +465,7 @@ test. The HUD's module list is rebuilt once a tick instead of every frame.
 ## Combat modules and simulated input
 
 Auto Safe Anchor, Anchor Aura, Crystal Aura, Crystal Guard, Auto Pearl, Auto Pearl Catch, Auto Hit Crystal, Auto Pot, Anti D-Tap, Aim Assist, Aim Lock, Trigger Bot, Auto P Crit, Auto Mace, Auto Stun Slam, Auto Shield, Attribute Swap, Spear Swap, Wind Jump, W Tap,
-Auto Clicker, Hit Select and Auto Sprint never build
+Auto Clicker, Hit Select, Auto Sprint and Auto Clutch never build
 interactions or packets themselves. Almost everything they do is simulated input that the game then handles exactly like a
 player's:
 
@@ -2031,6 +2032,58 @@ be moving forward with enough food, and not using an item or sneaking), so it ne
 - Letting go of the key only stops a sprint from starting: one already running carries on until you stop moving
   forward, the same as when you let go of the key yourself. It pauses in screens and Freecam, and lets go of the key
   when turned off unless you're holding it yourself.
+
+## Auto Clutch
+
+Saves you from fall damage with what's in your hotbar. Every tick in the air it follows your fall to the ground: the
+blocks under your hitbox, your motion, gravity and air drag, and whether you're holding a movement key. It works out the
+damage the way the server will (the fall so far, the safe fall distance and fall damage attributes, Feather Falling,
+Protection, Resistance, and what you'll land on: water, powder snow and slime already save you, hay, honey and beds
+take some off). If the fall is worth saving, it picks a resource and the tick to use it on.
+
+- **When.** **Min damage** (2 hearts) is the smallest fall it acts on. **Always save lethal falls** (on) also takes any
+  fall that would kill you, whatever Min damage says, and takes the hands from another module for it (never from Auto
+  Totem). **Leave mace dives** (on) stays out while you hold a mace over another player: the smash resets your fall, and
+  turning the camera down would throw the dive away. A smash that misses is then not caught; turn it off if you'd rather.
+- **Resources, in this order.** **Water bucket** (not where water boils away, like the Nether), **Powder snow**,
+  **Slime block** (not while you hold sneak, which takes the bounce away) and **Hay and honey** (80% off, only when that
+  brings the fall under the line). Each goes down by clicking the top of the block you'll land on, which has to be
+  within your block reach (4.5 from the eye) while you're still above it. **Pick water back up** (on) fills the bucket
+  again from the water or powder snow after you land, following the source if you walk off it. Hotbar only: there is
+  no time to open the inventory in a fall.
+- **The reach window.** A fall gets faster each tick, up to about 3.9 blocks, and the ground is only in reach for the
+  last 2.9 blocks, so a long fall can skip past it. The forecast knows ahead which tick, if any, is in the window.
+  **Crouch for reach** (on) holds sneak on the way down for a bucket: the lower eye widens the window to 3.2 blocks. A
+  block also needs a block of room under you, so its window is smaller.
+- **Ender pearl** (on). When no tick will do, a pearl thrown up to 2 seconds before you land gets to the ground first
+  and teleports you there, for 5 damage (2.5 hearts, less with Feather Falling) and a few blocks to the side. It's only
+  spent when the fall would cost more and at least **Pearl at** (5 hearts), or the fall would kill you and the pearl
+  wouldn't. It goes 10 degrees off straight down on purpose: when the network bunches your movement up, the server can
+  move you below a pearl in the tick it's thrown, and one coming down your own column then lands on you and teleports
+  you in mid-air. The forecast follows the slanted throw to where it lands, and tries the other three directions if the
+  one you face lands somewhere worse.
+- **Falls the client doesn't know about.** A mace smash resets your fall on the server, and a wind charge's blast caps
+  the next landing's fall at the height it hit you, for 40 ticks on the ground and through any landing that costs
+  nothing. Neither tells the client, so the module reads both from the packets (the smash's 0.01 upward motion, the
+  blast's sound and push) and doesn't clutch a wind charge launch that won't hurt.
+- **The camera.** The view turns down to the spot by simulated mouse movement (**Turn speed**), starting about 12 ticks
+  before the click (2 seconds for a pearl), and turns back afterwards (**Look back**); the slot goes back too (**Swap
+  back**). A held use key is let go of first, since the game throws clicks away while you eat or block.
+
+Results at 240 ms round trip, Tester at full health with Health Boost so every fall could be measured:
+
+| Fall | Hotbar | Result |
+| --- | --- | --- |
+| 10 to 150 blocks | water bucket | 0 damage every time, bucket back each time |
+| 50 to 54 blocks, 12 heights a third of a block apart | water bucket | 12 of 12 saved |
+| 200 to 204 blocks (about 3.8 blocks a tick), 12 heights | water bucket | 11 of 12 saved (10 of 12 with Crouch for reach off) |
+| same 12 heights | water bucket and ender pearl | 12 of 12: the gap height took the pearl, 2.5 hearts |
+| 90 to 110 blocks, 8 falls | ender pearl | 8 of 8 at 2.5 hearts (thrown straight down, 2 of 10 landed on the thrower) |
+| 20 and 60 blocks | powder snow | 0 damage, bucket back |
+| 60 to 63 blocks, 10 heights | slime block | 6 of 10 saved (the smaller block window) |
+| 12 to 60 blocks, holding W | water bucket | 0 damage, bucket back after walking off |
+| wind charge launches, Min damage 0.5 | water bucket | never clutched, no damage |
+| 12 and 30 blocks at 20 health, Min damage 20 hearts | water bucket | 12 left alone (9 damage); 30 (lethal) saved |
 
 ## Elytra Fly
 

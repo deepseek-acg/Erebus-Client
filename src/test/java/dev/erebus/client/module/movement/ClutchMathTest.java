@@ -1,0 +1,153 @@
+package dev.erebus.client.module.movement;
+
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class ClutchMathTest {
+    private static final double G = 0.08;
+    private static final double HW = 0.3;
+    private static final double REACH = 4.5;
+    /** Flat ground whose top is at y 0. */
+    private static final ClutchMath.Floor GROUND = (minX, minZ, maxX, maxZ, fromY, toY) -> fromY >= 0 ? 0 : Double.NEGATIVE_INFINITY;
+
+    /** A drop from rest counts exactly its height, the landing step included. */
+    @Test
+    void dropCountsItsHeight() {
+        ClutchMath.Landing l = ClutchMath.land(0.5, 20, 0.5, 0, 0, 0, G, HW, 0, false, GROUND, 200);
+        assertNotNull(l);
+        assertEquals(0, l.y(), 1e-9);
+        assertEquals(20, l.fall(), 1e-9);
+        // vanilla free fall from rest covers 20 blocks in 25 ticks (19.0 after 24)
+        assertEquals(25, l.tick());
+        assertEquals(l.tick() + 1, l.path().length);
+    }
+
+    /** What was already fallen adds on, and nothing below means no landing. */
+    @Test
+    void fallSoFarAddsAndVoidNeverLands() {
+        ClutchMath.Landing l = ClutchMath.land(0, 5, 0, 0, -1, 0, G, HW, 12, false, GROUND, 200);
+        assertNotNull(l);
+        assertEquals(17, l.fall(), 1e-9);
+        assertNull(ClutchMath.land(0, 5, 0, 0, -1, 0, G, HW, 0, false, ClutchMath.Floor.NONE, 200));
+    }
+
+    /** Rising first counts nothing until the way down. */
+    @Test
+    void jumpCountsOnlyTheWayDown() {
+        ClutchMath.Landing l = ClutchMath.land(0, 0.0001, 0, 0, 0.42, 0, G, HW, 0, false, GROUND, 200);
+        assertNotNull(l);
+        // a jump peaks about 1.25 up
+        assertTrue(l.fall() > 1.2 && l.fall() < 1.3, "fall " + l.fall());
+    }
+
+    /** A held key keeps the flat motion at the cruise speed; let go, it dies away. */
+    @Test
+    void steeringKeepsDrift() {
+        ClutchMath.Landing held = ClutchMath.land(0, 20, 0, 0.29, 0, 0, G, HW, 0, true, GROUND, 200);
+        ClutchMath.Landing loose = ClutchMath.land(0, 20, 0, 0.29, 0, 0, G, HW, 0, false, GROUND, 200);
+        assertEquals(0.29 * 25, held.x(), 1e-6);
+        assertTrue(loose.x() < 3.3, "loose " + loose.x()); // 0.29 / (1 - 0.91) at most
+    }
+
+    @Test
+    void rawDamageFollowsVanilla() {
+        assertEquals(17, ClutchMath.rawDamage(20, 3, 1, 1));
+        assertEquals(0, ClutchMath.rawDamage(3, 3, 1, 1)); // exactly the safe distance
+        assertEquals(1, ClutchMath.rawDamage(4, 3, 1, 1));
+        assertEquals(3, ClutchMath.rawDamage(20, 3, 0.2, 1)); // hay: floor(17 x 0.2)
+        assertEquals(8, ClutchMath.rawDamage(20, 3, 0.5, 1)); // bed
+        assertEquals(0, ClutchMath.rawDamage(40, 3, 0, 1)); // slime
+        assertEquals(0, ClutchMath.rawDamage(1, 3, 1, 1)); // never negative
+    }
+
+    @Test
+    void reductionsStackAndCap() {
+        assertEquals(10, ClutchMath.reduced(10, 0, -1), 1e-9);
+        assertEquals(10 * 0.52, ClutchMath.reduced(10, 12, -1), 1e-9); // Feather Falling IV
+        assertEquals(10 * 0.2, ClutchMath.reduced(10, 28, -1), 1e-9); // capped at 20 points
+        assertEquals(10 * 0.8, ClutchMath.reduced(10, 0, 0), 1e-9); // Resistance I
+        assertEquals(0, ClutchMath.reduced(10, 0, 4), 1e-9); // Resistance V
+    }
+
+    /** A fall that starts in reach clicks at once. */
+    @Test
+    void shortDropClicksNow() {
+        ClutchMath.Landing l = ClutchMath.land(0.5, 2.5, 0.5, 0, 0, 0, G, HW, 0, false, GROUND, 200);
+        assertEquals(0, ClutchMath.clickTick(l, 0.5, 0, 0.5, 0, REACH, new double[]{ClutchMath.STAND_EYE}));
+    }
+
+    /**
+     * Fast enough, the ground can be skipped over: from 7.0 at 3.92 a tick the feet are at 3.08 next, which a standing
+     * eye (4.70 from the ground) can't click from but a crouching one (4.35) can.
+     */
+    @Test
+    void crouchingReachesFurther() {
+        ClutchMath.Landing l = ClutchMath.land(0.5, 7.0, 0.5, 0, -3.92, 0, 0, HW, 30, false, GROUND, 200);
+        assertNotNull(l);
+        assertEquals(2, l.tick());
+        assertEquals(-1, ClutchMath.clickTick(l, 0.5, 0, 0.5, 0, REACH, new double[]{ClutchMath.STAND_EYE}));
+        assertEquals(1, ClutchMath.clickTick(l, 0.5, 0, 0.5, 0, REACH, new double[]{ClutchMath.CROUCH_EYE}));
+        // a block needs a block of room under the feet: 3.08 has it
+        assertEquals(1, ClutchMath.clickTick(l, 0.5, 0, 0.5, 1, REACH, new double[]{ClutchMath.CROUCH_EYE}));
+        // the eye used on a tick can change: standing on tick 1 misses
+        assertEquals(-1, ClutchMath.clickTick(l, 0.5, 0, 0.5, 0, REACH,
+                new double[]{ClutchMath.CROUCH_EYE, ClutchMath.STAND_EYE}));
+    }
+
+    /** With the feet already inside the landing cell, a block has no room. */
+    @Test
+    void blockNeedsRoom() {
+        ClutchMath.Landing l = ClutchMath.land(0.5, 0.6, 0.5, 0, -0.5, 0, G, HW, 10, false, GROUND, 200);
+        assertEquals(0, ClutchMath.clickTick(l, 0.5, 0, 0.5, 0, REACH, new double[]{ClutchMath.STAND_EYE}));
+        assertEquals(-1, ClutchMath.clickTick(l, 0.5, 0, 0.5, 1, REACH, new double[]{ClutchMath.STAND_EYE}));
+    }
+
+    /** Ticks out of reach are skipped to the first one in reach. */
+    @Test
+    void longDropClicksWhenInReach() {
+        ClutchMath.Landing l = ClutchMath.land(0.5, 30, 0.5, 0, 0, 0, G, HW, 0, false, GROUND, 200);
+        int t = ClutchMath.clickTick(l, 0.5, 0, 0.5, 0, REACH, new double[]{ClutchMath.STAND_EYE});
+        if (t >= 0) {
+            double feet = l.at(t)[1];
+            assertTrue(feet + ClutchMath.STAND_EYE <= REACH - ClutchMath.REACH_MARGIN + 1e-9);
+            assertTrue(l.at(t - 1)[1] + ClutchMath.STAND_EYE > REACH - ClutchMath.REACH_MARGIN);
+        }
+    }
+
+    /** A pearl thrown down at terminal speed from high up outruns its thrower by several ticks. */
+    @Test
+    void pearlLandsFirst() {
+        double vy = -3.92;
+        ClutchMath.Landing me = ClutchMath.land(0.5, 40, 0.5, 0, vy, 0, G, HW, 50, false, GROUND, 200);
+        double[] p = ClutchMath.pearl(0.5, 40 + ClutchMath.STAND_EYE, 0.5, 0, vy, 0, 90, 0, GROUND, 200);
+        assertNotNull(p);
+        assertTrue(p[0] <= me.tick() - 2, "pearl " + p[0] + " me " + me.tick());
+        assertTrue(p[2] > 0 && p[2] < 6, "teleport height " + p[2]); // the start of its last tick
+        assertEquals(0.5, p[1], 1e-9);
+        assertEquals(0, p[4], 1e-9);
+    }
+
+    /** From low down there is no lead: both arrive together. */
+    @Test
+    void pearlTooLate() {
+        double vy = -3.92;
+        ClutchMath.Landing me = ClutchMath.land(0.5, 8, 0.5, 0, vy, 0, G, HW, 50, false, GROUND, 200);
+        double[] p = ClutchMath.pearl(0.5, 8 + ClutchMath.STAND_EYE, 0.5, 0, vy, 0, 90, 0, GROUND, 200);
+        assertTrue(p[0] > me.tick() - 2);
+    }
+
+    /** Thrown 10 degrees off straight down it drifts the way you face (yaw 0 is +z), and clears your hitbox quickly. */
+    @Test
+    void slantedPearlDrifts() {
+        double[] p = ClutchMath.pearl(0.5, 40 + ClutchMath.STAND_EYE, 0.5, 0, -1.6, 0, 80, 0, GROUND, 200);
+        assertNotNull(p);
+        assertEquals(0.5, p[1], 1e-9);
+        double ticks = p[0];
+        assertTrue(p[3] > 0.5 + 0.2 * ticks && p[3] < 0.5 + 0.27 * ticks, "z " + p[3] + " after " + ticks);
+        assertTrue(ClutchMath.pearlOffset(80, 2) > 0.5);
+    }
+}
