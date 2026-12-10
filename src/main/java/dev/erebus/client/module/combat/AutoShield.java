@@ -9,18 +9,27 @@ import dev.erebus.client.input.PlayerActs;
 import dev.erebus.client.mixin.KeyMappingAccess;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
+import dev.erebus.client.module.combat.crystal.WeaponMath;
 import dev.erebus.client.module.render.Freecam;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.NumberSetting;
 import dev.erebus.client.setting.RangeSetting;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.Holder;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.enchantment.Enchantment;
+import net.minecraft.world.item.enchantment.EnchantmentHelper;
+import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.shapes.VoxelShape;
 
 import java.util.HashMap;
 import java.util.Locale;
@@ -31,12 +40,26 @@ import java.util.concurrent.ThreadLocalRandom;
  * Raises your shield against a mace smash or an elytra mace dive before it lands. Every tick it follows the players
  * around you, keeps their fall distance the way the server counts it, and plays their dive forward ({@link ShieldMath}):
  * when one will reach you with a smash in the next few ticks, the use key goes down with a shield in hand, early enough
- * for the shield's 5-tick raise and your ping, and the camera turns to keep them inside its 90 degrees if they would
- * hit it from the side. Once the threat is over it lets go after a short random wait.
+ * for the shield's 5-tick raise and your ping, and the camera looks at them for as long as the shield is up for them.
+ * Once the threat is over it lets go after a short random wait.
+ *
+ * <p>Why it looks right at them: the shield only takes a hit from within 90 degrees of where you face, measured flat,
+ * from where they are on the server when they swing. That is not where they are drawn (they are shown a few ticks late,
+ * and later by your ping), they may swing on any tick from the first one in reach to the last before they land, and a
+ * diver nearly overhead switches sides with a tenth of a block of drift. Turning only once they were well off to the side
+ * left all of that to the margin that was left over, and your own mouse could take the shield off them mid-dive. So the
+ * yaw is aimed at the middle of every tick they could swing from ({@link ShieldMath.Contact#coverYaw}), kept there every
+ * tick, and the camera tilts up to them so you see them come.
  *
  * <p>Who counts as a threat: someone holding a mace who will have fallen more than 1.5 blocks when they reach you (a
  * smash); with Any faller, also anyone falling further than Min fall, since a mace can be swapped to on the hit's own
  * tick; with Gliders, anyone diving at you on an elytra, who can swap the wings off and smash at the last moment.
+ *
+ * <p>With Fast approaches it doesn't wait for them to be on course for you, since by the time that shows (a few ticks
+ * late, and later by your ping) the shield would be late too. Someone in the air facing you with a Lunge spear can
+ * jab it at nothing and be thrown at you at 0.458 blocks a tick per level, then swap to a mace for the hit; an elytra
+ * flyer heading your way can turn straight at you at the speed they already have. Each is played forward as if they
+ * did it this tick, and if that would bring a smash to you within the shield's lead, the shield goes up for them.
  *
  * <p>Your own input wins over it. Switching slots yourself (a number key or the scroll wheel) or pressing attack makes
  * it stand down for a moment: the shield comes down and stays down, so the pearl you reached for is yours to use and
@@ -52,15 +75,25 @@ public final class AutoShield extends Module {
     private static final int HORIZON = 30;
     /** Players further than this are not followed. */
     private static final double WATCH_RANGE = 48;
-    /** How far a shield may be off an attacker before the camera turns: inside the 90 degrees, with room for them to move. */
-    private static final double TURN_ABOVE = 60;
+    /** A lunge goes where they face: someone facing further off you than this isn't lining one up. */
+    private static final double LUNGE_FACING = 45;
+    /** An elytra flyer heading further off you than this isn't coming for you (yet). */
+    private static final double GLIDE_HEADING = 60;
+    /** An elytra flyer slower than this, in blocks a tick, is gliding, not diving at anyone. */
+    private static final double GLIDE_FAST = 0.6;
+    /** How high a jump goes, about: someone going up this close to the ground has just jumped off it. */
+    private static final double JUMP_HEIGHT = 1.3;
+    /** Looking higher than this up at someone overhead turns the camera into a spin around the vertical: kept below it. */
+    private static final float MAX_LOOK_UP = -80;
 
     private final BoolSetting anyFaller;
     private final NumberSetting minFall;
     private final BoolSetting gliders;
+    private final BoolSetting fastApproach;
     private final NumberSetting extraLead;
     private final RangeSetting releaseAfter;
     private final BoolSetting faceAttacker;
+    private final BoolSetting lookUp;
     private final RangeSetting turnSpeed;
     private final BoolSetting useHotbarShield;
     private final BoolSetting interrupt;
@@ -81,9 +114,9 @@ public final class AutoShield extends Module {
     /** Ticks left to hold after the last threat; rolled when the threat ends. */
     private int holdLeft;
     private boolean threatLastTick;
-    /** The attacker being shielded against, and where they will be from you when they hit, for the turn and the suffix. */
+    /** The attacker being shielded against, and the yaw that covers every tick they could hit from, for the turn and the suffix. */
     private Player attacker;
-    private double attackerDx, attackerDz;
+    private float coverYaw;
     private int contactIn = -1;
     private String why;
     /** The player's slot switches and attack presses seen so far ({@link PlayerActs}), and the ticks left standing down. */
@@ -96,8 +129,8 @@ public final class AutoShield extends Module {
     public AutoShield() {
         super("Auto Shield", "Raises your shield before a mace smash or an elytra mace dive lands on you: it follows the "
                 + "players above you, counts their fall the way the server does, and puts the shield up early enough for "
-                + "its 5-tick raise and your ping, turning to face them if they come from the side. Real use key, hotbar "
-                + "keys and mouse movement only.", Category.COMBAT);
+                + "its 5-tick raise and your ping, looking at them while it is up so the shield faces them when they swing. "
+                + "Real use key, hotbar keys and mouse movement only.", Category.COMBAT);
         group("Threats");
         anyFaller = add(new BoolSetting("Any faller", "Also shield against anyone falling at you further than Min fall, "
                 + "whatever is in their hand: a mace can be swapped to on the tick of the hit. Off: only a mace already in "
@@ -107,6 +140,10 @@ public final class AutoShield extends Module {
                 20, 0.5).unit(" blocks").visibleWhen(anyFaller::get));
         gliders = add(new BoolSetting("Gliders", "Also shield against anyone diving at you on an elytra: they can take the "
                 + "wings off and smash in the last ticks.", true));
+        fastApproach = add(new BoolSetting("Fast approaches", "Don't wait for someone to be on course for you: someone in "
+                + "the air facing you with a Lunge spear (who can jab, be thrown at you and swap to a mace), or an elytra "
+                + "flyer heading your way (who can turn straight at you), counts as coming if doing it now would bring a "
+                + "smash to you before the shield could go up.", true));
         group("Timing");
         extraLead = add(new NumberSetting("Extra lead", "Ticks to raise it earlier than it needs: the shield blocks after "
                 + "5 ticks up, plus your ping both ways, and this on top for someone who speeds up.", 1, 0, 6, 1)
@@ -114,8 +151,12 @@ public final class AutoShield extends Module {
         releaseAfter = add(new RangeSetting("Lower after", "Once nobody is coming any more, how long the shield stays up: a "
                 + "random time in this range.", 3, 8, 0, 40, 1).unit(" ticks"));
         group("Input");
-        faceAttacker = add(new BoolSetting("Face attacker", "Turn towards someone coming from the side: a shield only blocks "
-                + "within 90 degrees of where you face. Someone straight above is always blocked.", true));
+        faceAttacker = add(new BoolSetting("Face attacker", "Look at whoever the shield is up for, the whole time it is up: "
+                + "a shield only blocks within 90 degrees of where you face, from where they are when they swing. It aims "
+                + "at the middle of every moment they could swing from and keeps there, so lag and a diver drifting over "
+                + "your head don't get around it.", true));
+        lookUp = add(new BoolSetting("Look up at them", "Also tilt the camera up to them, so you see them coming. Off: "
+                + "only the side-to-side turn the shield needs.", true).visibleWhen(faceAttacker::get));
         turnSpeed = add(new RangeSetting("Turn speed", "How fast the camera turns, in degrees per second: it starts at the high "
                 + "end and eases down to the low end as it lines up.", 120, 1400, 5, 3000, 5).unit("°/s").logScale()
                 .visibleWhen(faceAttacker::get));
@@ -187,8 +228,7 @@ public final class AutoShield extends Module {
         Threat t = threat();
         if (t != null) {
             attacker = t.who;
-            attackerDx = t.dx;
-            attackerDz = t.dz;
+            coverYaw = t.coverYaw;
             contactIn = t.tick;
             threatLastTick = true;
         } else if (threatLastTick) {
@@ -266,7 +306,7 @@ public final class AutoShield extends Module {
     // =====================================================================================================
 
     /** A dive that will reach you with a smash in time for the shield to matter. */
-    private record Threat(Player who, int tick, double dx, double dz) {
+    private record Threat(Player who, int tick, float coverYaw) {
     }
 
     /** Keeps every nearby player's fall distance, tick by tick, the way the server counts it. */
@@ -275,12 +315,42 @@ public final class AutoShield extends Module {
         for (Player p : mc.level.players()) {
             if (p == mc.player || p.distanceToSqr(mc.player) > WATCH_RANGE * WATCH_RANGE) continue;
             double fall = falls.getOrDefault(p.getId(), 0.0);
-            if (p.onGround() || p.isInWater() || p.onClimbable() || p.isPassenger() || p.getAbilities().flying) fall = 0;
+            if (standing(p) || p.isInWater() || p.onClimbable() || p.isPassenger() || p.getAbilities().flying) fall = 0;
             else fall = ShieldMath.nextFall(fall, p.getY() - p.yo, p.isFallFlying());
             seen.put(p.getId(), fall);
         }
         falls.clear();
         falls.putAll(seen);
+    }
+
+    /**
+     * Whether they are on the ground, or have just left it. Another player's on-ground flag comes from the server's
+     * position updates, and their shown position is smoothed between those, so the tick they touch down between two hops
+     * can be missed entirely: the fall of a player hopping on flat ground then grew hop after hop until it read as a
+     * smash. So the blocks right under their feet count too, and so does going up within a jump's height of the ground,
+     * which they can only have done off it.
+     */
+    private boolean standing(Player p) {
+        if (p.onGround() || !mc.level.noCollision(p, p.getBoundingBox().move(0, -0.1, 0))) return true;
+        double feet = p.getY();
+        return feet > p.yo && groundBelow(p.getX(), p.getZ(), feet, feet - JUMP_HEIGHT) > Double.NEGATIVE_INFINITY;
+    }
+
+    /**
+     * The ground in a column, from the blocks' collision shapes: the top of the highest one between {@code toY} and
+     * {@code fromY} (where feet going down this tick would meet it), or minus infinity for none.
+     */
+    private double groundBelow(double x, double z, double fromY, double toY) {
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        int bx = Mth.floor(x), bz = Mth.floor(z);
+        for (int y = Mth.floor(fromY); y >= Mth.floor(toY) - 1; y--) {
+            pos.set(bx, y, bz);
+            VoxelShape shape = mc.level.getBlockState(pos).getCollisionShape(mc.level, pos);
+            if (shape.isEmpty()) continue;
+            double top = y + shape.max(Direction.Axis.Y);
+            if (top <= fromY + 1.0E-6) return top;
+        }
+        return Double.NEGATIVE_INFINITY;
     }
 
     /** The soonest dive that will smash you within the lead the shield needs, or null. */
@@ -293,23 +363,66 @@ public final class AutoShield extends Module {
         for (Player p : mc.level.players()) {
             if (p == mc.player || !p.isAlive() || p.isSpectator() || p.isCreative() || TriggerBot.spared(p)) continue;
             Double fall = falls.get(p.getId());
-            if (fall == null || p.onGround()) continue;
+            if (fall == null || standing(p)) continue;
             boolean mace = p.getMainHandItem().is(Items.MACE);
             boolean gliding = p.isFallFlying();
             boolean watched = gliding ? gliders.get() || mace : mace || anyFaller.get();
-            if (!watched) continue;
+            // a Lunge spear in hand is looked at whatever Any faller says: the mace for the hit comes after the jab
+            boolean lunger = !gliding && fastApproach.get() && lungeLevel(p.getMainHandItem()) > 0;
+            if (!watched && !lunger) continue;
             double[] eye = {p.getX(), p.getEyeY(), p.getZ()};
             double[] v = {p.getX() - p.xo, p.getY() - p.yo, p.getZ() - p.zo};
-            ShieldMath.Contact c = ShieldMath.contact(eye, v, gliding, fall, box, mv, ShieldMath.REACH, HORIZON);
-            if (c == null || c.tick() > lead + 1) continue; // not coming, or not yet: raised too early it only blocks your hits
-            // a glider takes the wings off for the hit, so their fall at contact is what they bring once they drop; a
-            // faller has to bring a smash's worth (or Min fall's, with no mace to be seen)
-            if (!gliding && c.fall() <= (mace ? ShieldMath.SMASH_FALL : Math.max(ShieldMath.SMASH_FALL, minFall.get()))) continue;
-            if (best == null || c.tick() < best.tick) {
-                best = new Threat(p, c.tick(), c.dx(), c.dz());
-            }
+            ShieldMath.Contact c = watched ? smash(ShieldMath.contact(eye, v, gliding, fall, box, mv, ShieldMath.REACH,
+                    HORIZON, this::groundBelow), gliding, mace, lead) : null;
+            if (c == null && fastApproach.get()) c = fastApproach(p, eye, v, gliding, mace, fall, box, mv, lead);
+            if (c != null && (best == null || c.tick() < best.tick)) best = new Threat(p, c.tick(), c.coverYaw());
         }
         return best;
+    }
+
+    /**
+     * The contact if it is a smash due within the lead, else null: not coming, or not yet (raised too early it only
+     * blocks your hits). A glider takes the wings off for the hit, so their fall at contact is what they bring once they
+     * drop; a faller has to bring a smash's worth (or Min fall's, with no mace to be seen).
+     */
+    private ShieldMath.Contact smash(ShieldMath.Contact c, boolean gliding, boolean mace, int lead) {
+        if (c == null || c.tick() > lead + 1) return null;
+        if (!gliding && c.fall() <= (mace ? ShieldMath.SMASH_FALL : Math.max(ShieldMath.SMASH_FALL, minFall.get()))) return null;
+        return c;
+    }
+
+    /**
+     * A smash that isn't on course for you yet but could be in time: someone in the air facing you with a Lunge spear,
+     * played forward as if they jabbed now; an elytra flyer heading your way, as if they turned straight at you now.
+     */
+    private ShieldMath.Contact fastApproach(Player p, double[] eye, double[] v, boolean gliding, boolean mace, double fall,
+                                            double[] box, double[] mv, int lead) {
+        double[] me = {mc.player.getX(), mc.player.getY() + mc.player.getBbHeight() / 2, mc.player.getZ()};
+        if (gliding) {
+            if (!gliders.get() && !mace) return null;
+            double speed = Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+            if (speed < GLIDE_FAST || ShieldMath.headingOff(eye, v, me) > GLIDE_HEADING) return null;
+            return smash(ShieldMath.contact(eye, ShieldMath.glideAt(eye, v, me), true, fall, box, mv, ShieldMath.REACH,
+                    HORIZON, this::groundBelow), true, mace, lead);
+        }
+        // a lunge can't be made gliding, in water or riding (the enchantment's own conditions)
+        if (p.isInWater() || p.isPassenger()) return null;
+        int level = lungeLevel(p.getMainHandItem());
+        if (level <= 0 || ShieldMath.offAngle(p.getYRot(), me[0] - eye[0], me[2] - eye[2]) > LUNGE_FACING) return null;
+        // they swap to the mace for the hit, so it is held to a mace's smash fall whatever is in their hand now
+        return smash(ShieldMath.contact(eye, ShieldMath.lunge(eye, v, me, level), false, fall, box, mv, ShieldMath.REACH,
+                HORIZON, this::groundBelow), false, true, lead);
+    }
+
+    /** The level of Lunge on a stack, 0 when it has none or the world has no such enchantment. */
+    private int lungeLevel(ItemStack stack) {
+        if (stack.isEmpty() || !WeaponMath.spear(stack)) return 0;
+        try {
+            Holder<Enchantment> h = mc.level.registryAccess().lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(Enchantments.LUNGE);
+            return EnchantmentHelper.getItemEnchantmentLevel(h, stack);
+        } catch (RuntimeException e) { // a datapack without it
+            return 0;
+        }
     }
 
     // =====================================================================================================
@@ -365,7 +478,11 @@ public final class AutoShield extends Module {
         return true;
     }
 
-    /** Keeps the use key down and, when they come from the side, the shield turned to them. */
+    /**
+     * Keeps the use key down and, while someone is coming, the camera on them: the yaw on the middle of their hit window,
+     * re-aimed every tick so the shield follows them and a pull on the mouse doesn't take it off them, and the pitch up at
+     * them.
+     */
     private void hold() {
         if (!mc.options.keyUse.isDown()) {
             mc.options.keyUse.setDown(true);
@@ -373,17 +490,26 @@ public final class AutoShield extends Module {
         }
         float yaw = mc.player.getYRot();
         float pitch = mc.player.getXRot();
+        boolean turn = faceAttacker.get() && attacker != null && contactIn >= 0;
+        float wantYaw = yaw;
+        if (turn) {
+            wantYaw = coverYaw;
+            if (lookUp.get()) pitch = Math.max(MAX_LOOK_UP, pitchTo(attacker));
+        }
         // the use key is down: a crosshair on a chest or a door would open it instead of raising the shield
         if (Crosshair.current() instanceof BlockHitResult b && b.getType() == HitResult.Type.BLOCK
-                && AnchorSequence.isClickable(mc.level.getBlockState(b.getBlockPos()))) pitch = -20;
-        boolean turn = faceAttacker.get() && attacker != null && contactIn >= 0
-                && ShieldMath.offAngle(yaw, attackerDx, attackerDz) > TURN_ABOVE;
+                && AnchorSequence.isClickable(mc.level.getBlockState(b.getBlockPos()))) pitch = Math.min(pitch, -20);
         if (turn || pitch != mc.player.getXRot()) {
-            float want = turn ? ShieldMath.yawTo(attackerDx, attackerDz) : yaw;
             // the shortest way round from where the camera is
-            want = yaw + Mth.wrapDegrees(want - yaw);
-            MouseSim.aim(want, pitch, profile(), false);
+            MouseSim.aim(yaw + Mth.wrapDegrees(wantYaw - yaw), pitch, profile(), false);
         }
+    }
+
+    /** The pitch from your eye to the middle of their body as you see it now. */
+    private float pitchTo(Player p) {
+        double dx = p.getX() - mc.player.getX(), dz = p.getZ() - mc.player.getZ();
+        double dy = p.getBoundingBox().getCenter().y - mc.player.getEyeY();
+        return ShieldMath.pitchTo(dy, Math.sqrt(dx * dx + dz * dz));
     }
 
     /**

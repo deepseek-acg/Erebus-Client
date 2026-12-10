@@ -411,7 +411,7 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 | W Tap | Combat | Taps W after your hit to reset your sprint, so your next hit has a sprinting hit's knockback. A chance decides whether a hit taps (60% by default), so it doesn't tap on every click. Adjustable tap delay and hold with Gaussian jitter; optional S tap steps back after close hits; only after a sprint hit, holding forward and on the ground. |
 | Jump Reset | Combat | Jumps on the tick a hit knocks you back while you sprint at the attacker: the sprint jump's push towards them cancels about half the knockback. Adjustable chance and delay; skips jumps that would only send you further. |
 | Shield Breaker | Combat | When the player you aim at raises a shield towards you, swaps to the axe in your hotbar, hits once to disable it for 5 seconds, and swaps back. Real hotbar and attack key presses. |
-| Auto Shield | Combat | Raises your shield before a mace smash or an elytra mace dive lands on you, early enough for the shield's 5-tick raise and your ping, and turns you to face an attacker coming from the side or behind. Real use key, hotbar keys and mouse movement. |
+| Auto Shield | Combat | Raises your shield before a mace smash or an elytra mace dive lands on you, early enough for the shield's 5-tick raise and your ping, and looks at the attacker the whole time so the shield faces them when they swing. Counts a Lunge spear or an elytra closing fast from out of range. Real use key, hotbar keys and mouse movement. |
 | Hit Select | Combat | Holds back attack clicks that would be wasted: a hit into the hurt window your own last hit opened (ignored by the server, but it still resets your sprint) or an uncharged hit; remembers the window for each opponent; optionally lets them swing first in a new trade or waits for the sprint to come back so the hit is a sprint hit. A held click goes out the moment the hold ends, at the same opponent. Covers your clicks and the other combat modules'. |
 | Auto Clicker | Combat | Clicks attack for you while you hold left click, at a click speed that wanders between two values with Gaussian jitter on every gap; only clicks while the game's crosshair is on an entity, so it never spends your charge or the game's post-miss pause, leaves block breaking to the game and stands down while Trigger Bot has a target (with Pause for Trigger Bot on). Preemptive (on) holds a click for an opponent who is still closing in, so it goes out the tick they come into reach with the weapon left charging. On the **legacy side** it clicks for a 1.8 server, where every click is a full hit. |
 | Anchor Aura | Combat | Runs the same sequence by itself at whichever nearby spot hurts an opponent most, never inside anyone's hitbox and never at a spot that could kill you. Steps aside when you draw a weapon (until your hit) and while Auto Safe Anchor is working from a held key. Ported from Mist. |
@@ -1871,16 +1871,30 @@ been held for 5 ticks, though, so raising it when you see them arrive is too lat
 
 - Every tick it follows the players around you and keeps their **fall distance the way the server counts it**
   (falling adds to it, going up leaves it, the ground, water and ladders reset it, and a slow glide holds it at 1).
-- It plays each dive forward, under gravity for a faller and in a straight line for a glider, to the tick their reach
-  first touches you and how far they will have fallen by then. A dive that will smash you (more than 1.5 blocks of
+  Landing is read from the blocks under their feet as well as the game's on-ground flag for them, which can miss the
+  tick someone touches down between two hops: a player hopping next to you no longer adds up to a smash.
+- Its forecast stops at the ground: a dive that would land before it reaches you, or a hop played forward, ends there.
+- It plays each dive forward, under gravity for a faller (a lunge's or a wind charge's throw slowing in the air the way
+  the game slows it) and in a straight line for a glider, to the tick their reach first touches you and how far they
+  will have fallen by then. A dive that will smash you (more than 1.5 blocks of
   fall with a mace) raises the shield that many ticks ahead: the 5-tick raise, your ping both ways, the 3 ticks by
   which other players are shown late (their position comes every 2 ticks and is smoothed over 3), and **Extra lead**
   (1 tick) on top. Someone landing beside you, or a jump crit, doesn't count.
 - **Any faller** (on) also counts someone without a mace in hand, since one can be swapped to on the hit's own tick,
   once they will have fallen **Min fall** (4 blocks). **Gliders** (on) counts anyone diving at you on an elytra.
-- A shield blocks only hits from within 90 degrees of where you face (flat; someone straight above is always in front).
-  With **Face attacker** (on) the camera turns, at **Turn speed**, towards where they will be when they hit, if that is
-  more than 60 degrees off. With the use key down it also lifts the crosshair off a chest or door so it doesn't open.
+- **Fast approaches** (on). Someone coming in fast is only seen on course for you a few ticks late (later by your
+  ping), and by then the shield would be late too, so it doesn't wait for that. Someone in the air facing you with a
+  **Lunge** spear can jab it at nothing, be thrown at you (0.458 blocks a tick per level, flat, slowing in the air) and
+  swap to a mace for the hit; an elytra flyer heading your way (within 60 degrees, faster than 0.6 blocks a tick) can
+  turn straight at you at the speed they have. Each is played forward as if they did it now, and if that brings a
+  smash to you within the lead the shield needs, it goes up for them. On the ground, or facing away, they don't count.
+- A shield blocks only hits from within 90 degrees of where you face, measured flat from where they are on the server
+  when they swing. That isn't where you see them (they are shown late, and later by your ping), they may swing on any
+  tick from the first one in reach to the last before they land, and a diver nearly overhead switches sides with a
+  tenth of a block of drift. With **Face attacker** (on) the camera looks at them for as long as the shield is up for
+  them: the yaw on the middle of every tick they could swing from, re-aimed every tick so your own mouse can't pull the
+  shield off them, at **Turn speed**. **Look up at them** (on) also tilts the camera up to them, so you see them come.
+  With the use key down it also lifts the crosshair off a chest or door so it doesn't open.
 - With the shield in your offhand, the use key needs a main hand that does nothing on a right click (empty, a sword, a
   mace, a totem), so it switches to one if you hold an axe, food or a bow. With none in the offhand, **Hotbar shield**
   (on) picks the one in your hotbar. **Interrupt items** (on) lets it stop you eating or drawing a bow for it.
@@ -1907,6 +1921,20 @@ In a test with about 30 ms of ping, a player with a mace dropped 12 blocks onto 
 Without a shield 3 of 4 smashes landed for about 25 damage. With Auto Shield all 6 smashes hit the shield and none of
 them did damage. Dropped from 2 blocks behind, every smash that connected was blocked once the camera had turned (3 of
 3), and an elytra dive from behind that came off the wings over the last few blocks was blocked both times.
+
+At about 240 ms round trip, with the diver standing in view 16 blocks up before the drop:
+
+| Test | Result |
+|---|---|
+| Lunge III jab from 8 blocks out and 8 up, then a mace (the attacker's Auto Mace) | Blocked 6 of 6 with Fast approaches (0 of 6 without: the shield was still going up, about 21 damage each) |
+| Diver drifting over your head, coming down on the far side | Blocked every smash that connected; the shield was within 1–2 degrees of them while in reach (3–19 before) |
+| Side drop, straight drop, from behind | Every smash that connected was blocked |
+| You sweeping the mouse sideways at about 225 degrees a second through the dive | Blocked; the camera trails them by about 21 degrees at that sweep |
+| A Lunge spear holder hopping 3–9 blocks away, a mace holder hopping 1.5–2.5 blocks away | Never raised (the old forecast raised it for 7 ticks in one case) |
+
+The shield can't beat physics: a lunge jabbed within a few ticks of leaving the ground, at that ping, lands before any
+shield raised after they left the ground could block. Glider turns are covered by the tests in the code, not yet in
+game.
 
 ## Auto Stun Slam
 

@@ -2,6 +2,11 @@ Erebus for Minecraft **1.21.11** (Fabric).
 
 **Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11. Requires Fabric Loader 0.20+ and Java 21. Open the dashboard with Right Shift.
 
+### Changed in 0.9.27
+- **Auto Shield looks at whoever it shields against.** The camera stays on the diver while the shield is up: the yaw on the middle of every tick they could swing from, re-aimed every tick so a pull on your mouse doesn't take the shield off them, and tilted up to them (**Look up at them**). Before, it only turned once they were more than 60 degrees off and then left the rest to luck: lag, a diver drifting over your head, or your own mouse. In a test, a diver drifting over you was within 1 degree of where the shield faced when in reach (up to 19 before).
+- **Auto Shield counts fast approaches from out of range** (**Fast approaches**). Someone in the air facing you with a Lunge spear, or an elytra flyer heading your way, is played forward as if they lunged or turned at you now, so the shield is up before you could see them coming. In a test at 240 ms round trip, Lunge III jabs from 8 blocks out were blocked 6 of 6 times (0 of 6 without it, about 21 damage each).
+- **Auto Shield no longer reads a hopping player as a smash.** Landing is read from the blocks under their feet too, and the forecast stops at the ground, so someone hopping next to you no longer raises it.
+
 ### Fixed in 0.9.26
 - **Auto Shield no longer locks you in.** With the shield up the game throws your attack clicks away, so your own hits did nothing. Pressing attack yourself now lowers it and keeps it down for a moment (**Stand down on hit**), and the click goes out a tick later with the shield down. It also stays down while Auto Mace has a smash of yours coming (**Yield to your smash**).
 - **Auto Mace with Spear Swap.** It took the spear's reach on the first tick the spear found someone, a tick before the plain hit: less fall, and a server that checks reach against the mace refuses those hits. It now only uses the spear for a fall the plain reach won't catch. In a test, straight drops all hit with the plain pick and harder (about 46 damage at 10 blocks instead of 38).
