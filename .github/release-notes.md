@@ -2,6 +2,11 @@ Erebus for Minecraft **1.21.11** (Fabric).
 
 **Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11. Requires Fabric Loader 0.20+ and Java 21. Open the dashboard with Right Shift.
 
+### Fixed in 0.9.26
+- **Auto Shield no longer locks you in.** With the shield up the game throws your attack clicks away, so your own hits did nothing. Pressing attack yourself now lowers it and keeps it down for a moment (**Stand down on hit**), and the click goes out a tick later with the shield down. It also stays down while Auto Mace has a smash of yours coming (**Yield to your smash**).
+- **Auto Mace with Spear Swap.** It took the spear's reach on the first tick the spear found someone, a tick before the plain hit: less fall, and a server that checks reach against the mace refuses those hits. It now only uses the spear for a fall the plain reach won't catch. In a test, straight drops all hit with the plain pick and harder (about 46 damage at 10 blocks instead of 38).
+- **Auto Stun Slam on real dives.** A fast fall passes through the 3-block reach in one tick, too short for two hits, so it did nothing (1 of 4 slams from 20 blocks, 0 from 30). It now picks with a spear from your hotbar when needed (**Spear reach**), starts planning before the crosshair is on them, and Auto Mace turns onto them sooner. In a test, 4 of 4 from 20 and from 30 blocks. When two hits still don't fit, the axe goes out alone (**Axe alone**) so the next smash lands in full.
+
 ### New in 0.9.25
 - **Spear Swap** (Combat). Hits with your weapon at a spear's reach. When your click would miss someone just past your weapon's 3 blocks, the game's crosshair pick is made with a spear from your hotbar and your weapon's number key goes down in the same input step, so the hit lands at up to about 4.6 blocks (more while moving forward) with your weapon's full damage, charge and enchantments. **With Auto Mace** gives Auto Mace's smashes the same reach. In a test, sword clicks at 3.9 blocks went from 0 of 3 to 16 of 17 hits.
 

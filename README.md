@@ -403,9 +403,9 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 | Auto Hit Crystal | Combat | Watches your own ender pearls: when one lands within range of an opponent, it takes the hit at once (the weapon went in while the pearl flew, so it is out and charging), aims, waits for reach if needed, hits, and hands the hit to Crystal Aura's hit crystal (even while the aura is off). One hit per pearl it follows; a second pearl while one is in flight, or one thrown while another module has the hands, is ignored. |
 | Auto P Crit | Combat | P-crits the opponent after their hit knocks you into the air: while you fall with a charged weapon and your crosshair on them, it clicks attack for the 1.5x crit. Real attack clicks only; it never aims for you. |
 | Auto Mace | Combat | Swings a mace for you at the end of a fall: when a smash is really coming, it turns your view onto the one you are looking at, leads their movement, and clicks attack for the smash the tick the game's own pick is on them. The mace is picked in the same input step as the click, so the smash keeps the charge and crit of what you were holding, and Drop sprint makes it a crit while you sprint. The turn is simulated mouse movement with a reaction time, a speed limit and a smooth ease in and out, and a flick of yours gives the camera back. With an elytra you fly the dive (rockets included) and it takes the wings off for the hit, puts them back on and starts you gliding again, and a Wind Burst mace is kept out for the bounces. Real input throughout; it never writes your rotation. |
-| Auto Stun Slam | Combat | Falling onto a player who holds a shield up at you: an axe hit disables the shield, and a mace smash on the next tick lands in full. Picks both from your hotbar with their number keys, clicks attack for each and swaps back, with an adjustable success rate, reaction time and hit timing. You (or Auto Mace) aim; it never turns the camera. |
+| Auto Stun Slam | Combat | Falling onto a player who holds a shield up at you: an axe hit disables the shield, and a mace smash on the next tick lands in full. Picks both from your hotbar with their number keys, clicks attack for each and swaps back, with an adjustable success rate, reaction time and hit timing. On a fast dive it picks with a spear from your hotbar to fit both hits, or hits with the axe alone so the next smash lands. You (or Auto Mace) aim; it never turns the camera. |
 | Attribute Swap | Combat | Turns your own attack click into a spear jab for movement: while you hold its key, left-clicking picks your Lunge spear by its number key for that one click, so Lunge dashes you forward, and your slot goes back afterwards. It needs no target and never aims; holding the key does nothing until you click. |
-| Spear Swap | Combat | Hits with your weapon at a spear's reach: when your attack click would miss someone just past your weapon's 3 blocks, the game's crosshair pick is made with a spear from your hotbar (about 4.6 blocks, more while you move forward) and your weapon's number key goes down in the same input step as the click. The hit keeps your weapon's damage, charge and enchantments. Also gives Auto Mace's smashes the spear's reach. |
+| Spear Swap | Combat | Hits with your weapon at a spear's reach: when your attack click would miss someone just past your weapon's 3 blocks, the game's crosshair pick is made with a spear from your hotbar (about 4.6 blocks, more while you move forward) and your weapon's number key goes down in the same input step as the click. The hit keeps your weapon's damage, charge and enchantments. Also gives Auto Mace's smashes the spear's reach, for a fall the plain reach wouldn't catch. |
 | Wind Jump | Combat | Jumps on the tick before your own wind charge bursts, so the jump and the blast launch you together: several blocks more height than the charge alone. It follows the charge's flight to know where and when it will burst, and jumps from the ground when the burst is at your feet; real jump presses. |
 | Trigger Bot | Combat | Clicks attack for you while your crosshair is on an opponent inside a distance range; someone entering it under your crosshair is clicked at once, then after each random reaction time (0–50 ms by default), and every hit goes out at 90% charge (the game's own gate, one tick before full). Miss and early-swing chances default to 0. Real attack clicks only; it never aims for you (Aim Lock does). Auto Clicker stands down while it has a target (with Auto Clicker's Pause for Trigger Bot on). |
 | W Tap | Combat | Taps W after your hit to reset your sprint, so your next hit has a sprinting hit's knockback. A chance decides whether a hit taps (60% by default), so it doesn't tap on every click. Adjustable tap delay and hold with Gaussian jitter; optional S tap steps back after close hits; only after a sprint hit, holding forward and on the ground. |
@@ -1663,7 +1663,8 @@ rotation.
   makes a critical smash, where a mace taken out mid-fall would still be recharging; in a test at 60 ms ping, a
   smash out of a charged sword hit about 1.9 times as hard at every fall height. A spear in hand also picks the target at its own 4.5-block reach,
   and with **Spear Swap** on (and its **With Auto Mace**) a spear in your hotbar does the same with a sword or the
-  mace in hand: see [Spear Swap](#spear-swap).
+  mace in hand, but only for a fall that would otherwise miss: when the plain reach has them a tick or two later, the
+  smash waits for it. See [Spear Swap](#spear-swap).
   **Min charge** reads the item you hold for the same reason. Off, the mace comes out early in the fall and charges in
   hand, for a server that patches this. **Swap back** (on) returns your slot after **Swap back after** (2–4 ticks), a
   new draw for every hit, so the swap doesn't land on the same tick each time. It waits while an item is in use, in a screen or Freecam, or while another module has the hands or is
@@ -1763,8 +1764,12 @@ input step as the click, so your weapon hits whoever the spear found.
   before the pick, where a number key is only handled after it. The weapon comes back by its number key, and the click
   is your own.
 - **With Auto Mace.** **With Auto Mace** (on) lets its smash use the spear's reach the same way: the spear for the
-  pick, then the mace's key and the click. It counts the spear's reach when it projects your fall, and only swaps
-  through the spear when the item in hand can't pick them.
+  pick, then the mace's key and the click. It only swaps through the spear when the item in hand can't pick them and
+  the fall won't bring them into the plain reach within a few ticks either. Before 0.9.26 it took the spear's reach on
+  the first tick the spear found them, a tick or two before the plain hit: the smash had less fall behind it, and a
+  server that checks your reach against the mace refuses every one of those hits. In a test, straight drops of 10, 20
+  and 30 blocks now all hit with the plain pick (about 46 damage at 10 blocks instead of 38), and a drop 3.8 blocks
+  off to the side, which the plain reach never catches, still landed through the spear (3 of 3).
 
 In a test with a netherite sword 3.9 blocks from a player, clicks without the module all missed (0 of 3). With it, 16
 of 17 hit for the sword's full 8 damage, and it hit at 2.5 and 4.5 blocks too, but not at 5 (past the spear's reach
@@ -1886,6 +1891,13 @@ been held for 5 ticks, though, so raising it when you see them arrive is too lat
   started over by every switch): you're reaching for a pearl, a wind charge or a weapon to get away, and the shield
   would otherwise take the slot back or hold your right click. In a test, a number key pressed with the shield up
   against a diving mace lowered it on the next tick, kept your slot, and kept it down for the 30 ticks.
+- **Stand down on hit** (on). The game throws your attack clicks away while an item is in use, so with the shield up
+  your own clicks did nothing at all. Now pressing attack yourself lowers it the same way and keeps it down for
+  **Stand down for**; the click you made with the shield up is held over the tick it comes down and goes out on the
+  next. Clicks from modules (Auto Clicker, Trigger Bot) don't count. In a test, attack pressed mid-dive lowered the
+  shield on the next tick and the click went out with the shield down.
+- **Yield to your smash** (on). While Auto Mace has a smash of yours coming, the shield stays down: held up, the use
+  key would stop your own hit.
 - Friends and teammates (Trigger Bot's list) and players in creative or spectator are left alone. The module list shows
   who is coming and in how many ticks, or why it can't raise (no shield, a menu open, another module has the hands).
 - It only uses the use key, hotbar keys and simulated mouse movement, and claims the hands like the other defensive
@@ -1906,11 +1918,21 @@ picks the mace and clicks again, and swaps back. You (or Auto Mace, which leaves
 them; it never turns the camera.
 
 - **Only when it fits.** Each tick it flies your fall on through the blocks, and the axe only goes out when you will
-  still be in the air, in reach and past the smash's fall when the mace is due. It only acts on a shield that is
-  really up (past its raise time) and faces you within the shield's blocking angle.
+  still be in the air, in reach and past the smash's fall when the mace is due. It acts on a shield that faces you
+  within its blocking angle and will be blocking by the time the hit gets there: a shield blocks once it has been up
+  5 ticks, and what you see of it is half a ping late.
+- **Fast dives.** Falling a block and a half or more a tick, you pass through the 3-block reach in a single tick, so
+  two hits on two ticks don't fit; before 0.9.26 it then did nothing at all, and the smash went into the shield.
+  **Spear reach** (on) picks with a spear from your hotbar, the way [Spear Swap](#spear-swap) does, for a hit the
+  plain reach doesn't make yet, so the axe goes out from up to 5.5 blocks and the mace still fits a tick later. The
+  plain reach is tried first and the spear only for a fall too fast for it. Turn it off on a server that refuses hits
+  from past the reach of the item they're made with. **Axe alone** (on): when there's still no room, the axe goes out
+  by itself, which takes the shield down for 5 seconds, so your next smash lands in full. It also finds who the fall
+  is going at well before the crosshair is on them (near the crosshair, or Auto Mace's target), and Auto Mace turns onto
+  them a little sooner for a slam, so the reaction time and the turn fit into a fast fall.
 - **Success rate** (default 100%) rolls once per player per fall; a failed roll leaves that fall to you (or Auto Mace).
-- **Reaction** (default 0–50 ms) is the random time from first seeing the raised shield under your crosshair, up to 12
-  blocks off, before the axe may go out. It runs while you fall towards them, so the hit still waits for reach.
+- **Reaction** (default 0–50 ms) is the random time from first seeing the raised shield, up to 12 blocks off, before
+  the axe may go out. It runs while you fall towards them, so the hit still waits for reach.
 - **Hit timing.** **Early** (default) hits as soon as the slam fits. **Late** waits for the last tick that still leaves
   room for the mace, so the smash has the most fall behind it.
 - **Mace delay** (default 1 tick, the soonest real input allows) and **Min fall** (default 2 blocks; the game needs
@@ -1918,8 +1940,12 @@ them; it never turns the camera.
 - **Swap back** (on) after **Swap back after** ticks (default 1–2). Friends and teammates (Trigger Bot's list) and
   players in creative are left alone, and Shield Breaker leaves the shield to it.
 - In a test, falling 7 blocks onto a player holding a shield up: Auto Mace alone took 0 to 1 health (the shield ate
-  the smash), with Auto Stun Slam about 20 (Early) and 22 (Late) every time it rolled to go.
-- The module list says what it's doing (`closing in`, `waiting`, `slammed`, `no room for the mace`, `no axe in hotbar`).
+  the smash), with Auto Stun Slam about 20 (Early) and 22 (Late) every time it rolled to go. From higher up it used to
+  fail: 1 of 4 slams from 20 blocks, none from 30. Now, with a spear in the hotbar, 4 of 4 from 20 blocks and 4 of 4
+  from 30 (about 43 damage). Without a spear, or from 40 blocks (two blocks a tick, faster than Auto Mace's turn gets
+  there in time), the axe goes out alone and the next smash lands in full.
+- The module list says what it's doing (`closing in`, `waiting`, `slammed`, `axe alone`, `no room for the mace`,
+  `no axe in hotbar`).
 
 ## Hit Select
 

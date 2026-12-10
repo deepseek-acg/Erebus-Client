@@ -78,7 +78,9 @@ import java.util.concurrent.ThreadLocalRandom;
  * bonus, enchantments and Wind Burst of the mace. A charged sword makes a critical smash, where a mace taken out
  * mid-fall would still be recharging; a spear in hand also picks the target at its own longer reach, and the mace hit
  * that follows is inside the server's reach allowance. With {@link SpearSwap} on, a spear in the hotbar does the same
- * for one tick's pick: scrolled to before the pick, the mace's key and the click after it in the same input step.
+ * for one tick's pick: scrolled to before the pick, the mace's key and the click after it in the same input step. That
+ * is only for a fall that would otherwise miss: when the plain reach has them a tick or two later, the smash waits for
+ * it (more fall, and no hit from past the mace's own reach for a strict server to refuse).
  * Swapping back straight after the hit lets that item recharge for the next fall. With Swap on the hit off, the mace comes out early in the fall instead, for servers that patch
  * this.
  *
@@ -143,6 +145,8 @@ public final class AutoMace extends Module implements Debuggable {
     private final BoolSetting reGlide;
 
     private Stage stage = Stage.IDLE;
+
+    private static AutoMace instance;
 
     // ---- the terminal's recording and counters ----
     private final Trace trace = new Trace();
@@ -257,6 +261,18 @@ public final class AutoMace extends Module implements Debuggable {
     /** Blocks of slack on the reach while projecting the fall: the turn should be under way a little before the hit. */
     private static final double CONTACT_SLACK = 0.5;
     /**
+     * How many ticks ahead a smash at the spear's reach looks for the plain reach coming instead, and how far inside the
+     * plain reach that has to be: the fall closes a spear's extra block and a half in a tick or two, a slow fall or a
+     * pass from the side in a few more.
+     */
+    private static final int PLAIN_LATER_TICKS = 6;
+    private static final double PLAIN_MARGIN = 0.1;
+    /**
+     * Extra ticks the turn starts early for a fall Auto Stun Slam has planned: its axe hit comes a tick before the
+     * smash, and in a fast dive the tick before that is the only one in reach, so the crosshair has to be there sooner.
+     */
+    private static final int STUN_SLAM_LEAD = 2;
+    /**
      * Sideways speed, in blocks a tick, from which the fall is being carried: a Lunge (0.46 a level), a wind charge's
      * push or a rocket's leftover speed, well past the 0.3 or so of a sprint jump.
      */
@@ -278,7 +294,8 @@ public final class AutoMace extends Module implements Debuggable {
         range = add(new NumberSetting("Range", "Only smash someone within this many blocks, eyes to the nearest point of their " +
                 "hitbox. The game's own crosshair pick still limits the hit: 3 blocks with most items in hand, 4.5 with a " +
                 "spear (in hand, or from the hotbar with Spear Swap) and more while you move forward, whose pick the mace " +
-                "hit uses when it is swapped in on the hit. The server takes a mace hit up to 6.", 6, 1, 6, 0.1).unit(" blocks"));
+                "hit uses when it is swapped in on the hit. The server takes a mace hit up to 6. A spear from the hotbar is " +
+                "only used when the plain reach won't have them later in the fall.", 6, 1, 6, 0.1).unit(" blocks"));
         minCharge = add(new NumberSetting("Min charge", "Only hit once the item the hit is made with is at least this charged: " +
                 "the one in your hand at the click (with Swap on the hit, the item you were holding, not the mace). The fall " +
                 "bonus doesn't need a full bar: 0 hits at any charge. Above 90% also makes it a crit when you aren't " +
@@ -354,6 +371,23 @@ public final class AutoMace extends Module implements Debuggable {
 
         group("Targets");
         mobs = add(new BoolSetting("Target mobs", "Hostile mobs count too (players always do).", false));
+        instance = this;
+    }
+
+    /** Who Auto Mace is going for this fall, or null: Auto Stun Slam plans its slam on them before the crosshair is. */
+    public static LivingEntity target() {
+        AutoMace m = instance;
+        return m == null || !m.isEnabled() ? null : m.target;
+    }
+
+    /**
+     * Whether a smash of yours is on its way: this fall's projected hit has the turn committed, or the mace is out for
+     * the click. Auto Shield keeps the shield down meanwhile, since the use key held for it would stop the hit.
+     */
+    public static boolean smashComing() {
+        AutoMace m = instance;
+        if (m == null || !m.isEnabled() || mc.player == null || mc.player.onGround()) return false;
+        return m.committed || m.stage == Stage.SWAPPED || m.stage == Stage.HIT;
     }
 
     @Override
@@ -554,6 +588,13 @@ public final class AutoMace extends Module implements Debuggable {
             why = "hold a mace";
             return;
         }
+        if (spearFor(t, mace) >= 0 && plainLater(t)) {
+            // only the spear's pick has them now, but the fall brings them into the plain reach in a tick or two: the
+            // smash waits for it, with more fall behind it and nothing riding on the spear's extra reach
+            if (dropSprint.get()) dropSprintBefore(t, holdingDrop);
+            why = "closing in";
+            return;
+        }
         if (inHand || swapOnHit.get()) {
             swing(mace); // in hand already, or picked by its key in this same input step
             return;
@@ -611,6 +652,10 @@ public final class AutoMace extends Module implements Debuggable {
             return;
         }
         int spear = spearFor(target, maceSlot);
+        if (spear >= 0 && plainLater(target)) {
+            why = "closing in"; // the plain reach is a tick or two away: the mace is out, the click waits for it
+            return;
+        }
         if (spear >= 0) {
             // the spear for this tick's pick, the mace back by its key before the click (see SpearSwap)
             InputSim.scrollTo(spear);
@@ -1214,6 +1259,8 @@ public final class AutoMace extends Module implements Debuggable {
         // carried across them, the angle grows every tick and the time in reach is a couple of ticks: start turning as
         // soon as the pass is projected, not at the last moment a still target would allow
         if (carried()) window = Math.max(window, CARRIED_TICKS);
+        // a stun slam needs the crosshair on them a tick before the smash would (the axe goes first): start sooner
+        if (AutoStunSlam.handles(t)) window += STUN_SLAM_LEAD;
         DiveMath.Hit hit = contact(t, committed ? Math.max(COMMITTED_TICKS, window) : window);
         if (hit == null) {
             String reason = committed ? "lost them" : "no smash coming";
@@ -1437,6 +1484,22 @@ public final class AutoMace extends Module implements Debuggable {
     }
 
     /**
+     * Whether this fall brings them into the plain reach (the player's own, with no spear) within a few ticks. A smash
+     * at the spear's reach is then held back for it: the hit gets the extra fall, and it doesn't depend on the server
+     * taking a hit from past the mace's own reach. Vanilla allows three blocks over, but a server that measures the
+     * reach against the item the hit is made with refuses those hits, and taken on the first tick the spear found them,
+     * they were spent where a plain hit was a tick away. The spear's reach is kept for a pass that would otherwise miss.
+     */
+    private boolean plainLater(LivingEntity t) {
+        Vec3 tv = velocity(t);
+        if (t.onGround()) tv = new Vec3(tv.x, 0, tv.z);
+        return DiveMath.solve(mc.player.getEyePosition(1f), mc.player.getDeltaMovement(), mc.player.fallDistance,
+                t.getBoundingBox(), tv, mc.player.entityInteractionRange() - PLAIN_MARGIN,
+                Math.max(MaceMath.MIN_FALL + 0.01, minFall.get()), ground() + mc.player.getEyeHeight(), PLAIN_LATER_TICKS,
+                0, null, targetFloor(t)) != null;
+    }
+
+    /**
      * The spear slot to swap through for a hit on {@code t} this tick, or -1: only when the game's own pick with the
      * item in hand isn't on them and the spear's pick is.
      */
@@ -1495,8 +1558,9 @@ public final class AutoMace extends Module implements Debuggable {
      * for its Lunge, and a flick of the player's own mouse away from them gives the camera back for the rest of the fall.
      */
     private boolean steer(LivingEntity t, double lead) {
-        // carried across them, there is no time for the smooth start: the pass is over in a few ticks
-        return steer(t, lead, nextEye(), nextBox(t), carried());
+        // carried across them, there is no time for the smooth start: the pass is over in a few ticks. Nor for a stun
+        // slam, whose axe needs the crosshair on them a tick before the smash would
+        return steer(t, lead, nextEye(), nextBox(t), carried() || AutoStunSlam.handles(t));
     }
 
     /**

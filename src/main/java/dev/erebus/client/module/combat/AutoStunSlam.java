@@ -3,6 +3,7 @@ package dev.erebus.client.module.combat;
 import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
 import dev.erebus.client.input.Jitter;
+import dev.erebus.client.mixin.MinecraftAccess;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
 import dev.erebus.client.module.render.Freecam;
@@ -18,6 +19,7 @@ import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.AttackRange;
 import net.minecraft.world.item.component.BlocksAttacks;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.EntityHitResult;
@@ -35,16 +37,26 @@ import java.util.concurrent.ThreadLocalRandom;
  * The stun slam: falling onto a player who holds a shield up at you, an axe hit disables the shield and a mace smash
  * right after lands in full. Why that works is in {@link StunSlamMath}.
  *
- * <p>It acts when you fall with your crosshair on a player whose shield is raised towards you, and both an axe and a
- * mace are in your hotbar. The roll and the reaction time start when the crosshair first finds them, up to 12 blocks
- * off, so they pass on the way down: a fall keeps someone in reach for only a few ticks. The axe is picked by its number key and clicked in one input step; Mace delay ticks
- * later the mace is picked and clicked the same way, as long as you are still in the air and the crosshair is still on
- * them. Then your slot goes back. It never aims: the crosshair is yours, or Auto Mace's, which keeps turning onto them
- * and leaves the hit to this module.
+ * <p>It acts when you fall towards a player whose shield is raised towards you, and both an axe and a mace are in
+ * your hotbar. The roll and the reaction time start when they are first found up to 12 blocks off (under or near the
+ * crosshair, or Auto Mace's target), so they pass on the way down: a fall keeps someone in reach for only a few ticks.
+ * The axe is picked by its number key and clicked in one input step; Mace delay ticks later the mace is picked and
+ * clicked the same way, as long as you are still in the air and the crosshair is still on them. Then your slot goes
+ * back. It never aims: the crosshair is yours, or Auto Mace's, which keeps turning onto them (a little sooner for a
+ * slam) and leaves the hit to this module.
  *
  * <p>The axe only goes out when the fall leaves room for the mace: each tick it flies your fall on, through the
  * blocks, and checks you will still be in the air, in reach and past the smash's fall when the mace is due. With Hit
  * timing on Late it waits for the last tick that still allows that, so the smash has the most fall behind it.
+ *
+ * <p>A real dive is fast: falling a block and a half or more a tick, you pass through the 3-block reach in one tick, and
+ * two hits on two ticks don't fit. Two things make room. With a spear in the hotbar (Spear reach), the pick for either
+ * hit can be made with it the way {@link SpearSwap} does, so the axe goes out from up to 5.5 blocks and the mace follows
+ * a tick later. And when there is still no room (Axe alone), the axe goes out on its own: the shield is then down for 5
+ * seconds, so the next smash lands in full, where a smash into it would have been blocked whole.
+ *
+ * <p>A shield counts as up once the server will have it blocking by the time the hit gets there: it blocks after 5
+ * ticks raised, and what you see of it is half a ping late, with the hit another half on the way.
  *
  * <p>Real input only: hotbar keys and attack clicks, through the game's own input step and packets.
  */
@@ -59,12 +71,26 @@ public final class AutoStunSlam extends Module {
     private static final int MACE_GRACE = 3;
     /** How far off a player is first seen and rolled for, so the reaction time can pass before they are in reach. */
     private static final double PLAN_RANGE = 12;
+    /** How far off the crosshair, in degrees, the player a fall is going at may be before the crosshair is on them. */
+    private static final double PLAN_CONE = 20;
+    /**
+     * The farthest a hit picked with the spear goes out from. The server takes an axe or mace hit up to 6 blocks off
+     * (the 3-block reach plus its 3 to spare, {@code ServerGamePacketListenerImpl.handleInteract}), measured to where it
+     * has them, which is ahead of where you see them: half a block is kept for that.
+     */
+    private static final double SPEAR_CAP = 5.5;
+    /** What {@link #via} answers when neither pick is on them. */
+    private static final int NO_PICK = -2;
+    /** What {@link #via} answers when the plain pick is on them. */
+    private static final int PLAIN = -1;
 
     private final NumberSetting successRate;
     private final RangeSetting reaction;
     private final ModeSetting timing;
     private final NumberSetting maceDelay;
     private final NumberSetting minFall;
+    private final BoolSetting spearReach;
+    private final BoolSetting axeAlone;
     private final BoolSetting swapBack;
     private final RangeSetting backDelay;
 
@@ -105,9 +131,9 @@ public final class AutoStunSlam extends Module {
         successRate = add(new NumberSetting("Success rate", "How often it goes for the slam when one is there. It rolls "
                 + "once per player per fall; a failed roll leaves that fall to you (or Auto Mace), as if you hadn't "
                 + "reacted.", 100, 0, 100, 1).unit("%"));
-        reaction = add(new RangeSetting("Reaction", "Random time from first seeing the raised shield under your crosshair "
-                + "(up to 12 blocks off) before the axe may go out. It runs while you fall towards them, so the hit "
-                + "still waits for reach after it.", 0, 50, 0, 300, 5)
+        reaction = add(new RangeSetting("Reaction", "Random time from first seeing the raised shield (up to 12 blocks off, "
+                + "under or near your crosshair) before the axe may go out. It runs while you fall towards them, so the "
+                + "hit still waits for reach after it.", 0, 50, 0, 300, 5)
                 .unit(" ms"));
         timing = add(new ModeSetting("Hit timing", "Early: the axe goes out as soon as the slam fits. Late: it waits for "
                 + "the last tick that still leaves room for the mace before you land or pass them, so the smash has the "
@@ -119,6 +145,15 @@ public final class AutoStunSlam extends Module {
         minFall = add(new NumberSetting("Min fall", "The fall the mace hit should have behind it at least. The game needs "
                 + "more than 1.5 blocks for a smash at all, and the smash grows with the fall.", 2, 1.5, 20, 0.5)
                 .unit(" blocks"));
+        group("Fast dives");
+        spearReach = add(new BoolSetting("Spear reach", "With a spear in your hotbar, pick with it for a hit the plain reach "
+                + "doesn't make yet (like Spear Swap: the spear for the game's pick, then the axe or mace by its number key "
+                + "and the click), so the axe goes out from up to 5.5 blocks and the mace still fits a tick later. A fast "
+                + "dive passes through the 3-block reach in one tick. Turn off on a server that refuses hits from past the "
+                + "reach of the item they are made with.", true));
+        axeAlone = add(new BoolSetting("Axe alone", "When the fall has no room for both hits, still hit with the axe: their "
+                + "shield is down for 5 seconds after it, so your next smash lands in full. A smash into a raised shield "
+                + "does nothing.", true));
         group("Hands");
         swapBack = add(new BoolSetting("Swap back", "Go back to the slot you had after the mace hit.", true));
         backDelay = add(new RangeSetting("Swap back after", "Random ticks after the mace hit before your slot goes back.",
@@ -211,7 +246,7 @@ public final class AutoStunSlam extends Module {
 
     /** Waits for a slam to fit, and throws the axe hit when it does. */
     private void look() {
-        Player p = lookedAtPlayer(PLAN_RANGE);
+        Player p = planTarget();
         if (p == null || !airborne() || slammedThisFall || !blockingAtYou(p) || TriggerBot.spared(p) || p.isCreative()) {
             planned = null;
             if (!slammedThisFall) why = null;
@@ -236,7 +271,8 @@ public final class AutoStunSlam extends Module {
         }
         planned = p;
         if (System.nanoTime() < ready) return; // still reacting
-        if (crosshairPlayer() != p) {
+        int via = via(p);
+        if (via == NO_PICK) {
             why = "closing in"; // planned from afar: the hit waits for them to come into reach
             return;
         }
@@ -244,15 +280,31 @@ public final class AutoStunSlam extends Module {
         // Mace delay with the sub-tick jitter, rolled once a fall: the plan and the hit after it use the same gap
         if (gapRoll < 0) gapRoll = Jitter.ticks(maceDelay.intValue());
         int gap = gapRoll;
+        // the plain reach first: a slam it fits gets the most fall and needs nothing past it. The spear's reach only for
+        // a fall too fast for that
         double[] fall = new double[LOOKAHEAD + 1];
-        boolean[] ok = window(p, LOOKAHEAD, fall);
+        double plain = mc.player.entityInteractionRange();
+        boolean[] ok = window(p, LOOKAHEAD, fall, plain);
         StunSlamMath.Call call = StunSlamMath.decide(ok, fall, gap, timing.is("Late"), minFall.get());
-        if (call == StunSlamMath.Call.NO) {
-            why = "no room for the mace";
-            return;
+        double far = planReach();
+        if (call == StunSlamMath.Call.NO && far > plain) {
+            ok = window(p, LOOKAHEAD, fall, far);
+            call = StunSlamMath.decide(ok, fall, gap, timing.is("Late"), minFall.get());
         }
         if (call == StunSlamMath.Call.WAIT) {
             why = "waiting";
+            return;
+        }
+        // no room for the mace this fall: in a dive the axe still goes out alone (the shield is down for the next
+        // smash); otherwise the fall is left to the other modules
+        boolean alone = call == StunSlamMath.Call.NO;
+        if (alone && !(axeAlone.get() && mc.player.fallDistance > StunSlamMath.SMASH_FALL)) {
+            planned = null;
+            why = "no room for the mace";
+            return;
+        }
+        if (via >= 0 && !InputSim.slotKeyBound(axe)) {
+            why = "bind hotbar " + (axe + 1); // the axe has to come back by its key after the spear's pick
             return;
         }
         if (!InputLock.tryClaim(this)) {
@@ -262,6 +314,7 @@ public final class AutoStunSlam extends Module {
         originalSlot = InputSim.selectedSlot();
         axeSlot = axe;
         maceSlot = mace;
+        if (via >= 0) InputSim.scrollTo(via); // the spear in hand for this tick's pick (see SpearSwap)
         InputSim.selectSlot(axe); // read before the click in the same input step: the axe is what hits
         if (!InputSim.click(mc.options.keyAttack)) {
             why = "bind attack";
@@ -270,6 +323,13 @@ public final class AutoStunSlam extends Module {
         }
         clicked(p);
         target = p;
+        if (alone) {
+            slammedThisFall = true;
+            why = "axe alone";
+            stageTicks = 0;
+            afterHit(axe);
+            return;
+        }
         stage = Stage.MACE;
         stageTicks = 0;
         why = "slamming";
@@ -291,18 +351,30 @@ public final class AutoStunSlam extends Module {
             finish(); // landed, or they're gone: a mace hit now would be no smash
             return;
         }
-        if (crosshairPlayer() != target) return; // the crosshair slipped off them: wait a little for it
+        int via = via(target);
+        if (via == NO_PICK) return; // the crosshair slipped off them: wait a little for it
         if (!isMace(mc.player.getInventory().getItem(maceSlot))) maceSlot = findMace();
         if (maceSlot < 0) {
             why = "no mace in hotbar";
             finish();
             return;
         }
+        if (via >= 0 && !InputSim.slotKeyBound(maceSlot)) {
+            why = "bind hotbar " + (maceSlot + 1);
+            finish();
+            return;
+        }
+        if (via >= 0) InputSim.scrollTo(via);
         InputSim.selectSlot(maceSlot);
         if (InputSim.click(mc.options.keyAttack)) clicked(target);
         slammedThisFall = true;
         why = "slammed";
-        if (swapBack.get() && originalSlot >= 0 && originalSlot != maceSlot) {
+        afterHit(maceSlot);
+    }
+
+    /** After the last hit: the slot goes back after Swap back after, or now. */
+    private void afterHit(int used) {
+        if (swapBack.get() && originalSlot >= 0 && originalSlot != used) {
             stage = Stage.BACK;
             int lo = backDelay.lowInt(), hi = backDelay.highInt();
             wait = Jitter.ticks(lo + ThreadLocalRandom.current().nextInt(Math.max(1, hi - lo + 1)));
@@ -320,7 +392,7 @@ public final class AutoStunSlam extends Module {
      * keep moving as now), and the fall you will have. A click on tick {@code k} is made from where the move of tick
      * {@code k - 1} left you, so entry {@code k} is your state after {@code k} moves.
      */
-    private boolean[] window(Player p, int ticks, double[] fall) {
+    private boolean[] window(Player p, int ticks, double[] fall, double range) {
         boolean[] ok = new boolean[ticks + 1];
         var me = mc.player;
         double x = me.getX(), y = me.getY(), z = me.getZ();
@@ -329,7 +401,6 @@ public final class AutoStunSlam extends Module {
         double vx = v.x, vy = v.y, vz = v.z;
         AABB box = me.getBoundingBox();
         double g = me.getGravity();
-        double range = me.entityInteractionRange();
         Vec3 tm = p.position().subtract(p.xo, p.yo, p.zo);
         AABB tb = p.getBoundingBox();
         boolean air = airborne();
@@ -387,6 +458,31 @@ public final class AutoStunSlam extends Module {
     }
 
     /**
+     * The player this fall is going at, or null: the one under the crosshair out to {@link #PLAN_RANGE}, else Auto
+     * Mace's target, else the one in sight nearest the crosshair within {@link #PLAN_CONE} degrees. A long fall only
+     * has the crosshair on them in its last ticks (Auto Mace turns onto them just in time), and the roll and the
+     * reaction time start when they are first found here, so they have to be found well before that.
+     */
+    private Player planTarget() {
+        Player p = lookedAtPlayer(PLAN_RANGE);
+        if (p != null) return p;
+        if (AutoMace.target() instanceof Player m && m != mc.player && m.isAlive() && mc.player.distanceTo(m) <= PLAN_RANGE) {
+            return m;
+        }
+        Player best = null;
+        double bestAngle = PLAN_CONE;
+        for (Player q : mc.level.players()) {
+            if (q == mc.player || q.isSpectator() || !q.isAlive() || mc.player.distanceTo(q) > PLAN_RANGE) continue;
+            double a = Targets.angleTo(q);
+            if (a < bestAngle && Targets.visible(q)) {
+                best = q;
+                bestAngle = a;
+            }
+        }
+        return best;
+    }
+
+    /**
      * The player the crosshair is on out to {@code range} blocks, blocks in the way stopping it, or null. Seeing them
      * this early lets the roll and the reaction time pass while you fall towards them.
      */
@@ -405,16 +501,61 @@ public final class AutoStunSlam extends Module {
         return hit != null && hit.getEntity() instanceof Player p ? p : null;
     }
 
-    /** Whether their shield is up (past its raise time) and faces you, so a hit from you would be blocked. */
+    /**
+     * Whether their shield is up and faces you, so a hit from you would be blocked. Up means blocking by the time a hit
+     * sent now reaches the server: a shield blocks once it has been raised for its block delay (5 ticks,
+     * {@code LivingEntity.getItemBlockingWith}), and the raise you see started half a ping earlier on the server, with
+     * the hit taking the other half to get there. Waiting for the client's own {@code isBlocking} would start the slam a
+     * ping late, after the smash had already gone into the shield.
+     */
     private boolean blockingAtYou(Player p) {
-        if (p == null || !p.isAlive() || !p.isBlocking()) return false;
+        if (p == null || !p.isAlive() || !p.isUsingItem()) return false;
         ItemStack using = p.getUseItem();
         BlocksAttacks blocks = using.get(DataComponents.BLOCKS_ATTACKS);
-        if (blocks == null) return false;
+        if (blocks == null || p.getTicksUsingItem() + pingTicks() < blocks.blockDelayTicks()) return false;
         double angle = 0;
         for (var r : blocks.damageReductions()) angle = Math.max(angle, r.horizontalBlockingAngle());
         if (angle <= 0) return false;
         return StunSlamMath.facing(p.getYHeadRot(), mc.player.getX() - p.getX(), mc.player.getZ() - p.getZ(), angle);
+    }
+
+    /**
+     * How a click this tick reaches {@code p}: {@link #PLAIN} when the game's own pick is on them, the hotbar slot of a
+     * spear when only a pick made with it is (and they are within {@link #SPEAR_CAP}), or {@link #NO_PICK}.
+     */
+    private int via(Player p) {
+        if (crosshairPlayer() == p) return PLAIN;
+        int spear = spear();
+        if (spear < 0) return NO_PICK;
+        EntityHitResult far = SpearSwap.pickWith(mc.player.getInventory().getItem(spear));
+        if (far == null || far.getEntity() != p) return NO_PICK;
+        return Math.sqrt(p.getBoundingBox().distanceToSqr(mc.player.getEyePosition())) <= SPEAR_CAP ? spear : NO_PICK;
+    }
+
+    /**
+     * The spear in the hotbar the picks may be made with, or -1: none, Spear reach off, a spear already in hand (it picks
+     * at its own reach), or creative, where a number key can load a saved hotbar instead of picking a slot.
+     */
+    private int spear() {
+        if (!spearReach.get() || mc.player.hasInfiniteMaterials()) return -1;
+        if (mc.player.getMainHandItem().has(DataComponents.ATTACK_RANGE)) return -1;
+        if (((MinecraftAccess) mc).erebus$missTime() > 0) return -1;
+        return SpearSwap.spearSlot();
+    }
+
+    /** How far the hits can go out from this tick: the plain reach, or a spear's pick up to {@link #SPEAR_CAP}. */
+    private double planReach() {
+        double reach = mc.player.entityInteractionRange();
+        int spear = spear();
+        AttackRange r = spear < 0 ? null : mc.player.getInventory().getItem(spear).get(DataComponents.ATTACK_RANGE);
+        return r == null ? reach : Math.max(reach, Math.min(SPEAR_CAP, SpearSwap.reach(r)));
+    }
+
+    /** The tab list's ping in whole ticks, at most 10. */
+    private int pingTicks() {
+        if (mc.getConnection() == null || mc.player == null) return 2;
+        var info = mc.getConnection().getPlayerInfo(mc.player.getUUID());
+        return info == null ? 2 : Math.min(10, Math.max(0, Math.round(info.getLatency() / 50f)));
     }
 
     /** Whether the hands, the view and the screen are free for the clicks. */

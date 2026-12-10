@@ -34,10 +34,12 @@ public abstract class KeyboardHandlerMixin {
                     // the player reaching for another slot (InputSim's own presses never come this way); the key of the
                     // slot already in hand switches nothing
                     if (hotbar[i].matches(event)) {
-                        if (i != mc.player.getInventory().getSelectedSlot()) dev.erebus.client.input.PlayerSlots.note();
+                        if (i != mc.player.getInventory().getSelectedSlot()) dev.erebus.client.input.PlayerActs.noteSlot();
                         break;
                     }
                 }
+                // the player's own hit, with attack bound to a key
+                if (mc.options.keyAttack.matches(event)) dev.erebus.client.input.PlayerActs.noteAttack();
             }
         }
     }

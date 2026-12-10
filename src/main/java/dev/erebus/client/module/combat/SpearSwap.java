@@ -42,7 +42,8 @@ import net.minecraft.world.phys.HitResult;
  *
  * <p>Real input: the spear is picked the way the scroll wheel does it (the wheel sets the slot the moment it turns,
  * before the pick, where a number key would only be handled after it), the weapon by its number key, and the attack
- * click is your own (or a click module's). With Auto Mace on, its smashes get the same reach (With Auto Mace).
+ * click is your own (or a click module's). With Auto Mace on, its smashes get the same reach (With Auto Mace), for a
+ * fall the plain reach wouldn't catch.
  */
 public final class SpearSwap extends Module {
     private static SpearSwap instance;
@@ -68,7 +69,8 @@ public final class SpearSwap extends Module {
                 + "a mace or a trident.", false));
         playersOnly = add(new BoolSetting("Players only", "Only for a click on a player. Off: mobs too.", false));
         withMace = add(new BoolSetting("With Auto Mace", "Let Auto Mace's smash use the spear's reach the same way: the "
-                + "spear for the pick, then the mace's key and the click.", true));
+                + "spear for the pick, then the mace's key and the click. Only for a fall that would otherwise miss: when "
+                + "the plain reach has them a tick or two later, the smash waits for it.", true));
     }
 
     @Override
