@@ -825,7 +825,7 @@ public abstract class AnchorSequence extends Module implements Debuggable {
         // charged at once when the camera that placed it hasn't moved
         if (MouseSim.active() && !MouseSim.returning()) MouseSim.stop();
         // each wait below is rolled once (Jitter.Held) per target, swap, crouch or stand, then held while it lasts
-        long aimKey = block.asLong() * 31 + face.ordinal() * 7L + stage.ordinal();
+        long aimKey = aimKey(block, face, stage.ordinal());
         if (!ViewHistory.settled(block, face, settleRoll.ticks(settleTicks.intValue(), aimKey))) return Action.AIMING;
         if (swapDelay.intValue() > 0 && (InputSim.selectedSlot() != slot
                 || ticksRunning - swapTick < swapRoll.ticks(swapDelay.intValue(), swapTick))) return Action.AIMING;
@@ -891,6 +891,14 @@ public abstract class AnchorSequence extends Module implements Debuggable {
             if (a != Action.REFUSED) return a;
         }
         return Action.REFUSED;
+    }
+
+    /**
+     * The key a click's settle wait is rolled under: one roll per block, face and stage. {@code face} is null when any
+     * face of the block will do (charging the anchor, the glowstone in front of it).
+     */
+    static long aimKey(BlockPos block, Direction face, int stage) {
+        return block.asLong() * 31 + (face == null ? 6 : face.ordinal()) * 7L + stage;
     }
 
     private Action charge() {

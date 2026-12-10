@@ -5,6 +5,9 @@ Erebus for Minecraft **1.21.11** (Fabric).
 ### New in 0.9.25
 - **Spear Swap** (Combat). Hits with your weapon at a spear's reach. When your click would miss someone just past your weapon's 3 blocks, the game's crosshair pick is made with a spear from your hotbar and your weapon's number key goes down in the same input step, so the hit lands at up to about 4.6 blocks (more while moving forward) with your weapon's full damage, charge and enchantments. **With Auto Mace** gives Auto Mace's smashes the same reach. In a test, sword clicks at 3.9 blocks went from 0 of 3 to 16 of 17 hits.
 
+### Fixed in 0.9.25
+- **Auto Safe Anchor and Anchor Aura charge and detonate again.** Since 0.9.23 they placed the anchor and then stopped: the timing jitter's wait for the charge click threw an error on the click that may land on any face of the anchor. In a test every tap now charges and sets off the anchor, and a 3-second hold chained 11.
+
 ### Changed in 0.9.25
 - **Auto Mace connects on fast passes.** Carried sideways by a Lunge or a wind charge, it now picks the target even far below your crosshair, starts the turn as soon as the pass is projected, and counts the extra reach a spear gets while you move forward. In a test of Lunge III spear-mace passes it smashed 26 of 26 (11 of 14 before). Its **Range** default is now 6.
 - **Auto Shield stands down when you switch slots.** A number key or the scroll wheel lowers the shield, keeps your slot and keeps it down for 30 ticks (**Stand down on swap**, **Stand down for**), so it no longer gets in the way of a pearl or wind charge escape.
