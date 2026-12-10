@@ -780,6 +780,7 @@ public final class ActivityRadar extends Module {
                 if (age > 1) continue;
                 float f = (float) (1 - age);
                 AABB b = new AABB(e.pos).deflate(0.25);
+                if (!dev.erebus.client.render.Projection.visible(b)) continue;
                 Gizmos.cuboid(b, GizmoStyle.strokeAndFill(Visuals.fade(e.kind.color, f), 1.5f, Visuals.alpha(e.kind.color, (int) (0x50 * f))))
                         .setAlwaysOnTop();
                 if (vis && now - e.at < 1200) { // just happened: a ripple

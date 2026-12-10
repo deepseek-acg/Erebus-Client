@@ -50,11 +50,11 @@ public final class SetPresets {
             new Preset("pot", "Pot", melee("Auto Pot"), EnumSet.of(SWORD, HEAL_SPLASH, BUFF_SPLASH, PEARL)),
             new Preset("nethpot", "Neth Pot", melee("Auto Pot", "Auto Totem"),
                     EnumSet.of(SWORD, HEAL_SPLASH, BUFF_SPLASH, TOTEM, XP, GAPPLE, NETHERITE, PEARL)),
-            new Preset("smp", "SMP", melee("Shield Breaker", "Auto Totem", "Auto Pot"),
+            new Preset("smp", "SMP", melee("Shield Breaker", "Auto Shield", "Auto Totem", "Auto Pot"),
                     EnumSet.of(SWORD, AXE, SHIELD, TOTEM, PEARL, GAPPLE, XP, NETHERITE, BUFF_SPLASH)),
             new Preset("mace", "Mace",
-                    List.of("Auto Mace", "Auto Stun Slam", "Shield Breaker", "Wind Jump", "Auto Totem", "Aim Assist", "Hit Select",
-                            "Jump Reset"),
+                    List.of("Auto Mace", "Auto Stun Slam", "Shield Breaker", "Auto Shield", "Wind Jump", "Auto Totem", "Aim Assist",
+                            "Hit Select", "Jump Reset"),
                     EnumSet.of(MACE, WIND_CHARGE, AXE, SHIELD, SWORD, TOTEM, PEARL, ELYTRA)));
 
     /** The default set with this id, or null. */
@@ -78,6 +78,7 @@ public final class SetPresets {
             Map.entry("Auto Mace", EnumSet.of(MACE)),
             Map.entry("Auto Stun Slam", EnumSet.of(MACE, AXE)),
             Map.entry("Shield Breaker", EnumSet.of(AXE)),
+            Map.entry("Auto Shield", EnumSet.of(SHIELD)),
             Map.entry("Wind Jump", EnumSet.of(WIND_CHARGE)),
             Map.entry("Attribute Swap", EnumSet.of(SPEAR)),
             Map.entry("XP Optimizer", EnumSet.of(XP)),

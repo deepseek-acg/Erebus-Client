@@ -24,7 +24,11 @@ public final class ModuleListElement extends HudElement {
     private final BoolSetting sideBar = add(new BoolSetting("Side bar", "Colored bar on the outer edge of each line.", true));
     private final BoolSetting animate = add(new BoolSetting("Animate", "Move the gradient over time.", true));
 
-    private record Entry(String name, String suffix) {
+    /** One module's line: its name, its suffix (null for none) and the width of both, measured once. */
+    private record Entry(String name, String suffix, int textWidth) {
+        Entry(Ui ui, String name, String suffix) {
+            this(name, suffix, ui.width(name) + (suffix != null ? ui.width(" " + suffix) : 0));
+        }
     }
 
     /** One line as it's drawn: sliding in from the edge when a module turns on, out when it turns off, gliding up or down when the order changes. */
@@ -41,6 +45,9 @@ public final class ModuleListElement extends HudElement {
     }
 
     private final List<Entry> entries = new ArrayList<>();
+    /** The tick the entries were built on and what they were built with: suffixes only change on a tick. */
+    private long builtTick = -1;
+    private int builtWith;
     private final java.util.Map<String, Line> lines = new java.util.LinkedHashMap<>();
 
     public ModuleListElement() {
@@ -50,19 +57,15 @@ public final class ModuleListElement extends HudElement {
 
     @Override
     protected int[] measure(Ui ui, boolean preview) {
-        entries.clear();
-        for (Module m : Erebus.modules().enabled()) entries.add(new Entry(m.name, suffixes.get() ? m.suffix() : null));
-        if (entries.isEmpty() && preview) {
-            entries.add(new Entry("Crystal Aura", suffixes.get() ? "Damage" : null));
-            entries.add(new Entry("AutoTotem", null));
-            entries.add(new Entry("Surround", suffixes.get() ? "Teleport" : null));
-            entries.add(new Entry("ElytraFly", suffixes.get() ? "Control" : null));
-            entries.add(new Entry("ESP", suffixes.get() ? "Box" : null));
-            entries.add(new Entry("Sprint", null));
+        // the modules' suffixes, the sort and the widths only change on a tick (or with these settings): built once
+        // per tick, not every frame
+        int with = java.util.Objects.hash(suffixes.get(), sort.get(), growUp(), preview);
+        long tick = Erebus.hud().ticks();
+        if (tick != builtTick || with != builtWith || preview) {
+            builtTick = tick;
+            builtWith = with;
+            buildEntries(ui, preview);
         }
-        if (sort.is("Width")) entries.sort(Comparator.comparingInt((Entry e) -> textWidth(ui, e)).reversed());
-        else entries.sort(Comparator.comparing(Entry::name, String.CASE_INSENSITIVE_ORDER));
-        if (growUp()) java.util.Collections.reverse(entries);
         java.util.Set<String> now = new java.util.HashSet<>();
         int w = 0;
         for (int i = 0; i < entries.size(); i++) {
@@ -72,7 +75,7 @@ public final class ModuleListElement extends HudElement {
             Line l = lines.computeIfAbsent(e.name, k -> new Line(fi * LINE_H));
             l.entry = e;
             l.order = i;
-            l.width = textWidth(ui, e) + 6 + (sideBar.get() ? 2 : 0);
+            l.width = e.textWidth + 6 + (sideBar.get() ? 2 : 0);
             l.in.target(1f);
             l.y.target(i * LINE_H);
             w = Math.max(w, l.width);
@@ -89,8 +92,20 @@ public final class ModuleListElement extends HudElement {
         return new int[]{w, Math.max(1, entries.size()) * LINE_H};
     }
 
-    private int textWidth(Ui ui, Entry e) {
-        return ui.width(e.name) + (e.suffix != null ? ui.width(" " + e.suffix) : 0);
+    private void buildEntries(Ui ui, boolean preview) {
+        entries.clear();
+        for (Module m : Erebus.modules().enabled()) entries.add(new Entry(ui, m.name, suffixes.get() ? m.suffix() : null));
+        if (entries.isEmpty() && preview) {
+            entries.add(new Entry(ui, "Crystal Aura", suffixes.get() ? "Damage" : null));
+            entries.add(new Entry(ui, "AutoTotem", null));
+            entries.add(new Entry(ui, "Surround", suffixes.get() ? "Teleport" : null));
+            entries.add(new Entry(ui, "ElytraFly", suffixes.get() ? "Control" : null));
+            entries.add(new Entry(ui, "ESP", suffixes.get() ? "Box" : null));
+            entries.add(new Entry(ui, "Sprint", null));
+        }
+        if (sort.is("Width")) entries.sort(Comparator.comparingInt(Entry::textWidth).reversed());
+        else entries.sort(Comparator.comparing(Entry::name, String.CASE_INSENSITIVE_ORDER));
+        if (growUp()) java.util.Collections.reverse(entries);
     }
 
     private int lineColor(Ui ui, int index) {

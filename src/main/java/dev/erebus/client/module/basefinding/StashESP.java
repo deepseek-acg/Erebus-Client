@@ -160,9 +160,13 @@ public final class StashESP extends Module {
     @Override
     protected void onEnable() {
         byChunk.clear();
+        seen.clear();
         queue.clear();
         queueIndex = 0;
     }
+
+    /** What each chunk looked like when it was last scanned: unchanged ones are skipped. */
+    private final dev.erebus.client.util.ChunkStamps.Seen seen = new dev.erebus.client.util.ChunkStamps.Seen();
 
     @Override
     public void onTick() {
@@ -178,10 +182,18 @@ public final class StashESP extends Module {
             }
             Set<Long> inRange = new HashSet<>(queue);
             byChunk.keySet().removeIf(k -> !inRange.contains(k));
+            seen.retain(inRange::contains);
+            seen.settings(dev.erebus.client.util.ChunkStamps.settingsHash(this, mc.level.dimension()));
             recount();
             if (notify.get()) checkAlerts();
         }
-        for (int n = 0; n < 40 && queueIndex < queue.size(); n++) scanChunk(queue.get(queueIndex++));
+        for (int n = 0; n < 40 && queueIndex < queue.size(); n++) {
+            long k = queue.get(queueIndex++);
+            long stamp = dev.erebus.client.util.ChunkStamps.stamp(k);
+            if (!seen.due(k, stamp)) continue; // nothing in it changed since the last pass
+            scanChunk(k);
+            seen.scanned(k, stamp);
+        }
     }
 
     private void recount() {
@@ -416,8 +428,10 @@ public final class StashESP extends Module {
             for (var e : rest.entrySet()) {
                 int color = restType.get(e.getKey()).color;
                 AABB box = e.getValue();
-                Gizmos.cuboid(box, alpha > 0 ? GizmoStyle.strokeAndFill(color, width, (alpha << 24) | (color & 0xFFFFFF))
-                        : GizmoStyle.stroke(color, width)).setAlwaysOnTop();
+                if (dev.erebus.client.render.Projection.visible(box)) {
+                    Gizmos.cuboid(box, alpha > 0 ? GizmoStyle.strokeAndFill(color, width, (alpha << 24) | (color & 0xFFFFFF))
+                            : GizmoStyle.stroke(color, width)).setAlwaysOnTop();
+                }
                 if (tracers.get()) Gizmos.line(start, box.getCenter(), color, width).setAlwaysOnTop();
             }
         }
@@ -441,7 +455,7 @@ public final class StashESP extends Module {
             }
             int lineColor = ((int) (255 * strength) << 24) | (b.type.color & 0xFFFFFF);
             int fillA = Math.round(alpha * strength);
-            if (outlines.get()) {
+            if (outlines.get() && dev.erebus.client.render.Projection.visible(b.box)) {
                 Gizmos.cuboid(b.box, fillA > 0 ? GizmoStyle.strokeAndFill(lineColor, width, (fillA << 24) | (b.type.color & 0xFFFFFF))
                         : GizmoStyle.stroke(lineColor, width)).setAlwaysOnTop();
             }
