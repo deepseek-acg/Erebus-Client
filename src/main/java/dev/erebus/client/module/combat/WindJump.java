@@ -42,7 +42,6 @@ public final class WindJump extends Module {
     private int dueIn = -1;
     /** Whether the jump key is down because of this module (let go of on the next tick). */
     private boolean pressed;
-    private int jumps;
     private String why;
 
     public WindJump() {
@@ -83,14 +82,12 @@ public final class WindJump extends Module {
         chargeId = -1;
         dueIn = -1;
         pressed = false;
-        jumps = 0;
         why = null;
     }
 
     @Override
     public String suffix() {
-        if (why != null) return why;
-        return jumps == 0 ? null : jumps + (jumps == 1 ? " jump" : " jumps");
+        return why;
     }
 
     @Override
@@ -202,7 +199,6 @@ public final class WindJump extends Module {
         }
         mc.options.keyJump.setDown(true); // the game jumps in this tick's movement step, before the blast lands
         pressed = true;
-        jumps++;
         why = null;
     }
 

@@ -75,7 +75,7 @@ To start a development client:
 Erebus replaces Minecraft's logo on the title screen with its own drawn one: the chiselled **E** sigil and an
 **EREBUS** wordmark built from geometry rather than a font. Entering the title screen plays a short entrance — a veil
 lifts off the menu, a horizon line opens from behind the sigil, the sigil's blades fly into place, the wordmark rises
-out of wide tracking. The splash is hidden — its old anchor was placed for the wide vanilla logo — and the buttons,
+out of wide tracking, with a splash text of its own beside it. The buttons,
 version line and copyright are untouched. It follows the Theme page's **Animations**
 switch: off draws the finished lockup without motion. The same sigil and wordmark head the dashboard.
 
@@ -1692,7 +1692,7 @@ blast would overwrite its push with a plain jump, which is why the timing matter
   ignores other players' wind charges; off, theirs get the jump too.
 - **The jump.** Real jump key presses, held for one tick and let go unless you're holding the key yourself. It only
   jumps from the ground (where a jump adds anything), never while swimming, climbing, riding or gliding, and it
-  leaves the key alone if you are already jumping. The module list counts the jumps (`4 jumps`).
+  leaves the key alone if you are already jumping.
 
 ## Shield Breaker
 

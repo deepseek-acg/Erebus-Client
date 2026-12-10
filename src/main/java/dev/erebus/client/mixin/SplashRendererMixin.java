@@ -12,8 +12,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
  * The splash is anchored for the old 256-wide logo (width/2 + 123, 69); beside the narrower vertical Erebus lockup it
- * would float alone in the top right, and the title screen is deliberately just the mark and wordmark. The title
- * screen hides it.
+ * would float alone in the top right. The title screen hides it and draws its own splash at the wordmark instead
+ * (see {@code TitleBrand}).
  */
 @Mixin(SplashRenderer.class)
 public abstract class SplashRendererMixin {
