@@ -3,6 +3,7 @@ package dev.erebus.client.module.combat;
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.erebus.client.input.Crosshair;
 import dev.erebus.client.input.InputSim;
+import dev.erebus.client.input.Jitter;
 import dev.erebus.client.mixin.KeyMappingAccess;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.setting.BoolSetting;
@@ -86,6 +87,9 @@ public final class AnchorAura extends AnchorSequence {
     private final NumberSetting maxAngle;
     private BlockPos lastSpot;
     private int idleTicks;
+    /** Counts idle streaks, so Restore after is jittered once per streak ({@link Jitter.Held}). */
+    private int idleStreak;
+    private final Jitter.Held restoreRoll = new Jitter.Held();
     private final KeybindSetting holdKey;
     // variation
     private final NumberSetting varyChance;
@@ -203,6 +207,7 @@ public final class AnchorAura extends AnchorSequence {
         rearm = 0;
         lastSpot = null;
         idleTicks = 0;
+        idleStreak++;
         searchWait = 0;
         ticks = 0;
         standDownUntil = -1;
@@ -243,6 +248,7 @@ public final class AnchorAura extends AnchorSequence {
     @Override
     protected void onSequenceEnd(boolean completed) {
         idleTicks = 0;
+        idleStreak++;
         boolean wasYielding = yielding;
         if (completed) {
             lastSpot = anchorPos;
@@ -253,7 +259,7 @@ public final class AnchorAura extends AnchorSequence {
         if (!completed && !wasYielding && anchorPos != null) {
             failedSpots.put(anchorPos, System.currentTimeMillis() + FAILED_SPOT_MS);
         }
-        rearm = rearmDelay.intValue() + (rearmRandom.intValue() > 0 ? ThreadLocalRandom.current().nextInt(rearmRandom.intValue() + 1) : 0);
+        rearm = Jitter.ticks(rearmDelay.intValue() + (rearmRandom.intValue() > 0 ? ThreadLocalRandom.current().nextInt(rearmRandom.intValue() + 1) : 0));
         // a spot that failed sits out for a moment; a different one can follow at once instead of the old flat pause
         if (!completed) rearm = Math.max(rearm, wasYielding ? 10 : 2);
     }
@@ -417,7 +423,7 @@ public final class AnchorAura extends AnchorSequence {
             info = "waiting for your hit";
             return;
         }
-        if (idleTicks >= restoreAfter.intValue() && restorePending()) restoreView();
+        if (idleTicks >= restoreRoll.ticks(restoreAfter.intValue(), idleStreak) && restorePending()) restoreView();
         if (rearm > 0) {
             rearm--;
             return;
@@ -446,7 +452,7 @@ public final class AnchorAura extends AnchorSequence {
         if (beginAt(spot.pos(), null)) {
             visualDealt = spot.dealt();
             visualTaken = spot.taken();
-            cooldowns.put(spot.pos(), System.currentTimeMillis() + (long) (spotCooldown.get() * 1000));
+            cooldowns.put(spot.pos(), System.currentTimeMillis() + Math.round(Jitter.ms(spotCooldown.get() * 1000)));
         }
     }
 

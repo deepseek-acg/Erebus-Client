@@ -6,6 +6,7 @@ import dev.erebus.client.debug.Debuggable;
 import dev.erebus.client.debug.Trace;
 import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
+import dev.erebus.client.input.Jitter;
 import dev.erebus.client.input.MouseSim;
 import dev.erebus.client.mixin.KeyMappingAccess;
 import dev.erebus.client.mixin.MinecraftAccess;
@@ -317,6 +318,8 @@ public final class CrystalAura extends Module implements Debuggable {
     private float startPitch;
     /** Ticks the camera has held the spot's view, for the settle before a click. */
     private final AimSettle aimSettle = new AimSettle();
+    /** Settle time with the sub-tick jitter, rolled once per settle ({@link AimSettle#epoch}). */
+    private final Jitter.Held settleRoll = new Jitter.Held();
     private int settleAtTick = -1;
 
     // ---- idle ----
@@ -1128,7 +1131,7 @@ public final class CrystalAura extends Module implements Debuggable {
         armed = c;
         cycle = Cycle.ARMED;
         seenAt = ticks;
-        react = breakReaction.lowInt() + ThreadLocalRandom.current().nextInt(Math.max(0, breakReaction.highInt() - breakReaction.lowInt()) + 1);
+        react = Jitter.ticks(breakReaction.lowInt() + ThreadLocalRandom.current().nextInt(Math.max(0, breakReaction.highInt() - breakReaction.lowInt()) + 1));
         holdTicks = 0;
         breakTries = 0;
         lostClicks = 0;
@@ -1711,7 +1714,7 @@ public final class CrystalAura extends Module implements Debuggable {
         }
         offTargetSince = -1;
         resolvedOnce = false;
-        if (!aimSettle.ready(settleTicks.intValue())) {
+        if (!aimSettle.ready(settleRoll.ticks(settleTicks.intValue(), aimSettle.epoch()))) {
             // just arrived: hold the spot's own view (not wherever the camera happens to be) until it has settled
             if (view != null) {
                 MouseSim.aim(view.yaw(), view.pitch(), profile(), true, pull.get() / 100.0);

@@ -59,7 +59,7 @@ To start a development client:
   triangulated withers), newest first, grouped by module, with buttons to copy coordinates, the seed
   or the whole message. The sidebar shows how many came in since you last looked.
 - **Client** has the menu scale, menu keybind and general preferences, the World tags settings, the
-  camera style and **Also in chat**.
+  camera style, **Timing jitter** and **Also in chat**.
 - **Legacy mode** (the button under Client in the sidebar) opens the client's 1.8 side: a square, hard-framed
   dashboard with its own look, and only the combat modules a 1.8 server can use. A short cinematic squeezes the window
   shut behind letterbox bars, cuts to a title card and opens on the other side; the same button, now **Modern mode**,
@@ -420,6 +420,30 @@ waypoints (on the maps and in the world), finds are listed in the map's sidebar 
 highlight any of them in the world, world labels are drawn as crisp HUD text, and Stash ESP's
 "Silent Mode" confidence scoring became a plain "Dim lone blocks" option. Nyx's team map sharing,
 navigator integration and editable block lists were not ported.
+
+### Timing jitter
+
+**Timing jitter** (Client page, under Timing, on by default) slightly randomizes every timing the modules and macros
+use, below the game's 50 ms tick, with Gaussian noise. **Jitter spread** (1 to 20 ms, default 10) is the noise's
+standard deviation. The noise is cut off at 2.5 standard deviations, so a time never moves by more than one tick.
+
+- **Tick delays** (delays, reactions, settle times, swap-backs, crit waits, macro waits): the delay is taken as a moment
+  in milliseconds, the noise is added, and the tick that moment falls in is used. That tick is rounded up or down at
+  random in proportion to the remainder, which is where a press made partway through a tick is picked up. With the
+  default spread a 3-tick delay is still 3 most of the time and 2 or 4 about one time in six, and its average stays at 3.
+  A wait checked every tick (a settle, a swap delay, a hold cap) is rolled once per event and held, so the noise
+  doesn't average itself away. Two cases are left alone: a delay set to **0** stays in the same tick, which keeps
+  same-tick actions such as Crystal Aura's double pop intact, and a delay of one tick or more never drops to 0.
+- **Millisecond times** (reaction ranges, pauses, Auto Clicker and XP Optimizer gaps, W Tap's tap): the noise is added
+  to the time drawn, under each module's own jitter where it has one.
+- **Inventory input** (Auto Totem, Anti D-Tap and Auto Pot): a key press or cursor move in an open inventory reaches
+  the server the moment it happens rather than at a tick. Here it is held back by a small Gaussian amount, at most
+  40 ms, and sent from the next frame that reaches that moment, so it lands between ticks. A tick's input always goes
+  out in order and before the next tick. Closing the inventory first sends whatever is still waiting.
+
+The camera's turns are unchanged: they already run frame by frame at the module's turn speed, and Camera style shapes
+them. Give-up timeouts, search intervals and planning limits (Max flight, Reach wait) are left alone too: they decide
+when a module stops trying, not when it acts.
 
 ## Combat modules and simulated input
 

@@ -3,6 +3,7 @@ package dev.erebus.client.module.combat;
 import dev.erebus.client.LegacyMode;
 import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
+import dev.erebus.client.input.Jitter;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
 import dev.erebus.client.module.combat.clicker.ClickerMath;
@@ -335,7 +336,8 @@ public final class AutoClicker extends Module {
         }
         cps += (targetCps - cps) * 0.25;
         double base = 1000.0 / cps; // ms per click at the current speed
-        double ms = base + r.nextGaussian() * jitter.get();
+        // the client-wide sub-tick jitter on the gap, then this module's own on top
+        double ms = Jitter.ms(base) + r.nextGaussian() * jitter.get();
         ms = Math.max(1000.0 / hi, Math.min(base * 2.5, ms)); // no faster than the high end, no wild pause either
         return (long) (ms * 1e6);
     }

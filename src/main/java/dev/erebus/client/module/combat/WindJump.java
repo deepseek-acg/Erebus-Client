@@ -1,6 +1,7 @@
 package dev.erebus.client.module.combat;
 
 import dev.erebus.client.input.InputSim;
+import dev.erebus.client.input.Jitter;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
 import dev.erebus.client.module.render.Freecam;
@@ -119,7 +120,7 @@ public final class WindJump extends Module {
         }
         // the charge bursts on its lead-th step, this tick counting as the first: the tick to jump is one before that
         // (the blast has to land on a jump that is already in the air), less the Timing lead.
-        int at = lead - 1 - timing.intValue();
+        int at = lead - 1 - Jitter.ticks(timing.intValue());
         if (at > 0) {
             dueIn = at - 1; // counted from the next tick
             why = String.format(Locale.ROOT, "jump in %d", at);

@@ -43,6 +43,9 @@ public final class ErebusClient implements ClientModInitializer {
         });
 
         ClientTickEvents.START_CLIENT_TICK.register(mc -> {
+            // a module's inventory input still waiting for its sub-tick moment goes out before anything reads the
+            // inventory again, however few frames there were since the last tick
+            dev.erebus.client.input.Jitter.flush();
             // from here on, an attack click a macro or a module queues is counted as simulated, not the player's own
             InputSim.beginTick();
             // the tick the terminal's module recordings (crystal rec, anchor rec, ...) stamp their lines with

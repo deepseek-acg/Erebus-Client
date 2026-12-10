@@ -1,6 +1,7 @@
 package dev.erebus.client.module.combat;
 
 import dev.erebus.client.input.InputLock;
+import dev.erebus.client.input.Jitter;
 import dev.erebus.client.input.MouseSim;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
@@ -56,6 +57,8 @@ public final class AimAssist extends Module {
     private final BoolSetting throughWalls;
     private final BoolSetting sticky;
     private final NumberSetting switchDelay;
+    /** Switch delay with the sub-tick jitter, rolled once per switch. */
+    private final Jitter.Held switchRoll = new Jitter.Held();
     // aim
     private final ModeSetting aimAt;
     private final NumberSetting prediction;
@@ -254,7 +257,7 @@ public final class AimAssist extends Module {
                 best = le;
             }
         }
-        if (best != target && (target == null || now - switchedAt >= switchDelay.get())) {
+        if (best != target && (target == null || now - switchedAt >= switchRoll.ms(switchDelay.get(), switchedAt))) {
             target = best;
             switchedAt = now;
             acquiredAt = System.nanoTime();

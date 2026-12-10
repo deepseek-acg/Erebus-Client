@@ -1,6 +1,7 @@
 package dev.erebus.client.module.combat;
 
 import dev.erebus.client.input.InputSim;
+import dev.erebus.client.input.Jitter;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
 import dev.erebus.client.module.render.Freecam;
@@ -68,7 +69,7 @@ public final class JumpReset extends Module {
         m.lastKnock = motion;
         if (ThreadLocalRandom.current().nextDouble() * 100 >= m.chance.get()) return;
         int lo = m.delay.lowInt(), hi = m.delay.highInt();
-        m.dueIn = lo + (hi > lo ? ThreadLocalRandom.current().nextInt(hi - lo + 1) : 0);
+        m.dueIn = Jitter.ticks(lo + (hi > lo ? ThreadLocalRandom.current().nextInt(hi - lo + 1) : 0));
     }
 
     @Override

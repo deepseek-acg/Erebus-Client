@@ -3,6 +3,7 @@ package dev.erebus.client.module.combat;
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
+import dev.erebus.client.input.Jitter;
 import dev.erebus.client.input.MouseSim;
 import dev.erebus.client.mixin.KeyMappingAccess;
 import dev.erebus.client.mixin.MinecraftAccess;
@@ -163,7 +164,7 @@ public final class AttributeSwap extends Module {
         InputSim.selectSlot(slot); // the game handles the pick before the attack click in this same input step
         swaps++;
         why = null;
-        wait = Math.max(1, backAfter.intValue());
+        wait = Math.max(1, Jitter.ticks(backAfter.intValue()));
         stage = Stage.BACK;
     }
 

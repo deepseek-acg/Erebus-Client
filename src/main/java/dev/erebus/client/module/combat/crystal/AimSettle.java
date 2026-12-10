@@ -22,10 +22,18 @@ public final class AimSettle {
     public static final double TOLERANCE = 0.75;
 
     private int ticks;
+    /** Bumped each time the count starts over, so a jittered settle time can be rolled once per settle. */
+    private int epoch;
 
     /** One tick's observation, at the start of the tick: at the view, or not. Not at the view starts the count over. */
     public void tick(boolean atView) {
+        if (!atView && ticks > 0) epoch++;
         ticks = atView ? Math.min(ticks + 1, 1_000_000) : 0;
+    }
+
+    /** Which settle this is: it changes whenever the count starts over. */
+    public int epoch() {
+        return epoch;
     }
 
     /**
@@ -39,6 +47,7 @@ public final class AimSettle {
     /** A new spot, view or engagement: the count belongs to the old one. */
     public void reset() {
         ticks = 0;
+        epoch++;
     }
 
     /**

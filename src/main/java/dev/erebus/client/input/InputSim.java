@@ -129,15 +129,43 @@ public final class InputSim {
      * Presses and lets go of a binding's key through the game's own key or mouse-button handler, so an open screen
      * gets it exactly as if it came from the keyboard or mouse (the inventory's swap-to-offhand and number keys work
      * on the hovered slot). False if the binding has no key.
+     *
+     * <p>The press goes out a sub-tick moment later ({@link Jitter#screen}), after any of this tick's earlier cursor
+     * moves and presses and before the next tick.
      */
     public static boolean pressInScreen(KeyMapping mapping) {
         InputConstants.Key key = KeyBindingHelper.getBoundKeyOf(mapping);
         if (key == null || key.equals(InputConstants.UNKNOWN)) return false;
-        simulating++; // the module's own press: SlotGuard holds back only the player's
+        Jitter.screen(() -> {
+            simulating++; // the module's own press: SlotGuard holds back only the player's
+            try {
+                pressNow(key);
+            } finally {
+                simulating--; // a nested press (one that synchronously causes another) must not clear the outer one
+            }
+        });
+        return true;
+    }
+
+    /**
+     * Closes the open screen the way the player would, with the inventory key, or directly when that key is unbound.
+     * The module's screen input still waiting for its sub-tick moment goes out first ({@link Jitter#flush}), so the
+     * screen never closes under a press meant for it, and the screen is shut by the time this returns, so what the
+     * module does next (the slot back, the keys still held) sees it closed.
+     */
+    public static void closeScreen() {
+        Jitter.flush();
+        if (mc().screen == null) return;
+        InputConstants.Key key = KeyBindingHelper.getBoundKeyOf(mc().options.keyInventory);
+        if (key == null || key.equals(InputConstants.UNKNOWN)) {
+            mc().screen.onClose();
+            return;
+        }
+        simulating++;
         try {
-            return pressNow(key);
+            pressNow(key);
         } finally {
-            simulating--; // a nested press (one that synchronously causes another) must not clear the outer one
+            simulating--;
         }
     }
 
@@ -175,9 +203,15 @@ public final class InputSim {
 
     /**
      * Moves the mouse cursor to a point in GUI coordinates: the real cursor is moved, and the game is told the way a
-     * mouse movement tells it (so the screen sees the new position at once).
+     * mouse movement tells it (so the screen sees the new position at once). With a screen open, the move waits for
+     * its sub-tick moment like a key press does.
      */
     public static void moveCursorGui(double gx, double gy) {
+        // in step with the module's presses: a move given after a press goes out after it, both a sub-tick moment later
+        Jitter.screen(() -> moveCursorNow(gx, gy));
+    }
+
+    private static void moveCursorNow(double gx, double gy) {
         var w = mc().getWindow();
         double x = gx * w.getScreenWidth() / w.getGuiScaledWidth(), y = gy * w.getScreenHeight() / w.getGuiScaledHeight();
         CursorLock.moved(x, y); // a locked cursor follows the module that put it there, not the player

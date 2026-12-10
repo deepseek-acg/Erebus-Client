@@ -3,6 +3,7 @@ package dev.erebus.client.module.combat;
 import dev.erebus.client.LegacyMode;
 import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
+import dev.erebus.client.input.Jitter;
 import dev.erebus.client.input.MouseSim;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
@@ -101,6 +102,8 @@ public final class TriggerBot extends Module {
     private int gapTicks;
     /** Ticks spent holding a click for a crit this airtime; the hold gives up after Crit wait. */
     private int critWaitTicks;
+    /** Crit wait with the sub-tick jitter, rolled again each time the hold starts over. */
+    private int critWaitLimit = -1, critWaitBase;
     private String why;
     /** The last target and the tick the crosshair left them, so a flicker off and back doesn't re-roll the reaction. */
     private LivingEntity lostTarget;
@@ -207,7 +210,7 @@ public final class TriggerBot extends Module {
         rerollAt = 0;
         gapTicks = 0;
         lostTarget = null;
-        critWaitTicks = 0;
+        resetCritWait();
         why = null;
     }
 
@@ -232,7 +235,7 @@ public final class TriggerBot extends Module {
             forget();
             return;
         }
-        if (mc.player.onGround()) critWaitTicks = 0; // only landing starts a new hold over
+        if (mc.player.onGround()) resetCritWait(); // only landing starts a new hold over
         long now = System.nanoTime();
         if (gapTicks > 0) {
             gapTicks--;
@@ -271,7 +274,7 @@ public final class TriggerBot extends Module {
             boolean back = aim == lostTarget && mc.player.tickCount - lostTick <= REACQUIRE_TICKS;
             target = aim;
             if (!back) {
-                critWaitTicks = 0; // and a fresh crit hold: the last one was for the opponent before them
+                resetCritWait(); // and a fresh crit hold: the last one was for the opponent before them
                 if (entered && aimedAt(aim)) enter(now); // walking into the range under the crosshair: no reaction wait
                 else roll(now); // someone new under the crosshair: a fresh reaction time and a fresh shot
             }
@@ -328,7 +331,7 @@ public final class TriggerBot extends Module {
             // holding (a rolled early swing at someone just past your reach did, because `||` bound looser than `&&`).
             case EARLY -> (onAim && !holdingCrit()
                     && (mc.player.onGround() || !waitForCrit.get() || charge() > CHARGED
-                            || !critPossible() || critWaitTicks >= critWait.intValue() || comboed())
+                            || !critPossible() || critWaitTicks >= critWaitLimit() || comboed())
                     && !ShieldBreaker.busyWith(aim) // the shield would eat it: the axe hit comes first
                     && HitSelect.allows(aim, false)) // Hit Select holds it: wait rather than spend the click
                     || (freeSwing() && aimOff <= 0 && !holdingCrit() && HitSelect.allows(aim, false));
@@ -342,8 +345,22 @@ public final class TriggerBot extends Module {
             why = "bind attack";
             return;
         }
-        gapTicks = clickGap.intValue(); // a swing at nothing while left click is held is waited out in ready()
+        gapTicks = Jitter.ticks(clickGap.intValue()); // a swing at nothing while left click is held is waited out in ready()
         roll(System.nanoTime());
+    }
+
+    /** Starts the crit hold over, with a fresh roll of Crit wait's sub-tick jitter. */
+    private void resetCritWait() {
+        // on the ground this is asked every tick: one roll per hold, not one per tick
+        if (critWaitTicks == 0 && critWaitLimit >= 0 && critWaitBase == critWait.intValue()) return;
+        critWaitTicks = 0;
+        critWaitBase = critWait.intValue();
+        critWaitLimit = Jitter.ticks(critWaitBase);
+    }
+
+    /** Crit wait as rolled for this hold (the setting itself before the first roll). */
+    private int critWaitLimit() {
+        return critWaitLimit < 0 ? critWait.intValue() : critWaitLimit;
     }
 
     /** Rolls the next click's kind and its reaction time. */
@@ -353,8 +370,8 @@ public final class TriggerBot extends Module {
         shot = x < miss ? Shot.MISS : x < miss + early ? Shot.EARLY : Shot.HIT;
         double lo = reaction.low(), hi = reaction.high();
         double ms = lo + ThreadLocalRandom.current().nextDouble() * (hi - lo);
-        dueAt = now + (long) (ms * 1_000_000L);
-        rerollAt = dueAt + (long) (Math.max(0, missWait.get()) * 1_000_000L);
+        dueAt = now + (long) (Jitter.ms(ms) * 1_000_000L);
+        rerollAt = dueAt + (long) (Jitter.ms(Math.max(0, missWait.get())) * 1_000_000L);
         why = null;
     }
 
@@ -551,7 +568,7 @@ public final class TriggerBot extends Module {
     private boolean holdingCrit() {
         if (AutoPCrit.waiting()) return true; // Auto P Crit has this fall's click: don't spend the charge on the way up
         return waitForCrit.get() && shot != Shot.MISS && !mc.player.onGround() && !comboed()
-                && critWaitTicks < critWait.intValue() && critPossible() && !critNow() && stillInReachAtFall();
+                && critWaitTicks < critWaitLimit() && critPossible() && !critNow() && stillInReachAtFall();
     }
 
     /**

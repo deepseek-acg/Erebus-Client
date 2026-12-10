@@ -3,6 +3,7 @@ package dev.erebus.client.module.combat;
 import dev.erebus.client.input.HeldView;
 import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
+import dev.erebus.client.input.Jitter;
 import dev.erebus.client.input.MouseSim;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
@@ -109,6 +110,8 @@ public final class AutoPearlCatch extends Module {
     private static final float UP_PITCH = -90f;
 
     private final NumberSetting chargeDelay;
+    /** This catch's Charge delay, with its sub-tick jitter. */
+    private int chargeRoll;
     private final RangeSetting turnSpeed;
     private final BoolSetting keepView;
     private final BoolSetting swapBack;
@@ -190,6 +193,9 @@ public final class AutoPearlCatch extends Module {
     @Override
     protected void onEnable() {
         reset();
+        // Charge delay with the sub-tick jitter, rolled once per catch: the lean before the throw and the charge after
+        // it are both planned for the same delay
+        chargeRoll = Jitter.ticks(chargeDelay.intValue());
         if (mc.player == null || mc.level == null) { // restored from the config at startup
             setEnabled(false, false);
             return;
@@ -345,7 +351,7 @@ public final class AutoPearlCatch extends Module {
         // still go straight up and the camera needn't turn (a turned yaw would turn your run with it)
         // (where you will be when the charge goes out comes from your keys and speed, not your speed alone: a sprint
         // still picking up, a stop or a jump moves the charge's start, and the lean has to follow it)
-        int delay = chargeDelay.intValue();
+        int delay = chargeRoll;
         Self[] self = predictSelf(delay);
         Self me = self[0], then = self[delay];
         List<Entity> around = nearbyBlockers();
@@ -424,7 +430,7 @@ public final class AutoPearlCatch extends Module {
             fail("the pearl landed before the charge");
             return;
         }
-        int delay = chargeDelay.intValue();
+        int delay = chargeRoll;
         // the use click carries the view the camera has when the tick starts, so a turn aimed at this tick's plan
         // lands a tick late, on a pearl that has moved on (after a stop, every tick's view was the tick before's
         // plan and none caught): the camera is turned for the tick the charge will go out on instead, with the pearl

@@ -4,6 +4,7 @@ import dev.erebus.client.input.Crosshair;
 import dev.erebus.client.input.CursorLock;
 import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
+import dev.erebus.client.input.Jitter;
 import dev.erebus.client.input.MouseSim;
 import dev.erebus.client.input.SlotGuard;
 import dev.erebus.client.mixin.ContainerScreenAccess;
@@ -717,7 +718,7 @@ public final class AutoPot extends Module {
     private void closing() {
         if (--wait > 0 && mc.screen instanceof InventoryScreen) return;
         if (openedByUs && mc.screen instanceof InventoryScreen) {
-            if (!InputSim.pressInScreen(mc.options.keyInventory) && mc.screen != null) mc.screen.onClose();
+            InputSim.closeScreen();
             KeyMapping.setAll(); // pick up the keys you're still holding (a screen lets go of them all)
         }
         openedByUs = false;
@@ -868,7 +869,7 @@ public final class AutoPot extends Module {
             sneaking = false;
         }
         if (openedByUs && mc.screen instanceof InventoryScreen) {
-            if (!InputSim.pressInScreen(mc.options.keyInventory) && mc.screen != null) mc.screen.onClose();
+            InputSim.closeScreen();
             KeyMapping.setAll();
         }
         openedByUs = false;
@@ -1063,9 +1064,9 @@ public final class AutoPot extends Module {
         return null;
     }
 
-    /** A Gaussian time in a range's milliseconds. */
+    /** A Gaussian time in a range's milliseconds, with the client-wide sub-tick jitter on top. */
     private static double gaussMs(RangeSetting r) {
-        return PotMath.gaussianIn(r.low(), r.high(), ThreadLocalRandom.current().nextGaussian());
+        return Jitter.ms(PotMath.gaussianIn(r.low(), r.high(), ThreadLocalRandom.current().nextGaussian()));
     }
 
     /** A Gaussian time in a range, as game ticks rounded at random. */

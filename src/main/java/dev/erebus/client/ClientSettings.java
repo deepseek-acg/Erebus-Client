@@ -37,6 +37,20 @@ public final class ClientSettings {
             + "module is set to. Record one under Camera style on the Client page first; it is kept on this computer only.",
             "Off", "Off", "Recorded").personal();
 
+    // ---- Timing: the sub-tick jitter on every module's and macro's timings (see input.Jitter)
+    public final BoolSetting timingJitter = new BoolSetting("Timing jitter",
+            "Every time a module or a macro waits (a delay, a reaction, a pause, how long a key stays down), the time it was "
+            + "set to is moved a little at random, finer than a game tick, the way a person never hits the same moment twice. "
+            + "In an open inventory the presses themselves go out at a random point between ticks.", true);
+    public final NumberSetting jitterSpread = new NumberSetting("Jitter spread",
+            "How much a time moves: one standard deviation of the noise. A game tick is 50 ms, so the default shifts a "
+            + "delay by a tick now and then and leaves its average where it was set; the noise never goes past 2.5 of these.",
+            10, 1, 20, 1).unit(" ms");
+
+    {
+        jitterSpread.visibleWhen(timingJitter::get);
+    }
+
     // ---- World tags: the labels floating over finds, spots, players and waypoints
     public final NumberSetting tagSize = new NumberSetting("Tag size",
             "How big the labels floating in the world are (finds, lights, activity, players, waypoints). Each module that draws them "
@@ -107,6 +121,11 @@ public final class ClientSettings {
         return List.of(cameraStyle);
     }
 
+    /** The timing jitter every module and macro goes through. */
+    public List<Setting<?>> timingSettings() {
+        return List.of(timingJitter, jitterSpread);
+    }
+
     public List<Setting<?>> tagSettings() {
         return List.of(tagSize, tagOpacity, tagShrink, tagCrosshairFade, tagDetails);
     }
@@ -116,6 +135,7 @@ public final class ClientSettings {
         List<Setting<?>> l = new java.util.ArrayList<>(interfaceSettings());
         l.addAll(messageSettings());
         l.addAll(cameraSettings());
+        l.addAll(timingSettings());
         l.addAll(macroSettings());
         l.addAll(shareSettings());
         l.addAll(tagSettings());

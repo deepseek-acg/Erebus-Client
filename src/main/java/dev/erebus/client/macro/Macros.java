@@ -11,6 +11,7 @@ import dev.erebus.client.Erebus;
 import dev.erebus.client.input.Crosshair;
 import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
+import dev.erebus.client.input.Jitter;
 import dev.erebus.client.module.Module;
 import dev.erebus.client.notify.Notifications;
 import dev.erebus.client.setting.BoolSetting;
@@ -559,7 +560,7 @@ public final class Macros {
         Step s = f.steps.get(f.at++);
         if (s == null || s.kind == null) return;
         switch (s.kind) {
-            case WAIT -> r.wait = waitTicks(s);
+            case WAIT -> r.wait = Jitter.ticks(waitTicks(s)); // plus the client-wide sub-tick jitter
             case IF -> {
                 if (holds(s.when)) r.stack.push(new Frame(s.steps, null, null));
             }

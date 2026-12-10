@@ -5,6 +5,7 @@ import dev.erebus.client.debug.Trace;
 import dev.erebus.client.input.Crosshair;
 import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
+import dev.erebus.client.input.Jitter;
 import dev.erebus.client.input.MouseSim;
 import dev.erebus.client.mixin.FireworkRocketAccess;
 import dev.erebus.client.module.Category;
@@ -449,6 +450,8 @@ public final class AutoMace extends Module implements Debuggable {
         }
         watchLooks();
         if (!mc.player.isFallFlying()) releaseRefused = false; // a glide that ended is a fresh chance
+        if (mc.player.isFallFlying() && !wasGliding) glideNo++; // a new glide: Release early's jitter is rolled again
+        wasGliding = mc.player.isFallFlying();
         checkSwing(); // the server's word on the last swing, before anything new goes out
         switch (stage) {
             case IDLE -> idle();
@@ -694,7 +697,7 @@ public final class AutoMace extends Module implements Debuggable {
 
     /** The ticks this run waits before the old slot goes back: a new draw every hit, so it isn't the same tick each time. */
     private int swapBackTicks() {
-        return MaceTiming.swapBack(backDelay.lowInt(), backDelay.highInt(), ThreadLocalRandom.current().nextDouble());
+        return Jitter.ticks(MaceTiming.swapBack(backDelay.lowInt(), backDelay.highInt(), ThreadLocalRandom.current().nextDouble()));
     }
 
     /** The tick after the hit: a chain stays on the mace for the fall the burst gives; anything else gives the slot back. */
@@ -794,9 +797,15 @@ public final class AutoMace extends Module implements Debuggable {
                 rocketBoost(), targetFloor(t));
     }
 
+    /** Glides seen so far, and whether the last tick was one: the key Release early's jitter is held by. */
+    private int glideNo;
+    private boolean wasGliding;
+    private final Jitter.Held releaseRoll = new Jitter.Held();
+
     /** Ticks a glide still lasts after the wing swap goes out: the server's answer, plus Release early's margin. */
     private int glideTicks() {
-        return pingTicks() + 1 + releaseEarly.intValue();
+        // Release early with the sub-tick jitter, held for the whole glide so the plan doesn't flicker tick to tick
+        return pingTicks() + 1 + releaseRoll.ticks(releaseEarly.intValue(), glideNo);
     }
 
     /**
@@ -1389,7 +1398,7 @@ public final class AutoMace extends Module implements Debuggable {
         }
         if (aimFrom == 0) {
             double ms = reaction.get() * (0.8 + 0.4 * ThreadLocalRandom.current().nextDouble());
-            aimFrom = System.currentTimeMillis() + Math.round(ms);
+            aimFrom = System.currentTimeMillis() + Math.round(Jitter.ms(ms));
         }
     }
 
