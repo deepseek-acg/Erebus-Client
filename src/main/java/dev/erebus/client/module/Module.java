@@ -259,6 +259,14 @@ public abstract class Module {
     protected void onDisable() {
     }
 
+    /**
+     * Whether this module runs once when turned on and then turns itself off (Auto Safe Anchor, Auto Pearl): turning it
+     * on is using it, so a module set can't hold it.
+     */
+    public final boolean oneShot() {
+        return !announcesToggle();
+    }
+
     /** Whether turning this module on or off shows a toast (one-shot modules report their own outcome instead). */
     protected boolean announcesToggle() {
         return true;

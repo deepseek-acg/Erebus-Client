@@ -82,6 +82,7 @@ public final class DashboardScreen extends UiScreen {
         themePage = new ThemePage(this);
         clientPages.add(themePage);
         clientPages.add(new ClientPage(this));
+        clientPages.add(new ModuleSetsPage(this));
         clientPages.add(new MacroEditorPage(this));
         clientPages.add(new SharePage(this));
         clientPages.add(new TerminalPage(this));

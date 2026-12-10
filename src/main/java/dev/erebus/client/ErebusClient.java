@@ -56,6 +56,8 @@ public final class ErebusClient implements ClientModInitializer {
             // the player's own macros first: the modules then see the keys a macro pressed or let go and may
             // override them, instead of a module's key press being undone by a macro later in the tick
             dev.erebus.client.macro.Macros.tick();
+            // auto detect's set switch goes before the modules' tick, so a module turned on runs from this tick
+            dev.erebus.client.sets.ModuleSets.tick();
             Erebus.modules().preTick();
         });
 

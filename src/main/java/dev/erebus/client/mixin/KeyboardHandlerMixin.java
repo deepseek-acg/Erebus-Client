@@ -27,6 +27,7 @@ public abstract class KeyboardHandlerMixin {
         if (action == GLFW.GLFW_PRESS && mc.screen == null && window == mc.getWindow().handle()) {
             Erebus.modules().onKey(event.key());
             dev.erebus.client.macro.Macros.onKey(event.key()); // the player's own macros, on their own keys
+            dev.erebus.client.sets.ModuleSets.onKey(event.key()); // the module sets' cycle key and each set's own key
         }
     }
 }
