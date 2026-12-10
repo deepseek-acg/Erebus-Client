@@ -95,6 +95,45 @@ class PearlCatchMathTest {
     }
 
     @Test
+    void aStopOnThePearlTakesTheLeanBack() {
+        // sprinting at 0.28 when the pearl goes out, then letting go: the pearl keeps the run and the charge doesn't,
+        // so no straight-up charge catches it and the charge will have to be aimed. Constant movement still leans the
+        // pearl forward, which only carries it further from where the stop leaves you
+        SelfMotion.Input sprint = new SelfMotion.Input(1, 0, 1, 0f, 0.13, 0.026, 0.6, false, true, 0.42, 0.08);
+        SelfMotion.Collide floor = (x, y, z, dx, dy, dz) -> new double[]{dx, y + dy < 0 ? -y : dy, dz};
+        SelfMotion.State running = SelfMotion.after(new SelfMotion.State(0, 0, 0, 0, -0.0784, 0, true, 0, 0, 0),
+                sprint, floor, 60);
+        SelfMotion.State then = SelfMotion.after(running, sprint.released(), floor, 3);
+        double mz = running.mz();
+        float kept = PearlCatchMath.leadPitch(80, 0, 0, mz, true, 0, 3, AIR);
+        float stopped = PearlCatchMath.leadPitch(80, 0, 0, mz, true, 0, 3, then.x() - running.x(), 80,
+                then.z() - running.z(), then.mx(), then.my(), then.mz(), true, AIR);
+        assertTrue(kept > -90f, "a run leans the pearl: " + kept);
+        assertEquals(-90f, stopped, 1e-6, "a stop doesn't");
+    }
+
+    @Test
+    void aSlowPearlAfterAStopStillHasACatch() {
+        // logged in the game: a stop right after the pearl went out, the pearl 8 blocks up and slowing. Aimed exactly
+        // at it, every tick's meeting lets it slip between two ticks of the charge; lines to its later points catch
+        PearlCatchMath.Pearl p = new PearlCatchMath.Pearl(-113.574, -50.413, 9.165, -0.0120, 1.2369, 0.2773);
+        PearlCatchMath.Plan plan = PearlCatchMath.solve(p, -113.5, -58.380, 7.787, 0, 0, 0.007, true, 0f, AIR);
+        assertNotNull(plan, "a catch exists");
+        assertTrue(plan.chance() >= PearlCatchMath.FAIR, "chance " + plan.chance());
+    }
+
+    @Test
+    void aPearlStepsBackToWhereItWas() {
+        PearlCatchMath.Pearl p = thrown(0, -88, 0, 0, 0.2, true, 80, 4);
+        PearlCatchMath.Pearl back = p.step().back();
+        assertEquals(p.x(), back.x(), 1e-9);
+        assertEquals(p.y(), back.y(), 1e-9);
+        assertEquals(p.z(), back.z(), 1e-9);
+        assertEquals(p.vy(), back.vy(), 1e-9);
+        assertEquals(p.vz(), back.vz(), 1e-9);
+    }
+
+    @Test
     void aRunningChargeLeansAlongTheViewInsteadOfTurningIt() {
         // sprinting along +z (yaw 0) with an unleaned pearl five ticks out: the drag has left the pearl behind
         PearlCatchMath.Pearl p = thrown(0, -90, 0, 0, 0.28, true, 80, 5);
