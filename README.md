@@ -389,9 +389,10 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 | X-Ray | Render | Shows only ores, spawners, storage and the blocks you pick; dims ores that are probably fakes on anti-xray servers and outlines the real ones; shades caves, lava and water. Ported from Nyx. |
 | Auto Sprint | Movement | Holds the sprint key for you, so you sprint whenever the game lets you. Works with toggle sprint; optional food saver and swim switch. |
 | Elytra Fly | Movement | Flies your elytra to a goal, around an area or along a path planned on the map (M), holding a height over the ground, firing fireworks from your hotbar, and turning the camera through your own mouse settings in one smooth, eased turn. |
+| Auto Clutch | Movement | Saves you from fall damage with what's in your hotbar: a water bucket (picked back up), powder snow, a slime block, a hay bale or honey block, or an ender pearl thrown down when nothing else can go down in time. Follows your fall to the ground, acts on falls past the damage you set (**Min damage**) or any that would kill you, and uses real input: number keys, a visible turn of the camera and use clicks. |
 | XP Optimizer | Player | Throws experience bottles with a human click rhythm (wandering click speed, Gaussian jitter) and stops as soon as the XP on its way will finish repairing your mending gear. Hold right-click, or bind it to throw until repaired and turn off. |
 | Auto Totem | Combat | Keeps a totem in your offhand with a random, ping-adjusted delay, by real key presses and cursor moves; Smart mode reacts to crystals, anchors, beds, falls and maces, not just low health. Ported from Nyx. |
-| Anti D-Tap | Combat | Keeps a totem in a hotbar slot and picks it when an opponent is about to land a crystal on you (one already in their reach, or one they are aiming to place on a nearby base), holds it through the danger and puts your slot back. Restocks the slot from your inventory when it is safe; real hotbar and inventory input. |
+| Anti D-Tap | Combat | Keeps a totem in a hotbar slot and picks it when an opponent is about to land a crystal on you (one already in their reach, or one they are aiming to place on a nearby base), and after a pop or a hit that leaves you one more from a pop, for the double pop's second crystal. With a totem in your offhand it picks for a blast that would pop you: the hand's totem pops first, so the offhand one is left. Holds it through the danger and puts your slot back. Restocks the slot from your inventory when it is safe; real hotbar and inventory input. |
 | Auto Pot | Combat | Throws splash potions at your feet: Instant Health at a health threshold and the buffs you pick before they run out. Looks down by mouse movement, throws with use clicks, then puts the view and slot back; brings potions from the inventory into the hotbar. Gaussian timing and chance rolls throughout. |
 | Auto Safe Anchor | Combat | One press: places a respawn anchor where you look, charges it, puts a shield block between you and the blast, detonates it, then turns off. Hold the key to spam anchors instead: no shield, and Anti suicide is ignored. Ported from Mist. |
 | Crystal Aura | Combat | Places and breaks end crystals on nearby opponents from one view per spot, predicting where the server will have them when each click lands and timing breaks around their hurt time (double pops). Remove on hit places the next crystal without waiting for the server. |
@@ -411,7 +412,7 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 | W Tap | Combat | Taps W after your hit to reset your sprint, so your next hit has a sprinting hit's knockback. A chance decides whether a hit taps (60% by default), so it doesn't tap on every click. Adjustable tap delay and hold with Gaussian jitter; optional S tap steps back after close hits; only after a sprint hit, holding forward and on the ground. |
 | Jump Reset | Combat | Jumps on the tick a hit knocks you back while you sprint at the attacker: the sprint jump's push towards them cancels about half the knockback. Adjustable chance and delay; skips jumps that would only send you further. |
 | Shield Breaker | Combat | When the player you aim at raises a shield towards you, swaps to the axe in your hotbar, hits once to disable it for 5 seconds, and swaps back. Real hotbar and attack key presses. |
-| Auto Shield | Combat | Raises your shield before a mace smash or an elytra mace dive lands on you, early enough for the shield's 5-tick raise and your ping, and turns you to face an attacker coming from the side or behind. Real use key, hotbar keys and mouse movement. |
+| Auto Shield | Combat | Raises your shield before a mace smash or an elytra mace dive lands on you, early enough for the shield's 5-tick raise and your ping, and looks at the attacker the whole time so the shield faces them when they swing. Counts a Lunge spear or an elytra closing fast from out of range. Real use key, hotbar keys and mouse movement. |
 | Hit Select | Combat | Holds back attack clicks that would be wasted: a hit into the hurt window your own last hit opened (ignored by the server, but it still resets your sprint) or an uncharged hit; remembers the window for each opponent; optionally lets them swing first in a new trade or waits for the sprint to come back so the hit is a sprint hit. A held click goes out the moment the hold ends, at the same opponent. Covers your clicks and the other combat modules'. |
 | Auto Clicker | Combat | Clicks attack for you while you hold left click, at a click speed that wanders between two values with Gaussian jitter on every gap; only clicks while the game's crosshair is on an entity, so it never spends your charge or the game's post-miss pause, leaves block breaking to the game and stands down while Trigger Bot has a target (with Pause for Trigger Bot on). Preemptive (on) holds a click for an opponent who is still closing in, so it goes out the tick they come into reach with the weapon left charging. On the **legacy side** it clicks for a 1.8 server, where every click is a full hit. |
 | Anchor Aura | Combat | Runs the same sequence by itself at whichever nearby spot hurts an opponent most, never inside anyone's hitbox and never at a spot that could kill you. Steps aside when you draw a weapon (until your hit) and while Auto Safe Anchor is working from a held key. Ported from Mist. |
@@ -464,7 +465,7 @@ test. The HUD's module list is rebuilt once a tick instead of every frame.
 ## Combat modules and simulated input
 
 Auto Safe Anchor, Anchor Aura, Crystal Aura, Crystal Guard, Auto Pearl, Auto Pearl Catch, Auto Hit Crystal, Auto Pot, Anti D-Tap, Aim Assist, Aim Lock, Trigger Bot, Auto P Crit, Auto Mace, Auto Stun Slam, Auto Shield, Attribute Swap, Spear Swap, Wind Jump, W Tap,
-Auto Clicker, Hit Select and Auto Sprint never build
+Auto Clicker, Hit Select, Auto Sprint and Auto Clutch never build
 interactions or packets themselves. Almost everything they do is simulated input that the game then handles exactly like a
 player's:
 
@@ -627,11 +628,15 @@ a packet can reach the server anywhere in a tick, and a break a tick early only 
 
 **Hole fights.** Against an opponent in a 1×1 hole (blast-proof blocks on all four sides of their feet)
 only the top of the body is open to a crystal, so through Protection IV netherite even the best spot does
-about 3 a blast. **Hole min damage** (2) replaces Min damage there when it is lower; otherwise every spot
-would be turned down. Where they'll be is worked out against the walls too: a knock-up into the side of
-the hole stops at the wall instead of carrying them through it. In a test (a hit from the next hole over,
-netherite, about 60 ms ping) each hit was followed by two full crystals about 11 ticks apart, with no
-blast lost to hurt time, in 6 hits of 6.
+about 3 a blast. **Hole min damage** (2) replaces Min damage there when it is lower, but only for a blast
+that goes off while your hit has them up in the air; otherwise every such spot would be turned down. Standing
+in the hole (or in a surround on open ground, which is the same four walls) they get Min damage like anyone
+else: a hit lifts no one far in a hole, every blast lands after the hit's hurt time once they are back down,
+and a crystal there buys about a heart. Where they'll be is worked out against the walls too: a knock-up into
+the side of the hole stops at the wall instead of carrying them through it. In a test (a bot in a surround at
+your level, netherite, about 240 ms round trip, a hit every 1.2 s) six hits spent no crystals, where before
+each hit spent one (and sometimes an obsidian) for 1.8 to 2.8 damage; on open ground each hit still drew one
+crystal for 15 to 18.
 
 **Changing the speed.** **Speed** (Normal by default) is one setting for how fast it crystals: it sets
 Break reaction, Settle time, Wait out hurt time and Turn speed together. Gentle, Normal, Fast and Max;
@@ -725,7 +730,7 @@ by default, the high end easing to the low end); **Switch back to pearl**
 | --- | --- |
 | Activation | **Activation** (After a hit; or Always, Hold key), **Hold key**, **Hit window** (15 ticks), **Require weapon** (on), **Pause on use key** (on), **Yield to mouse** (on), **Yield above** (15°) |
 | Targeting | **Target range** (8), **Priority** (Closest; or Lowest health, Most damage), **Ignore naked** (off), **Ignore names**, **Target mobs** (off), **Target creative** (off) |
-| Damage | **Min damage** (6), **Hole min damage** (2: against an opponent in a 1×1 hole, when lower than Min damage), **Max self damage** (10), **Anti suicide** (on), **Safety margin** (2), **Lethal override** (on: a spot that kills or pops them may be under Min damage) |
+| Damage | **Min damage** (6), **Hole min damage** (2: against an opponent in a 1×1 hole or surround whom your hit has in the air, when lower than Min damage), **Max self damage** (10), **Anti suicide** (on), **Safety margin** (2), **Lethal override** (on: a spot that kills or pops them may be under Min damage) |
 | Spot | **Switch if better by** (5), **Max turn** (75°: new spots needing a bigger turn are skipped), **Place obsidian** (After a hit: one block for the opponent you hit, and a block whenever no existing obsidian or bedrock gives a usable spot; Never; When needed: also when a new block would do clearly better than the existing ones), **Obsidian limit** (3 per 10 s for blocks it places on its own; the hit's block isn't counted) |
 | Breaking | **Break** (Any: also crystals already standing near them; Own), **Anti weakness** (on), **Break attempts** (3), **Remove on hit** (on) |
 | Timing | **Speed** (Normal): one setting for how fast it crystals, which sets the four below. Gentle (break reaction 1–2, settle 1, turn 150–1200°/s, holds for hurt time), Normal (0–1, 0, 200–1800, holds), Fast (0, 0, 300–2600, holds), Max (0, 0, 400–3000, breaks every crystal at once). Changing one of the four by hand shows Custom. **Speed up key** / **Speed down key** (unbound) step the preset without the dashboard. **Break reaction** (0–1 ticks, random each time), **Settle time** (0; 1 is gentler on strict anticheats such as NoCheatPlus), **Wait out hurt time** (on; off breaks every crystal at once: more crystals, a little less damage each) |
@@ -1435,6 +1440,29 @@ Keeps a totem in your offhand, as you would by hand (ported from Nyx's Smarter A
   inventory closes: press 3 and you're holding the sword in slot 3 when it's over.
 - **Pop alerts** say how many totems are left.
 
+## Anti D-Tap
+
+A double pop (d-tap) is two crystals in a row: the first pops the totem in your offhand, the second comes
+the moment your hurt time is over, about 10 ticks later, and kills you before a refill gets there. Anti D-Tap
+keeps a second totem in a hotbar slot (**Totem slot**, 9) and picks it for that second crystal:
+
+- **The hand's totem pops first.** The game spends a totem in the main hand before the one in the offhand.
+  So with a totem in your offhand it picks the hotbar one for any blast that would pop you, and the offhand
+  one is still there for the next crystal. A blast that can't pop you is left alone then, so your hand stays
+  yours. With no totem in the offhand it picks at **Danger damage** (8) too.
+- **What it reacts to.** A crystal standing within an opponent's reach (at once), a base an opponent holding
+  a crystal is looking at (after **React**, 0 to 50 ms), and the follow-up: for 16 ticks after a pop of
+  yours, or after a hit that left you where one more like it would pop you (with an opponent holding a
+  crystal), it holds the totem whether or not anything shows the next crystal coming. A d-tap places and
+  hits the second crystal within a tick or two, too fast for a switch made when it shows up.
+- **Back to your slot** a few ticks after the danger has passed (**Switch back after**). A slot you pick
+  yourself is never undone.
+
+In a test at about 240 ms round trip, with Auto Totem off: two crystals 2 blocks away, each hit about 2 ticks
+after it appeared and 0.5 s apart, killed you 3 times of 3 before (the hotbar totem was never picked). Now you
+live through 5 of 5, and through every gap tried from 0.3 to 1.2 s. With the opponent looking at the base
+first, the hotbar totem is in your hand before the first crystal, and that one pops instead of the offhand's.
+
 ## Auto Pot
 
 Throws splash potions at your feet for you: Instant Health when your health gets low, and the buffs
@@ -1871,16 +1899,30 @@ been held for 5 ticks, though, so raising it when you see them arrive is too lat
 
 - Every tick it follows the players around you and keeps their **fall distance the way the server counts it**
   (falling adds to it, going up leaves it, the ground, water and ladders reset it, and a slow glide holds it at 1).
-- It plays each dive forward, under gravity for a faller and in a straight line for a glider, to the tick their reach
-  first touches you and how far they will have fallen by then. A dive that will smash you (more than 1.5 blocks of
+  Landing is read from the blocks under their feet as well as the game's on-ground flag for them, which can miss the
+  tick someone touches down between two hops: a player hopping next to you no longer adds up to a smash.
+- Its forecast stops at the ground: a dive that would land before it reaches you, or a hop played forward, ends there.
+- It plays each dive forward, under gravity for a faller (a lunge's or a wind charge's throw slowing in the air the way
+  the game slows it) and in a straight line for a glider, to the tick their reach first touches you and how far they
+  will have fallen by then. A dive that will smash you (more than 1.5 blocks of
   fall with a mace) raises the shield that many ticks ahead: the 5-tick raise, your ping both ways, the 3 ticks by
   which other players are shown late (their position comes every 2 ticks and is smoothed over 3), and **Extra lead**
   (1 tick) on top. Someone landing beside you, or a jump crit, doesn't count.
 - **Any faller** (on) also counts someone without a mace in hand, since one can be swapped to on the hit's own tick,
   once they will have fallen **Min fall** (4 blocks). **Gliders** (on) counts anyone diving at you on an elytra.
-- A shield blocks only hits from within 90 degrees of where you face (flat; someone straight above is always in front).
-  With **Face attacker** (on) the camera turns, at **Turn speed**, towards where they will be when they hit, if that is
-  more than 60 degrees off. With the use key down it also lifts the crosshair off a chest or door so it doesn't open.
+- **Fast approaches** (on). Someone coming in fast is only seen on course for you a few ticks late (later by your
+  ping), and by then the shield would be late too, so it doesn't wait for that. Someone in the air facing you with a
+  **Lunge** spear can jab it at nothing, be thrown at you (0.458 blocks a tick per level, flat, slowing in the air) and
+  swap to a mace for the hit; an elytra flyer heading your way (within 60 degrees, faster than 0.6 blocks a tick) can
+  turn straight at you at the speed they have. Each is played forward as if they did it now, and if that brings a
+  smash to you within the lead the shield needs, it goes up for them. On the ground, or facing away, they don't count.
+- A shield blocks only hits from within 90 degrees of where you face, measured flat from where they are on the server
+  when they swing. That isn't where you see them (they are shown late, and later by your ping), they may swing on any
+  tick from the first one in reach to the last before they land, and a diver nearly overhead switches sides with a
+  tenth of a block of drift. With **Face attacker** (on) the camera looks at them for as long as the shield is up for
+  them: the yaw on the middle of every tick they could swing from, re-aimed every tick so your own mouse can't pull the
+  shield off them, at **Turn speed**. **Look up at them** (on) also tilts the camera up to them, so you see them come.
+  With the use key down it also lifts the crosshair off a chest or door so it doesn't open.
 - With the shield in your offhand, the use key needs a main hand that does nothing on a right click (empty, a sword, a
   mace, a totem), so it switches to one if you hold an axe, food or a bow. With none in the offhand, **Hotbar shield**
   (on) picks the one in your hotbar. **Interrupt items** (on) lets it stop you eating or drawing a bow for it.
@@ -1907,6 +1949,20 @@ In a test with about 30 ms of ping, a player with a mace dropped 12 blocks onto 
 Without a shield 3 of 4 smashes landed for about 25 damage. With Auto Shield all 6 smashes hit the shield and none of
 them did damage. Dropped from 2 blocks behind, every smash that connected was blocked once the camera had turned (3 of
 3), and an elytra dive from behind that came off the wings over the last few blocks was blocked both times.
+
+At about 240 ms round trip, with the diver standing in view 16 blocks up before the drop:
+
+| Test | Result |
+|---|---|
+| Lunge III jab from 8 blocks out and 8 up, then a mace (the attacker's Auto Mace) | Blocked 6 of 6 with Fast approaches (0 of 6 without: the shield was still going up, about 21 damage each) |
+| Diver drifting over your head, coming down on the far side | Blocked every smash that connected; the shield was within 1–2 degrees of them while in reach (3–19 before) |
+| Side drop, straight drop, from behind | Every smash that connected was blocked |
+| You sweeping the mouse sideways at about 225 degrees a second through the dive | Blocked; the camera trails them by about 21 degrees at that sweep |
+| A Lunge spear holder hopping 3–9 blocks away, a mace holder hopping 1.5–2.5 blocks away | Never raised (the old forecast raised it for 7 ticks in one case) |
+
+The shield can't beat physics: a lunge jabbed within a few ticks of leaving the ground, at that ping, lands before any
+shield raised after they left the ground could block. Glider turns are covered by the tests in the code, not yet in
+game.
 
 ## Auto Stun Slam
 
@@ -2003,6 +2059,58 @@ be moving forward with enough food, and not using an item or sneaking), so it ne
 - Letting go of the key only stops a sprint from starting: one already running carries on until you stop moving
   forward, the same as when you let go of the key yourself. It pauses in screens and Freecam, and lets go of the key
   when turned off unless you're holding it yourself.
+
+## Auto Clutch
+
+Saves you from fall damage with what's in your hotbar. Every tick in the air it follows your fall to the ground: the
+blocks under your hitbox, your motion, gravity and air drag, and whether you're holding a movement key. It works out the
+damage the way the server will (the fall so far, the safe fall distance and fall damage attributes, Feather Falling,
+Protection, Resistance, and what you'll land on: water, powder snow and slime already save you, hay, honey and beds
+take some off). If the fall is worth saving, it picks a resource and the tick to use it on.
+
+- **When.** **Min damage** (2 hearts) is the smallest fall it acts on. **Always save lethal falls** (on) also takes any
+  fall that would kill you, whatever Min damage says, and takes the hands from another module for it (never from Auto
+  Totem). **Leave mace dives** (on) stays out while you hold a mace over another player: the smash resets your fall, and
+  turning the camera down would throw the dive away. A smash that misses is then not caught; turn it off if you'd rather.
+- **Resources, in this order.** **Water bucket** (not where water boils away, like the Nether), **Powder snow**,
+  **Slime block** (not while you hold sneak, which takes the bounce away) and **Hay and honey** (80% off, only when that
+  brings the fall under the line). Each goes down by clicking the top of the block you'll land on, which has to be
+  within your block reach (4.5 from the eye) while you're still above it. **Pick water back up** (on) fills the bucket
+  again from the water or powder snow after you land, following the source if you walk off it. Hotbar only: there is
+  no time to open the inventory in a fall.
+- **The reach window.** A fall gets faster each tick, up to about 3.9 blocks, and the ground is only in reach for the
+  last 2.9 blocks, so a long fall can skip past it. The forecast knows ahead which tick, if any, is in the window.
+  **Crouch for reach** (on) holds sneak on the way down for a bucket: the lower eye widens the window to 3.2 blocks. A
+  block also needs a block of room under you, so its window is smaller.
+- **Ender pearl** (on). When no tick will do, a pearl thrown up to 2 seconds before you land gets to the ground first
+  and teleports you there, for 5 damage (2.5 hearts, less with Feather Falling) and a few blocks to the side. It's only
+  spent when the fall would cost more and at least **Pearl at** (5 hearts), or the fall would kill you and the pearl
+  wouldn't. It goes 10 degrees off straight down on purpose: when the network bunches your movement up, the server can
+  move you below a pearl in the tick it's thrown, and one coming down your own column then lands on you and teleports
+  you in mid-air. The forecast follows the slanted throw to where it lands, and tries the other three directions if the
+  one you face lands somewhere worse.
+- **Falls the client doesn't know about.** A mace smash resets your fall on the server, and a wind charge's blast caps
+  the next landing's fall at the height it hit you, for 40 ticks on the ground and through any landing that costs
+  nothing. Neither tells the client, so the module reads both from the packets (the smash's 0.01 upward motion, the
+  blast's sound and push) and doesn't clutch a wind charge launch that won't hurt.
+- **The camera.** The view turns down to the spot by simulated mouse movement (**Turn speed**), starting about 12 ticks
+  before the click (2 seconds for a pearl), and turns back afterwards (**Look back**); the slot goes back too (**Swap
+  back**). A held use key is let go of first, since the game throws clicks away while you eat or block.
+
+Results at 240 ms round trip, Tester at full health with Health Boost so every fall could be measured:
+
+| Fall | Hotbar | Result |
+| --- | --- | --- |
+| 10 to 150 blocks | water bucket | 0 damage every time, bucket back each time |
+| 50 to 54 blocks, 12 heights a third of a block apart | water bucket | 12 of 12 saved |
+| 200 to 204 blocks (about 3.8 blocks a tick), 12 heights | water bucket | 11 of 12 saved (10 of 12 with Crouch for reach off) |
+| same 12 heights | water bucket and ender pearl | 12 of 12: the gap height took the pearl, 2.5 hearts |
+| 90 to 110 blocks, 8 falls | ender pearl | 8 of 8 at 2.5 hearts (thrown straight down, 2 of 10 landed on the thrower) |
+| 20 and 60 blocks | powder snow | 0 damage, bucket back |
+| 60 to 63 blocks, 10 heights | slime block | 6 of 10 saved (the smaller block window) |
+| 12 to 60 blocks, holding W | water bucket | 0 damage, bucket back after walking off |
+| wind charge launches, Min damage 0.5 | water bucket | never clutched, no damage |
+| 12 and 30 blocks at 20 health, Min damage 20 hearts | water bucket | 12 left alone (9 damage); 30 (lethal) saved |
 
 ## Elytra Fly
 

@@ -391,19 +391,23 @@ public final class SpotSearch {
         HurtWindow w = c.t.hurtWindow();
         Kind k = effectiveKind(needBlock, standing);
         boolean lift = c.t.liftLive(ctx.now());
-        float floor = damageFloor(c, ctx);
         // the exact rating breaks at the earliest click (inside the hurt window: only the excess over the sword's f) or
         // holds for the window's end (fresh, but later and wherever the knock-up has carried them by then). Each is
         // bounded with its own damage and its own timing, so a spot isn't rated as if it had both.
         int early = tm.earliestBreak();
-        float b = engine.calc().bound(center, engine.predict(c.t, early).feet(), p, hp, w, early);
+        Body atEarly = engine.predict(c.t, early);
+        float b = engine.calc().bound(center, atEarly.feet(), p, hp, w, early);
         double score = boundScore(b, hp, p, early, lift, k, c, ctx);
+        boolean aloft = atEarly.airborne();
         int free = w.freeClickTick();
         if (rules.waitOutHurt() && free > early && free - early <= MAX_HOLD) {
-            float held = engine.calc().bound(center, engine.predict(c.t, free).feet(), p, hp, w, free);
+            Body atFree = engine.predict(c.t, free);
+            float held = engine.calc().bound(center, atFree.feet(), p, hp, w, free);
             score = Math.max(score, boundScore(held, hp, p, free, lift, k, c, ctx));
             b = Math.max(b, held);
+            aloft |= atFree.airborne();
         }
+        float floor = damageFloor(c, ctx, aloft);
         boolean lethal = b > 0 && b >= hp;
         if (b < floor && !(rules.lethalOverride() && lethal)) return Reject.TOO_WEAK;
         c.boundScore = score;
@@ -474,11 +478,18 @@ public final class SpotSearch {
         return freeBlock ? 0 : OBSIDIAN_MARGIN;
     }
 
-    /** Search floor Min damage; keeping the current spot: half of it in a lift, two-thirds otherwise. */
-    private static float damageFloor(Cand c, SearchContext ctx) {
+    /**
+     * Search floor Min damage; keeping the current spot: half of it in a lift, two-thirds otherwise. {@code aloft}: the
+     * opponent is in the air at the blast, which is when Hole min damage may stand in for Min damage.
+     */
+    private static float damageFloor(Cand c, SearchContext ctx, boolean aloft) {
         float min = ctx.rules().minDamage();
-        // in a 1x1 hole the walls cap what any crystal can do; Min damage tuned for open ground would reject every spot
-        if (c.t.inHole()) min = Math.min(min, ctx.rules().holeMinDamage());
+        // In a 1x1 hole (or a surround on open ground) the walls cap what any crystal can do, about 2.5 through
+        // Protection IV netherite. That is worth a crystal only while a hit has them up out of it: standing in the hole
+        // a hit lifts no one far, every blast lands after the hit's hurt time once they are back down, and the low
+        // floor had the aura spending a crystal (often an obsidian too) on every hit for a heart. Standing there, Min
+        // damage rules as anywhere else.
+        if (aloft && c.t.inHole()) min = Math.min(min, ctx.rules().holeMinDamage());
         if (!c.current) return min;
         return c.t.liftLive(ctx.now()) ? 0.5f * min : 0.67f * min;
     }
@@ -550,9 +561,9 @@ public final class SpotSearch {
         BlockPos extraSolid = needBlock ? c.base : null;
         BreakTiming bt = breakTiming(c.t, p, center, tm.earliestBreak(), rules, extraSolid);
         Blast blast = bt.blast();
-        float floor = damageFloor(c, ctx);
+        Body tb = engine.predict(c.t, bt.clickTick());
+        float floor = damageFloor(c, ctx, tb.airborne());
         if (trace != null) {
-            Body tb = engine.predict(c.t, bt.clickTick());
             trace.accept("    rate " + c.base.toShortString() + " click+" + (bt.clickTick() - now) + " early+" + (tm.earliestBreak() - now)
                     + String.format(java.util.Locale.ROOT, " dmg=%.1f f=%.1f fresh=%s feet=%.2f,%.2f,%.2f", blast.damage(), blast.f(), blast.fresh(),
                     tb.feet().x, tb.feet().y, tb.feet().z));
