@@ -1,0 +1,360 @@
+package dev.erebus.client.module.combat;
+
+import dev.erebus.client.input.Crosshair;
+import dev.erebus.client.input.InputLock;
+import dev.erebus.client.input.InputSim;
+import dev.erebus.client.input.Jitter;
+import dev.erebus.client.input.MouseSim;
+import dev.erebus.client.module.Category;
+import dev.erebus.client.module.Module;
+import dev.erebus.client.module.render.Freecam;
+import dev.erebus.client.setting.BoolSetting;
+import dev.erebus.client.setting.NumberSetting;
+import dev.erebus.client.setting.RangeSetting;
+import net.minecraft.tags.ItemTags;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
+
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ThreadLocalRandom;
+
+/**
+ * Raises your shield against a mace smash or an elytra mace dive before it lands. Every tick it follows the players
+ * around you, keeps their fall distance the way the server counts it, and plays their dive forward ({@link ShieldMath}):
+ * when one will reach you with a smash in the next few ticks, the use key goes down with a shield in hand, early enough
+ * for the shield's 5-tick raise and your ping, and the camera turns to keep them inside its 90 degrees if they would
+ * hit it from the side. Once the threat is over it lets go after a short random wait.
+ *
+ * <p>Who counts as a threat: someone holding a mace who will have fallen more than 1.5 blocks when they reach you (a
+ * smash); with Any faller, also anyone falling further than Min fall, since a mace can be swapped to on the hit's own
+ * tick; with Gliders, anyone diving at you on an elytra, who can swap the wings off and smash at the last moment.
+ *
+ * <p>Real input only: the use key held down, the hotbar keys, and simulated mouse movement for the turn. A mace never
+ * disables a shield, so a shield that is up in time takes the whole smash (an axe does: see Shield Breaker for yours).
+ */
+public final class AutoShield extends Module {
+    /** How far ahead dives are followed, in ticks. */
+    private static final int HORIZON = 30;
+    /** Players further than this are not followed. */
+    private static final double WATCH_RANGE = 48;
+    /** How far a shield may be off an attacker before the camera turns: inside the 90 degrees, with room for them to move. */
+    private static final double TURN_ABOVE = 60;
+
+    private final BoolSetting anyFaller;
+    private final NumberSetting minFall;
+    private final BoolSetting gliders;
+    private final NumberSetting extraLead;
+    private final RangeSetting releaseAfter;
+    private final BoolSetting faceAttacker;
+    private final RangeSetting turnSpeed;
+    private final BoolSetting useHotbarShield;
+    private final BoolSetting interrupt;
+    private final BoolSetting swapBack;
+
+    /** Each watched player's fall distance as the server counts it, by entity id. */
+    private final Map<Integer, Double> falls = new HashMap<>();
+    private boolean shielding;
+    /** Whether this module pressed the use key (so it gives it back as the player holds it). */
+    private boolean pressedUse;
+    /** The slot it picked for the shield (or for a harmless main hand), and the one to go back to. */
+    private int ourSlot = -1;
+    private int originalSlot = -1;
+    /** Ticks left to hold after the last threat; rolled when the threat ends. */
+    private int holdLeft;
+    private boolean threatLastTick;
+    /** The attacker being shielded against, and where they will be from you when they hit, for the turn and the suffix. */
+    private Player attacker;
+    private double attackerDx, attackerDz;
+    private int contactIn = -1;
+    private String why;
+
+    public AutoShield() {
+        super("Auto Shield", "Raises your shield before a mace smash or an elytra mace dive lands on you: it follows the "
+                + "players above you, counts their fall the way the server does, and puts the shield up early enough for "
+                + "its 5-tick raise and your ping, turning to face them if they come from the side. Real use key, hotbar "
+                + "keys and mouse movement only.", Category.COMBAT);
+        group("Threats");
+        anyFaller = add(new BoolSetting("Any faller", "Also shield against anyone falling at you further than Min fall, "
+                + "whatever is in their hand: a mace can be swapped to on the tick of the hit. Off: only a mace already in "
+                + "their hand (which counts from a 1.5-block fall, the least a smash needs).", true));
+        minFall = add(new NumberSetting("Min fall", "With Any faller, how far someone without a mace in hand has to have "
+                + "fallen by the time they reach you. A jump falls about 1.25 blocks, so a jump crit never counts.", 4, 1.5,
+                20, 0.5).unit(" blocks").visibleWhen(anyFaller::get));
+        gliders = add(new BoolSetting("Gliders", "Also shield against anyone diving at you on an elytra: they can take the "
+                + "wings off and smash in the last ticks.", true));
+        group("Timing");
+        extraLead = add(new NumberSetting("Extra lead", "Ticks to raise it earlier than it needs: the shield blocks after "
+                + "5 ticks up, plus your ping both ways, and this on top for someone who speeds up.", 1, 0, 6, 1)
+                .unit(" ticks"));
+        releaseAfter = add(new RangeSetting("Lower after", "Once nobody is coming any more, how long the shield stays up: a "
+                + "random time in this range.", 3, 8, 0, 40, 1).unit(" ticks"));
+        group("Input");
+        faceAttacker = add(new BoolSetting("Face attacker", "Turn towards someone coming from the side: a shield only blocks "
+                + "within 90 degrees of where you face. Someone straight above is always blocked.", true));
+        turnSpeed = add(new RangeSetting("Turn speed", "How fast the camera turns, in degrees per second: it starts at the high "
+                + "end and eases down to the low end as it lines up.", 120, 1400, 5, 3000, 5).unit("°/s").logScale()
+                .visibleWhen(faceAttacker::get));
+        useHotbarShield = add(new BoolSetting("Hotbar shield", "With no shield in your offhand, pick the one in your hotbar.",
+                true));
+        interrupt = add(new BoolSetting("Interrupt items", "Stop eating, drinking or drawing a bow for the shield. Off: "
+                + "something you're using is left alone.", true));
+        swapBack = add(new BoolSetting("Swap back", "Go back to the slot you had once the shield is down.", true));
+    }
+
+    @Override
+    public String modernOnly() {
+        return "A 1.8 server has no maces and no shield blocking like this: there is nothing for it to raise against.";
+    }
+
+    @Override
+    protected void onEnable() {
+        falls.clear();
+        reset();
+    }
+
+    @Override
+    protected void onDisable() {
+        lower();
+        falls.clear();
+    }
+
+    @Override
+    public String suffix() {
+        if (shielding && attacker != null) {
+            return contactIn >= 0 ? String.format(Locale.ROOT, "%s in %d", attacker.getName().getString(), contactIn)
+                    : attacker.getName().getString();
+        }
+        return why;
+    }
+
+    @Override
+    public void onPreTick() {
+        if (mc.player == null || mc.level == null) {
+            falls.clear();
+            reset();
+            return;
+        }
+        trackFalls();
+        Threat t = threat();
+        if (t != null) {
+            attacker = t.who;
+            attackerDx = t.dx;
+            attackerDz = t.dz;
+            contactIn = t.tick;
+            threatLastTick = true;
+        } else if (threatLastTick) {
+            // the dive is over (landed, missed or turned away): the shield stays up a moment longer, like a hand would
+            threatLastTick = false;
+            contactIn = -1;
+            int lo = releaseAfter.lowInt(), hi = releaseAfter.highInt();
+            holdLeft = Jitter.ticks(lo + (hi > lo ? ThreadLocalRandom.current().nextInt(hi - lo + 1) : 0));
+        }
+        if (t == null && (!shielding || holdLeft-- <= 0)) {
+            if (shielding) lower();
+            return;
+        }
+        if (!free()) {
+            if (shielding) lower();
+            return;
+        }
+        if (!shielding && !raise()) return;
+        hold();
+    }
+
+    // =====================================================================================================
+    // Who is coming
+    // =====================================================================================================
+
+    /** A dive that will reach you with a smash in time for the shield to matter. */
+    private record Threat(Player who, int tick, double dx, double dz) {
+    }
+
+    /** Keeps every nearby player's fall distance, tick by tick, the way the server counts it. */
+    private void trackFalls() {
+        Map<Integer, Double> seen = new HashMap<>();
+        for (Player p : mc.level.players()) {
+            if (p == mc.player || p.distanceToSqr(mc.player) > WATCH_RANGE * WATCH_RANGE) continue;
+            double fall = falls.getOrDefault(p.getId(), 0.0);
+            if (p.onGround() || p.isInWater() || p.onClimbable() || p.isPassenger() || p.getAbilities().flying) fall = 0;
+            else fall = ShieldMath.nextFall(fall, p.getY() - p.yo, p.isFallFlying());
+            seen.put(p.getId(), fall);
+        }
+        falls.clear();
+        falls.putAll(seen);
+    }
+
+    /** The soonest dive that will smash you within the lead the shield needs, or null. */
+    private Threat threat() {
+        int lead = ShieldMath.lead(pingTicks(), extraLead.intValue());
+        AABB me = mc.player.getBoundingBox();
+        double[] box = {me.minX, me.minY, me.minZ, me.maxX, me.maxY, me.maxZ};
+        double[] mv = {mc.player.getX() - mc.player.xo, mc.player.getZ() - mc.player.zo};
+        Threat best = null;
+        for (Player p : mc.level.players()) {
+            if (p == mc.player || !p.isAlive() || p.isSpectator() || p.isCreative() || TriggerBot.spared(p)) continue;
+            Double fall = falls.get(p.getId());
+            if (fall == null || p.onGround()) continue;
+            boolean mace = p.getMainHandItem().is(Items.MACE);
+            boolean gliding = p.isFallFlying();
+            boolean watched = gliding ? gliders.get() || mace : mace || anyFaller.get();
+            if (!watched) continue;
+            double[] eye = {p.getX(), p.getEyeY(), p.getZ()};
+            double[] v = {p.getX() - p.xo, p.getY() - p.yo, p.getZ() - p.zo};
+            ShieldMath.Contact c = ShieldMath.contact(eye, v, gliding, fall, box, mv, ShieldMath.REACH, HORIZON);
+            if (c == null || c.tick() > lead + 1) continue; // not coming, or not yet: raised too early it only blocks your hits
+            // a glider takes the wings off for the hit, so their fall at contact is what they bring once they drop; a
+            // faller has to bring a smash's worth (or Min fall's, with no mace to be seen)
+            if (!gliding && c.fall() <= (mace ? ShieldMath.SMASH_FALL : Math.max(ShieldMath.SMASH_FALL, minFall.get()))) continue;
+            if (best == null || c.tick() < best.tick) {
+                best = new Threat(p, c.tick(), c.dx(), c.dz());
+            }
+        }
+        return best;
+    }
+
+    // =====================================================================================================
+    // The shield
+    // =====================================================================================================
+
+    /** Whether the shield can go up now: in game, not in a menu or freecam, the hands not taken by another module. */
+    private boolean free() {
+        if (mc.screen != null || !mc.mouseHandler.isMouseGrabbed() || Freecam.active() != null) {
+            why = "menu open";
+            return false;
+        }
+        if (mc.player.isSpectator() || mc.player.isDeadOrDying()) return false;
+        if (InputLock.heldByOther(this)) {
+            why = InputLock.holderName() + " has the hands";
+            return false;
+        }
+        if (mc.player.isUsingItem() && !usingShield() && !interrupt.get()) {
+            why = "using an item";
+            return false;
+        }
+        return true;
+    }
+
+    /** Picks the hands for the shield and claims them; false when there's no shield to raise. */
+    private boolean raise() {
+        int slot;
+        if (mc.player.getOffhandItem().is(Items.SHIELD)) {
+            // the use key goes to the main hand first: it has to hold something a right click does nothing with
+            slot = harmless(mc.player.getMainHandItem()) ? InputSim.selectedSlot() : harmlessSlot();
+            if (slot < 0) {
+                why = "nothing harmless in hand";
+                return false;
+            }
+        } else {
+            slot = useHotbarShield.get() ? slotOf() : -1; // the shield itself in the main hand
+            if (slot < 0) {
+                why = "no shield";
+                return false;
+            }
+        }
+        if (!InputLock.tryClaim(this)) {
+            why = InputLock.holderName() + " has the hands";
+            return false;
+        }
+        if (InputSim.selectedSlot() != slot) {
+            if (originalSlot < 0) originalSlot = InputSim.selectedSlot();
+            InputSim.selectSlot(slot);
+            ourSlot = slot;
+        }
+        shielding = true;
+        why = null;
+        return true;
+    }
+
+    /** Keeps the use key down and, when they come from the side, the shield turned to them. */
+    private void hold() {
+        if (!mc.options.keyUse.isDown()) {
+            mc.options.keyUse.setDown(true);
+            pressedUse = true;
+        }
+        float yaw = mc.player.getYRot();
+        float pitch = mc.player.getXRot();
+        // the use key is down: a crosshair on a chest or a door would open it instead of raising the shield
+        if (Crosshair.current() instanceof BlockHitResult b && b.getType() == HitResult.Type.BLOCK
+                && AnchorSequence.isClickable(mc.level.getBlockState(b.getBlockPos()))) pitch = -20;
+        boolean turn = faceAttacker.get() && attacker != null && contactIn >= 0
+                && ShieldMath.offAngle(yaw, attackerDx, attackerDz) > TURN_ABOVE;
+        if (turn || pitch != mc.player.getXRot()) {
+            float want = turn ? ShieldMath.yawTo(attackerDx, attackerDz) : yaw;
+            // the shortest way round from where the camera is
+            want = yaw + Mth.wrapDegrees(want - yaw);
+            MouseSim.aim(want, pitch, profile(), false);
+        }
+    }
+
+    /** Lets go of the use key (back to how the player holds it), the slot back, and the hands free. */
+    private void lower() {
+        if (pressedUse && mc.options != null) mc.options.keyUse.setDown(InputSim.heldPhysically(mc.options.keyUse));
+        pressedUse = false;
+        if (shielding && MouseSim.active() && !MouseSim.returning()) MouseSim.stop();
+        if (swapBack.get() && originalSlot >= 0 && ourSlot >= 0 && mc.player != null && mc.screen == null
+                && InputSim.selectedSlot() == ourSlot) {
+            InputSim.selectSlot(originalSlot);
+        }
+        shielding = false;
+        InputLock.release(this);
+        reset();
+    }
+
+    private void reset() {
+        shielding = false;
+        pressedUse = false;
+        ourSlot = -1;
+        originalSlot = -1;
+        holdLeft = 0;
+        threatLastTick = false;
+        attacker = null;
+        contactIn = -1;
+    }
+
+    private boolean usingShield() {
+        return mc.player.isUsingItem() && mc.player.getUseItem().is(Items.SHIELD);
+    }
+
+    /**
+     * Whether the use key does nothing with this in the main hand, so it falls through to the offhand shield: nothing,
+     * a sword, a mace, a totem. An axe would strip a log under the crosshair, a spear charges, food is eaten.
+     */
+    private static boolean harmless(ItemStack s) {
+        return s.isEmpty() || s.is(ItemTags.SWORDS) || s.is(Items.MACE) || s.is(Items.TOTEM_OF_UNDYING);
+    }
+
+    /** A hotbar slot whose right click does nothing, the held one first; -1 for none. */
+    private int harmlessSlot() {
+        int held = InputSim.selectedSlot();
+        if (harmless(mc.player.getInventory().getItem(held))) return held;
+        for (int i = 0; i < 9; i++) if (harmless(mc.player.getInventory().getItem(i))) return i;
+        return -1;
+    }
+
+    /** The hotbar slot with a shield, the held one first; -1 for none. */
+    private int slotOf() {
+        if (mc.player.getMainHandItem().is(Items.SHIELD)) return InputSim.selectedSlot();
+        for (int i = 0; i < 9; i++) if (mc.player.getInventory().getItem(i).is(Items.SHIELD)) return i;
+        return -1;
+    }
+
+    private MouseSim.Profile profile() {
+        MouseSim.Profile d = MouseSim.Profile.DEFAULT;
+        return new MouseSim.Profile(turnSpeed.highFloat(), turnSpeed.lowFloat(), d.ease(), d.curve(), 0f,
+                d.overshootDeg(), d.overshootMin());
+    }
+
+    /** The tab list's ping in whole ticks, at most 10. */
+    private int pingTicks() {
+        if (mc.getConnection() == null || mc.player == null) return 2;
+        var info = mc.getConnection().getPlayerInfo(mc.player.getUUID());
+        return info == null ? 2 : Math.min(10, Math.max(0, Math.round(info.getLatency() / 50f)));
+    }
+}
