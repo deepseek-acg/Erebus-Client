@@ -34,6 +34,7 @@ public final class Modules {
         modules.register(new dev.erebus.client.module.combat.AntiDTap()); // after Auto Totem (its swap goes first); before the click modules, which see the slot it picked
         modules.register(new dev.erebus.client.module.combat.AutoPot()); // after Auto Totem: a totem swap goes first, a heal waits for it
         modules.register(new dev.erebus.client.module.combat.AutoPCrit()); // before the click modules, so its lock stops a double swing
+        modules.register(new dev.erebus.client.module.combat.AutoStunSlam()); // before Auto Mace: it takes the hands for the slam before Auto Mace's smash
         modules.register(new dev.erebus.client.module.combat.AutoMace()); // after Auto P Crit: its smash takes the hands before the click modules can
         modules.register(new dev.erebus.client.module.combat.AttributeSwap()); // after Auto Mace: before the click modules, so they see the hands it takes for the jab
         modules.register(new dev.erebus.client.module.combat.AutoPearl()); // after Crystal Aura (its hand-off is read next tick), before the click modules (its lock holds them)

@@ -154,6 +154,7 @@ public final class ShieldBreaker extends Module {
         HitResult hit = crosshair();
         if (!(hit instanceof EntityHitResult e) || !(e.getEntity() instanceof Player p) || p == mc.player) return;
         if (!blocking(p) || TriggerBot.spared(p) || p.isCreative()) return;
+        if (AutoStunSlam.handles(p)) return; // a stun slam is coming: its own axe hit breaks the shield
         int slot = findAxe();
         if (slot < 0) {
             why = "no axe in hotbar";

@@ -2,6 +2,9 @@ Erebus for Minecraft **1.21.11** (Fabric).
 
 **Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11. Requires Fabric Loader 0.20+ and Java 21. Open the dashboard with Right Shift.
 
+### New in 0.9.21
+- **Auto Stun Slam** (Combat). Falling onto a player who holds a shield up at you, it hits once with the axe in your hotbar to disable the shield, then smashes with your mace on the next tick so the smash lands in full. It only goes for it when the fall leaves room for both hits. Settings: **Success rate**, **Reaction**, **Hit timing** (Early, or Late for the most fall behind the smash), **Mace delay**, **Min fall** and **Swap back**. It uses real hotbar keys and attack clicks only, and never turns the camera: you or Auto Mace aim. In a test, falling 7 blocks onto a raised shield, Auto Mace alone did 0 to 1 damage; with Auto Stun Slam it did about 20 (Early) and 22 (Late) every time.
+
 ### Changed in 0.9.20
 - Small tweaks.
 

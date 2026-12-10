@@ -359,6 +359,7 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 | Auto Hit Crystal | Combat | Watches your own ender pearls: when one lands within range of an opponent, it takes the hit at once (the weapon went in while the pearl flew, so it is out and charging), aims, waits for reach if needed, hits, and hands the hit to Crystal Aura's hit crystal (even while the aura is off). One hit per pearl it follows; a second pearl while one is in flight, or one thrown while another module has the hands, is ignored. |
 | Auto P Crit | Combat | P-crits the opponent after their hit knocks you into the air: while you fall with a charged weapon and your crosshair on them, it clicks attack for the 1.5x crit. Real attack clicks only; it never aims for you. |
 | Auto Mace | Combat | Swings a mace for you at the end of a fall: when a smash is really coming, it turns your view onto the one you are looking at, leads their movement, and clicks attack for the smash the tick the game's own pick is on them. The mace is picked in the same input step as the click, so the smash keeps the charge and crit of what you were holding, and Drop sprint makes it a crit while you sprint. The turn is simulated mouse movement with a reaction time, a speed limit and a smooth ease in and out, and a flick of yours gives the camera back. With an elytra you fly the dive (rockets included) and it takes the wings off for the hit, puts them back on and starts you gliding again, and a Wind Burst mace is kept out for the bounces. Real input throughout; it never writes your rotation. |
+| Auto Stun Slam | Combat | Falling onto a player who holds a shield up at you: an axe hit disables the shield, and a mace smash on the next tick lands in full. Picks both from your hotbar with their number keys, clicks attack for each and swaps back, with an adjustable success rate, reaction time and hit timing. You (or Auto Mace) aim; it never turns the camera. |
 | Attribute Swap | Combat | Turns your own attack click into a spear jab for movement: while you hold its key, left-clicking picks your Lunge spear by its number key for that one click, so Lunge dashes you forward, and your slot goes back afterwards. It needs no target and never aims; holding the key does nothing until you click. |
 | Wind Jump | Combat | Jumps on the tick before your own wind charge bursts, so the jump and the blast launch you together: several blocks more height than the charge alone. It follows the charge's flight to know where and when it will burst, and jumps from the ground when the burst is at your feet; real jump presses. |
 | Trigger Bot | Combat | Clicks attack for you while your crosshair is on an opponent inside a distance range; someone entering it under your crosshair is clicked at once, then after each random reaction time (0–50 ms by default), and every hit goes out at 90% charge (the game's own gate, one tick before full). Miss and early-swing chances default to 0. Real attack clicks only; it never aims for you (Aim Lock does). Auto Clicker stands down while it has a target (with Auto Clicker's Pause for Trigger Bot on). |
@@ -378,7 +379,7 @@ navigator integration and editable block lists were not ported.
 
 ## Combat modules and simulated input
 
-Auto Safe Anchor, Anchor Aura, Crystal Aura, Crystal Guard, Auto Pearl, Auto Pearl Catch, Auto Hit Crystal, Auto Pot, Anti D-Tap, Aim Assist, Aim Lock, Trigger Bot, Auto P Crit, Auto Mace, Attribute Swap, Wind Jump, W Tap,
+Auto Safe Anchor, Anchor Aura, Crystal Aura, Crystal Guard, Auto Pearl, Auto Pearl Catch, Auto Hit Crystal, Auto Pot, Anti D-Tap, Aim Assist, Aim Lock, Trigger Bot, Auto P Crit, Auto Mace, Auto Stun Slam, Attribute Swap, Wind Jump, W Tap,
 Auto Clicker, Hit Select and Auto Sprint never build
 interactions or packets themselves. Almost everything they do is simulated input that the game then handles exactly like a
 player's:
@@ -1709,6 +1710,31 @@ back.
   you look away before the hit.
 - The module list says when there's no axe in your hotbar, and whose shield it last broke.
 
+## Auto Stun Slam
+
+The stun slam: falling onto a player who holds a shield up towards you, an axe hit disables the shield (whatever the
+axe's charge) and a mace smash right after lands in full. The blocked axe hit still opens the server's hurt window with
+nothing taken, so the mace isn't cut down by it, and the smash bonus doesn't shrink with the low charge after the axe.
+With an axe and a mace in your hotbar, it picks the axe with its number key and clicks attack, then on the next tick
+picks the mace and clicks again, and swaps back. You (or Auto Mace, which leaves the hit to it) keep the crosshair on
+them; it never turns the camera.
+
+- **Only when it fits.** Each tick it flies your fall on through the blocks, and the axe only goes out when you will
+  still be in the air, in reach and past the smash's fall when the mace is due. It only acts on a shield that is
+  really up (past its raise time) and faces you within the shield's blocking angle.
+- **Success rate** (default 100%) rolls once per player per fall; a failed roll leaves that fall to you (or Auto Mace).
+- **Reaction** (default 0–50 ms) is the random time from first seeing the raised shield under your crosshair, up to 12
+  blocks off, before the axe may go out. It runs while you fall towards them, so the hit still waits for reach.
+- **Hit timing.** **Early** (default) hits as soon as the slam fits. **Late** waits for the last tick that still leaves
+  room for the mace, so the smash has the most fall behind it.
+- **Mace delay** (default 1 tick, the soonest real input allows) and **Min fall** (default 2 blocks; the game needs
+  more than 1.5 for a smash at all).
+- **Swap back** (on) after **Swap back after** ticks (default 1–2). Friends and teammates (Trigger Bot's list) and
+  players in creative are left alone, and Shield Breaker leaves the shield to it.
+- In a test, falling 7 blocks onto a player holding a shield up: Auto Mace alone took 0 to 1 health (the shield ate
+  the smash), with Auto Stun Slam about 20 (Early) and 22 (Late) every time it rolled to go.
+- The module list says what it's doing (`closing in`, `waiting`, `slammed`, `no room for the mace`, `no axe in hotbar`).
+
 ## Hit Select
 
 Only lets the attack clicks that do something go out. A held click is simply not made: the game's attack step
@@ -1743,6 +1769,8 @@ and Auto P Crit make; Trigger Bot asks it first and waits instead of spending a 
 - **Limits.** **Always allow crits** (on) lets a charged falling crit through, unless your last hit was a crit too (an
   equal hit into its window does nothing). Spear stabs are never held: their knockback lands even into a hurt window.
   Neither is Shield Breaker's axe hit: the shield is disabled whatever the charge or the hurt window.
+  Nor are Auto Stun Slam's axe and mace hits: the blocked axe hit leaves a hurt window with nothing taken, so the
+  mace lands in full into it.
   **Max hold** (default 700 ms) caps any streak of held clicks, so you're never left unable to hit (Min charge isn't
   capped: the charge always comes). **Players only** (on) leaves mobs alone.
 - The module list shows why the last click was held (`they're hurt`, `charging`, `their hit first`, `no sprint`).
@@ -1877,7 +1905,7 @@ Presses attack for you while you hold left click, at a click speed that doesn't 
   clicks on its own timing. A 1.8 server's crit has no sprint rule either, so Trigger Bot's Wait for crit, Auto P Crit
   and Hit Select's crit allowance count a sprinting fall as a crit there. W Tap still taps only on its Tap chance, so
   the side doesn't turn every click into a tap.
-  The combat modules that need something a 1.8 server doesn't have are not part of it: Shield Breaker, Crystal Aura,
+  The combat modules that need something a 1.8 server doesn't have are not part of it: Shield Breaker, Auto Stun Slam, Crystal Aura,
   Crystal Guard, Auto Pearl Catch, Auto Hit Crystal, Anchor Aura, Auto Safe Anchor, Auto Totem and Anti D-Tap. The ones that were on come
   back on the modern side, and trying to turn one on while the side is open says why. Only combat changes: movement,
   render, player, world and basefinding modules are the same modules on both sides. It changes what the modules expect
