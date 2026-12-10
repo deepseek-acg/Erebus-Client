@@ -2,6 +2,9 @@ Erebus for Minecraft **1.21.11** (Fabric).
 
 **Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11. Requires Fabric Loader 0.20+ and Java 21. Open the dashboard with Right Shift.
 
+### Changed in 0.9.20
+- Small tweaks.
+
 ### Fixed in 0.9.20
 - **Auto Pearl Catch holds up when you change speed or have ping.** Three causes of misses are fixed:
   - **Your movement is predicted from your keys.** It used to assume you keep the speed you have. Now it works out from your speed and the keys you hold where you will be when the charge goes out, and the movement the server adds to it. That covers a sprint still picking up, letting go of the keys, a jump and a landing.

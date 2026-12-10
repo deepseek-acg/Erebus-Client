@@ -7,9 +7,17 @@ import dev.erebus.client.theme.Theme;
 import dev.erebus.client.util.Anim;
 import dev.erebus.client.util.Colors;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.ActiveTextCollector;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.TextAlignment;
 import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.Style;
+import net.minecraft.util.Mth;
 import net.minecraft.util.Util;
+import org.joml.Matrix3x2f;
+
+import java.util.concurrent.ThreadLocalRandom;
 
 /**
  * The Erebus moment on the game's title screen. A dark veil lifts off the whole menu, a horizon line opens from
@@ -18,7 +26,8 @@ import net.minecraft.util.Util;
  * usable underneath.
  *
  * <p>With the theme's animations off it draws the finished lockup straight away. The vanilla logo and splash are
- * hidden while this owns the title screen (see {@code LogoRendererMixin} and {@code SplashRendererMixin}); the
+ * hidden while this owns the title screen (see {@code LogoRendererMixin} and {@code SplashRendererMixin}); a splash
+ * of its own, picked at random each time the title screen opens, sits at the wordmark's corner instead. The
  * buttons, version line and copyright are untouched. A standing scrim keeps the light wordmark readable over a noon
  * panorama as well as a night one.
  */
@@ -33,8 +42,24 @@ public final class TitleBrand {
     /** Seconds after which the entrance has fully settled. */
     private static final float SETTLE = 1.5f;
 
+    /** The splash texts one is picked from, as written. */
+    private static final String[] SPLASHES = {
+            "we have like.... 3 modules!",
+            "w claude client",
+            "the enemy cannot use you if you are useless",
+            ":D",
+            "ram altman is coming for u...",
+            "I love minceraft",
+            "someone should really add better splash texts...",
+            "plz help im stuck in the basement",
+            "we got our modules from temu",
+    };
+    /** The game's splash yellow ({@code SplashManager.DEFAULT_STYLE}). */
+    private static final Style SPLASH_STYLE = Style.EMPTY.withColor(0xFFFFFF00);
+
     private static java.lang.ref.WeakReference<TitleScreen> owner = new java.lang.ref.WeakReference<>(null);
     private static long started;
+    private static Component splash;
 
     /**
      * Draws the standing scrim behind the menu. Call it after the panorama and before the screen's own drawing, so
@@ -64,6 +89,8 @@ public final class TitleBrand {
         if (screen != owner.get()) {
             owner = new java.lang.ref.WeakReference<>(screen);
             started = Util.getMillis();
+            splash = Component.literal(SPLASHES[ThreadLocalRandom.current().nextInt(SPLASHES.length)])
+                    .setStyle(SPLASH_STYLE);
         }
         int w = g.guiWidth(), h = g.guiHeight();
         if (w <= 0 || h <= 0) return;
@@ -111,6 +138,29 @@ public final class TitleBrand {
                 Colors.lerp(theme.accent(), 0xFFFFFFFF, 0.55f),
                 Colors.lerp(theme.accent2(), 0xFFFFFFFF, 0.45f),
                 1f, tracking, wordIn, deviceScale);
+
+        if (splash != null && !mc.options.hideSplashTexts().get()) {
+            splash(g, mc, cx + wordWidth * 0.5f + cap * 0.35f, baseline - cap * 0.5f, wordIn);
+        }
+    }
+
+    /**
+     * The splash, drawn as the game draws its own ({@code SplashRenderer}): yellow, tilted 20°, pulsing, and scaled down
+     * the longer it is. The game centres it on its wide logo's corner; this wordmark is too narrow for that (half the
+     * text would cross the name), so it starts just past the wordmark's right edge and rises from there.
+     */
+    private static void splash(GuiGraphics g, Minecraft mc, float x, float y, float opacity) {
+        if (opacity <= 0.004f) return;
+        int width = mc.font.width(splash);
+        ActiveTextCollector text = g.textRenderer();
+        float pulse = 1.8f - Mth.abs(Mth.sin((Util.getMillis() % 1000L) / 1000f * (float) (Math.PI * 2)) * 0.1f);
+        float scale = pulse * 100f / (width + 32);
+        Matrix3x2f pose = new Matrix3x2f(text.defaultParameters().pose())
+                .translate(x, y)
+                .rotate((float) (-Math.PI / 9))
+                .scale(scale);
+        text.accept(TextAlignment.LEFT, 0, -4,
+                text.defaultParameters().withOpacity(opacity).withPose(pose), splash);
     }
 
     /** The lockup's geometry for a window height: shrinks only if it would otherwise reach the first menu button. */
