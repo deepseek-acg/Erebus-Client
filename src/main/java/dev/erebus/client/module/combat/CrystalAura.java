@@ -129,6 +129,7 @@ public final class CrystalAura extends Module implements Debuggable {
     private final BoolSetting targetCreative;
     // damage
     private final NumberSetting minDamage;
+    private final NumberSetting holeMinDamage;
     private final NumberSetting maxSelfDamage;
     private final BoolSetting antiSuicide;
     private final NumberSetting safetyMargin;
@@ -379,6 +380,9 @@ public final class CrystalAura extends Module implements Debuggable {
         group("Damage");
         minDamage = add(new NumberSetting("Min damage", "Least damage (half hearts) a spot must do, counting their armor and hurt time. A spot "
                 + "already in use is kept down to two-thirds of this.", 6, 0, 36, 0.5));
+        holeMinDamage = add(new NumberSetting("Hole min damage", "Min damage against an opponent in a 1×1 hole (blast-proof blocks on all four "
+                + "sides). The walls leave only the top of their body open, so through Protection IV netherite even the best crystal does about 3. "
+                + "Used only when lower than Min damage.", 2, 0, 36, 0.5));
         maxSelfDamage = add(new NumberSetting("Max self damage", "Most damage (half hearts) a crystal may do to you. At sword range, about 10–14 "
                 + "is needed in netherite on Hard.", 10, 0, 36, 0.5));
         antiSuicide = add(new BoolSetting("Anti suicide", "Never place or break a crystal that could kill you or knock you into the void, "
@@ -1629,7 +1633,10 @@ public final class CrystalAura extends Module implements Debuggable {
             return;
         }
         Rules rules = context().rules();
-        if (!finishing) {
+        // A crystal being finished keeps the hurt-time hold too. The hit window usually closes while the second crystal
+        // of a hit is armed, and breaking it then put its blast inside the first one's hurt time, where it did nothing:
+        // the double pop was lost every time. An opponent who is gone has no hurt time worth waiting for.
+        if (!finishing || !targetGone(spot.target().entity())) {
             BreakTiming bt = engine.breakTiming(spot, context());
             pendingAttackF = bt.blast().f();
             if (bt.clickTick() > ticks && holdTicks < HURT_HOLD_MAX) {
@@ -1641,6 +1648,7 @@ public final class CrystalAura extends Module implements Debuggable {
                 holdTicks++;
                 holdLeft = bt.clickTick() - ticks;
                 freezeClocks();
+                if (finishing) finishUntil++; // the hold is part of finishing it, not time running out on it
                 return;
             }
         }
@@ -2125,7 +2133,8 @@ public final class CrystalAura extends Module implements Debuggable {
         if (ctx != null && ctxTick == ticks) return ctx;
         Rules rules = new Rules(minDamage.floatValue(), maxSelfDamage.floatValue(), antiSuicide.get(), safetyMargin.floatValue(),
                 lethalOverride.get(), switchGain.floatValue(), maxTurn.get(), breakMode.is("Any"), waitOutHurt.get(),
-                breakReaction.lowInt(), turnSpeed.high(), turnSpeed.low(), pull.get() / 100.0, targetCreative.get());
+                breakReaction.lowInt(), turnSpeed.high(), turnSpeed.low(), pull.get() / 100.0, targetCreative.get(),
+                holeMinDamage.floatValue());
         List<TargetTrack> tracks = new ArrayList<>();
         for (LivingEntity e : targets()) tracks.add(engine.track(e));
         ctx = new SearchContext(ticks, tracks, rules,

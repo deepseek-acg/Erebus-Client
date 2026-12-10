@@ -3,12 +3,14 @@ package dev.erebus.client.module.combat.crystal;
 import dev.erebus.client.module.combat.AnchorSequence;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.SnowLayerBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import org.jetbrains.annotations.Nullable;
 
@@ -23,6 +25,8 @@ public final class PlaceRules {
     private static final double FOOT = 0.3;
     /** How far down {@link #floor} looks. */
     private static final int FLOOR_DEPTH = 6;
+    /** A standing player's height, for {@link #floor}'s walls. */
+    private static final double BODY_HEIGHT = 1.8;
 
     private PlaceRules() {
     }
@@ -185,34 +189,84 @@ public final class PlaceRules {
         Long2ObjectOpenHashMap<AABB[]> shapes = new Long2ObjectOpenHashMap<>();
         // one cursor for the floor's life: it is called per simulated tick, and only from the game thread
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
-        return (x, y, z) -> {
-            double top = Double.NEGATIVE_INFINITY;
-            double limit = y + 1e-3;
-            int x0 = (int) Math.floor(x - FOOT), x1 = (int) Math.floor(x + FOOT - 1e-9);
-            int z0 = (int) Math.floor(z - FOOT), z1 = (int) Math.floor(z + FOOT - 1e-9);
-            int yTop = (int) Math.floor(limit);
-            for (int by = yTop; by >= yTop - FLOOR_DEPTH; by--) {
-                // fences and walls reach 0.5 into the block above, so a lower layer can't beat a top already found
-                // more than 1.5 above it
-                if (top > by + 1.5) break;
-                for (int bx = x0; bx <= x1; bx++) {
-                    for (int bz = z0; bz <= z1; bz++) {
-                        m.set(bx, by, bz);
-                        long key = m.asLong();
-                        AABB[] boxes = shapes.get(key);
-                        if (boxes == null) {
-                            boxes = boxesAt(level, m);
-                            shapes.put(key, boxes);
-                        }
-                        for (AABB b : boxes) {
-                            if (b.maxY > limit || b.maxY <= top) continue;
-                            if (b.maxX <= x - FOOT || b.minX >= x + FOOT || b.maxZ <= z - FOOT || b.minZ >= z + FOOT) continue;
-                            top = b.maxY;
+        return new FlightModel.Floor() {
+            private AABB[] at(int bx, int by, int bz) {
+                m.set(bx, by, bz);
+                long key = m.asLong();
+                AABB[] boxes = shapes.get(key);
+                if (boxes == null) {
+                    boxes = boxesAt(level, m);
+                    shapes.put(key, boxes);
+                }
+                return boxes;
+            }
+
+            @Override
+            public double below(double x, double y, double z) {
+                double top = Double.NEGATIVE_INFINITY;
+                double limit = y + 1e-3;
+                int x0 = (int) Math.floor(x - FOOT), x1 = (int) Math.floor(x + FOOT - 1e-9);
+                int z0 = (int) Math.floor(z - FOOT), z1 = (int) Math.floor(z + FOOT - 1e-9);
+                int yTop = (int) Math.floor(limit);
+                for (int by = yTop; by >= yTop - FLOOR_DEPTH; by--) {
+                    // fences and walls reach 0.5 into the block above, so a lower layer can't beat a top already found
+                    // more than 1.5 above it
+                    if (top > by + 1.5) break;
+                    for (int bx = x0; bx <= x1; bx++) {
+                        for (int bz = z0; bz <= z1; bz++) {
+                            for (AABB b : at(bx, by, bz)) {
+                                if (b.maxY > limit || b.maxY <= top) continue;
+                                if (b.maxX <= x - FOOT || b.minX >= x + FOOT || b.maxZ <= z - FOOT || b.minZ >= z + FOOT) continue;
+                                top = b.maxY;
+                            }
                         }
                     }
                 }
+                return top;
             }
-            return top;
+
+            @Override
+            public double[] slide(double x, double y, double z, double dx, double dz) {
+                if (Math.abs(dx) >= Math.abs(dz)) {
+                    dx = axis(x, y, z, dx, true);
+                    dz = axis(x + dx, y, z, dz, false);
+                } else {
+                    dz = axis(x, y, z, dz, false);
+                    dx = axis(x, y, z + dz, dx, true);
+                }
+                return new double[]{dx, dz};
+            }
+
+            /** The part of a move along x ({@code alongX}) or z a body at these feet makes before a block side stops it. */
+            private double axis(double x, double y, double z, double d, boolean alongX) {
+                if (d == 0) return 0;
+                double minX = x - FOOT, maxX = x + FOOT, minZ = z - FOOT, maxZ = z + FOOT;
+                double minY = y + 1e-7, maxY = y + BODY_HEIGHT - 1e-7; // resting on a floor isn't touching it
+                double lo = alongX ? (d > 0 ? maxX : minX + d) : (d > 0 ? maxZ : minZ + d);
+                double hi = alongX ? (d > 0 ? maxX + d : minX) : (d > 0 ? maxZ + d : minZ);
+                int bx0 = (int) Math.floor(alongX ? lo : minX), bx1 = (int) Math.floor((alongX ? hi : maxX) - 1e-9);
+                int bz0 = (int) Math.floor(alongX ? minZ : lo), bz1 = (int) Math.floor((alongX ? maxZ : hi) - 1e-9);
+                int by0 = (int) Math.floor(minY) - 1, by1 = (int) Math.floor(maxY); // a fence reaches 0.5 up
+                for (int bx = bx0; bx <= bx1; bx++) {
+                    for (int bz = bz0; bz <= bz1; bz++) {
+                        for (int by = by0; by <= by1; by++) {
+                            for (AABB b : at(bx, by, bz)) {
+                                if (b.maxY <= minY || b.minY >= maxY) continue;
+                                if (alongX) {
+                                    if (b.maxZ <= minZ + 1e-7 || b.minZ >= maxZ - 1e-7) continue;
+                                    if (d > 0 && b.minX >= maxX - 1e-7) d = Math.min(d, b.minX - maxX);
+                                    else if (d < 0 && b.maxX <= minX + 1e-7) d = Math.max(d, b.maxX - minX);
+                                } else {
+                                    if (b.maxX <= minX + 1e-7 || b.minX >= maxX - 1e-7) continue;
+                                    if (d > 0 && b.minZ >= maxZ - 1e-7) d = Math.min(d, b.minZ - maxZ);
+                                    else if (d < 0 && b.maxZ <= minZ + 1e-7) d = Math.max(d, b.maxZ - minZ);
+                                }
+                            }
+                        }
+                    }
+                }
+                return d;
+            }
         };
     }
 
@@ -244,5 +298,23 @@ public final class PlaceRules {
             if (!level.getBlockState(m).getCollisionShape(level, m).isEmpty()) return true;
         }
         return false;
+    }
+
+    /** Explosion resistance from which a block survives any crystal blast (obsidian is 1200, bedrock more). */
+    private static final float BLAST_PROOF = 600;
+
+    /**
+     * Whether feet at {@code feet} stand in a 1×1 hole: blast-proof blocks on all four sides of the block the feet are
+     * in. Only the part of the body above the rim is open to a crystal there, so even the best spot does little
+     * through armour (about 3 against Protection IV netherite). The block the feet are in is read from just above
+     * them, so a body lifted a little by a hit still counts as in the hole.
+     */
+    public static boolean inHole(Level level, Vec3 feet) {
+        BlockPos at = BlockPos.containing(feet.x, feet.y + 0.01, feet.z);
+        for (Direction d : Direction.Plane.HORIZONTAL) {
+            BlockState s = level.getBlockState(at.relative(d));
+            if (s.isAir() || s.getBlock().getExplosionResistance() < BLAST_PROOF) return false;
+        }
+        return true;
     }
 }

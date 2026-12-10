@@ -105,4 +105,45 @@ class FlightModelTest {
         }
         assertEquals(FlightModel.advance(s, 4, FLAT).y(), prev.y(), 1e-12); // the keys don't touch the vertical
     }
+
+    /**
+     * A 1×1 hole: the floor at y 0, walls one block high on every side of the cell x, z in [0, 1]. Below the walls' top a
+     * body's feet stay within 0.3 of the cell's middle; above it, nothing stops it.
+     */
+    static final FlightModel.Floor HOLE = new FlightModel.Floor() {
+        @Override
+        public double below(double x, double y, double z) {
+            boolean inCell = x - 0.3 >= 0 && x + 0.3 <= 1 && z - 0.3 >= 0 && z + 0.3 <= 1;
+            if (!inCell && y + 1e-3 >= 1) return 1; // on a wall's top
+            return y + 1e-3 >= 0 ? 0 : Double.NEGATIVE_INFINITY;
+        }
+
+        @Override
+        public double[] slide(double x, double y, double z, double dx, double dz) {
+            if (y >= 1) return new double[]{dx, dz};
+            double nx = Math.max(0.3, Math.min(0.7, x + dx)), nz = Math.max(0.3, Math.min(0.7, z + dz));
+            return new double[]{nx - x, nz - z};
+        }
+    };
+
+    @Test
+    void aBodyKnockedIntoTheSideOfAHoleStaysInIt() {
+        // a hit's knock on netherite: 0.24 up and a third of a block a tick sideways, into the hole's side
+        FlightModel.State s = new FlightModel.State(0.5, 0, 0.5, 0.3, 0.24, 0, true);
+        for (int i = 0; i < 20; i++) {
+            s = FlightModel.step(s, HOLE);
+            assertTrue(s.x() <= 0.7 + 1e-9, "left the hole at tick " + i + ": x=" + s.x());
+        }
+        assertTrue(s.onGround());
+        assertEquals(0, s.y(), 1e-9);
+        assertEquals(0.7, s.x(), 1e-9); // against the wall, still in the hole
+    }
+
+    @Test
+    void openGroundHasNoWalls() {
+        // the same knock in the open carries on: the default slide is the whole move
+        FlightModel.State s = new FlightModel.State(0.5, 0, 0.5, 0.3, 0.24, 0, true);
+        for (int i = 0; i < 20; i++) s = FlightModel.step(s, FLAT);
+        assertTrue(s.x() > 1.0);
+    }
 }

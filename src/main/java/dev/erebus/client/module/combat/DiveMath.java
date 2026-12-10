@@ -25,6 +25,15 @@ public final class DiveMath {
         return new Vec3(v.x * HORIZONTAL_DRAG, (v.y - GRAVITY) * VERTICAL_DRAG, v.z * HORIZONTAL_DRAG);
     }
 
+    /**
+     * One tick of an airborne target's own flight: gravity and vertical drag, as for the player, but the sideways speed
+     * kept. A player in the air holding their keys keeps about the speed they had (air control makes up the drag),
+     * and their sideways movement is all this has of their intent.
+     */
+    public static Vec3 targetStep(Vec3 v) {
+        return new Vec3(v.x, (v.y - GRAVITY) * VERTICAL_DRAG, v.z);
+    }
+
     /** The fall distance after a tick that moved the entity by {@code v} (the game adds -vy while descending). */
     public static double fallAfter(double fall, Vec3 v) {
         return fall + Math.max(0, -v.y);
@@ -72,6 +81,20 @@ public final class DiveMath {
      */
     public static Hit solve(Vec3 eye, Vec3 velocity, double fall, AABB box, Vec3 targetVelocity,
                             double reach, double minFall, double floorY, int maxTicks, int glideTicks, Vec3 boost) {
+        return solve(eye, velocity, fall, box, targetVelocity, reach, minFall, floorY, maxTicks, glideTicks, boost, Double.NaN);
+    }
+
+    /**
+     * Like {@link #solve(Vec3, Vec3, double, AABB, Vec3, double, double, double, int, int, Vec3)}, with a target that is
+     * in the air: it falls by {@link #targetStep} instead of carrying its velocity on in a straight line, and stops on
+     * {@code targetFloor} (the top of the ground under it), then keeps its sideways speed there. Carried on straight, a
+     * target knocked up was taken to rise for ever and one coming down to fall through the floor, so a smash on them
+     * looked out of reach. NaN keeps the straight line, for a target on the ground (whose upward speed is already
+     * taken out) or one that flies.
+     */
+    public static Hit solve(Vec3 eye, Vec3 velocity, double fall, AABB box, Vec3 targetVelocity,
+                            double reach, double minFall, double floorY, int maxTicks, int glideTicks, Vec3 boost,
+                            double targetFloor) {
         if (maxTicks <= 0 || glideTicks < 0 || !finite(eye) || !finite(velocity) || !Double.isFinite(fall) || !finite(box)
                 || (targetVelocity != null && !finite(targetVelocity)) || !Double.isFinite(reach)
                 || !Double.isFinite(minFall) || !Double.isFinite(floorY) || (boost != null && !finite(boost))) {
@@ -81,6 +104,8 @@ public final class DiveMath {
         Vec3 at = eye;
         double banked = fall;
         AABB target = box;
+        Vec3 tv = targetVelocity;
+        boolean targetFalls = tv != null && !Double.isNaN(targetFloor);
         for (int tick = 1; tick <= maxTicks; tick++) {
             boolean gliding = tick <= glideTicks;
             if (!gliding) {
@@ -91,7 +116,15 @@ public final class DiveMath {
             at = at.add(v);
             banked = fallAfter(banked, v);
             if (gliding && v.y > -0.5 && banked > 1.0) banked = 1.0; // the game's own clamp while gliding
-            if (targetVelocity != null) target = target.move(targetVelocity);
+            if (tv != null) {
+                if (targetFalls) tv = targetStep(tv);
+                target = target.move(tv);
+                if (targetFalls && target.minY <= targetFloor) {
+                    target = target.move(0, targetFloor - target.minY, 0); // landed: on the ground from here
+                    tv = new Vec3(tv.x, 0, tv.z);
+                    targetFalls = false;
+                }
+            }
             if (at.y < floorY) return null;
             if (gliding || banked <= minFall) continue;
             double distance = Math.sqrt(target.distanceToSqr(at));

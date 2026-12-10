@@ -1,9 +1,10 @@
 package dev.erebus.client.module.combat.crystal;
 
 /**
- * Vanilla per-tick motion of an entity, with only a floor and no walls: enough for a knocked-up opponent, who flies over
- * open ground in the fights this is used for. The order is vanilla's ({@code travelInAir}, MC LivingEntity.java:2346-2369):
- * the keys' push first, then the move by the velocity, then gravity and drag.
+ * Vanilla per-tick motion of an entity, with a floor and walls: a knocked-up opponent in the open flies on, one in a
+ * hole is knocked into its side and stays in it. The order is vanilla's ({@code travelInAir}, MC LivingEntity.java:2346-2369):
+ * the keys' push first, then the move by the velocity (up or down first, then sideways, as {@code Entity.move} resolves
+ * it), then gravity and drag.
  */
 public final class FlightModel {
     /** {@code LivingEntity.DEFAULT_BASE_GRAVITY} (MC LivingEntity.java:169). */
@@ -36,6 +37,15 @@ public final class FlightModel {
          * down; {@link Double#NEGATIVE_INFINITY} when none.
          */
         double below(double x, double y, double z);
+
+        /**
+         * How much of a sideways move {@code (dx, dz)} a standing player's body (0.6 wide, 1.8 tall) with its feet at
+         * {@code (x, y, z)} makes before blocks stop it: {@code {dx', dz'}}, each axis cut where a block side is met, the
+         * longer axis first, as {@code Entity.collideWithShapes} does. The whole move by default: open ground.
+         */
+        default double[] slide(double x, double y, double z, double dx, double dz) {
+            return new double[]{dx, dz};
+        }
     }
 
     /** Feet position, the velocity the next move uses, and whether the body stands on the ground. */
@@ -60,8 +70,15 @@ public final class FlightModel {
     public static State step(State s, Floor floor, double ix, double iz) {
         double in = s.onGround() ? 1 : AIR_INPUT;
         double vx = s.vx + ix * in, vz = s.vz + iz * in;
-        double nx = s.x + vx, nz = s.z + vz, ny = s.y + s.vy;
         double vy = s.vy;
+        // the game moves up or down first and sideways from there: a wall is met at the height the body has after the
+        // vertical part (risen, or fallen as far as the floor under it lets it). A blocked axis stops dead, as
+        // Entity.move zeroes it (MC Entity.java:775): knocked into the side of a hole, a body stays in the hole
+        double sideY = vy > 0 ? s.y + vy : Math.max(s.y + vy, floor.below(s.x, s.y, s.z));
+        double[] side = floor.slide(s.x, sideY, s.z, vx, vz);
+        if (side[0] != vx) vx = 0;
+        if (side[1] != vz) vz = 0;
+        double nx = s.x + side[0], nz = s.z + side[1], ny = s.y + vy;
         boolean ground = false;
         if (vy <= 0) {
             // the floor under the start height: a fall can't pass through a block it started above

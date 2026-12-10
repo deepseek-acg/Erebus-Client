@@ -791,7 +791,7 @@ public final class AutoMace extends Module implements Debuggable {
         AABB box = MaceAim.lead(t.getBoundingBox(), velocity(t), prediction.get());
         return DiveMath.solve(eye, v, mc.player.fallDistance, box, velocity(t), reach(),
                 Math.max(MaceMath.MIN_FALL + 0.01, minFall.get()), ground() + eyeHeight, 60, glideTicks() + extraGlide,
-                rocketBoost());
+                rocketBoost(), targetFloor(t));
     }
 
     /** Ticks a glide still lasts after the wing swap goes out: the server's answer, plus Release early's margin. */
@@ -804,6 +804,11 @@ public final class AutoMace extends Module implements Debuggable {
      * below. The fall ends when the feet meet it, not the eye, so a projection of the eye has to stop an eye height
      * above it: down to the block itself, an ordinary jump beside someone looks like a smash. Worked out once a tick.
      */
+    /** {@link #targetFloor}'s answer for this tick, so the several projections in a tick search once. */
+    private LivingEntity floorFor;
+    private int floorForTick = -1;
+    private double targetFloorY;
+
     private double ground() {
         if (floorTick == mc.player.tickCount) return floorY;
         Vec3 feet = mc.player.position().add(0, 0.01, 0);
@@ -1007,7 +1012,7 @@ public final class AutoMace extends Module implements Debuggable {
         AABB box = MaceAim.lead(t.getBoundingBox(), velocity(t), prediction.get());
         DiveMath.Hit hit = DiveMath.solve(mc.player.position().add(0, eyeHeight, 0), mc.player.getDeltaMovement(),
                 mc.player.fallDistance, box, velocity(t), reach(),
-                Math.max(MaceMath.MIN_FALL + 0.01, minFall.get()), ground() + eyeHeight, 20);
+                Math.max(MaceMath.MIN_FALL + 0.01, minFall.get()), ground() + eyeHeight, 20, 0, null, targetFloor(t));
         if (hit == null || hit.ticks() <= 1) {
             Vec3 next = mc.player.position().add(mc.player.getDeltaMovement()).add(0, eyeHeight, 0);
             return steer(t, prediction.get(), next, nextBox(t), true);
@@ -1180,14 +1185,34 @@ public final class AutoMace extends Module implements Debuggable {
     /**
      * When this fall would bring them into reach with a smash's fall banked, within {@code maxTicks}, or null: the
      * player's own fall from here (gravity and drag), their movement carried on (none upward while they stand on the
-     * ground: a jump comes back down), down to where the feet land, with a little slack on the reach.
+     * ground: a jump comes back down; in the air their own fall, down to the ground under them), down to where the feet
+     * land, with a little slack on the reach.
      */
     private DiveMath.Hit contact(LivingEntity t, int maxTicks) {
         Vec3 tv = velocity(t);
         if (t.onGround()) tv = new Vec3(tv.x, 0, tv.z);
         return DiveMath.solve(mc.player.getEyePosition(1f), mc.player.getDeltaMovement(), mc.player.fallDistance,
                 t.getBoundingBox(), tv, reach() + CONTACT_SLACK, Math.max(MaceMath.MIN_FALL + 0.01, minFall.get()),
-                ground() + mc.player.getEyeHeight(), maxTicks);
+                ground() + mc.player.getEyeHeight(), maxTicks, 0, null, targetFloor(t));
+    }
+
+    /**
+     * The top of the ground under an opponent who is in the air on their own (knocked up, jumping, falling), for
+     * {@link DiveMath} to bring them down onto; NaN when they stand, fly, glide, swim, climb or ride, where their
+     * movement carried on is the better guess. Searched to 64 blocks under them, with their own box.
+     */
+    private double targetFloor(LivingEntity t) {
+        if (t.onGround() || t.isFallFlying() || t.isInLiquid() || t.onClimbable() || t.isPassenger()
+                || t.isNoGravity() || t instanceof Player p && p.getAbilities().flying) {
+            return Double.NaN;
+        }
+        if (floorFor == t && floorForTick == mc.player.tickCount) return targetFloorY;
+        AABB box = t.getBoundingBox();
+        Vec3 drop = Entity.collideBoundingBox(t, new Vec3(0, -64, 0), box, mc.level, java.util.List.of());
+        floorFor = t;
+        floorForTick = mc.player.tickCount;
+        targetFloorY = box.minY + drop.y;
+        return targetFloorY;
     }
 
     /**
@@ -1457,8 +1482,11 @@ public final class AutoMace extends Module implements Debuggable {
     }
 
     /** Their box at the next tick's pick, moved on as far as the client moved it last tick. */
-    private static AABB nextBox(LivingEntity t) {
-        return t.getBoundingBox().move(velocity(t));
+    private AABB nextBox(LivingEntity t) {
+        double floor = targetFloor(t);
+        if (Double.isNaN(floor)) return t.getBoundingBox().move(velocity(t));
+        AABB next = t.getBoundingBox().move(DiveMath.targetStep(velocity(t))); // in the air: their next tick falls
+        return next.minY < floor ? next.move(0, floor - next.minY, 0) : next;
     }
 
     /**

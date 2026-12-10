@@ -139,4 +139,38 @@ class DiveMathTest {
         assertNull(DiveMath.solve(new Vec3(0, 10, 0), new Vec3(0, -1, 0), 0, BOX, Vec3.ZERO,
                 3, 1.6, -100, 0));
     }
+
+    @Test
+    void anAirborneTargetFallsAndKeepsItsSidewaysSpeed() {
+        Vec3 v = DiveMath.targetStep(new Vec3(0.2, 0.42, -0.1));
+        assertEquals(0.2, v.x, 1e-9);
+        assertEquals((0.42 - 0.08) * 0.98, v.y, 1e-9);
+        assertEquals(-0.1, v.z, 1e-9);
+    }
+
+    @Test
+    void aTargetComingDownLandsInsteadOfFallingThroughTheFloor() {
+        // they fall fast towards the ground at y 0 while the drop starts slowly 14 blocks up: carried on in a straight
+        // line they drop away for ever, but they land and the drop comes down onto them
+        AABB falling = BOX.move(0, 6, 1);
+        Vec3 down = new Vec3(0, -1.2, 0);
+        assertNull(DiveMath.solve(new Vec3(0, 16, 0), new Vec3(0, -0.2, 0), 2, falling, down, 3, 1.6, 1.62, 12));
+        DiveMath.Hit hit = DiveMath.solve(new Vec3(0, 16, 0), new Vec3(0, -0.2, 0), 2, falling, down, 3, 1.6, 1.62, 40,
+                0, null, 0);
+        assertNotNull(hit);
+        assertEquals(0, hit.box().minY, 1e-9); // on the ground by then
+    }
+
+    @Test
+    void aTargetKnockedUpComesBackDown() {
+        // knocked up under the drop: carried on, they would keep rising into the eye; really they turn and fall
+        AABB lifted = BOX.move(0, 1, 1);
+        Vec3 up = new Vec3(0, 0.6, 0);
+        DiveMath.Hit straight = DiveMath.solve(new Vec3(0, 14, 0), new Vec3(0, -0.5, 0), 3, lifted, up, 3, 1.6, 1.62, 40);
+        DiveMath.Hit falls = DiveMath.solve(new Vec3(0, 14, 0), new Vec3(0, -0.5, 0), 3, lifted, up, 3, 1.6, 1.62, 40,
+                0, null, 0);
+        assertNotNull(straight);
+        assertNotNull(falls);
+        assertTrue(falls.ticks() > straight.ticks()); // they don't come up to meet the drop: it reaches them later
+    }
 }
