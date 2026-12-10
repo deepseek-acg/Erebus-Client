@@ -50,6 +50,10 @@ import java.util.concurrent.ThreadLocalRandom;
  * module put it), and when a crystal is about to go off the module picks that slot, holds it while the danger lasts,
  * and puts your slot back.
  *
+ * <p>With a totem already in your offhand it still picks, for a blast that would pop you: the game spends the main
+ * hand's totem first, so the offhand's is left for the second crystal of the double pop, which comes too soon after the
+ * first for any refill. A blast that wouldn't pop you is left alone then, so your hand stays yours.
+ *
  * <p>"About to" is two things. A crystal already standing near you that an opponent can hit is immediate: every tick
  * counts, so the switch is made at once. Before that, an opponent holding a crystal who can reach an obsidian or
  * bedrock base near you, and is looking at that base (a crystal placement needs the crosshair on it), is a warning:
@@ -133,11 +137,18 @@ public final class AntiDTap extends Module {
     private final ArrayDeque<long[]> recentLooks = new ArrayDeque<>();
     private int crystalInHandTick = -100;
 
+    // the second crystal of a double pop: after a pop, or a hit that one more like it would pop, it is expected until
+    // this tick, whether or not anything shows it coming (TapMath.FOLLOW_UP_TICKS)
+    private int followUntil = -1;
+    private float lastHp = -1;
+    private long seenPopAt;
+
     public AntiDTap() {
         super("Anti D-Tap", "Keeps a totem in your chosen hotbar slot, restocking it from your inventory when it's safe, and picks "
                         + "it the moment an opponent is about to land a crystal: one already standing within their reach, or one they "
-                        + "are aiming to place on an obsidian or bedrock base near you. Holds it while the danger lasts, then puts your "
-                        + "slot back. Real hotbar keys and inventory input.",
+                        + "are aiming to place on an obsidian or bedrock base near you. With a totem in your offhand it picks for a "
+                        + "blast that would pop you: the one in your hand pops first, so the offhand one saves you from the second "
+                        + "crystal. Holds it while the danger lasts, then puts your slot back. Real hotbar keys and inventory input.",
                 Category.COMBAT);
         group("Totem");
         slotSetting = add(new NumberSetting("Totem slot", "The hotbar slot kept for a totem. A totem works in the main hand, so "
@@ -150,7 +161,8 @@ public final class AntiDTap extends Module {
 
         group("Trigger");
         dangerDamage = add(new NumberSetting("Danger damage", "A blast counts when it would do at least this much damage to you "
-                + "(after armor). A blast that could kill you always counts.", 8, 1, 36, 0.5));
+                + "(after armor). A blast that could kill you always counts. With a totem in your offhand only a blast that would pop it "
+                + "counts: the totem in your hand pops first and the offhand one is left for the next crystal.", 8, 1, 36, 0.5));
         opponentReach = add(new NumberSetting("Opponent reach", "How far from a crystal or a base an opponent can still use it. A "
                 + "little over the game's own reach, to be safe. A crystal's blast plus this is how far away an opponent is looked "
                 + "for.", 5, 3, 6.5, 0.1).unit(" blocks"));
@@ -200,6 +212,9 @@ public final class AntiDTap extends Module {
         ownCrystals.clear();
         recentLooks.clear();
         crystalInHandTick = -100;
+        followUntil = -1;
+        lastHp = -1;
+        seenPopAt = dev.erebus.client.util.Pops.selfPopAt();
         stockPauseUntil = 0;
         resetStock();
         seenLevel = mc.level;
@@ -273,6 +288,7 @@ public final class AntiDTap extends Module {
         }
 
         trackCrystals();
+        trackHits();
         threat = scan();
         why = null;
 
@@ -318,6 +334,9 @@ public final class AntiDTap extends Module {
         ownCrystals.clear();
         recentLooks.clear();
         crystalInHandTick = -100;
+        followUntil = -1;
+        lastHp = -1;
+        seenPopAt = dev.erebus.client.util.Pops.selfPopAt();
     }
 
     private static double gauss() {
@@ -380,6 +399,40 @@ public final class AntiDTap extends Module {
     }
 
     /**
+     * Opens the follow-up window on a pop of yours (the totem event the server sends), or on a hit that left you where
+     * one more like it would pop you. Either way the next crystal comes when your hurt time is over, and a d-tap gives
+     * no warning a switch could still beat.
+     */
+    private void trackHits() {
+        Player me = mc.player;
+        float hp = me.getHealth() + me.getAbsorptionAmount();
+        long pop = dev.erebus.client.util.Pops.selfPopAt();
+        if (pop != seenPopAt) {
+            seenPopAt = pop;
+            followUntil = ticks + TapMath.FOLLOW_UP_TICKS;
+        } else if (lastHp >= 0 && hp < lastHp && TapMath.followUpOpens(lastHp - hp, hp)) {
+            followUntil = ticks + TapMath.FOLLOW_UP_TICKS;
+        }
+        lastHp = hp;
+    }
+
+    /**
+     * The follow-up of a double pop, as a threat: inside the window opened by {@link #trackHits}, while an opponent who
+     * could land it is near (after a pop anyone in range; after a hit, one holding a crystal). Rated as the health you
+     * have left, so it counts as a blast that could pop you, and as already standing: there is no time to react in.
+     */
+    private Threat followUp(List<Player> foes, float hp) {
+        if (ticks > followUntil || foes.isEmpty()) return Threat.NONE;
+        boolean popped = seenPopAt != 0 && System.currentTimeMillis() - seenPopAt <= TapMath.FOLLOW_UP_TICKS * 50L + 500;
+        if (!popped) {
+            boolean armed = false;
+            for (Player p : foes) armed |= p.getMainHandItem().is(Items.END_CRYSTAL) || p.getOffhandItem().is(Items.END_CRYSTAL);
+            if (!armed) return Threat.NONE;
+        }
+        return new Threat(Math.max(hp, 0.5f), true);
+    }
+
+    /**
      * The worst dangerous blast an opponent could land on you now: a crystal already standing that they can hit, or a
      * base they hold a crystal for and are looking at. {@link Threat#NONE} when there is nothing.
      */
@@ -394,6 +447,9 @@ public final class AntiDTap extends Module {
         ExplosionDamage.Reduction red = ExplosionDamage.reduction(me);
         float hp = me.getHealth() + me.getAbsorptionAmount();
         float threshold = dangerDamage.floatValue();
+        // with a totem in the offhand only a blast that pops it is worth the main hand (TapMath.dangerous)
+        boolean offhandTotem = me.getOffhandItem().is(Items.TOTEM_OF_UNDYING);
+        float least = TapMath.floor(hp, threshold, offhandTotem);
 
         // a crystal already standing: every tick counts, and there is no need to look for spots
         float worst = 0;
@@ -402,7 +458,7 @@ public final class AntiDTap extends Module {
             if (ownCrystals.contains(c.getId())) continue; // a crystal you put down yourself is not the opponent's
             if (!reachedBy(foes, c.getBoundingBox(), reach)) continue; // nobody who could hit it
             float d = ExplosionDamage.damage(me, c.position(), ExplosionDamage.CRYSTAL_POWER, null, null, red);
-            if (TapMath.dangerous(d, hp, threshold)) worst = Math.max(worst, d);
+            if (TapMath.dangerous(d, hp, threshold, offhandTotem)) worst = Math.max(worst, d);
         }
         if (worst > 0) return new Threat(worst, true);
 
@@ -411,7 +467,7 @@ public final class AntiDTap extends Module {
         for (Player p : foes) {
             if (p.getMainHandItem().is(Items.END_CRYSTAL) || p.getOffhandItem().is(Items.END_CRYSTAL)) armed.add(p);
         }
-        if (armed.isEmpty()) return Threat.NONE;
+        if (armed.isEmpty()) return followUp(foes, hp);
 
         List<Entity> entities = null;
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
@@ -425,7 +481,7 @@ public final class AntiDTap extends Module {
                     if (center.distanceToSqr(me.position()) > BLAST_RADIUS * BLAST_RADIUS) continue;
                     if (!mc.level.getBlockState(m.above()).isAir()) continue;
                     // a cheap upper bound first: full exposure is the most this crystal could ever do
-                    if (ExplosionDamage.maxDamage(me, center, ExplosionDamage.CRYSTAL_POWER, red) < Math.min(threshold, hp)) continue;
+                    if (ExplosionDamage.maxDamage(me, center, ExplosionDamage.CRYSTAL_POWER, red) < least) continue;
                     if (!reachedAndAimed(armed, m, reach)) continue;
                     if (entities == null) {
                         entities = mc.level.getEntities((Entity) null, me.getBoundingBox().inflate(SCAN_RADIUS + 4),
@@ -433,11 +489,11 @@ public final class AntiDTap extends Module {
                     }
                     if (!PlaceRules.crystalFits(mc.level, m, entities, null, List.of())) continue;
                     float d = ExplosionDamage.damage(me, center, ExplosionDamage.CRYSTAL_POWER, null, null, red);
-                    if (TapMath.dangerous(d, hp, threshold)) worst = Math.max(worst, d);
+                    if (TapMath.dangerous(d, hp, threshold, offhandTotem)) worst = Math.max(worst, d);
                 }
             }
         }
-        return worst > 0 ? new Threat(worst, false) : Threat.NONE;
+        return worst > 0 ? new Threat(worst, false) : followUp(foes, hp);
     }
 
     private List<Player> foes(double range) {
@@ -512,11 +568,10 @@ public final class AntiDTap extends Module {
             why = "freecam";
             return;
         }
-        // a totem in either hand already protects you: nothing to pick
-        if (me.getOffhandItem().is(Items.TOTEM_OF_UNDYING)) {
-            why = "offhand totem";
-            return;
-        }
+        // An offhand totem is no reason to stay put: the main hand's totem pops first, so picking one keeps the offhand's
+        // for the second crystal of a double pop. Waiting for the offhand to be used left the switch to the moment the
+        // second crystal went down, and a d-tap hits it a tick or two later, before any switch reaches the server.
+        // (The scan already counts only blasts that would pop you while the offhand holds one.)
         if (me.getMainHandItem().is(Items.TOTEM_OF_UNDYING)) {
             why = "totem held";
             return;

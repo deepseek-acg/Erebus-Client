@@ -392,7 +392,7 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 | Auto Clutch | Movement | Saves you from fall damage with what's in your hotbar: a water bucket (picked back up), powder snow, a slime block, a hay bale or honey block, or an ender pearl thrown down when nothing else can go down in time. Follows your fall to the ground, acts on falls past the damage you set (**Min damage**) or any that would kill you, and uses real input: number keys, a visible turn of the camera and use clicks. |
 | XP Optimizer | Player | Throws experience bottles with a human click rhythm (wandering click speed, Gaussian jitter) and stops as soon as the XP on its way will finish repairing your mending gear. Hold right-click, or bind it to throw until repaired and turn off. |
 | Auto Totem | Combat | Keeps a totem in your offhand with a random, ping-adjusted delay, by real key presses and cursor moves; Smart mode reacts to crystals, anchors, beds, falls and maces, not just low health. Ported from Nyx. |
-| Anti D-Tap | Combat | Keeps a totem in a hotbar slot and picks it when an opponent is about to land a crystal on you (one already in their reach, or one they are aiming to place on a nearby base), holds it through the danger and puts your slot back. Restocks the slot from your inventory when it is safe; real hotbar and inventory input. |
+| Anti D-Tap | Combat | Keeps a totem in a hotbar slot and picks it when an opponent is about to land a crystal on you (one already in their reach, or one they are aiming to place on a nearby base), and after a pop or a hit that leaves you one more from a pop, for the double pop's second crystal. With a totem in your offhand it picks for a blast that would pop you: the hand's totem pops first, so the offhand one is left. Holds it through the danger and puts your slot back. Restocks the slot from your inventory when it is safe; real hotbar and inventory input. |
 | Auto Pot | Combat | Throws splash potions at your feet: Instant Health at a health threshold and the buffs you pick before they run out. Looks down by mouse movement, throws with use clicks, then puts the view and slot back; brings potions from the inventory into the hotbar. Gaussian timing and chance rolls throughout. |
 | Auto Safe Anchor | Combat | One press: places a respawn anchor where you look, charges it, puts a shield block between you and the blast, detonates it, then turns off. Hold the key to spam anchors instead: no shield, and Anti suicide is ignored. Ported from Mist. |
 | Crystal Aura | Combat | Places and breaks end crystals on nearby opponents from one view per spot, predicting where the server will have them when each click lands and timing breaks around their hurt time (double pops). Remove on hit places the next crystal without waiting for the server. |
@@ -628,11 +628,15 @@ a packet can reach the server anywhere in a tick, and a break a tick early only 
 
 **Hole fights.** Against an opponent in a 1×1 hole (blast-proof blocks on all four sides of their feet)
 only the top of the body is open to a crystal, so through Protection IV netherite even the best spot does
-about 3 a blast. **Hole min damage** (2) replaces Min damage there when it is lower; otherwise every spot
-would be turned down. Where they'll be is worked out against the walls too: a knock-up into the side of
-the hole stops at the wall instead of carrying them through it. In a test (a hit from the next hole over,
-netherite, about 60 ms ping) each hit was followed by two full crystals about 11 ticks apart, with no
-blast lost to hurt time, in 6 hits of 6.
+about 3 a blast. **Hole min damage** (2) replaces Min damage there when it is lower, but only for a blast
+that goes off while your hit has them up in the air; otherwise every such spot would be turned down. Standing
+in the hole (or in a surround on open ground, which is the same four walls) they get Min damage like anyone
+else: a hit lifts no one far in a hole, every blast lands after the hit's hurt time once they are back down,
+and a crystal there buys about a heart. Where they'll be is worked out against the walls too: a knock-up into
+the side of the hole stops at the wall instead of carrying them through it. In a test (a bot in a surround at
+your level, netherite, about 240 ms round trip, a hit every 1.2 s) six hits spent no crystals, where before
+each hit spent one (and sometimes an obsidian) for 1.8 to 2.8 damage; on open ground each hit still drew one
+crystal for 15 to 18.
 
 **Changing the speed.** **Speed** (Normal by default) is one setting for how fast it crystals: it sets
 Break reaction, Settle time, Wait out hurt time and Turn speed together. Gentle, Normal, Fast and Max;
@@ -726,7 +730,7 @@ by default, the high end easing to the low end); **Switch back to pearl**
 | --- | --- |
 | Activation | **Activation** (After a hit; or Always, Hold key), **Hold key**, **Hit window** (15 ticks), **Require weapon** (on), **Pause on use key** (on), **Yield to mouse** (on), **Yield above** (15°) |
 | Targeting | **Target range** (8), **Priority** (Closest; or Lowest health, Most damage), **Ignore naked** (off), **Ignore names**, **Target mobs** (off), **Target creative** (off) |
-| Damage | **Min damage** (6), **Hole min damage** (2: against an opponent in a 1×1 hole, when lower than Min damage), **Max self damage** (10), **Anti suicide** (on), **Safety margin** (2), **Lethal override** (on: a spot that kills or pops them may be under Min damage) |
+| Damage | **Min damage** (6), **Hole min damage** (2: against an opponent in a 1×1 hole or surround whom your hit has in the air, when lower than Min damage), **Max self damage** (10), **Anti suicide** (on), **Safety margin** (2), **Lethal override** (on: a spot that kills or pops them may be under Min damage) |
 | Spot | **Switch if better by** (5), **Max turn** (75°: new spots needing a bigger turn are skipped), **Place obsidian** (After a hit: one block for the opponent you hit, and a block whenever no existing obsidian or bedrock gives a usable spot; Never; When needed: also when a new block would do clearly better than the existing ones), **Obsidian limit** (3 per 10 s for blocks it places on its own; the hit's block isn't counted) |
 | Breaking | **Break** (Any: also crystals already standing near them; Own), **Anti weakness** (on), **Break attempts** (3), **Remove on hit** (on) |
 | Timing | **Speed** (Normal): one setting for how fast it crystals, which sets the four below. Gentle (break reaction 1–2, settle 1, turn 150–1200°/s, holds for hurt time), Normal (0–1, 0, 200–1800, holds), Fast (0, 0, 300–2600, holds), Max (0, 0, 400–3000, breaks every crystal at once). Changing one of the four by hand shows Custom. **Speed up key** / **Speed down key** (unbound) step the preset without the dashboard. **Break reaction** (0–1 ticks, random each time), **Settle time** (0; 1 is gentler on strict anticheats such as NoCheatPlus), **Wait out hurt time** (on; off breaks every crystal at once: more crystals, a little less damage each) |
@@ -1435,6 +1439,29 @@ Keeps a totem in your offhand, as you would by hand (ported from Nyx's Smarter A
   off it (Escape and the inventory key still close it), and a number key you pressed is picked as soon as the
   inventory closes: press 3 and you're holding the sword in slot 3 when it's over.
 - **Pop alerts** say how many totems are left.
+
+## Anti D-Tap
+
+A double pop (d-tap) is two crystals in a row: the first pops the totem in your offhand, the second comes
+the moment your hurt time is over, about 10 ticks later, and kills you before a refill gets there. Anti D-Tap
+keeps a second totem in a hotbar slot (**Totem slot**, 9) and picks it for that second crystal:
+
+- **The hand's totem pops first.** The game spends a totem in the main hand before the one in the offhand.
+  So with a totem in your offhand it picks the hotbar one for any blast that would pop you, and the offhand
+  one is still there for the next crystal. A blast that can't pop you is left alone then, so your hand stays
+  yours. With no totem in the offhand it picks at **Danger damage** (8) too.
+- **What it reacts to.** A crystal standing within an opponent's reach (at once), a base an opponent holding
+  a crystal is looking at (after **React**, 0 to 50 ms), and the follow-up: for 16 ticks after a pop of
+  yours, or after a hit that left you where one more like it would pop you (with an opponent holding a
+  crystal), it holds the totem whether or not anything shows the next crystal coming. A d-tap places and
+  hits the second crystal within a tick or two, too fast for a switch made when it shows up.
+- **Back to your slot** a few ticks after the danger has passed (**Switch back after**). A slot you pick
+  yourself is never undone.
+
+In a test at about 240 ms round trip, with Auto Totem off: two crystals 2 blocks away, each hit about 2 ticks
+after it appeared and 0.5 s apart, killed you 3 times of 3 before (the hotbar totem was never picked). Now you
+live through 5 of 5, and through every gap tried from 0.3 to 1.2 s. With the opponent looking at the base
+first, the hotbar totem is in your hand before the first crystal, and that one pops instead of the offhand's.
 
 ## Auto Pot
 

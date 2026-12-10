@@ -383,9 +383,10 @@ public final class CrystalAura extends Module implements Debuggable {
         group("Damage");
         minDamage = add(new NumberSetting("Min damage", "Least damage (half hearts) a spot must do, counting their armor and hurt time. A spot "
                 + "already in use is kept down to two-thirds of this.", 6, 0, 36, 0.5));
-        holeMinDamage = add(new NumberSetting("Hole min damage", "Min damage against an opponent in a 1×1 hole (blast-proof blocks on all four "
-                + "sides). The walls leave only the top of their body open, so through Protection IV netherite even the best crystal does about 3. "
-                + "Used only when lower than Min damage.", 2, 0, 36, 0.5));
+        holeMinDamage = add(new NumberSetting("Hole min damage", "Min damage against an opponent in a 1×1 hole or surround (blast-proof blocks "
+                + "on all four sides) while your hit has them up in the air. The walls leave only the top of their body open, so through Protection IV "
+                + "netherite even the best crystal does about 3. Standing in the hole they get Min damage like anyone else, so no crystal is spent "
+                + "on a heart. Used only when lower than Min damage.", 2, 0, 36, 0.5));
         maxSelfDamage = add(new NumberSetting("Max self damage", "Most damage (half hearts) a crystal may do to you. At sword range, about 10–14 "
                 + "is needed in netherite on Hard.", 10, 0, 36, 0.5));
         antiSuicide = add(new BoolSetting("Anti suicide", "Never place or break a crystal that could kill you or knock you into the void, "

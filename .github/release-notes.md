@@ -2,6 +2,11 @@ Erebus for Minecraft **1.21.11** (Fabric).
 
 **Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11. Requires Fabric Loader 0.20+ and Java 21. Open the dashboard with Right Shift.
 
+### Fixed in 0.9.28
+- **Crystal Aura no longer spends crystals on an opponent standing in a surround or hole.** The walls cap a crystal at about 2.5 there, and since 0.9.22 **Hole min damage** let those through, so every hit cost a crystal (and sometimes an obsidian) for about a heart. It now applies only while your hit has them up in the air; standing there they get **Min damage** like anyone else. In a test, six hits on a surrounded bot spent no crystals (four before); open-ground hits still get one crystal for 15 to 18.
+- **Anti D-Tap picks the totem when you already hold one in your offhand.** It used to stand down then, which is the usual case, and react only once the offhand had popped, too late for a d-tap's second crystal. The game pops a main-hand totem first, so it now picks the hotbar totem for any blast that would pop you, and the offhand one is left for the next crystal.
+- **Anti D-Tap holds the totem through a d-tap's follow-up.** After a pop, or a hit that leaves you one more from a pop, the second crystal comes the moment your hurt time is over and gives no warning, so the totem is now held for that window. In a test at about 240 ms round trip, two quick crystals 0.5 s apart killed you 3 times of 3 before; now you live through 5 of 5.
+
 ### New in 0.9.27
 - **Auto Clutch** (Movement). Saves you from fall damage with what's in your hotbar: a water bucket (picked back up after), powder snow, a slime block, a hay bale or honey block, or an ender pearl when nothing else can go down in time. It follows your fall to the ground and works out the damage the way the server will (Feather Falling, Protection, Resistance, what you land on, and a wind charge or mace smash that changed the fall), then acts on falls past **Min damage** or any that would kill you (**Always save lethal falls**). Real input: number keys, a visible turn of the camera and use clicks. In a test, water saved every fall from 10 to 150 blocks; at full falling speed water alone saved 11 of 12, and with a pearl in the hotbar 12 of 12.
 
