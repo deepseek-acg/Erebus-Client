@@ -53,6 +53,8 @@ public final class ConfigManager {
         for (dev.erebus.client.module.Module m : Erebus.modules().all()) {
             if (!loaded.contains(m.name)) m.loadEnabled(m.defaultEnabled());
         }
+        // after the modules: a set's module names are checked against them
+        read("sets.json", dev.erebus.client.sets.ModuleSets::load);
         if (Erebus.hud().get("notifications") instanceof NotificationsElement n) n.syncDuration();
     }
 
@@ -62,6 +64,7 @@ public final class ConfigManager {
         write("client.json", saveSettings(Erebus.client().all()));
         write("macros.json", dev.erebus.client.macro.Macros.save());
         write("modules.json", saveModules());
+        write("sets.json", dev.erebus.client.sets.ModuleSets.save());
         saveCamera();
     }
 

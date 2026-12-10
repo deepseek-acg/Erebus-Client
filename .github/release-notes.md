@@ -2,6 +2,10 @@ Erebus for Minecraft **1.21.11** (Fabric).
 
 **Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11. Requires Fabric Loader 0.20+ and Java 21. Open the dashboard with Right Shift.
 
+### New in 0.9.23
+- **Module sets** (Client → Module Sets). Named sets of modules, with defaults for Crystal, Sword, Axe, UHC, Pot, Neth Pot, SMP and Mace that you can edit, rename, reorder or delete, and your own sets on top. Switching to a set turns its modules on and turns off the ones only other sets use. Switch with a right click on the page, the **Cycle key**, or a set's own key.
+- **Auto detect** (on, can be turned off) switches to the set that matches the kit in your inventory and hotbar when your kit changes. Each set lists the kit items it is matched by.
+
 ### Fixed in 0.9.22
 - **Crystal Aura d-taps again.** The second crystal of a hit was often broken inside the first one's hurt time, where it did nothing. It now waits the hurt time out. In a hole-fight test every hit got two full crystals about 11 ticks apart (6 of 6).
 - **Crystal Aura works in hole fights.** Against netherite in a 1×1 hole every spot was under Min damage, so it never started. New **Hole min damage** (2) applies there, and knock-ups into a hole's wall are no longer predicted through it.

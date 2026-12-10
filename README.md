@@ -65,6 +65,8 @@ To start a development client:
   shut behind letterbox bars, cuts to a title card and opens on the other side; the same button, now **Modern mode**,
   brings you back. Movement, render, player, world and basefinding modules are the same modules on both sides, and the
   side is saved like any other client setting.
+- **Module Sets** keeps named sets of modules for different purposes (one per PvP gamemode by default) and switches
+  between them from the list, a cycle key, a set's own key or by itself from the kit you carry (below).
 - **Macro Editor** builds your own macros: a key or game event, then the steps it runs, as a list, a node graph or, in
   **ELI5 mode**, colorful snap-together blocks (below).
 - **Share settings** gives your settings to someone else, or takes theirs (below).
@@ -219,6 +221,48 @@ the others), and:
 The new elements start off; turn them on from the HUD page, or with a layout preset (PvP adds Target,
 Effects, Hunger, Inventory and Inputs; Travel adds Compass, Rotation and Speed graph; Base adds
 Compass and World info).
+
+### Module sets
+
+The **Module Sets** page under Client in the sidebar keeps named sets of modules, each for one purpose: a PvP
+gamemode, building, travelling. Switching to a set turns its modules on and turns off the modules that only other
+sets use. A module that no set lists is never touched, so a render or world module stays as you left it unless you
+put it in a set. Modules that run once when turned on (Auto Safe Anchor, Auto Pearl, Auto Pearl Catch) can't be in a
+set: turning them on is using them.
+
+- **Default sets** for the common PvP gamemodes: Crystal, Sword, Axe, UHC, Pot, Neth Pot, SMP and Mace. Each lists
+  the modules for that gamemode and the items its kit carries. They're ordinary sets: rename them, change their
+  modules or items, or delete them. **Reset to default** puts a default set's modules and items back, and **Restore
+  default sets** brings back any you deleted.
+
+  | Set | Modules |
+  | --- | --- |
+  | Crystal | Crystal Aura, Crystal Guard, Auto Hit Crystal, Anchor Aura, Auto Totem, Anti D-Tap |
+  | Sword | Auto P Crit and the melee five: Trigger Bot, Aim Assist, W Tap, Jump Reset, Hit Select |
+  | Axe | Shield Breaker and the melee five |
+  | UHC | Shield Breaker, Auto P Crit and the melee five |
+  | Pot | Auto Pot and the melee five |
+  | Neth Pot | Auto Pot, Auto Totem and the melee five |
+  | SMP | Shield Breaker, Auto Totem, Auto Pot and the melee five |
+  | Mace | Auto Mace, Auto Stun Slam, Shield Breaker, Wind Jump, Auto Totem, Aim Assist, Hit Select, Jump Reset |
+- **Your own sets.** **New set from modules on** starts one with the modules on right now (and the kit items those
+  modules use); **New empty set** starts blank. Name a set in its **Name** field (up to 32 characters, each name
+  used once), pick its modules with the switches under Modules, and **Duplicate** one to make a variant.
+- **Switching.** Right-click a set in the list, or press **Switch to it**. **Cycle key** (unbound) switches to the
+  next set in the list each press, from anywhere in the game; **Move up** and **Move down** set the order. Each set
+  can also have its own **Key** that switches straight to it. A message says which set is on and how many modules it
+  turned on and off.
+- **Auto detect** (on) reads your inventory, hotbar, offhand and armour and switches to the set whose kit matches
+  what you carry: end crystals and obsidian pick Crystal, a mace and wind charges pick Mace, splash healing potions
+  pick Pot, and with totems, experience and netherite as well Neth Pot. Each set's **Kit for auto detect** switches
+  list the items it is matched by: an item the set lists and you carry counts for it, one it lists that you don't
+  carry, or one you carry that it doesn't list, counts against it, each by how much the item says about the
+  gamemode (a crystal or a mace a lot, a golden apple little). A set with no items is never picked. Auto detect only
+  acts when your kit changes, once the new kit has stayed the same for 2 seconds (a duel's kit handed out, or
+  swapping items for another gamemode), so a set you pick yourself stays until then. "Your kit matches" on the page
+  shows what it sees now. Turn it off and sets only change when you switch them.
+
+Sets are saved to `config/erebus/sets.json`.
 
 ### Macro Editor
 
