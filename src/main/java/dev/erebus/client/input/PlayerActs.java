@@ -1,0 +1,39 @@
+package dev.erebus.client.input;
+
+/**
+ * Counts what the player does by hand while playing: switching hotbar slots (a number key for another slot, or the
+ * scroll wheel moving the selection) and pressing the attack key. A module's own input never counts: its slot picks
+ * ({@link InputSim#selectSlot}) and clicks ({@link InputSim#click}) go through the key bindings directly, never through
+ * the keyboard or the mouse handler, and a press it does route through the mouse handler is marked as simulated.
+ *
+ * <p>A module that has taken the hands (Auto Shield holding the shield up, say) reads this to see the player reaching
+ * for something else, a pearl to get away or a hit of their own, and to step aside instead of fighting them for it.
+ */
+public final class PlayerActs {
+    private static int slots;
+    private static int attacks;
+
+    private PlayerActs() {
+    }
+
+    /** Called by the input mixins when the player presses a hotbar key for another slot or scrolls the selection. */
+    public static void noteSlot() {
+        slots++;
+    }
+
+    /** Called by the input mixins when the player presses the attack key in game. */
+    public static void noteAttack() {
+        if (InputSim.simulating()) return;
+        attacks++;
+    }
+
+    /** How many slot switches the player has tried so far; a module compares it with the count it saw last. */
+    public static int slots() {
+        return slots;
+    }
+
+    /** How many times the player has pressed the attack key so far, the same way. */
+    public static int attacks() {
+        return attacks;
+    }
+}

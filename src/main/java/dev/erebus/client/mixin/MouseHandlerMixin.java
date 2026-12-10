@@ -32,7 +32,24 @@ public abstract class MouseHandlerMixin {
     @Inject(method = "onButton", at = @At("HEAD"))
     private void erebus$countClicks(long window, net.minecraft.client.input.MouseButtonInfo button, int action, CallbackInfo ci) {
         // the player's own presses, for the Inputs HUD; MouseClicks leaves out a module's own and clicks in a screen
-        if (action == org.lwjgl.glfw.GLFW.GLFW_PRESS) dev.erebus.client.input.MouseClicks.press(button.button());
+        if (action == org.lwjgl.glfw.GLFW.GLFW_PRESS) {
+            dev.erebus.client.input.MouseClicks.press(button.button());
+            // the player's own hit, with attack on a mouse button, in game
+            net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+            var attack = net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper.getBoundKeyOf(mc.options.keyAttack);
+            if (mc.screen == null && mc.player != null && mc.mouseHandler.isMouseGrabbed() && attack != null
+                    && attack.getType() == com.mojang.blaze3d.platform.InputConstants.Type.MOUSE
+                    && attack.getValue() == button.button()) {
+                dev.erebus.client.input.PlayerActs.noteAttack();
+            }
+        }
+    }
+
+    @Inject(method = "onScroll", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/world/entity/player/Inventory;setSelectedSlot(I)V"))
+    private void erebus$playerScrolledSlot(long window, double dx, double dy, CallbackInfo ci) {
+        // the wheel moving the hotbar selection in game: the player switching slots by hand
+        dev.erebus.client.input.PlayerActs.noteSlot();
     }
 
     @Shadow

@@ -5,6 +5,8 @@ import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
 import dev.erebus.client.input.Jitter;
 import dev.erebus.client.input.MouseSim;
+import dev.erebus.client.input.PlayerActs;
+import dev.erebus.client.mixin.KeyMappingAccess;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
 import dev.erebus.client.module.render.Freecam;
@@ -36,6 +38,12 @@ import java.util.concurrent.ThreadLocalRandom;
  * smash); with Any faller, also anyone falling further than Min fall, since a mace can be swapped to on the hit's own
  * tick; with Gliders, anyone diving at you on an elytra, who can swap the wings off and smash at the last moment.
  *
+ * <p>Your own input wins over it. Switching slots yourself (a number key or the scroll wheel) or pressing attack makes
+ * it stand down for a moment: the shield comes down and stays down, so the pearl you reached for is yours to use and
+ * your hit goes out (the game throws away attack clicks while an item is in use, so a click made with the shield up is
+ * held over the tick the shield comes down and given back on the next). While Auto Mace has a smash of yours coming,
+ * it stays down too: a raised shield would hold the use key through your own hit.
+ *
  * <p>Real input only: the use key held down, the hotbar keys, and simulated mouse movement for the turn. A mace never
  * disables a shield, so a shield that is up in time takes the whole smash (an axe does: see Shield Breaker for yours).
  */
@@ -57,6 +65,10 @@ public final class AutoShield extends Module {
     private final BoolSetting useHotbarShield;
     private final BoolSetting interrupt;
     private final BoolSetting swapBack;
+    private final BoolSetting yieldToSwaps;
+    private final BoolSetting yieldToHits;
+    private final BoolSetting yieldToSmash;
+    private final NumberSetting standDown;
 
     /** Each watched player's fall distance as the server counts it, by entity id. */
     private final Map<Integer, Double> falls = new HashMap<>();
@@ -74,6 +86,12 @@ public final class AutoShield extends Module {
     private double attackerDx, attackerDz;
     private int contactIn = -1;
     private String why;
+    /** The player's slot switches and attack presses seen so far ({@link PlayerActs}), and the ticks left standing down. */
+    private int seenSlots;
+    private int seenAttacks;
+    private int standDownLeft;
+    /** The player's attack clicks taken off the tick the shield came down, to give back on the next one. */
+    private int heldClicks;
 
     public AutoShield() {
         super("Auto Shield", "Raises your shield before a mace smash or an elytra mace dive lands on you: it follows the "
@@ -106,6 +124,17 @@ public final class AutoShield extends Module {
         interrupt = add(new BoolSetting("Interrupt items", "Stop eating, drinking or drawing a bow for the shield. Off: "
                 + "something you're using is left alone.", true));
         swapBack = add(new BoolSetting("Swap back", "Go back to the slot you had once the shield is down.", true));
+        yieldToSwaps = add(new BoolSetting("Stand down on swap", "When you switch slots yourself, with a number key or the "
+                + "scroll wheel, lower the shield and keep it down for a moment: you're reaching for a pearl, a wind charge "
+                + "or a weapon, and the shield would take the slot back or hold your right click.", true));
+        yieldToHits = add(new BoolSetting("Stand down on hit", "When you press attack yourself, lower the shield and keep "
+                + "it down for a moment: with a shield up the game throws your clicks away. A click made with the shield up "
+                + "goes out a tick later, once it is down. Clicks from modules don't count.", true));
+        standDown = add(new NumberSetting("Stand down for", "How long it stays down after you switch slots or press attack. "
+                + "Doing either again starts it over.", 30, 5, 100, 1).unit(" ticks")
+                .visibleWhen(() -> yieldToSwaps.get() || yieldToHits.get()));
+        yieldToSmash = add(new BoolSetting("Yield to your smash", "Keep the shield down while Auto Mace has a smash of yours "
+                + "coming: the shield would hold the use key through your own hit.", true));
     }
 
     @Override
@@ -117,12 +146,17 @@ public final class AutoShield extends Module {
     protected void onEnable() {
         falls.clear();
         reset();
+        seenSlots = PlayerActs.slots();
+        seenAttacks = PlayerActs.attacks();
+        standDownLeft = 0;
+        heldClicks = 0;
     }
 
     @Override
     protected void onDisable() {
-        lower();
+        lower(true);
         falls.clear();
+        giveClicksBack();
     }
 
     @Override
@@ -141,7 +175,15 @@ public final class AutoShield extends Module {
             reset();
             return;
         }
+        giveClicksBack();
         trackFalls();
+        if (standingDown()) return;
+        if (yieldToSmash.get() && AutoMace.smashComing()) {
+            if (shielding) lower(true);
+            forget();
+            why = "your smash";
+            return;
+        }
         Threat t = threat();
         if (t != null) {
             attacker = t.who;
@@ -157,15 +199,66 @@ public final class AutoShield extends Module {
             holdLeft = Jitter.ticks(lo + (hi > lo ? ThreadLocalRandom.current().nextInt(hi - lo + 1) : 0));
         }
         if (t == null && (!shielding || holdLeft-- <= 0)) {
-            if (shielding) lower();
+            if (shielding) lower(true);
             return;
         }
         if (!free()) {
-            if (shielding) lower();
+            if (shielding) lower(true);
             return;
         }
         if (!shielding && !raise()) return;
         hold();
+    }
+
+    /**
+     * Whether the player has just acted by hand: switched slots, or pressed attack. Then the shield comes down and stays
+     * down for Stand down for ticks. After a switch it comes down where it is (a swap back would undo their pick); after
+     * a hit the slot goes back to theirs, and the clicks the game would throw away this tick (the shield is still in use
+     * when it reads them) are held for the next.
+     */
+    private boolean standingDown() {
+        int slots = PlayerActs.slots(), attacks = PlayerActs.attacks();
+        boolean switched = slots != seenSlots && yieldToSwaps.get();
+        boolean hit = attacks != seenAttacks && yieldToHits.get();
+        seenSlots = slots;
+        seenAttacks = attacks;
+        if (switched || hit) {
+            standDownLeft = standDown.intValue();
+            if (shielding) {
+                if (hit && usingShield()) holdClicks();
+                lower(!switched);
+            }
+        }
+        if (standDownLeft <= 0) return false;
+        standDownLeft--;
+        forget(); // a dive still coming once this runs out is picked up fresh, with the lead it needs then
+        why = standDownLeft > 0 ? "stood down" : null;
+        return true;
+    }
+
+    /** Drops the dive being followed, so the next one is taken up fresh. */
+    private void forget() {
+        threatLastTick = false;
+        contactIn = -1;
+        attacker = null;
+    }
+
+    /**
+     * Takes the attack clicks queued for this tick off the key: with the shield still in use when the game reads them,
+     * {@code Minecraft.handleKeybinds} would throw them away. They go back on the key next tick, with the shield down.
+     */
+    private void holdClicks() {
+        KeyMappingAccess key = (KeyMappingAccess) mc.options.keyAttack;
+        heldClicks += key.erebus$clickCount();
+        key.erebus$setClickCount(0);
+    }
+
+    /** Puts the clicks {@link #holdClicks} took back on the attack key. */
+    private void giveClicksBack() {
+        if (heldClicks <= 0) return;
+        KeyMappingAccess key = (KeyMappingAccess) mc.options.keyAttack;
+        if (mc.screen == null) key.erebus$setClickCount(key.erebus$clickCount() + heldClicks);
+        heldClicks = 0;
     }
 
     // =====================================================================================================
@@ -293,12 +386,15 @@ public final class AutoShield extends Module {
         }
     }
 
-    /** Lets go of the use key (back to how the player holds it), the slot back, and the hands free. */
-    private void lower() {
+    /**
+     * Lets go of the use key (back to how the player holds it), the slot back unless {@code restoreSlot} is false (the
+     * player picked their own), and the hands free.
+     */
+    private void lower(boolean restoreSlot) {
         if (pressedUse && mc.options != null) mc.options.keyUse.setDown(InputSim.heldPhysically(mc.options.keyUse));
         pressedUse = false;
         if (shielding && MouseSim.active() && !MouseSim.returning()) MouseSim.stop();
-        if (swapBack.get() && originalSlot >= 0 && ourSlot >= 0 && mc.player != null && mc.screen == null
+        if (restoreSlot && swapBack.get() && originalSlot >= 0 && ourSlot >= 0 && mc.player != null && mc.screen == null
                 && InputSim.selectedSlot() == ourSlot) {
             InputSim.selectSlot(originalSlot);
         }

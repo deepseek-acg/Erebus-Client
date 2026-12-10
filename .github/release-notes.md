@@ -2,6 +2,21 @@ Erebus for Minecraft **1.21.11** (Fabric).
 
 **Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11. Requires Fabric Loader 0.20+ and Java 21. Open the dashboard with Right Shift.
 
+### Fixed in 0.9.26
+- **Auto Shield no longer locks you in.** With the shield up the game throws your attack clicks away, so your own hits did nothing. Pressing attack yourself now lowers it and keeps it down for a moment (**Stand down on hit**), and the click goes out a tick later with the shield down. It also stays down while Auto Mace has a smash of yours coming (**Yield to your smash**).
+- **Auto Mace with Spear Swap.** It took the spear's reach on the first tick the spear found someone, a tick before the plain hit: less fall, and a server that checks reach against the mace refuses those hits. It now only uses the spear for a fall the plain reach won't catch. In a test, straight drops all hit with the plain pick and harder (about 46 damage at 10 blocks instead of 38).
+- **Auto Stun Slam on real dives.** A fast fall passes through the 3-block reach in one tick, too short for two hits, so it did nothing (1 of 4 slams from 20 blocks, 0 from 30). It now picks with a spear from your hotbar when needed (**Spear reach**), starts planning before the crosshair is on them, and Auto Mace turns onto them sooner. In a test, 4 of 4 from 20 and from 30 blocks. When two hits still don't fit, the axe goes out alone (**Axe alone**) so the next smash lands in full.
+
+### New in 0.9.25
+- **Spear Swap** (Combat). Hits with your weapon at a spear's reach. When your click would miss someone just past your weapon's 3 blocks, the game's crosshair pick is made with a spear from your hotbar and your weapon's number key goes down in the same input step, so the hit lands at up to about 4.6 blocks (more while moving forward) with your weapon's full damage, charge and enchantments. **With Auto Mace** gives Auto Mace's smashes the same reach. In a test, sword clicks at 3.9 blocks went from 0 of 3 to 16 of 17 hits.
+
+### Fixed in 0.9.25
+- **Auto Safe Anchor and Anchor Aura charge and detonate again.** Since 0.9.23 they placed the anchor and then stopped: the timing jitter's wait for the charge click threw an error on the click that may land on any face of the anchor. In a test every tap now charges and sets off the anchor, and a 3-second hold chained 11.
+
+### Changed in 0.9.25
+- **Auto Mace connects on fast passes.** Carried sideways by a Lunge or a wind charge, it now picks the target even far below your crosshair, starts the turn as soon as the pass is projected, and counts the extra reach a spear gets while you move forward. In a test of Lunge III spear-mace passes it smashed 26 of 26 (11 of 14 before). Its **Range** default is now 6.
+- **Auto Shield stands down when you switch slots.** A number key or the scroll wheel lowers the shield, keeps your slot and keeps it down for 30 ticks (**Stand down on swap**, **Stand down for**), so it no longer gets in the way of a pearl or wind charge escape.
+
 ### New in 0.9.24
 - **Auto Shield** (Combat). Raises your shield before a mace smash or an elytra mace dive lands on you. It follows other players' fall the way the server counts it, plays their dive forward, and puts the shield up early enough for its 5-tick raise, your ping and the lag in how other players are shown. If they come from the side or behind, it turns you to face where they will be. It also covers a swap to a mace on the last tick (**Any faller**) and elytra divers (**Gliders**). A mace never disables a shield. In a test, 12-block mace drops did about 25 damage without a shield; with Auto Shield every smash hit the shield, including from behind and from an elytra dive.
 

@@ -62,6 +62,11 @@ import java.util.concurrent.ThreadLocalRandom;
  * coming. Never while rising (a jump, a wind charge, a Wind Burst bounce), and never for a hop that can't smash.
  * Without the turn, a crosshair already on them still gets the click.
  *
+ * <p><b>Carried passes.</b> Moving sideways fast in the air (a Lunge, a wind charge's push), the time in reach is two or
+ * three ticks, and a Lunge goes out looking level with them well below the crosshair. Then anyone the fall and the
+ * momentum will carry you into reach of counts as a target even outside the aim cone, the turn starts as soon as the pass
+ * is projected, and it skips the smooth start.
+ *
  * <p><b>Who.</b> Whoever your crosshair is on comes first. Otherwise it is who you have been looking at over the last
  * second ({@link LookIntent}), helped by distance and by whether your fall can actually reach them, and it only leaves
  * the current target for someone clearly better.
@@ -72,8 +77,11 @@ import java.util.concurrent.ThreadLocalRandom;
  * smash goes out with the charge, the critical hit and the base damage of the item you were holding, and the fall
  * bonus, enchantments and Wind Burst of the mace. A charged sword makes a critical smash, where a mace taken out
  * mid-fall would still be recharging; a spear in hand also picks the target at its own longer reach, and the mace hit
- * that follows is inside the server's reach allowance. Swapping back straight after the hit lets that item recharge
- * for the next fall. With Swap on the hit off, the mace comes out early in the fall instead, for servers that patch
+ * that follows is inside the server's reach allowance. With {@link SpearSwap} on, a spear in the hotbar does the same
+ * for one tick's pick: scrolled to before the pick, the mace's key and the click after it in the same input step. That
+ * is only for a fall that would otherwise miss: when the plain reach has them a tick or two later, the smash waits for
+ * it (more fall, and no hit from past the mace's own reach for a strict server to refuse).
+ * Swapping back straight after the hit lets that item recharge for the next fall. With Swap on the hit off, the mace comes out early in the fall instead, for servers that patch
  * this.
  *
  * <p>The fall is what the game checks for a smash ({@code MaceItem.canSmashAttack}: more than 1.5 blocks and not
@@ -137,6 +145,8 @@ public final class AutoMace extends Module implements Debuggable {
     private final BoolSetting reGlide;
 
     private Stage stage = Stage.IDLE;
+
+    private static AutoMace instance;
 
     // ---- the terminal's recording and counters ----
     private final Trace trace = new Trace();
@@ -202,6 +212,12 @@ public final class AutoMace extends Module implements Debuggable {
     private static final int DROP_TICKS = 4;
     /** The game's pick for this tick, worked out once and reused while the view has not moved. */
     private HitResult pick;
+    /** The pick with Spear Swap's spear, kept like {@link #pick} for the tick, the view and the spear slot. */
+    private EntityHitResult spearPickHit;
+    private int spearPickTick = -1;
+    private float spearPickYaw;
+    private float spearPickPitch;
+    private int spearPickSlot = -1;
     private int pickTick = -1;
     private float pickYaw;
     private float pickPitch;
@@ -244,6 +260,25 @@ public final class AutoMace extends Module implements Debuggable {
     private static final int COMMITTED_TICKS = 20;
     /** Blocks of slack on the reach while projecting the fall: the turn should be under way a little before the hit. */
     private static final double CONTACT_SLACK = 0.5;
+    /**
+     * How many ticks ahead a smash at the spear's reach looks for the plain reach coming instead, and how far inside the
+     * plain reach that has to be: the fall closes a spear's extra block and a half in a tick or two, a slow fall or a
+     * pass from the side in a few more.
+     */
+    private static final int PLAIN_LATER_TICKS = 6;
+    private static final double PLAIN_MARGIN = 0.1;
+    /**
+     * Extra ticks the turn starts early for a fall Auto Stun Slam has planned: its axe hit comes a tick before the
+     * smash, and in a fast dive the tick before that is the only one in reach, so the crosshair has to be there sooner.
+     */
+    private static final int STUN_SLAM_LEAD = 2;
+    /**
+     * Sideways speed, in blocks a tick, from which the fall is being carried: a Lunge (0.46 a level), a wind charge's
+     * push or a rocket's leftover speed, well past the 0.3 or so of a sprint jump.
+     */
+    private static final double CARRIED_SPEED = 0.45;
+    /** How many ticks ahead a carried pass starts its turn: the whole pass through reach can be two or three ticks. */
+    private static final int CARRIED_TICKS = 8;
 
     public AutoMace() {
         super("Auto Mace", "Swings the mace for you at the end of a fall: it turns your view onto someone in range, leads " +
@@ -258,7 +293,9 @@ public final class AutoMace extends Module implements Debuggable {
                 "harder one to line up.", 1.6, 1.6, 20, 0.1).unit(" blocks"));
         range = add(new NumberSetting("Range", "Only smash someone within this many blocks, eyes to the nearest point of their " +
                 "hitbox. The game's own crosshair pick still limits the hit: 3 blocks with most items in hand, 4.5 with a " +
-                "spear, whose pick the mace hit uses when it is swapped in on the hit.", 4.5, 1, 6, 0.1).unit(" blocks"));
+                "spear (in hand, or from the hotbar with Spear Swap) and more while you move forward, whose pick the mace " +
+                "hit uses when it is swapped in on the hit. The server takes a mace hit up to 6. A spear from the hotbar is " +
+                "only used when the plain reach won't have them later in the fall.", 6, 1, 6, 0.1).unit(" blocks"));
         minCharge = add(new NumberSetting("Min charge", "Only hit once the item the hit is made with is at least this charged: " +
                 "the one in your hand at the click (with Swap on the hit, the item you were holding, not the mace). The fall " +
                 "bonus doesn't need a full bar: 0 hits at any charge. Above 90% also makes it a crit when you aren't " +
@@ -334,6 +371,23 @@ public final class AutoMace extends Module implements Debuggable {
 
         group("Targets");
         mobs = add(new BoolSetting("Target mobs", "Hostile mobs count too (players always do).", false));
+        instance = this;
+    }
+
+    /** Who Auto Mace is going for this fall, or null: Auto Stun Slam plans its slam on them before the crosshair is. */
+    public static LivingEntity target() {
+        AutoMace m = instance;
+        return m == null || !m.isEnabled() ? null : m.target;
+    }
+
+    /**
+     * Whether a smash of yours is on its way: this fall's projected hit has the turn committed, or the mace is out for
+     * the click. Auto Shield keeps the shield down meanwhile, since the use key held for it would stop the hit.
+     */
+    public static boolean smashComing() {
+        AutoMace m = instance;
+        if (m == null || !m.isEnabled() || mc.player == null || mc.player.onGround()) return false;
+        return m.committed || m.stage == Stage.SWAPPED || m.stage == Stage.HIT;
     }
 
     @Override
@@ -534,6 +588,13 @@ public final class AutoMace extends Module implements Debuggable {
             why = "hold a mace";
             return;
         }
+        if (spearFor(t, mace) >= 0 && plainLater(t)) {
+            // only the spear's pick has them now, but the fall brings them into the plain reach in a tick or two: the
+            // smash waits for it, with more fall behind it and nothing riding on the spear's extra reach
+            if (dropSprint.get()) dropSprintBefore(t, holdingDrop);
+            why = "closing in";
+            return;
+        }
         if (inHand || swapOnHit.get()) {
             swing(mace); // in hand already, or picked by its key in this same input step
             return;
@@ -585,11 +646,23 @@ public final class AutoMace extends Module implements Debuggable {
             // keep the mace out while the fall lasts: swapping back and forth would cost the hit
             return;
         }
-        if (!InputSim.click(mc.options.keyAttack)) {
+        if (!attackBound()) {
             why = "bind attack";
             finish();
             return;
         }
+        int spear = spearFor(target, maceSlot);
+        if (spear >= 0 && plainLater(target)) {
+            why = "closing in"; // the plain reach is a tick or two away: the mace is out, the click waits for it
+            return;
+        }
+        if (spear >= 0) {
+            // the spear for this tick's pick, the mace back by its key before the click (see SpearSwap)
+            InputSim.scrollTo(spear);
+            InputSim.selectSlot(maceSlot);
+            SpearSwap.noteSwap();
+        }
+        InputSim.click(mc.options.keyAttack);
         smashedThisFall = true;
         swingSent(target);
         chain = chaining();
@@ -606,7 +679,8 @@ public final class AutoMace extends Module implements Debuggable {
      * attack charge and damage of the item that was in hand. The charge gate is that item's bar for the same reason.
      */
     private void swing(int mace) {
-        boolean picking = InputSim.selectedSlot() != mace;
+        int spear = spearFor(target, mace); // only when the item in hand can't pick them and a spear can
+        boolean picking = InputSim.selectedSlot() != mace || spear >= 0;
         if (charge() * 100 < minCharge.get()) {
             why = String.format(Locale.ROOT, "charge %.0f%%", charge() * 100);
             return; // wait out the bar instead of spending an uncharged hit
@@ -620,7 +694,14 @@ public final class AutoMace extends Module implements Debuggable {
             return;
         }
         if (picking) {
-            if (originalSlot < 0) originalSlot = InputSim.selectedSlot(); // an early swap already noted the slot to give back
+            // an early swap already noted the slot to give back; a mace already in hand has none to give back
+            if (originalSlot < 0 && InputSim.selectedSlot() != mace) originalSlot = InputSim.selectedSlot();
+            if (spear >= 0) {
+                // Spear Swap: the spear is in hand for this tick's pick (the wheel's way, before it), the mace's key
+                // and the click come after it in the same input step, so the mace hits whoever the spear's pick found
+                InputSim.scrollTo(spear);
+                SpearSwap.noteSwap();
+            }
             InputSim.selectSlot(mace);
         }
         maceSlot = mace;
@@ -1175,6 +1256,11 @@ public final class AutoMace extends Module implements Debuggable {
             return true;
         }
         int window = MaceTiming.aimWindow(angleTo(t), turnPace(), reactionTicks());
+        // carried across them, the angle grows every tick and the time in reach is a couple of ticks: start turning as
+        // soon as the pass is projected, not at the last moment a still target would allow
+        if (carried()) window = Math.max(window, CARRIED_TICKS);
+        // a stun slam needs the crosshair on them a tick before the smash would (the axe goes first): start sooner
+        if (AutoStunSlam.handles(t)) window += STUN_SLAM_LEAD;
         DiveMath.Hit hit = contact(t, committed ? Math.max(COMMITTED_TICKS, window) : window);
         if (hit == null) {
             String reason = committed ? "lost them" : "no smash coming";
@@ -1257,6 +1343,15 @@ public final class AutoMace extends Module implements Debuggable {
         return mc.player.getDeltaMovement().y > 0;
     }
 
+    /**
+     * Whether this fall is being carried sideways fast (a Lunge, a wind charge's push): then the target can be well
+     * outside the aim cone and the pass through reach lasts two or three ticks. Never while gliding: that is a dive.
+     */
+    private boolean carried() {
+        Vec3 v = mc.player.getDeltaMovement();
+        return !mc.player.onGround() && !mc.player.isFallFlying() && Math.hypot(v.x, v.z) >= CARRIED_SPEED;
+    }
+
     /** Whether a spear is in hand: its Lunge follows the aim, so the module leaves the camera alone while rising. */
     private static boolean spearInHand() {
         return WeaponMath.spear(mc.player.getMainHandItem());
@@ -1284,7 +1379,9 @@ public final class AutoMace extends Module implements Debuggable {
         if (under != null && under != mc.player && pickable(under, scan, under) && (target == null || under == target || !turning)) {
             return under;
         }
-        boolean held = target != null && pickable(target, scan, under) && angleTo(target) <= aimFov.get() / 2 + 10;
+        boolean carried = !diving && carried();
+        boolean held = target != null && pickable(target, scan, under)
+                && (angleTo(target) <= aimFov.get() / 2 + 10 || carried && contact(target, COMMITTED_TICKS) != null);
         LivingEntity best = null;
         double bestScore = Double.MAX_VALUE;
         double heldScore = Double.MAX_VALUE;
@@ -1293,12 +1390,15 @@ public final class AutoMace extends Module implements Debuggable {
             if (!(e instanceof LivingEntity le) || le == mc.player) continue;
             boolean current = held && le == target;
             double angle = angleTo(le);
-            if (!current) {
-                if (angle > aimFov.get() / 2) continue; // any part of the hitbox inside the cone keeps them in the scan
-                if (!pickable(le, scan, under)) continue; // the kinds of target, the range, the filters and the line of sight
-            }
             // a glide's own timing is DiveMath's in dive(): the plain fall projected here says nothing about it
             boolean reachable = !diving && contact(le, COMMITTED_TICKS) != null;
+            if (!current) {
+                // any part of the hitbox inside the cone keeps them in the scan. So does a pass your speed is carrying
+                // you through: a Lunge goes out looking level, with them well below the crosshair, and the fall plus the
+                // momentum bringing them into reach is the clearest sign of who the smash is for
+                if (angle > aimFov.get() / 2 && !(carried && reachable)) continue;
+                if (!pickable(le, scan, under)) continue; // the kinds of target, the range, the filters and the line of sight
+            }
             double score = LookIntent.score(angle, looks.recent(le.getId(), angle), mc.player.distanceTo(le), reachable);
             if (current) heldScore = score;
             if (score < bestScore) {
@@ -1360,7 +1460,55 @@ public final class AutoMace extends Module implements Debuggable {
 
     /** The game's own crosshair pick on a living target, or null. */
     private LivingEntity crosshairEntity() {
-        return gamePick() instanceof EntityHitResult e && e.getEntity() instanceof LivingEntity le ? le : null;
+        if (gamePick() instanceof EntityHitResult e && e.getEntity() instanceof LivingEntity le) return le;
+        // past the reach of the item in hand, Spear Swap's pick with a spear from the hotbar counts as the crosshair
+        return spearPick() instanceof EntityHitResult e && e.getEntity() instanceof LivingEntity le ? le : null;
+    }
+
+    /**
+     * What this tick's pick would find with Spear Swap's spear in hand (With Auto Mace), or null when there is no spear
+     * to use or the item in hand already picks at least as far. Kept for the tick while the view has not moved.
+     */
+    private EntityHitResult spearPick() {
+        int slot = SpearSwap.maceSpear();
+        if (slot < 0) return null;
+        Player p = mc.player;
+        if (spearPickTick != p.tickCount || spearPickYaw != p.getYRot() || spearPickPitch != p.getXRot() || spearPickSlot != slot) {
+            spearPickHit = SpearSwap.pickWith(p.getInventory().getItem(slot));
+            spearPickTick = p.tickCount;
+            spearPickYaw = p.getYRot();
+            spearPickPitch = p.getXRot();
+            spearPickSlot = slot;
+        }
+        return spearPickHit;
+    }
+
+    /**
+     * Whether this fall brings them into the plain reach (the player's own, with no spear) within a few ticks. A smash
+     * at the spear's reach is then held back for it: the hit gets the extra fall, and it doesn't depend on the server
+     * taking a hit from past the mace's own reach. Vanilla allows three blocks over, but a server that measures the
+     * reach against the item the hit is made with refuses those hits, and taken on the first tick the spear found them,
+     * they were spent where a plain hit was a tick away. The spear's reach is kept for a pass that would otherwise miss.
+     */
+    private boolean plainLater(LivingEntity t) {
+        Vec3 tv = velocity(t);
+        if (t.onGround()) tv = new Vec3(tv.x, 0, tv.z);
+        return DiveMath.solve(mc.player.getEyePosition(1f), mc.player.getDeltaMovement(), mc.player.fallDistance,
+                t.getBoundingBox(), tv, mc.player.entityInteractionRange() - PLAIN_MARGIN,
+                Math.max(MaceMath.MIN_FALL + 0.01, minFall.get()), ground() + mc.player.getEyeHeight(), PLAIN_LATER_TICKS,
+                0, null, targetFloor(t)) != null;
+    }
+
+    /**
+     * The spear slot to swap through for a hit on {@code t} this tick, or -1: only when the game's own pick with the
+     * item in hand isn't on them and the spear's pick is.
+     */
+    private int spearFor(LivingEntity t, int mace) {
+        if (t == null || gamePick() instanceof EntityHitResult e && e.getEntity() == t) return -1;
+        int slot = SpearSwap.maceSpear();
+        // the mace has to come back by its key: scrolled to, it would be in hand before the pick
+        if (slot < 0 || !InputSim.slotKeyBound(mace)) return -1;
+        return spearPick() instanceof EntityHitResult e && e.getEntity() == t ? slot : -1;
     }
 
     /**
@@ -1410,7 +1558,9 @@ public final class AutoMace extends Module implements Debuggable {
      * for its Lunge, and a flick of the player's own mouse away from them gives the camera back for the rest of the fall.
      */
     private boolean steer(LivingEntity t, double lead) {
-        return steer(t, lead, nextEye(), nextBox(t), false);
+        // carried across them, there is no time for the smooth start: the pass is over in a few ticks. Nor for a stun
+        // slam, whose axe needs the crosshair on them a tick before the smash would
+        return steer(t, lead, nextEye(), nextBox(t), carried() || AutoStunSlam.handles(t));
     }
 
     /**
@@ -1694,7 +1844,8 @@ public final class AutoMace extends Module implements Debuggable {
 
     /** Whether the game's own crosshair pick, the one its attack uses this tick, is on them (see {@link #gamePick}). */
     private boolean aimedAt(LivingEntity le) {
-        return gamePick() instanceof EntityHitResult e && e.getEntity() == le;
+        if (gamePick() instanceof EntityHitResult e && e.getEntity() == le) return true;
+        return spearPick() instanceof EntityHitResult e && e.getEntity() == le; // Spear Swap's pick, with a spear from the hotbar
     }
 
     /** The farthest a smash goes out from: the Range setting, within the reach the item in hand picks at. */
@@ -1703,15 +1854,19 @@ public final class AutoMace extends Module implements Debuggable {
     }
 
     /**
-     * The reach of this tick's pick, from the item in hand: a spear's attack range (its own reach plus its hitbox
-     * margin, {@code AttackRange.getClosesetHit}), anything else the player's entity reach. A mace swapped in on the
-     * hit has no attack range of its own, so {@code Minecraft.startAttack} sends the attack on whatever the spear
-     * picked, and the server allows a hit within its own reach plus three blocks, which that is well inside.
+     * The reach of this tick's pick: a spear's attack range (its own reach, its hitbox margin and your movement along
+     * the look, {@code AttackRange.getClosesetHit}) when one is in hand or Spear Swap can scroll to one for the pick,
+     * otherwise the player's entity reach. A mace swapped in on the hit has no attack range of its own, so {@code
+     * Minecraft.startAttack} sends the attack on whatever the spear picked, and the server allows a hit within the
+     * mace's reach plus three blocks (6), which that is inside.
      */
     private double pickReach() {
         double reach = mc.player.entityInteractionRange();
         AttackRange r = mc.player.getActiveItem().get(DataComponents.ATTACK_RANGE);
-        return r == null ? reach : Math.max(reach, r.effectiveMaxRange(mc.player) + r.hitboxMargin());
+        if (r != null) reach = Math.max(reach, SpearSwap.reach(r));
+        int spear = SpearSwap.maceSpear(); // Spear Swap: the pick can be made with a spear from the hotbar
+        AttackRange s = spear < 0 ? null : mc.player.getInventory().getItem(spear).get(DataComponents.ATTACK_RANGE);
+        return s == null ? reach : Math.max(reach, SpearSwap.reach(s));
     }
 
     private static double reachTo(LivingEntity le) {
