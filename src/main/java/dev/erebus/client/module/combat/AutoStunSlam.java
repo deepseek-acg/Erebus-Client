@@ -2,6 +2,7 @@ package dev.erebus.client.module.combat;
 
 import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
+import dev.erebus.client.input.Jitter;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
 import dev.erebus.client.module.render.Freecam;
@@ -83,6 +84,8 @@ public final class AutoStunSlam extends Module {
      * them for a moment, so coming back onto them neither rolls again nor loses the slam.
      */
     private final Map<Integer, Long> passed = new HashMap<>();
+    /** This fall's Mace delay with its sub-tick jitter, -1 until it is rolled. */
+    private int gapRoll = -1;
     private boolean slammedThisFall;
     /**
      * Who the last of its clicks went at, and on which of its ticks: the game runs the click later in the tick, after
@@ -168,6 +171,7 @@ public final class AutoStunSlam extends Module {
         planned = null;
         rolled.clear();
         passed.clear();
+        gapRoll = -1;
         slammedThisFall = false;
         clicked = null;
         originalSlot = -1;
@@ -189,6 +193,7 @@ public final class AutoStunSlam extends Module {
             // a new fall starts fresh: new rolls, a new slam
             rolled.clear();
             passed.clear();
+            gapRoll = -1;
             planned = null;
             slammedThisFall = false;
         }
@@ -222,7 +227,7 @@ public final class AutoStunSlam extends Module {
             // the roll, once per player per fall: a miss leaves the whole fall alone
             double lo = reaction.low(), hi = reaction.high();
             passed.put(p.getId(), System.nanoTime()
-                    + (long) ((lo + ThreadLocalRandom.current().nextDouble() * (hi - lo)) * 1e6));
+                    + Jitter.nanos((long) ((lo + ThreadLocalRandom.current().nextDouble() * (hi - lo)) * 1e6)));
         }
         Long ready = passed.get(p.getId());
         if (ready == null) {
@@ -236,7 +241,9 @@ public final class AutoStunSlam extends Module {
             return;
         }
         if (!free()) return;
-        int gap = maceDelay.intValue();
+        // Mace delay with the sub-tick jitter, rolled once a fall: the plan and the hit after it use the same gap
+        if (gapRoll < 0) gapRoll = Jitter.ticks(maceDelay.intValue());
+        int gap = gapRoll;
         double[] fall = new double[LOOKAHEAD + 1];
         boolean[] ok = window(p, LOOKAHEAD, fall);
         StunSlamMath.Call call = StunSlamMath.decide(ok, fall, gap, timing.is("Late"), minFall.get());
@@ -275,7 +282,7 @@ public final class AutoStunSlam extends Module {
             target = null;
             return;
         }
-        int gap = maceDelay.intValue();
+        int gap = gapRoll >= 0 ? gapRoll : maceDelay.intValue();
         if (stageTicks < gap) return;
         if (!airborne() || mc.player.fallDistance <= StunSlamMath.SMASH_FALL || target == null || !target.isAlive()
                 || stageTicks > gap + MACE_GRACE || !free()) {
@@ -298,7 +305,7 @@ public final class AutoStunSlam extends Module {
         if (swapBack.get() && originalSlot >= 0 && originalSlot != maceSlot) {
             stage = Stage.BACK;
             int lo = backDelay.lowInt(), hi = backDelay.highInt();
-            wait = lo + ThreadLocalRandom.current().nextInt(Math.max(1, hi - lo + 1));
+            wait = Jitter.ticks(lo + ThreadLocalRandom.current().nextInt(Math.max(1, hi - lo + 1)));
         } else {
             finish();
         }

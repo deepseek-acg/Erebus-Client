@@ -2,6 +2,7 @@ package dev.erebus.client.module.player;
 
 import dev.erebus.client.gui.Ui;
 import dev.erebus.client.input.InputSim;
+import dev.erebus.client.input.Jitter;
 import dev.erebus.client.input.MouseSim;
 import dev.erebus.client.mixin.MinecraftAccess;
 import dev.erebus.client.module.Category;
@@ -291,7 +292,8 @@ public final class XpOptimizer extends Module {
         }
         cps += (targetCps - cps) * 0.25;
         double base = 1000.0 / cps;
-        double ms = base + r.nextGaussian() * jitter.get();
+        // the client-wide sub-tick jitter on the gap, then this module's own on top
+        double ms = Jitter.ms(base) + r.nextGaussian() * jitter.get();
         ms = Math.max(base * 0.35, Math.min(base * 2.5, ms));
         return (long) (ms * 1e6);
     }

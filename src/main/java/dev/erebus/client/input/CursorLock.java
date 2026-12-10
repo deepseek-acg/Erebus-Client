@@ -14,6 +14,8 @@ import org.lwjgl.glfw.GLFW;
 public final class CursorLock {
     private static Object owner;
     private static double x, y; // window pixels, the units the mouse handler works in
+    /** How many times the lock has been taken: a release waiting for the owner's input only lets go of its own take. */
+    private static int taken;
 
     private CursorLock() {
     }
@@ -22,12 +24,21 @@ public final class CursorLock {
     public static void take(Object who) {
         Minecraft mc = Minecraft.getInstance();
         owner = who;
+        taken++;
         x = mc.mouseHandler.xpos();
         y = mc.mouseHandler.ypos();
     }
 
+    /**
+     * Lets go, once the owner's cursor moves and presses still waiting for their sub-tick moment have gone out
+     * ({@link Jitter#after}): released before them, a twitch of the player's mouse could take the hover off the slot.
+     */
     public static void release(Object who) {
-        if (owner == who) owner = null;
+        int at = taken;
+        Jitter.after(() -> {
+            // a take since then (the next move's) is a new lock, not the one this release was for
+            if (owner == who && taken == at) owner = null;
+        });
     }
 
     /** The lock's owner moved the cursor itself: the new spot is the one to keep. Called by {@link InputSim}. */

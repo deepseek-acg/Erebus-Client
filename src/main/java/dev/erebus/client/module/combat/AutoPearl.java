@@ -4,6 +4,7 @@ import dev.erebus.client.LegacyMode;
 import dev.erebus.client.input.Crosshair;
 import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
+import dev.erebus.client.input.Jitter;
 import dev.erebus.client.input.MouseSim;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
@@ -89,6 +90,7 @@ public final class AutoPearl extends Module {
     private int ticks;
     private int stageTick;
     private int settled;
+    private final Jitter.Held settleRoll = new Jitter.Held();
     private int replans;
     private int originalSlot = -1;
     /** The slot this module picked last, so a swap back never undoes the player's own pick. */
@@ -405,7 +407,8 @@ public final class AutoPearl extends Module {
             if (ticks - stageTick > 40) fallback("the camera couldn't line up the throw");
             return;
         }
-        if (++settled <= settleTicks.intValue()) return;
+        // Settle time with the sub-tick jitter, rolled once per still streak (the tick it began keys it)
+        if (++settled <= settleRoll.ticks(settleTicks.intValue(), ticks - settled)) return;
         if (mc.player.getCooldowns().isOnCooldown(pearl)) return;
         if (mc.player.isUsingItem()) {
             info = "using an item";

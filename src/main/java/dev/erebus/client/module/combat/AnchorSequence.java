@@ -6,6 +6,7 @@ import dev.erebus.client.debug.Trace;
 import dev.erebus.client.input.Crosshair;
 import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
+import dev.erebus.client.input.Jitter;
 import dev.erebus.client.input.MouseSim;
 import dev.erebus.client.input.ViewHistory;
 import dev.erebus.client.module.Category;
@@ -171,6 +172,9 @@ public abstract class AnchorSequence extends Module implements Debuggable {
     private int chargeAttempts;
     private int detonateAttempts;
     private int detonateTick;
+    /** The sub-tick jitter on the times checked every tick, each rolled once per swap, crouch, stand, detonate or target. */
+    private final Jitter.Held settleRoll = new Jitter.Held(), swapRoll = new Jitter.Held(), sneakRoll = new Jitter.Held(),
+            standRoll = new Jitter.Held(), verifyRoll = new Jitter.Held();
     /** The anchor's charges when the last detonate click went out, to tell a click that charged it from a dropped one. */
     private int detonateCharges;
     private int placeChecks;
@@ -720,7 +724,7 @@ public abstract class AnchorSequence extends Module implements Debuggable {
                         stage = Stage.DETONATE; // in this same pass: no click has gone out this tick
                         break;
                     }
-                    if (ticksRunning - detonateTick < verifyDelay.intValue()) { // checked every tick, retried only after a while
+                    if (ticksRunning - detonateTick < verifyRoll.ticks(verifyDelay.intValue(), detonateTick)) { // checked every tick, retried only after a while
                         return;
                     }
                     if (detonateAttempts >= detonateRetries.intValue()) {
@@ -820,8 +824,11 @@ public abstract class AnchorSequence extends Module implements Debuggable {
         // at the same face), and not since when this block has been the target: the anchor placed a tick ago is
         // charged at once when the camera that placed it hasn't moved
         if (MouseSim.active() && !MouseSim.returning()) MouseSim.stop();
-        if (!ViewHistory.settled(block, face, settleTicks.intValue())) return Action.AIMING;
-        if (swapDelay.intValue() > 0 && (InputSim.selectedSlot() != slot || ticksRunning - swapTick < swapDelay.intValue())) return Action.AIMING;
+        // each wait below is rolled once (Jitter.Held) per target, swap, crouch or stand, then held while it lasts
+        long aimKey = block.asLong() * 31 + face.ordinal() * 7L + stage.ordinal();
+        if (!ViewHistory.settled(block, face, settleRoll.ticks(settleTicks.intValue(), aimKey))) return Action.AIMING;
+        if (swapDelay.intValue() > 0 && (InputSim.selectedSlot() != slot
+                || ticksRunning - swapTick < swapRoll.ticks(swapDelay.intValue(), swapTick))) return Action.AIMING;
         if (sneaking) {
             // the crouch has to still be there: a screen opening (which lets go of every key) or the player letting go
             // of Shift would turn this click into a standing one, which sets the charged anchor off without its shield
@@ -831,7 +838,8 @@ public abstract class AnchorSequence extends Module implements Debuggable {
             }
             if (!mc.player.isShiftKeyDown()) return Action.AIMING; // pressed, not crouching yet
         }
-        if (sneaking ? ticksRunning - sneakTick < sneakDelay.intValue() : ticksRunning - standTick < standDelay.intValue()) return Action.AIMING;
+        if (sneaking ? ticksRunning - sneakTick < sneakRoll.ticks(sneakDelay.intValue(), sneakTick)
+                : ticksRunning - standTick < standRoll.ticks(standDelay.intValue(), standTick)) return Action.AIMING;
         if (!InputSim.use()) {
             abort("the use key isn't bound");
             return Action.REFUSED;
@@ -1029,7 +1037,7 @@ public abstract class AnchorSequence extends Module implements Debuggable {
      */
     private boolean readyStanding() {
         if (InputSim.sneakKeyDown() || mc.player.isShiftKeyDown()) standUp();
-        return ticksRunning - standTick >= standDelay.intValue();
+        return ticksRunning - standTick >= standRoll.ticks(standDelay.intValue(), standTick);
     }
 
     /**
@@ -1192,7 +1200,7 @@ public abstract class AnchorSequence extends Module implements Debuggable {
             MouseSim.Profile p = profile();
             MouseSim.returnTo(startYaw, startPitch, new MouseSim.Profile(lookBackSpeed.highFloat(), lookBackSpeed.lowFloat(),
                             p.ease(), p.curve(), 0, 0, 1e9f),
-                    lookBackDelay.intValue() / 20.0, this);
+                    Jitter.ticks(lookBackDelay.intValue()) / 20.0, this);
         } else {
             MouseSim.stop();
         }
@@ -1533,8 +1541,14 @@ public abstract class AnchorSequence extends Module implements Debuggable {
     /**
      * A configured delay plus, when its chance passes, the random extra: spread uniformly or around half of it.
      * The chance is rolled again for every delay, so lowering it thins the extra out instead of making it smaller.
+     * The client-wide sub-tick jitter ({@link Jitter#ticks(int)}) goes on top.
      */
     protected final int delay(NumberSetting base) {
+        return Jitter.ticks(delayWithExtra(base)); // the client-wide sub-tick jitter on top of this module's own extra
+    }
+
+    /** A delay setting plus its Random extra, before the sub-tick jitter. */
+    private int delayWithExtra(NumberSetting base) {
         int extra = randomExtra.intValue();
         if (extra <= 0) return base.intValue();
         int chance = randomExtraChance.intValue();

@@ -3,6 +3,7 @@ package dev.erebus.client.module.combat;
 import dev.erebus.client.input.Crosshair;
 import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
+import dev.erebus.client.input.Jitter;
 import dev.erebus.client.input.MouseSim;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
@@ -96,6 +97,9 @@ public final class CrystalGuard extends Module {
     private int ticks;
     private int groundStill;
     private int viewStill;
+    /** The sub-tick jitter on the times checked every tick, each rolled once per streak, swap or danger. */
+    private final Jitter.Held releaseRoll = new Jitter.Held(), shieldReleaseRoll = new Jitter.Held(), stillRoll = new Jitter.Held(),
+            settleRoll = new Jitter.Held(), swapRoll = new Jitter.Held();
     private float lastYaw = Float.NaN, lastPitch;
 
     private List<Threat> threats = List.of();
@@ -328,7 +332,7 @@ public final class CrystalGuard extends Module {
         boolean shieldNeeded = danger && shieldWanted(hp);
         if (shieldNeeded) lastShieldNeed = ticks;
 
-        if (!danger && ticks - lastDanger > releaseDelay.intValue()) {
+        if (!danger && ticks - lastDanger > releaseRoll.ticks(releaseDelay.intValue(), lastDanger)) {
             placed = 0; // the next danger gets a fresh block budget
             budgetOrigin = null;
             warned = false;
@@ -339,7 +343,7 @@ public final class CrystalGuard extends Module {
         }
 
         if (shielding) {
-            if (ticks - lastShieldNeed > releaseDelay.intValue() || !shieldInHand()) {
+            if (ticks - lastShieldNeed > shieldReleaseRoll.ticks(releaseDelay.intValue(), lastShieldNeed) || !shieldInHand()) {
                 stopShield();
                 idle();
                 return;
@@ -372,7 +376,7 @@ public final class CrystalGuard extends Module {
         // a new answer to the danger
         boolean placedThreat = threats.stream().anyMatch(Threat::placed);
         int obsidian = countInHotbar(Items.OBSIDIAN);
-        boolean mayWall = !respond.is("Shield") && obsidian > 0 && groundStill >= stillTime.intValue() && placed < maxBlocks.intValue()
+        boolean mayWall = !respond.is("Shield") && obsidian > 0 && groundStill >= stillRoll.ticks(stillTime.intValue(), ticks - groundStill) && placed < maxBlocks.intValue()
                 && !mc.player.isUsingItem() && ticks - planFailedTick >= 5;
         List<BlockPos> plan = List.of();
         float after = worst;
@@ -406,7 +410,7 @@ public final class CrystalGuard extends Module {
         String why = respond.is("Shield") ? "no shield"
                 : obsidian == 0 ? "no obsidian"
                 : placed >= maxBlocks.intValue() ? "block limit reached"
-                : groundStill < stillTime.intValue() ? "moving"
+                : groundStill < stillRoll.ticks(stillTime.intValue(), ticks - groundStill) ? "moving"
                 : mc.player.isUsingItem() ? "using an item"
                 : mc.options.keyUse.isUnbound() ? "use key unbound"
                 : "no spot for obsidian";
@@ -905,8 +909,9 @@ public final class CrystalGuard extends Module {
             return Click.AIMING;
         }
         MouseSim.aim(mc.player.getYRot(), mc.player.getXRot(), profile(), true); // hold still for the settle
-        if (viewStill < settleTicks.intValue()) return Click.AIMING;
-        if (ticks - swapTick < swapDelay.intValue()) return Click.AIMING;
+        // each rolled once per still streak or swap (Jitter.Held): the client-wide sub-tick jitter
+        if (viewStill < settleRoll.ticks(settleTicks.intValue(), ticks - viewStill)) return Click.AIMING;
+        if (ticks - swapTick < swapRoll.ticks(swapDelay.intValue(), swapTick)) return Click.AIMING;
         if (!InputSim.use()) return Click.REFUSED;
         MouseSim.stop();
         aim = null;
@@ -1021,7 +1026,7 @@ public final class CrystalGuard extends Module {
 
     private int delay(NumberSetting base) {
         int extra = randomExtra.intValue();
-        return base.intValue() + (extra > 0 ? ThreadLocalRandom.current().nextInt(extra + 1) : 0);
+        return Jitter.ticks(base.intValue() + (extra > 0 ? ThreadLocalRandom.current().nextInt(extra + 1) : 0));
     }
 
     private MouseSim.Profile profile() {

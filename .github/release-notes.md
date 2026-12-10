@@ -5,6 +5,7 @@ Erebus for Minecraft **1.21.11** (Fabric).
 ### New in 0.9.23
 - **Module sets** (Client → Module Sets). Named sets of modules, with defaults for Crystal, Sword, Axe, UHC, Pot, Neth Pot, SMP and Mace that you can edit, rename, reorder or delete, and your own sets on top. Switching to a set turns its modules on and turns off the ones only other sets use. Switch with a right click on the page, the **Cycle key**, or a set's own key.
 - **Auto detect** (on, can be turned off) switches to the set that matches the kit in your inventory and hotbar when your kit changes. Each set lists the kit items it is matched by.
+- **Timing jitter** (Client → Timing, on by default). Every module's and macro's delays, reactions and pauses get a little Gaussian noise below the 50 ms tick (**Jitter spread**, 10 ms by default), so the same delay doesn't land on the same tick every time. Its average stays as set, and a delay of 0 stays in the same tick. Inventory key presses from Auto Totem, Anti D-Tap and Auto Pot now go out at a random point between ticks.
 
 ### Fixed in 0.9.22
 - **Crystal Aura d-taps again.** The second crystal of a hit was often broken inside the first one's hurt time, where it did nothing. It now waits the hurt time out. In a hole-fight test every hit got two full crystals about 11 ticks apart (6 of 6).

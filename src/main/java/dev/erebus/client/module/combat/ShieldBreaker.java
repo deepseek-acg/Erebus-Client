@@ -2,6 +2,7 @@ package dev.erebus.client.module.combat;
 
 import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
+import dev.erebus.client.input.Jitter;
 import dev.erebus.client.input.MouseSim;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
@@ -138,7 +139,7 @@ public final class ShieldBreaker extends Module {
                 why = "broke " + target.getName().getString() + "'s shield";
                 cooldownUntil = ticks + 20;
                 stage = Stage.HIT;
-                wait = backDelay.intValue();
+                wait = Jitter.ticks(backDelay.intValue());
             }
             case HIT -> {
                 if (--wait > 0) return;
@@ -164,7 +165,7 @@ public final class ShieldBreaker extends Module {
         target = p;
         axeSlot = slot;
         double lo = reaction.low(), hi = reaction.high();
-        dueAt = System.nanoTime() + (long) ((lo + ThreadLocalRandom.current().nextDouble() * (hi - lo)) * 1e6);
+        dueAt = System.nanoTime() + Jitter.nanos((long) ((lo + ThreadLocalRandom.current().nextDouble() * (hi - lo)) * 1e6));
         stage = Stage.REACTING;
     }
 

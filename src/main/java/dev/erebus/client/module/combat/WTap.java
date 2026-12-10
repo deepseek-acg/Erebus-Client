@@ -2,6 +2,7 @@ package dev.erebus.client.module.combat;
 
 import dev.erebus.client.LegacyMode;
 import dev.erebus.client.input.InputSim;
+import dev.erebus.client.input.Jitter;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
 import dev.erebus.client.module.render.Freecam;
@@ -295,7 +296,8 @@ public final class WTap extends Module {
 
     /** A timing in nanoseconds: the setting plus one standard deviation of Gaussian jitter, or at least {@code min} ms. */
     private long roll(double base, double min) {
-        double ms = base + ThreadLocalRandom.current().nextGaussian() * jitter.get();
+        // the client-wide sub-tick jitter on the set time, then this module's own on top
+        double ms = Jitter.ms(base) + ThreadLocalRandom.current().nextGaussian() * jitter.get();
         ms = Math.max(min, Math.min(1_000, ms));
         return (long) (ms * 1_000_000L);
     }

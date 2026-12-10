@@ -3,6 +3,7 @@ package dev.erebus.client.module.combat;
 import dev.erebus.client.input.CursorLock;
 import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
+import dev.erebus.client.input.Jitter;
 import dev.erebus.client.input.SlotGuard;
 import dev.erebus.client.mixin.ContainerScreenAccess;
 import dev.erebus.client.module.Category;
@@ -410,7 +411,7 @@ public final class AutoTotem extends Module {
         from = InputSim.cursorGui();
         // somewhere on the slot, not always its exact centre
         to = new double[]{at[0] + clamp(gauss() * 2.5, 5), at[1] + clamp(gauss() * 2.5, 5)};
-        steps = Math.max(1, (int) Math.round(cursorTime.get() / 50.0));
+        steps = Math.max(1, (int) Math.round(Jitter.ms(cursorTime.get()) / 50.0));
         step = 0;
         phase = Phase.MOVING;
     }
@@ -451,7 +452,7 @@ public final class AutoTotem extends Module {
     }
 
     private void close() {
-        if (!InputSim.pressInScreen(mc.options.keyInventory) && mc.screen != null) mc.screen.onClose();
+        InputSim.closeScreen();
         KeyMapping.setAll(); // pick up the keys you're still holding (a screen lets go of them all)
         releaseCursor();
     }
@@ -569,6 +570,7 @@ public final class AutoTotem extends Module {
             var info = mc.getConnection().getPlayerInfo(mc.player.getUUID());
             if (info != null) ms = Math.max(0, ms - info.getLatency() * pingPercent / 100.0);
         }
+        ms = Jitter.ms(ms); // the client-wide sub-tick jitter on the drawn time
         lastRollMs = (int) Math.round(ms);
         double t = ms / 50.0;
         int ticks = (int) Math.floor(t);

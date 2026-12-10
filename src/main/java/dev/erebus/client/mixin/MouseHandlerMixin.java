@@ -12,7 +12,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 /**
  * Feeds {@link MouseSim}'s synthetic mouse counts (and Aim Assist's pull) into the game's own mouse handling, once per
  * frame, sends your own movement to a held view ({@link dev.erebus.client.input.HeldView}), holds the cursor still for a module that moved it in a screen ({@link CursorLock}), and keeps the player's
- * clicks off an inventory a module is working in ({@link dev.erebus.client.input.SlotGuard}).
+ * clicks off an inventory a module is working in ({@link dev.erebus.client.input.SlotGuard}). It is also where a module's
+ * inventory input waiting for its sub-tick moment goes out ({@link dev.erebus.client.input.Jitter}).
  */
 @Mixin(MouseHandler.class)
 public abstract class MouseHandlerMixin {
@@ -41,6 +42,8 @@ public abstract class MouseHandlerMixin {
 
     @Inject(method = "handleAccumulatedMovement", at = @At("HEAD"))
     private void erebus$syntheticMouse(CallbackInfo ci) {
+        // once a frame, screen or not: a module's inventory input whose sub-tick moment has come goes out now
+        dev.erebus.client.input.Jitter.frame();
         // only camera movement counts as the player's aim: in a screen these are cursor pixels (some of them a
         // module's own cursor moves), and reading them as flicks made Crystal Aura give up its spot around an inventory
         net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();

@@ -4,6 +4,7 @@ import dev.erebus.client.input.Crosshair;
 import dev.erebus.client.input.CursorLock;
 import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
+import dev.erebus.client.input.Jitter;
 import dev.erebus.client.input.SlotGuard;
 import dev.erebus.client.mixin.ContainerScreenAccess;
 import dev.erebus.client.mixin.KeyMappingAccess;
@@ -325,7 +326,7 @@ public final class AntiDTap extends Module {
 
     /** A Gaussian time in a range, in whole ticks (at least one). */
     private static int ticksIn(RangeSetting range) {
-        return Math.max(1, PotMath.ticks(PotMath.gaussianIn(range.low(), range.high(), gauss()),
+        return Math.max(1, PotMath.ticks(Jitter.ms(PotMath.gaussianIn(range.low(), range.high(), gauss())),
                 ThreadLocalRandom.current().nextDouble()));
     }
 
@@ -537,7 +538,7 @@ public final class AntiDTap extends Module {
         if (!threat.placed) {
             if (!reacting) {
                 reacting = true;
-                reactAt = System.nanoTime() + (long) (PotMath.gaussianIn(react.low(), react.high(), gauss()) * 1e6);
+                reactAt = System.nanoTime() + (long) (Jitter.ms(PotMath.gaussianIn(react.low(), react.high(), gauss())) * 1e6);
             }
             // a click the game already has queued goes out with the item it was queued for: switch a tick later
             if (System.nanoTime() < reactAt || clickQueued()) {
@@ -573,7 +574,7 @@ public final class AntiDTap extends Module {
         int selected = InputSim.selectedSlot();
         InputSim.selectSlot(slot);
         hold.queueSwitch(selected, slot);
-        holdTicks = Math.max(0, (int) Math.round(PotMath.gaussianIn(holdAfter.low(), holdAfter.high(), gauss())));
+        holdTicks = Math.max(0, Jitter.ticks(PotMath.gaussianIn(holdAfter.low(), holdAfter.high(), gauss())));
         reacting = false;
         yielded = false;
         why = "totem " + Math.round(threat.damage());
@@ -781,7 +782,7 @@ public final class AntiDTap extends Module {
         from = InputSim.cursorGui();
         // somewhere on the slot, not always its exact centre
         to = new double[]{at[0] + wobble(), at[1] + wobble()};
-        steps = Math.max(1, PotMath.ticks(cursorTime.get(), ThreadLocalRandom.current().nextDouble()));
+        steps = Math.max(1, PotMath.ticks(Jitter.ms(cursorTime.get()), ThreadLocalRandom.current().nextDouble()));
         step = 0;
         stockPhase = Stock.MOVING;
     }
@@ -826,7 +827,7 @@ public final class AntiDTap extends Module {
     /** Closes an inventory this module opened; the player's own stays open. */
     private void closeInventory() {
         if (!openedByUs || !(mc.screen instanceof InventoryScreen)) return;
-        if (!InputSim.pressInScreen(mc.options.keyInventory) && mc.screen != null) mc.screen.onClose();
+        InputSim.closeScreen();
         KeyMapping.setAll(); // a screen lets go of every key: pick up the ones still held
     }
 

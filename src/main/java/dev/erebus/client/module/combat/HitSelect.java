@@ -2,6 +2,7 @@ package dev.erebus.client.module.combat;
 
 import dev.erebus.client.LegacyMode;
 import dev.erebus.client.input.InputSim;
+import dev.erebus.client.input.Jitter;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
 import dev.erebus.client.module.combat.select.SelectMath;
@@ -80,6 +81,8 @@ public final class HitSelect extends Module {
     private final Map<Integer, Hit> hits = new HashMap<>();
     /** A held click waiting to go out when the hold ends (ns), or 0. */
     private long bufferedAt;
+    /** The sub-tick jitter on Buffer time, the hold caps and Release early, each rolled once per click, hold or window. */
+    private final Jitter.Held bufferRoll = new Jitter.Held(), capRoll = new Jitter.Held(), releaseRoll = new Jitter.Held();
     /** The opponent the waiting click was made on: it is never sent at anyone else. */
     private int bufferedTarget = -1;
 
@@ -164,7 +167,7 @@ public final class HitSelect extends Module {
     private void replayBuffered() {
         if (bufferedAt == 0) return;
         long now = System.nanoTime();
-        if (!buffer.get() || now - bufferedAt > (long) (bufferTime.get() * 1e6) || mc.screen != null) {
+        if (!buffer.get() || now - bufferedAt > (long) (bufferRoll.ms(bufferTime.get(), bufferedAt) * 1e6) || mc.screen != null) {
             bufferedAt = 0;
             bufferedTarget = -1;
             return;
@@ -239,7 +242,8 @@ public final class HitSelect extends Module {
             boolean counter = reason.equals("their hit first");
             if (counter && m.counterSince == 0) m.counterSince = now;
             long since = counter ? m.counterSince : m.holdStart;
-            long cap = (long) ((counter ? m.counterWait.get() : m.maxHold.get()) * 1e6);
+            // rolled once per hold (Jitter.Held): the client-wide sub-tick jitter on Counter wait / Max hold
+            long cap = (long) (m.capRoll.ms(counter ? m.counterWait.get() : m.maxHold.get(), since) * 1e6);
             if (SelectMath.heldLongEnough(since, now, cap)) {
                 m.holdStart = 0;
                 m.passTick = m.ticks;
@@ -273,7 +277,7 @@ public final class HitSelect extends Module {
         float charge = LegacyMode.charge(mc.player); // full on the legacy side: there is no charge there to waste
         boolean crit = charge > FULL_CHARGE && critNow();
         Hit mine = hits.get(le.getId());
-        boolean ownWindow = skipHurt.get() && (SelectMath.stillHurt(le.hurtTime, hurtAllowance())
+        boolean ownWindow = skipHurt.get() && (SelectMath.stillHurt(le.hurtTime, hurtAllowance(le))
                 && openedByOwnHit(le, mine) || windowOnTheWay(le, mine));
         // a crit beats the window of a normal hit (it's stronger), not the window of another crit
         if (allowCrits.get() && crit && !(ownWindow && mine != null && mine.crit())) return null;
@@ -321,8 +325,10 @@ public final class HitSelect extends Module {
      * ping, and the click reaches the server late by the other half, so the window on the server ends about a whole
      * round trip earlier than it looks.
      */
-    private int hurtAllowance() {
-        return SelectMath.allowance(releaseEarly.intValue(), pingTicks(), countPing.get());
+    private int hurtAllowance(LivingEntity le) {
+        // Release early with the sub-tick jitter, rolled once per hurt window (the tick it began keys it)
+        long window = le.getId() * 1_000_003L + (le.tickCount - (le.hurtDuration - le.hurtTime));
+        return SelectMath.allowance(releaseRoll.ticks(releaseEarly.intValue(), window), pingTicks(), countPing.get());
     }
 
     /**

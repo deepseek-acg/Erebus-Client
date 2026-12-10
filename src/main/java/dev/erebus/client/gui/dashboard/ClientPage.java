@@ -113,6 +113,14 @@ public final class ClientPage extends Page {
                 + "is personal, so Share settings leaves it out.");
         py = cameraRecording(pane, px, py, pw);
 
+        py = SettingsBuilder.section(pane, "Timing", px, py + 8, pw);
+        py = SettingsBuilder.build(pane, Erebus.client().timingSettings(), px, py, pw, DashboardScreen.W, DashboardScreen.H, screen::rebuild);
+        py = screen.paragraph(pane, px, py + 2, pw, "Every module's and macro's delays, reactions and pauses go through this: "
+                + "the time is taken in milliseconds, a little Gaussian noise is added, and the tick that moment falls in is "
+                + "used, so a 3-tick delay is sometimes 2 or 4 and still 3 on average. A delay set to 0 (the same tick) stays "
+                + "0, and one of a tick or more never drops to 0. In an open inventory a module's cursor moves and key presses "
+                + "go out at a random point between ticks, still in their order and before the next tick.");
+
         py = SettingsBuilder.section(pane, "Keybinds", px, py, pw);
         for (Object[] kb : new Object[][]{{"Open menu", Erebus.menuKey()}, {"Open map", Erebus.mapKey()}}) {
             KeyMapping mapping = (KeyMapping) kb[1];
