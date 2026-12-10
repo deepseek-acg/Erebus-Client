@@ -196,6 +196,7 @@ public final class XRay extends Module {
         XRayState.enabled = true;
         addedNightVision = false;
         sections.clear();
+        seen.clear();
         queue.clear();
         queueIndex = 0;
         reload();
@@ -237,6 +238,7 @@ public final class XRay extends Module {
             XRayState.shown = buildShown();
             XRayState.hideFluids = hideFluids.get();
             sections.clear();
+            seen.clear();
             queue.clear();
             reload();
         }
@@ -266,6 +268,8 @@ public final class XRay extends Module {
     }
 
     private final Map<Long, Section> sections = new HashMap<>();
+    /** What was around each section when it was last scanned: unchanged ones are skipped. */
+    private final dev.erebus.client.util.ChunkStamps.Seen seen = new dev.erebus.client.util.ChunkStamps.Seen();
     private final List<long[]> queue = new ArrayList<>();
     private int queueIndex;
     private int exposedCount, buriedCount;
@@ -286,6 +290,8 @@ public final class XRay extends Module {
             Set<Long> keep = new HashSet<>();
             for (long[] q : queue) keep.add(key((int) q[0], (int) q[1], (int) q[2]));
             sections.keySet().retainAll(keep);
+            seen.retain(keep::contains);
+            seen.settings(dev.erebus.client.util.ChunkStamps.settingsHash(this, mc.level.dimension()));
             int ex = 0, bu = 0;
             for (Section s : sections.values()) {
                 ex += s.exposed.size();
@@ -294,12 +300,18 @@ public final class XRay extends Module {
             exposedCount = ex;
             buriedCount = bu;
         }
-        for (int n = 0; n < 6 && queueIndex < queue.size(); n++) {
+        // up to 6 sections scanned a tick; the ones nothing changed around are skipped, so a round goes much faster
+        for (int n = 0, looked = 0; n < 6 && looked < 64 && queueIndex < queue.size(); looked++) {
             long[] q = queue.get(queueIndex++);
-            Section s = scan((int) q[0], (int) q[1], (int) q[2]);
             long k = key((int) q[0], (int) q[1], (int) q[2]);
+            // a section's exposure reads the blocks over its borders, in the chunks around it
+            long stamp = dev.erebus.client.util.ChunkStamps.around(net.minecraft.world.level.ChunkPos.asLong((int) q[0], (int) q[2]), 1);
+            if (!seen.due(k, stamp)) continue;
+            n++;
+            Section s = scan((int) q[0], (int) q[1], (int) q[2]);
             if (s == null) sections.remove(k);
             else sections.put(k, s);
+            seen.scanned(k, stamp);
         }
     }
 
@@ -423,31 +435,35 @@ public final class XRay extends Module {
         Vec3 me = mc.player.position();
         double r2 = range.get() * range.get() * 1.5, or2 = oreRange.get() * oreRange.get();
         boolean dim = buried.is("Dim");
+        // the budget counts the nearest shapes whether in view or not, so turning doesn't change which are shown; the
+        // ones out of view just aren't built
         for (long[] q : queue) { // nearest sections first
             Section s = sections.get(key((int) q[0], (int) q[1], (int) q[2]));
             if (s == null) continue;
             if (outlineExposed.get()) for (Ore o : s.exposed) {
                 if (budget-- <= 0) return;
-                if (o.box.getCenter().distanceToSqr(me) > or2) continue;
+                if (o.box.getCenter().distanceToSqr(me) > or2 || !dev.erebus.client.render.Projection.visible(o.box)) continue;
                 Gizmos.cuboid(o.box.inflate(0.01), GizmoStyle.strokeAndFill(o.color, 1.5f, (0x30 << 24) | (o.color & 0xFFFFFF))).setAlwaysOnTop();
             }
             if (dim) for (AABB b : s.buried) {
                 if (budget-- <= 0) return;
-                if (b.getCenter().distanceToSqr(me) > or2) continue;
+                if (b.getCenter().distanceToSqr(me) > or2 || !dev.erebus.client.render.Projection.visible(b)) continue;
                 Gizmos.cuboid(b.inflate(0.005), GizmoStyle.strokeAndFill(0xA0101010, 1f, 0xB0101010));
             }
             if (empty.get()) for (AABB b : s.air) {
                 if (budget-- <= 0) return;
-                if (b.getCenter().distanceToSqr(me) > r2) continue;
+                if (b.getCenter().distanceToSqr(me) > r2 || !dev.erebus.client.render.Projection.visible(b)) continue;
                 Gizmos.cuboid(b, GizmoStyle.strokeAndFill(0x60A0E8FF, 1f, (alpha << 24) | 0x7FC8FF));
             }
             if (fluids.get()) {
                 for (AABB b : s.lava) {
                     if (budget-- <= 0) return;
+                    if (!dev.erebus.client.render.Projection.visible(b)) continue;
                     Gizmos.cuboid(b, GizmoStyle.strokeAndFill(0xC0FF6A00, 1f, (Math.min(255, alpha * 2) << 24) | 0xFF6A00));
                 }
                 for (AABB b : s.water) {
                     if (budget-- <= 0) return;
+                    if (!dev.erebus.client.render.Projection.visible(b)) continue;
                     Gizmos.cuboid(b, GizmoStyle.strokeAndFill(0x803060FF, 1f, (alpha << 24) | 0x3060FF));
                 }
             }

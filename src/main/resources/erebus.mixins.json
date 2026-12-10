@@ -25,6 +25,8 @@
     "XRayBlockStateMixin",
     "XRayFluidMixin",
     "BlockUpdateMixin",
+    "ChunkLightStampMixin",
+    "ChunkStampsMixin",
     "ActivityPacketsMixin",
     "AttackMixin",
     "KnockbackMixin",

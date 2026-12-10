@@ -446,6 +446,20 @@ The camera's turns are unchanged: they already run frame by frame at the module'
 them. Give-up timeouts, search intervals and planning limits (Max flight, Reach wait) are left alone too: they decide
 when a module stops trying, not when it acts.
 
+### Performance
+
+The world scanners (X-Ray, Player Blocks, Stash ESP, Light Finder) keep going over the chunks around you so they
+notice changes, but they only read a chunk's blocks again when something in it (or, for the ones that look over the
+border, around it) changed since they last did: its blocks, its light, or it loading again. Every block change the
+client makes and every bit of light it applies stamps the chunk. A change of their settings or dimension rescans
+everything. In a test standing in loaded terrain with view distance 8, the four took about 3.9 ms of every tick
+before and about 0.7 ms after, with the same finds, and placed or removed blocks still showed up within a few seconds.
+
+The game builds and draws every world outline it is given, even behind you. X-Ray, Stash ESP, Player Blocks, Light
+Finder, Old Chunks and Activity Radar now leave out the boxes outside your view (Max shapes still counts the nearest
+ones, so turning doesn't change which are shown), which cut the game's own outline work by about 40% in the same
+test. The HUD's module list is rebuilt once a tick instead of every frame.
+
 ## Combat modules and simulated input
 
 Auto Safe Anchor, Anchor Aura, Crystal Aura, Crystal Guard, Auto Pearl, Auto Pearl Catch, Auto Hit Crystal, Auto Pot, Anti D-Tap, Aim Assist, Aim Lock, Trigger Bot, Auto P Crit, Auto Mace, Auto Stun Slam, Auto Shield, Attribute Swap, Wind Jump, W Tap,

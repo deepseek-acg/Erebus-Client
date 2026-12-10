@@ -21,6 +21,8 @@ public final class ErebusClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         Erebus.hud().registerDefaults();
+        // its chunk listeners go before the modules' own, so a chunk's stamp is already new when they look at a load
+        dev.erebus.client.util.ChunkStamps.init();
         Modules.registerAll(Erebus.modules());
         if (Boolean.getBoolean("erebus.previewModules")) PreviewModules.register(Erebus.modules());
         Erebus.config().load();

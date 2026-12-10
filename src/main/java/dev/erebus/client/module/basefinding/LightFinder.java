@@ -133,6 +133,8 @@ public final class LightFinder extends Module {
     private final NumberSetting range;
 
     private final Map<Long, ChunkLight> chunks = new HashMap<>();
+    /** Each chunk's stamp when it was last scanned: unchanged ones are skipped. */
+    private final dev.erebus.client.util.ChunkStamps.Seen seen = new dev.erebus.client.util.ChunkStamps.Seen();
     private final Set<Long> queue = new LinkedHashSet<>();
     private final Set<Long> dirty = new HashSet<>();
     private final Map<Long, Integer> illagers = new HashMap<>();
@@ -210,6 +212,7 @@ public final class LightFinder extends Module {
 
     private void reset() {
         chunks.clear();
+        seen.clear();
         queue.clear();
         dirty.clear();
         illagers.clear();
@@ -320,17 +323,25 @@ public final class LightFinder extends Module {
             queueLoaded();
         }
         ticks++;
-        if (ticks % 200 == 0) queueLoaded(); // pick up changes (and light that settled) now and then
+        if (ticks % 20 == 0) {
+            // look over everything loaded now and then: only chunks whose blocks or light changed since are scanned
+            seen.settings(dev.erebus.client.util.ChunkStamps.settingsHash(this, dim));
+            queueLoaded();
+        }
         if (ticks % 20 == 0) {
             illagers.clear();
             for (Entity e : mc.level.entitiesForRendering()) {
                 if (e instanceof AbstractIllager) illagers.merge(ChunkPos.asLong(e.blockPosition()), 4, Math::max); // outposts, mansions
             }
         }
-        for (int n = 0; n < 4 && !queue.isEmpty(); n++) {
+        for (int n = 0, looked = 0; n < 4 && looked < 64 && !queue.isEmpty(); looked++) {
             long k = queue.iterator().next();
             queue.remove(k);
+            long stamp = dev.erebus.client.util.ChunkStamps.stamp(k);
+            if (!seen.due(k, stamp)) continue;
+            n++;
             scan(ChunkPos.getX(k), ChunkPos.getZ(k));
+            seen.scanned(k, stamp);
         }
         if (ticks % 5 == 0 && !dirty.isEmpty()) {
             // a bounded number per pass, nearest first, so a burst of loaded chunks doesn't stall a frame
@@ -666,13 +677,14 @@ public final class LightFinder extends Module {
             if (!c.flagged) continue;
             double ccx = (ChunkPos.getX(e.getKey()) << 4) + 8, ccz = (ChunkPos.getZ(e.getKey()) << 4) + 8;
             if ((ccx - me.x) * (ccx - me.x) + (ccz - me.z) * (ccz - me.z) > r2) continue;
-            if (showLit.get() && c.litBox != null) {
+            if (showLit.get() && c.litBox != null && dev.erebus.client.render.Projection.visible(c.litBox)) {
                 Gizmos.cuboid(c.litBox, GizmoStyle.strokeAndFill(0x66FFE27A, 1f, 0x1EFFE27A));
             }
             if (showSources.get()) {
                 for (Source s : c.sources) {
-                    if (!c.counts.containsKey(s.kind) || budget-- <= 0) continue;
+                    if (!c.counts.containsKey(s.kind)) continue;
                     AABB b = new AABB(s.pos).deflate(0.2);
+                    if (budget-- <= 0 || !dev.erebus.client.render.Projection.visible(b)) continue;
                     Gizmos.cuboid(b, GizmoStyle.strokeAndFill(s.kind.color, 1.5f, (0x40 << 24) | (s.kind.color & 0xFFFFFF))).setAlwaysOnTop();
                     if (vis) Visuals.ring(Vec3.atCenterOf(s.pos), 0.45 + 0.1 * Visuals.pulse(1.8), Visuals.fade(s.kind.color, 0.7f), 1.2f, 16);
                 }

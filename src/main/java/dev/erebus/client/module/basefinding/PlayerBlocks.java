@@ -125,6 +125,7 @@ public final class PlayerBlocks extends Module {
     @Override
     protected void onEnable() {
         byChunk.clear();
+        seen.clear();
         entityStructures.clear();
         structureCache.clear();
         queue.clear();
@@ -142,6 +143,8 @@ public final class PlayerBlocks extends Module {
             for (int dx = -r; dx <= r; dx++) for (int dz = -r; dz <= r; dz++) queue.add(ChunkPos.asLong(c.x + dx, c.z + dz));
             Set<Long> inRange = new HashSet<>(queue);
             byChunk.keySet().removeIf(k -> !inRange.contains(k));
+            seen.retain(inRange::contains);
+            seen.settings(dev.erebus.client.util.ChunkStamps.settingsHash(this, mc.level.dimension()));
             entityStructures.keySet().removeIf(k -> !inRange.contains(k));
             structureCache.clear();
             // illagers live in outposts and mansions (players don't keep them around)
@@ -165,8 +168,18 @@ public final class PlayerBlocks extends Module {
             info = total > 0 ? String.valueOf(total) : null;
         }
         int perTick = common.get() ? 12 : 24; // checking building materials reads more blocks, so spread it out more
-        for (int n = 0; n < perTick && queueIndex < queue.size(); n++) scan(queue.get(queueIndex++));
+        for (int n = 0; n < perTick && queueIndex < queue.size(); n++) {
+            long k = queue.get(queueIndex++);
+            // a scan reads the chunks up to 2 away too (which are loaded, blocks over the border)
+            long stamp = dev.erebus.client.util.ChunkStamps.around(k, 2);
+            if (!seen.due(k, stamp)) continue;
+            scan(k);
+            seen.scanned(k, stamp);
+        }
     }
+
+    /** What each chunk's surroundings looked like when it was last scanned: unchanged ones are skipped. */
+    private final dev.erebus.client.util.ChunkStamps.Seen seen = new dev.erebus.client.util.ChunkStamps.Seen();
 
     /** What to show for one chunk right now (building materials depend on structures found nearby since). */
     private List<Hit> shown(long key, ChunkData d) {
@@ -222,6 +235,7 @@ public final class PlayerBlocks extends Module {
         boolean shade = fill.get();
         for (int i = 0; i < limit; i++) {
             Hit h = all.get(i);
+            if (!dev.erebus.client.render.Projection.visible(new AABB(h.pos))) continue;
             int c = h.type == Type.NaturalStructures ? h.type.color : PLACED_COLOR;
             if (visuals() && i < 48) { // a soft breathing glow instead of a flat fill
                 dev.erebus.client.render.Visuals.glowBox(new AABB(h.pos), c, 1.5f, 0x55);

@@ -207,7 +207,15 @@ public final class HudManager {
         return speedKmh;
     }
 
+    /** Client ticks so far: elements that only change on a tick rebuild what they show once per tick, not per frame. */
+    public long ticks() {
+        return ticks;
+    }
+
+    private long ticks;
+
     public void tick(Minecraft mc) {
+        ticks++;
         LocalPlayer p = mc.player;
         if (p == null) {
             hasLast = false;

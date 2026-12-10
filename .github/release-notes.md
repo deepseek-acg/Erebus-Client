@@ -5,6 +5,10 @@ Erebus for Minecraft **1.21.11** (Fabric).
 ### New in 0.9.24
 - **Auto Shield** (Combat). Raises your shield before a mace smash or an elytra mace dive lands on you. It follows other players' fall the way the server counts it, plays their dive forward, and puts the shield up early enough for its 5-tick raise, your ping and the lag in how other players are shown. If they come from the side or behind, it turns you to face where they will be. It also covers a swap to a mace on the last tick (**Any faller**) and elytra divers (**Gliders**). A mace never disables a shield. In a test, 12-block mace drops did about 25 damage without a shield; with Auto Shield every smash hit the shield, including from behind and from an elytra dive.
 
+### Changed in 0.9.24
+- **Faster world scanners.** X-Ray, Player Blocks, Stash ESP and Light Finder only read a chunk again when its blocks or light changed (or it reloaded), instead of rereading everything around you over and over. In a test in loaded terrain at view distance 8 they took about 0.7 ms a tick instead of 3.9 ms, with the same finds; changes still show up within a few seconds.
+- **Outlines out of view aren't built.** The scanners' boxes behind you or off screen are skipped, which cut the game's outline work by about 40% in the same test. Max shapes still picks the nearest ones, so turning doesn't change what's shown.
+
 ### New in 0.9.23
 - **Module sets** (Client → Module Sets). Named sets of modules, with defaults for Crystal, Sword, Axe, UHC, Pot, Neth Pot, SMP and Mace that you can edit, rename, reorder or delete, and your own sets on top. Switching to a set turns its modules on and turns off the ones only other sets use. Switch with a right click on the page, the **Cycle key**, or a set's own key.
 - **Auto detect** (on, can be turned off) switches to the set that matches the kit in your inventory and hotbar when your kit changes. Each set lists the kit items it is matched by.

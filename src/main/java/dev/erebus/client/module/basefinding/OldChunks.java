@@ -137,6 +137,7 @@ public final class OldChunks extends Module {
             else continue;
             int x = ChunkPos.getX(e.getKey()) << 4, z = ChunkPos.getZ(e.getKey()) << 4;
             AABB box = new AABB(x, y, z, x + 16, y + 0.05, z + 16);
+            if (!dev.erebus.client.render.Projection.visible(box.expandTowards(0, 2.5, 0))) continue; // the corner posts too
             int fillA = outline.get() ? 0 : a == Age.OLD ? 0x45 : 0x20;
             Gizmos.cuboid(box, fillA > 0 ? GizmoStyle.strokeAndFill(color, 1f, (fillA << 24) | (color & 0xFFFFFF)) : GizmoStyle.stroke(color, 1f));
             if (a == Age.OLD && visuals() && Math.abs((x >> 4) - mc.player.chunkPosition().x) <= 6 && Math.abs((z >> 4) - mc.player.chunkPosition().z) <= 6) {
