@@ -28,6 +28,8 @@ public final class AutoSafeAnchor extends AnchorSequence {
     private final NumberSetting holdTime;
     private final BoolSetting repeatWhileHeld;
     private final NumberSetting repeatDelay;
+    private final BoolSetting yieldToMouse;
+    private final NumberSetting yieldAmount;
     private int cooldown;
     /** Ticks the keybind has been down without a break (0 while up). */
     private int heldTicks;
@@ -51,6 +53,11 @@ public final class AutoSafeAnchor extends AnchorSequence {
                 + "down, instead of one per press.", false).visibleWhen(() -> !spamWhileHeld.get()));
         repeatDelay = add(new NumberSetting("Repeat delay", "Ticks between anchors while the key is held.", 2, 0, 40, 1)
                 .visibleWhen(() -> spamWhileHeld.get() || repeatWhileHeld.get()));
+        yieldToMouse = add(new BoolSetting("Yield to mouse", "Flick the mouse away from the spot and it lets go of it where "
+                + "it is: no more turning back to the anchor, and no look back afterwards, so your view stays where you "
+                + "moved it. With the key held, the next anchor goes where you look now.", true));
+        yieldAmount = add(new NumberSetting("Yield above", "How far you have to turn away from the spot (in 150 ms) for it "
+                + "to let go. Turning towards the spot never counts.", 20, 5, 90, 1).unit("°").visibleWhen(yieldToMouse::get));
         addSequenceSettings();
         instance = this;
     }
@@ -89,6 +96,11 @@ public final class AutoSafeAnchor extends AnchorSequence {
         // straight away even when it is further out and a cell might exist, because the shield search for an anchor
         // above you is what kept the sequence aiming and placing instead of detonating.
         return anchorPos.getY() <= Mth.floor(mc.player.getY());
+    }
+
+    @Override
+    protected double yieldAbove() {
+        return yieldToMouse.get() ? yieldAmount.get() : 0;
     }
 
     @Override

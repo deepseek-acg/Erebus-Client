@@ -444,6 +444,10 @@ Auto Safe Anchor adds using an anchor you're looking at, and two ways to use a h
   ends the spam.
 - **Repeat while held** (when Spam while held is off): runs safe, shielded and checked sequences back
   to back while the key is down, and stops where it is when you let go.
+- **Yield to mouse** (on): flicking the mouse away from the anchor (net, over 150 ms, more than **Yield
+  above**, 20°) gives the spot up there and then, and the look back is skipped for that run, so the
+  camera stays where you flicked it instead of being dragged back to where you started. Turning towards
+  the anchor doesn't count.
 
 An anchor above your feet is detonated without a shield, however far to the side: the
 shield search is skipped for it. A shield is also never placed where it would sit in the only view
@@ -530,7 +534,18 @@ seconds makes it give the spot up.
 **Hurt time (double pops).** A crystal that lands while the opponent is still in the hurt time your
 sword hit started adds only the difference, so the first crystal goes at once (it nearly all lands),
 and the next one is placed straight away but its break is held until that hurt time is over, so it
-lands in full (**Wait out hurt time**). The label shows "in Nt" while a break is held.
+lands in full (**Wait out hurt time**). The label shows "in Nt" while a break is held. A crystal still
+standing when the hit window closes is held the same way before it is broken, so the follow-up is never
+wasted inside the first crystal's hurt time. The end of the hurt time is reckoned a tick late on purpose:
+a packet can reach the server anywhere in a tick, and a break a tick early only adds the difference.
+
+**Hole fights.** Against an opponent in a 1×1 hole (blast-proof blocks on all four sides of their feet)
+only the top of the body is open to a crystal, so through Protection IV netherite even the best spot does
+about 3 a blast. **Hole min damage** (2) replaces Min damage there when it is lower; otherwise every spot
+would be turned down. Where they'll be is worked out against the walls too: a knock-up into the side of
+the hole stops at the wall instead of carrying them through it. In a test (a hit from the next hole over,
+netherite, about 60 ms ping) each hit was followed by two full crystals about 11 ticks apart, with no
+blast lost to hurt time, in 6 hits of 6.
 
 **Changing the speed.** **Speed** (Normal by default) is one setting for how fast it crystals: it sets
 Break reaction, Settle time, Wait out hurt time and Turn speed together. Gentle, Normal, Fast and Max;
@@ -624,7 +639,7 @@ by default, the high end easing to the low end); **Switch back to pearl**
 | --- | --- |
 | Activation | **Activation** (After a hit; or Always, Hold key), **Hold key**, **Hit window** (15 ticks), **Require weapon** (on), **Pause on use key** (on), **Yield to mouse** (on), **Yield above** (15°) |
 | Targeting | **Target range** (8), **Priority** (Closest; or Lowest health, Most damage), **Ignore naked** (off), **Ignore names**, **Target mobs** (off), **Target creative** (off) |
-| Damage | **Min damage** (6), **Max self damage** (10), **Anti suicide** (on), **Safety margin** (2), **Lethal override** (on: a spot that kills or pops them may be under Min damage) |
+| Damage | **Min damage** (6), **Hole min damage** (2: against an opponent in a 1×1 hole, when lower than Min damage), **Max self damage** (10), **Anti suicide** (on), **Safety margin** (2), **Lethal override** (on: a spot that kills or pops them may be under Min damage) |
 | Spot | **Switch if better by** (5), **Max turn** (75°: new spots needing a bigger turn are skipped), **Place obsidian** (After a hit: one block for the opponent you hit, and a block whenever no existing obsidian or bedrock gives a usable spot; Never; When needed: also when a new block would do clearly better than the existing ones), **Obsidian limit** (3 per 10 s for blocks it places on its own; the hit's block isn't counted) |
 | Breaking | **Break** (Any: also crystals already standing near them; Own), **Anti weakness** (on), **Break attempts** (3), **Remove on hit** (on) |
 | Timing | **Speed** (Normal): one setting for how fast it crystals, which sets the four below. Gentle (break reaction 1–2, settle 1, turn 150–1200°/s, holds for hurt time), Normal (0–1, 0, 200–1800, holds), Fast (0, 0, 300–2600, holds), Max (0, 0, 400–3000, breaks every crystal at once). Changing one of the four by hand shows Custom. **Speed up key** / **Speed down key** (unbound) step the preset without the dashboard. **Break reaction** (0–1 ticks, random each time), **Settle time** (0; 1 is gentler on strict anticheats such as NoCheatPlus), **Wait out hurt time** (on; off breaks every crystal at once: more crystals, a little less damage each) |
@@ -636,8 +651,7 @@ by default, the high end easing to the low end); **Switch back to pearl**
 
 - Opponents' Resistance is only a guess, and damage to friends (players on Ignore names) near the
   blast isn't checked.
-- Elytra flyers and riders are skipped: where they'll be is anyone's guess. A walking opponent's path
-  ignores walls.
+- Elytra flyers and riders are skipped: where they'll be is anyone's guess.
 - A server stall shorter than about a second and a half can't be told from a refused break, so a
   crystal the server did break can now and then be put back and hit once more.
 - Below about 10 FPS the camera turns slower than it plans for, and a spot can be given up as "can't
@@ -1540,6 +1554,10 @@ rotation.
   by how you are moving against each other, towards the edge they are moving to, and never past it. The server does
   not need a lead for your ping: it accepts an attack up to three blocks past your reach, against its own copy of their
   box, so leading for it would only aim off the box the game picks.
+- **Airborne opponents.** Someone in the air (jumping, knocked up, falling) is followed the way the game moves them:
+  gravity and air drag, until they land on the ground under them, instead of along a straight line from their speed
+  that would carry them up and away or down through the floor. That decides both whether your fall meets them and
+  where the turn aims. Flyers, swimmers, climbers and riders keep the straight line.
 - **The fall.** A smash needs more than 1.5 blocks fallen and no elytra glide; Slow Falling never builds the fall, so
   the module waits it out. **Min fall** (default 1.6) raises that bar for a stronger hit. A smash resets your fall, so
   the next one needs a new drop; a click that missed does not reset it, so it doesn't keep swinging on the way down.

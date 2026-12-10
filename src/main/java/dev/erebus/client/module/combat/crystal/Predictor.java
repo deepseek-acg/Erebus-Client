@@ -39,8 +39,8 @@ public final class Predictor {
      * <li>Any other lift seen on the server: {@link FlightModel} from (serverFeet, serverVel).</li>
      * <li>Our hit's lift not seen yet: flight age {@code a = clickTick − H − victimRtt − 1} (our own one-way delay
      * cancels); {@code a ≤ 0} is the pre-hit feet, otherwise {@code a} ticks of flight with the prior velocity.</li>
-     * <li>Otherwise walking: horizontal velocity capped at 0.35 b/t for at most 6 ticks, vertical ballistics when
-     * airborne, kept on the floor.</li>
+     * <li>Otherwise walking: horizontal velocity capped at 0.35 b/t for at most 6 ticks and stopped by walls,
+     * vertical ballistics when airborne, kept on the floor.</li>
      * </ol>
      */
     public static Body atArrival(TargetTrack t, int clickTick, int now, Latency lat, FlightModel.Floor floor) {
@@ -82,7 +82,10 @@ public final class Predictor {
                     (vel.y - FlightModel.GRAVITY) * FlightModel.AIR_DRAG_Y, vel.z * h, false);
             end = FlightModel.advance(s, k, floor);
         } else if (prior != null && t.hitTick() != TargetTrack.NEVER && !t.liftObserved() && !t.landed()
-                && now - t.hitTick() <= 15 + t.hitVictimRtt() + 1) {
+                && now - t.hitTick() <= 15 + t.hitVictimRtt() + 1 && t.clearing(now)) {
+            // (only while the knock can still be on its way: once it has had time to show and they still stand, the
+            // hit didn't move them, a hole's side or their knockback resistance held them, and they are where the
+            // server says, walking or standing)
             // the knockback reaches the victim only after their ping, and until then they go on walking: a strafe's
             // steps since the hit are already in the server's sample, and more follow before the knock lands. With a
             // 100 ms opponent that is a quarter of a block or more, enough to put them in the cell beside them, so
@@ -174,7 +177,8 @@ public final class Predictor {
             hz *= WALK_CAP / h;
         }
         int n = Math.min(k, WALK_TICKS);
-        double x = feet.x + hx * n, z = feet.z + hz * n;
+        double[] side = floor.slide(feet.x, feet.y, feet.z, hx * n, hz * n); // a walk stops at a wall
+        double x = feet.x + side[0], z = feet.z + side[1];
         if (onGround) {
             // up a step, or down onto what is there; floating over a drop is kept as is (the fall comes later than
             // a walking guess is worth)

@@ -41,10 +41,17 @@ public final class TargetTrack {
     // the ground flag before the latest move: vanilla picks the move's horizontal drag from it
     private boolean groundBeforeMove;
     private float hpTotal;
+    private boolean inHole;
     private Protection protection;
     private int victimRtt;
 
     // hurt window, and our recent provisional actions to attribute observed hurts to
+    /**
+     * Ticks added to the end of every hurt window. Packets reach the server anywhere inside a tick and the round trip
+     * jitters, so the computed end is right only to about a tick: a break clicked on it landed inside the window about
+     * half the time, for the excess alone (half its damage). A tick late costs a tick; a tick early costs half the blast.
+     */
+    private static final int WINDOW_MARGIN = 1;
     private HurtWindow window = HurtWindow.NONE;
     private int lastInvulnerable = -1;
     private record Action(int clickTick, float f) {
@@ -113,6 +120,7 @@ public final class TargetTrack {
         }
         onGround = e.onGround();
         hpTotal = e.getHealth() + e.getAbsorptionAmount();
+        inHole = PlaceRules.inHole(e.level(), serverFeet);
         victimRtt = victimPing(e);
 
         // fresh hurt: the window ends 10 server ticks after the event, which is as of about now − down; a click at C
@@ -127,7 +135,7 @@ public final class TargetTrack {
                 double receipt = a.clickTick() + lat.answer();
                 if (receipt >= now - 2 && receipt <= now + 1) f = a.f();
             }
-            window = new HurtWindow(now + 10 - (int) Math.round(lat.rtt()), f);
+            window = new HurtWindow(now + 10 + WINDOW_MARGIN - (int) Math.round(lat.rtt()), f);
         }
 
         updateResistanceGuess(now);
@@ -209,7 +217,7 @@ public final class TargetTrack {
     }
 
     private void provisional(int clickTick, float f) {
-        if (window.freshAt(clickTick)) window = new HurtWindow(clickTick + 10, f);
+        if (window.freshAt(clickTick)) window = new HurtWindow(clickTick + 10 + WINDOW_MARGIN, f);
         else if (f > window.lastHurt()) window = new HurtWindow(window.freeClickTick(), f);
         actions.addLast(new Action(clickTick, f));
         while (actions.size() > 8) actions.removeFirst();
@@ -238,6 +246,11 @@ public final class TargetTrack {
     /** The ground flag from the last move packet. */
     public boolean onGround() {
         return onGround;
+    }
+
+    /** Whether the server position stands in a 1×1 hole ({@link PlaceRules#inHole}), as of this tick. */
+    public boolean inHole() {
+        return inHole;
     }
 
     /** Health + absorption. */

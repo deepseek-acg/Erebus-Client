@@ -110,6 +110,11 @@ public abstract class AnchorSequence extends Module implements Debuggable {
     protected ModeSetting aimPoint;
     protected NumberSetting edgeMargin;
     protected NumberSetting pull;
+    /**
+     * The player flicked away from a spot in this sequence (or this held streak): the look back is theirs to skip, so
+     * the camera isn't dragged back to where they were before it.
+     */
+    private boolean lookBackForfeited;
     protected BoolSetting lookBack;
     protected NumberSetting lookBackDelay;
     protected RangeSetting lookBackSpeed;
@@ -444,6 +449,14 @@ public abstract class AnchorSequence extends Module implements Debuggable {
             abort("timed out");
             return;
         }
+        if (flickedAway()) {
+            // the player has turned away from the spot: give it up where it is, and don't pull them back to it
+            lookBackForfeited = true;
+            trace.add("let go: you looked away (at " + stage.name().toLowerCase(java.util.Locale.ROOT).replace('_', ' ')
+                    + ", tick " + ticksRunning + ")");
+            endSequence(false);
+            return;
+        }
         // a dead player or an open screen can't click: hold the sequence rather than spend it (ViewHistory breaks its
         // run of views there too, so the first click after the screen can't ride on views from before it)
         if (mc.player.isDeadOrDying() || mc.screen != null) return;
@@ -492,6 +505,7 @@ public abstract class AnchorSequence extends Module implements Debuggable {
             return false;
         }
         if (!restorePending) { // in a streak of sequences, keep what the player had before the first one
+            lookBackForfeited = false;
             originalSlot = InputSim.selectedSlot();
             startYaw = mc.player.getYRot();
             startPitch = mc.player.getXRot();
@@ -1174,7 +1188,7 @@ public abstract class AnchorSequence extends Module implements Debuggable {
         if (back >= 0) InputSim.selectSlot(back);
         backWho = null; // measured once: the next sequence starts its own
         backWhere = null;
-        if (lookBack.get()) {
+        if (lookBack.get() && !lookBackForfeited) {
             MouseSim.Profile p = profile();
             MouseSim.returnTo(startYaw, startPitch, new MouseSim.Profile(lookBackSpeed.highFloat(), lookBackSpeed.lowFloat(),
                             p.ease(), p.curve(), 0, 0, 1e9f),
@@ -1182,6 +1196,25 @@ public abstract class AnchorSequence extends Module implements Debuggable {
         } else {
             MouseSim.stop();
         }
+    }
+
+    /**
+     * How far (degrees, net over 150 ms) the player has to flick the mouse away from the spot for the sequence to let
+     * go of it, or 0 to never let go. Off here; Auto Safe Anchor turns it on.
+     */
+    protected double yieldAbove() {
+        return 0;
+    }
+
+    /**
+     * Whether the player has flicked the camera away from the spot. Turning towards it (helping a weak Pull) doesn't
+     * count. With no turn running the crosshair is on the spot (settling or just clicked), so any big move leaves it.
+     */
+    private boolean flickedAway() {
+        double deg = yieldAbove();
+        if (deg <= 0 || mc.player == null) return false;
+        if (aim != null) return MouseSim.userMovedAway(deg, 150, aim.yaw(), aim.pitch());
+        return MouseSim.userMoved(deg, 150);
     }
 
     /** Whether sequences are started by the player (and may take the input over from an automatic module). */

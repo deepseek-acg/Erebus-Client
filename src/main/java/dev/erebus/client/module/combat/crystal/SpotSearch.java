@@ -477,6 +477,8 @@ public final class SpotSearch {
     /** Search floor Min damage; keeping the current spot: half of it in a lift, two-thirds otherwise. */
     private static float damageFloor(Cand c, SearchContext ctx) {
         float min = ctx.rules().minDamage();
+        // in a 1x1 hole the walls cap what any crystal can do; Min damage tuned for open ground would reject every spot
+        if (c.t.inHole()) min = Math.min(min, ctx.rules().holeMinDamage());
         if (!c.current) return min;
         return c.t.liftLive(ctx.now()) ? 0.5f * min : 0.67f * min;
     }
