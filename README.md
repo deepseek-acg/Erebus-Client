@@ -391,7 +391,7 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 | Elytra Fly | Movement | Flies your elytra to a goal, around an area or along a path planned on the map (M), holding a height over the ground, firing fireworks from your hotbar, and turning the camera through your own mouse settings in one smooth, eased turn. |
 | Auto Clutch | Movement | Saves you from fall damage with what's in your hotbar: a water bucket (picked back up), powder snow, a slime block, a wind charge bursting under you, a hay bale or honey block, or an ender pearl thrown down when nothing else can work. Follows your fall to the ground, acts on falls past the damage you set (**Min damage**) or any that would kill you, and uses real input: number keys, a visible turn of the camera and use clicks. |
 | Auto Bridge | Movement | Ninja bridges for you when you bridge normally: walk backwards off a bridge looking down with blocks in hand, and it crouches only on the tick you'd step off the edge and places the next block, so you move at full speed instead of crouched. Real input: the crouch key and use clicks. |
-| Block Clutch | Movement | Catches you on blocks when you're knocked off a bridge towards the void or a long drop, or jump off into the void yourself: turns round and places blocks out from the bridge under where you're flying, one a tick, timed to your flight, the way a block clutch is done by hand. Real input: number keys, a visible turn of the camera and use clicks. |
+| Block Clutch | Movement | Catches you on blocks when you're knocked off a bridge towards the void or a long drop, or jump off into the void yourself: turns round and places blocks out from the bridge under where you're flying, one a tick, timed to your flight, the way a block clutch is done by hand, and lands you well inside the blocks. **Bridge guard** also stops you walking off an edge over the void, and catches a jump off it as you take off. Real input: number keys, a visible turn of the camera, use clicks and the crouch key. |
 | XP Optimizer | Player | Throws experience bottles with a human click rhythm (wandering click speed, Gaussian jitter) and stops as soon as the XP on its way will finish repairing your mending gear. Hold right-click, or bind it to throw until repaired and turn off. |
 | Auto Totem | Combat | Keeps a totem in your offhand with a random, ping-adjusted delay, by real key presses and cursor moves; Smart mode reacts to crystals, anchors, beds, falls and maces, not just low health. Ported from Nyx. |
 | Anti D-Tap | Combat | Keeps a totem in a hotbar slot and picks it when an opponent is about to land a crystal on you (one already in their reach, or one they are aiming to place on a nearby base), and after a pop or a hit that leaves you one more from a pop, for the double pop's second crystal. With a totem in your offhand it picks for a blast that would pop you: the hand's totem pops first, so the offhand one is left. Holds it through the danger and puts your slot back. Restocks the slot from your inventory when it is safe; real hotbar and inventory input. |
@@ -2244,31 +2244,38 @@ it under where you're flying, before you're below it.
   wind charge (a wind charge jump) isn't one either.
 - **Your own falls.** Walking or jumping off an edge yourself is your move, so it waits until you can't save it: not
   while letting go of your keys, or pushing back the way you came, would still land you on something. In the air that
-  push is weak, so over the void a jump that carries you past the edge is caught, either once steering back can no
-  longer bring you down on the edge or a few ticks before the last tick a catch could still start (the camera's turn
-  can take longer than the estimate), whichever comes first. It only starts while your keys are carrying you over the
-  void. A walk off an
-  edge is left alone: on the ground pressing back stops you in a tick or two, and once you're off it the block under
-  the edge can't go in any more. **Own falls** sets which ones it catches: **Void** (only into the void, the
-  default), **Void and drops** (also drops of Min fall), or **Off** (only knocks).
+  push is weak, so a jump that carries you past the edge would come down in the void: with **Own falls** on it is
+  caught as you take off (see below). A walk off an edge is left to you: on the ground pressing back stops you in a
+  tick or two, and once you're off it the block under the edge can't go in any more (the **Bridge guard** stops the
+  step itself when it is on). **Own falls** sets which ones it catches: **Void** (only into the void, the default),
+  **Void and drops** (also drops of Min fall), or **Off** (only knocks).
+- **Jumps off the edge.** With **Own falls** on, a jump whose whole arc would come down in the void is caught at
+  take-off instead of at the last moment: the catch has the whole jump to place its blocks, so it can put a run under
+  you rather than a block at the last tick. It plans for the keys you hold and a sprint's boost, and only acts when
+  the jump would come down in the void (or, with **Void and drops**, after a fall of Min fall). A jump along the bridge,
+  or in place, lands on it as usual and starts nothing. A jump that flies over the run comes down nearer its last
+  block's edge, because a block can only go in once your eye is past its face; the **Spare block** goes under you while
+  you slide (the bridge guard holds you if it can't).
 - **The flight.** Every tick after a knock or a jump off an edge it follows you the way the game moves you: gravity and drag in the air, the block's slipperiness on the tick the hit
   lands while you're still standing, and the slide along the ground after a landing until you stop. A knock that
   doesn't lift you, which slides you slowly off the edge and straight down beside it, is followed too.
 - **The run of blocks.** It looks for the empty cells whose tops you'll pass down through, and the shortest run of
-  blocks (at most **Max blocks**, 4) from something solid out to one of them. A block can only be placed on a face your
+  blocks (at most **Max blocks**, 5) from something solid out to one of them. A block can only be placed on a face your
   eye is outside of, since the crosshair can't reach a face from behind it, so the run is timed to your flight. You
   fly out past the side of one block, and the next goes on it. None may go into your hitbox (the game refuses that),
   each must be in reach, and you have to stop on the last with at least 0.15 of your hitbox over it. A landing on the
-  last few hundredths of a block slides off it. A plain hit takes you about 2.5 blocks out (2 blocks), a sprint hit or
-  Knockback I about 4 (3 blocks, and a spare).
+  last few hundredths of a block slides off it. Of the runs that land, it takes the fewest that leave **0.45 of a
+  block of room** in front of you: any small step, slide or late key press afterwards still stops on blocks. Runs with
+  less room only win when nothing better fits in Max blocks. A plain hit takes you about 2.5 blocks out (2 or 3 blocks),
+  a sprint hit or Knockback I about 4 (4, or 5 with a spare).
 - **Spare block** (on). The last block of a run goes in as soon as your eye is past the face it goes on, so it often
-  ends up just behind you, and you come to rest near its far edge. When you would stop with less than 0.3 of a block
-  to spare (a landing a little further than forecast would no longer hold), it places one more block past the last,
-  within **Max blocks**. Your eye only gets past the last block's outer face as you slide out over its edge, so the
-  spare goes in during the first ticks of the slide (3 at most), and everything is handed back right after. A Knockback I
-  hit comes to rest 0.12 past the end of its third block: the fourth goes under you a couple of ticks after landing.
-  A landing that stops just short of the edge can't get one (the eye never gets past the face), and the edge guard
-  covers its slide.
+  ends up just behind you, and you come to rest near its far edge. When you would stop with less than 0.45 of a block
+  to spare (a landing a little further than forecast would no longer hold), it places up to **two more blocks** past
+  the run, within **Max blocks**. Your eye only gets past the last block's outer face as you slide out over its edge,
+  so a spare goes in during the first ticks of the slide (3 at most), and everything is handed back right after. A
+  Knockback I hit would come to rest 0.12 past the end of its third block: the fourth goes under you before you need
+  it (a fifth where the flight still leaves too little). A landing that stops with your hitbox already over the next
+  cell can't get one there (the game refuses a block that would go into you); the bridge guard covers its slide.
 - **The click.** The camera aims at the middle of the face from where your eye will be on the next tick: flying out,
   the view to the face gets flatter every tick, and one worked out from where you are now passes under the bridge. The
   use click goes when the crosshair is on that face, once a tick. Bridge blocks that open or react to a click (chests,
@@ -2287,11 +2294,14 @@ it under where you're flying, before you're below it.
   screen doesn't show it. In a test with it on, plain hits were caught 2 of 2 and sprint-jumps into the void 3 of 3
   (the screen stayed facing forward through the half turn to place), and your player was back on your view 5 or 6
   ticks after the catch.
-- **Edge guard.** For 3 seconds after a catch (**Edge guard**, 0 to 10, 0 turns it off) it presses crouch on just the
-  ticks your next step on the ground would take you off an edge with a drop of Min fall or the void below. Crouched,
-  vanilla's edge stop holds you on the block, so neither the slide after landing nor a key held the wrong way (with the
-  view turned back, the key you held into the fall points at the void) walks you off. Every other tick crouch is as you
-  hold it, so you move at full speed. Not while you hold jump, or while **Auto Bridge** is working the crouch key.
+- **Bridge guard.** On any tick your next step on the ground would take you off an edge with a drop of Min fall or the
+  void below, it presses crouch. Crouched, vanilla's edge stop holds you on the block, so neither the slide after
+  landing nor a key held the wrong way (with the view turned back, the key you held into the fall points at the void)
+  walks you off. Every other tick crouch is as you hold it, so you move at full speed along the bridge. **Bridge
+  guard** is **Always** by default, can be **After catches** only (with **Guard for**, 0 to 10 seconds, 0 turns it off),
+  or **Off** when you want to walk or jump off freely. It never acts over ground with a short drop below, while you
+  hold crouch yourself, while you hold jump, or while **Auto Bridge** is working the crouch key or another module holds
+  the hands. Its crouch is the real key: if you were holding it, it stays held.
 - **With Auto Bridge.** Crouched on the ground, or with Auto Bridge working the crouch key, a fall of your own off an
   edge isn't counted: the edge stop keeps you on.
 - **With Auto Clutch.** Auto Clutch waits while Block Clutch is catching you. When the run can't be done (too far out,
@@ -2300,7 +2310,9 @@ it under where you're flying, before you're below it.
 
 Results on a one-wide bridge at y -41 over the void (bedrock cleared) or over ground 20 blocks down. The test client was
 behind 120 ± 30 ms of lag each way and rendered in software, so it turned the camera slower than a normal client. A bot
-hit the Tester once from the bridge side and was moved away straight after:
+hit the Tester once from the bridge side and was moved away straight after. These runs were made on 0.9.36. The 0.9.37
+changes (the 0.45 margin, two spare blocks and the bridge guard) are covered by unit tests; they were not re-run in
+game here:
 
 | Knock | Facing | Result |
 | --- | --- | --- |
@@ -2311,7 +2323,7 @@ hit the Tester once from the bridge side and was moved away straight after:
 | Knockback I | along the bridge | 3 of 3, 3 blocks |
 | Knockback I | away from the bridge | 3 of 3, 3 blocks |
 | Knockback I over a 20-block drop, water bucket in the hotbar too | the attacker | 3 of 3 caught on blocks, water not used |
-| Knockback II (1.2 out) over the 20-block drop | the attacker | too far for 4 blocks: left to Auto Clutch, which saved 3 of 3 with water |
+| Knockback II (1.2 out) over the 20-block drop | the attacker | too far for the blocks a catch may place: left to Auto Clutch, which saved 3 of 3 with water |
 | Knockback I on solid ground | the attacker | nothing done, 2 of 2 |
 | sprint hit, with Spare block | the attacker | 3 of 3, 4 blocks each |
 | plain hit, with Spare block (lands with room) | the attacker | 3 of 3, 2 blocks each: no spare needed |

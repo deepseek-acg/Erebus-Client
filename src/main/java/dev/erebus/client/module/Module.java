@@ -133,6 +133,13 @@ public abstract class Module {
     }
 
     /**
+     * Rewrites this module's settings as an older version saved them, before they are read: a default that changed, or
+     * a setting that was replaced. Called only when the config has a saved object for the module.
+     */
+    public void migrateSettings(com.google.gson.JsonObject saved) {
+    }
+
+    /**
      * Applies an on/off state from a saved config (or a default): a combat module the legacy side rules out is kept for
      * when the modern side is back instead of being turned on against a server that has nothing for it.
      */
