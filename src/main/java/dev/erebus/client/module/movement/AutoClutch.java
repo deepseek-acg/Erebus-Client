@@ -11,6 +11,7 @@ import dev.erebus.client.module.render.Freecam;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.NumberSetting;
 import dev.erebus.client.setting.RangeSetting;
+import it.unimi.dsi.fastutil.longs.Long2DoubleOpenHashMap;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -53,7 +54,7 @@ import java.util.concurrent.ThreadLocalRandom;
 
 /**
  * Saves you from fall damage with whatever is in your hotbar: a water bucket (picked back up after), a powder snow
- * bucket, a slime block, a hay bale or honey block, or, when none of those can be put down in time, an ender pearl
+ * bucket, a slime block, a wind charge, a hay bale or honey block, or, when none of those can work, an ender pearl
  * thrown down ahead of you. It acts only on a fall that would cost at least the damage you set, or any fall that would
  * kill you.
  *
@@ -67,7 +68,15 @@ import java.util.concurrent.ThreadLocalRandom;
  * fall gets faster each tick, up to 3.9 blocks, and that window is only 2.9 blocks tall, so a long fall can skip right
  * past it. The forecast knows ahead which tick (if any) is in the window. Crouching lowers your eye and makes the window
  * taller, so for a bucket the module crouches on the way down. A block has to fit under you too, so it needs a tick with
- * a block of room. When no tick will do, a pearl thrown early enough lands before you do: it teleports you to the ground
+ * a block of room.
+ *
+ * <p>A wind charge is thrown down instead of clicked: its blast caps the fall at the height it caught you
+ * ({@link ClutchMath#wind}). It reaches 2.4 from where it bursts, 0.25 over the ground, so it has to burst while your
+ * feet are at most about 2.65 up and still in the air; the throw tick and pitch pick which tick that is. From full
+ * falling speed the ticks are 3.9 apart, and on about a third of heights the last one in the air is higher than that:
+ * no throw works there. Past about 11 blocks it usually has that one tick, and misses when the server gets one of your
+ * moves a tick early or late, so on a fall that would kill you the pearl comes first unless a throw catches you a tick
+ * either side too. When no tick will do, a pearl thrown early enough lands before you do: it teleports you to the ground
  * a few blocks to the side (it is thrown 10 degrees off straight down, see {@link #PEARL_PITCH}) for 5 damage (2.5 hearts, less with Feather Falling), so it is spent only on a fall that would cost more.
  *
  * <p>All real input: the hotbar slot picked with its number key, the camera turned down by simulated mouse movement
@@ -89,6 +98,7 @@ public final class AutoClutch extends Module {
         SNOW("powder snow", 1.0, true),
         SLIME("slime", 1.0, false),
         CUSHION("cushion block", 1.0, false),
+        WIND("wind charge", 0, false),
         PEARL("pearl", 0, false);
 
         final String label;
@@ -104,9 +114,12 @@ public final class AutoClutch extends Module {
         }
     }
 
-    /** What the fall needs now: the resource and slot, the tick to click on, and where. */
+    /**
+     * What the fall needs now: the resource and slot, the tick to click on, and where (for a wind charge, where it bursts).
+     * Yaw and pitch are the view a throw goes along (NaN for what is put down).
+     */
     private record Plan(Kind kind, int slot, int clickIn, double tx, double ty, double tz, ClutchMath.Landing landing,
-                        double damage, boolean lethal, float yaw) {
+                        double damage, boolean lethal, float yaw, float pitch) {
     }
 
     private enum Phase { IDLE, ARMED, PLACED, PICKUP, THROWN }
@@ -129,6 +142,19 @@ public final class AutoClutch extends Module {
     private static final float PEARL_PITCH = 80f;
     /** How far off {@link #PEARL_PITCH} and the planned yaw the view may be for the throw. */
     private static final float PEARL_SLACK = 1.5f;
+    /**
+     * How many ticks before the landing a wind charge may be thrown from. Each tick of flight can put it off its line a
+     * little (the game scatters a throw by up to 1.7% of its speed), and the burst has to catch one particular tick, so
+     * its flight is kept short; the ticks in this window are also the retries if the view isn't right yet.
+     */
+    private static final int WIND_LOOK = 8;
+    /** How far inside a wind charge's reach the feet must be at the burst, on top of {@link #WIND_SPREAD} a tick of flight. */
+    private static final double WIND_MARGIN = 0.15;
+    /**
+     * How far a wind charge can be off its line after a tick of flight: the game scatters a throw's direction by up to
+     * 0.0172 on each axis (Projectile.shoot), 0.026 a tick at its speed, and the charge keeps that error all the way.
+     */
+    private static final double WIND_SPREAD = 0.03;
     /** How long to wait at most on one plan. */
     private static final int TIMEOUT = 120;
 
@@ -141,6 +167,7 @@ public final class AutoClutch extends Module {
     private final BoolSetting snow;
     private final BoolSetting slime;
     private final BoolSetting cushions;
+    private final BoolSetting wind;
     private final BoolSetting pearl;
     private final BoolSetting pickUp;
     private final BoolSetting crouch;
@@ -176,8 +203,8 @@ public final class AutoClutch extends Module {
 
     public AutoClutch() {
         super("Auto Clutch", "Saves you from fall damage with what's in your hotbar: a water bucket (picked back up), powder "
-                + "snow, a slime block, a hay bale or honey block, or an ender pearl thrown down when nothing else can go "
-                + "down in time. Follows your fall to the ground, acts only on falls past the damage you set (or any that "
+                + "snow, a slime block, a wind charge bursting under you, a hay bale or honey block, or an ender pearl "
+                + "thrown down when nothing else can work. Follows your fall to the ground, acts only on falls past the damage you set (or any that "
                 + "would kill you), and uses real input: number keys, a visible turn of the camera and use clicks.",
                 Category.MOVEMENT);
         instance = this;
@@ -197,6 +224,10 @@ public final class AutoClutch extends Module {
                 + "Not while you hold sneak, which takes the bounce away.", true));
         cushions = add(new BoolSetting("Hay and honey", "Put a hay bale or honey block down where you land: they take 80% of "
                 + "the damage off, so they are used only when no full save is in the hotbar.", true));
+        wind = add(new BoolSetting("Wind charge", "Throw a wind charge down so it bursts on the ground just before you land: "
+                + "its blast counts your fall only from where it caught you, a couple of blocks up. Past about 11 blocks it "
+                + "usually has one tick to catch you, and lag can make it miss, so on a fall that would kill you the pearl "
+                + "goes first unless the wind charge is sure. From full falling speed some heights can't be caught at all.", true));
         pearl = add(new BoolSetting("Ender pearl", "Throw a pearl down ahead of you when nothing else can be put down in "
                 + "time. It has to land before you, so it goes up to 2 seconds early, and a little off straight down so it "
                 + "can't land on you: you end up a few blocks to the side.", true));
@@ -418,6 +449,21 @@ public final class AutoClutch extends Module {
             return;
         }
         if (pl.clickIn() > 0) return;
+        if (pl.kind() == Kind.WIND) {
+            if (p.getCooldowns().isOnCooldown(held)) return;
+            // the throw goes along the view as it is now: it has to burst in time from there (a little more of the
+            // margin may go, the camera can stop a hair off the planned view)
+            double mult = multiplier(groundAt(pl.landing()), pl.landing().y(), sneaking || InputSim.sneakHeldPhysically());
+            if (windBurst(p, pl.landing(), 0, p.getXRot(), p.getYRot(), cachedFloor(), pl.damage(),
+                    p.getHealth() + p.getAbsorptionAmount(), mult, 0.05) == null) {
+                return;
+            }
+            if (InputSim.use()) {
+                phase = Phase.THROWN;
+                why = "wind charge thrown";
+            }
+            return;
+        }
         HitResult hit = Crosshair.current();
         if (!(hit instanceof BlockHitResult bh) || bh.getType() != HitResult.Type.BLOCK || bh.getDirection() != Direction.UP
                 || Math.abs(bh.getLocation().y - pl.ty()) > 0.01 || !overFootprint(bh.getLocation(), pl.landing())) {
@@ -557,6 +603,14 @@ public final class AutoClutch extends Module {
             Plan s = clickPlan(p, Kind.SLIME, slotOf(p, Items.SLIME_BLOCK), l, tx, ty, tz, reach, dmg, dies);
             if (s != null) return s;
         }
+        // A wind charge has one tick to catch you on most falls (past about 12 blocks), and misses whenever the server
+        // gets one of your moves a tick early or late, which lag and slow frames do; a pearl doesn't mind. So when the
+        // fall would kill you it goes first only if it catches you a tick either side too, and is the last resort
+        // otherwise. A fall you would live through gets any that can work: a miss costs the fall, not your life.
+        if (wind.get()) {
+            Plan w = windPlan(p, l, ground, dmg, dies, hp, dies);
+            if (w != null) return w;
+        }
         // hay and honey take 80% off a fall one block shorter: only worth it if that brings it under the line
         if (cushions.get()) {
             double cushioned = damage(fall - 1, 0.2);
@@ -567,8 +621,11 @@ public final class AutoClutch extends Module {
                 if (c != null) return c;
             }
         }
-        if (pearl.get()) return pearlPlan(p, l, dmg, dies, hp);
-        return null;
+        if (pearl.get()) {
+            Plan pp = pearlPlan(p, l, dmg, dies, hp);
+            if (pp != null) return pp;
+        }
+        return wind.get() && dies ? windPlan(p, l, ground, dmg, dies, hp, false) : null;
     }
 
     private Plan clickPlan(LocalPlayer p, Kind kind, int slot, ClutchMath.Landing l, double tx, double ty, double tz,
@@ -586,7 +643,7 @@ public final class AutoClutch extends Module {
         }
         int t = ClutchMath.clickTick(l, tx, ty, tz, kind.clearance, reach, eye);
         if (t < 0) return null;
-        return new Plan(kind, slot, t, tx, ty, tz, l, dmg, dies, Float.NaN);
+        return new Plan(kind, slot, t, tx, ty, tz, l, dmg, dies, Float.NaN, Float.NaN);
     }
 
     private Plan pearlPlan(LocalPlayer p, ClutchMath.Landing l, double dmg, boolean dies, double hp) {
@@ -598,9 +655,73 @@ public final class AutoClutch extends Module {
         for (int k = 0; k < 4; k++) {
             float yaw = yaw0 + 90f * k;
             Double cost = pearlCost(p, l, PEARL_PITCH, yaw);
-            if (cost != null && cost < dmg && cost < hp) return new Plan(Kind.PEARL, slot, 0, p.getX(), l.y(), p.getZ(), l, dmg, dies, yaw);
+            if (cost != null && cost < dmg && cost < hp) return new Plan(Kind.PEARL, slot, 0, p.getX(), l.y(), p.getZ(), l, dmg, dies, yaw, PEARL_PITCH);
         }
         return null;
+    }
+
+    /**
+     * A wind charge thrown in the last {@link #WIND_LOOK} ticks that bursts on the ground with your feet still in its
+     * reach: the earliest tick there is one, so a throw that doesn't go out still has later ticks. With {@code sure}
+     * only a burst that catches you a tick either side too, since the server can get your moves a tick early or late;
+     * otherwise those first, then one that still catches you a move further on (two of your moves bunched into one
+     * server tick, by the network or a slow frame, is what misses most), then a move back, then any. Then the throw
+     * with the most room inside its reach, then the least turn.
+     */
+    private Plan windPlan(LocalPlayer p, ClutchMath.Landing l, BlockPos ground, double dmg, boolean dies, double hp,
+                          boolean sure) {
+        int slot = slotOf(p, Items.WIND_CHARGE);
+        if (slot < 0 || p.getCooldowns().isOnCooldown(p.getInventory().getItem(slot))) return null;
+        ClutchMath.Floor below = cachedFloor();
+        double mult = multiplier(ground, l.y(), sneaking || InputSim.sneakHeldPhysically());
+        float yaw0 = p.getYRot(), pitch0 = p.getXRot();
+        for (int i = Math.max(0, l.tick() - WIND_LOOK); i < l.tick() - 1; i++) {
+            Plan best = null;
+            double bestScore = Double.MAX_VALUE;
+            for (int pitch = 90; pitch >= 40; pitch -= 2) {
+                for (int k = 0; k < (pitch >= 88 ? 1 : 4); k++) {
+                    float yaw = yaw0 + 90f * k;
+                    ClutchMath.Burst b = windBurst(p, l, i, pitch, yaw, below, dmg, hp, mult, 0);
+                    if (b == null || sure && !b.sure()) continue;
+                    double score = (b.sure() ? 0 : b.ahead() ? 100 : b.behind() ? 200 : 300) + Math.round(b.distance() * 10)
+                            + Math.abs(pitch - pitch0) / 1000.0 + k / 10000.0;
+                    if (score < bestScore) {
+                        bestScore = score;
+                        best = new Plan(Kind.WIND, slot, i, b.x(), b.y(), b.z(), l, dmg, dies, yaw, pitch);
+                    }
+                }
+            }
+            if (best != null) return best;
+        }
+        return null;
+    }
+
+    /**
+     * Where a wind charge thrown on tick {@code i} of the fall along this view bursts, if it catches you there with room
+     * to spare and brings the fall under what it would cost now; null if not.
+     */
+    private ClutchMath.Burst windBurst(LocalPlayer p, ClutchMath.Landing l, int i, float pitch, float yaw, ClutchMath.Floor below,
+                                       double dmg, double hp, double mult, double slack) {
+        // the throw takes on the movement the server last heard of you (Projectile.shootFromRotation, getKnownMovement):
+        // now that is the last tick's, later the forecast's
+        double kx, ky, kz;
+        if (i == 0) {
+            kx = p.getX() - p.xo;
+            ky = p.getY() - p.yo;
+            kz = p.getZ() - p.zo;
+        } else {
+            double[] a = l.at(i - 1), b = l.at(i);
+            kx = b[0] - a[0];
+            ky = b[1] - a[1];
+            kz = b[2] - a[2];
+        }
+        ClutchMath.Burst b = ClutchMath.wind(l, i, kx, ky, kz, p.getEyeHeight(), pitch, yaw, p.getBbWidth() / 2, below);
+        if (b == null || b.distance() > ClutchMath.WIND_REACH - WIND_MARGIN - WIND_SPREAD * b.tick() + slack) return null;
+        // the scatter can also make it reach the ground a tick later or sooner: it has to hit well inside its move
+        if (b.slack() < WIND_SPREAD * (b.tick() + 1) - slack) return null;
+        double caught = l.at(i + b.tick() + 1)[1] - l.y();
+        double cost = damage(caught, mult);
+        return cost < dmg && cost < hp ? b : null;
     }
 
     /**
@@ -621,9 +742,9 @@ public final class AutoClutch extends Module {
     // =====================================================================================================
 
     private void aimAt(LocalPlayer p, Plan pl) {
-        if (pl.kind() == Kind.PEARL) {
+        if (pl.kind() == Kind.PEARL || pl.kind() == Kind.WIND) {
             aimYaw = pl.yaw();
-            aimPitch = PEARL_PITCH;
+            aimPitch = pl.pitch();
         } else {
             Vec3 eye = p.getEyePosition();
             double dx = pl.tx() - eye.x, dy = pl.ty() - eye.y, dz = pl.tz() - eye.z;
@@ -696,8 +817,28 @@ public final class AutoClutch extends Module {
      * one colliding, so powder snow stops a fall at 0.9) or the surface of water.
      */
     private double floor(double minX, double minZ, double maxX, double maxZ, double fromY, double toY) {
+        return floor(this::topOf, minX, minZ, maxX, maxZ, fromY, toY);
+    }
+
+    /**
+     * {@link #floor} remembering each block's top: the wind charge plan follows a few hundred throws over the same blocks
+     * in one tick.
+     */
+    private ClutchMath.Floor cachedFloor() {
+        Long2DoubleOpenHashMap tops = new Long2DoubleOpenHashMap();
+        java.util.function.ToDoubleFunction<BlockPos> top = pos -> {
+            long key = pos.asLong();
+            if (tops.containsKey(key)) return tops.get(key);
+            double t = topOf(pos);
+            tops.put(key, t);
+            return t;
+        };
+        return (minX, minZ, maxX, maxZ, fromY, toY) -> floor(top, minX, minZ, maxX, maxZ, fromY, toY);
+    }
+
+    private static double floor(java.util.function.ToDoubleFunction<BlockPos> topOf, double minX, double minZ, double maxX,
+                                double maxZ, double fromY, double toY) {
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
-        CollisionContext ctx = CollisionContext.of(mc.player);
         int x0 = Mth.floor(minX), z0 = Mth.floor(minZ);
         // a point (a pearl) has a footprint of no width: it is still in the block it is in
         int x1 = Math.max(x0, Mth.floor(maxX - 1.0E-7)), z1 = Math.max(z0, Mth.floor(maxZ - 1.0E-7));
@@ -706,11 +847,7 @@ public final class AutoClutch extends Module {
             for (int x = x0; x <= x1; x++) {
                 for (int z = z0; z <= z1; z++) {
                     pos.set(x, y, z);
-                    BlockState state = mc.level.getBlockState(pos);
-                    VoxelShape shape = state.getCollisionShape(mc.level, pos, ctx);
-                    double top = shape.isEmpty() ? Double.NEGATIVE_INFINITY : y + shape.max(Direction.Axis.Y);
-                    FluidState fluid = state.getFluidState();
-                    if (fluid.is(FluidTags.WATER)) top = Math.max(top, y + fluid.getHeight(mc.level, pos));
+                    double top = topOf.applyAsDouble(pos);
                     if (top <= fromY + 1.0E-6) best = Math.max(best, top);
                 }
             }

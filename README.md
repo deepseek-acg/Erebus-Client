@@ -389,7 +389,7 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 | X-Ray | Render | Shows only ores, spawners, storage and the blocks you pick; dims ores that are probably fakes on anti-xray servers and outlines the real ones; shades caves, lava and water. Ported from Nyx. |
 | Auto Sprint | Movement | Holds the sprint key for you, so you sprint whenever the game lets you. Works with toggle sprint; optional food saver and swim switch. |
 | Elytra Fly | Movement | Flies your elytra to a goal, around an area or along a path planned on the map (M), holding a height over the ground, firing fireworks from your hotbar, and turning the camera through your own mouse settings in one smooth, eased turn. |
-| Auto Clutch | Movement | Saves you from fall damage with what's in your hotbar: a water bucket (picked back up), powder snow, a slime block, a hay bale or honey block, or an ender pearl thrown down when nothing else can go down in time. Follows your fall to the ground, acts on falls past the damage you set (**Min damage**) or any that would kill you, and uses real input: number keys, a visible turn of the camera and use clicks. |
+| Auto Clutch | Movement | Saves you from fall damage with what's in your hotbar: a water bucket (picked back up), powder snow, a slime block, a wind charge bursting under you, a hay bale or honey block, or an ender pearl thrown down when nothing else can work. Follows your fall to the ground, acts on falls past the damage you set (**Min damage**) or any that would kill you, and uses real input: number keys, a visible turn of the camera and use clicks. |
 | XP Optimizer | Player | Throws experience bottles with a human click rhythm (wandering click speed, Gaussian jitter) and stops as soon as the XP on its way will finish repairing your mending gear. Hold right-click, or bind it to throw until repaired and turn off. |
 | Auto Totem | Combat | Keeps a totem in your offhand with a random, ping-adjusted delay, by real key presses and cursor moves; Smart mode reacts to crystals, anchors, beds, falls and maces, not just low health. Ported from Nyx. |
 | Anti D-Tap | Combat | Keeps a totem in a hotbar slot and picks it when an opponent is about to land a crystal on you (one already in their reach, or one they are aiming to place on a nearby base), and after a pop or a hit that leaves you one more from a pop, for the double pop's second crystal. With a totem in your offhand it picks for a blast that would pop you: the hand's totem pops first, so the offhand one is left. Holds it through the danger and puts your slot back. Restocks the slot from your inventory when it is safe; real hotbar and inventory input. |
@@ -2082,6 +2082,17 @@ take some off). If the fall is worth saving, it picks a resource and the tick to
   last 2.9 blocks, so a long fall can skip past it. The forecast knows ahead which tick, if any, is in the window.
   **Crouch for reach** (on) holds sneak on the way down for a bucket: the lower eye widens the window to 3.2 blocks. A
   block also needs a block of room under you, so its window is smaller.
+- **Wind charge** (on). Thrown down so it bursts on the ground just before you land: a wind charge's blast counts your
+  fall only from where it caught you, so you land as if from a couple of blocks. It reaches 2.4 from the burst, which is
+  0.25 over the ground, so it has to go off while your feet are at most about 2.65 up and still in the air; the throw's
+  tick and pitch (40 to 90 degrees down, the four ways round) pick which tick that is, thrown in the last 8 ticks so the
+  flight stays short. The forecast follows the charge with the movement it takes from you, keeps it clear of your
+  hitbox (it would burst on you, up in the air), and leaves room for the game's scatter. It is often on a single tick:
+  if the server gets one of your moves a tick early or late (lag, a slow frame), it misses. Falls of up to about 11
+  blocks have a throw that catches you a tick either way; past that there is usually only one tick, and from full speed
+  (3.9 blocks a tick) on about a third of heights none at all. So on a fall that would kill you, a wind charge goes
+  first only when it is sure; otherwise the pearl does, and the wind charge is the last resort. A fall you would live
+  through gets any wind charge that can work, before the pearl.
 - **Ender pearl** (on). When no tick will do, a pearl thrown up to 2 seconds before you land gets to the ground first
   and teleports you there, for 5 damage (2.5 hearts, less with Feather Falling) and a few blocks to the side. It's only
   spent when the fall would cost more and at least **Pearl at** (5 hearts), or the fall would kill you and the pearl
@@ -2097,7 +2108,9 @@ take some off). If the fall is worth saving, it picks a resource and the tick to
   before the click (2 seconds for a pearl), and turns back afterwards (**Look back**); the slot goes back too (**Swap
   back**). A held use key is let go of first, since the game throws clicks away while you eat or block.
 
-Results at 240 ms round trip, Tester at full health with Health Boost so every fall could be measured:
+Results at 240 ms round trip, Tester at full health with Health Boost so every fall could be measured (the wind charge
+runs had ±30 ms of jitter on each packet and a test client rendering in software on a busy machine, which bunches its
+moves far more often than a normal client does):
 
 | Fall | Hotbar | Result |
 | --- | --- | --- |
@@ -2111,6 +2124,11 @@ Results at 240 ms round trip, Tester at full health with Health Boost so every f
 | 12 to 60 blocks, holding W | water bucket | 0 damage, bucket back after walking off |
 | wind charge launches, Min damage 0.5 | water bucket | never clutched, no damage |
 | 12 and 30 blocks at 20 health, Min damage 20 hearts | water bucket | 12 left alone (9 damage); 30 (lethal) saved |
+| 9 to 70 blocks, 21 heights, twice | wind charge | 31 of 42 saved: 16 of 18 up to 29 blocks, 15 of 24 past 30 (one tick in reach), every miss a move of yours reaching the server a tick early or late |
+| 150 to 154 blocks (about 3.1 a tick), the 8 catchable heights | wind charge, steady 120 ms each way | 6 of 7 tried saved (one too close to the edge of reach was left to the pearl) |
+| same | wind charge, 120 ± 30 ms each way | 8 of 16 saved |
+| 150 to 154 blocks, lethal | wind charge and ender pearl | the pearl every time (5 of 5), 2.5 hearts |
+| 8 to 66 blocks, survivable | wind charge and ender pearl | the wind charge first; 5 of 8 saved at 0, misses took the fall |
 
 ## Elytra Fly
 
