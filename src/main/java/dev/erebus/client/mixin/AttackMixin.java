@@ -13,7 +13,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
  * Passes every entity attack on to {@link WTap}, Hit Select, Crystal Aura and {@link AnchorAura} before the game sends
- * its attack packet, and to Crystal Aura again on the way out. The way out is reached only once the vanilla attack
+ * its attack packet, and to Crystal Aura and Auto Stun Slam on the way out. The way out is reached only once the vanilla attack
  * path has finished, send included, so it means the attack really was sent. The converse doesn't hold: a Fabric
  * {@code AttackEntityCallback} from another mod can cancel the method at the send (sending the packet itself first on
  * SUCCESS), and then the way out never runs.
@@ -31,6 +31,7 @@ public abstract class AttackMixin {
     @Inject(method = "attack", at = @At("TAIL"))
     private void erebus$attacked(Player player, Entity target, CallbackInfo ci) {
         CrystalEvents.attackSent(player, target);
+        dev.erebus.client.module.combat.AutoStunSlam.attackSent(player, target);
         // the attack has gone out: macros triggered by your hits run on the next tick
         if (player == net.minecraft.client.Minecraft.getInstance().player) dev.erebus.client.macro.Macros.attacked(target);
     }

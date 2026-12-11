@@ -53,6 +53,18 @@ class StunSlamMathTest {
     }
 
     @Test
+    void theSameTickNeedsOnlyOneTickInReach() {
+        // a fast dive: in reach for one tick only. Two ticks apart there is no slam; in the same tick there is
+        assertEquals(NO, StunSlamMath.decide(okFor(1, 13), fall(40, 2.4, 13), 1, false, 2));
+        assertEquals(FIRE, StunSlamMath.decide(okFor(1, 13), fall(40, 2.4, 13), 0, false, 2));
+        // late with gap 0 still takes the last tick in reach
+        assertEquals(WAIT, StunSlamMath.decide(okFor(3, 13), fall(10, 1, 13), 0, true, 2));
+        assertEquals(FIRE, StunSlamMath.decide(okFor(1, 13), fall(12, 1, 13), 0, true, 2));
+        // and the smash still needs its fall
+        assertEquals(NO, StunSlamMath.decide(okFor(1, 13), fall(1, 0.2, 13), 0, false, 1.5));
+    }
+
+    @Test
     void noSlamWhenYouLandOrPassThemFirst() {
         assertEquals(NO, StunSlamMath.decide(okFor(1, 13), fall(3, 0.5, 13), 1, false, 2));
         assertEquals(NO, StunSlamMath.decide(okFor(0, 13), fall(3, 0.5, 13), 1, false, 2));
