@@ -56,9 +56,11 @@ import java.util.concurrent.ThreadLocalRandom;
  * near an edge.
  *
  * <p>All real input: the hotbar slot picked with its number key, the camera turned by simulated mouse movement, and a
- * use click when the crosshair is on the face. The movement keys are let go while it places (so you fly the way it
- * planned) and crouch is held for the landing (so you don't walk off the end of the new blocks); both go back to what
- * you hold afterwards, as do the slot and the view.
+ * use click when the crosshair is on the face. The movement keys are let go while it places, so you fly the way it
+ * planned. Keys, slot and view go back as soon as the keys you hold would still land you on the new blocks, or at the
+ * latest when you touch down. For a few seconds after (<b>Edge guard</b>) crouch is pressed on any tick your next step
+ * would take you off an edge with a long drop below, so vanilla's edge stop holds you on the blocks whether you are
+ * still sliding or walking the wrong way.
  */
 public final class BlockClutch extends Module {
     /** Ticks of flight the plan looks at for a cell to land on: about a second covers any knockback off a bridge. */
@@ -71,11 +73,6 @@ public final class BlockClutch extends Module {
     private static final int SPARE = 4;
     /** How long one save may take at most. */
     private static final int TIMEOUT = 60;
-    /**
-     * Ticks of crouching on the new blocks after landing, at least and at most: until the slide has stopped (let go of
-     * crouch while still sliding, the rest of the slide can carry you off the end of the last block).
-     */
-    private static final int SETTLE = 4, SETTLE_MAX = 15;
 
     private static BlockClutch instance;
 
@@ -83,7 +80,7 @@ public final class BlockClutch extends Module {
     private final ModeSetting ownFalls;
     private final NumberSetting maxBlocks;
     private final BoolSetting letGo;
-    private final BoolSetting crouchLand;
+    private final NumberSetting edgeGuard;
     private final RangeSetting turnSpeed;
     private final BoolSetting lookBack;
     private final BoolSetting swapBack;
@@ -96,15 +93,12 @@ public final class BlockClutch extends Module {
     private float aimYaw, aimPitch;
     private boolean turned;
     private boolean released;
-    /**
-     * Movement keys still held from before a catch, kept up until they are let go: pressed into the fall, they would walk
-     * you straight back off the new blocks (Look back turns you to face where you were going).
-     */
-    private final java.util.Set<KeyMapping> heldOver = new java.util.HashSet<>();
     private boolean useHeldBack;
-    private boolean sneaking;
-    private int settled;
     private int placed;
+    /** The player's tick count the edge guard stays on until, after a catch: -1 for off. */
+    private int guardUntil = -1;
+    /** Whether the edge guard is holding crouch down now. */
+    private boolean guarding;
     /** Set by a knock (a hit's motion, an explosion), until you are down somewhere you stay. */
     private boolean knocked;
     /** The player's tick count at the last damage from something (a hit, a shot): -1 for none. */
@@ -133,8 +127,9 @@ public final class BlockClutch extends Module {
                 + "4 blocks out, which takes 3.", 4, 1, 6, 1));
         letGo = add(new BoolSetting("Let go of movement", "Let go of the movement keys while it places, so you fly the way "
                 + "it planned. They come back as you hold them afterwards.", true));
-        crouchLand = add(new BoolSetting("Crouch to land", "Hold crouch once the last block is down, until you have "
-                + "stopped on it, so you don't slide off its end.", true));
+        edgeGuard = add(new NumberSetting("Edge guard", "For this long after a catch, crouch on any tick your next step "
+                + "would take you off an edge with a drop of Min fall (or the void) below, so the slide or a key held the "
+                + "wrong way can't walk you off the new blocks. 0 turns it off.", 3, 0, 10, 0.5).unit(" s"));
         group("Camera");
         turnSpeed = add(new RangeSetting("Turn speed", "How fast the camera turns to the side of the bridge, in degrees per "
                 + "second: the high end is its top speed, easing down to the low end as it lines up. A catch has a few "
@@ -199,8 +194,8 @@ public final class BlockClutch extends Module {
     @Override
     protected void onDisable() {
         if (active) finish(true);
-        for (KeyMapping k : heldOver) k.setDown(InputSim.heldPhysically(k));
-        heldOver.clear();
+        stopGuarding();
+        guardUntil = -1;
         InputLock.release(this);
     }
 
@@ -217,10 +212,7 @@ public final class BlockClutch extends Module {
             return;
         }
         cells.clear();
-        if (!heldOver.isEmpty()) {
-            heldOver.removeIf(k -> !InputSim.heldPhysically(k) || mc.screen != null);
-            for (KeyMapping k : heldOver) k.setDown(false);
-        }
+        if (!active) guardEdge(p);
         // the throw's cooldown (WindChargeItem.use) outlasts the flight down to a burst at your feet
         if (p.getCooldowns().isOnCooldown(WIND_CHARGE)) ownChargeAt = p.tickCount;
         boolean down = p.onGround() || p.isInWater() || p.isInLava() || p.onClimbable() || p.isPassenger();
@@ -236,16 +228,19 @@ public final class BlockClutch extends Module {
             return;
         }
         if (active && placed > 0 && down && p.getDeltaMovement().y <= 0) {
-            // on the new blocks (or caught by something else): crouch until the slide is over, then give everything back
-            if (sneaking && (++settled < SETTLE
-                    || settled < SETTLE_MAX && p.getDeltaMovement().horizontalDistanceSqr() > 1.0E-5)) return;
+            // on the new blocks (or caught by something else): everything back, the edge guard sees to the slide
             why = "caught";
             finish(true);
+            guardEdge(p);
             return;
         }
         if (!eligible(p)) {
-            if (active) finish(true);
-            else why = null;
+            if (active) {
+                finish(true);
+                guardEdge(p);
+            } else {
+                why = null;
+            }
             return;
         }
 
@@ -256,14 +251,23 @@ public final class BlockClutch extends Module {
         boolean own = !knocked && !active;
         if (safe(flight, body, world, own)) {
             if (active && placed > 0) {
-                // the run is down: crouch for the landing and keep still until you are on it (a key held into the
-                // fall would push you off the end of the last block)
-                if (letGo.get()) letGoOfMovement();
-                holdCrouch();
+                // the run is down: give everything back now if the keys you hold would still land you on it, else keep
+                // still until you are down (a key held into the fall can push you past the end of the last block)
+                if (!letGo.get() || safe(BridgeMath.fly(withHeldKeys(p, body), world, java.util.List.of(), FLIGHT),
+                        body, world, false)) {
+                    why = "caught";
+                    finish(true);
+                    guardEdge(p);
+                    return;
+                }
+                letGoOfMovement();
                 keepAim();
                 return;
             }
-            if (active) finish(true); // caught some other way before a block went down
+            if (active) { // caught some other way before a block went down
+                finish(true);
+                guardEdge(p);
+            }
             if (p.onGround()) knocked = false; // down where you stay: the knock is over
             why = null;
             return;
@@ -271,7 +275,10 @@ public final class BlockClutch extends Module {
         // the plan is for the flight it will steer: once it starts, the movement keys are let go
         BridgeMath.Body planned = letGo.get() ? coast(body) : body;
         // your own fall: yours to stop while steering back still can, unless the catch has to start now or never
-        boolean yours = own && canSteerBack(p, body, world);
+        // crouched on the ground (or Auto Bridge working the crouch key), vanilla's edge back-off keeps you on: the
+        // forecast doesn't know that
+        boolean yours = own && (p.onGround() && (InputSim.sneakKeyDown() || AutoBridge.steering())
+                || canSteerBack(p, body, world));
         if (yours && (p.onGround() || BridgeMath.plan(planned, world, this::laterTurnTicks, maxBlocks.get().intValue(),
                 p.getAttributeValue(Attributes.SAFE_FALL_DISTANCE) + 1, p.blockInteractionRange(), HORIZON, FLIGHT) != null)) {
             why = null;
@@ -327,7 +334,7 @@ public final class BlockClutch extends Module {
     private boolean canSteerBack(LocalPlayer p, BridgeMath.Body body, BridgeMath.World world) {
         // Player.getFlyingSpeed in the air, LivingEntity.getFrictionInfluencedSpeed on the ground; pressing back stops a
         // sprint
-        double ground = groundSpeed(p) / (p.isSprinting() ? 1.3 : 1);
+        double ground = Edges.groundSpeed(p) / (p.isSprinting() ? 1.3 : 1);
         return safe(BridgeMath.fly(coast(body), world, java.util.List.of(), FLIGHT), body, world, true) // letting go
                 || safe(BridgeMath.steerBack(body, world, FLIGHT, 0.02, ground), body, world, true);
     }
@@ -339,12 +346,6 @@ public final class BlockClutch extends Module {
     private int laterTurnTicks(int x, int y, int z, int face) {
         int t = turnTicks(x, y, z, face);
         return t < 0 ? -1 : t + SPARE;
-    }
-
-    /** The ground's push a tick at full input (LivingEntity.getFrictionInfluencedSpeed: the block's slipperiness). */
-    private static double groundSpeed(LocalPlayer p) {
-        double f = p.level().getBlockState(p.getBlockPosBelowThatAffectsMyMovement()).getBlock().getFriction();
-        return p.getSpeed() * 0.21600002 / (f * f * f);
     }
 
     /** The movement keys' push at {@code speed} (Entity.getInputVector). */
@@ -370,10 +371,11 @@ public final class BlockClutch extends Module {
     }
 
     private void start(LocalPlayer p) {
+        stopGuarding(); // crouching lowers the eye the plan reaches from
+        guardUntil = -1;
         active = true;
         ticks = 0;
         placed = 0;
-        settled = 0;
         originalSlot = InputSim.selectedSlot();
         ourSlot = -1;
         startYaw = p.getYRot();
@@ -460,11 +462,47 @@ public final class BlockClutch extends Module {
         return new MouseSim.Profile(top, turnSpeed.lowFloat(), d.ease(), d.curve(), 0f, d.overshootDeg(), d.overshootMin());
     }
 
-    /** Crouch for the landing, once the run is down (not before: crouching lowers the eye the plan reaches from). */
-    private void holdCrouch() {
-        if (!crouchLand.get() || sneaking) return;
-        InputSim.sneak(true);
-        sneaking = true;
+    /**
+     * The edge guard, for a few seconds after a catch: crouch on a tick the next step on the ground would go off an edge
+     * with a drop of Min fall below, so vanilla's edge back-off stops you there; crouch as you hold it otherwise. Not
+     * while jumping (a crouched jump is a slow one), nor while Auto Bridge works the crouch key.
+     */
+    private void guardEdge(LocalPlayer p) {
+        if (guardUntil >= 0 && p.tickCount > guardUntil) guardUntil = -1;
+        boolean want = false;
+        if (guardUntil >= 0 && !active && mc.screen == null && p.onGround() && !mc.options.keyJump.isDown()
+                && !AutoBridge.steering()) {
+            double[] step = Edges.step(p);
+            want = Edges.leaves(p, step[0], step[1], minFall.get());
+        }
+        if (want == guarding) return;
+        if (want) InputSim.sneak(true);
+        else if (!AutoBridge.steering()) InputSim.sneak(InputSim.sneakHeldPhysically());
+        guarding = want;
+    }
+
+    private void stopGuarding() {
+        if (!guarding) return;
+        if (mc.player != null && !AutoBridge.steering()) InputSim.sneak(InputSim.sneakHeldPhysically());
+        guarding = false;
+    }
+
+    /**
+     * The body with the movement keys the player holds pushing it, from the view it will have once handed back: what
+     * the flight would be if the keys went back now.
+     */
+    private BridgeMath.Body withHeldKeys(LocalPlayer p, BridgeMath.Body b) {
+        var o = mc.options;
+        float forward = held(o.keyUp, o.keyDown), strafe = held(o.keyLeft, o.keyRight);
+        float yaw = turned && lookBack.get() ? startYaw : p.getYRot();
+        double[] a = Edges.push(forward, strafe, yaw, p.isSprinting() ? 0.026 : 0.02);
+        return new BridgeMath.Body(b.x(), b.y(), b.z(), b.vx(), b.vy(), b.vz(), b.gravity(), b.halfWidth(), b.height(),
+                b.eye(), b.fallSoFar(), b.onGround(), b.groundDrag(), a[0], a[1]);
+    }
+
+    private static float held(KeyMapping plus, KeyMapping minus) {
+        boolean a = InputSim.heldPhysically(plus), b = InputSim.heldPhysically(minus);
+        return a == b ? 0 : a ? 1 : -1;
     }
 
     private void letGoOfMovement() {
@@ -477,16 +515,10 @@ public final class BlockClutch extends Module {
 
     /** Done or called off: keys as the player holds them, slot and view back, the hands let go. */
     private void finish(boolean giveBack) {
-        if (sneaking) {
-            InputSim.sneak(InputSim.sneakHeldPhysically());
-            sneaking = false;
-        }
         if (mc.screen == null) {
             if (released) {
                 for (KeyMapping k : new KeyMapping[]{mc.options.keyUp, mc.options.keyDown, mc.options.keyLeft, mc.options.keyRight}) {
-                    boolean held = InputSim.heldPhysically(k);
-                    if (held && placed > 0) heldOver.add(k); // a fresh press walks again
-                    else k.setDown(held);
+                    k.setDown(InputSim.heldPhysically(k)); // held keys walk on at once, the edge guard keeps you on
                 }
             }
             if (useHeldBack) mc.options.keyUse.setDown(InputSim.heldPhysically(mc.options.keyUse));
@@ -506,7 +538,12 @@ public final class BlockClutch extends Module {
             MouseSim.stop();
         }
         InputLock.release(this);
-        if (placed > 0) knocked = false; // a catch is one save: the next needs another knock
+        if (placed > 0) {
+            knocked = false; // a catch is one save: the next needs another knock
+            if (edgeGuard.get() > 0 && mc.player != null) {
+                guardUntil = mc.player.tickCount + (int) Math.round(edgeGuard.get() * 20);
+            }
+        }
         reset();
     }
 
@@ -517,7 +554,6 @@ public final class BlockClutch extends Module {
         ourSlot = -1;
         turned = false;
         placed = 0;
-        settled = 0;
     }
 
     // =====================================================================================================
@@ -590,7 +626,7 @@ public final class BlockClutch extends Module {
      * A full block a click places against rather than uses: one with a menu (a crafting table, a chest) or a reaction
      * (a note block, a respawn anchor) would take the click instead.
      */
-    private boolean supports(BlockState state, BlockPos pos) {
+    static boolean supports(BlockState state, BlockPos pos) {
         if (!state.isCollisionShapeFullBlock(mc.level, pos) || state.hasBlockEntity()) return false;
         Block b = state.getBlock();
         if (b instanceof NoteBlock || b instanceof RespawnAnchorBlock) return false;
@@ -615,7 +651,7 @@ public final class BlockClutch extends Module {
         return best;
     }
 
-    private static boolean usable(ItemStack s) {
+    static boolean usable(ItemStack s) {
         if (s.isEmpty() || !(s.getItem() instanceof BlockItem bi)) return false;
         Block b = bi.getBlock();
         if (b instanceof FallingBlock || b instanceof TntBlock || b instanceof MagmaBlock) return false;

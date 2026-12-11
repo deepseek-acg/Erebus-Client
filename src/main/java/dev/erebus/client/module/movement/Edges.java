@@ -1,0 +1,78 @@
+package dev.erebus.client.module.movement;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+
+/**
+ * The next step on the ground and whether it goes over an edge: for crouching on just the ticks it would, so that
+ * vanilla's own edge back-off ({@code Player.maybeBackOffFromEdge}, on while crouched) stops you on the block, and you
+ * walk at full speed the rest of the time. Used by Block Clutch's edge guard and by Auto Bridge.
+ */
+final class Edges {
+    /**
+     * The predicted step is stretched by this much before it is checked, so a prediction a little short (a key pressed
+     * between the check and the move) still crouches in time. Crouching a tick early only slows you for that tick.
+     */
+    static final double MARGIN = 1.2;
+
+    private Edges() {
+    }
+
+    /**
+     * The ground's push for one tick of the movement keys as they are down now, at full speed, uncrouched: the most this
+     * tick's move can have. {@code KeyboardInput.tick} makes the key vector, {@code Entity.getInputVector} turns it to
+     * the yaw, {@code LivingEntity.getFrictionInfluencedSpeed} sizes it.
+     */
+    static double[] push(LocalPlayer p) {
+        var o = Minecraft.getInstance().options;
+        float forward = impulse(o.keyUp.isDown(), o.keyDown.isDown());
+        float strafe = impulse(o.keyLeft.isDown(), o.keyRight.isDown());
+        return push(forward, strafe, p.getYRot(), groundSpeed(p));
+    }
+
+    /** {@code push} for a key vector (forward and left, each -1, 0 or 1) at a yaw, in degrees. */
+    static double[] push(float forward, float strafe, float yaw, double speed) {
+        double len = Math.sqrt(forward * forward + strafe * strafe);
+        if (len < 1.0E-4) return new double[2];
+        // KeyboardInput normalises the vector, so a diagonal is no faster than a straight line
+        double sx = strafe / len * speed, sz = forward / len * speed;
+        float rad = yaw * Mth.DEG_TO_RAD;
+        double sin = Mth.sin(rad), cos = Mth.cos(rad);
+        return new double[]{sx * cos - sz * sin, sz * cos + sx * sin};
+    }
+
+    private static float impulse(boolean a, boolean b) {
+        return a == b ? 0 : a ? 1 : -1;
+    }
+
+    /** The ground's push a tick at full input: the movement speed over the block's slipperiness cubed. */
+    static double groundSpeed(LocalPlayer p) {
+        double f = p.level().getBlockState(p.getBlockPosBelowThatAffectsMyMovement()).getBlock().getFriction();
+        return p.getAttributeValue(Attributes.MOVEMENT_SPEED) * 0.21600002 / (f * f * f);
+    }
+
+    /**
+     * This tick's move on the ground, stretched by {@link #MARGIN}: the velocity left from the last tick plus this tick's
+     * push ({@code LivingEntity.travel} adds the input before it moves, then applies friction).
+     */
+    static double[] step(LocalPlayer p) {
+        Vec3 v = p.getDeltaMovement();
+        double[] a = push(p);
+        return new double[]{(v.x + a[0]) * MARGIN, (v.z + a[1]) * MARGIN};
+    }
+
+    /**
+     * Whether the hitbox moved by (dx, dz) would have nothing under it for {@code depth} blocks: vanilla's
+     * {@code canFallAtLeast}, from collision tops, with water counted as something to land in.
+     */
+    static boolean leaves(LocalPlayer p, double dx, double dz, double depth) {
+        AABB b = p.getBoundingBox();
+        double top = AutoClutch.floor(AutoClutch::topOf, b.minX + 1.0E-7 + dx, b.minZ + 1.0E-7 + dz,
+                b.maxX - 1.0E-7 + dx, b.maxZ - 1.0E-7 + dz, b.minY, b.minY - depth);
+        return top < b.minY - depth - 1.0E-6;
+    }
+}
