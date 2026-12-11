@@ -11,7 +11,8 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Passes entity removals, the server's time packets and teleports on to {@link CrystalEvents}. On the handler's way
+ * Passes entity removals, the server's time packets and teleports on to {@link CrystalEvents} (and teleports to Auto
+ * Clutch, for a pearl's reset of your fall). On the handler's way
  * out, so each runs once, on the game thread (on the network thread the handler hands the packet over by throwing
  * instead).
  */
@@ -30,5 +31,6 @@ public abstract class CrystalPacketsMixin {
     @Inject(method = "handleMovePlayer", at = @At("RETURN"))
     private void erebus$movePlayer(ClientboundPlayerPositionPacket packet, CallbackInfo ci) {
         CrystalEvents.teleported();
+        dev.erebus.client.module.movement.AutoClutch.teleported();
     }
 }

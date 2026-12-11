@@ -6,6 +6,7 @@ import dev.erebus.client.input.InputSim;
 import dev.erebus.client.input.MouseSim;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
+import dev.erebus.client.module.combat.AutoMace;
 import dev.erebus.client.module.combat.AutoTotem;
 import dev.erebus.client.module.render.Freecam;
 import dev.erebus.client.setting.BoolSetting;
@@ -28,6 +29,7 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownEnderpearl;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -159,6 +161,8 @@ public final class AutoClutch extends Module {
     private static final int TIMEOUT = 120;
 
     private static AutoClutch instance;
+    /** Whether this tick's fall was left to a smash, for the module list. */
+    private boolean forSmash;
 
     private final NumberSetting minDamage;
     private final BoolSetting lethal;
@@ -213,8 +217,10 @@ public final class AutoClutch extends Module {
                 + "counting Feather Falling, Protection, Resistance and what you land on.", 2, 0.5, 20, 0.5).unit(" hearts"));
         lethal = add(new BoolSetting("Always save lethal falls", "Clutch any fall that would kill you, whatever Min damage "
                 + "says, and take the hands from another module for it (never from Auto Totem).", true));
-        maceDives = add(new BoolSetting("Leave mace dives", "Don't clutch while you hold a mace over another player: the "
-                + "smash resets your fall, and turning the camera down would throw the dive away.", true));
+        maceDives = add(new BoolSetting("Leave mace dives", "Don't clutch while a smash is still possible, even if the fall "
+                + "would hurt: a mace in hand over another player, or (with Auto Mace on) a mace in your hand or hotbar and a "
+                + "fall that brings someone into reach. The smash resets your fall, and turning the camera down would throw "
+                + "the dive away. If the chance goes, the clutch still comes when there is time.", true));
 
         group("Resources");
         water = add(new BoolSetting("Water bucket", "Put water down where you land (not where water boils away, like the "
@@ -303,6 +309,33 @@ public final class AutoClutch extends Module {
         m.impactGrace = 40;
     }
 
+    /**
+     * The server moved the player. When a pearl of theirs landed (ThrownEnderpearl.onHit), the server reset their fall
+     * distance and ended any wind charge's cap ({@code resetFallDistance}, {@code resetCurrentImpulseContext}); the
+     * client's position packet says neither. Kept, a cap from a wind charge jump before a pearl catch read the fall
+     * after the teleport as harmless, and nothing was thrown for it.
+     *
+     * <p>The position packet goes out in the pearl's own onHit, before the pearl is removed, so the pearl is still in
+     * the client's world here. Any other teleport (a command, a correction) keeps both.
+     */
+    public static void teleported() {
+        AutoClutch m = instance;
+        LocalPlayer p = mc.player;
+        if (m == null || !m.isEnabled() || p == null || mc.level == null) return;
+        boolean pearl = !mc.level.getEntitiesOfClass(ThrownEnderpearl.class, p.getBoundingBox().inflate(PEARL_LANDED_NEAR),
+                e -> e.getOwner() == p && !e.isRemoved()).isEmpty();
+        if (!pearl) return;
+        m.fallOffset = p.fallDistance;
+        m.impactY = Double.NaN;
+        m.impactGrace = 0;
+    }
+
+    /**
+     * How far from where you land a pearl of yours can be drawn: the client moves it a little behind the server, and
+     * fast.
+     */
+    private static final double PEARL_LANDED_NEAR = 6;
+
     /** The player's height over the last ticks, for {@link #exploded}. */
     private final double[] recentY = new double[12];
     {
@@ -359,10 +392,11 @@ public final class AutoClutch extends Module {
     }
 
     private void decide(LocalPlayer p, boolean down) {
+        forSmash = false;
         Plan next = down || !eligible(p) ? null : plan(p);
         if (next == null) {
             if (phase == Phase.ARMED) finish(true);
-            else why = null;
+            else why = forSmash ? "mace dive" : null;
             return;
         }
         if (phase == Phase.IDLE) {
@@ -551,8 +585,14 @@ public final class AutoClutch extends Module {
         if (p.isCreative() || p.isSpectator() || p.getAbilities().mayfly || p.getAbilities().invulnerable) return false;
         if (p.isFallFlying() || p.hasEffect(MobEffects.SLOW_FALLING) || p.hasEffect(MobEffects.LEVITATION)) return false;
         if (mc.screen != null || Freecam.active() != null) return false;
-        if (maceDives.get() && p.getMainHandItem().is(Items.MACE) && playerBelow(p)) {
-            why = "mace dive";
+        // a smash that lands resets the fall on the server (see motion), and the turn down for the clutch would throw the
+        // dive away: a fall that may still smash someone is left to the mace, even one that would hurt. If the chance
+        // goes (they move off, the hit misses), the next tick plans the clutch as usual, while there is time for one.
+        // Only before the clutch has the camera: its own turn down can bring someone into Auto Mace's aim cone, and
+        // standing down for that threw away a clutch begun for a fall nobody was under
+        if (phase == Phase.IDLE && maceDives.get()
+                && (p.getMainHandItem().is(Items.MACE) && playerBelow(p) || AutoMace.smashPossible())) {
+            forSmash = true;
             return false;
         }
         return true;

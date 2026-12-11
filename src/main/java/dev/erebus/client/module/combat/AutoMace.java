@@ -390,6 +390,49 @@ public final class AutoMace extends Module implements Debuggable {
         return m.committed || m.stage == Stage.SWAPPED || m.stage == Stage.HIT;
     }
 
+    /** How far ahead {@link #smashPossible} plays the fall: three seconds is past the ground from any height you see. */
+    private static final int SMASH_HORIZON = 60;
+    /** Degrees past the aim cone {@link #smashPossible} still counts someone in: you turn onto them as you come down. */
+    private static final double SMASH_CONE_SLACK = 15;
+    /** Who {@link #smashPossible} looks at: further than this, no fall of yours reaches them. */
+    private static final double SMASH_LOOK = 48;
+
+    /**
+     * Whether this fall could still bring a smash down on someone, whether or not the camera is on them yet: Auto Mace
+     * is on, a mace is in your hand or hotbar (a spear in hand while spear-macing counts), and the fall played forward
+     * to the ground brings someone it may hit into reach with the smash's fall banked. Auto Clutch leaves such a fall
+     * alone: a smash resets your fall on the server, and the clutch's turn down would throw the dive away.
+     */
+    public static boolean smashPossible() {
+        AutoMace m = instance;
+        Player p = mc.player;
+        if (m == null || !m.isEnabled() || p == null || mc.level == null || p.onGround()) return false;
+        if (!MaceMath.possible(p.onGround(), p.isFallFlying(), p.hasEffect(MobEffects.SLOW_FALLING), p.getAbilities().flying)) {
+            return false;
+        }
+        if (m.findMace() < 0) return false;
+        if (smashComing()) return true;
+        // the hit is often on the last tick in the air, with them in reach already: the forecast only looks at the ticks
+        // to come, so this tick counts too when the fall is banked
+        boolean banked = MaceMath.smash(false, p.isFallFlying(), p.hasEffect(MobEffects.SLOW_FALLING), p.getAbilities().flying,
+                p.fallDistance);
+        if (m.target != null && m.allowed(m.target)
+                && (banked && m.canReach(m.target) || m.contact(m.target, SMASH_HORIZON) != null)) {
+            return true;
+        }
+        Iterable<? extends Entity> pool = m.mobs.get() ? mc.level.entitiesForRendering() : mc.level.players();
+        for (Entity e : pool) {
+            if (!(e instanceof LivingEntity le) || le == p || le == m.target || !le.isAlive()) continue;
+            if (p.distanceTo(le) > SMASH_LOOK || !m.allowed(le) || !Targets.visible(le)) continue;
+            // only someone it would go for: inside the aim cone (with room to come into it as you fall), or the crosshair's
+            // pick with Aim off. Facing away from them, the fall is yours to save
+            double cone = m.aim.get() ? m.aimFov.get() / 2 + SMASH_CONE_SLACK : SMASH_CONE_SLACK;
+            if (m.angleTo(le) > cone) continue;
+            if (banked && m.canReach(le) || m.contact(le, SMASH_HORIZON) != null) return true;
+        }
+        return false;
+    }
+
     @Override
     public String modernOnly() {
         return "The mace is a 1.21 weapon: a 1.8 server has no smash attack.";
