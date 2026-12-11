@@ -13,9 +13,11 @@ package dev.erebus.client.module.combat;
  *   <li>The smash's fall bonus is added after the attack charge has scaled the base damage, so it isn't cut by the
  *       charge the axe hit just spent ({@code Player.attack}, {@code MaceItem.getAttackDamageBonus}).</li>
  * </ul>
- * The two hits can't share a tick through real input: in one input step the game reads every hotbar key before any
- * attack click, so both clicks would use the same item. So the axe goes out on one tick and the mace on a later one,
- * while you are still falling.
+ * The two hits can share a tick: in one input step the game reads every hotbar key before any attack click, but the
+ * scroll wheel changes the held item the moment it turns, and the game sends the held item before each attack. So the
+ * axe is picked by its key, attack is clicked twice, and the wheel turns to the mace once the first (axe) hit is out.
+ * With a gap of 0 a slam needs one tick with the target in reach while you are in the air, which every fall that reaches
+ * them has; a gap of 1 or more needs two, which a fast dive doesn't have.
  */
 public final class StunSlamMath {
     private StunSlamMath() {
@@ -33,12 +35,12 @@ public final class StunSlamMath {
      * @param ok      for each tick from now ({@code ok[0]} is this tick), whether you will still be in the air with the
      *                target in reach then
      * @param fall    the fall distance you will have on each of those ticks
-     * @param gap     ticks from the axe hit to the mace hit
+     * @param gap     ticks from the axe hit to the mace hit (0: the same tick)
      * @param late    wait for the last tick that still leaves room for the mace, for the biggest fall
      * @param minFall the fall the mace hit should have at least
      */
     public static Call decide(boolean[] ok, double[] fall, int gap, boolean late, double minFall) {
-        if (gap < 1 || ok.length <= gap + 1 || fall.length <= gap + 1) return Call.NO;
+        if (gap < 0 || ok.length <= gap + 1 || fall.length <= gap + 1) return Call.NO;
         if (!macePossible(ok, fall, 0, gap, minFall)) {
             // not yet: the fall may still be too short, and it grows. Wait while the mace could still land later on
             for (int k = 1; k + gap < ok.length; k++) {

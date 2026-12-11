@@ -388,7 +388,7 @@ public final class SpotSearch {
         Protection p = protectionFor(c.t, rules);
         Vec3 center = standing != null ? standing.position() : CrystalEngine.center(c.base);
         float hp = c.t.hpTotal();
-        HurtWindow w = c.t.hurtWindow();
+        HurtWindow w = window(c.t, rules);
         Kind k = effectiveKind(needBlock, standing);
         boolean lift = c.t.liftLive(ctx.now());
         // the exact rating breaks at the earliest click (inside the hurt window: only the excess over the sword's f) or
@@ -587,12 +587,23 @@ public final class SpotSearch {
     }
 
     /**
+     * The hurt window a spot is rated against. With Wait out hurt time off, none: every crystal is rated as if it
+     * landed fresh. Rated with the window, a crystal inside it is worth only its excess over the last blast, close
+     * to nothing, so the floor turned every one down until the window ended and the aura managed one crystal every
+     * 11 ticks (2 a second) however low its timings were set. Off is the spam the setting promises: a crystal every
+     * cycle, the one that lands as the window ends gets it all, and none waits on a guess of when that is.
+     */
+    static HurtWindow window(TargetTrack t, Rules rules) {
+        return rules.waitOutHurt() ? t.hurtWindow() : HurtWindow.NONE;
+    }
+
+    /**
      * Design §2.5: the blast of a break clicked at {@code earliestClick}, or, when Wait out hurt time is on and the click
      * would land inside the opponent's hurt window (ending within 12 ticks) for less than 0.8 of what a fresh hit would
      * do and isn't lethal, the blast clicked at the window's end instead.
      */
     BreakTiming breakTiming(TargetTrack t, Protection p, Vec3 center, int earliestClick, Rules rules, @Nullable BlockPos extraSolid) {
-        HurtWindow w = t.hurtWindow();
+        HurtWindow w = window(t, rules);
         float hp = t.hpTotal();
         Body b = engine.predict(t, earliestClick);
         Blast now = engine.calc().estimate(center, b.feet(), b.box(), p, w, earliestClick, hp, extraSolid);

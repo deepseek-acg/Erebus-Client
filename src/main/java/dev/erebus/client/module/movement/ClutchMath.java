@@ -2,7 +2,8 @@ package dev.erebus.client.module.movement;
 
 /**
  * The arithmetic behind {@link AutoClutch}: where and when a fall ends, how much it will hurt, on which tick the ground
- * comes into reach of a bucket or a block, and whether an ender pearl thrown now lands first. Pure, so it is tested
+ * comes into reach of a bucket or a block, whether an ender pearl thrown now lands first, and where a wind charge
+ * bursts. Pure, so it is tested
  * without a game.
  *
  * <p>Vanilla facts it follows (1.21.11):
@@ -21,6 +22,13 @@ package dev.erebus.client.module.movement;
  *       ({@code ThrowableProjectile.tick}). On hitting a block it teleports its owner to where it started that tick
  *       ({@code ThrownEnderpearl.onHit} uses {@code oldPosition()}), with the owner's motion kept, the fall distance reset
  *       and 5 damage dealt.</li>
+ *   <li>A thrown wind charge starts at the feet's x and z and the eye's height, with 1.5 along the view plus the thrower's
+ *       last move ({@code WindChargeItem.use}, {@code shootFromRotation}, {@code ServerPlayer.getKnownMovement}). It has no
+ *       gravity and no drag ({@code AbstractWindCharge}: inertia 1, acceleration 0). On a block it bursts 0.25 out from
+ *       the face it hit ({@code AbstractWindCharge.onHitBlock}), and the burst reaches entities whose feet are within
+ *       2.4 of it, twice its 1.2 radius ({@code ServerExplosion.hurtEntities}). A player it reaches has the next landing's
+ *       fall counted only from the height they had then ({@code ServerPlayer.onExplosionHit},
+ *       {@code Player.causeFallDamage}).</li>
  * </ul>
  */
 public final class ClutchMath {
@@ -38,6 +46,13 @@ public final class ClutchMath {
     /** A pearl starts this far below the eye. */
     public static final double PEARL_DROP = 0.1;
     public static final double PEARL_DAMAGE = 5;
+    public static final double WIND_SPEED = 1.5;
+    /** How far from a wind charge's burst the feet may be and still be caught by it. */
+    public static final double WIND_REACH = 2.4;
+    /** A wind charge bursts this far out from the face of the block it hits. */
+    public static final double WIND_LIFT = 0.25;
+    /** Half a wind charge's 0.3125 width. */
+    public static final double WIND_HALF = 0.15625;
     /** Margin kept inside the reach, so a crosshair that just reaches the face still clicks on the server. */
     public static final double REACH_MARGIN = 0.1;
 
@@ -194,6 +209,100 @@ public final class ClutchMath {
             z = nz;
         }
         return null;
+    }
+
+    /**
+     * Where a wind charge bursts.
+     *
+     * @param tick     server ticks after the throw it bursts in (0: the tick it is thrown in); the feet are then at
+     *                 {@code path[from + tick + 1]}, one move on from where it was thrown
+     * @param distance from those feet to the burst
+     * @param ahead    whether it still catches you a move further on: in the air and in reach after one more move, for
+     *                 when two of your moves reach the server in one tick (the network or a slow frame bunching them)
+     * @param behind   whether it still catches you a move back, for when one of your moves reaches the server a tick late
+     * @param slack    how far up or down the charge could be off its line by then and still burst in a tick that catches
+     *                 you: the game scatters a throw a little, and a charge that only just reaches the ground in its move
+     *                 bursts a tick later if it is a hair higher (or a tick earlier, one that only just doesn't)
+     */
+    public record Burst(int tick, double x, double y, double z, double distance, boolean ahead, boolean behind,
+                        double slack) {
+        /** Whether it catches you whichever way a tick of the server's timing goes. */
+        public boolean sure() {
+            return ahead && behind;
+        }
+    }
+
+    /**
+     * Where a wind charge thrown on tick {@code from} of a fall bursts, if it catches you before you land.
+     *
+     * <p>The throw's use packet goes out before that tick's move (a click is handled before the player moves), so the
+     * server has you at {@code path[from]} when it spawns the charge, and at {@code path[from + k + 1]} when the charge
+     * makes its move of server tick {@code k}: your move packets come in before the server's entity ticks.
+     *
+     * @param kx        your last move, which the charge takes on ({@code path[from] - path[from - 1]})
+     * @param eye       your eye height
+     * @param halfWidth your hitbox's half width: a charge that comes back into you once it has left your hands hits you,
+     *                  and bursts there instead
+     * @return the burst, or null if it doesn't go off before your landing move, misses you, or would hit you
+     */
+    public static Burst wind(Landing l, int from, double kx, double ky, double kz, double eye, float pitch, float yaw,
+                             double halfWidth, Floor floor) {
+        if (from < 0 || from >= l.tick()) return null;
+        double p = Math.toRadians(pitch), w = Math.toRadians(yaw);
+        double vx = -Math.sin(w) * Math.cos(p) * WIND_SPEED + kx;
+        double vy = -Math.sin(p) * WIND_SPEED + ky;
+        double vz = Math.cos(w) * Math.cos(p) * WIND_SPEED + kz;
+        if (vy >= 0) return null;
+        double[] start = l.at(from);
+        double x = start[0], y = start[1] + eye, z = start[2];
+        for (int k = 0; from + k + 1 < l.tick(); k++) {
+            double nx = x + vx, ny = y + vy, nz = z + vz;
+            double[] feet = l.at(from + k + 1);
+            double top = floor.below(Math.min(x, nx) - WIND_HALF, Math.min(z, nz) - WIND_HALF,
+                    Math.max(x, nx) + WIND_HALF, Math.max(z, nz) + WIND_HALF, y, ny);
+            boolean bursts = top != Double.NEGATIVE_INFINITY && top >= ny;
+            double t = bursts ? (y - top) / (y - ny) : 1;
+            // Out of your hands it must stay clear of you. The game tests the line of its move against your hitbox,
+            // grown by a margin that starts at its third tick (ProjectileUtil.computeMargin), and only once it has
+            // left you, which it can't have in its first move (Projectile.checkLeftOwner). Clear of you where you are
+            // then, and a move further on too: when the network bunches two of your moves up you get a move ahead.
+            if (k >= 1) {
+                double margin = Math.max(0, Math.min(0.3, (k - 2) / 20.0));
+                double ex = x + vx * t, ey = y + vy * t, ez = z + vz * t;
+                if (crosses(x, y, z, ex, ey, ez, feet, halfWidth + margin, margin)) return null;
+                double[] ahead = l.at(Math.min(from + k + 2, l.tick()));
+                if (crosses(x, y, z, ex, ey, ez, ahead, halfWidth + margin, margin)) return null;
+            }
+            if (bursts) {
+                double cx = x + vx * t, cy = top + WIND_LIFT, cz = z + vz * t;
+                double d = dist(feet, cx, cy, cz);
+                if (d > WIND_REACH) return null;
+                boolean ahead = from + k + 2 < l.tick() && dist(l.at(from + k + 2), cx, cy, cz) <= WIND_REACH;
+                boolean behind = dist(l.at(from + k), cx, cy, cz) <= WIND_REACH;
+                // a burst a tick late is fine if that tick catches you too, a tick early if the one before does (in its
+                // first move it can't be early)
+                double late = ahead ? Double.POSITIVE_INFINITY : top - ny;
+                double early = k == 0 || behind ? Double.POSITIVE_INFINITY : y - top;
+                return new Burst(k, cx, cy, cz, d, ahead, behind, Math.min(late, early));
+            }
+            x = nx;
+            y = ny;
+            z = nz;
+        }
+        return null;
+    }
+
+    /** Whether a move from one point to another touches a player's hitbox at these feet, grown sideways and up and down. */
+    private static boolean crosses(double x, double y, double z, double ex, double ey, double ez, double[] feet,
+                                   double side, double grow) {
+        return Math.max(x, ex) > feet[0] - side && Math.min(x, ex) < feet[0] + side
+                && Math.max(z, ez) > feet[2] - side && Math.min(z, ez) < feet[2] + side
+                && Math.max(y, ey) > feet[1] - grow && Math.min(y, ey) < feet[1] + 1.8 + grow;
+    }
+
+    private static double dist(double[] feet, double x, double y, double z) {
+        double dx = feet[0] - x, dy = feet[1] - y, dz = feet[2] - z;
+        return Math.sqrt(dx * dx + dy * dy + dz * dz);
     }
 
     /**

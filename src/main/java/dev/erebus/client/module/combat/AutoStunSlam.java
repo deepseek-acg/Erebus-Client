@@ -40,17 +40,21 @@ import java.util.concurrent.ThreadLocalRandom;
  * <p>It acts when you fall towards a player whose shield is raised towards you, and both an axe and a mace are in
  * your hotbar. The roll and the reaction time start when they are first found up to 12 blocks off (under or near the
  * crosshair, or Auto Mace's target), so they pass on the way down: a fall keeps someone in reach for only a few ticks.
- * The axe is picked by its number key and clicked in one input step; Mace delay ticks later the mace is picked and
- * clicked the same way, as long as you are still in the air and the crosshair is still on them. Then your slot goes
- * back. It never aims: the crosshair is yours, or Auto Mace's, which keeps turning onto them (a little sooner for a
+ * The axe is picked by its number key and clicked in one input step, and with Mace gap 0 (the default) the mace hit
+ * goes out in that same step: attack is clicked twice, and the moment the axe hit has been sent the scroll wheel turns
+ * to the mace, so the game sends the mace as held before the second attack. Both hits reach the server in one packet
+ * run and are handled in one of its ticks: the axe takes the shield down, the mace smash lands in full. A slam then needs
+ * just one tick with them in reach and you still in the air, which every fall has, however fast. With Mace gap 1 to 4
+ * the mace is picked by its number key and clicked that many ticks later instead, as long as you are still in the air
+ * and the crosshair is still on them. Then your slot goes back. It never aims: the crosshair is yours, or Auto Mace's, which keeps turning onto them (a little sooner for a
  * slam) and leaves the hit to this module.
  *
  * <p>The axe only goes out when the fall leaves room for the mace: each tick it flies your fall on, through the
  * blocks, and checks you will still be in the air, in reach and past the smash's fall when the mace is due. With Hit
  * timing on Late it waits for the last tick that still allows that, so the smash has the most fall behind it.
  *
- * <p>A real dive is fast: falling a block and a half or more a tick, you pass through the 3-block reach in one tick, and
- * two hits on two ticks don't fit. Two things make room. With a spear in the hotbar (Spear reach), the pick for either
+ * <p>With a Mace gap above 0, a real dive is too fast: falling a block and a half or more a tick, you pass through the
+ * 3-block reach in one tick, and two hits on two ticks don't fit. Two things make room. With a spear in the hotbar (Spear reach), the pick for either
  * hit can be made with it the way {@link SpearSwap} does, so the axe goes out from up to 5.5 blocks and the mace follows
  * a tick later. And when there is still no room (Axe alone), the axe goes out on its own: the shield is then down for 5
  * seconds, so the next smash lands in full, where a smash into it would have been blocked whole.
@@ -87,7 +91,7 @@ public final class AutoStunSlam extends Module {
     private final NumberSetting successRate;
     private final RangeSetting reaction;
     private final ModeSetting timing;
-    private final NumberSetting maceDelay;
+    private final NumberSetting maceGap;
     private final NumberSetting minFall;
     private final BoolSetting spearReach;
     private final BoolSetting axeAlone;
@@ -119,12 +123,15 @@ public final class AutoStunSlam extends Module {
      */
     private Player clicked;
     private int clickedTick;
+    /** With Mace gap 0: the mace's slot, to scroll to once this tick's axe hit is sent (-1: none due). */
+    private int maceAfterAxe = -1;
+    private int maceAfterAxeTick = -1;
     private int ticks;
     private String why;
 
     public AutoStunSlam() {
         super("Auto Stun Slam", "Falling onto a player with a shield up at you: an axe hit disables the shield, and a mace "
-                + "smash on the next tick lands in full. Picks both from your hotbar with their number keys, clicks "
+                + "smash in the same tick lands in full, from any height. Picks both from your hotbar with their number keys, clicks "
                 + "attack for each, and puts your slot back. You (or Auto Mace) aim; it never turns the camera.",
                 Category.COMBAT);
         group("Chance and timing");
@@ -139,9 +146,11 @@ public final class AutoStunSlam extends Module {
                 + "the last tick that still leaves room for the mace before you land or pass them, so the smash has the "
                 + "most fall behind it (more damage, but it relies on your crosshair staying on them).",
                 "Early", "Early", "Late"));
-        maceDelay = add(new NumberSetting("Mace delay", "Ticks from the axe hit to the mace hit. 1 is the next tick, the "
-                + "soonest real input allows; the shield stays down for 5 seconds, so more only spends fall time.",
-                1, 1, 4, 1).unit(" ticks"));
+        maceGap = add(new NumberSetting("Mace gap", "Ticks from the axe hit to the mace hit. 0: the same tick (attack is "
+                + "clicked twice and the scroll wheel turns to the mace between the two), which needs only one tick in reach "
+                + "and so works from any height. 1 or more picks the mace by its number key that many ticks later, which "
+                + "needs two ticks in reach: a fast dive passes through the reach in one. The mace does the same damage "
+                + "either way (its smash isn't cut by the charge the axe spent).", 0, 0, 4, 1).unit(" ticks"));
         minFall = add(new NumberSetting("Min fall", "The fall the mace hit should have behind it at least. The game needs "
                 + "more than 1.5 blocks for a smash at all, and the smash grows with the fall.", 2, 1.5, 20, 0.5)
                 .unit(" blocks"));
@@ -204,6 +213,7 @@ public final class AutoStunSlam extends Module {
         stage = Stage.IDLE;
         target = null;
         planned = null;
+        maceAfterAxe = -1;
         rolled.clear();
         passed.clear();
         gapRoll = -1;
@@ -278,7 +288,7 @@ public final class AutoStunSlam extends Module {
         }
         if (!free()) return;
         // Mace delay with the sub-tick jitter, rolled once a fall: the plan and the hit after it use the same gap
-        if (gapRoll < 0) gapRoll = Jitter.ticks(maceDelay.intValue());
+        if (gapRoll < 0) gapRoll = Jitter.ticks(maceGap.intValue());
         int gap = gapRoll;
         // the plain reach first: a slam it fits gets the most fall and needs nothing past it. The spear's reach only for
         // a fall too fast for that
@@ -323,6 +333,18 @@ public final class AutoStunSlam extends Module {
         }
         clicked(p);
         target = p;
+        if (!alone && gap == 0) {
+            // the mace hit in this same input step: a second attack click, with the mace scrolled to as soon as the
+            // axe hit is out (attackSent). The pick both clicks use is this tick's, so both go at them
+            InputSim.click(mc.options.keyAttack);
+            maceAfterAxe = mace;
+            maceAfterAxeTick = ticks;
+            slammedThisFall = true;
+            why = "slammed";
+            stageTicks = 0;
+            afterHit(mace);
+            return;
+        }
         if (alone) {
             slammedThisFall = true;
             why = "axe alone";
@@ -342,7 +364,7 @@ public final class AutoStunSlam extends Module {
             target = null;
             return;
         }
-        int gap = gapRoll >= 0 ? gapRoll : maceDelay.intValue();
+        int gap = gapRoll >= 0 ? gapRoll : maceGap.intValue();
         if (stageTicks < gap) return;
         if (!airborne() || mc.player.fallDistance <= StunSlamMath.SMASH_FALL || target == null || !target.isAlive()
                 || stageTicks > gap + MACE_GRACE || !free()) {
@@ -370,6 +392,22 @@ public final class AutoStunSlam extends Module {
         slammedThisFall = true;
         why = "slammed";
         afterHit(maceSlot);
+    }
+
+    /**
+     * An attack has gone out (the attack's TAIL, after its packet). With Mace gap 0, the axe hit of this tick's slam:
+     * the wheel turns to the mace now, so the second attack click of the same input step is the mace hit. The game
+     * sends the slot it holds before each attack ({@code ensureHasSentCarriedItem}), so the server gets the axe hit,
+     * the mace as held, and the mace hit, in that order, and handles all three in one of its ticks.
+     */
+    public static void attackSent(Player p, Entity hit) {
+        AutoStunSlam m = instance;
+        if (m == null || m.maceAfterAxe < 0 || mc.player == null || p != mc.player) return;
+        int mace = m.maceAfterAxe;
+        m.maceAfterAxe = -1;
+        if (m.maceAfterAxeTick != m.ticks || hit != m.target || !isAxe(mc.player.getMainHandItem())) return;
+        if (!isMace(mc.player.getInventory().getItem(mace))) return;
+        InputSim.scrollTo(mace);
     }
 
     /** After the last hit: the slot goes back after Swap back after, or now. */

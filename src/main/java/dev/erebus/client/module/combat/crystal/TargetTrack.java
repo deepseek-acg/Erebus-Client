@@ -52,6 +52,8 @@ public final class TargetTrack {
      * half the time, for the excess alone (half its damage). A tick late costs a tick; a tick early costs half the blast.
      */
     private static final int WINDOW_MARGIN = 1;
+    /** Ticks a hit has to be inside the hurt window by before it is counted as having done nothing. */
+    private static final int LANDED_SLACK = 2;
     private HurtWindow window = HurtWindow.NONE;
     private int lastInvulnerable = -1;
     private record Action(int clickTick, float f) {
@@ -184,10 +186,13 @@ public final class TargetTrack {
      * beats lastHurt), the lift prior. A hit a raised shield takes whole still starts a window, with lastHurt 0
      * (f is 0 after the block, MC LivingEntity.java:1182-1184, 1207-1209).
      */
-    public void ourHit(int tick, KnockbackPrior.Hit hit, float swordF, Latency lat) {
+    public Landed ourHit(int tick, KnockbackPrior.Hit hit, float swordF, Latency lat) {
         Protection p = protection != null ? protection : Protection.of(e, resistanceGuess, false);
         boolean fresh = window.freshAt(tick);
         boolean beats = !Float.isNaN(window.lastHurt()) && swordF > window.lastHurt();
+        // inside the window even a couple of ticks later (the window carries a tick of margin the other way, for
+        // damage): a player isn't moved at all then, a mob only by a hit that beats the last
+        boolean surelyInside = !window.freshAt(tick + LANDED_SLACK) && (e instanceof Player || !beats);
         boolean blocked = p.shieldBlocks(new Vec3(hit.attackerX(), serverFeet.y, hit.attackerZ()), serverFeet);
         KnockbackPrior.Applies kb = KnockbackPrior.applies(e instanceof Player, fresh, beats, blocked);
         provisional(tick, blocked ? 0f : swordF);
@@ -209,7 +214,15 @@ public final class TargetTrack {
             seenAirborne = !onGround;
             landed = false;
         }
+        return blocked ? Landed.BLOCKED : surelyInside ? Landed.HURT_TIME : Landed.YES;
     }
+
+    /**
+     * What one of our hits did on the server. A player's raised shield that takes it whole, or their hurt time, leaves
+     * them as they were: no knockback reaches them ({@link KnockbackPrior#applies}), and inside the hurt time no damage
+     * either unless it beats the last.
+     */
+    public enum Landed { YES, BLOCKED, HURT_TIME }
 
     /** Our crystal break, sent at client tick {@code clickTick}, with the blast's f: the same window rule as a hit. */
     public void ourBlast(int clickTick, float f, Latency lat) {

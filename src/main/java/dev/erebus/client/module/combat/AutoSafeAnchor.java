@@ -15,40 +15,40 @@ import net.minecraft.world.phys.HitResult;
 
 /**
  * One press, one anchor: place a respawn anchor where you look, charge it, shield the blast, detonate, then turn
- * off. Held down (with Spam while held), anchors go back to back with no shield and no Anti suicide check until the
- * key is let go. Ported from Mist's AutoSafeAnchor. The sequence itself (and every way it can be tuned) lives in
- * {@link AnchorSequence}; this module only decides where it starts, when it repeats and whether it spams, and tells
- * Anchor Aura when a held key has the hands.
+ * off. Held down (with Spam while held), the anchors after the first go back to back with no shield and no Anti
+ * suicide check until the key is let go. The first anchor of a press is always the shielded, checked one: a tap and
+ * the start of a hold look the same for as long as the key is down, and a tap that a laggy frame or a firm press
+ * stretched past a few ticks used to be taken for a hold and blown up unshielded in the player's face. Ported from
+ * Mist's AutoSafeAnchor. The sequence itself (and every way it can be tuned) lives in {@link AnchorSequence}; this
+ * module only decides where it starts, when it repeats and whether it spams, and tells Anchor Aura when a held key
+ * has the hands.
  */
 public final class AutoSafeAnchor extends AnchorSequence {
     /** The one Auto Safe Anchor, for the modules that yield to its held key. */
     private static AutoSafeAnchor instance;
     private final BoolSetting useExisting;
     private final BoolSetting spamWhileHeld;
-    private final NumberSetting holdTime;
     private final BoolSetting repeatWhileHeld;
     private final NumberSetting repeatDelay;
     private final BoolSetting yieldToMouse;
     private final NumberSetting yieldAmount;
     private int cooldown;
-    /** Ticks the keybind has been down without a break (0 while up). */
-    private int heldTicks;
-    /** Spamming: the key was held past Hold time. Lasts until a sequence ends with the key up. */
+    /** Anchors this press has finished: the spam only starts once the first, shielded one is done. */
+    private int pressAnchors;
+    /** Spamming: the key was still down after the first anchor. Lasts until a sequence ends with the key up. */
     private boolean spamming;
     /** The last warning shown during this spam, so a failure retried every few ticks isn't shown every time. */
     private String lastWarning;
 
     public AutoSafeAnchor() {
         super("Auto Safe Anchor", "One press: places a respawn anchor where you look, charges it, shields the blast and detonates it. "
-                + "An anchor above you is detonated without a shield. Hold the key to spam anchors instead: no shield, and Anti "
-                + "suicide is ignored. Done entirely with simulated mouse and key input, never with crafted packets.", Category.COMBAT);
+                + "An anchor above you is detonated without a shield. Keep holding the key to spam anchors after the first: no "
+                + "shield, and Anti suicide is ignored. Done entirely with simulated mouse and key input, never with crafted packets.", Category.COMBAT);
         group("General");
         useExisting = add(new BoolSetting("Use existing", "If you look at an anchor that's already there, charge and detonate that one.", true));
-        spamWhileHeld = add(new BoolSetting("Spam while held", "Hold the keybind to place and blow up anchors back to back where you look, "
-                + "with no shield and Anti suicide ignored, until you let go. A tap still runs one shielded, checked anchor. "
-                + "The blasts can kill you.", true));
-        holdTime = add(new NumberSetting("Hold time", "How long (ticks) the key has to stay down to count as held rather than a tap. "
-                + "A tap waits for at most this long before shielding.", 4, 1, 10, 1).visibleWhen(spamWhileHeld::get));
+        spamWhileHeld = add(new BoolSetting("Spam while held", "Keep the keybind down and, after the first anchor, it places and blows "
+                + "up anchors back to back where you look, with no shield and Anti suicide ignored, until you let go. The "
+                + "first anchor of every press is shielded and checked, however long the key is down. The blasts can kill you.", true));
         repeatWhileHeld = add(new BoolSetting("Repeat while held", "Keep running safe sequences (shielded, checked) while the keybind is held "
                 + "down, instead of one per press.", false).visibleWhen(() -> !spamWhileHeld.get()));
         repeatDelay = add(new NumberSetting("Repeat delay", "Ticks between anchors while the key is held.", 2, 0, 40, 1)
@@ -115,20 +115,11 @@ public final class AutoSafeAnchor extends AnchorSequence {
     }
 
     @Override
-    public void onPreTick() {
-        if (mc.player != null) heldTicks = keyHeld() ? heldTicks + 1 : 0;
-        super.onPreTick();
-    }
-
-    @Override
-    protected boolean holdShieldDecision() {
-        // still down but not yet for Hold time: a tap or the start of a hold? Wait to see (a tap lets go within a few ticks)
-        return spamWhileHeld.get() && !spamming && keyHeld() && heldTicks < holdTime.intValue();
-    }
-
-    @Override
     protected boolean reckless() {
-        if (!spamming && spamWhileHeld.get() && keyHeld() && heldTicks >= holdTime.intValue()) {
+        // a hold is the key still down once the first anchor is done. Telling a tap from a hold by how long the key
+        // had been down when the shield step came up cost the tap its shield whenever the press ran a little long
+        // (a laggy client saw a 60 ms tap as 4 ticks down), and made every tap wait for its release before shielding
+        if (!spamming && spamWhileHeld.get() && keyHeld() && pressAnchors > 0) {
             spamming = true;
             lastWarning = null;
         }
@@ -154,7 +145,7 @@ public final class AutoSafeAnchor extends AnchorSequence {
     protected void onEnable() {
         super.onEnable();
         cooldown = 0;
-        heldTicks = 0;
+        pressAnchors = 0;
         spamming = false;
         lastWarning = null; // a new press: its first warning is shown even if the last streak ended on the same one
         if (mc.player == null || mc.level == null) { // e.g. restored from the config at startup
@@ -209,6 +200,7 @@ public final class AutoSafeAnchor extends AnchorSequence {
     protected void onSequenceEnd(boolean completed) {
         // a held key is the streak, whether or not this sequence got as far as a shield (the first one can abort on
         // "not looking at a block"): it retries until the key is let go
+        if (completed) pressAnchors++;
         boolean spam = spamming || spamWhileHeld.get() && keyHeld();
         boolean more = spam || repeatWhileHeld.get() && !spamWhileHeld.get();
         boolean stocked = findItemSlot(Items.RESPAWN_ANCHOR) != -1 && findItemSlot(Items.GLOWSTONE) != -1;
