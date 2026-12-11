@@ -161,8 +161,8 @@ public final class AutoClutch extends Module {
     private static final int TIMEOUT = 120;
 
     private static AutoClutch instance;
-    /** Whether this tick's fall was left to a smash, for the module list. */
-    private boolean forSmash;
+    /** What this tick's fall was left to (a smash, Block Clutch), for the module list; null for nothing. */
+    private String heldOff;
 
     private final NumberSetting minDamage;
     private final BoolSetting lethal;
@@ -392,11 +392,11 @@ public final class AutoClutch extends Module {
     }
 
     private void decide(LocalPlayer p, boolean down) {
-        forSmash = false;
+        heldOff = null;
         Plan next = down || !eligible(p) ? null : plan(p);
         if (next == null) {
             if (phase == Phase.ARMED) finish(true);
-            else why = forSmash ? "mace dive" : null;
+            else why = heldOff;
             return;
         }
         if (phase == Phase.IDLE) {
@@ -592,7 +592,13 @@ public final class AutoClutch extends Module {
         // standing down for that threw away a clutch begun for a fall nobody was under
         if (phase == Phase.IDLE && maceDives.get()
                 && (p.getMainHandItem().is(Items.MACE) && playerBelow(p) || AutoMace.smashPossible())) {
-            forSmash = true;
+            heldOff = "mace dive";
+            return false;
+        }
+        // Block Clutch is catching the fall on blocks at the bridge's height: wait. If it can't (no time, no blocks),
+        // it lets go and this one plans the fall as usual
+        if (phase == Phase.IDLE && BlockClutch.catching()) {
+            heldOff = "block clutch";
             return false;
         }
         return true;
@@ -857,7 +863,7 @@ public final class AutoClutch extends Module {
      * one colliding, so powder snow stops a fall at 0.9) or the surface of water.
      */
     private double floor(double minX, double minZ, double maxX, double maxZ, double fromY, double toY) {
-        return floor(this::topOf, minX, minZ, maxX, maxZ, fromY, toY);
+        return floor(AutoClutch::topOf, minX, minZ, maxX, maxZ, fromY, toY);
     }
 
     /**
@@ -876,7 +882,7 @@ public final class AutoClutch extends Module {
         return (minX, minZ, maxX, maxZ, fromY, toY) -> floor(top, minX, minZ, maxX, maxZ, fromY, toY);
     }
 
-    private static double floor(java.util.function.ToDoubleFunction<BlockPos> topOf, double minX, double minZ, double maxX,
+    static double floor(java.util.function.ToDoubleFunction<BlockPos> topOf, double minX, double minZ, double maxX,
                                 double maxZ, double fromY, double toY) {
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         int x0 = Mth.floor(minX), z0 = Mth.floor(minZ);
@@ -919,7 +925,7 @@ public final class AutoClutch extends Module {
         return best;
     }
 
-    private double topOf(BlockPos pos) {
+    static double topOf(BlockPos pos) {
         BlockState state = mc.level.getBlockState(pos);
         VoxelShape shape = state.getCollisionShape(mc.level, pos, CollisionContext.of(mc.player));
         double top = shape.isEmpty() ? Double.NEGATIVE_INFINITY : pos.getY() + shape.max(Direction.Axis.Y);
