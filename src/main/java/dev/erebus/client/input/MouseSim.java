@@ -263,7 +263,7 @@ public final class MouseSim {
         if (p == null) return false;
         double dYaw = Mth.wrapDegrees(targetYaw - p.getYRot());
         double dPitch = targetPitch - p.getXRot();
-        return Math.hypot(dYaw, dPitch) <= degreesPerCount() / 2;
+        return MouseCounts.arrived(dYaw, dPitch, degreesPerCount());
     }
 
     /** Whether the current turn is going to exactly the view {@code yaw, pitch}, so a module can tell its turn from another's. */
@@ -324,10 +324,9 @@ public final class MouseSim {
         double dYaw = Mth.wrapDegrees(targetYaw - p.getYRot());
         double dPitch = targetPitch - p.getXRot();
         double dist = Math.hypot(dYaw, dPitch);
-        // whole mouse counts put the view on a grid perCount apart in each axis, and a view anywhere can be up to
-        // perCount·√2/2 from the nearest point of it: within half a count a look back to a view the mouse never came
-        // from (a player who moved, say) could stay a hair off and never end
-        if (dist <= perCount * 0.75) {
+        // whole mouse counts put the view on a grid perCount apart in each axis: arrived is the nearest point of it,
+        // the same rule settled() reports (see MouseCounts.arrived)
+        if (MouseCounts.arrived(dYaw, dPitch, perCount)) {
             if (overshooting) { // reached the overshoot point: now come back to the real target
                 overshooting = false;
                 targetYaw = finalYaw;

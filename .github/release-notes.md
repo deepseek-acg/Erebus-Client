@@ -2,6 +2,10 @@ Erebus for Minecraft **1.21.11** (Fabric).
 
 **Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11. Requires Fabric Loader 0.20+ and Java 21. Open the dashboard with Right Shift.
 
+### Fixed in 0.9.31
+- **Auto Pearl Catch lines up on the run again.** Since 0.9.30 a press while moving often failed with "the camera couldn't line up the throw". The camera stopped turning within three quarters of a mouse count of its aim while the throw waited for half a count, and on the run the aim shifts a hair every tick, so a turn that stopped in between never counted as arrived. Both now use one rule (each axis within half a count, the closest whole counts can get). Sprinting: 4 of 15 presses failed before, 15 of 15 threw both after; sprint-jumping 6 of 6 and strafing 3 of 3. The same wait could leave Auto Pearl, Trigger Bot, Attribute Swap and Auto P Crit on "camera busy".
+- **Auto Pearl Catch overrides Auto Shield.** A press with the shield up lowers it at once and puts your slot back, instead of failing with "stop using your item first", and Auto Shield stays down from the press to the teleport. In a test, 5 of 5 catches pressed during a mace dive at you went through, 3 of them with the shield up at the press.
+
 ### Fixed in 0.9.30
 - **Auto Shield is up in time.** It counted your ping from the tab list, which reads 0 for the first half minute after you join and is often far off after that, so the shield went up about 5 ticks late: in a test at about 330 ms round trip it blocked none of the mace drops (0 of 3, about 28 damage each). Your round trip is now measured from the game's own numbered actions and the server's replies to them, and drops were blocked 6 of 6.
 - **Auto Shield stays up while you click.** Every attack click of yours stood it down for 30 ticks, and you click all through a fight, so dives landed on you every time you were clicking (0 of 4). **Clicks lower it** (was Stand down on hit) now only lowers a shield held after a dive or up for a smash that could come; a smash on its way keeps it up (4 of 4 blocked while clicking).

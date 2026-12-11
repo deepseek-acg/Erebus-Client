@@ -35,6 +35,24 @@ public final class MouseCounts {
     }
 
     /**
+     * Whether a turn has arrived: no whole count in either axis brings the view closer, which is when {@link #step}
+     * moves neither axis. The view moves on a grid a count apart in each axis, so this is each axis within half a count,
+     * not the straight-line distance: diagonally the nearest point of the grid can be up to 0.71 counts away, and a turn
+     * that waited for 0.5 there never ended. Every check of a turn's arrival must use this one rule: in 0.9.30 the turn
+     * stopped within 0.75 counts while {@code MouseSim.settled()} still waited for 0.5, so a turn that stopped in
+     * between never counted as lined up (Auto Pearl Catch failed catches on the run, where its aim moves a hair every
+     * tick).
+     *
+     * @param errorYaw   degrees still to turn in yaw
+     * @param errorPitch degrees still to turn in pitch
+     * @param perCount   degrees the camera turns for one whole count
+     */
+    public static boolean arrived(double errorYaw, double errorPitch, double perCount) {
+        double half = perCount / 2;
+        return Math.abs(errorYaw) <= half && Math.abs(errorPitch) <= half;
+    }
+
+    /**
      * @param wantedX   mouse counts wanted this frame, carry included
      * @param wantedY   mouse counts wanted this frame, carry included
      * @param errorYaw  degrees still to turn in yaw

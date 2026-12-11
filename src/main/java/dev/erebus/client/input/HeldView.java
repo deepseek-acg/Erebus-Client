@@ -141,7 +141,7 @@ public final class HeldView {
         syncNanos += dt;
         double gapYaw = Mth.wrapDegrees(beforeYaw - pl.getYRot());
         double gapPitch = beforePitch - pl.getXRot();
-        if (Math.hypot(gapYaw, gapPitch) <= MouseSim.degreesPerCount() / 2) { // met: less than one mouse step apart
+        if (MouseCounts.arrived(gapYaw, gapPitch, MouseSim.degreesPerCount())) { // met: no mouse step brings them closer
             stopOwnTurn();
             state = State.OFF;
             owner = null;

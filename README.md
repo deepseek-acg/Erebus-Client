@@ -877,6 +877,17 @@ catches the charge in mid-air and you are teleported to where the pearl was. Pre
   it at once, and the screen jumps to your player's real view. The server sees every turn as usual: only your screen
   doesn't. While it's held, your movement keys walk the way your player faces, and a click of your own goes where
   your player faces, not where your crosshair is. `locks` in the terminal shows when the view is held.
+- **It comes before Auto Shield.** A press with Auto Shield's shield up lowers it at once and puts your slot back,
+  so the catch starts from your own slot, and the shield stays down from the press to the teleport, whoever dives at
+  you meanwhile. Until 0.9.31 a raised shield made the press fail with "stop using your item first", and a shield
+  raised mid-catch took the use key, the slot and the camera.
+- **Lining up on the run.** The throw waits for the camera to arrive on its aim, and while you move that aim shifts a
+  hair every tick with your speed. In 0.9.30 the camera stopped turning within three quarters of a mouse count of its
+  aim while the throw waited for half a count, so a turn that stopped in between never counted as arrived, and the
+  press failed with "the camera couldn't line up the throw" (4 of 15 presses while sprinting in a test, more at some
+  sensitivities). Both now use one rule, each axis within half a count, the closest whole counts can get: 15 of 15
+  sprinting, 6 of 6 sprint-jumping and 3 of 3 strafing threw both. The same wait held up Auto Pearl, Trigger Bot,
+  Attribute Swap and Auto P Crit ("camera busy") after a turn of theirs or another module's.
 - **Refused throws.** The line is checked against blocks and entities. A pearl thrown into the floor or into a player
   or mob, or one that lands before the charge can catch it, is refused with a message instead of spending the charge.
   The solve is for air; a pearl in water is not modelled.
@@ -1998,6 +2009,9 @@ been held for 5 ticks, though, so raising it when you see them arrive is too lat
   Clicks from modules (Auto Clicker, Trigger Bot) don't count.
 - **Yield to your smash** (on). While Auto Mace has a smash of yours coming, the shield stays down: held up, the use
   key would stop your own hit.
+- **Auto Pearl Catch comes first.** Its key lowers the shield at once (your slot comes back), and the shield stays
+  down until the catch has teleported you or failed: the catch needs the use key, the slot and the camera, and you are
+  leaving anyway.
 - Friends and teammates (Trigger Bot's list) and players in creative or spectator are left alone. The module list shows
   who is coming and in how many ticks, or why it can't raise (no shield, a menu open, another module has the hands).
 - It only uses the use key, hotbar keys and simulated mouse movement, and claims the hands like the other defensive
