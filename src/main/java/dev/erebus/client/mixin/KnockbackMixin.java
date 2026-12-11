@@ -12,8 +12,8 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Passes the player's own knockback on to {@link AutoPCrit}, Jump Reset and Auto Clutch, after the client has applied
- * it; and explosions that pushed the player on to Auto Clutch.
+ * Passes the player's own knockback on to {@link AutoPCrit}, Jump Reset, Auto Clutch and Block Clutch, after the client
+ * has applied it; and explosions that pushed the player on to Auto Clutch and Block Clutch.
  */
 @Mixin(ClientPacketListener.class)
 public abstract class KnockbackMixin {
@@ -26,11 +26,13 @@ public abstract class KnockbackMixin {
             AutoPCrit.knockedUp(packet.getMovement());
             dev.erebus.client.module.combat.JumpReset.knocked(packet.getMovement());
             dev.erebus.client.module.movement.AutoClutch.motion(packet.getMovement());
+            dev.erebus.client.module.movement.BlockClutch.knocked();
         }
     }
 
     @Inject(method = "handleExplosion", at = @At("RETURN"))
     private void erebus$explosion(ClientboundExplodePacket packet, CallbackInfo ci) {
         dev.erebus.client.module.movement.AutoClutch.exploded(packet);
+        if (packet.playerKnockback().isPresent()) dev.erebus.client.module.movement.BlockClutch.knocked();
     }
 }

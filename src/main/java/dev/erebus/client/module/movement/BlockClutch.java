@@ -1,0 +1,495 @@
+package dev.erebus.client.module.movement;
+
+import dev.erebus.client.input.Crosshair;
+import dev.erebus.client.input.InputLock;
+import dev.erebus.client.input.InputSim;
+import dev.erebus.client.input.MouseSim;
+import dev.erebus.client.module.Category;
+import dev.erebus.client.module.Module;
+import dev.erebus.client.module.combat.AutoTotem;
+import dev.erebus.client.module.render.Freecam;
+import dev.erebus.client.setting.BoolSetting;
+import dev.erebus.client.setting.NumberSetting;
+import dev.erebus.client.setting.RangeSetting;
+import it.unimi.dsi.fastutil.longs.Long2ByteOpenHashMap;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.util.Mth;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.EmptyBlockGetter;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.FallingBlock;
+import net.minecraft.world.level.block.MagmaBlock;
+import net.minecraft.world.level.block.NoteBlock;
+import net.minecraft.world.level.block.RespawnAnchorBlock;
+import net.minecraft.world.level.block.TntBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+
+import java.util.Locale;
+import java.util.concurrent.ThreadLocalRandom;
+
+/**
+ * Catches you on blocks when you are knocked off a bridge: towards the void, or a drop long enough to hurt. The way
+ * players do it by hand (a "block clutch"): turn round, look down at the side of the bridge and place blocks out from
+ * it, under where you are flying, before you are below it.
+ *
+ * <p>Each tick it follows your flight ({@link BridgeMath#fly}, vanilla's air physics, the first tick's drag the block's
+ * when the hit lands while you stand), finds the empty cells whose tops you will pass down through, and the shortest
+ * run of blocks from something solid out to one of them ({@link BridgeMath#plan}). Each block can only go on a face the
+ * eye is outside of (the raycast can't reach a face from behind it), so the run is timed to your flight: you fly out
+ * past the side of one block, then the next goes on it. None may go into your hitbox (the game refuses that), and the
+ * last has to be down before you get there.
+ *
+ * <p>All real input: the hotbar slot picked with its number key, the camera turned by simulated mouse movement, and a
+ * use click when the crosshair is on the face. The movement keys are let go while it places (so you fly the way it
+ * planned) and crouch is held for the landing (so you don't walk off the end of the new blocks); both go back to what
+ * you hold afterwards, as do the slot and the view.
+ */
+public final class BlockClutch extends Module {
+    /** Ticks of flight the plan looks at for a cell to land on: about a second covers any knockback off a bridge. */
+    private static final int HORIZON = 30;
+    /** Ticks of flight followed for the danger: about 200 blocks of fall. */
+    private static final int FLIGHT = 120;
+    /** How long one save may take at most. */
+    private static final int TIMEOUT = 60;
+    /** Ticks of crouching on the new blocks after landing: long enough for the slide to stop. */
+    private static final int SETTLE = 4;
+
+    private static BlockClutch instance;
+
+    private final NumberSetting minFall;
+    private final BoolSetting onlyKnocked;
+    private final NumberSetting maxBlocks;
+    private final BoolSetting letGo;
+    private final BoolSetting crouchLand;
+    private final RangeSetting turnSpeed;
+    private final BoolSetting lookBack;
+    private final BoolSetting swapBack;
+
+    private boolean active;
+    private int ticks;
+    private int originalSlot = -1;
+    private int ourSlot = -1;
+    private float startYaw, startPitch;
+    private float aimYaw, aimPitch;
+    private boolean turned;
+    private boolean released;
+    private boolean useHeldBack;
+    private boolean sneaking;
+    private int settled;
+    private int placed;
+    /** Set by a knock (a hit's motion, an explosion), until you have stood still on the ground a few ticks. */
+    private boolean knocked;
+    private int groundTicks;
+    private String why;
+    /** This tick's answers about cells, for the planner's many questions about the same few. */
+    private final Long2ByteOpenHashMap cells = new Long2ByteOpenHashMap();
+
+    public BlockClutch() {
+        super("Block Clutch", "Catches you on blocks when you are knocked off a bridge, towards the void or a long drop: "
+                + "turns round and places blocks out from the bridge under where you are flying, one a tick, the way a block "
+                + "clutch is done by hand. Uses real input: number keys, a visible turn of the camera and use clicks.",
+                Category.MOVEMENT);
+        instance = this;
+        group("When");
+        minFall = add(new NumberSetting("Min fall", "Only catch a fall at least this many blocks long (the void always "
+                + "counts). Falls of 4 blocks or more hurt.", 6, 4, 40, 1).unit(" blocks"));
+        onlyKnocked = add(new BoolSetting("Only when knocked", "Only after a hit or an explosion knocks you, not when you "
+                + "walk or jump off an edge yourself.", true));
+        group("Placing");
+        maxBlocks = add(new NumberSetting("Max blocks", "The most blocks one catch may place: a sprint hit takes you about "
+                + "4 blocks out, which takes 3.", 4, 1, 6, 1));
+        letGo = add(new BoolSetting("Let go of movement", "Let go of the movement keys while it places, so you fly the way "
+                + "it planned. They come back as you hold them afterwards.", true));
+        crouchLand = add(new BoolSetting("Crouch to land", "Hold crouch once the last block is down, until you have "
+                + "stopped on it, so you don't slide off its end.", true));
+        group("Camera");
+        turnSpeed = add(new RangeSetting("Turn speed", "How fast the camera turns to the side of the bridge, in degrees per "
+                + "second: the high end is its top speed, easing down to the low end as it lines up. A catch has a few "
+                + "ticks at most, so it is fast.", 300, 2400, 60, 3600, 10).unit("°/s").logScale());
+        lookBack = add(new BoolSetting("Look back", "Turn back to where you were looking afterwards.", true));
+        swapBack = add(new BoolSetting("Swap back", "Go back to the hotbar slot you had afterwards.", true));
+    }
+
+    /** Whether it is catching a fall now: Auto Clutch waits for it. */
+    public static boolean catching() {
+        BlockClutch m = instance;
+        return m != null && m.isEnabled() && m.active;
+    }
+
+    /** The server knocked the player (a hit's motion, an explosion's push). */
+    public static void knocked() {
+        BlockClutch m = instance;
+        if (m == null || !m.isEnabled()) return;
+        m.knocked = true;
+        m.groundTicks = 0;
+    }
+
+    @Override
+    protected void onEnable() {
+        reset();
+        knocked = false;
+    }
+
+    @Override
+    protected void onDisable() {
+        if (active) finish(true);
+        InputLock.release(this);
+    }
+
+    @Override
+    public String suffix() {
+        return why;
+    }
+
+    @Override
+    public void onPreTick() {
+        LocalPlayer p = mc.player;
+        if (p == null || mc.level == null || mc.gameMode == null) {
+            if (active) finish(false);
+            return;
+        }
+        cells.clear();
+        boolean down = p.onGround() || p.isInWater() || p.isInLava() || p.onClimbable() || p.isPassenger();
+        groundTicks = p.onGround() && p.getDeltaMovement().horizontalDistanceSqr() < 1.0E-4 ? groundTicks + 1 : 0;
+        if (groundTicks > 2) knocked = false;
+
+        if (active && InputLock.lost(this)) { // another module took the hands: it handles slot and view now
+            finish(false);
+            return;
+        }
+        if (active && ++ticks > TIMEOUT) {
+            why = "gave up";
+            finish(true);
+            return;
+        }
+        if (active && placed > 0 && down && p.getDeltaMovement().y <= 0) {
+            // on the new blocks (or caught by something else): crouch until the slide is over, then give everything back
+            if (sneaking && ++settled < SETTLE) return;
+            why = "caught";
+            finish(true);
+            return;
+        }
+        if (!eligible(p)) {
+            if (active) finish(true);
+            else why = null;
+            return;
+        }
+
+        int slot = blockSlot(p);
+        BridgeMath.Body body = body(p);
+        BridgeMath.World world = world(p);
+        BridgeMath.Flight flight = BridgeMath.fly(body, world, java.util.List.of(), FLIGHT);
+        boolean voidBelow = !flight.lands() || flight.at(flight.land())[1] < mc.level.getMinY();
+        // a landing on the very edge of a block slides off it: that one isn't over yet
+        if (!voidBelow && flight.fall() < minFall.get() && (flight.land() <= 1 || BridgeMath.holds(flight, body, world, java.util.List.of()))) {
+            if (active && placed > 0) {
+                // the run is down: crouch for the landing and keep still until you are on it
+                holdCrouch();
+                keepAim();
+                return;
+            }
+            if (active) finish(true); // caught some other way before a block went down
+            why = null;
+            return;
+        }
+        if (slot < 0) {
+            if (active) finish(true);
+            why = "no blocks";
+            return;
+        }
+        double okFall = p.getAttributeValue(Attributes.SAFE_FALL_DISTANCE) + 1;
+        BridgeMath.Plan plan = BridgeMath.plan(body, world, this::turnTicks, maxBlocks.get().intValue(), okFall,
+                p.blockInteractionRange(), HORIZON, FLIGHT);
+        if (plan == null) {
+            if (active) finish(true);
+            why = "out of reach";
+            return;
+        }
+        if (!active) {
+            if (!claim(voidBelow || flight.fall() >= p.getHealth() + p.getAbsorptionAmount())) return;
+            start(p);
+        }
+        act(p, slot, plan);
+    }
+
+    /** Whether a fall can hurt here at all, and the module may act. */
+    private boolean eligible(LocalPlayer p) {
+        if (p.isCreative() || p.isSpectator() || p.getAbilities().mayfly || p.getAbilities().invulnerable) return false;
+        if (p.isFallFlying() || p.hasEffect(MobEffects.SLOW_FALLING) || p.hasEffect(MobEffects.LEVITATION)) return false;
+        if (mc.screen != null || Freecam.active() != null) return false;
+        return active || !onlyKnocked.get() || knocked;
+    }
+
+    /** Takes the hands: when they are free, or over the void from anyone but Auto Totem. */
+    private boolean claim(boolean deadly) {
+        if (InputLock.tryClaim(this)) return true;
+        if (deadly && !(InputLock.holder() instanceof AutoTotem) && !(InputLock.holder() instanceof AutoClutch)) {
+            InputLock.take(this);
+            return true;
+        }
+        why = "hands busy";
+        return false;
+    }
+
+    private void start(LocalPlayer p) {
+        active = true;
+        ticks = 0;
+        placed = 0;
+        settled = 0;
+        originalSlot = InputSim.selectedSlot();
+        ourSlot = -1;
+        startYaw = p.getYRot();
+        startPitch = p.getXRot();
+        turned = false;
+    }
+
+    /** One tick of a plan: the keys, the slot, the camera, and the click when the crosshair is on the face. */
+    private void act(LocalPlayer p, int slot, BridgeMath.Plan plan) {
+        if (letGo.get()) letGoOfMovement();
+        if (p.isUsingItem() || mc.options.keyUse.isDown()) {
+            // a held use key eats clicks (Minecraft.handleKeybinds drops them while an item is in use): let go of it
+            if (mc.options.keyUse.isDown()) {
+                mc.options.keyUse.setDown(false);
+                useHeldBack = true;
+            }
+            if (p.isUsingItem()) return;
+        }
+        if (InputSim.selectedSlot() != slot) {
+            InputSim.selectSlot(slot);
+            ourSlot = slot;
+        }
+        BridgeMath.Step s = plan.first();
+        BlockPos support = new BlockPos(s.sx(), s.sy(), s.sz());
+        BlockPos cell = new BlockPos(s.x(), s.y(), s.z());
+        Direction face = Direction.from3DDataValue(s.face());
+        aimAt(p, s, plan, support, face);
+        keepAim();
+        why = String.format(Locale.ROOT, "%d block%s", plan.steps().size(), plan.steps().size() == 1 ? "" : "s");
+        // the click goes out before this tick's move (Minecraft.tick: handleKeybinds, then tickEntities), so it is
+        // checked against the hitbox where it is now: the game refuses a block that would go into it
+        if (!Crosshair.hits(Crosshair.current(), support, face)) return;
+        if (!mc.level.getBlockState(cell).canBeReplaced() || p.getBoundingBox().intersects(new AABB(cell))) return;
+        if (InputSim.use()) {
+            placed++;
+            why = "placing";
+        }
+    }
+
+    /**
+     * Aims at the middle of the face the first block goes on, from where the eye will be when the click can come: the
+     * next tick at the soonest, since the camera turns between ticks and the click is checked at the next one. Flying out
+     * from the bridge, the view to the face gets flatter every tick; a view worked out from where the eye is now is a
+     * tick late and passes under the bridge, and the edge of the face nearest the view is the first part it misses.
+     */
+    private void aimAt(LocalPlayer p, BridgeMath.Step s, BridgeMath.Plan plan, BlockPos support, Direction face) {
+        double[] feet = plan.flight().at(Math.max(1, s.tick()));
+        Vec3 eye = new Vec3(feet[0], feet[1] + p.getEyeHeight(), feet[2]);
+        Vec3 to = Vec3.atCenterOf(support).add(face.getStepX() * 0.5, face.getStepY() * 0.5, face.getStepZ() * 0.5).subtract(eye);
+        double flat = Math.sqrt(to.x * to.x + to.z * to.z);
+        aimYaw = flat < 0.05 ? p.getYRot() : (float) Math.toDegrees(Math.atan2(-to.x, to.z));
+        aimPitch = (float) Mth.clamp(Math.toDegrees(-Math.atan2(to.y, flat)), -90, 90);
+        turned = true;
+    }
+
+    private void keepAim() {
+        if (!turned || mc.player == null) return;
+        float yaw = mc.player.getYRot();
+        MouseSim.aim(yaw + Mth.wrapDegrees(aimYaw - yaw), aimPitch, profile(), true);
+    }
+
+    /**
+     * Ticks the camera needs to turn onto the middle of a face from the view now, at the top speed with some of it lost
+     * to easing in and out; 0 when it is about there. The angle is the one between the two directions: looking nearly
+     * straight down, a point a little behind you is a yaw of 180 degrees away but only a few degrees of turn.
+     */
+    private int turnTicks(int x, int y, int z, int face) {
+        LocalPlayer p = mc.player;
+        Direction d = Direction.from3DDataValue(face);
+        Vec3 to = new Vec3(x + 0.5 + d.getStepX() * 0.5, y + 0.5 + d.getStepY() * 0.5, z + 0.5 + d.getStepZ() * 0.5)
+                .subtract(p.getEyePosition());
+        Vec3 view = Vec3.directionFromRotation(p.getXRot(), p.getYRot());
+        double cos = Mth.clamp(view.dot(to.normalize()), -1, 1);
+        double angle = Math.toDegrees(Math.acos(cos));
+        if (angle < 3) return 0;
+        double perTick = turnSpeed.high() / 20.0 * 0.6;
+        return (int) Math.ceil(angle / perTick);
+    }
+
+    private MouseSim.Profile profile() {
+        MouseSim.Profile d = MouseSim.Profile.DEFAULT;
+        float top = (float) (turnSpeed.high() * (1 + ThreadLocalRandom.current().nextGaussian() * 0.04));
+        top = (float) Mth.clamp(top, turnSpeed.low(), turnSpeed.high());
+        return new MouseSim.Profile(top, turnSpeed.lowFloat(), d.ease(), d.curve(), 0f, d.overshootDeg(), d.overshootMin());
+    }
+
+    /** Crouch for the landing, once the run is down (not before: crouching lowers the eye the plan reaches from). */
+    private void holdCrouch() {
+        if (!crouchLand.get() || sneaking) return;
+        InputSim.sneak(true);
+        sneaking = true;
+    }
+
+    private void letGoOfMovement() {
+        KeyMapping[] keys = {mc.options.keyUp, mc.options.keyDown, mc.options.keyLeft, mc.options.keyRight};
+        for (KeyMapping k : keys) {
+            if (k.isDown()) k.setDown(false);
+        }
+        released = true;
+    }
+
+    /** Done or called off: keys as the player holds them, slot and view back, the hands let go. */
+    private void finish(boolean giveBack) {
+        if (sneaking) {
+            InputSim.sneak(InputSim.sneakHeldPhysically());
+            sneaking = false;
+        }
+        if (mc.screen == null) {
+            if (released) {
+                for (KeyMapping k : new KeyMapping[]{mc.options.keyUp, mc.options.keyDown, mc.options.keyLeft, mc.options.keyRight}) {
+                    k.setDown(InputSim.heldPhysically(k));
+                }
+            }
+            if (useHeldBack) mc.options.keyUse.setDown(InputSim.heldPhysically(mc.options.keyUse));
+        }
+        released = false;
+        useHeldBack = false;
+        if (giveBack && mc.player != null) {
+            if (swapBack.get() && originalSlot >= 0 && ourSlot >= 0 && InputSim.selectedSlot() == ourSlot
+                    && originalSlot != ourSlot && mc.screen == null) {
+                InputSim.selectSlot(originalSlot);
+            }
+            if (turned) {
+                if (lookBack.get()) MouseSim.returnTo(startYaw, startPitch, profile(), 0);
+                else if (MouseSim.aimingAt(aimYaw, aimPitch)) MouseSim.stop();
+            }
+        } else if (turned && MouseSim.aimingAt(aimYaw, aimPitch)) {
+            MouseSim.stop();
+        }
+        InputLock.release(this);
+        if (placed > 0) knocked = false; // a catch is one save: the next needs another knock
+        reset();
+    }
+
+    private void reset() {
+        active = false;
+        ticks = 0;
+        originalSlot = -1;
+        ourSlot = -1;
+        turned = false;
+        placed = 0;
+        settled = 0;
+    }
+
+    // =====================================================================================================
+    // The player and the world, for the planner
+    // =====================================================================================================
+
+    private BridgeMath.Body body(LocalPlayer p) {
+        Vec3 v = p.getDeltaMovement();
+        // the tick that starts on the ground takes the block's slipperiness (LivingEntity.travelInAir)
+        double groundDrag = p.level().getBlockState(p.getBlockPosBelowThatAffectsMyMovement()).getBlock().getFriction() * 0.91;
+        double ax = 0, az = 0;
+        if (!letGo.get() || !active && !knocked) {
+            // the input keeps pushing the way it does now (Entity.getInputVector, Player.getFlyingSpeed)
+            var mv = p.input.getMoveVector();
+            double len = Math.sqrt(mv.x * mv.x + mv.y * mv.y);
+            if (len > 1.0E-4) {
+                double speed = p.onGround() ? 0 : p.isSprinting() ? 0.026 : 0.02;
+                double sx = mv.x / Math.max(1, len) * speed, sz = mv.y / Math.max(1, len) * speed;
+                float rad = p.getYRot() * Mth.DEG_TO_RAD;
+                double sin = Mth.sin(rad), cos = Mth.cos(rad);
+                ax = sx * cos - sz * sin;
+                az = sz * cos + sx * sin;
+            }
+        }
+        return new BridgeMath.Body(p.getX(), p.getY(), p.getZ(), v.x, v.y, v.z, p.getGravity(), p.getBbWidth() / 2,
+                p.getBbHeight(), p.getEyeHeight(), p.fallDistance, p.onGround(), groundDrag, ax, az);
+    }
+
+    private BridgeMath.World world(LocalPlayer p) {
+        return new BridgeMath.World() {
+            @Override
+            public boolean empty(int x, int y, int z) {
+                return (cell(x, y, z) & 1) != 0;
+            }
+
+            @Override
+            public boolean support(int x, int y, int z) {
+                return (cell(x, y, z) & 2) != 0;
+            }
+
+            @Override
+            public double floor(double minX, double minZ, double maxX, double maxZ, double fromY, double toY) {
+                return AutoClutch.floor(AutoClutch::topOf, minX, minZ, maxX, maxZ, fromY, toY);
+            }
+        };
+    }
+
+    /** Bit 1: a block can be placed in this cell. Bit 2: a block can be placed on this one's faces. */
+    private byte cell(int x, int y, int z) {
+        long key = BridgeMath.pack(x, y, z);
+        if (cells.containsKey(key)) return cells.get(key);
+        BlockPos pos = new BlockPos(x, y, z);
+        byte v = 0;
+        if (mc.level.isInWorldBounds(pos)) {
+            BlockState state = mc.level.getBlockState(pos);
+            if (state.canBeReplaced()) {
+                // nobody else in the way: the game refuses a block that would go into any entity (isUnobstructed)
+                boolean free = mc.level.getEntities(mc.player, new AABB(pos),
+                        e -> e.blocksBuilding && !e.isRemoved()).isEmpty();
+                if (free) v |= 1;
+            } else if (supports(state, pos)) {
+                v |= 2;
+            }
+        }
+        cells.put(key, v);
+        return v;
+    }
+
+    /**
+     * A full block a click places against rather than uses: one with a menu (a crafting table, a chest) or a reaction
+     * (a note block, a respawn anchor) would take the click instead.
+     */
+    private boolean supports(BlockState state, BlockPos pos) {
+        if (!state.isCollisionShapeFullBlock(mc.level, pos) || state.hasBlockEntity()) return false;
+        Block b = state.getBlock();
+        if (b instanceof NoteBlock || b instanceof RespawnAnchorBlock) return false;
+        return state.getMenuProvider(mc.level, pos) == null;
+    }
+
+    /**
+     * The hotbar slot of a block to catch with: a full solid block that stays where it is put (not sand or gravel) and
+     * you stop on (not slime or ice) safely (not magma). The one in hand first, then the biggest stack.
+     */
+    private static int blockSlot(LocalPlayer p) {
+        int sel = p.getInventory().getSelectedSlot();
+        if (usable(p.getInventory().getItem(sel))) return sel;
+        int best = -1, count = 0;
+        for (int i = 0; i < 9; i++) {
+            ItemStack s = p.getInventory().getItem(i);
+            if (usable(s) && s.getCount() > count) {
+                best = i;
+                count = s.getCount();
+            }
+        }
+        return best;
+    }
+
+    private static boolean usable(ItemStack s) {
+        if (s.isEmpty() || !(s.getItem() instanceof BlockItem bi)) return false;
+        Block b = bi.getBlock();
+        if (b instanceof FallingBlock || b instanceof TntBlock || b instanceof MagmaBlock) return false;
+        // slime bounces you and ice slides you on: either can throw you off the end of the new blocks
+        if (b.getFriction() > 0.6f) return false;
+        BlockState state = b.defaultBlockState();
+        return !state.hasBlockEntity() && state.isCollisionShapeFullBlock(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
+    }
+}

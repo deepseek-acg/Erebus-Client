@@ -390,6 +390,7 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 | Auto Sprint | Movement | Holds the sprint key for you, so you sprint whenever the game lets you. Works with toggle sprint; optional food saver and swim switch. |
 | Elytra Fly | Movement | Flies your elytra to a goal, around an area or along a path planned on the map (M), holding a height over the ground, firing fireworks from your hotbar, and turning the camera through your own mouse settings in one smooth, eased turn. |
 | Auto Clutch | Movement | Saves you from fall damage with what's in your hotbar: a water bucket (picked back up), powder snow, a slime block, a wind charge bursting under you, a hay bale or honey block, or an ender pearl thrown down when nothing else can work. Follows your fall to the ground, acts on falls past the damage you set (**Min damage**) or any that would kill you, and uses real input: number keys, a visible turn of the camera and use clicks. |
+| Block Clutch | Movement | Catches you on blocks when you're knocked off a bridge towards the void or a long drop: turns round and places blocks out from the bridge under where you're flying, one a tick, timed to your flight, the way a block clutch is done by hand. Real input: number keys, a visible turn of the camera and use clicks. |
 | XP Optimizer | Player | Throws experience bottles with a human click rhythm (wandering click speed, Gaussian jitter) and stops as soon as the XP on its way will finish repairing your mending gear. Hold right-click, or bind it to throw until repaired and turn off. |
 | Auto Totem | Combat | Keeps a totem in your offhand with a random, ping-adjusted delay, by real key presses and cursor moves; Smart mode reacts to crystals, anchors, beds, falls and maces, not just low health. Ported from Nyx. |
 | Anti D-Tap | Combat | Keeps a totem in a hotbar slot and picks it when an opponent is about to land a crystal on you (one already in their reach, or one they are aiming to place on a nearby base), and after a pop or a hit that leaves you one more from a pop, for the double pop's second crystal. With a totem in your offhand it picks for a blast that would pop you: the hand's totem pops first, so the offhand one is left. Holds it through the danger and puts your slot back. Restocks the slot from your inventory when it is safe; real hotbar and inventory input. |
@@ -465,7 +466,7 @@ test. The HUD's module list is rebuilt once a tick instead of every frame.
 ## Combat modules and simulated input
 
 Auto Safe Anchor, Anchor Aura, Crystal Aura, Crystal Guard, Auto Pearl, Auto Pearl Catch, Auto Hit Crystal, Auto Pot, Anti D-Tap, Aim Assist, Aim Lock, Trigger Bot, Auto P Crit, Auto Mace, Auto Stun Slam, Auto Shield, Attribute Swap, Spear Swap, Wind Jump, W Tap,
-Auto Clicker, Hit Select, Auto Sprint and Auto Clutch never build
+Auto Clicker, Hit Select, Auto Sprint, Auto Clutch and Block Clutch never build
 interactions or packets themselves. Almost everything they do is simulated input that the game then handles exactly like a
 player's:
 
@@ -2163,8 +2164,12 @@ take some off). If the fall is worth saving, it picks a resource and the tick to
 
 - **When.** **Min damage** (2 hearts) is the smallest fall it acts on. **Always save lethal falls** (on) also takes any
   fall that would kill you, whatever Min damage says, and takes the hands from another module for it (never from Auto
-  Totem). **Leave mace dives** (on) stays out while you hold a mace over another player: the smash resets your fall, and
-  turning the camera down would throw the dive away. A smash that misses is then not caught; turn it off if you'd rather.
+  Totem). **Leave mace dives** (on) holds off while a smash is still possible, even if the fall would hurt: a mace in
+  hand over another player, or, with Auto Mace on, a mace in your hand or hotbar and a fall that brings someone into
+  its reach and aim (a smash already earned that lands this tick counts too). The smash resets your fall, and turning
+  the camera down would throw the dive away. If the chance goes (they move off, the hit misses) the clutch still comes
+  while there is time for one. It also waits while **Block Clutch** is catching you at a bridge's height, and plans the
+  fall as usual if that can't.
 - **Resources, in this order.** **Water bucket** (not where water boils away, like the Nether), **Powder snow**,
   **Slime block** (not while you hold sneak, which takes the bounce away) and **Hay and honey** (80% off, only when that
   brings the fall under the line). Each goes down by clicking the top of the block you'll land on, which has to be
@@ -2196,7 +2201,10 @@ take some off). If the fall is worth saving, it picks a resource and the tick to
 - **Falls the client doesn't know about.** A mace smash resets your fall on the server, and a wind charge's blast caps
   the next landing's fall at the height it hit you, for 40 ticks on the ground and through any landing that costs
   nothing. Neither tells the client, so the module reads both from the packets (the smash's 0.01 upward motion, the
-  blast's sound and push) and doesn't clutch a wind charge launch that won't hurt.
+  blast's sound and push) and doesn't clutch a wind charge launch that won't hurt. An ender pearl landing does the
+  opposite: the server resets your fall and ends any wind charge's cap when it teleports you, and the client hears
+  only the teleport. The module tells a pearl's teleport by your own pearl still being next to where you land, and
+  counts the fall afresh from there, so a wind charge jump into a pearl catch gets its clutch.
 - **The camera.** The view turns down to the spot by simulated mouse movement (**Turn speed**), starting about 12 ticks
   before the click (2 seconds for a pearl), and turns back afterwards (**Look back**); the slot goes back too (**Swap
   back**). A held use key is let go of first, since the game throws clicks away while you eat or block.
@@ -2222,6 +2230,52 @@ moves far more often than a normal client does):
 | same | wind charge, 120 ± 30 ms each way | 8 of 16 saved |
 | 150 to 154 blocks, lethal | wind charge and ender pearl | the pearl every time (5 of 5), 2.5 hearts |
 | 8 to 66 blocks, survivable | wind charge and ender pearl | the wind charge first; 5 of 8 saved at 0, misses took the fall |
+
+## Block Clutch
+
+Catches you on blocks when you're knocked off a bridge, towards the void or a drop of at least **Min fall** (6 blocks).
+It is the block clutch players do by hand: turn round, look down at the side of the bridge, and place blocks out from
+it under where you're flying, before you're below it.
+
+- **The flight.** Every tick after a knock (**Only when knocked**, on: a hit's knockback or an explosion's push) it
+  follows you the way the game moves you: gravity and drag in the air, the block's slipperiness on the tick the hit
+  lands while you're still standing, and the slide along the ground after a landing until you stop. A knock that
+  doesn't lift you, which slides you slowly off the edge and straight down beside it, is followed too.
+- **The run of blocks.** It looks for the empty cells whose tops you'll pass down through, and the shortest run of
+  blocks (at most **Max blocks**, 4) from something solid out to one of them. A block can only be placed on a face your
+  eye is outside of, since the crosshair can't reach a face from behind it, so the run is timed to your flight. You
+  fly out past the side of one block, and the next goes on it. None may go into your hitbox (the game refuses that),
+  each must be in reach, and you have to stop on the last with at least 0.15 of your hitbox over it. A landing on the
+  last few hundredths of a block slides off it. A plain hit takes you about 2.5 blocks out (2 blocks), a sprint hit or
+  Knockback I about 4 (3 blocks).
+- **The click.** The camera aims at the middle of the face from where your eye will be on the next tick: flying out,
+  the view to the face gets flatter every tick, and one worked out from where you are now passes under the bridge. The
+  use click goes when the crosshair is on that face, once a tick. Bridge blocks that open or react to a click (chests,
+  crafting tables, note blocks, respawn anchors) aren't placed on.
+- **The blocks.** A full solid block from your hotbar: the one in hand first, then the biggest stack. Not sand, gravel
+  or concrete powder (they fall), slime or ice (you'd bounce or slide off), magma or TNT.
+- **Your keys.** **Let go of movement** (on) lets go of the movement keys while it places, so you fly the way it
+  planned. **Crouch to land** (on) holds crouch once the last block is down until you've stopped on it. Both go back to
+  what you hold afterwards, and the camera and slot go back too (**Look back**, **Swap back**).
+- **With Auto Clutch.** Auto Clutch waits while Block Clutch is catching you. When the run can't be done (too far out,
+  no time, no blocks), Block Clutch lets go and Auto Clutch plans the fall with your water, wind charges or pearls. Over
+  the void the hands are taken from anything but Auto Totem and Auto Clutch.
+
+Results on a one-wide bridge at y -41 over the void (bedrock cleared) or over ground 20 blocks down. The test client was
+behind 120 ± 30 ms of lag each way and rendered in software, so it turned the camera slower than a normal client. A bot
+hit the Tester once from the bridge side and was moved away straight after:
+
+| Knock | Facing | Result |
+| --- | --- | --- |
+| plain hit (0.4 out, 0.36 up) | the attacker | 8 of 8 caught over the void, 2 blocks each |
+| plain hit | along the bridge | 3 of 3, 2 blocks |
+| plain hit | away from the bridge (a half turn) | 3 of 3, 2 blocks |
+| Knockback I sword (0.7 out, a sprint hit's) | the attacker | 8 of 8, 3 blocks each |
+| Knockback I | along the bridge | 3 of 3, 3 blocks |
+| Knockback I | away from the bridge | 3 of 3, 3 blocks |
+| Knockback I over a 20-block drop, water bucket in the hotbar too | the attacker | 3 of 3 caught on blocks, water not used |
+| Knockback II (1.2 out) over the 20-block drop | the attacker | too far for 4 blocks: left to Auto Clutch, which saved 3 of 3 with water |
+| Knockback I on solid ground | the attacker | nothing done, 2 of 2 |
 
 ## Elytra Fly
 
