@@ -652,7 +652,10 @@ crystal for 15 to 18.
 
 **Changing the speed.** **Speed** (Normal by default) is one setting for how fast it crystals: it sets
 Break reaction, Settle time, Wait out hurt time and Turn speed together. Gentle, Normal, Fast and Max;
-Max breaks every crystal at once. Change one of the four by hand and it shows Custom. Bind **Speed up
+Max breaks every crystal at once. With Wait out hurt time off (Max), a crystal inside their hurt time is
+also no longer turned down for doing little there: it keeps a crystal going every cycle, and the one
+that lands as the hurt time ends does it all, with no guess at when that is. With it on, a crystal
+waits for that end instead. Change one of the four by hand and it shows Custom. Bind **Speed up
 key** and **Speed down key** to step through the presets while Crystal Aura is on, so a slow fight
 can be sped up without opening the dashboard. A hand-tuned Custom is left alone (pick a preset in the
 dashboard first), and pressing Up at Max or Down at Gentle says it's already the fastest or slowest.
@@ -699,8 +702,16 @@ If the opponent steps between the camera and the spot, it looks for another view
 once.
 
 **Remove on hit, and ghosts.** With **Remove on hit** on (default), a crystal you hit is taken out of
-your own world as soon as the attack packet is sent, so the next crystal is placed the next tick
-instead of a round trip later. Nothing extra is sent; it only changes what your game shows. If the
+your own world as soon as the attack packet is sent, so the next crystal is placed in that same tick
+instead of a round trip later. The game handles a tick's attack click before its use click, both on
+the crosshair it picked at the start of the tick, so once the crystal is out the crosshair is picked
+again and use is clicked: the server gets the break and then the place, in order. This needs Settle
+time 0 and no hotbar swap between the two (crystals in your offhand, or the break made with the
+crystals in hand); otherwise the place goes out the next tick. Nothing extra is sent; it only changes
+what your game shows. A crystal then comes as fast as the server shows you the last one: in a test with
+no added lag (on a loaded test machine, so the server answered in 1 to 2 ticks) 64 crystals went in
+about 6 seconds, about 11 a second where 2 a second had been the most; at 50 ms round trip, 8 to 9 a
+second. If the
 server didn't break it after all (a ghost: the hit was refused, or the crystal can't be hurt), it
 isn't sent again on its own, so the aura puts it back in your world once the server's answer is
 overdue, breaks it again, and if it ghosts a second time leaves that spot alone for a while. If

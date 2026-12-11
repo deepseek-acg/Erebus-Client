@@ -280,6 +280,8 @@ public final class CrystalAura extends Module implements Debuggable {
     private int sentTick = -1;
     private boolean removedLocally;
     private boolean breakAnswered;
+    /** The tick the next crystal's place click went out together with the break ({@link #placeWithBreak}), or -1. */
+    private int samePlaceTick = -1;
 
     // ---- our last obsidian click, until the server's word on it. Kept apart from the spot so a block confirmed
     // after the spot was let go of is still counted (the hit's one free block, Obsidian limit) ----
@@ -741,6 +743,7 @@ public final class CrystalAura extends Module implements Debuggable {
                 blastMaxDrop = 0;
                 blastTick = ticks;
             }
+            placeWithBreak(c);
             return;
         }
         if (pendingHit == null || target != pendingHitTarget || pendingHitTick != ticks) return;
@@ -900,11 +903,44 @@ public final class CrystalAura extends Module implements Debuggable {
         if (!removeOnHitActive() || mc.player.isSpectator() || engine.clock.settling(ticks, engine.latency)) return;
         Entity e = mc.level.getEntity(pendingAttackId);
         if (!(e instanceof EndCrystal c) || c != armed || c.isRemoved()) return;
+        removeLocally(c);
+    }
+
+    private void removeLocally(EndCrystal c) {
         BlockPos base = c.blockPosition().below();
         engine.ghosts.removed(c.getId(), c.getUUID(), c.position(), base, ticks);
         // the reason the game's own remove packet uses
         mc.level.removeEntity(c.getId(), Entity.RemovalReason.DISCARDED);
         removedLocally = true;
+    }
+
+    /**
+     * The next crystal's place click, in the break's own tick. The game handles this tick's attack clicks before its
+     * use clicks, both against the crosshair it picked at the start of the tick: that pick lands on the crystal, so a
+     * place clicked in the same tick went to the crystal we had just broken, and the place had to wait a tick. That
+     * tick was the cycle's limit: a crystal every other tick at best (10 a second), and the break's answer on top of
+     * that with any ping. So, with Remove on hit, the crystal leaves our world the moment the attack has gone out, the
+     * crosshair is picked again (what the next frame would show anyway), and if it now lands on the base and the crystal
+     * fits there, use is clicked: the game handles it in this same key step. The server gets the break and then the
+     * place, in that order, and handles them in one go. Nothing is sent but the two clicks. Settle time 0 only: two
+     * clicks in one tick are what a gentler setting is meant to avoid.
+     */
+    private void placeWithBreak(EndCrystal c) {
+        samePlaceTick = -1;
+        if (spot == null || mode != Mode.ENGAGED || cycle != Cycle.BREAK_SENT || armed != c || c.isRemoved()) return;
+        if (settleTicks.intValue() > 0 || !removeOnHitActive() || mc.player.isSpectator() || engine.clock.settling(ticks, engine.latency)) return;
+        if (crystalSlot() != -1 || pending(mc.options.keyUse) || mc.gameMode.isDestroying()) return; // a swap would come a tick late
+        BlockPos base = spot.base();
+        if (!c.blockPosition().below().equals(base)) return;
+        removeLocally(c);
+        mc.gameRenderer.pick(1f);
+        if (!Crosshair.hits(mc.hitResult, base, null) || !PlaceRules.isBase(mc.level.getBlockState(base))
+                || !engine.crystalFitsNow(base, spot.target(), ticks)) return;
+        if (!InputSim.click(mc.options.keyUse)) return;
+        samePlaceTick = ticks;
+        lastPlaceTick = ticks;
+        statUses++;
+        dbg("click", "use", "cycle", "with break");
     }
 
     private boolean removeOnHitActive() {
@@ -1608,6 +1644,13 @@ public final class CrystalAura extends Module implements Debuggable {
                     return;
                 }
                 if (removedLocally) {
+                    if (samePlaceTick == t0 && !finishing) {
+                        // the next crystal's click went out with the break: wait for it like any place click
+                        samePlaceTick = -1;
+                        cycle = Cycle.PLACE_SENT;
+                        step(paused, false);
+                        return;
+                    }
                     afterBreak(paused, finishing);
                     return;
                 }
