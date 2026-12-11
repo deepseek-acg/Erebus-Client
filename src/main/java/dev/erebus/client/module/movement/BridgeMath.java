@@ -99,9 +99,29 @@ public final class BridgeMath {
      * starts as a slide along the bridge), until the player stops or is in the air again over nothing.
      *
      * <p>As {@code Entity.collide} does, the vertical part of each move is taken first with the hitbox where it was, so
-     * a player sliding off an edge stays up on the tick they move off it and drops from the next.
+     * a player sliding off an edge stays up on the tick they move off it and drops from the next. The body's input
+     * ({@code ax, az}) pushes while in the air, until the first landing.
      */
     public static Flight fly(Body b, World w, List<Step> placed, int maxTicks) {
+        return fly(b, w, placed, maxTicks, 0, 0, 0, 0);
+    }
+
+    /**
+     * The flight if the player steered back the way they came from now on: pushing against their sideways motion until
+     * it has turned round, with the air's push ({@code air}) while in the air and the ground's ({@code ground}, much
+     * more) while on it. Nothing else they could press does better against a fall off an edge, so while this lands
+     * safely the fall is still theirs to stop. The body's own input is left out: they would be pressing this instead.
+     */
+    public static Flight steerBack(Body b, World w, int maxTicks, double air, double ground) {
+        double h = Math.sqrt(b.vx() * b.vx() + b.vz() * b.vz());
+        Body coast = new Body(b.x(), b.y(), b.z(), b.vx(), b.vy(), b.vz(), b.gravity(), b.halfWidth(), b.height(), b.eye(),
+                b.fallSoFar(), b.onGround(), b.groundDrag(), 0, 0);
+        if (h < 1.0E-4) return fly(coast, w, List.of(), maxTicks);
+        return fly(coast, w, List.of(), maxTicks, -b.vx() / h, -b.vz() / h, air, ground);
+    }
+
+    private static Flight fly(Body b, World w, List<Step> placed, int maxTicks, double ux, double uz, double air,
+                              double ground0) {
         double[][] path = new double[maxTicks + 1][];
         double x = b.x(), y = b.y(), z = b.z(), vx = b.vx(), vy = b.vy(), vz = b.vz();
         path[0] = new double[]{x, y, z};
@@ -113,8 +133,15 @@ public final class BridgeMath {
             // the ticks that start on the ground take its slipperiness: the block's under the player now, the usual
             // 0.6 elsewhere (travelInAir); the air's 0.91 otherwise
             double drag = ground ? (i == 1 ? b.groundDrag() : GROUND_DRAG) : AIR_DRAG;
-            vx += b.ax();
-            vz += b.az();
+            if (!ground) { // the keys held now push while in the air: once down, nobody holds them on forever
+                vx += b.ax();
+                vz += b.az();
+            }
+            if (vx * ux + vz * uz < 0) { // still moving the way the steering pushes against
+                double push = ground ? ground0 : air;
+                vx += ux * push;
+                vz += uz * push;
+            }
             double ny = y + vy;
             boolean down = false;
             if (vy < 0) {

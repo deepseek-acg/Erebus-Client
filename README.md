@@ -390,7 +390,7 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 | Auto Sprint | Movement | Holds the sprint key for you, so you sprint whenever the game lets you. Works with toggle sprint; optional food saver and swim switch. |
 | Elytra Fly | Movement | Flies your elytra to a goal, around an area or along a path planned on the map (M), holding a height over the ground, firing fireworks from your hotbar, and turning the camera through your own mouse settings in one smooth, eased turn. |
 | Auto Clutch | Movement | Saves you from fall damage with what's in your hotbar: a water bucket (picked back up), powder snow, a slime block, a wind charge bursting under you, a hay bale or honey block, or an ender pearl thrown down when nothing else can work. Follows your fall to the ground, acts on falls past the damage you set (**Min damage**) or any that would kill you, and uses real input: number keys, a visible turn of the camera and use clicks. |
-| Block Clutch | Movement | Catches you on blocks when you're knocked off a bridge towards the void or a long drop: turns round and places blocks out from the bridge under where you're flying, one a tick, timed to your flight, the way a block clutch is done by hand. Real input: number keys, a visible turn of the camera and use clicks. |
+| Block Clutch | Movement | Catches you on blocks when you're knocked off a bridge towards the void or a long drop, or jump off into the void yourself: turns round and places blocks out from the bridge under where you're flying, one a tick, timed to your flight, the way a block clutch is done by hand. Real input: number keys, a visible turn of the camera and use clicks. |
 | XP Optimizer | Player | Throws experience bottles with a human click rhythm (wandering click speed, Gaussian jitter) and stops as soon as the XP on its way will finish repairing your mending gear. Hold right-click, or bind it to throw until repaired and turn off. |
 | Auto Totem | Combat | Keeps a totem in your offhand with a random, ping-adjusted delay, by real key presses and cursor moves; Smart mode reacts to crystals, anchors, beds, falls and maces, not just low health. Ported from Nyx. |
 | Anti D-Tap | Combat | Keeps a totem in a hotbar slot and picks it when an opponent is about to land a crystal on you (one already in their reach, or one they are aiming to place on a nearby base), and after a pop or a hit that leaves you one more from a pop, for the double pop's second crystal. With a totem in your offhand it picks for a blast that would pop you: the hand's totem pops first, so the offhand one is left. Holds it through the danger and puts your slot back. Restocks the slot from your inventory when it is safe; real hotbar and inventory input. |
@@ -2237,8 +2237,20 @@ Catches you on blocks when you're knocked off a bridge, towards the void or a dr
 It is the block clutch players do by hand: turn round, look down at the side of the bridge, and place blocks out from
 it under where you're flying, before you're below it.
 
-- **The flight.** Every tick after a knock (**Only when knocked**, on: a hit's knockback or an explosion's push) it
-  follows you the way the game moves you: gravity and drag in the air, the block's slipperiness on the tick the hit
+- **What counts as a knock.** A hit's knockback (from a player, a mob, an arrow) or a blast's push, until you're down
+  somewhere you stay. The server also sends your motion after damage that doesn't push you (fall damage, a cactus,
+  fire), and that isn't a knock: only motion that comes right after damage from something is. The burst of your own
+  wind charge (a wind charge jump) isn't one either.
+- **Your own falls.** Walking or jumping off an edge yourself is your move, so it waits until you can't save it: not
+  while letting go of your keys, or pushing back the way you came, would still land you on something. In the air that
+  push is weak, so over the void a jump that carries you past the edge is caught, either once steering back can no
+  longer bring you down on the edge or a few ticks before the last tick a catch could still start (the camera's turn
+  can take longer than the estimate), whichever comes first. It only starts while your keys are carrying you over the
+  void. A walk off an
+  edge is left alone: on the ground pressing back stops you in a tick or two, and once you're off it the block under
+  the edge can't go in any more. **Own falls** sets which ones it catches: **Void** (only into the void, the
+  default), **Void and drops** (also drops of Min fall), or **Off** (only knocks).
+- **The flight.** Every tick after a knock or a jump off an edge it follows you the way the game moves you: gravity and drag in the air, the block's slipperiness on the tick the hit
   lands while you're still standing, and the slide along the ground after a landing until you stop. A knock that
   doesn't lift you, which slides you slowly off the edge and straight down beside it, is followed too.
 - **The run of blocks.** It looks for the empty cells whose tops you'll pass down through, and the shortest run of
@@ -2255,8 +2267,11 @@ it under where you're flying, before you're below it.
 - **The blocks.** A full solid block from your hotbar: the one in hand first, then the biggest stack. Not sand, gravel
   or concrete powder (they fall), slime or ice (you'd bounce or slide off), magma or TNT.
 - **Your keys.** **Let go of movement** (on) lets go of the movement keys while it places, so you fly the way it
-  planned. **Crouch to land** (on) holds crouch once the last block is down until you've stopped on it. Both go back to
-  what you hold afterwards, and the camera and slot go back too (**Look back**, **Swap back**).
+  planned, and keeps them up until you've landed. **Crouch to land** (on) holds crouch once the last block is down until
+  you've stopped sliding on it. Both go back to
+  what you hold afterwards, and the camera and slot go back too (**Look back**, **Swap back**). A movement key you were
+  still holding into the fall stays up after a catch until you let go of it and press it again: with the view turned
+  back to where you were going, it would walk you straight off the new blocks.
 - **With Auto Clutch.** Auto Clutch waits while Block Clutch is catching you. When the run can't be done (too far out,
   no time, no blocks), Block Clutch lets go and Auto Clutch plans the fall with your water, wind charges or pearls. Over
   the void the hands are taken from anything but Auto Totem and Auto Clutch.
@@ -2276,6 +2291,19 @@ hit the Tester once from the bridge side and was moved away straight after:
 | Knockback I over a 20-block drop, water bucket in the hotbar too | the attacker | 3 of 3 caught on blocks, water not used |
 | Knockback II (1.2 out) over the 20-block drop | the attacker | too far for 4 blocks: left to Auto Clutch, which saved 3 of 3 with water |
 | Knockback I on solid ground | the attacker | nothing done, 2 of 2 |
+
+Your own moves, nobody hitting, at the same lag:
+
+| Move | Result |
+| --- | --- |
+| sprint-jump off the bridge into the void | 9 of 9 caught (2 or 3 blocks), left standing on the blocks |
+| sprint-jump off the edge of a floating 7 × 7 platform, then S | 4 of 5 that went off caught (1 block, on the platform's side or on top of its edge block); the other placed its block but slid off. One more came back down on the platform by itself |
+| walking hop at the edge of the platform, steering back with S | nothing done, 3 of 3 |
+| the same right after a 6-block drop onto the platform (fall damage), still moving | nothing done, 5 of 6. The sixth placed a block: in the runs traced, those had hopped from past the edge, where steering back couldn't land them. 0.9.32 placed a block in 3 of 4 (the fall damage counted as a knock) |
+| your own wind charge jump | not counted as a knock |
+
+The test client turned the camera slowly (software rendering, a few frames a tick at best), which is why a catch of
+your own starts a few ticks before the last possible one.
 
 ## Elytra Fly
 

@@ -9,6 +9,7 @@ import dev.erebus.client.module.Module;
 import dev.erebus.client.module.combat.AutoTotem;
 import dev.erebus.client.module.render.Freecam;
 import dev.erebus.client.setting.BoolSetting;
+import dev.erebus.client.setting.ModeSetting;
 import dev.erebus.client.setting.NumberSetting;
 import dev.erebus.client.setting.RangeSetting;
 import it.unimi.dsi.fastutil.longs.Long2ByteOpenHashMap;
@@ -18,9 +19,11 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.FallingBlock;
@@ -47,6 +50,11 @@ import java.util.concurrent.ThreadLocalRandom;
  * past the side of one block, then the next goes on it. None may go into your hitbox (the game refuses that), and the
  * last has to be down before you get there.
  *
+ * <p>A knock is a hit, a shot or a blast (not fall damage, which moves you too, see {@link #hurt}), and it lasts until
+ * you are down somewhere you stay. A fall of your own (walking or jumping off) is only caught over the void by default
+ * (<b>Own falls</b>), and only once steering back could no longer save it, so it never takes over while you move about
+ * near an edge.
+ *
  * <p>All real input: the hotbar slot picked with its number key, the camera turned by simulated mouse movement, and a
  * use click when the crosshair is on the face. The movement keys are let go while it places (so you fly the way it
  * planned) and crouch is held for the landing (so you don't walk off the end of the new blocks); both go back to what
@@ -57,15 +65,22 @@ public final class BlockClutch extends Module {
     private static final int HORIZON = 30;
     /** Ticks of flight followed for the danger: about 200 blocks of fall. */
     private static final int FLIGHT = 120;
+    /** Ticks after a hit's damage that a push from the server still counts as its knockback. */
+    private static final int HIT_WINDOW = 15;
+    /** Ticks to spare when a fall of your own is caught at the last moment it can be. */
+    private static final int SPARE = 4;
     /** How long one save may take at most. */
     private static final int TIMEOUT = 60;
-    /** Ticks of crouching on the new blocks after landing: long enough for the slide to stop. */
-    private static final int SETTLE = 4;
+    /**
+     * Ticks of crouching on the new blocks after landing, at least and at most: until the slide has stopped (let go of
+     * crouch while still sliding, the rest of the slide can carry you off the end of the last block).
+     */
+    private static final int SETTLE = 4, SETTLE_MAX = 15;
 
     private static BlockClutch instance;
 
     private final NumberSetting minFall;
-    private final BoolSetting onlyKnocked;
+    private final ModeSetting ownFalls;
     private final NumberSetting maxBlocks;
     private final BoolSetting letGo;
     private final BoolSetting crouchLand;
@@ -81,13 +96,22 @@ public final class BlockClutch extends Module {
     private float aimYaw, aimPitch;
     private boolean turned;
     private boolean released;
+    /**
+     * Movement keys still held from before a catch, kept up until they are let go: pressed into the fall, they would walk
+     * you straight back off the new blocks (Look back turns you to face where you were going).
+     */
+    private final java.util.Set<KeyMapping> heldOver = new java.util.HashSet<>();
     private boolean useHeldBack;
     private boolean sneaking;
     private int settled;
     private int placed;
-    /** Set by a knock (a hit's motion, an explosion), until you have stood still on the ground a few ticks. */
+    /** Set by a knock (a hit's motion, an explosion), until you are down somewhere you stay. */
     private boolean knocked;
-    private int groundTicks;
+    /** The player's tick count at the last damage from something (a hit, a shot): -1 for none. */
+    private int hitAt = -1;
+    /** The player's tick count when a wind charge of their own (or Auto Clutch's) was last on cooldown: -1 for none. */
+    private int ownChargeAt = -1;
+    private static final ItemStack WIND_CHARGE = new ItemStack(Items.WIND_CHARGE);
     private String why;
     /** This tick's answers about cells, for the planner's many questions about the same few. */
     private final Long2ByteOpenHashMap cells = new Long2ByteOpenHashMap();
@@ -101,8 +125,9 @@ public final class BlockClutch extends Module {
         group("When");
         minFall = add(new NumberSetting("Min fall", "Only catch a fall at least this many blocks long (the void always "
                 + "counts). Falls of 4 blocks or more hurt.", 6, 4, 40, 1).unit(" blocks"));
-        onlyKnocked = add(new BoolSetting("Only when knocked", "Only after a hit or an explosion knocks you, not when you "
-                + "walk or jump off an edge yourself.", true));
+        ownFalls = add(new ModeSetting("Own falls", "Falls nobody knocked you into, when you walk or jump off an edge "
+                + "yourself: caught only once steering back can't save you any more. Void: only into the void. Void and drops: "
+                + "also drops of Min fall. Off: only knocks.", "Void", "Void", "Void and drops", "Off"));
         group("Placing");
         maxBlocks = add(new NumberSetting("Max blocks", "The most blocks one catch may place: a sprint hit takes you about "
                 + "4 blocks out, which takes 3.", 4, 1, 6, 1));
@@ -124,23 +149,58 @@ public final class BlockClutch extends Module {
         return m != null && m.isEnabled() && m.active;
     }
 
-    /** The server knocked the player (a hit's motion, an explosion's push). */
-    public static void knocked() {
+    /**
+     * The player took damage. The server sends the player's motion after any damage that isn't drowning
+     * (LivingEntity.hurtServer marks them hurt), fall damage and a cactus included, so only damage from something (an
+     * attacker, an arrow, a blast) makes the motion after it a knock.
+     */
+    public static void hurt(DamageSource source) {
         BlockClutch m = instance;
-        if (m == null || !m.isEnabled()) return;
+        if (m == null || !m.isEnabled() || mc.player == null) return;
+        if (source.getEntity() != null || source.getDirectEntity() != null || source.getSourcePosition() != null) {
+            m.hitAt = mc.player.tickCount;
+        }
+    }
+
+    /**
+     * The server set the player's motion: a knock if a hit came just before. A hit while the last one's hurt time still
+     * shields you sends no damage of its own but still knocks, hence the window; the motion the game sends after your
+     * own moves (a mace's bounce, a spear's lunge) comes with no damage at all.
+     */
+    public static void moved() {
+        BlockClutch m = instance;
+        if (m == null || !m.isEnabled() || mc.player == null || m.hitAt < 0) return;
+        int since = mc.player.tickCount - m.hitAt;
+        if (since >= 0 && since <= HIT_WINDOW) m.knocked = true;
+    }
+
+    /**
+     * An explosion pushed the player: a knock, unless it is the burst of a wind charge of their own (a wind charge jump)
+     * and nothing hit them. A blast that hurts (a crystal, an anchor) sends its damage first.
+     */
+    public static void blasted() {
+        BlockClutch m = instance;
+        if (m == null || !m.isEnabled() || mc.player == null) return;
+        int now = mc.player.tickCount;
+        boolean hit = m.hitAt >= 0 && now - m.hitAt >= 0 && now - m.hitAt <= HIT_WINDOW;
+        boolean ownCharge = m.ownChargeAt >= 0 && now - m.ownChargeAt >= 0 && now - m.ownChargeAt <= 30;
+        if (ownCharge && !hit) return;
         m.knocked = true;
-        m.groundTicks = 0;
     }
 
     @Override
     protected void onEnable() {
         reset();
         knocked = false;
+        hitAt = -1;
+        ownChargeAt = -1;
     }
 
     @Override
     protected void onDisable() {
         if (active) finish(true);
+        for (KeyMapping k : heldOver) k.setDown(InputSim.heldPhysically(k));
+        heldOver.clear();
         InputLock.release(this);
     }
 
@@ -157,9 +217,14 @@ public final class BlockClutch extends Module {
             return;
         }
         cells.clear();
+        if (!heldOver.isEmpty()) {
+            heldOver.removeIf(k -> !InputSim.heldPhysically(k) || mc.screen != null);
+            for (KeyMapping k : heldOver) k.setDown(false);
+        }
+        // the throw's cooldown (WindChargeItem.use) outlasts the flight down to a burst at your feet
+        if (p.getCooldowns().isOnCooldown(WIND_CHARGE)) ownChargeAt = p.tickCount;
         boolean down = p.onGround() || p.isInWater() || p.isInLava() || p.onClimbable() || p.isPassenger();
-        groundTicks = p.onGround() && p.getDeltaMovement().horizontalDistanceSqr() < 1.0E-4 ? groundTicks + 1 : 0;
-        if (groundTicks > 2) knocked = false;
+        if (down && !p.onGround()) knocked = false; // water, a ladder: the knock is over
 
         if (active && InputLock.lost(this)) { // another module took the hands: it handles slot and view now
             finish(false);
@@ -172,7 +237,8 @@ public final class BlockClutch extends Module {
         }
         if (active && placed > 0 && down && p.getDeltaMovement().y <= 0) {
             // on the new blocks (or caught by something else): crouch until the slide is over, then give everything back
-            if (sneaking && ++settled < SETTLE) return;
+            if (sneaking && (++settled < SETTLE
+                    || settled < SETTLE_MAX && p.getDeltaMovement().horizontalDistanceSqr() > 1.0E-5)) return;
             why = "caught";
             finish(true);
             return;
@@ -187,30 +253,44 @@ public final class BlockClutch extends Module {
         BridgeMath.Body body = body(p);
         BridgeMath.World world = world(p);
         BridgeMath.Flight flight = BridgeMath.fly(body, world, java.util.List.of(), FLIGHT);
-        boolean voidBelow = !flight.lands() || flight.at(flight.land())[1] < mc.level.getMinY();
-        // a landing on the very edge of a block slides off it: that one isn't over yet
-        if (!voidBelow && flight.fall() < minFall.get() && (flight.land() <= 1 || BridgeMath.holds(flight, body, world, java.util.List.of()))) {
+        boolean own = !knocked && !active;
+        if (safe(flight, body, world, own)) {
             if (active && placed > 0) {
-                // the run is down: crouch for the landing and keep still until you are on it
+                // the run is down: crouch for the landing and keep still until you are on it (a key held into the
+                // fall would push you off the end of the last block)
+                if (letGo.get()) letGoOfMovement();
                 holdCrouch();
                 keepAim();
                 return;
             }
             if (active) finish(true); // caught some other way before a block went down
+            if (p.onGround()) knocked = false; // down where you stay: the knock is over
             why = null;
             return;
         }
+        // the plan is for the flight it will steer: once it starts, the movement keys are let go
+        BridgeMath.Body planned = letGo.get() ? coast(body) : body;
+        // your own fall: yours to stop while steering back still can, unless the catch has to start now or never
+        boolean yours = own && canSteerBack(p, body, world);
+        if (yours && (p.onGround() || BridgeMath.plan(planned, world, this::laterTurnTicks, maxBlocks.get().intValue(),
+                p.getAttributeValue(Attributes.SAFE_FALL_DISTANCE) + 1, p.blockInteractionRange(), HORIZON, FLIGHT) != null)) {
+            why = null;
+            return;
+        }
+        boolean voidBelow = !flight.lands() || flight.at(flight.land())[1] < mc.level.getMinY();
         if (slot < 0) {
             if (active) finish(true);
             why = "no blocks";
             return;
         }
         double okFall = p.getAttributeValue(Attributes.SAFE_FALL_DISTANCE) + 1;
-        BridgeMath.Plan plan = BridgeMath.plan(body, world, this::turnTicks, maxBlocks.get().intValue(), okFall,
+        BridgeMath.Plan plan = BridgeMath.plan(planned, world, this::turnTicks, maxBlocks.get().intValue(), okFall,
                 p.blockInteractionRange(), HORIZON, FLIGHT);
         if (plan == null) {
-            if (active) finish(true);
-            why = "out of reach";
+            // lost on the way down: the view and slot stay where they got to, for another try or Auto Clutch, instead
+            // of turning back up for nothing
+            if (active) finish(false);
+            why = yours ? null : "out of reach";
             return;
         }
         if (!active) {
@@ -225,7 +305,57 @@ public final class BlockClutch extends Module {
         if (p.isCreative() || p.isSpectator() || p.getAbilities().mayfly || p.getAbilities().invulnerable) return false;
         if (p.isFallFlying() || p.hasEffect(MobEffects.SLOW_FALLING) || p.hasEffect(MobEffects.LEVITATION)) return false;
         if (mc.screen != null || Freecam.active() != null) return false;
-        return active || !onlyKnocked.get() || knocked;
+        return active || knocked || !ownFalls.is("Off");
+    }
+
+    /**
+     * Whether a flight ends somewhere it may: not in the void, and from a knock (or with Void and drops) not after a fall
+     * of Min fall or more, nor on the very edge of a block, where the slide goes on off it.
+     */
+    private boolean safe(BridgeMath.Flight f, BridgeMath.Body body, BridgeMath.World world, boolean own) {
+        if (!f.lands() || f.at(f.land())[1] < mc.level.getMinY()) return false;
+        if (own && !ownFalls.is("Void and drops")) return true;
+        return f.fall() < minFall.get() && (f.land() <= 1 || BridgeMath.holds(f, body, world, java.util.List.of()));
+    }
+
+    /**
+     * Whether a fall of your own could still be stopped: by letting go of the keys, or by pushing back the way you came
+     * (against a fall off an edge nothing you could press does better). On the ground it nearly always can, and the
+     * block under an edge would have to go in before you are off it, so a walk off an edge is left to you; holding you
+     * back there would get in the way of moving about.
+     */
+    private boolean canSteerBack(LocalPlayer p, BridgeMath.Body body, BridgeMath.World world) {
+        // Player.getFlyingSpeed in the air, LivingEntity.getFrictionInfluencedSpeed on the ground; pressing back stops a
+        // sprint
+        double ground = groundSpeed(p) / (p.isSprinting() ? 1.3 : 1);
+        return safe(BridgeMath.fly(coast(body), world, java.util.List.of(), FLIGHT), body, world, true) // letting go
+                || safe(BridgeMath.steerBack(body, world, FLIGHT, 0.02, ground), body, world, true);
+    }
+
+    /**
+     * {@link #turnTicks} {@link #SPARE} ticks later: a catch that would still work from then can wait. The spare ticks
+     * cover a turn slower than the estimate (its easing, a low frame rate: the camera moves once a frame).
+     */
+    private int laterTurnTicks(int x, int y, int z, int face) {
+        int t = turnTicks(x, y, z, face);
+        return t < 0 ? -1 : t + SPARE;
+    }
+
+    /** The ground's push a tick at full input (LivingEntity.getFrictionInfluencedSpeed: the block's slipperiness). */
+    private static double groundSpeed(LocalPlayer p) {
+        double f = p.level().getBlockState(p.getBlockPosBelowThatAffectsMyMovement()).getBlock().getFriction();
+        return p.getSpeed() * 0.21600002 / (f * f * f);
+    }
+
+    /** The movement keys' push at {@code speed} (Entity.getInputVector). */
+    private static double[] push(LocalPlayer p, double speed) {
+        var mv = p.input.getMoveVector();
+        double len = Math.sqrt(mv.x * mv.x + mv.y * mv.y);
+        if (len < 1.0E-4) return new double[2];
+        double sx = mv.x / Math.max(1, len) * speed, sz = mv.y / Math.max(1, len) * speed;
+        float rad = p.getYRot() * Mth.DEG_TO_RAD;
+        double sin = Mth.sin(rad), cos = Mth.cos(rad);
+        return new double[]{sx * cos - sz * sin, sz * cos + sx * sin};
     }
 
     /** Takes the hands: when they are free, or over the void from anyone but Auto Totem. */
@@ -354,7 +484,9 @@ public final class BlockClutch extends Module {
         if (mc.screen == null) {
             if (released) {
                 for (KeyMapping k : new KeyMapping[]{mc.options.keyUp, mc.options.keyDown, mc.options.keyLeft, mc.options.keyRight}) {
-                    k.setDown(InputSim.heldPhysically(k));
+                    boolean held = InputSim.heldPhysically(k);
+                    if (held && placed > 0) heldOver.add(k); // a fresh press walks again
+                    else k.setDown(held);
                 }
             }
             if (useHeldBack) mc.options.keyUse.setDown(InputSim.heldPhysically(mc.options.keyUse));
@@ -398,20 +530,20 @@ public final class BlockClutch extends Module {
         double groundDrag = p.level().getBlockState(p.getBlockPosBelowThatAffectsMyMovement()).getBlock().getFriction() * 0.91;
         double ax = 0, az = 0;
         if (!letGo.get() || !active && !knocked) {
-            // the input keeps pushing the way it does now (Entity.getInputVector, Player.getFlyingSpeed)
-            var mv = p.input.getMoveVector();
-            double len = Math.sqrt(mv.x * mv.x + mv.y * mv.y);
-            if (len > 1.0E-4) {
-                double speed = p.onGround() ? 0 : p.isSprinting() ? 0.026 : 0.02;
-                double sx = mv.x / Math.max(1, len) * speed, sz = mv.y / Math.max(1, len) * speed;
-                float rad = p.getYRot() * Mth.DEG_TO_RAD;
-                double sin = Mth.sin(rad), cos = Mth.cos(rad);
-                ax = sx * cos - sz * sin;
-                az = sz * cos + sx * sin;
-            }
+            // the input keeps pushing the way it does now while in the air (Player.getFlyingSpeed)
+            double[] a = push(p, p.isSprinting() ? 0.026 : 0.02);
+            ax = a[0];
+            az = a[1];
         }
         return new BridgeMath.Body(p.getX(), p.getY(), p.getZ(), v.x, v.y, v.z, p.getGravity(), p.getBbWidth() / 2,
                 p.getBbHeight(), p.getEyeHeight(), p.fallDistance, p.onGround(), groundDrag, ax, az);
+    }
+
+    /** The body with nothing pressed: the flight once the movement keys are let go. */
+    private static BridgeMath.Body coast(BridgeMath.Body b) {
+        if (b.ax() == 0 && b.az() == 0) return b;
+        return new BridgeMath.Body(b.x(), b.y(), b.z(), b.vx(), b.vy(), b.vz(), b.gravity(), b.halfWidth(), b.height(),
+                b.eye(), b.fallSoFar(), b.onGround(), b.groundDrag(), 0, 0);
     }
 
     private BridgeMath.World world(LocalPlayer p) {
