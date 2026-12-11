@@ -127,6 +127,67 @@ class BridgeMathTest {
         assertEquals(64, level.flight().at(level.flight().land())[1], 1e-9);
     }
 
+    /**
+     * A Knockback I hit (0.7 out) comes to rest 0.12 past the end of the third block: held by the 0.15 that must be over
+     * it, but nothing to spare. With a spare block it places a fourth past it, in the first ticks of the slide (the eye only
+     * gets past the third block's outer face then), and comes to rest with room to spare.
+     */
+    @Test
+    void aLandingOnTheEdgeGetsASpareBlock() {
+        Blocks w = bridge();
+        BridgeMath.Body b = hit(0, 0.4, 0.7);
+        BridgeMath.Plan tight = BridgeMath.plan(b, w, NOW, 4, 1.5, REACH, 40, 200, false);
+        assertNotNull(tight);
+        assertEquals(3, tight.steps().size());
+        assertTrue(BridgeMath.margin(tight.flight(), b, w, tight.steps()) < BridgeMath.MARGIN);
+        BridgeMath.Plan spare = BridgeMath.plan(b, w, NOW, 4, 1.5, REACH, 40, 200, true);
+        assertNotNull(spare);
+        assertEquals(4, spare.steps().size());
+        assertEquals(BridgeMath.MARGIN, BridgeMath.margin(spare.flight(), b, w, spare.steps()), 1e-9);
+        BridgeMath.Step extra = spare.steps().get(3);
+        assertEquals(4, extra.z());
+        assertEquals(63, extra.y());
+        assertTrue(extra.tick() <= spare.flight().touch() + BridgeMath.SPARE_TICKS);
+        // the first three are the same run, at the same ticks
+        assertEquals(tight.steps(), spare.steps().subList(0, 3));
+        // never into the hitbox where the player is when it goes in
+        assertFalse(BridgeMath.inside(spare.flight().at(extra.tick()), b, extra));
+    }
+
+    /** No room for a spare under Max blocks, or none needed: the shortest run as before. */
+    @Test
+    void noSpareBlockPastMaxBlocksOrWhereThereIsRoom() {
+        Blocks w = bridge();
+        assertEquals(3, BridgeMath.plan(hit(0, 0.4, 0.7), w, NOW, 3, 1.5, REACH, 40, 200, true).steps().size());
+        BridgeMath.Body plain = hit(0, 0.4, 0.4);
+        BridgeMath.Plan p = BridgeMath.plan(plain, w, NOW, 4, 1.5, REACH, 40, 200, true);
+        assertEquals(BridgeMath.plan(plain, w, NOW, 4, 1.5, REACH, 40, 200, false).steps(), p.steps());
+        assertEquals(BridgeMath.MARGIN, BridgeMath.margin(p.flight(), plain, w, p.steps()), 1e-9);
+    }
+
+    /** With the run already down and the player sliding to the edge of it, the spare block comes on its own. */
+    @Test
+    void aRunThatIsDownGetsItsSpareBlock() {
+        Blocks w = bridge().add(0, 63, 1).add(0, 63, 2).add(0, 63, 3);
+        // just touched down on the third block, sliding outwards (from the Knockback I flight)
+        BridgeMath.Body b = new BridgeMath.Body(0.5, 64, 3.79, 0, -0.0784, 0.149, G, HW, BridgeMath.HEIGHT, EYE, 0, true,
+                0.6 * 0.91, 0, 0);
+        BridgeMath.Plan pad = BridgeMath.pad(b, w, NOW, 1.5, REACH, 200);
+        assertNotNull(pad);
+        assertEquals(1, pad.steps().size());
+        assertEquals(4, pad.first().z());
+        // the tick the eye is past the third block's outer face, sliding slowly now: the click goes now
+        BridgeMath.Body edge = new BridgeMath.Body(0.5, 64, 4.023, 0, -0.0784, 0.0444, G, HW, BridgeMath.HEIGHT, EYE, 0, true,
+                0.6 * 0.91, 0, 0);
+        BridgeMath.Plan now = BridgeMath.pad(edge, w, NOW, 1.5, REACH, 200);
+        assertNotNull(now);
+        assertEquals(0, now.first().tick());
+        // already standing in the middle of a block: nothing more
+        BridgeMath.Body still = new BridgeMath.Body(0.5, 64, 2.5, 0, -0.0784, 0, G, HW, BridgeMath.HEIGHT, EYE, 0, true,
+                0.6 * 0.91, 0, 0);
+        assertNull(BridgeMath.pad(still, w, NOW, 1.5, REACH, 200));
+    }
+
     /** A plain hit (0.4 out) lands closer: fewer blocks. */
     @Test
     void plainHitNeedsFewerBlocks() {

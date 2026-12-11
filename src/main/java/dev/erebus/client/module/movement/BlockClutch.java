@@ -81,6 +81,7 @@ public final class BlockClutch extends Module {
     private final NumberSetting minFall;
     private final ModeSetting ownFalls;
     private final NumberSetting maxBlocks;
+    private final BoolSetting spare;
     private final BoolSetting letGo;
     private final NumberSetting edgeGuard;
     private final RangeSetting turnSpeed;
@@ -98,6 +99,10 @@ public final class BlockClutch extends Module {
     private boolean released;
     private boolean useHeldBack;
     private int placed;
+    /** Ticks on the ground since touching down during a catch: the spare block gets a few. */
+    private int downTicks;
+    /** Whether this tick acts on the spare block, and whether it has gone in (one per catch). */
+    private boolean padding, padded;
     /** The player's tick count the edge guard stays on until, after a catch: -1 for off. */
     private int guardUntil = -1;
     /** Whether the edge guard is holding crouch down now. */
@@ -128,6 +133,10 @@ public final class BlockClutch extends Module {
         group("Placing");
         maxBlocks = add(new NumberSetting("Max blocks", "The most blocks one catch may place: a sprint hit takes you about "
                 + "4 blocks out, which takes 3.", 4, 1, 6, 1));
+        spare = add(new BoolSetting("Spare block", "When you would come to rest with little room to spare (on the edge of "
+                + "the last block), place one more block past it, within Max blocks, so a landing a little further than "
+                + "forecast still stops on blocks. It goes in as you slide out over the edge, a few ticks after landing at "
+                + "most.", true));
         letGo = add(new BoolSetting("Let go of movement", "Let go of the movement keys while it places, so you fly the way "
                 + "it planned. They come back as you hold them afterwards.", true));
         edgeGuard = add(new NumberSetting("Edge guard", "For this long after a catch, crouch on any tick your next step "
@@ -220,6 +229,7 @@ public final class BlockClutch extends Module {
             return;
         }
         cells.clear();
+        padding = false;
         if (!active) guardEdge(p);
         // the screen stays on your view while your player turns to place: renewed every tick of the catch
         else if (keepView.get()) HeldView.hold(this, profile());
@@ -238,7 +248,16 @@ public final class BlockClutch extends Module {
             return;
         }
         if (active && placed > 0 && down && p.getDeltaMovement().y <= 0) {
-            // on the new blocks (or caught by something else): everything back, the edge guard sees to the slide
+            // on the new blocks (or caught by something else): the spare block if it is due in the next few ticks, then
+            // everything back, the edge guard sees to the slide
+            if (p.onGround() && ++downTicks <= BridgeMath.SPARE_TICKS + 1) {
+                int slot = blockSlot(p);
+                BridgeMath.Plan extra = spareBlock(p, slot, body(p), world(p));
+                if (extra != null && extra.first().tick() <= BridgeMath.SPARE_TICKS + 1 - downTicks) {
+                    act(p, slot, extra);
+                    return;
+                }
+            }
             why = "caught";
             finish(true);
             guardEdge(p);
@@ -261,6 +280,11 @@ public final class BlockClutch extends Module {
         boolean own = !knocked && !active;
         if (safe(flight, body, world, own)) {
             if (active && placed > 0) {
+                BridgeMath.Plan extra = spareBlock(p, slot, body, world);
+                if (extra != null) { // a landing on the edge of the last block: one more past it
+                    act(p, slot, extra);
+                    return;
+                }
                 // the run is down: give everything back now if the keys you hold would still land you on it, else keep
                 // still until you are down (a key held into the fall can push you past the end of the last block)
                 if (!letGo.get() || safe(BridgeMath.fly(withHeldKeys(p, body), world, java.util.List.of(), FLIGHT),
@@ -302,7 +326,7 @@ public final class BlockClutch extends Module {
         }
         double okFall = p.getAttributeValue(Attributes.SAFE_FALL_DISTANCE) + 1;
         BridgeMath.Plan plan = BridgeMath.plan(planned, world, this::turnTicks, maxBlocks.get().intValue(), okFall,
-                p.blockInteractionRange(), HORIZON, FLIGHT);
+                p.blockInteractionRange(), HORIZON, FLIGHT, spare.get() && !padded);
         if (plan == null) {
             // lost on the way down: the view and slot stay where they got to, for another try or Auto Clutch, instead
             // of turning back up for nothing
@@ -422,6 +446,7 @@ public final class BlockClutch extends Module {
         if (!mc.level.getBlockState(cell).canBeReplaced() || p.getBoundingBox().intersects(new AABB(cell))) return;
         if (InputSim.use()) {
             placed++;
+            if (padding) padded = true;
             why = "placing";
         }
     }
@@ -471,6 +496,18 @@ public final class BlockClutch extends Module {
         float top = (float) (turnSpeed.high() * (1 + ThreadLocalRandom.current().nextGaussian() * 0.04));
         top = (float) Mth.clamp(top, turnSpeed.low(), turnSpeed.high());
         return new MouseSim.Profile(top, turnSpeed.lowFloat(), d.ease(), d.curve(), 0f, d.overshootDeg(), d.overshootMin());
+    }
+
+    /**
+     * The spare block for a run that is down, if the landing leaves little to spare: one per catch, within Max blocks.
+     * Null if it needn't or can't.
+     */
+    private BridgeMath.Plan spareBlock(LocalPlayer p, int slot, BridgeMath.Body body, BridgeMath.World world) {
+        if (!spare.get() || padded || slot < 0 || placed >= maxBlocks.get().intValue()) return null;
+        BridgeMath.Plan extra = BridgeMath.pad(body, world, this::turnTicks,
+                p.getAttributeValue(Attributes.SAFE_FALL_DISTANCE) + 1, p.blockInteractionRange(), FLIGHT);
+        padding = extra != null;
+        return extra;
     }
 
     /**
@@ -572,6 +609,8 @@ public final class BlockClutch extends Module {
         ourSlot = -1;
         turned = false;
         placed = 0;
+        downTicks = 0;
+        padded = false;
     }
 
     // =====================================================================================================
