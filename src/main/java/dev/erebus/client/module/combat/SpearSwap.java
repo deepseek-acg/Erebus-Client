@@ -202,6 +202,23 @@ public final class SpearSwap extends Module {
         return spearSlot();
     }
 
+    /**
+     * For Attribute Swap: whether an attack click now is a hit with the weapon in hand, at its own reach or (by this
+     * module's swap) at a spear's, on someone this module would hit. Attribute Swap then leaves the click alone rather
+     * than turning it into a jab; a click that reaches nobody is still its lunge. False when this module is off.
+     */
+    public static boolean takesClick() {
+        SpearSwap s = instance;
+        if (s == null || !s.isEnabled() || mc.player == null || mc.level == null) return false;
+        ItemStack held = mc.player.getMainHandItem();
+        if (WeaponMath.spear(held) || (!s.anyItem.get() && !weapon(held))) return false;
+        if (mc.player.raycastHitResult(1f, camera()) instanceof EntityHitResult near) return s.target(near.getEntity());
+        int spear = spearSlot();
+        if (spear < 0 || mc.player.hasInfiniteMaterials() || !InputSim.slotKeyBound(InputSim.selectedSlot())) return false;
+        EntityHitResult far = pickWith(mc.player.getInventory().getItem(spear));
+        return far != null && s.target(far.getEntity());
+    }
+
     /** Counts a swap Auto Mace made for its smash, for the module list. */
     public static void noteSwap() {
         if (instance != null) instance.swaps++;

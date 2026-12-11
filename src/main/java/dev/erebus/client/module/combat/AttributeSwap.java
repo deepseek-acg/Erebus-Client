@@ -39,6 +39,9 @@ import java.util.Locale;
  *
  * <p>Real hotbar presses: the spear is picked by its number key, and the attack click is your own. It never aims, and
  * puts the slot back with another number key.
+ *
+ * <p>With Spear Swap on, a click that would hit someone with your weapon, at its own reach or a spear's, is left to that
+ * hit ({@link SpearSwap#takesClick}); only a click that reaches nobody becomes the jab.
  */
 public final class AttributeSwap extends Module {
     /** BACK waits out the swap-back delay; the hands stay ours until the slot is back. */
@@ -152,6 +155,13 @@ public final class AttributeSwap extends Module {
         int queued = ((KeyMappingAccess) mc.options.keyAttack).erebus$clickCount();
         if (!SwapRules.playerClicked(queued, InputSim.simulatedAttacks())) {
             // armed: a held key does nothing, and nothing happens until the next attack click
+            why = null;
+            return;
+        }
+        // With Spear Swap on, a click that reaches someone with your weapon (by its own reach or the spear's) is that
+        // hit: a jab would spend it on the spear's damage instead. This module runs first, so it has to step aside here;
+        // a click that reaches nobody is the lunge.
+        if (SpearSwap.takesClick()) {
             why = null;
             return;
         }

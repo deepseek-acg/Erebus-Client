@@ -1763,6 +1763,11 @@ you forward, and your slot goes back after **Swap back after** (1 tick). Holding
   clicks after a miss, and it never clicks for you. It also ignores clicks a macro or another module makes: only your
   own attack click swaps. The module list shows the number of swaps, or why it is waiting (the charge, the hands,
   riding, gliding, water).
+- **With Spear Swap.** With Spear Swap on, a click that would hit someone with your weapon, at its own reach or at the
+  spear's, stays that hit, and only a click that reaches nobody becomes the jab: lunge in, then hit with your weapon.
+  Before 0.9.30 this module, which runs first, took every full-bar click for a jab, so Spear Swap never got one. In a
+  test with both on, clicks at 3.9 blocks were sword hits (a dash into the target before), and clicks at 7 blocks still
+  lunged about 3 blocks.
 - **A game bug.** Attribute swapping is not a designed mechanic, and some servers patch it or treat it as cheating;
   the module says so on its page.
 
@@ -1787,7 +1792,8 @@ input step as the click, so your weapon hits whoever the spear found.
   pick with it finds nobody, and the spear's pick finds a player or a mob (**Players only**, off). With **Any item**
   (off), only a sword, an axe, a mace or a trident. Never a friend or teammate (Trigger Bot's list), never in creative,
   a menu, Freecam, while an item is in use or in the game's cooldown after a miss (where the click would be dropped and
-  the spear left in hand), or while another module has the hands. Your weapon's number key has to be bound.
+  the spear left in hand), or while another module has the hands. Your weapon's number key has to be bound. With
+  Attribute Swap on too, a click that reaches someone is left to this module, and one that reaches nobody is its lunge.
 - **Real input.** The spear is picked the way the scroll wheel does it: the wheel sets the slot the moment it turns,
   before the pick, where a number key is only handled after it. The weapon comes back by its number key, and the click
   is your own.

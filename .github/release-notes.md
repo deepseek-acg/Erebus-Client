@@ -2,6 +2,9 @@ Erebus for Minecraft **1.21.11** (Fabric).
 
 **Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11. Requires Fabric Loader 0.20+ and Java 21. Open the dashboard with Right Shift.
 
+### Fixed in 0.9.30
+- **Spear Swap works with Attribute Swap (lunge swap) on.** Attribute Swap runs first and took every full-bar click for a Lunge jab, so Spear Swap never got one. A click that would hit someone with your weapon, at its own reach or the spear's, now stays that hit, and only a click that reaches nobody is the lunge. In a test with both on, clicks at 3.9 blocks were sword hits (a jab and a dash into the target before) and clicks at 7 blocks still lunged.
+
 ### New in 0.9.29
 - **Auto Clutch uses wind charges** (**Wind charge**, on). It throws one down so it bursts on the ground just before you land: the blast counts your fall only from where it caught you, so you land as if from a couple of blocks, for nothing. The forecast picks the throw's tick and pitch so the burst catches your last tick or two in the air, keeps the charge clear of your own hitbox, and leaves room for the game's scatter. Past about 11 blocks there is usually a single tick it can catch, and it misses if the server gets one of your moves a tick early or late, so on a fall that would kill you the ender pearl goes first unless the wind charge is sure; on a fall you would live through the wind charge goes first. From full falling speed about a third of heights can't be caught at all and fall back to the pearl. In a test with packet jitter and a stuttering test client, a wind charge alone saved 31 of 42 falls from 9 to 70 blocks (16 of 18 up to 29), and with a steady connection 6 of 7 full-speed falls it could catch.
 
