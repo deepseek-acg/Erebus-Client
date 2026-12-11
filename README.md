@@ -2260,7 +2260,15 @@ it under where you're flying, before you're below it.
   fly out past the side of one block, and the next goes on it. None may go into your hitbox (the game refuses that),
   each must be in reach, and you have to stop on the last with at least 0.15 of your hitbox over it. A landing on the
   last few hundredths of a block slides off it. A plain hit takes you about 2.5 blocks out (2 blocks), a sprint hit or
-  Knockback I about 4 (3 blocks).
+  Knockback I about 4 (3 blocks, and a spare).
+- **Spare block** (on). The last block of a run goes in as soon as your eye is past the face it goes on, so it often
+  ends up just behind you, and you come to rest near its far edge. When you would stop with less than 0.3 of a block
+  to spare (a landing a little further than forecast would no longer hold), it places one more block past the last,
+  within **Max blocks**. Your eye only gets past the last block's outer face as you slide out over its edge, so the
+  spare goes in during the first ticks of the slide (3 at most), and everything is handed back right after. A Knockback I
+  hit comes to rest 0.12 past the end of its third block: the fourth goes under you a couple of ticks after landing.
+  A landing that stops just short of the edge can't get one (the eye never gets past the face), and the edge guard
+  covers its slide.
 - **The click.** The camera aims at the middle of the face from where your eye will be on the next tick: flying out,
   the view to the face gets flatter every tick, and one worked out from where you are now passes under the bridge. The
   use click goes when the crosshair is on that face, once a tick. Bridge blocks that open or react to a click (chests,
@@ -2299,12 +2307,14 @@ hit the Tester once from the bridge side and was moved away straight after:
 | plain hit (0.4 out, 0.36 up) | the attacker | 8 of 8 caught over the void, 2 blocks each |
 | plain hit | along the bridge | 3 of 3, 2 blocks |
 | plain hit | away from the bridge (a half turn) | 3 of 3, 2 blocks |
-| Knockback I sword (0.7 out, a sprint hit's) | the attacker | 8 of 8, 3 blocks each |
+| Knockback I sword (0.7 out, a sprint hit's) | the attacker | 8 of 8, 3 blocks each. With **Spare block** (since 0.9.36): 4 of 4, 4 blocks, the fourth under where you stop, everything back 14 ticks after the hit |
 | Knockback I | along the bridge | 3 of 3, 3 blocks |
 | Knockback I | away from the bridge | 3 of 3, 3 blocks |
 | Knockback I over a 20-block drop, water bucket in the hotbar too | the attacker | 3 of 3 caught on blocks, water not used |
 | Knockback II (1.2 out) over the 20-block drop | the attacker | too far for 4 blocks: left to Auto Clutch, which saved 3 of 3 with water |
 | Knockback I on solid ground | the attacker | nothing done, 2 of 2 |
+| sprint hit, with Spare block | the attacker | 3 of 3, 4 blocks each |
+| plain hit, with Spare block (lands with room) | the attacker | 3 of 3, 2 blocks each: no spare needed |
 | plain hit, then S held for 2.5 s (towards the void once the view is back) | the attacker | 5 of 5 caught (2 blocks); keys back on touchdown, the edge guard stopped each at the end of the last block |
 
 Your own moves, nobody hitting, at the same lag:

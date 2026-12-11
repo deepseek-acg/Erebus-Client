@@ -2,6 +2,9 @@ Erebus for Minecraft **1.21.11** (Fabric).
 
 **Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11. Requires Fabric Loader 0.20+ and Java 21. Open the dashboard with Right Shift.
 
+### New in 0.9.36
+- **Block Clutch places a spare block when you'd land on the edge.** The last block of a run often ends up just behind you, so you came to rest near its far edge, with nothing to spare if you flew a little further than forecast. With **Spare block** (on) it now places one more block past the last whenever you'd stop with less than 0.3 of a block to spare, within **Max blocks**. It goes in during the first ticks of your slide, when your eye gets past the last block's side, and everything is handed back right after. In a test behind 120 ± 30 ms of lag, Knockback I and sprint hits (which come to rest 0.12 past the end of the third block) now got a fourth block under them 7 of 7 times. Plain hits, which land with room to spare, still use 2.
+
 ### New in 0.9.35
 - **Keep view for Block Clutch.** The same option as Auto Pearl Catch's (off by default): your screen stays on what you were looking at while your player turns round to place the blocks, and your mouse keeps turning your view. Afterwards your player turns back onto your view at **Turn speed** and the two join up, in place of **Look back**. The server sees every turn as usual; only your screen doesn't show it.
 
