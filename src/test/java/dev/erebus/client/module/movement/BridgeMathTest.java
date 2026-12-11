@@ -172,6 +172,91 @@ class BridgeMathTest {
         assertTrue(rest + b.halfWidth() < 4.0, "rest " + rest);
     }
 
+    /** One tick of {@link BridgeMath#fly} from a body: the body at the next tick. */
+    private static BridgeMath.Body next(BridgeMath.Body b, BridgeMath.World w) {
+        double x = b.x(), y = b.y(), z = b.z(), vx = b.vx(), vy = b.vy(), vz = b.vz();
+        double hw = b.halfWidth();
+        double drag = b.onGround() ? b.groundDrag() : BridgeMath.AIR_DRAG;
+        if (!b.onGround()) {
+            vx += b.ax();
+            vz += b.az();
+        }
+        double ny = y + vy;
+        boolean down = false;
+        if (vy < 0) {
+            double top = w.floor(x - hw, z - hw, x + hw, z + hw, y, ny);
+            if (top != Double.NEGATIVE_INFINITY && top >= ny) {
+                ny = top;
+                vy = 0;
+                down = true;
+            }
+        }
+        x += vx;
+        y = ny;
+        z += vz;
+        vx *= drag;
+        vz *= drag;
+        vy = (vy - b.gravity()) * BridgeMath.DRAG;
+        return new BridgeMath.Body(x, y, z, vx, vy, vz, b.gravity(), b.halfWidth(), b.height(), b.eye(), 0, down,
+                b.groundDrag(), b.ax(), b.az());
+    }
+
+    /**
+     * A slow first turn: by the time the camera is on the raised run the player is below it, and only a run at the
+     * bridge's level still catches. A plan again from the air finds it; keeping the raised run and giving up when it
+     * is too late is a fall to death after one or two blocks, which is what the module did.
+     */
+    @Test
+    void aSlowFirstTurnStillCatchesOnALevelRun() {
+        Blocks w = bridge();
+        BridgeMath.Body hit = hit(0, 0.4, 0.7);
+        BridgeMath.Plan raised = BridgeMath.plan(hit, w, NOW, 5, 1.5, REACH, 40, 200, true);
+        assertNotNull(raised);
+        assertEquals(4, raised.steps().size());
+        // the first click comes five ticks after the hit: the raised run is behind and above the player
+        BridgeMath.Body late = hit;
+        for (int i = 0; i < 5; i++) late = next(late, w);
+        // the camera still needs two ticks to get onto the bridge's side
+        BridgeMath.Plan level = BridgeMath.plan(late, w, (x, y, z, f) -> 2, 5, 1.5, REACH, 40, 200, true);
+        assertNotNull(level, "a run at the bridge's level still catches");
+        for (BridgeMath.Step s : level.steps()) assertEquals(63, s.y());
+        assertTrue(level.flight().lands());
+        assertTrue(BridgeMath.holds(level.flight(), late, w, level.steps()));
+        assertTrue(level.flight().fall() < 1.5);
+    }
+
+    /**
+     * A click that comes late does not throw the run away: the rest of it is timed again from where the player really
+     * is, with the same cells, and still catches. This is the other half of the case the module gave up on (and fell)
+     * before.
+     */
+    @Test
+    void theRestOfARunIsRetimedWhenAClickComesLate() {
+        Blocks w = bridge();
+        BridgeMath.Body b = hit(0, 0.4, 0.7);
+        BridgeMath.Plan p = BridgeMath.plan(b, w, NOW, 5, 1.5, REACH, 40, 200, true);
+        assertNotNull(p);
+        assertEquals(4, p.steps().size());
+        // the camera needs a tick to get onto the first face: the same run, timed again, still catches
+        BridgeMath.Plan again = BridgeMath.retime(b, w, (x, y, z, face) -> 1, p.steps(), 0, REACH, 200);
+        assertNotNull(again, "the run is still placeable a tick later");
+        assertEquals(4, again.steps().size());
+        for (int i = 0; i < again.steps().size(); i++) {
+            // the same cells and faces as the run first planned, only new ticks
+            assertEquals(p.steps().get(i).x(), again.steps().get(i).x());
+            assertEquals(p.steps().get(i).y(), again.steps().get(i).y());
+            assertEquals(p.steps().get(i).z(), again.steps().get(i).z());
+            assertEquals(p.steps().get(i).face(), again.steps().get(i).face());
+        }
+        assertTrue(again.flight().lands());
+        assertTrue(BridgeMath.holds(again.flight(), b, w, again.steps()));
+        assertTrue(again.flight().fall() < 1.5);
+        // a player already below the rest of the run cannot have it timed again
+        BridgeMath.Body below = new BridgeMath.Body(0.5, 61, 1.5, 0, -1, 0, G, HW, BridgeMath.HEIGHT, EYE, 0, false,
+                0.6 * 0.91, 0, 0);
+        assertNull(BridgeMath.retime(below, w, NOW, p.steps(), 1, REACH, 200));
+    }
+
     /** No room for a spare under Max blocks, or none needed: the fewest blocks that leave room, as before. */
     @Test
     void noExtraBlockPastMaxBlocksOrWhereThereIsRoom() {

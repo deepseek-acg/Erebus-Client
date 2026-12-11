@@ -36,6 +36,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ThreadLocalRandom;
 
@@ -79,8 +80,10 @@ public final class BlockClutch extends Module {
     private static final int HIT_WINDOW = 15;
     /** Ticks to spare when a fall of your own is caught at the last moment it can be. */
     private static final int SPARE = 4;
-    /** Ticks past a step's time before the catch gives up on it and plans again from where the player is. */
-    private static final int STEP_GRACE = 4;
+    /** Ticks a step may be late, a normal one included, before the catch plans again from where the player is. */
+    private static final int STEP_GRACE = 1;
+    /** Ticks the catch keeps trying a block no run can be planned for before it lets go for Auto Clutch. */
+    private static final int STALL_LIMIT = 4;
     /** How long one save may take at most. */
     private static final int TIMEOUT = 60;
 
@@ -117,6 +120,8 @@ public final class BlockClutch extends Module {
     private BridgeMath.Plan catchPlan;
     /** The step of {@link #catchPlan} that goes in next. */
     private int nextStep;
+    /** Ticks running where no run could be planned and the next block has not gone in: let go for Auto Clutch after a few. */
+    private int stalled;
     /** The player's tick count the bridge guard stays on until, after a catch: -1 when it isn't timed. */
     private int guardUntil = -1;
     /** Whether the bridge guard is holding crouch down now. */
@@ -366,35 +371,8 @@ public final class BlockClutch extends Module {
             return;
         }
         double okFall = p.getAttributeValue(Attributes.SAFE_FALL_DISTANCE) + 1;
-        // once a catch has a run, it follows it: a fresh plan from the air, after the knock has lifted the player off the
-        // ground, often has fewer blocks or none at all, and dropping the run there is how a catch came up short
         if (active && catchPlan != null && nextStep < catchPlan.steps().size()) {
-            BridgeMath.Step s = catchPlan.steps().get(nextStep);
-            if (!mc.level.getBlockState(new BlockPos(s.x(), s.y(), s.z())).canBeReplaced()) {
-                nextStep++; // already there (another module, or a click a tick late): on to the next
-                return;
-            }
-            if (!world.support(s.sx(), s.sy(), s.sz())) {
-                // the block before this one never went in (a click the game refused): try that one again
-                if (nextStep > 0) nextStep--;
-                return;
-            }
-            if (ticks > s.tick() + STEP_GRACE) {
-                // the window for that block has gone: try a run from where the player is now, or stop
-                BridgeMath.Plan again = BridgeMath.plan(planned, world, this::turnTicks, maxBlocks.get().intValue(),
-                        okFall, p.blockInteractionRange(), HORIZON, FLIGHT, false);
-                if (again == null) {
-                    finish(false);
-                    why = "out of reach";
-                    return;
-                }
-                catchPlan = again;
-                nextStep = 0;
-                s = again.first();
-            }
-            int before = placed;
-            act(p, slot, catchPlan, s, ticks > s.tick());
-            if (placed > before) nextStep++;
+            followRun(p, slot, planned, world, okFall);
             return;
         }
         BridgeMath.Plan plan = BridgeMath.plan(planned, world, this::turnTicks, maxBlocks.get().intValue(), okFall,
@@ -415,6 +393,58 @@ public final class BlockClutch extends Module {
         int before = placed;
         act(p, slot, plan, plan.first(), false);
         if (placed > before) nextStep++;
+    }
+
+    /**
+     * One tick of a catch that has a run under way: place the run's next block, and when its time has gone, plan again
+     * from where the player really is, before the run falls behind. The first run is kept for what a new plan misses:
+     * once the knock has lifted the player into the air, a fresh plan can be shorter or missing, and dropping the run
+     * there is how a catch came up short. If no new run and no rest of this one can be timed, the block is kept for a
+     * few ticks (a block a tick late may still catch), then the hands go back for Auto Clutch.
+     */
+    private void followRun(LocalPlayer p, int slot, BridgeMath.Body planned, BridgeMath.World world, double okFall) {
+        BridgeMath.Step s = catchPlan.steps().get(nextStep);
+        if (!mc.level.getBlockState(new BlockPos(s.x(), s.y(), s.z())).canBeReplaced()) {
+            nextStep++; // already there (another module, or a click a tick late): on to the next
+            stalled = 0;
+            return;
+        }
+        if (!world.support(s.sx(), s.sy(), s.sz())) {
+            // the block before this one never went in (a click the game refused): try that one again
+            if (nextStep > 0) nextStep--;
+            return;
+        }
+        int before = placed;
+        act(p, slot, catchPlan, s, ticks > s.tick());
+        if (placed > before) {
+            nextStep++;
+            stalled = 0;
+            return;
+        }
+        if (ticks <= s.tick() + STEP_GRACE) return; // its turn has not come, or it is a normal tick late
+        // its time has gone (a slow turn, a refused click): a run from where the player is now may still catch, and it
+        // should be followed from here; the rest of this run is next, since a fresh plan from the air may be shorter or
+        // missing; keeping the block is the last chance
+        BridgeMath.Plan again = BridgeMath.plan(planned, world, this::turnTicks, maxBlocks.get().intValue(), okFall,
+                p.blockInteractionRange(), HORIZON, FLIGHT, spare.get() && spares == 0);
+        if (again == null) {
+            again = BridgeMath.retime(planned, world, this::turnTicks, catchPlan.steps(), nextStep,
+                    p.blockInteractionRange(), FLIGHT);
+        }
+        if (again != null) {
+            catchPlan = again;
+            nextStep = 0;
+            stalled = 0;
+            act(p, slot, again, again.first(), false);
+            if (placed > before) nextStep++;
+            return;
+        }
+        if (++stalled > STALL_LIMIT) {
+            // nothing can be planned and the block is still not in: let go, so Auto Clutch can plan the fall with
+            // water, charges or pearls rather than the keys staying held for the whole timeout
+            why = "out of reach";
+            finish(false);
+        }
     }
 
     /** Whether a fall can hurt here at all, and the module may act. */
@@ -489,6 +519,7 @@ public final class BlockClutch extends Module {
         spares = 0;
         catchPlan = null;
         nextStep = 0;
+        stalled = 0;
         originalSlot = InputSim.selectedSlot();
         ourSlot = -1;
         startYaw = p.getYRot();
@@ -738,6 +769,7 @@ public final class BlockClutch extends Module {
         downTicks = 0;
         catchPlan = null;
         nextStep = 0;
+        stalled = 0;
     }
 
     // =====================================================================================================

@@ -237,6 +237,22 @@ public final class BridgeMath {
     }
 
     /**
+     * Times the rest of a run again from where the player is now: the steps from {@code from} on, of the run that was
+     * planned when the flight was further back. For a click that came late (a slow turn, a click the game refused), the
+     * ticks the run was planned with have gone, but the cells and faces are still the shortest way out. Null if the rest
+     * can no longer be placed or catch; a fresh run from where the player is may still do.
+     */
+    static Plan retime(Body b, World w, Turn turn, List<Step> steps, int from, double reach, int maxTicks) {
+        if (from < 0 || from >= steps.size()) return null;
+        List<int[]> run = new ArrayList<>(steps.size() - from);
+        for (int i = from; i < steps.size(); i++) {
+            Step s = steps.get(i);
+            run.add(new int[]{s.x(), s.y(), s.z(), s.sx(), s.sy(), s.sz(), s.face()});
+        }
+        return time(b, w, turn, new HashMap<>(), run, reach, maxTicks, fly(b, w, List.of(), maxTicks));
+    }
+
+    /**
      * How good a run is: lower is better. Any run that leaves {@link #GOOD_MARGIN} beats any that doesn't, however many
      * blocks it takes; among those, the fewest blocks, then the shortest fall, then the earliest landing. A run without
      * that much room is rated by the room it does leave, then by its blocks.
