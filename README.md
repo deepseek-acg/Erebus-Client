@@ -588,7 +588,11 @@ turning in between. A crystal on the spot is never walked away from: if the spot
 while one of ours stands there (or a place or break is still on its way), that crystal is broken first.
 
 **Hit-crystalling (After a hit, the default).** For a moment after you hit someone with a weapon
-(**Hit window**, 15 ticks) it works on that opponent only. The hit's knockback is worked out the way
+(**Hit window**, 15 ticks) it works on that opponent only. Only a hit that reaches them counts: one their
+raised shield takes whole, or one that lands in their hurt time (a weak tap right after a blast, say), leaves
+them standing where they were with no knockback, so it starts nothing. An axe on a shield still counts, since it
+puts the shield down. Before 0.9.30 those hits each set off a crystal (often an obsidian too) at someone just
+standing there; in a test against a bot holding its shield up, 11 blocked hits now drew no crystal. The hit's knockback is worked out the way
 the server does it (sprint and Knockback hits included, and the opponent's knockback resistance from
 their armor), so spots are rated where the opponent will be in the air when each crystal goes off. A
 spot that needs no turn, and existing obsidian, are preferred while they're up; the hit gets one free

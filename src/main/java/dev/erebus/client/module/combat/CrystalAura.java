@@ -692,6 +692,12 @@ public final class CrystalAura extends Module implements Debuggable {
         chainUntil = -1;
     }
 
+    /** Whether a hit with this puts a raised shield down for a while (an axe). */
+    private static boolean disablesShield(ItemStack s) {
+        net.minecraft.world.item.component.Weapon w = s.get(net.minecraft.core.component.DataComponents.WEAPON);
+        return w != null && w.disableBlockingForSeconds() > 0;
+    }
+
     // =====================================================================================================
     // Events (all on the game thread)
     // =====================================================================================================
@@ -739,6 +745,16 @@ public final class CrystalAura extends Module implements Debuggable {
         }
         if (pendingHit == null || target != pendingHitTarget || pendingHitTick != ticks) return;
         LivingEntity le = pendingHitTarget;
+        TargetTrack.Landed landed = engine.track(le).ourHit(ticks, pendingHit, pendingSwordF, engine.latency);
+        // A hit that left them as they were starts nothing: their shield took it whole, or it fell in their hurt time
+        // (a weak tap right after a blast, with the charge the break used up). No knockback reaches them either way, so
+        // there is no lift for a crystal to catch, only a crystal (and often obsidian) spent at someone standing there.
+        // An axe on a shield still counts: it puts the shield down, and the blast then lands.
+        if (landed == TargetTrack.Landed.HURT_TIME || landed == TargetTrack.Landed.BLOCKED && !disablesShield(handItem())) {
+            dbg("hit", "target", le.getName().getString(), "f", pendingSwordF, "ignored", landed);
+            pendingHit = null;
+            return;
+        }
         // another hit on the same lift is the same knock-up: it keeps the one free block it already had
         boolean sameLift = le == hitTarget && ticks - hitTick <= hitWindow.intValue() && !le.onGround();
         if (!sameLift) freeBlockUsed = false;
@@ -748,7 +764,6 @@ public final class CrystalAura extends Module implements Debuggable {
         hitBreakSent = false;
         rememberOpponent(le); // where the knock-up puts them down is what the pearl back is measured from
         standDownUntil = -1; // your weapon hit: the crystal after it is the aura's again
-        engine.track(le).ourHit(ticks, pendingHit, pendingSwordF, engine.latency);
         dbg("hit", "target", le.getName().getString(), "sprint", pendingHit.sprintCharged(), "kb", pendingHit.knockbackLevel(),
                 "f", pendingSwordF);
         pendingHit = null;

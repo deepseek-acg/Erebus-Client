@@ -3,6 +3,7 @@ Erebus for Minecraft **1.21.11** (Fabric).
 **Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11. Requires Fabric Loader 0.20+ and Java 21. Open the dashboard with Right Shift.
 
 ### Fixed in 0.9.30
+- **Crystal Aura ignores hits that did nothing.** A hit their raised shield takes whole, or one in their hurt time (the weak tap after a blast, with your charge spent on the break), leaves the opponent standing with no knockback, yet it started a crystal (often an obsidian too) at them every time. Those now start nothing; an axe on a shield still counts. In a test against a bot holding its shield up, 11 blocked hits drew no crystal, and plain hits on open ground still got one crystal each (16 to 22 damage).
 - **Spear Swap works with Attribute Swap (lunge swap) on.** Attribute Swap runs first and took every full-bar click for a Lunge jab, so Spear Swap never got one. A click that would hit someone with your weapon, at its own reach or the spear's, now stays that hit, and only a click that reaches nobody is the lunge. In a test with both on, clicks at 3.9 blocks were sword hits (a jab and a dash into the target before) and clicks at 7 blocks still lunged.
 
 ### New in 0.9.29
