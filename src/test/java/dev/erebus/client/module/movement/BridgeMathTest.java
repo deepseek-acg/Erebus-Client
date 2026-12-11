@@ -139,10 +139,12 @@ class BridgeMathTest {
 
     /**
      * A Knockback I hit (0.7 out) comes to rest 0.12 past the end of the third block: held by the 0.15 that must be over
-     * it, but nothing to spare. The plan takes a fourth block and comes to rest with {@link BridgeMath#GOOD_MARGIN}.
+     * it, but nothing to spare. With a fourth block allowed, the plan finds a run one level up (on the bridge's top,
+     * then out) that catches earlier and comes to rest with {@link BridgeMath#GOOD_MARGIN}; with only three, it has to
+     * take the level run that ends on the edge.
      */
     @Test
-    void aRunOnTheEdgeGetsItsSpareBlock() {
+    void aRunThatWouldEndOnTheEdgeGetsABlockWithRoom() {
         Blocks w = bridge();
         BridgeMath.Body b = hit(0, 0.4, 0.7);
         BridgeMath.Plan tight = BridgeMath.plan(b, w, NOW, 3, 1.5, REACH, 40, 200, false);
@@ -150,18 +152,24 @@ class BridgeMathTest {
         assertEquals(3, tight.steps().size());
         double before = BridgeMath.margin(tight.flight(), b, w, tight.steps());
         assertTrue(before < BridgeMath.GOOD_MARGIN - 0.05, "margin " + before);
-        BridgeMath.Plan spare = BridgeMath.plan(b, w, NOW, 4, 1.5, REACH, 40, 200, true);
-        assertNotNull(spare);
-        assertEquals(4, spare.steps().size());
-        assertEquals(BridgeMath.GOOD_MARGIN, BridgeMath.margin(spare.flight(), b, w, spare.steps()), 1e-9);
-        BridgeMath.Step extra = spare.steps().get(3);
-        assertEquals(4, extra.z());
-        assertEquals(63, extra.y());
-        // the first three are the same run, at the same ticks
-        assertEquals(tight.steps(), spare.steps().subList(0, 3));
-        // it goes in before the player comes to rest on it, never into the hitbox
-        assertTrue(extra.tick() <= spare.flight().land(), "tick " + extra.tick());
-        assertFalse(BridgeMath.inside(spare.flight().at(extra.tick()), b, extra));
+        BridgeMath.Plan room = BridgeMath.plan(b, w, NOW, 4, 1.5, REACH, 40, 200, true);
+        assertNotNull(room);
+        assertEquals(4, room.steps().size());
+        assertEquals(BridgeMath.GOOD_MARGIN, BridgeMath.margin(room.flight(), b, w, room.steps()), 1e-9);
+        // the run starts on the bridge's top and goes out one level up, so the feet come down on it early
+        for (BridgeMath.Step s : room.steps()) assertEquals(64, s.y());
+        assertEquals(3, room.steps().get(3).z());
+        for (BridgeMath.Step s : room.steps()) {
+            assertTrue(BridgeMath.reaches(room.flight().at(s.tick()), b, s, REACH));
+            assertFalse(BridgeMath.inside(room.flight().at(s.tick()), b, s));
+            assertTrue(s.tick() <= room.flight().land(), "tick " + s.tick());
+        }
+        assertTrue(room.flight().land() > room.steps().get(3).tick());
+        // the whole hitbox is on the block at rest: 3.38 to 3.98 on the block from 3 to 4. Its leading edge is only
+        // 0.02 from the far edge, so the bridge guard, not the room, is what keeps the player on it there.
+        double rest = room.flight().at(room.flight().land())[2];
+        assertTrue(rest - b.halfWidth() > 3.0, "rest " + rest);
+        assertTrue(rest + b.halfWidth() < 4.0, "rest " + rest);
     }
 
     /** No room for a spare under Max blocks, or none needed: the fewest blocks that leave room, as before. */

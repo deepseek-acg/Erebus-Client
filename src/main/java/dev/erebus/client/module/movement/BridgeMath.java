@@ -577,9 +577,11 @@ public final class BridgeMath {
 
     /**
      * How close to a block the hitbox may be planned to come while it is placed: the forecast a few ticks ahead can be a
-     * little off (a frame late, a key the player pressed), and a block that would go into the hitbox is refused.
+     * little off (a frame late, a key the player pressed), and a block that would go into the hitbox is refused. The
+     * last block of a long run may only be clear by a few centimetres; the game checks the real box, so a plan this
+     * close is still worth trying.
      */
-    static final double CLEARANCE = 0.05;
+    static final double CLEARANCE = 0.02;
 
     /** Whether the hitbox with its feet at {@code at} comes within {@link #CLEARANCE} of the cell. */
     static boolean overlaps(double[] at, Body b, int x, int y, int z) {
