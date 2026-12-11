@@ -10,7 +10,7 @@ import net.minecraft.world.phys.Vec3;
 /**
  * The next step on the ground and whether it goes over an edge: for crouching on just the ticks it would, so that
  * vanilla's own edge back-off ({@code Player.maybeBackOffFromEdge}, on while crouched) stops you on the block, and you
- * walk at full speed the rest of the time. Used by Block Clutch's edge guard and by Auto Bridge.
+ * walk at full speed the rest of the time. Used by Block Clutch's bridge guard and by Auto Bridge.
  */
 final class Edges {
     /**

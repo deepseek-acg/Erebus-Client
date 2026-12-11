@@ -64,6 +64,13 @@ class BridgeMathTest {
         return b;
     }
 
+    /** A one-wide bridge along z at y 63, for jumps along it. */
+    private static Blocks bridgeAlongZ() {
+        Blocks b = new Blocks();
+        for (int z = -20; z <= 20; z++) b.add(0, 63, z);
+        return b;
+    }
+
     /** Standing on the bridge, just hit: the knockback's motion, the first tick's drag the block's (0.6 × 0.91). */
     private static BridgeMath.Body hit(double vx, double vy, double vz) {
         return new BridgeMath.Body(0.5, 64, 0.5, vx, vy, vz, G, HW, BridgeMath.HEIGHT, EYE, 0, true, 0.6 * 0.91, 0, 0);
@@ -88,16 +95,18 @@ class BridgeMathTest {
     }
 
     /**
-     * A sprint hit (0.7 out, 0.4 up) takes you about 3.8 blocks out before you are back down at the bridge's height: three
-     * blocks out from the bridge, each once you are past the face it goes on, catch you before you fall.
+     * A sprint hit (0.7 out, 0.4 up) takes you about 3.8 blocks out before you are back down at the bridge's height: a
+     * block out from the bridge a tick, each once you are past the face it goes on, and the fourth to stop you with room
+     * to spare instead of on the third block's edge.
      */
     @Test
-    void sprintHitIsCaughtByExtendingTheBridge() {
+    void sprintHitIsCaughtWithRoomToSpare() {
         Blocks w = bridge();
         BridgeMath.Body b = hit(0, 0.4, 0.7);
-        BridgeMath.Plan p = BridgeMath.plan(b, w, NOW, 4, 1.5, REACH, 40, 200);
+        BridgeMath.Plan p = BridgeMath.plan(b, w, NOW, 5, 1.5, REACH, 40, 200, true);
         assertNotNull(p);
-        assertEquals(3, p.steps().size());
+        assertEquals(4, p.steps().size());
+        assertEquals(BridgeMath.GOOD_MARGIN, BridgeMath.margin(p.flight(), b, w, p.steps()), 1e-9);
         for (BridgeMath.Step s : p.steps()) {
             assertEquals(0, s.x());
             assertTrue(s.y() == 63 || s.y() == 64, "y " + s.y());
@@ -106,8 +115,8 @@ class BridgeMathTest {
         }
         assertTrue(p.flight().lands());
         assertTrue(p.flight().fall() < 1.5);
-        assertTrue(p.flight().land() > p.steps().get(2).tick());
-        // staying at the bridge's height works too, the last block once you are past z 3
+        assertTrue(p.flight().land() > p.steps().get(p.steps().size() - 1).tick());
+        // staying at the bridge's height works too, the last block once you are past the one before
         BridgeMath.Plan level = BridgeMath.plan(b, new Blocks() {
             { solid.addAll(w.solid); }
 
@@ -115,12 +124,13 @@ class BridgeMathTest {
             public boolean empty(int x, int y, int z) {
                 return y == 63 && super.empty(x, y, z);
             }
-        }, NOW, 4, 1.5, REACH, 40, 200);
+        }, NOW, 5, 1.5, REACH, 40, 200, true);
         assertNotNull(level);
-        assertEquals(3, level.steps().size());
-        for (int j = 0; j < 3; j++) {
+        assertEquals(4, level.steps().size());
+        for (int j = 0; j < level.steps().size(); j++) {
             BridgeMath.Step s = level.steps().get(j);
             assertEquals(j + 1, s.z());
+            assertEquals(63, s.y());
             assertEquals(3, s.face()); // south, on the one before
             assertTrue(level.flight().at(s.tick())[2] > s.sz() + 1);
         }
@@ -129,71 +139,175 @@ class BridgeMathTest {
 
     /**
      * A Knockback I hit (0.7 out) comes to rest 0.12 past the end of the third block: held by the 0.15 that must be over
-     * it, but nothing to spare. With a spare block it places a fourth past it, in the first ticks of the slide (the eye only
-     * gets past the third block's outer face then), and comes to rest with room to spare.
+     * it, but nothing to spare. The plan takes a fourth block and comes to rest with {@link BridgeMath#GOOD_MARGIN}.
      */
     @Test
-    void aLandingOnTheEdgeGetsASpareBlock() {
+    void aRunOnTheEdgeGetsItsSpareBlock() {
         Blocks w = bridge();
         BridgeMath.Body b = hit(0, 0.4, 0.7);
-        BridgeMath.Plan tight = BridgeMath.plan(b, w, NOW, 4, 1.5, REACH, 40, 200, false);
+        BridgeMath.Plan tight = BridgeMath.plan(b, w, NOW, 3, 1.5, REACH, 40, 200, false);
         assertNotNull(tight);
         assertEquals(3, tight.steps().size());
-        assertTrue(BridgeMath.margin(tight.flight(), b, w, tight.steps()) < BridgeMath.MARGIN);
+        double before = BridgeMath.margin(tight.flight(), b, w, tight.steps());
+        assertTrue(before < BridgeMath.GOOD_MARGIN - 0.05, "margin " + before);
         BridgeMath.Plan spare = BridgeMath.plan(b, w, NOW, 4, 1.5, REACH, 40, 200, true);
         assertNotNull(spare);
         assertEquals(4, spare.steps().size());
-        assertEquals(BridgeMath.MARGIN, BridgeMath.margin(spare.flight(), b, w, spare.steps()), 1e-9);
+        assertEquals(BridgeMath.GOOD_MARGIN, BridgeMath.margin(spare.flight(), b, w, spare.steps()), 1e-9);
         BridgeMath.Step extra = spare.steps().get(3);
         assertEquals(4, extra.z());
         assertEquals(63, extra.y());
-        assertTrue(extra.tick() <= spare.flight().touch() + BridgeMath.SPARE_TICKS);
         // the first three are the same run, at the same ticks
         assertEquals(tight.steps(), spare.steps().subList(0, 3));
-        // never into the hitbox where the player is when it goes in
+        // it goes in before the player comes to rest on it, never into the hitbox
+        assertTrue(extra.tick() <= spare.flight().land(), "tick " + extra.tick());
         assertFalse(BridgeMath.inside(spare.flight().at(extra.tick()), b, extra));
     }
 
-    /** No room for a spare under Max blocks, or none needed: the shortest run as before. */
+    /** No room for a spare under Max blocks, or none needed: the fewest blocks that leave room, as before. */
     @Test
-    void noSpareBlockPastMaxBlocksOrWhereThereIsRoom() {
+    void noExtraBlockPastMaxBlocksOrWhereThereIsRoom() {
         Blocks w = bridge();
         assertEquals(3, BridgeMath.plan(hit(0, 0.4, 0.7), w, NOW, 3, 1.5, REACH, 40, 200, true).steps().size());
         BridgeMath.Body plain = hit(0, 0.4, 0.4);
-        BridgeMath.Plan p = BridgeMath.plan(plain, w, NOW, 4, 1.5, REACH, 40, 200, true);
-        assertEquals(BridgeMath.plan(plain, w, NOW, 4, 1.5, REACH, 40, 200, false).steps(), p.steps());
-        assertEquals(BridgeMath.MARGIN, BridgeMath.margin(p.flight(), plain, w, p.steps()), 1e-9);
+        BridgeMath.Plan p = BridgeMath.plan(plain, w, NOW, 5, 1.5, REACH, 40, 200, true);
+        assertEquals(BridgeMath.plan(plain, w, NOW, 5, 1.5, REACH, 40, 200, false).steps(), p.steps());
+        assertEquals(BridgeMath.GOOD_MARGIN, BridgeMath.margin(p.flight(), plain, w, p.steps()), 1e-9);
     }
 
-    /** With the run already down and the player sliding to the edge of it, the spare block comes on its own. */
+    /** With the run already down and the player sliding to its edge, the spare block comes on its own. */
     @Test
     void aRunThatIsDownGetsItsSpareBlock() {
         Blocks w = bridge().add(0, 63, 1).add(0, 63, 2).add(0, 63, 3);
         // just touched down on the third block, sliding outwards (from the Knockback I flight)
         BridgeMath.Body b = new BridgeMath.Body(0.5, 64, 3.79, 0, -0.0784, 0.149, G, HW, BridgeMath.HEIGHT, EYE, 0, true,
                 0.6 * 0.91, 0, 0);
-        BridgeMath.Plan pad = BridgeMath.pad(b, w, NOW, 1.5, REACH, 200);
+        BridgeMath.Plan pad = BridgeMath.pad(b, w, NOW, 1.5, REACH, 200, 5);
         assertNotNull(pad);
         assertEquals(1, pad.steps().size());
         assertEquals(4, pad.first().z());
         // the tick the eye is past the third block's outer face, sliding slowly now: the click goes now
         BridgeMath.Body edge = new BridgeMath.Body(0.5, 64, 4.023, 0, -0.0784, 0.0444, G, HW, BridgeMath.HEIGHT, EYE, 0, true,
                 0.6 * 0.91, 0, 0);
-        BridgeMath.Plan now = BridgeMath.pad(edge, w, NOW, 1.5, REACH, 200);
+        BridgeMath.Plan now = BridgeMath.pad(edge, w, NOW, 1.5, REACH, 200, 5);
         assertNotNull(now);
         assertEquals(0, now.first().tick());
-        // already standing in the middle of a block: nothing more
+        // already standing with room: nothing more
         BridgeMath.Body still = new BridgeMath.Body(0.5, 64, 2.5, 0, -0.0784, 0, G, HW, BridgeMath.HEIGHT, EYE, 0, true,
                 0.6 * 0.91, 0, 0);
-        assertNull(BridgeMath.pad(still, w, NOW, 1.5, REACH, 200));
+        assertNull(BridgeMath.pad(still, w, NOW, 1.5, REACH, 200, 5));
+        // once the fourth is down too, the room is there and the padding stops
+        Blocks with = bridge().add(0, 63, 1).add(0, 63, 2).add(0, 63, 3).add(0, 63, 4);
+        BridgeMath.Body rest = new BridgeMath.Body(0.5, 64, 4.116, 0, -0.0784, 0, G, HW, BridgeMath.HEIGHT, EYE, 0, true,
+                0.6 * 0.91, 0, 0);
+        assertNull(BridgeMath.pad(rest, with, NOW, 1.5, REACH, 200, 5));
+        assertEquals(BridgeMath.GOOD_MARGIN, BridgeMath.margin(BridgeMath.fly(rest, with, List.of(), 200), rest, with,
+                List.of()), 1e-9);
     }
 
-    /** A plain hit (0.4 out) lands closer: fewer blocks. */
+    /** Over the void a knock of 0.5, 0.7 or 0.9 blocks a tick ends with room to spare, not on the edge. */
+    @Test
+    void anyKnockComesToRestWithRoomToSpare() {
+        for (double vz : new double[]{0.5, 0.7, 0.9}) {
+            Blocks w = bridge();
+            BridgeMath.Body b = hit(0, 0.4, vz);
+            BridgeMath.Plan p = BridgeMath.plan(b, w, NOW, 5, 1.5, REACH, 40, 200, true);
+            assertNotNull(p, "vz " + vz);
+            double m = BridgeMath.margin(p.flight(), b, w, p.steps());
+            assertTrue(m >= BridgeMath.GOOD_MARGIN - 1.0E-9, "vz " + vz + ": margin " + m);
+        }
+    }
+
+    /** A landing on solid ground has all the room it needs: no extra block is ever planned. */
+    @Test
+    void solidGroundNeedsNoExtraBlock() {
+        Blocks w = new Blocks();
+        for (int x = -20; x <= 20; x++) for (int z = -20; z <= 20; z++) w.add(x, 60, z);
+        BridgeMath.Body b = new BridgeMath.Body(0.5, 61, 0.5, 0, -0.0784, 0, G, HW, BridgeMath.HEIGHT, EYE, 0, true,
+                0.6 * 0.91, 0, 0);
+        BridgeMath.Flight f = BridgeMath.fly(b, w, List.of(), 200);
+        assertTrue(BridgeMath.holds(f, b, w, List.of()));
+        assertEquals(BridgeMath.GOOD_MARGIN, BridgeMath.margin(f, b, w, List.of()), 1e-9);
+        assertNull(BridgeMath.pad(b, w, NOW, 1.5, REACH, 200, 5));
+    }
+
+    /** A walking jump along a one-wide bridge comes down on it, further along. */
+    @Test
+    void aJumpAlongTheBridgeLandsOnIt() {
+        Blocks w = bridgeAlongZ();
+        BridgeMath.Body stand = new BridgeMath.Body(0.5, 64, 0.5, 0, 0, 0.216, G, HW, BridgeMath.HEIGHT, EYE, 0, true,
+                0.6 * 0.91, 0, 0);
+        BridgeMath.Flight f = BridgeMath.fly(BridgeMath.jump(stand, 1, 0, 0, false, 0.1, 0.02, 0.42), w, List.of(), 200);
+        assertTrue(f.lands());
+        assertEquals(64, f.at(f.land())[1], 1e-9);
+        assertTrue(f.at(f.land())[2] > 2, "rest " + f.at(f.land())[2]);
+    }
+
+    /** A jump straight up comes back down where it started. */
+    @Test
+    void aJumpInPlaceLandsWhereItStarted() {
+        Blocks w = bridgeAlongZ();
+        BridgeMath.Body stand = new BridgeMath.Body(0.5, 64, 0.5, 0, 0, 0, G, HW, BridgeMath.HEIGHT, EYE, 0, true,
+                0.6 * 0.91, 0, 0);
+        BridgeMath.Flight f = BridgeMath.fly(BridgeMath.jump(stand, 0, 0, 0, false, 0.1, 0.02, 0.42), w, List.of(), 200);
+        assertTrue(f.lands());
+        assertEquals(0.5, f.at(f.land())[2], 1e-9);
+        assertTrue(f.at(4)[1] > 65, "about a block and a quarter up");
+    }
+
+    /** A sprint jump off the end of a bridge misses it, and a run of blocks catches it on the way down. */
+    @Test
+    void aSprintJumpOffTheEndIsCaughtOnBlocks() {
+        Blocks w = bridgeAlongZ();
+        BridgeMath.Body stand = new BridgeMath.Body(0.5, 64, 20.5, 0, 0, 0.216, G, HW, BridgeMath.HEIGHT, EYE, 0, true,
+                0.6 * 0.91, 0, 0);
+        BridgeMath.Body jump = BridgeMath.jump(stand, 1, 0, 0, true, 0.13, 0.026, 0.42);
+        assertFalse(BridgeMath.fly(jump, w, List.of(), 200).lands(), "the jump misses the bridge");
+        BridgeMath.Plan p = BridgeMath.plan(jump, w, NOW, 5, 1.5, REACH, 40, 200, true);
+        assertNotNull(p);
+        assertTrue(p.flight().lands());
+        assertTrue(BridgeMath.holds(p.flight(), jump, w, p.steps()));
+        assertEquals(24, p.steps().get(p.steps().size() - 1).z());
+    }
+
+    /**
+     * A jump flies over the blocks instead of onto them: it lands with less than {@link BridgeMath#GOOD_MARGIN}, because
+     * a block can only be placed once the eye is past its face and the jump crosses the last face only as it lands. The
+     * block past the run still goes in while the player slides out over it (the hitbox is above the cell, touching its
+     * top), which gives the room back.
+     */
+    @Test
+    void aJumpLandingStillSlidingGetsTheBlockPastIt() {
+        Blocks w = bridgeAlongZ();
+        BridgeMath.Body stand = new BridgeMath.Body(0.5, 64, 20.5, 0, 0, 0.216, G, HW, BridgeMath.HEIGHT, EYE, 0, true,
+                0.6 * 0.91, 0, 0);
+        BridgeMath.Body jump = BridgeMath.jump(stand, 1, 0, 0, true, 0.13, 0.026, 0.42);
+        BridgeMath.Plan p = BridgeMath.plan(jump, w, NOW, 5, 1.5, REACH, 40, 200, true);
+        assertNotNull(p);
+        double over = BridgeMath.margin(p.flight(), jump, w, p.steps());
+        assertTrue(over < BridgeMath.GOOD_MARGIN, "the jump overflies the run: margin " + over);
+        // the run it laid, with the player sliding out over the last block, still moving
+        Blocks with = bridgeAlongZ();
+        for (BridgeMath.Step s : p.steps()) with.add(s.x(), s.y(), s.z());
+        BridgeMath.Body sliding = new BridgeMath.Body(0.5, 64, 24.9, 0, -0.0784, 0.1, G, HW, BridgeMath.HEIGHT, EYE, 0,
+                true, 0.6 * 0.91, 0, 0);
+        BridgeMath.Plan pad = BridgeMath.pad(sliding, with, NOW, 1.5, REACH, 200, 2);
+        assertNotNull(pad, "the block past the run goes in as the eye passes its face");
+        assertEquals(1, pad.steps().size());
+        assertEquals(25, pad.first().z());
+        assertTrue(pad.first().tick() <= BridgeMath.SPARE_TICKS, "tick " + pad.first().tick());
+        Blocks done = bridgeAlongZ();
+        for (BridgeMath.Step s : p.steps()) done.add(s.x(), s.y(), s.z());
+        done.add(0, 63, 25);
+        assertEquals(BridgeMath.GOOD_MARGIN, BridgeMath.margin(pad.flight(), sliding, done, pad.steps()), 1e-9);
+    }
+
+    /** A plain hit (0.4 out) lands closer: fewer blocks than a sprint hit. */
     @Test
     void plainHitNeedsFewerBlocks() {
-        BridgeMath.Plan p = BridgeMath.plan(hit(0, 0.4, 0.4), bridge(), NOW, 4, 1.5, REACH, 40, 200);
+        BridgeMath.Plan p = BridgeMath.plan(hit(0, 0.4, 0.4), bridge(), NOW, 5, 1.5, REACH, 40, 200);
         assertNotNull(p);
-        assertTrue(p.steps().size() <= 2, "blocks: " + p.steps().size());
+        assertTrue(p.steps().size() <= 3, "blocks: " + p.steps().size());
     }
 
     /** The camera too slow to get there in time: no plan. */

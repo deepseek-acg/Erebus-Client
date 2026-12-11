@@ -111,7 +111,11 @@ public final class ConfigManager {
             }
             if (!o.has(key) || !o.get(key).isJsonObject()) continue;
             JsonObject j = o.getAsJsonObject(key);
-            if (j.has("settings") && j.get("settings").isJsonObject()) loadSettings(m.settings(), j.getAsJsonObject("settings"));
+            if (j.has("settings") && j.get("settings").isJsonObject()) {
+                JsonObject settings = j.getAsJsonObject("settings");
+                m.migrateSettings(settings); // an older version's defaults or names, before they are read
+                loadSettings(m.settings(), settings);
+            }
             if (j.has("keybind")) m.keybind.fromJson(j.get("keybind"));
             saved.put(m, bool(j, "enabled", m.defaultEnabled()));
             loaded.add(m.name);

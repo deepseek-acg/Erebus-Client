@@ -28,7 +28,7 @@ public final class Modules {
         modules.register(new dev.erebus.client.module.combat.AutoSafeAnchor());
         modules.register(new dev.erebus.client.module.combat.AnchorAura());
         modules.register(new dev.erebus.client.module.movement.BlockClutch()); // before Auto Clutch: staying on the bridge beats any landing
-        modules.register(new dev.erebus.client.module.movement.AutoBridge()); // after Block Clutch: its edge guard gives way to it
+        modules.register(new dev.erebus.client.module.movement.AutoBridge()); // after Block Clutch: its bridge guard gives way to it
         modules.register(new dev.erebus.client.module.movement.AutoClutch()); // first of the defences: a fall that would kill can't wait for the hands
         modules.register(new dev.erebus.client.module.combat.CrystalGuard()); // before Crystal Aura: a defence claims the hands first
         modules.register(new dev.erebus.client.module.combat.AutoShield()); // a defence too: it claims the hands before the attacking modules

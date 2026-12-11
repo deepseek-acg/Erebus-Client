@@ -192,8 +192,10 @@ public final class BridgeMath {
     }
 
     /**
-     * The best run of at most {@code maxBlocks} that catches the player with a fall under {@code okFall}: the fewest
-     * blocks, then the shortest fall, then the earliest landing. Null if none does.
+     * The best run of at most {@code maxBlocks} that catches the player with a fall under {@code okFall}. A run that
+     * leaves {@link #GOOD_MARGIN} to spare beats any run that doesn't, however many blocks it takes, since a landing
+     * short of that is one the player can step or slide off; of those, the fewest blocks, then the shortest fall, then
+     * the earliest landing. With none that good, the one that leaves the most room. Null if no run lands.
      *
      * @param horizon how many ticks of the flight to look for cells under
      * @param reach   block reach from the eye, to the nearest point of the face each block is clicked on
@@ -203,8 +205,8 @@ public final class BridgeMath {
     }
 
     /**
-     * {@link #plan(Body, World, Turn, int, double, double, int, int)}, and with {@code spare} a block more where the best
-     * run leaves less than {@link #MARGIN} to spare (see {@link #widen}).
+     * {@link #plan(Body, World, Turn, int, double, double, int, int)}, and with {@code spare} up to {@link #MAX_SPARES}
+     * blocks more where the best run leaves less than {@link #GOOD_MARGIN} to spare (see {@link #widen}).
      */
     public static Plan plan(Body b, World w, Turn turn, int maxBlocks, double okFall, double reach, int horizon, int maxTicks,
                             boolean spare) {
@@ -221,7 +223,7 @@ public final class BridgeMath {
             for (List<int[]> run : runs(w, cx, cy, cz, maxBlocks)) {
                 Plan p = time(b, w, turn, turns, run, reach, maxTicks, now);
                 if (p == null || p.flight().fall() >= okFall) continue;
-                double score = p.steps().size() * 1000 + p.flight().fall() * 10 + p.flight().land();
+                double score = score(p, b, w);
                 if (score < bestScore) {
                     bestScore = score;
                     best = p;
@@ -229,36 +231,53 @@ public final class BridgeMath {
             }
         }
         if (spare && best != null && best.steps().size() < maxBlocks) {
-            best = widen(best, b, w, turn, turns, okFall, reach, maxTicks);
+            best = widen(best, b, w, turn, turns, okFall, reach, maxTicks, maxBlocks);
         }
         return best;
     }
 
     /**
-     * How far past where the flight comes to rest is too little to spare: a landing that would no longer hold this much
-     * further along the way it was going (the forecast a little off, a frame late, a lagging server) gets another block.
+     * How good a run is: lower is better. Any run that leaves {@link #GOOD_MARGIN} beats any that doesn't, however many
+     * blocks it takes; among those, the fewest blocks, then the shortest fall, then the earliest landing. A run without
+     * that much room is rated by the room it does leave, then by its blocks.
      */
-    public static final double MARGIN = 0.3;
-    /** Ticks after touching down the spare block may still go in. */
+    private static double score(Plan p, Body b, World w) {
+        double m = margin(p.flight(), b, w, p.steps());
+        double fall = p.flight().fall(), land = p.flight().land();
+        if (m >= GOOD_MARGIN) return p.steps().size() * 1000 + fall * 10 + land;
+        return 1_000_000 - m * 1000 + p.steps().size() + fall * 0.01;
+    }
+
+    /**
+     * The room a landing should leave to spare: how much further the player could still go the way they were going and
+     * stop on blocks. Less than this is a landing on the edge, where a key pressed a moment later, a slide the forecast
+     * missed or a small nudge drops them into the void.
+     */
+    public static final double GOOD_MARGIN = 0.45;
+    /** Ticks after touching down a spare block may still go in. */
     public static final int SPARE_TICKS = 3;
+    /** Blocks the spare step may add, one at a time, while each leaves more room. */
+    public static final int MAX_SPARES = 2;
+    /** The least a spare block must add to the room to be worth placing. */
+    private static final double SPARE_GAIN = 0.05;
 
     /**
      * How far past where it comes to rest the player could still end up, the way they were going, and stop on what they
-     * land on all the same ({@link #HOLD} in from the sides): up to {@link #MARGIN}, in steps of 0.05. 0 for a flight that
-     * doesn't land, {@link #MARGIN} for one that comes straight down.
+     * land on all the same ({@link #HOLD} in from the sides): up to {@link #GOOD_MARGIN}, in steps of 0.05. 0 for a
+     * flight that doesn't land, {@link #GOOD_MARGIN} for one that comes straight down.
      */
     public static double margin(Flight f, Body b, World w, List<Step> placed) {
         if (!f.lands()) return 0;
         double[] dir = travel(f);
-        if (dir == null) return MARGIN;
+        if (dir == null) return GOOD_MARGIN;
         double[] c = f.path()[f.land()];
         double m = 0;
-        for (int i = 1; i <= Math.round(MARGIN / 0.05); i++) {
+        for (int i = 1; i <= Math.round(GOOD_MARGIN / 0.05); i++) {
             double d = i * 0.05;
             if (!holdsAt(c[0] + dir[0] * d, c[1], c[2] + dir[1] * d, b, w, placed)) return m;
             m = d;
         }
-        return MARGIN;
+        return GOOD_MARGIN;
     }
 
     /**
@@ -280,20 +299,38 @@ public final class BridgeMath {
     }
 
     /**
-     * The best run with one block more, past the block the flight comes to rest on, the way it was going: if it leaves
-     * more to spare. The block goes on the side of that block (one of the run, or the bridge itself), timed like the
-     * rest, so it never goes into the hitbox or after it can be reached.
+     * The best run with up to {@link #MAX_SPARES} blocks more, each past the block the flight comes to rest on, the way
+     * it was going, while it leaves more room and Max blocks allows it. Each block goes on the side of that block (one
+     * of the run, or the bridge itself), timed like the rest, so it never goes into the hitbox or after it can be
+     * reached.
      */
-    static Plan widen(Plan p, Body b, World w, Turn turn, Map<Long, Integer> turns, double okFall, double reach, int maxTicks) {
+    static Plan widen(Plan p, Body b, World w, Turn turn, Map<Long, Integer> turns, double okFall, double reach,
+                      int maxTicks, int maxBlocks) {
+        Plan best = p;
+        double have = margin(best.flight(), b, w, best.steps());
+        for (int i = 0; i < MAX_SPARES && best.steps().size() < maxBlocks && have < GOOD_MARGIN; i++) {
+            Plan q = widenOnce(best, b, w, turn, turns, okFall, reach, maxTicks);
+            if (q == best) break;
+            double m = margin(q.flight(), b, w, q.steps());
+            if (m < have + SPARE_GAIN) break;
+            best = q;
+            have = m;
+        }
+        return best;
+    }
+
+    /** One block more, if it leaves more room (see {@link #widen}). */
+    private static Plan widenOnce(Plan p, Body b, World w, Turn turn, Map<Long, Integer> turns, double okFall,
+                                  double reach, int maxTicks) {
         double have = margin(p.flight(), b, w, p.steps());
-        if (have >= MARGIN) return p;
+        if (have >= GOOD_MARGIN) return p;
         double[] dir = travel(p.flight());
         int[] on = restingOn(p.flight(), b, w, p.steps(), dir);
         if (dir == null || on == null) return p;
         List<int[]> run = new ArrayList<>();
         for (Step s : p.steps()) run.add(new int[]{s.x(), s.y(), s.z(), s.sx(), s.sy(), s.sz(), s.face()});
         Plan best = p;
-        double bestMargin = have + 0.05; // worth a block only if it gains something
+        double bestMargin = have + SPARE_GAIN; // worth a block only if it gains something
         for (int[] extra : beyond(w, on, dir, p.steps())) {
             List<int[]> more = new ArrayList<>(run);
             more.add(extra);
@@ -313,14 +350,16 @@ public final class BridgeMath {
     }
 
     /**
-     * One block more for a run that is already down: past the block the player will come to rest on, if the landing
-     * leaves less than {@link #MARGIN} to spare and the block leaves more. Null if it needn't or can't.
+     * Blocks more for a run that is already down: past the block the player will come to rest on, if the landing leaves
+     * less than {@link #GOOD_MARGIN} to spare and each block leaves more. Null if it needn't or can't.
+     *
+     * @param maxBlocks how many blocks the catch may still place
      */
-    public static Plan pad(Body b, World w, Turn turn, double okFall, double reach, int maxTicks) {
+    public static Plan pad(Body b, World w, Turn turn, double okFall, double reach, int maxTicks, int maxBlocks) {
         Flight now = fly(b, w, List.of(), maxTicks);
         if (!holds(now, b, w, List.of())) return null;
         Plan p = new Plan(List.of(), now);
-        Plan q = widen(p, b, w, turn, new HashMap<>(), okFall, reach, maxTicks);
+        Plan q = widen(p, b, w, turn, new HashMap<>(), okFall, reach, maxTicks, maxBlocks);
         return q == p ? null : q;
     }
 
@@ -559,6 +598,43 @@ public final class BridgeMath {
         return at[0] - hw < s.x() + 1 - 1.0E-7 && at[0] + hw > s.x() + 1.0E-7
                 && at[1] < s.y() + 1 - 1.0E-7 && at[1] + b.height() > s.y() + 1.0E-7
                 && at[2] - hw < s.z() + 1 - 1.0E-7 && at[2] + hw > s.z() + 1.0E-7;
+    }
+
+    /**
+     * The body at the take-off of a jump from the ground: the game's jump power up, this tick's input push at the
+     * ground's speed and a sprint's boost along the view folded into the motion, and the air's push to come while a key
+     * is held. The jump tick still moves with the ground's friction (the player leaves on it), so the body is marked on
+     * the ground: {@link #fly} then takes that friction for the first tick and the air's drag after it. Kept to plain
+     * arithmetic: this class carries no game state.
+     *
+     * <p>The push is taken as if the keys stay held: a forecast a little further out than the jump really goes is one a
+     * catch leaves more room on, never one that comes up short.
+     */
+    public static Body jump(Body b, float forward, float strafe, float yaw, boolean sprinting, double groundSpeed,
+                            double airSpeed, double jumpPower) {
+        // KeyboardInput normalises the key vector, so a diagonal is no faster than a straight line (see Edges.push)
+        double len = Math.sqrt(forward * forward + strafe * strafe);
+        double vx = b.vx(), vz = b.vz();
+        if (len >= 1.0E-4) {
+            double sx = strafe / len * groundSpeed, sz = forward / len * groundSpeed;
+            double rad = Math.toRadians(yaw), sin = Math.sin(rad), cos = Math.cos(rad);
+            vx += sx * cos - sz * sin;
+            vz += sz * cos + sx * sin;
+        }
+        if (sprinting) { // LivingEntity.jumpFromGround: the boost goes along the view
+            double rad = Math.toRadians(yaw);
+            vx -= Math.sin(rad) * 0.2;
+            vz += Math.cos(rad) * 0.2;
+        }
+        double ax = 0, az = 0;
+        if (len >= 1.0E-4) {
+            double sx = strafe / len * airSpeed, sz = forward / len * airSpeed;
+            double rad = Math.toRadians(yaw), sin = Math.sin(rad), cos = Math.cos(rad);
+            ax = sx * cos - sz * sin;
+            az = sz * cos + sx * sin;
+        }
+        return new Body(b.x(), b.y(), b.z(), vx, jumpPower, vz, b.gravity(), b.halfWidth(), b.height(), b.eye(),
+                b.fallSoFar(), true, b.groundDrag(), ax, az);
     }
 
     /** Whether the eye with the feet at {@code at} faces the support's face and is within reach of it. */
