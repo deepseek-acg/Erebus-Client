@@ -521,11 +521,12 @@ went off. Every part of it can be tuned:
 | Render | Outline the anchor and shield spots while it runs, with their colors. |
 
 Auto Safe Anchor adds using an anchor you're looking at, and two ways to use a held key:
-- **Spam while held** (on by default): hold the key past **Hold time** (4 ticks) and it places and
-  blows up anchors where you look, back to back, with **Repeat delay** between them, until you let go.
-  These anchors get no shield, and **Anti suicide is ignored**, so the blasts can kill you. A tap still
-  runs one shielded, checked anchor: when its shield step comes up while the key is still down, it waits
-  up to Hold time to see whether you let go. An anchor that's already charging when you let go is still
+- **Spam while held** (on by default): keep the key down and, once the first anchor is done, it places
+  and blows up anchors where you look, back to back, with **Repeat delay** between them, until you let go.
+  These anchors get no shield, and **Anti suicide is ignored**, so the blasts can kill you. The first
+  anchor of every press is shielded and checked however long the key is down, so a tap that runs a bit
+  long (or that a laggy client sees as a hold) never loses its shield, and a tap no longer waits for
+  you to let go before shielding. An anchor that's already charging when you let go is still
   detonated, rather than left charged in front of you. A failure (looking at the sky, knocked into the
   air) is retried on the next anchor, the first one included, and its warning is shown once. Running out of anchors or glowstone
   ends the spam.
@@ -535,6 +536,13 @@ Auto Safe Anchor adds using an anchor you're looking at, and two ways to use a h
   above**, 20°) gives the spot up there and then, and the look back is skipped for that run, so the
   camera stays where you flicked it instead of being dragged back to where you started. Turning towards
   the anchor doesn't count.
+
+While you move, a block can slip out from under the crosshair as fast as the camera reaches it:
+strafing circles you around an anchor at your feet. A target that slips away is re-aimed at the
+middle of its face, which outlasts a tick of movement, rather than at the edge nearest your view.
+A target that the crosshair still never reaches after 10 tries in a row is given up: the shield tries
+its next spot, and the other steps cancel. Your camera is let go then, not held until the 4-second
+timeout.
 
 An anchor above your feet is detonated without a shield, however far to the side: the
 shield search is skipped for it. A shield is also never placed where it would sit in the only view

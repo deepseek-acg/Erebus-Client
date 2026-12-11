@@ -211,6 +211,19 @@ public abstract class AnchorSequence extends Module implements Debuggable {
     private Crosshair.Aim aim;
     private BlockPos aimBlock;
     private Direction aimFace;
+    /**
+     * Times in a row the view for the same target had to be solved again because the last one stopped landing, with
+     * the crosshair never reaching the target in between. A target the crosshair lands on and slips off again (circling
+     * a block close by) is still being reached and keeps its chase.
+     */
+    private int chaseTicks;
+    /**
+     * How many times in a row a target may slip out from under its view, without the crosshair reaching it, before it
+     * is given up. Moving (a strafe circles you round a block at your feet at ~12° a tick) could keep a target running
+     * ahead of the camera; this stops such a chase from holding the camera until the sequence times out four seconds
+     * later.
+     */
+    static final int CHASE_LIMIT = 10;
 
     protected AnchorSequence(String name, String description, Category category) {
         super(name, description, category);
@@ -354,11 +367,6 @@ public abstract class AnchorSequence extends Module implements Debuggable {
         return true;
     }
 
-    /** True to hold the sequence at the shield decision for now (it asks again next tick); subclasses may wait for input. */
-    protected boolean holdShieldDecision() {
-        return false;
-    }
-
     /** True to run this sequence with no shield and no Anti suicide check (asked once the shield decision is due). */
     protected boolean reckless() {
         return false;
@@ -409,6 +417,7 @@ public abstract class AnchorSequence extends Module implements Debuggable {
         shieldCheckWaits = 0;
         failedShields.clear();
         aim = null;
+        chaseTicks = 0;
     }
 
     /**
@@ -605,7 +614,6 @@ public abstract class AnchorSequence extends Module implements Debuggable {
                             return;
                         }
                     }
-                    if (holdShieldDecision()) return; // asked again next tick
                     if (reckless() || !shieldHelps() || !needsShield()) {
                         trace.add("no shield: " + (reckless() ? "spamming (key held)" : !shieldHelps() ? "anchor above your feet" : "the blast wouldn't reach you"));
                         stage = Stage.DETONATE;
@@ -806,10 +814,24 @@ public abstract class AnchorSequence extends Module implements Debuggable {
             swapTick = ticksRunning;
         }
         boolean onIt = Crosshair.hits(Crosshair.current(), block, face);
+        if (onIt) chaseTicks = 0;
         if (!onIt || MouseSim.overshooting()) {
             boolean sameTarget = block.equals(aimBlock) && face == aimFace;
             if (aim == null || !sameTarget || !Crosshair.hits(aim.yaw(), aim.pitch(), block, face)) {
-                aim = Crosshair.solve(block, face, aimMode(), edgeMargin.get());
+                // the same target whose view stopped landing: the player moved. The nearest point is on the edge
+                // closest to the view, so the next tick of movement takes it off the face again and the camera chases
+                // the edge round; the middle of the face survives that tick
+                boolean chasing = sameTarget && aim != null;
+                chaseTicks = chasing ? chaseTicks + 1 : 0;
+                if (chaseTicks > CHASE_LIMIT) {
+                    chaseTicks = 0;
+                    aim = null;
+                    if (MouseSim.active() && !MouseSim.returning()) MouseSim.stop();
+                    trace.add("gave up " + stage.name().toLowerCase(java.util.Locale.ROOT).replace('_', ' ')
+                            + ": it kept slipping out from under the crosshair (tick " + ticksRunning + ")");
+                    return Action.REFUSED;
+                }
+                aim = Crosshair.solve(block, face, chasing ? Crosshair.AimPoint.CENTER : aimMode(), edgeMargin.get());
                 aimBlock = block;
                 aimFace = face;
             }
@@ -851,6 +873,7 @@ public abstract class AnchorSequence extends Module implements Debuggable {
         trace.add("click " + stage.name().toLowerCase(java.util.Locale.ROOT).replace('_', ' ') + " on tick " + ticksRunning
                 + (sneaking ? ", crouched" : ""));
         aim = null;
+        chaseTicks = 0;
         return Action.CLICKED;
     }
 
