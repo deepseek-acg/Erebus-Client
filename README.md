@@ -390,6 +390,7 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 | Auto Sprint | Movement | Holds the sprint key for you, so you sprint whenever the game lets you. Works with toggle sprint; optional food saver and swim switch. |
 | Elytra Fly | Movement | Flies your elytra to a goal, around an area or along a path planned on the map (M), holding a height over the ground, firing fireworks from your hotbar, and turning the camera through your own mouse settings in one smooth, eased turn. |
 | Auto Clutch | Movement | Saves you from fall damage with what's in your hotbar: a water bucket (picked back up), powder snow, a slime block, a wind charge bursting under you, a hay bale or honey block, or an ender pearl thrown down when nothing else can work. Follows your fall to the ground, acts on falls past the damage you set (**Min damage**) or any that would kill you, and uses real input: number keys, a visible turn of the camera and use clicks. |
+| Auto Bridge | Movement | Ninja bridges for you when you bridge normally: walk backwards off a bridge looking down with blocks in hand, and it crouches only on the tick you'd step off the edge and places the next block, so you move at full speed instead of crouched. Real input: the crouch key and use clicks. |
 | Block Clutch | Movement | Catches you on blocks when you're knocked off a bridge towards the void or a long drop, or jump off into the void yourself: turns round and places blocks out from the bridge under where you're flying, one a tick, timed to your flight, the way a block clutch is done by hand. Real input: number keys, a visible turn of the camera and use clicks. |
 | XP Optimizer | Player | Throws experience bottles with a human click rhythm (wandering click speed, Gaussian jitter) and stops as soon as the XP on its way will finish repairing your mending gear. Hold right-click, or bind it to throw until repaired and turn off. |
 | Auto Totem | Combat | Keeps a totem in your offhand with a random, ping-adjusted delay, by real key presses and cursor moves; Smart mode reacts to crystals, anchors, beds, falls and maces, not just low health. Ported from Nyx. |
@@ -466,7 +467,7 @@ test. The HUD's module list is rebuilt once a tick instead of every frame.
 ## Combat modules and simulated input
 
 Auto Safe Anchor, Anchor Aura, Crystal Aura, Crystal Guard, Auto Pearl, Auto Pearl Catch, Auto Hit Crystal, Auto Pot, Anti D-Tap, Aim Assist, Aim Lock, Trigger Bot, Auto P Crit, Auto Mace, Auto Stun Slam, Auto Shield, Attribute Swap, Spear Swap, Wind Jump, W Tap,
-Auto Clicker, Hit Select, Auto Sprint, Auto Clutch and Block Clutch never build
+Auto Clicker, Hit Select, Auto Sprint, Auto Clutch, Block Clutch and Auto Bridge never build
 interactions or packets themselves. Almost everything they do is simulated input that the game then handles exactly like a
 player's:
 
@@ -2267,11 +2268,16 @@ it under where you're flying, before you're below it.
 - **The blocks.** A full solid block from your hotbar: the one in hand first, then the biggest stack. Not sand, gravel
   or concrete powder (they fall), slime or ice (you'd bounce or slide off), magma or TNT.
 - **Your keys.** **Let go of movement** (on) lets go of the movement keys while it places, so you fly the way it
-  planned, and keeps them up until you've landed. **Crouch to land** (on) holds crouch once the last block is down until
-  you've stopped sliding on it. Both go back to
-  what you hold afterwards, and the camera and slot go back too (**Look back**, **Swap back**). A movement key you were
-  still holding into the fall stays up after a catch until you let go of it and press it again: with the view turned
-  back to where you were going, it would walk you straight off the new blocks.
+  planned. Once the last block is down, the keys, camera and slot (**Look back**, **Swap back**) go back as soon as the
+  keys you're holding would still land you on the new blocks, and at the latest when you touch down. Keys you hold work
+  straight away; you don't have to press them again.
+- **Edge guard.** For 3 seconds after a catch (**Edge guard**, 0 to 10, 0 turns it off) it presses crouch on just the
+  ticks your next step on the ground would take you off an edge with a drop of Min fall or the void below. Crouched,
+  vanilla's edge stop holds you on the block, so neither the slide after landing nor a key held the wrong way (with the
+  view turned back, the key you held into the fall points at the void) walks you off. Every other tick crouch is as you
+  hold it, so you move at full speed. Not while you hold jump, or while **Auto Bridge** is working the crouch key.
+- **With Auto Bridge.** Crouched on the ground, or with Auto Bridge working the crouch key, a fall of your own off an
+  edge isn't counted: the edge stop keeps you on.
 - **With Auto Clutch.** Auto Clutch waits while Block Clutch is catching you. When the run can't be done (too far out,
   no time, no blocks), Block Clutch lets go and Auto Clutch plans the fall with your water, wind charges or pearls. Over
   the void the hands are taken from anything but Auto Totem and Auto Clutch.
@@ -2291,19 +2297,51 @@ hit the Tester once from the bridge side and was moved away straight after:
 | Knockback I over a 20-block drop, water bucket in the hotbar too | the attacker | 3 of 3 caught on blocks, water not used |
 | Knockback II (1.2 out) over the 20-block drop | the attacker | too far for 4 blocks: left to Auto Clutch, which saved 3 of 3 with water |
 | Knockback I on solid ground | the attacker | nothing done, 2 of 2 |
+| plain hit, then S held for 2.5 s (towards the void once the view is back) | the attacker | 5 of 5 caught (2 blocks); keys back on touchdown, the edge guard stopped each at the end of the last block |
 
 Your own moves, nobody hitting, at the same lag:
 
 | Move | Result |
 | --- | --- |
 | sprint-jump off the bridge into the void | 9 of 9 caught (2 or 3 blocks), left standing on the blocks |
+| the same, still holding W and sprint for 2.5 s | 7 of 7 caught (2 or 3 blocks). Keys and camera were taken for 10 or 11 ticks, the time it took to place; with W still held, the edge guard stopped each at the end of the last block |
 | sprint-jump off the edge of a floating 7 × 7 platform, then S | 4 of 5 that went off caught (1 block, on the platform's side or on top of its edge block); the other placed its block but slid off. One more came back down on the platform by itself |
-| walking hop at the edge of the platform, steering back with S | nothing done, 3 of 3 |
+| walking hop at the edge of the platform, steering back with S | nothing done in 4 of 7. In the other 3 the S press reached the slow test client late, with W still carrying the Tester out, and a catch started at its last moment, then let go a tick later without a block once S brought the Tester back |
 | the same right after a 6-block drop onto the platform (fall damage), still moving | nothing done, 5 of 6. The sixth placed a block: in the runs traced, those had hopped from past the edge, where steering back couldn't land them. 0.9.32 placed a block in 3 of 4 (the fall damage counted as a knock) |
 | your own wind charge jump | not counted as a knock |
 
 The test client turned the camera slowly (software rendering, a few frames a tick at best), which is why a catch of
 your own starts a few ticks before the last possible one.
+
+## Auto Bridge
+
+Turns ordinary bridging into ninja bridging. Walk backwards off the end of a bridge (S, not W) looking down, with a block
+in hand, and it works the crouch key for you. You only crouch on the tick your next step would leave the block, when
+vanilla's edge stop holds you on it, and stand up again once the next block is down. You walk at full speed between
+blocks instead of crawling crouched. If you hold crouch yourself, it's overridden the same way while it bridges.
+
+- **Placing.** With **Place** on (the default) it also clicks once per block when the crosshair is on the side of the
+  block you stand on that faces the way you're walking, and the block would go at the bridge's level, right next to
+  you. The view is yours: it never turns the camera. Crouched, the edge stop leaves your eye 0.3 out past the edge, and
+  from there the crosshair meets that side only while looking down about 77 to 82 degrees. Outside that range you stay
+  crouched at the edge rather than walk off, and the module's label says **look lower** or **look higher**. With
+  **Place** off it only times the crouch, and you click.
+- **When.** On the ground, holding S (and not W), looking down at least **Min pitch** (65°), with a full solid block in
+  your main hand (the same blocks Block Clutch uses). Not while you hold jump, in water, on a ladder, flying, or while
+  another module has the hands. Once it's started it keeps guarding the edge without blocks. When you let go of the
+  keys it carries on until your slide has stopped, since a slide left alone carries on off the edge.
+- **Real input.** The crouch key and use clicks; blocks that open or react to a click (chests, crafting tables, note
+  blocks, respawn anchors) aren't placed against.
+
+Results behind 120 ± 30 ms of lag each way. The Tester stood on the end of a 3-block bridge over the void, facing back
+along it, and held S for 3 seconds:
+
+| Setup | Result |
+| --- | --- |
+| looking down 80° | 9 or 10 blocks placed in 3 s (about 3.3 a second), never fell, 10 of 10 |
+| the same, holding shift as well | 9 blocks each, 2 of 2 |
+| looking down 70° (the crosshair can't reach the side) | no block, held crouched at the edge, 2 of 2 |
+| looking down 86° | 1 block (placed on the way to the edge), then held at the edge, 2 of 2 |
 
 ## Elytra Fly
 
