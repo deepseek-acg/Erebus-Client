@@ -483,8 +483,8 @@ player's:
 - W Tap holds and releases the forward key, then holds the sprint key for a moment after the tap, which the game's
   own movement handling turns into a sprint reset (with its own checks for starting a sprint).
 
-Every turn is shown on your screen, with one exception you choose: Auto Pearl Catch's **Keep view** (off by default)
-keeps your screen on your own view while your player turns for the throws (`input/HeldView`,
+Every turn is shown on your screen, with one exception you choose: **Keep view** in Auto Pearl Catch and Block Clutch
+(off by default) keeps your screen on your own view while your player turns for the throws or the blocks (`input/HeldView`,
 `mixin/HeldViewCameraMixin`). The turn itself is the same simulated mouse movement, and the server sees the same
 packets; only your screen doesn't show it.
 
@@ -2271,6 +2271,14 @@ it under where you're flying, before you're below it.
   planned. Once the last block is down, the keys, camera and slot (**Look back**, **Swap back**) go back as soon as the
   keys you're holding would still land you on the new blocks, and at the latest when you touch down. Keys you hold work
   straight away; you don't have to press them again.
+- **Keep view** (off). The same as Auto Pearl Catch's: your screen stays on what you were looking at while your player
+  turns round to place, and your mouse keeps turning your view (not your player, which holds the aim). Afterwards your
+  player turns back onto your view at **Turn speed** and the two join up again, in place of **Look back**; meanwhile
+  your mouse turns both, so the gap only closes. If another module takes the camera, or the catch-up can't finish
+  within 2 seconds, your screen jumps to your player's rotation. The server still sees every turn, as usual: only your
+  screen doesn't show it. In a test with it on, plain hits were caught 2 of 2 and sprint-jumps into the void 3 of 3
+  (the screen stayed facing forward through the half turn to place), and your player was back on your view 5 or 6
+  ticks after the catch.
 - **Edge guard.** For 3 seconds after a catch (**Edge guard**, 0 to 10, 0 turns it off) it presses crouch on just the
   ticks your next step on the ground would take you off an edge with a drop of Min fall or the void below. Crouched,
   vanilla's edge stop holds you on the block, so neither the slide after landing nor a key held the wrong way (with the

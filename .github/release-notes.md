@@ -2,6 +2,9 @@ Erebus for Minecraft **1.21.11** (Fabric).
 
 **Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11. Requires Fabric Loader 0.20+ and Java 21. Open the dashboard with Right Shift.
 
+### New in 0.9.35
+- **Keep view for Block Clutch.** The same option as Auto Pearl Catch's (off by default): your screen stays on what you were looking at while your player turns round to place the blocks, and your mouse keeps turning your view. Afterwards your player turns back onto your view at **Turn speed** and the two join up, in place of **Look back**. The server sees every turn as usual; only your screen doesn't show it.
+
 ### New in 0.9.34
 - **Auto Bridge** (Movement). Ninja bridges for you when you bridge normally. Walk backwards off the end of a bridge looking down with a block in hand, and it presses crouch only on the tick your next step would leave the block (vanilla's edge stop holds you there), then stands you up once the next block is down. So you walk at full speed between blocks instead of crawling crouched, and a crouch you hold yourself is overridden the same way. With **Place** on it also clicks once per block when your crosshair is on the side of the block under you. It never turns the camera: looking down about 77 to 82 degrees puts the crosshair there at the edge, and outside that you're held at the edge and told to **look lower** or **look higher**. In a test behind 120 ± 30 ms of lag, holding S for 3 seconds looking down 80° placed 9 or 10 blocks (about 3.3 a second) and never fell in 10 runs. Looking down 70°, it held the Tester at the edge without placing.
 

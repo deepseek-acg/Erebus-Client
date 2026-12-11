@@ -6,7 +6,8 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.util.Mth;
 
 /**
- * Keeps your view where you are looking while a module turns your player for a moment (Auto Pearl Catch's Keep view).
+ * Keeps your view where you are looking while a module turns your player for a moment (Keep view in Auto Pearl Catch
+ * and Block Clutch).
  *
  * <p>The game normally draws the camera from your player's rotation, the one it sends to the server and throws with.
  * While a module holds the view, the camera is drawn from a separate view instead ({@code HeldViewCameraMixin}), your
