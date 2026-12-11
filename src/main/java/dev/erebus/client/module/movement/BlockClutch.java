@@ -1,6 +1,7 @@
 package dev.erebus.client.module.movement;
 
 import dev.erebus.client.input.Crosshair;
+import dev.erebus.client.input.HeldView;
 import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
 import dev.erebus.client.input.MouseSim;
@@ -60,7 +61,8 @@ import java.util.concurrent.ThreadLocalRandom;
  * planned. Keys, slot and view go back as soon as the keys you hold would still land you on the new blocks, or at the
  * latest when you touch down. For a few seconds after (<b>Edge guard</b>) crouch is pressed on any tick your next step
  * would take you off an edge with a long drop below, so vanilla's edge stop holds you on the blocks whether you are
- * still sliding or walking the wrong way.
+ * still sliding or walking the wrong way. With <b>Keep view</b> your screen stays on your own view while your player turns
+ * to place ({@link HeldView}, as in Auto Pearl Catch), and your player turns back onto it afterwards.
  */
 public final class BlockClutch extends Module {
     /** Ticks of flight the plan looks at for a cell to land on: about a second covers any knockback off a bridge. */
@@ -82,6 +84,7 @@ public final class BlockClutch extends Module {
     private final BoolSetting letGo;
     private final NumberSetting edgeGuard;
     private final RangeSetting turnSpeed;
+    private final BoolSetting keepView;
     private final BoolSetting lookBack;
     private final BoolSetting swapBack;
 
@@ -134,7 +137,12 @@ public final class BlockClutch extends Module {
         turnSpeed = add(new RangeSetting("Turn speed", "How fast the camera turns to the side of the bridge, in degrees per "
                 + "second: the high end is its top speed, easing down to the low end as it lines up. A catch has a few "
                 + "ticks at most, so it is fast.", 300, 2400, 60, 3600, 10).unit("°/s").logScale());
-        lookBack = add(new BoolSetting("Look back", "Turn back to where you were looking afterwards.", true));
+        keepView = add(new BoolSetting("Keep view", "Your screen stays where you were looking while your player turns to "
+                + "place, and your mouse keeps turning your view. Afterwards your player turns back onto your view at Turn "
+                + "speed and the two join up again (this replaces Look back); meanwhile your mouse turns both, so the gap only "
+                + "closes. The server still sees every turn, as usual: only your screen doesn't show it.", false));
+        lookBack = add(new BoolSetting("Look back", "Turn back to where you were looking afterwards.", true)
+                .visibleWhen(() -> !keepView.get()));
         swapBack = add(new BoolSetting("Swap back", "Go back to the hotbar slot you had afterwards.", true));
     }
 
@@ -213,6 +221,8 @@ public final class BlockClutch extends Module {
         }
         cells.clear();
         if (!active) guardEdge(p);
+        // the screen stays on your view while your player turns to place: renewed every tick of the catch
+        else if (keepView.get()) HeldView.hold(this, profile());
         // the throw's cooldown (WindChargeItem.use) outlasts the flight down to a burst at your feet
         if (p.getCooldowns().isOnCooldown(WIND_CHARGE)) ownChargeAt = p.tickCount;
         boolean down = p.onGround() || p.isInWater() || p.isInLava() || p.onClimbable() || p.isPassenger();
@@ -381,6 +391,7 @@ public final class BlockClutch extends Module {
         startYaw = p.getYRot();
         startPitch = p.getXRot();
         turned = false;
+        if (keepView.get()) HeldView.hold(this, profile()); // from your view as it is now
     }
 
     /** One tick of a plan: the keys, the slot, the camera, and the click when the crosshair is on the face. */
@@ -494,7 +505,8 @@ public final class BlockClutch extends Module {
     private BridgeMath.Body withHeldKeys(LocalPlayer p, BridgeMath.Body b) {
         var o = mc.options;
         float forward = held(o.keyUp, o.keyDown), strafe = held(o.keyLeft, o.keyRight);
-        float yaw = turned && lookBack.get() ? startYaw : p.getYRot();
+        // handed back, your player turns onto your held view, or back to where it was with Look back
+        float yaw = HeldView.owner() == this ? HeldView.yaw() : turned && lookBack.get() ? startYaw : p.getYRot();
         double[] a = Edges.push(forward, strafe, yaw, p.isSprinting() ? 0.026 : 0.02);
         return new BridgeMath.Body(b.x(), b.y(), b.z(), b.vx(), b.vy(), b.vz(), b.gravity(), b.halfWidth(), b.height(),
                 b.eye(), b.fallSoFar(), b.onGround(), b.groundDrag(), a[0], a[1]);
@@ -525,16 +537,22 @@ public final class BlockClutch extends Module {
         }
         released = false;
         useHeldBack = false;
+        boolean heldView = HeldView.owner() == this;
+        if (heldView) {
+            // your player turns back onto your view (HeldView's catch-up), whatever the outcome
+            if (turned && MouseSim.aimingAt(aimYaw, aimPitch)) MouseSim.stop();
+            HeldView.release(this);
+        }
         if (giveBack && mc.player != null) {
             if (swapBack.get() && originalSlot >= 0 && ourSlot >= 0 && InputSim.selectedSlot() == ourSlot
                     && originalSlot != ourSlot && mc.screen == null) {
                 InputSim.selectSlot(originalSlot);
             }
-            if (turned) {
+            if (turned && !heldView) {
                 if (lookBack.get()) MouseSim.returnTo(startYaw, startPitch, profile(), 0);
                 else if (MouseSim.aimingAt(aimYaw, aimPitch)) MouseSim.stop();
             }
-        } else if (turned && MouseSim.aimingAt(aimYaw, aimPitch)) {
+        } else if (turned && !heldView && MouseSim.aimingAt(aimYaw, aimPitch)) {
             MouseSim.stop();
         }
         InputLock.release(this);
