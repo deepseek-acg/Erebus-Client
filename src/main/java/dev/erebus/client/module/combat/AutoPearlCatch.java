@@ -146,6 +146,8 @@ public final class AutoPearlCatch extends Module {
     private int confirmTicks;
     private int pearlsBefore = -1;
 
+    private static AutoPearlCatch instance;
+
     public AutoPearlCatch() {
         super("Auto Pearl Catch", "One press: throws an ender pearl straight up, then a wind charge up into it. "
                 + "Running, the pearl leans a degree forward so the charge can still go straight up. Each throw is scored "
@@ -154,6 +156,7 @@ public final class AutoPearlCatch extends Module {
                 + "is predicted from your keys, so starting, stopping or jumping mid-throw is planned for, and your ping "
                 + "is made up for. It is held back when no catch exists. Real use clicks, simulated mouse movement, and "
                 + "your slot goes back.", Category.COMBAT);
+        instance = this;
         group("Throw");
         chargeDelay = add(new NumberSetting("Charge delay", "Ticks after the pearl before the wind charge goes out. A later "
                 + "charge catches higher (about 17 blocks up at 3, 20 at 5) but less surely: the pearl is slower by then "
@@ -204,12 +207,14 @@ public final class AutoPearlCatch extends Module {
             setEnabled(false, false);
             return;
         }
+        // the catch overrides Auto Shield: a shield it had up comes down now, before your slot is taken note of
+        boolean shieldLowered = AutoShield.yieldToCatch();
         originalSlot = InputSim.selectedSlot();
         if (mc.screen != null || Freecam.active() != null) {
             fail("close menus and freecam first");
             return;
         }
-        if (mc.player.isUsingItem()) {
+        if (mc.player.isUsingItem() && !shieldLowered) { // a lowered shield is let go of this tick: the throw waits for it
             fail("stop using your item first");
             return;
         }
@@ -806,6 +811,12 @@ public final class AutoPearlCatch extends Module {
             if (s.is(Items.ENDER_PEARL)) n += s.getCount();
         }
         return n;
+    }
+
+    /** Whether a catch is under way, from the key press to the teleport: Auto Shield stays down for all of it. */
+    public static boolean catching() {
+        AutoPearlCatch m = instance;
+        return m != null && m.isEnabled() && m.stage != null;
     }
 
     // =====================================================================================================

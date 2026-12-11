@@ -146,12 +146,14 @@ public final class AutoShield extends Module {
     private boolean anticipatedThreat;
     /** The player's attack clicks taken off the tick the shield came down, to give back on the next one. */
     private int heldClicks;
+    private static AutoShield instance;
 
     public AutoShield() {
         super("Auto Shield", "Raises your shield before a mace smash or an elytra mace dive lands on you: it follows the "
                 + "players above you, counts their fall the way the server does, and puts the shield up early enough for "
                 + "its 5-tick raise and your ping, looking at them while it is up so the shield faces them when they swing. "
                 + "Real use key, hotbar keys and mouse movement only.", Category.COMBAT);
+        instance = this;
         group("Threats");
         anyFaller = add(new BoolSetting("Any faller", "Also shield against anyone falling at you further than Min fall, "
                 + "whatever is in their hand: a mace can be swapped to on the tick of the hit. Off: only a mace already in "
@@ -245,6 +247,14 @@ public final class AutoShield extends Module {
         }
         giveClicksBack();
         trackFalls();
+        if (AutoPearlCatch.catching()) {
+            // the catch is yours, pressed by hand: it needs the use key, the slot and the camera from the press until the
+            // teleport, and a shield going up for a dive meanwhile would take all three (and you are about to leave)
+            if (shielding) lower(true);
+            forget();
+            why = "pearl catch";
+            return;
+        }
         if (standingDown()) return;
         if (yieldToSmash.get() && AutoMace.smashComing()) {
             if (shielding) lower(true);
@@ -611,6 +621,19 @@ public final class AutoShield extends Module {
         shielding = false;
         InputLock.release(this);
         reset();
+    }
+
+    /**
+     * Lowers the shield at once for Auto Pearl Catch, the moment its key is pressed: the use key goes back to how you
+     * hold it and your slot comes back, so the catch starts from your own slot and puts you back on it after. True if a
+     * shield of this module's was up (it stays in use until the game reads the released key this tick).
+     */
+    public static boolean yieldToCatch() {
+        AutoShield m = instance;
+        if (m == null || !m.shielding || mc.player == null) return false;
+        m.lower(true);
+        m.forget();
+        return true;
     }
 
     private void reset() {

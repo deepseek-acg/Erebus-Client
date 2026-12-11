@@ -3,6 +3,8 @@ package dev.erebus.client.input;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Pure: whole mouse counts, the fraction kept for the next frame, and the last count forced onto the target. */
 class MouseCountsTest {
@@ -73,5 +75,27 @@ class MouseCountsTest {
         // the slider's ends: 0.2^3 * 8 * 0.15 and 0.8^3 * 8 * 0.15
         assertEquals(0.0096, MouseCounts.degreesPerCount(0, false), 1e-6);
         assertEquals(0.6144, MouseCounts.degreesPerCount(1, false), 1e-6);
+    }
+
+    @Test
+    void aTurnHasArrivedExactlyWhenNoStepWouldMoveIt() {
+        // a turn that stops must count as arrived, and one that counts as arrived must stop: in 0.9.30 the turn stopped
+        // within 0.75 counts while the arrival check waited for 0.5, and a turn that stopped in between never arrived
+        java.util.Random r = new java.util.Random(7);
+        for (int i = 0; i < 20000; i++) {
+            double ey = (r.nextDouble() * 4 - 2) * PER_COUNT, ep = (r.nextDouble() * 4 - 2) * PER_COUNT;
+            MouseCounts.Step step = MouseCounts.step(0, 0, ey, ep, PER_COUNT);
+            boolean stays = step.x() == 0 && step.y() == 0;
+            assertEquals(stays, MouseCounts.arrived(ey, ep, PER_COUNT), ey + "," + ep);
+        }
+    }
+
+    @Test
+    void offTheGridDiagonallyIsArrivedButOffInOneAxisIsNot() {
+        // 0.45 counts off in both axes is 0.64 counts away in a straight line, but no whole count gets closer
+        assertTrue(MouseCounts.arrived(0.45 * PER_COUNT, -0.45 * PER_COUNT, PER_COUNT));
+        // 0.6 counts off in pitch alone: one count lands 0.4 away, so the turn isn't over (0.9.30 stopped here)
+        assertFalse(MouseCounts.arrived(0, 0.6 * PER_COUNT, PER_COUNT));
+        assertEquals(1, MouseCounts.step(0, 0, 0, 0.6 * PER_COUNT, PER_COUNT).y());
     }
 }
