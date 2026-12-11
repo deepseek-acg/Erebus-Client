@@ -213,6 +213,38 @@ class BridgeMathTest {
         assertEquals(64, p.flight().at(p.flight().land())[1], 1e-9);
     }
 
+    /** Walking up to the edge of the bridge: let go, you'd walk off it, but pressing back on the ground stops you. */
+    @Test
+    void walkingUpToTheEdgeCanStillStop() {
+        Blocks w = bridge();
+        BridgeMath.Body b = new BridgeMath.Body(0.5, 64, 0.9, 0, -0.0784, 0.215, G, HW, BridgeMath.HEIGHT, EYE, 0, true,
+                0.6 * 0.91, 0, 0);
+        assertFalse(BridgeMath.fly(b, w, List.of(), 200).lands(), "coasting goes off the edge");
+        BridgeMath.Flight back = BridgeMath.steerBack(b, w, 200, 0.02, 0.1);
+        assertTrue(back.lands(), "pressing back stops on the bridge");
+        assertEquals(64, back.at(back.land())[1], 1e-9);
+    }
+
+    /** A hop out over the edge, slowly: the air's push is weak, but enough to come back down on the bridge. */
+    @Test
+    void aSlowHopOverTheEdgeCanStillComeBack() {
+        Blocks w = bridge();
+        BridgeMath.Body b = new BridgeMath.Body(0.5, 64.42, 1.1, 0, 0.3332, 0.06, G, HW, BridgeMath.HEIGHT, EYE, 0, false,
+                0.6 * 0.91, 0, 0);
+        assertFalse(BridgeMath.fly(b, w, List.of(), 200).lands(), "drifting on, it misses the bridge");
+        assertTrue(BridgeMath.steerBack(b, w, 200, 0.02, 0.1).lands(), "steering back lands on it");
+    }
+
+    /** A sprint jump out past the edge is gone: no steering brings it back, so the catch may start. */
+    @Test
+    void aSprintJumpPastTheEdgeCantComeBack() {
+        Blocks w = bridge();
+        BridgeMath.Body b = new BridgeMath.Body(0.5, 64.9, 1.6, 0, 0.2, 0.35, G, HW, BridgeMath.HEIGHT, EYE, 0, false,
+                0.6 * 0.91, 0, 0);
+        assertFalse(BridgeMath.steerBack(b, w, 200, 0.02, 0.1).lands());
+        assertNotNull(BridgeMath.plan(b, w, NOW, 4, 1.5, REACH, 40, 200), "but blocks still can");
+    }
+
     /** Cells pack and unpack, negative coordinates too. */
     @Test
     void packingRoundTrips() {
