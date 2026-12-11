@@ -61,11 +61,17 @@ import java.util.concurrent.ThreadLocalRandom;
  * flyer heading your way can turn straight at you at the speed they already have. Each is played forward as if they
  * did it this tick, and if that would bring a smash to you within the shield's lead, the shield goes up for them.
  *
- * <p>Your own input wins over it. Switching slots yourself (a number key or the scroll wheel) or pressing attack makes
- * it stand down for a moment: the shield comes down and stays down, so the pearl you reached for is yours to use and
- * your hit goes out (the game throws away attack clicks while an item is in use, so a click made with the shield up is
- * held over the tick the shield comes down and given back on the next). While Auto Mace has a smash of yours coming,
- * it stays down too: a raised shield would hold the use key through your own hit.
+ * <p>Your own input wins over it. Switching slots yourself (a number key or the scroll wheel) makes it stand down for a
+ * moment: the shield comes down and stays down, so the pearl you reached for is yours to use. A click of yours lowers a
+ * shield that is only held after a dive or only up for a smash that could come (a lunge they could jab, a glider who
+ * could turn at you), and those are left alone for Stand down for; the game throws away attack clicks while an item is
+ * in use, so the click is held over the tick the shield comes down and given back on the next. A smash that is on its
+ * way keeps the shield up through your clicks: standing down for every click left you open in the middle of a fight,
+ * which is when dives come. While Auto Mace has a smash of yours coming, it stays down too: a raised shield would hold
+ * the use key through your own hit.
+ *
+ * <p>The lead is your measured round trip ({@link dev.erebus.client.util.Ping}), not the tab list's ping, which reads 0
+ * for the first half minute and often after: with it the shield went up a whole raise too late.
  *
  * <p>Real input only: the use key held down, the hotbar keys, and simulated mouse movement for the turn. A mace never
  * disables a shield, so a shield that is up in time takes the whole smash (an axe does: see Shield Breaker for yours).
@@ -105,6 +111,13 @@ public final class AutoShield extends Module {
 
     /** Each watched player's fall distance as the server counts it, by entity id. */
     private final Map<Integer, Double> falls = new HashMap<>();
+    /** The tick each watched player was last seen swinging a spear (a jab, which can throw them with Lunge). */
+    private final Map<Integer, Integer> jabbedAt = new HashMap<>();
+    /**
+     * A spear needs a full charge for its next jab ({@code minecraft:minimum_attack_charge} 1.0), about a second: someone
+     * who jabbed less than this many ticks ago can't be thrown at you by another one.
+     */
+    private static final int JAB_RECHARGE = 15;
     private boolean shielding;
     /** Whether this module pressed the use key (so it gives it back as the player holds it). */
     private boolean pressedUse;
@@ -123,6 +136,14 @@ public final class AutoShield extends Module {
     private int seenSlots;
     private int seenAttacks;
     private int standDownLeft;
+    /** Ticks left during which a click of yours keeps the shield down for smashes that are only possible (see threat). */
+    private int clickQuietLeft;
+    /** Ticks the current gap in the forecast has been bridged (see onPreTick). */
+    private int gapTicks;
+    /** The longest gap bridged: someone hovering over you can't keep the shield up by it. */
+    private static final int MAX_GAP = 10;
+    /** Whether the shield is up for a smash that is only possible, not on its way (Fast approaches). */
+    private boolean anticipatedThreat;
     /** The player's attack clicks taken off the tick the shield came down, to give back on the next one. */
     private int heldClicks;
 
@@ -149,7 +170,8 @@ public final class AutoShield extends Module {
                 + "5 ticks up, plus your ping both ways, and this on top for someone who speeds up.", 1, 0, 6, 1)
                 .unit(" ticks"));
         releaseAfter = add(new RangeSetting("Lower after", "Once nobody is coming any more, how long the shield stays up: a "
-                + "random time in this range.", 3, 8, 0, 40, 1).unit(" ticks"));
+                + "random time in this range. A raised shield slows you to a walk, so this is kept short.", 1, 3, 0, 40, 1)
+                .unit(" ticks").formerDefault(3, 8));
         group("Input");
         faceAttacker = add(new BoolSetting("Face attacker", "Look at whoever the shield is up for, the whole time it is up: "
                 + "a shield only blocks within 90 degrees of where you face, from where they are when they swing. It aims "
@@ -168,11 +190,12 @@ public final class AutoShield extends Module {
         yieldToSwaps = add(new BoolSetting("Stand down on swap", "When you switch slots yourself, with a number key or the "
                 + "scroll wheel, lower the shield and keep it down for a moment: you're reaching for a pearl, a wind charge "
                 + "or a weapon, and the shield would take the slot back or hold your right click.", true));
-        yieldToHits = add(new BoolSetting("Stand down on hit", "When you press attack yourself, lower the shield and keep "
-                + "it down for a moment: with a shield up the game throws your clicks away. A click made with the shield up "
-                + "goes out a tick later, once it is down. Clicks from modules don't count.", true));
-        standDown = add(new NumberSetting("Stand down for", "How long it stays down after you switch slots or press attack. "
-                + "Doing either again starts it over.", 30, 5, 100, 1).unit(" ticks")
+        yieldToHits = add(new BoolSetting("Clicks lower it", "When you press attack yourself, lower a shield that is only "
+                + "held after a dive or up for a smash that is only possible (a lunge they could jab, a glider who could turn "
+                + "at you); the click goes out a tick later, and those could-be smashes are left alone for Stand down for. "
+                + "While a smash is on its way the shield stays up. Clicks from modules don't count.", true));
+        standDown = add(new NumberSetting("Stand down for", "How long it stays down after you switch slots (and how long a "
+                + "click of yours keeps it down for could-be smashes). Doing it again starts it over.", 30, 5, 100, 1).unit(" ticks")
                 .visibleWhen(() -> yieldToSwaps.get() || yieldToHits.get()));
         yieldToSmash = add(new BoolSetting("Yield to your smash", "Keep the shield down while Auto Mace has a smash of yours "
                 + "coming: the shield would hold the use key through your own hit.", true));
@@ -186,10 +209,12 @@ public final class AutoShield extends Module {
     @Override
     protected void onEnable() {
         falls.clear();
+        jabbedAt.clear();
         reset();
         seenSlots = PlayerActs.slots();
         seenAttacks = PlayerActs.attacks();
         standDownLeft = 0;
+        clickQuietLeft = 0;
         heldClicks = 0;
     }
 
@@ -197,6 +222,7 @@ public final class AutoShield extends Module {
     protected void onDisable() {
         lower(true);
         falls.clear();
+        jabbedAt.clear();
         giveClicksBack();
     }
 
@@ -213,6 +239,7 @@ public final class AutoShield extends Module {
     public void onPreTick() {
         if (mc.player == null || mc.level == null) {
             falls.clear();
+            jabbedAt.clear();
             reset();
             return;
         }
@@ -226,9 +253,23 @@ public final class AutoShield extends Module {
             return;
         }
         Threat t = threat();
+        if (t == null && shielding && threatLastTick && attacker != null && gapTicks < MAX_GAP && stillComing(attacker)) {
+            // a gap in the forecast mid-dive: the anticipated lunge stops counting at the jab a tick or two before the
+            // throw it starts reads as on its way, and a fall can read short for a tick. Lowered here, the shield would
+            // go straight back up and start its 5 ticks over, and the smash lands in the middle of them
+            gapTicks++;
+            if (free()) hold();
+            else lower(true);
+            return;
+        }
+        if (t != null) gapTicks = 0;
         if (t != null) {
+            anticipatedThreat = t.anticipated;
             attacker = t.who;
-            coverYaw = t.coverYaw;
+            // a smash that is only possible is played as if it started now, and a lunge played that way can carry them
+            // over your head, turning the cover round to behind you. They would hit from their own side (a spear
+            // reaches 4.5 blocks), so face where they are
+            coverYaw = t.anticipated ? ShieldMath.yawTo(t.who.getX() - mc.player.getX(), t.who.getZ() - mc.player.getZ()) : t.coverYaw;
             contactIn = t.tick;
             threatLastTick = true;
         } else if (threatLastTick) {
@@ -251,10 +292,16 @@ public final class AutoShield extends Module {
     }
 
     /**
-     * Whether the player has just acted by hand: switched slots, or pressed attack. Then the shield comes down and stays
-     * down for Stand down for ticks. After a switch it comes down where it is (a swap back would undo their pick); after
-     * a hit the slot goes back to theirs, and the clicks the game would throw away this tick (the shield is still in use
-     * when it reads them) are held for the next.
+     * Whether the player has just acted by hand. A slot switch of theirs (a pearl, a wind charge, a weapon to get away)
+     * lowers the shield where it is and keeps it down for Stand down for ticks.
+     *
+     * <p>An attack press doesn't stand it down: in a fight you click all the time, and keeping the shield down for a
+     * moment after every click left it down for nearly every dive (and a dive seen during that moment was never shielded
+     * at all). Instead: while a smash is on its way the shield stays up (the game throws that click away either way, and
+     * a blocked smash is worth more than it); while the shield is only held after a dive (Lower after), or up for a
+     * smash that is only possible (a lunge they could jab, a glider who could turn at you), the click lowers it and goes
+     * out a tick later, and the could-be smashes are left alone for Stand down for ticks. A dive that is on its way still
+     * raises it.
      */
     private boolean standingDown() {
         int slots = PlayerActs.slots(), attacks = PlayerActs.attacks();
@@ -262,11 +309,17 @@ public final class AutoShield extends Module {
         boolean hit = attacks != seenAttacks && yieldToHits.get();
         seenSlots = slots;
         seenAttacks = attacks;
-        if (switched || hit) {
+        if (clickQuietLeft > 0) clickQuietLeft--;
+        if (switched) {
             standDownLeft = standDown.intValue();
-            if (shielding) {
-                if (hit && usingShield()) holdClicks();
-                lower(!switched);
+            if (shielding) lower(false);
+        } else if (hit) {
+            clickQuietLeft = standDown.intValue();
+            boolean onItsWay = threatLastTick && !anticipatedThreat;
+            if (shielding && !onItsWay) {
+                if (usingShield()) holdClicks();
+                lower(true);
+                forget();
             }
         }
         if (standDownLeft <= 0) return false;
@@ -276,9 +329,16 @@ public final class AutoShield extends Module {
         return true;
     }
 
+    /** Whether the player the shield is up for is still in the air near you, so their dive isn't over. */
+    private boolean stillComing(Player p) {
+        return p.isAlive() && !p.isRemoved() && !standing(p) && !p.isInWater() && p.distanceTo(mc.player) <= 16;
+    }
+
     /** Drops the dive being followed, so the next one is taken up fresh. */
     private void forget() {
+        gapTicks = 0;
         threatLastTick = false;
+        anticipatedThreat = false;
         contactIn = -1;
         attacker = null;
     }
@@ -306,7 +366,7 @@ public final class AutoShield extends Module {
     // =====================================================================================================
 
     /** A dive that will reach you with a smash in time for the shield to matter. */
-    private record Threat(Player who, int tick, float coverYaw) {
+    private record Threat(Player who, int tick, float coverYaw, boolean anticipated) {
     }
 
     /** Keeps every nearby player's fall distance, tick by tick, the way the server counts it. */
@@ -318,9 +378,12 @@ public final class AutoShield extends Module {
             if (standing(p) || p.isInWater() || p.onClimbable() || p.isPassenger() || p.getAbilities().flying) fall = 0;
             else fall = ShieldMath.nextFall(fall, p.getY() - p.yo, p.isFallFlying());
             seen.put(p.getId(), fall);
+            // the server shows other players' swings: a fresh one with a spear in hand is a jab
+            if (p.swinging && p.swingTime <= 1 && WeaponMath.spear(p.getMainHandItem())) jabbedAt.put(p.getId(), mc.player.tickCount);
         }
         falls.clear();
         falls.putAll(seen);
+        jabbedAt.keySet().retainAll(seen.keySet());
     }
 
     /**
@@ -364,7 +427,9 @@ public final class AutoShield extends Module {
             if (p == mc.player || !p.isAlive() || p.isSpectator() || p.isCreative() || TriggerBot.spared(p)) continue;
             Double fall = falls.get(p.getId());
             if (fall == null || standing(p)) continue;
-            boolean mace = p.getMainHandItem().is(Items.MACE);
+            // a spear in hand counts as the mace it is swapped to for the hit (Spear Swap): its 1.5-block smash, not
+            // Min fall's 4, or a lunge-and-swap from 8 blocks up is seen as a threat only 7 ticks out
+            boolean mace = p.getMainHandItem().is(Items.MACE) || WeaponMath.spear(p.getMainHandItem());
             boolean gliding = p.isFallFlying();
             boolean watched = gliding ? gliders.get() || mace : mace || anyFaller.get();
             // a Lunge spear in hand is looked at whatever Any faller says: the mace for the hit comes after the jab
@@ -372,10 +437,15 @@ public final class AutoShield extends Module {
             if (!watched && !lunger) continue;
             double[] eye = {p.getX(), p.getEyeY(), p.getZ()};
             double[] v = {p.getX() - p.xo, p.getY() - p.yo, p.getZ() - p.zo};
-            ShieldMath.Contact c = watched ? smash(ShieldMath.contact(eye, v, gliding, fall, box, mv, ShieldMath.REACH,
+            ShieldMath.Contact c = watched ? smash(ShieldMath.contact(eye, v, gliding, fall, box, mv, reach(p),
                     HORIZON, this::groundBelow), gliding, mace, lead) : null;
-            if (c == null && fastApproach.get()) c = fastApproach(p, eye, v, gliding, mace, fall, box, mv, lead);
-            if (c != null && (best == null || c.tick() < best.tick)) best = new Threat(p, c.tick(), c.coverYaw());
+            boolean anticipated = false;
+            // a click of yours stands the could-be smashes down for a moment, never one already on its way
+            if (c == null && fastApproach.get() && clickQuietLeft <= 0) {
+                c = fastApproach(p, eye, v, gliding, mace, fall, box, mv, lead);
+                anticipated = c != null;
+            }
+            if (c != null && (best == null || c.tick() < best.tick)) best = new Threat(p, c.tick(), c.coverYaw(), anticipated);
         }
         return best;
     }
@@ -402,16 +472,30 @@ public final class AutoShield extends Module {
             if (!gliders.get() && !mace) return null;
             double speed = Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
             if (speed < GLIDE_FAST || ShieldMath.headingOff(eye, v, me) > GLIDE_HEADING) return null;
-            return smash(ShieldMath.contact(eye, ShieldMath.glideAt(eye, v, me), true, fall, box, mv, ShieldMath.REACH,
+            return smash(ShieldMath.contact(eye, ShieldMath.glideAt(eye, v, me), true, fall, box, mv, reach(p),
                     HORIZON, this::groundBelow), true, mace, lead);
         }
         // a lunge can't be made gliding, in water or riding (the enchantment's own conditions)
         if (p.isInWater() || p.isPassenger()) return null;
         int level = lungeLevel(p.getMainHandItem());
         if (level <= 0 || ShieldMath.offAngle(p.getYRot(), me[0] - eye[0], me[2] - eye[2]) > LUNGE_FACING) return null;
+        // just jabbed: the throw they are on is the one played forward as it is; another lunge on top of it would carry
+        // them over your head, and the shield turned to face behind you for it
+        Integer jab = jabbedAt.get(p.getId());
+        if (jab != null && mc.player.tickCount - jab < JAB_RECHARGE) return null;
         // they swap to the mace for the hit, so it is held to a mace's smash fall whatever is in their hand now
-        return smash(ShieldMath.contact(eye, ShieldMath.lunge(eye, v, me, level), false, fall, box, mv, ShieldMath.REACH,
+        return smash(ShieldMath.contact(eye, ShieldMath.lunge(eye, v, me, level), false, fall, box, mv, reach(p),
                 HORIZON, this::groundBelow), false, true, lead);
+    }
+
+    /**
+     * How far they can hit you from, eye to your box: the reach of what they hold ({@code minecraft:attack_range}, with
+     * its hitbox margin), at least a hand's 3 blocks. A spear's is 4.5: picked with the spear and swapped to a mace for
+     * the hit (Spear Swap does it), the smash comes from there, two ticks sooner than from 3 blocks at a lunge's speed.
+     */
+    private static double reach(Player p) {
+        net.minecraft.world.item.component.AttackRange r = p.getMainHandItem().get(net.minecraft.core.component.DataComponents.ATTACK_RANGE);
+        return r == null ? ShieldMath.REACH : Math.max(ShieldMath.REACH, r.maxRange() + r.hitboxMargin());
     }
 
     /** The level of Lunge on a stack, 0 when it has none or the world has no such enchantment. */
@@ -535,7 +619,9 @@ public final class AutoShield extends Module {
         ourSlot = -1;
         originalSlot = -1;
         holdLeft = 0;
+        gapTicks = 0;
         threatLastTick = false;
+        anticipatedThreat = false;
         attacker = null;
         contactIn = -1;
     }
@@ -576,7 +662,8 @@ public final class AutoShield extends Module {
     /** The tab list's ping in whole ticks, at most 10. */
     private int pingTicks() {
         if (mc.getConnection() == null || mc.player == null) return 2;
-        var info = mc.getConnection().getPlayerInfo(mc.player.getUUID());
-        return info == null ? 2 : Math.min(10, Math.max(0, Math.round(info.getLatency() / 50f)));
+        // measured from your own clicks where it can be: the tab list read 0 at a 240 ms round trip, and the shield
+        // went up 5 ticks late. With nothing known, 4 ticks: raising a tick early slows you, a tick late takes the smash
+        return Math.min(10, Math.max(0, dev.erebus.client.util.Ping.ticks(4)));
     }
 }

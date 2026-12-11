@@ -1949,9 +1949,17 @@ been held for 5 ticks, though, so raising it when you see them arrive is too lat
 - It plays each dive forward, under gravity for a faller (a lunge's or a wind charge's throw slowing in the air the way
   the game slows it) and in a straight line for a glider, to the tick their reach first touches you and how far they
   will have fallen by then. A dive that will smash you (more than 1.5 blocks of
-  fall with a mace) raises the shield that many ticks ahead: the 5-tick raise, your ping both ways, the 3 ticks by
+  fall with a mace) raises the shield that many ticks ahead: the 5-tick raise, your round trip, the 3 ticks by
   which other players are shown late (their position comes every 2 ticks and is smoothed over 3), and **Extra lead**
   (1 tick) on top. Someone landing beside you, or a jump crit, doesn't count.
+- **Your round trip is measured**, not read from the tab list. Every use, place and dig the game sends is numbered, and
+  the server sends the number back; the time between the two, smoothed, is your round trip plus the server's tick. The
+  tab list's ping reads 0 for the first half minute or so after you join and is often far off after that, and with it
+  the shield went up about 5 ticks late: until 0.9.30, at about 330 ms, it blocked none of the dives in a test. Before
+  anything has been sent it counts 4 ticks.
+- **Reach by weapon.** A spear hits from 4.5 blocks, not 3, so someone holding one is counted from the spear's reach,
+  and a spear in hand counts like a mace (a spear user swaps to the mace on the hit's own tick) rather than waiting
+  for Min fall.
 - **Any faller** (on) also counts someone without a mace in hand, since one can be swapped to on the hit's own tick,
   once they will have fallen **Min fall** (4 blocks). **Gliders** (on) counts anyone diving at you on an elytra.
 - **Fast approaches** (on). Someone coming in fast is only seen on course for you a few ticks late (later by your
@@ -1970,18 +1978,24 @@ been held for 5 ticks, though, so raising it when you see them arrive is too lat
 - With the shield in your offhand, the use key needs a main hand that does nothing on a right click (empty, a sword, a
   mace, a totem), so it switches to one if you hold an axe, food or a bow. With none in the offhand, **Hotbar shield**
   (on) picks the one in your hotbar. **Interrupt items** (on) lets it stop you eating or drawing a bow for it.
-- Once nobody is coming, the shield stays up a random **Lower after** (3–8 ticks), then the use key goes back to how
-  you hold it and **Swap back** (on) returns your slot.
+- **A dive it loses sight of for a tick or two keeps the shield up.** Their position comes in steps, and the forecast
+  can miss a tick of a dive that is still coming; lowering then and raising again starts the 5-tick count over, which
+  is what let a smash through. While someone it was shielding against is still in the air within 16 blocks, it holds
+  on for up to 10 ticks.
+- Once nobody is coming, the shield stays up a random **Lower after** (1–3 ticks; the shield slows you while it is up),
+  then the use key goes back to how you hold it and **Swap back** (on) returns your slot. A saved 3–8 loads as 1–3.
 - **Stand down on swap** (on). When you switch slots yourself, with a number key for another slot or the scroll wheel,
   the shield comes down at once, your slot stays where you put it, and it stays down for **Stand down for** (30 ticks,
   started over by every switch): you're reaching for a pearl, a wind charge or a weapon to get away, and the shield
   would otherwise take the slot back or hold your right click. In a test, a number key pressed with the shield up
   against a diving mace lowered it on the next tick, kept your slot, and kept it down for the 30 ticks.
-- **Stand down on hit** (on). The game throws your attack clicks away while an item is in use, so with the shield up
-  your own clicks did nothing at all. Now pressing attack yourself lowers it the same way and keeps it down for
-  **Stand down for**; the click you made with the shield up is held over the tick it comes down and goes out on the
-  next. Clicks from modules (Auto Clicker, Trigger Bot) don't count. In a test, attack pressed mid-dive lowered the
-  shield on the next tick and the click went out with the shield down.
+- **Clicks lower it** (on, was Stand down on hit). The game throws your attack clicks away while an item is in use.
+  Pressing attack yourself lowers a shield that is only held after a dive, or only up for a smash that could come (a
+  lunge they could jab, a glider who could turn at you): the click you made is held over the tick it comes down and
+  goes out on the next, and those could-be smashes are left alone for **Stand down for**. A smash that is on its way
+  keeps the shield up through your clicks. Until 0.9.30 every click stood it down for 30 ticks, and since you click
+  all through a fight, that is when it was down: dives landed on a clicking player every time in a test (0 of 4).
+  Clicks from modules (Auto Clicker, Trigger Bot) don't count.
 - **Yield to your smash** (on). While Auto Mace has a smash of yours coming, the shield stays down: held up, the use
   key would stop your own hit.
 - Friends and teammates (Trigger Bot's list) and players in creative or spectator are left alone. The module list shows
@@ -2004,8 +2018,19 @@ At about 240 ms round trip, with the diver standing in view 16 blocks up before 
 | You sweeping the mouse sideways at about 225 degrees a second through the dive | Blocked; the camera trails them by about 21 degrees at that sweep |
 | A Lunge spear holder hopping 3–9 blocks away, a mace holder hopping 1.5–2.5 blocks away | Never raised (the old forecast raised it for 7 ticks in one case) |
 
-The shield can't beat physics: a lunge jabbed within a few ticks of leaving the ground, at that ping, lands before any
-shield raised after they left the ground could block. Glider turns are covered by the tests in the code, not yet in
+Those results were taken before 0.9.30 at a round trip that was steadier than the test rig gives now. In 0.9.30's
+tests (a lag proxy adding 120 ms ± 30 each way, measured round trip about 330 ms, the module list's Lead 17 ticks):
+
+| Test | Before 0.9.30 | 0.9.30 |
+|---|---|---|
+| Mace dropped 16 blocks onto you standing still | 0 of 3 blocked (about 28 damage each) | 6 of 6 |
+| The same with you clicking attack every 0.3 s | 0 of 4 | 4 of 4 |
+| Lunge III jab from 8 out and 8 up, then a mace, you facing them | 0 of 8 | 5 of 6 |
+| The same from behind you | | 3 of 6 |
+
+The shield can't beat physics: from the jab to the hit a lunge takes about 10 ticks, and at that round trip the
+shield needs about 15 ticks of warning. Only the raise it makes before the jab, for a lunge that could come, can be in
+time, and a lunge from behind also needs the camera to come round first. At a lower ping more of them are blocked. Glider turns are covered by the tests in the code, not yet in
 game.
 
 ## Auto Stun Slam
