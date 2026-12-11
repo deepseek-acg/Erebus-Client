@@ -26,6 +26,8 @@ public final class RangeSetting extends Setting<RangeSetting.Range> {
     private boolean legacyNumber;
     /** A saved single number is both ends, for a range that only splits a value that was one number (a delay). */
     private boolean legacyExact;
+    /** The range this setting started at before its default changed, or null. */
+    private Range formerDefault;
     private Range formattedFor;
     private String formatted;
 
@@ -61,6 +63,15 @@ public final class RangeSetting extends Setting<RangeSetting.Range> {
      */
     public RangeSetting legacyExact() {
         this.legacyExact = true;
+        return this;
+    }
+
+    /**
+     * The default this setting had before it changed. Every setting is saved, chosen or not, so a config would keep
+     * the old default forever; a saved range that is exactly the old default was never picked, and loads as the new.
+     */
+    public RangeSetting formerDefault(double low, double high) {
+        this.formerDefault = new Range(low, high);
         return this;
     }
 
@@ -180,7 +191,13 @@ public final class RangeSetting extends Setting<RangeSetting.Range> {
         if (!json.isJsonArray()) return;
         JsonArray a = json.getAsJsonArray();
         if (a.size() < 2 || !isNumber(a.get(0)) || !isNumber(a.get(1))) return;
-        set(new Range(a.get(0).getAsDouble(), a.get(1).getAsDouble()));
+        Range saved = new Range(a.get(0).getAsDouble(), a.get(1).getAsDouble());
+        if (formerDefault != null && Math.abs(saved.low() - formerDefault.low()) < 1e-9
+                && Math.abs(saved.high() - formerDefault.high()) < 1e-9) {
+            set(defaultValue);
+            return;
+        }
+        set(saved);
     }
 
     /** Loads the values of the two sliders this range replaced, when the config still has them. */

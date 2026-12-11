@@ -393,7 +393,7 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 | XP Optimizer | Player | Throws experience bottles with a human click rhythm (wandering click speed, Gaussian jitter) and stops as soon as the XP on its way will finish repairing your mending gear. Hold right-click, or bind it to throw until repaired and turn off. |
 | Auto Totem | Combat | Keeps a totem in your offhand with a random, ping-adjusted delay, by real key presses and cursor moves; Smart mode reacts to crystals, anchors, beds, falls and maces, not just low health. Ported from Nyx. |
 | Anti D-Tap | Combat | Keeps a totem in a hotbar slot and picks it when an opponent is about to land a crystal on you (one already in their reach, or one they are aiming to place on a nearby base), and after a pop or a hit that leaves you one more from a pop, for the double pop's second crystal. With a totem in your offhand it picks for a blast that would pop you: the hand's totem pops first, so the offhand one is left. Holds it through the danger and puts your slot back. Restocks the slot from your inventory when it is safe; real hotbar and inventory input. |
-| Auto Pot | Combat | Throws splash potions at your feet: Instant Health at a health threshold and the buffs you pick before they run out. Looks down by mouse movement, throws with use clicks, then puts the view and slot back; brings potions from the inventory into the hotbar. Gaussian timing and chance rolls throughout. |
+| Auto Pot | Combat | Throws splash potions at your feet: Instant Health at a health threshold and the buffs you pick before they run out. Looks down by mouse movement, throws with use clicks, then puts the slot back and the view back onto the opponent you were facing, in about two thirds of a second for two potions; brings potions from the inventory into the hotbar. Gaussian timing and chance rolls throughout. |
 | Auto Safe Anchor | Combat | One press: places a respawn anchor where you look, charges it, puts a shield block between you and the blast, detonates it, then turns off. Hold the key to spam anchors instead: no shield, and Anti suicide is ignored. Ported from Mist. |
 | Crystal Aura | Combat | Places and breaks end crystals on nearby opponents from one view per spot, predicting where the server will have them when each click lands and timing breaks around their hurt time (double pops). Remove on hit places the next crystal without waiting for the server. |
 | Crystal Guard | Combat | Defends you against the opponent's crystals: when a crystal spot near you could hurt you badly, it places obsidian where it cuts the blast the most (planned against every spot at once, counting the new spots its own blocks create), or raises a shield turned towards the danger when blocks can't make you safe. Inspired by Nyx's Ledge Guard. |
@@ -1495,16 +1495,23 @@ splash potions are ever used: drinkable and lingering ones are left alone.
 
 - **Real input only.** The camera turns down by simulated mouse movement, the potion's slot is
   picked with its number key, each potion is thrown with a use click, and afterwards your slot and
-  view go back where they were (moving the mouse yourself cancels the turn back). It throws as soon as
-  the view is past **Throw from** (80°) on its way down, and holds the camera there while it throws
-  several in a row.
+  view go back where they were (moving the mouse yourself cancels the turn back). The slot is picked
+  as the camera starts down, so the two overlap, and it throws as soon as the view is past **Throw
+  from** (80°) on its way down. Each further potion's slot pick and throw go out in the same tick (the
+  game sends your slot before every throw), one potion a tick, with the camera held down meanwhile.
+- **Look back at them** (on). If a player was in or near your crosshair (within 10°) when the camera
+  went down, the turn back goes to where they are now, at the same spot on them, and keeps following
+  them until it arrives. You come back onto your opponent rather than onto the empty spot they left.
 - **Healing.** At or below **Health** (10 half hearts by default, with **Health jitter** drawn again
   after each go) it throws enough potions to get back to about **Heal to**, counting 4 for Healing and
   8 for Healing II, up to **Max per go**. It waits for its own potion to land and the health to
   show before deciding again, so it never throws a second go for the same drop.
 - **Buffs** are thrown again **Refresh at** seconds before they run out (with **Refresh jitter**). An
-  infinite effect (a beacon's) is left alone. While it's healing anyway it also throws any buff due
-  within 15 seconds (**Buffs with healing**). **Only near players** keeps buffs for fights. Potions
+  infinite effect (a beacon's) is left alone. Whenever a potion goes, healing or a buff, it also throws
+  every buff due within 15 seconds (**Buffs together**), so they share one look down instead of taking
+  one each. **Time with your hits** (on): while you're trading hits (you hit a player in the last 2
+  seconds), a buff that is still running is refreshed in the tick after your next hit, while your
+  weapon recharges anyway. One that has run out goes at once, and healing never waits. **Only near players** keeps buffs for fights. Potions
   carrying a harmful effect too (Turtle Master's Slowness) are skipped unless you allow
   **side effects**.
 - **Refill.** A potion that's due but not in the hotbar is brought in from the inventory first: your
@@ -1522,7 +1529,9 @@ splash potions are ever used: drinkable and lingering ones are left alone.
   **Switch pause**, **Throw gap**, **Return pause**, **Cooldown**, **Recheck**, and the inventory's
   **Open pause**, **Cursor time** and **Close pause**. Most draws land near the middle of the range
   and the ends are rare. **Heal chance** and **Buff chance** roll each time a potion is due; a miss
-  rolls again after **Recheck**. The camera's resting point gets **Aim jitter**, and each go varies
+  rolls again after **Recheck**. **Switch pause** (default 0–40 ms), **Throw gap** (0–50 ms) and
+  **Return pause** (0–50 ms) were 50–110, 60–140 and 40–120 ms before 0.9.30; a config still on
+  those old defaults loads the new ones, and any other value you set is kept. The camera's resting point gets **Aim jitter**, and each go varies
   the **Turn speed** (25–800 °/s by default, the high end easing to the low end) a little; **Return speed**
   (25–650 °/s by default) does the same for the turn back.
 - **Safe clicks.** Standing on a block a click would use (a chest, door, trapdoor, respawn anchor...)
@@ -1534,8 +1543,14 @@ splash potions are ever used: drinkable and lingering ones are left alone.
 - **Sharing the hands.** It waits while another module is using the controls. At or below **Take
   over below** (6) it takes them, but never from Auto Totem, whose swap goes first.
 
-In testing, damage down to 7 or 8 health was healed back to full with two Healing II potions (one of
-them brought in from the inventory) in about a second, and the view came back to its exact angle.
+In testing, a heal with two Healing II potions took 13 ticks (0.65 s) from the start of the go until the
+view was back: the first throw 4 ticks in, the second 1 or 2 ticks later, and the turn back 6 or 7.
+Before 0.9.30 the same go took 25 ticks (1.25 s). Each of 4 goes healed 8 health back to 20 with
+exactly two potions. With an opponent in the crosshair stepping two blocks aside during the go, the view came back
+onto them 3 times out of 3 (to within 0.1°). Strength due a refresh and Speed with 11 seconds left went in
+one look down, and in a fight that refresh went out in the tick after a hit. Earlier, damage down to 7 or 8
+health was healed back to full with two Healing II potions (one of them brought in from the inventory),
+and the view came back to its exact angle.
 Standing on a chest, the chest didn't open. Holding a shield up, it threw exactly the two potions it
 planned, and the shield came back up afterwards. Strength II was thrown again 3 seconds before it ran
 out, and arrived at 1796 of its 1800 ticks.

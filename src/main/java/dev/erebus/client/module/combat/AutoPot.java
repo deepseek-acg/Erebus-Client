@@ -21,6 +21,7 @@ import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.core.Holder;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectCategory;
 import net.minecraft.world.effect.MobEffectInstance;
@@ -99,7 +100,8 @@ public final class AutoPot extends Module {
     private final NumberSetting refreshAt;
     private final NumberSetting refreshJitter;
     private final NumberSetting buffChance;
-    private final BoolSetting buffsWithHeal;
+    private final BoolSetting buffsTogether;
+    private final BoolSetting withHits;
     private final BoolSetting onlyNearPlayers;
     private final NumberSetting playerRange;
     private final BoolSetting sideEffects;
@@ -117,6 +119,7 @@ public final class AutoPot extends Module {
     private final RangeSetting turnSpeed;
     private final RangeSetting returnSpeed;
     private final BoolSetting lookBack;
+    private final BoolSetting backToThem;
     private final BoolSetting swapBack;
     private final BoolSetting sneakOverBlocks;
     private final ModeSetting refill;
@@ -163,6 +166,13 @@ public final class AutoPot extends Module {
     private double[] from, to;
     private int steps, step, pressTries;
     private MouseSim.Profile turnProfile, backProfile;
+    /** The tick the last slot pick was made: its number key is handled later this tick, before the throw's click. */
+    private int pickTick = -1;
+    /** The player in your crosshair when the camera went down, and the angles to them then, for the look back. */
+    private Player backTo;
+    private float backToYaw, backToPitch;
+    /** The tick you last hit a player (see {@link #attacked}). */
+    private static int lastHitTick = -1000;
 
     /** A need noticed, waiting out its reaction time; the time it may act; when a lost chance roll may be tried again. */
     private boolean pending;
@@ -221,8 +231,11 @@ public final class AutoPot extends Module {
                 + "drawn again for each effect after each throw.", 1, 0, 10, 0.5).unit(" s").visibleWhen(buffs::get));
         buffChance = add(new NumberSetting("Buff chance", "Chance to act each time a buff is due. A miss tries again after the "
                 + "Recheck time.", 100, 1, 100, 1).unit("%").visibleWhen(buffs::get));
-        buffsWithHeal = add(new BoolSetting("Buffs with healing", "When healing, also throw any buff that will be due within 15 "
-                + "seconds, so it doesn't need a look down of its own soon after.", true).visibleWhen(buffs::get));
+        buffsTogether = add(new BoolSetting("Buffs together", "Whenever a potion goes, healing or a buff, also throw every buff "
+                + "due within 15 seconds, so they share one look down instead of taking one each.", true).visibleWhen(buffs::get));
+        withHits = add(new BoolSetting("Time with your hits", "While you're trading hits (you hit a player in the last 2 "
+                + "seconds), a buff that is still running is refreshed just after your next hit, while your weapon recharges "
+                + "anyway. One that has run out goes at once, and healing never waits.", true).visibleWhen(buffs::get));
         onlyNearPlayers = add(new BoolSetting("Only near players", "Only refresh buffs while another player is near (healing "
                 + "always works).", false).visibleWhen(buffs::get));
         playerRange = add(new NumberSetting("Player range", "How near, in blocks.", 16, 4, 64, 1)
@@ -243,11 +256,13 @@ public final class AutoPot extends Module {
 
         group("Throwing");
         switchPause = add(new RangeSetting("Switch pause", "After picking the potion's slot, before throwing it: a Gaussian time "
-                + "in the range (at least one tick, so the server has the slot first).", 50, 110, 50, 500, 5).unit(" ms"));
-        throwGap = add(new RangeSetting("Throw gap", "Between potions in one go: a Gaussian time in the range.", 60, 140, 0, 600, 5)
-                .unit(" ms"));
+                + "in the range. The slot is picked as the camera starts down, so this only adds time when it is longer than "
+                + "the turn; at 0 the pick and the throw can share a tick (the game sends your slot before the throw).",
+                0, 40, 0, 500, 5).unit(" ms").formerDefault(50, 110));
+        throwGap = add(new RangeSetting("Throw gap", "Between potions in one go: a Gaussian time in the range (at least a "
+                + "tick).", 0, 50, 0, 600, 5).unit(" ms").formerDefault(60, 140));
         returnPause = add(new RangeSetting("Return pause", "After the last throw, before looking back: a Gaussian time in the "
-                + "range.", 40, 120, 0, 800, 5).unit(" ms"));
+                + "range.", 0, 50, 0, 800, 5).unit(" ms").formerDefault(40, 120));
         sneakOverBlocks = add(new BoolSetting("Sneak over usable blocks", "If you're looking at a block a click would use (a "
                 + "chest, door, trapdoor, respawn anchor...), hold sneak for the throw so the potion is thrown instead.", true));
 
@@ -263,6 +278,9 @@ public final class AutoPot extends Module {
                 .unit("°/s").logScale().legacyNumber());
         lookBack = add(new BoolSetting("Look back", "Turn back to where you were looking afterwards. Moving the mouse yourself "
                 + "cancels the turn back.", true));
+        backToThem = add(new BoolSetting("Look back at them", "If a player was in or near your crosshair when the camera went "
+                + "down, look back to where they are now (at the same spot on them), not where they were.", true)
+                .visibleWhen(lookBack::get));
         returnSpeed = add(new RangeSetting("Return speed", "The turn back to where you were looking, in degrees per second: the "
                 + "high end is its top speed, easing down to the low end.", 25, 650, 5, 3000, 5).unit("°/s")
                 .logScale().legacyNumber().visibleWhen(lookBack::get));
@@ -310,6 +328,7 @@ public final class AutoPot extends Module {
         cooldownUntil = 0;
         why = null;
         ourSlot = -1;
+        backTo = null;
     }
 
     @Override
@@ -335,8 +354,10 @@ public final class AutoPot extends Module {
     // Each tick
     // =====================================================================================================
 
+
     @Override
     public void onPreTick() {
+        if (backTo != null && phase == Phase.IDLE) followBack();
         if (mc.player == null || mc.level == null || mc.gameMode == null) {
             if (phase != Phase.IDLE) finish(false);
             pending = false;
@@ -407,6 +428,10 @@ public final class AutoPot extends Module {
         }
         boolean urgent = healNeed && takeOver.get() > 0 && hp() <= takeOver.get();
         if (now < actAt && !urgent) return;
+        if (!healNeed && !stock && waitForHit(due)) {
+            why = "after your hit";
+            return;
+        }
         if (mc.player.isUsingItem() && (stock || !(interrupt.get() || urgent))) { // stocking up never interrupts
             why = "using an item";
             return;
@@ -447,8 +472,10 @@ public final class AutoPot extends Module {
                 for (int i = 0; i < n; i++) queue.add(healKind);
             }
         }
-        // buffs that are due now; while healing anyway, also those due soon
-        for (Kind k : dueBuffs(!queue.isEmpty() && buffsWithHeal.get() ? 15 : 0)) queue.add(k);
+        // buffs that are due now; when anything goes anyway, also those due soon, so they share this look down
+        List<Kind> dueNow = dueBuffs(0);
+        boolean going = !queue.isEmpty() || !dueNow.isEmpty();
+        for (Kind k : going && buffsTogether.get() ? dueBuffs(15) : dueNow) queue.add(k);
         // A heal the hotbar can do goes out before any screen: opening the inventory takes your movement and your
         // attacks away, so it never delays a potion that is already in hand. It waits for a safe moment in any case.
         boolean hotbarHeal = count(healKind, 0, 9) > 0;
@@ -499,15 +526,44 @@ public final class AutoPot extends Module {
         midGoRefills = 0;
         ThreadLocalRandom r = ThreadLocalRandom.current();
         double vary = 1 + Math.max(-0.25, Math.min(0.25, r.nextGaussian() * 0.1));
-        MouseSim.Profile d = MouseSim.Profile.DEFAULT;
         // the go varies the top speed, but never outside the two ends it was given, so a narrow band stays a band
         float turnTop = (float) Math.min(turnSpeed.high(), Math.max(turnSpeed.low(), turnSpeed.high() * vary));
         float backTop = (float) Math.min(returnSpeed.high(), Math.max(returnSpeed.low(), returnSpeed.high() * vary));
-        turnProfile = new MouseSim.Profile(turnTop, turnSpeed.lowFloat(), d.ease(), 0.1f, 0f, 0f, 1e9f);
-        backProfile = new MouseSim.Profile(backTop, returnSpeed.lowFloat(), d.ease(), 0.1f, 0f, 0f, 1e9f);
+        turnProfile = new MouseSim.Profile(turnTop, turnSpeed.lowFloat(), EASE, 0.1f, 0f, 0f, 1e9f);
+        backProfile = new MouseSim.Profile(backTop, returnSpeed.lowFloat(), EASE, 0.1f, 0f, 0f, 1e9f);
         holdBackUse();
         if (!moves.isEmpty()) openInventory();
         else beginSwitch();
+    }
+
+    /**
+     * How quickly the turns close in: twice the usual. The throw goes out about 9° short of the turn's end, and at the
+     * usual rate those last degrees before it crawl. In a test (two potions, with the pick made as the turn starts),
+     * the first throw went 4 ticks after the go began instead of 8 to 10, and the view was back 6 to 7 ticks after the
+     * last throw instead of 8.
+     */
+    private static final float EASE = 28f;
+
+    /**
+     * Time with your hits: whether a buff-only go waits for your next hit. Only while you're trading hits (you hit a
+     * player in the last 2 seconds, and not in the last 3 ticks), and only while every buff it would throw is still
+     * running: one that has run out goes at once. Your weapon recharges for half a second or more after a hit, so a
+     * look down then costs no hit. (The slot switch restarts the recharge, but from a hit just made, little is lost.)
+     */
+    private boolean waitForHit(List<Kind> due) {
+        if (!withHits.get() || due.isEmpty()) return false;
+        int since = mc.player.tickCount - lastHitTick;
+        if (since <= 3 || since > 40) return false;
+        for (Kind k : due) {
+            MobEffectInstance fx = mc.player.getEffect(k.effect());
+            if (fx == null) return false;
+        }
+        return true;
+    }
+
+    /** Called when the game has sent an attack: your hits on players are what Time with your hits waits for. */
+    public static void attacked(Player player, net.minecraft.world.entity.Entity target) {
+        if (player == mc.player && target instanceof Player) lastHitTick = player.tickCount;
     }
 
     /** Whether healing is due: on, below the (jittered) threshold, and the last potion has landed and shown. */
@@ -751,8 +807,9 @@ public final class AutoPot extends Module {
         }
         Kind k = queue.get(0);
         if (matches(mc.player.getMainHandItem(), k)) {
-            if (--wait > 0) return;
+            wait = 0;
             phase = Phase.AIM;
+            aim();
             return;
         }
         int slot = bestSlot(k, 0, 9, java.util.Set.of());
@@ -771,8 +828,19 @@ public final class AutoPot extends Module {
         }
         InputSim.selectSlot(slot);
         ourSlot = slot;
-        // the slot change reaches the server at the end of this tick: throw from a later one
-        wait = Math.max(2, ticks(switchPause) + 1);
+        pickTick = mc.player.tickCount;
+        // the camera starts down in this same tick: the pick and the turn overlap. The game sends the selected slot
+        // before every use (MultiPlayerGameMode.useItem -> ensureHasSentCarriedItem), and handles the number key
+        // before the use click (Minecraft.handleKeybinds), so the throw may even go in this tick
+        wait = ticks(switchPause);
+        phase = Phase.AIM;
+        aim();
+    }
+
+    /** The potion in hand by the time this tick's click is handled: a number key pressed this tick is handled first. */
+    private ItemStack inHand() {
+        if (pickTick == mc.player.tickCount && ourSlot >= 0) return mc.player.getInventory().getItem(ourSlot);
+        return mc.player.getMainHandItem();
     }
 
     private void aim() {
@@ -788,6 +856,7 @@ public final class AutoPot extends Module {
             aimYaw = startYaw + (float) (r.nextGaussian() * aimJitter.get());
             aimPitch = (float) Math.min(90, pitch.get() + r.nextGaussian() * aimJitter.get() * 0.6 - Math.abs(r.nextGaussian()) * 0.3);
             turned = true;
+            noteBackTo();
         }
         if (aimSince == 0) aimSince = System.currentTimeMillis();
         MouseSim.aim(aimYaw, aimPitch, turnProfile, true);
@@ -798,8 +867,12 @@ public final class AutoPot extends Module {
         }
         if (mc.player.isUsingItem()) return; // the release of the use key ends it this tick
         Kind k = queue.isEmpty() ? null : queue.get(0);
-        if (k == null || !matches(mc.player.getMainHandItem(), k)) {
+        if (k == null || !matches(inHand(), k)) {
             beginSwitch();
+            return;
+        }
+        if (wait > 0) { // the Switch pause, run while the camera turns
+            wait--;
             return;
         }
         float from = Math.min(throwFrom.floatValue(), aimPitch - 0.5f);
@@ -849,6 +922,7 @@ public final class AutoPot extends Module {
         holdBackUse();
         if (--wait > 0) return;
         beginSwitch();
+        switchSlot(); // the next potion's pick and throw can go in this tick
     }
 
     private void startReturn() {
@@ -884,11 +958,17 @@ public final class AutoPot extends Module {
                 InputSim.selectSlot(originalSlot);
             }
             if (turned) {
-                if (lookBack.get()) MouseSim.returnTo(startYaw, startPitch, backProfile, 0);
-                else if (MouseSim.aimingAt(aimYaw, aimPitch)) MouseSim.stop();
+                if (lookBack.get()) {
+                    float[] v = backView();
+                    MouseSim.returnTo(v[0], v[1], backProfile, 0, this);
+                } else {
+                    backTo = null;
+                    if (MouseSim.aimingAt(aimYaw, aimPitch)) MouseSim.stop();
+                }
             }
-        } else if (turned && MouseSim.aimingAt(aimYaw, aimPitch)) {
-            MouseSim.stop();
+        } else {
+            backTo = null;
+            if (turned && MouseSim.aimingAt(aimYaw, aimPitch)) MouseSim.stop();
         }
         restoreUse();
         if (thrownThisGo > 0) rolledHealth = -1; // a new threshold for the next time
@@ -904,6 +984,65 @@ public final class AutoPot extends Module {
         phase = Phase.IDLE;
         cooldownUntil = System.currentTimeMillis() + Math.round(gaussMs(cooldown));
         InputLock.release(this);
+    }
+
+    /**
+     * Look back at them: the player nearest your crosshair (within 10°, 12 blocks) as the camera starts down, and the
+     * angles to them then. The look back adds how far they have moved across your view since, so you come back onto
+     * them rather than onto the empty spot they left.
+     */
+    private void noteBackTo() {
+        backTo = null;
+        if (!backToThem.get()) return;
+        double best = 10;
+        for (Player p : mc.level.players()) {
+            if (p == mc.player || !p.isAlive() || p.isSpectator() || p.distanceTo(mc.player) > 12) continue;
+            double a = Targets.angleTo(p);
+            if (a < best) {
+                best = a;
+                backTo = p;
+            }
+        }
+        if (backTo == null) return;
+        float[] at = anglesTo(backTo);
+        backToYaw = at[0];
+        backToPitch = at[1];
+    }
+
+    /** Whether the player the look back is for can still be followed. */
+    private boolean backToValid() {
+        return backTo != null && backTo.isAlive() && !backTo.isRemoved() && backTo.distanceTo(mc.player) <= 16;
+    }
+
+    /** Where the look back goes: where you looked, moved by how far they have moved across your view since. */
+    private float[] backView() {
+        if (!backToValid()) {
+            backTo = null;
+            return new float[]{startYaw, startPitch};
+        }
+        float[] at = anglesTo(backTo);
+        return new float[]{startYaw + Mth.wrapDegrees(at[0] - backToYaw), Mth.clamp(startPitch + at[1] - backToPitch, -90f, 90f)};
+    }
+
+    /** While our look back runs, it keeps following them; it ends the way any look back does, or with your own mouse. */
+    private void followBack() {
+        // gone mid-turn (dead, out of sight): the look back carries on to where they were last, not to the old view
+        if (mc.player == null || !MouseSim.returningFor(this) || !backToValid()) {
+            backTo = null;
+            return;
+        }
+        float[] v = backView();
+        MouseSim.returnTo(v[0], v[1], backProfile, 0, this);
+    }
+
+    /** Yaw and pitch from your eyes to the middle of their box. */
+    private float[] anglesTo(Player p) {
+        var eye = mc.player.getEyePosition();
+        var c = p.getBoundingBox().getCenter();
+        double dx = c.x - eye.x, dy = c.y - eye.y, dz = c.z - eye.z;
+        float yaw = (float) (Mth.atan2(dz, dx) * Mth.RAD_TO_DEG) - 90f;
+        float pitch = (float) -(Mth.atan2(dy, Math.sqrt(dx * dx + dz * dz)) * Mth.RAD_TO_DEG);
+        return new float[]{yaw, pitch};
     }
 
     /** The hands were taken by another module mid-go: drop everything without touching slot or view. */
