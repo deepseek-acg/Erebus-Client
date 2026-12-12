@@ -67,4 +67,34 @@ class PotMathTest {
         assertTrue(PotMath.lowEnough(80f, 80f));
         assertFalse(PotMath.lowEnough(79.5f, 80f));
     }
+
+    @Test
+    void aPlayerHitStopsItForFiveSeconds() {
+        assertTrue(PotMath.recentlyAttacked(0, 0));
+        assertTrue(PotMath.recentlyAttacked(100, 0));
+        assertFalse(PotMath.recentlyAttacked(101, 0));
+        assertFalse(PotMath.recentlyAttacked(5, -1000)); // nothing seen yet
+        assertFalse(PotMath.recentlyAttacked(5, 5000)); // a new player after a respawn counts from 0
+        assertTrue(PotMath.recentlyAttacked(60, 0, 60));
+        assertFalse(PotMath.recentlyAttacked(61, 0, 60));
+    }
+
+    @Test
+    void aSwingInReachAndFacingYouIsAnAttack() {
+        assertTrue(PotMath.swingingAtYou(3.0, 0, 0.9));
+        assertTrue(PotMath.swingingAtYou(PotMath.SWING_REACH, -1, 0.6));
+        assertFalse(PotMath.swingingAtYou(4.6, 0, 0.9)); // out of reach
+        assertFalse(PotMath.swingingAtYou(3.0, 3, 0.9));  // the swing is over
+        assertFalse(PotMath.swingingAtYou(3.0, 0, 0.4));  // facing away
+    }
+
+    @Test
+    void aDrawnWeaponOrACrystalNearbyIsAnAttack() {
+        assertTrue(PotMath.drawingAtYou(20, 0.99));
+        assertFalse(PotMath.drawingAtYou(20, 0.9));     // not pointed at you
+        assertFalse(PotMath.drawingAtYou(45, 0.99));    // out of range
+        assertTrue(PotMath.crystalAtYou(6, 0.8));
+        assertFalse(PotMath.crystalAtYou(6, 0.5));      // looking away
+        assertFalse(PotMath.crystalAtYou(13, 0.8));     // too far to set one off at you
+    }
 }

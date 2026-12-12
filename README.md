@@ -1553,6 +1553,11 @@ splash potions are ever used: drinkable and lingering ones are left alone.
   throw a potion every four ticks on its own) and given back afterwards, so you're blocking again
   straight after. It waits for you to stop eating or blocking unless **Interrupt eating and
   blocking** is on, or your health is at or below **Take over below**.
+- **No fighting.** While a player is attacking you (one hit you in the last 5 seconds, one is
+  swinging at you within 4.5 blocks and facing you, one is drawing a bow, crossbow or trident at
+  you, or one within 12 blocks with a crystal in hand is facing you), it does nothing of its own:
+  no look down, no slot pick, no throw and no inventory. A go already under way stops at once, and
+  your use key, slot and view come back. It starts again only after the fight.
 - **Sharing the hands.** It waits while another module is using the controls. At or below **Take
   over below** (6) it takes them, but never from Auto Totem, whose swap goes first.
 
@@ -1990,7 +1995,8 @@ been held for 5 ticks, though, so raising it when you see them arrive is too lat
   With the use key down it also lifts the crosshair off a chest or door so it doesn't open.
 - With the shield in your offhand, the use key needs a main hand that does nothing on a right click (empty, a sword, a
   mace, a totem), so it switches to one if you hold an axe, food or a bow. With none in the offhand, **Hotbar shield**
-  (on) picks the one in your hotbar. **Interrupt items** (on) lets it stop you eating or drawing a bow for it.
+  (on) picks the one in your hotbar. **Interrupt items** (on) lets it stop other item uses for it, like drawing a bow.
+  Eating and drinking are never stopped: it waits until you finish.
 - **A dive it loses sight of for a tick or two keeps the shield up.** Their position comes in steps, and the forecast
   can miss a tick of a dive that is still coming; lowering then and raising again starts the 5-tick count over, which
   is what let a smash through. While someone it was shielding against is still in the air within 16 blocks, it holds
@@ -2251,9 +2257,11 @@ it under where you're flying, before you're below it.
   **Void and drops** (also drops of Min fall), or **Off** (only knocks).
 - **Jumps off the edge.** With **Own falls** on, a jump whose whole arc would come down in the void is caught at
   take-off instead of at the last moment: the catch has the whole jump to place its blocks, so it can put a run under
-  you rather than a block at the last tick. It plans for the keys you hold and a sprint's boost, and only acts when
-  the jump would come down in the void (or, with **Void and drops**, after a fall of Min fall). A jump along the bridge,
-  or in place, lands on it as usual and starts nothing. A jump that flies over the run comes down nearer its last
+  you rather than a block at the last tick. It plans for the keys you hold and a sprint's boost. If the jump key is
+  missed (a buffered jump, a key a tick late), the first tick in the air gives the motion the game really left: 0.3332
+  up, after the 0.42 impulse is spent. The catch starts from that when the arc would come down in the void. It only
+  acts when the jump would come down in the void (or, with **Void and drops**, after a fall of Min fall). A jump along
+  the bridge, or in place, lands on it as usual and starts nothing. A jump that flies over the run comes down nearer its last
   block's edge, because a block can only go in once your eye is past its face; the **Spare block** goes under you while
   you slide (the bridge guard holds you if it can't).
 - **The flight.** Every tick after a knock or a jump off an edge it follows you the way the game moves you: gravity and drag in the air, the block's slipperiness on the tick the hit
@@ -2285,7 +2293,10 @@ it under where you're flying, before you're below it.
 - **Your keys.** **Let go of movement** (on) lets go of the movement keys while it places, so you fly the way it
   planned. Once the last block is down, the keys, camera and slot (**Look back**, **Swap back**) go back as soon as the
   keys you're holding would still land you on the new blocks, and at the latest when you touch down. Keys you hold work
-  straight away; you don't have to press them again.
+  straight away; you don't have to press them again. It comes down at the height you left the ground at: a run one
+  level above it is never used (it is often too high to land on by the time it can go in). If no run at or below that
+  height fits, the module stops and leaves the fall to Auto Clutch. A take-off on a slab is measured from the feet, so
+  a full block one level up is still left out.
 - **Keep view** (off). The same as Auto Pearl Catch's: your screen stays on what you were looking at while your player
   turns round to place, and your mouse keeps turning your view (not your player, which holds the aim). Afterwards your
   player turns back onto your view at **Turn speed** and the two join up again, in place of **Look back**; meanwhile

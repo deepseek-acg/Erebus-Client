@@ -138,6 +138,50 @@ class BridgeMathTest {
     }
 
     /**
+     * The run one level above the bridge lands sooner, but is left out when the take-off height is known: the run at the
+     * bridge's own height wins, even with the same blocks and the same room. This is the "goes up a block" case.
+     */
+    @Test
+    void noStepAboveTheTakeOffHeight() {
+        BridgeMath.Plan p = BridgeMath.plan(hit(0, 0.4, 0.7), bridge(), NOW, 5, 1.5, REACH, 40, 200, true, 64);
+        assertNotNull(p);
+        for (BridgeMath.Step s : p.steps()) assertEquals(63, s.y(), "step y " + s.y());
+        assertEquals(64, p.flight().at(p.flight().land())[1], 1e-9);
+    }
+
+
+    /** The take-off helper: only the first upward tick off the ground, not a landing, a walk off or a knock. */
+    @Test
+    void onlyAnUpwardJumpOffTheGroundIsATakeOff() {
+        assertTrue(BridgeMath.tookOff(true, 0.3332, false, false, false, false, false));
+        assertFalse(BridgeMath.tookOff(false, 0.3332, false, false, false, false, false), "still on the ground");
+        assertFalse(BridgeMath.tookOff(true, -0.1552, false, false, false, false, false), "a walk off");
+        assertFalse(BridgeMath.tookOff(true, 0.3332, true, false, false, false, false), "a knock");
+        assertFalse(BridgeMath.tookOff(true, 0.3332, false, true, false, false, false), "in water");
+        assertFalse(BridgeMath.tookOff(true, 0.3332, false, false, true, false, false), "in lava");
+        assertFalse(BridgeMath.tookOff(true, 0.3332, false, false, false, true, false), "on a ladder");
+        assertFalse(BridgeMath.tookOff(true, 0.3332, false, false, false, false, true), "in a vehicle");
+    }
+
+    /** A take-off on a slab is at the feet, so a full block in the cell above is still above it. */
+    @Test
+    void aSlabTakeOffStillRejectsAFullBlockAboveIt() {
+        // a 0.5 tolerance would call a block top at 65 level with feet at 64.5; the real feet height is not
+        assertNull(BridgeMath.plan(hit(0, 0.5, 0.7), bridge(), NOW, 5, 1.5, REACH, 40, 200, true, 64.5));
+    }
+
+    /** The first air tick, with the real 0.3332 up: the plan stays at the take-off height. */
+    @Test
+    void theFirstAirTickPlansNoHigherThanTheTakeOff() {
+        BridgeMath.Body real = new BridgeMath.Body(0.5, 64.9, 1.6, 0, 0.2, 0.35, G, HW, BridgeMath.HEIGHT, EYE, 0, false,
+                0.6 * 0.91, 0, 0);
+        BridgeMath.Plan p = BridgeMath.plan(real, bridge(), NOW, 4, 1.5, REACH, 40, 200, false, 64);
+        assertNotNull(p);
+        for (BridgeMath.Step s : p.steps()) assertTrue(s.y() + 1 <= 64 + BridgeMath.REST_EPS, "top " + (s.y() + 1));
+    }
+
+
+    /**
      * A Knockback I hit (0.7 out) comes to rest 0.12 past the end of the third block: held by the 0.15 that must be over
      * it, but nothing to spare. The plan takes a fourth block and comes to rest with {@link BridgeMath#GOOD_MARGIN}.
      */
@@ -418,6 +462,15 @@ class BridgeMathTest {
                 0.6 * 0.91, 0, 0);
         assertFalse(BridgeMath.steerBack(b, w, 200, 0.02, 0.1).lands());
         assertNotNull(BridgeMath.plan(b, w, NOW, 4, 1.5, REACH, 40, 200), "but blocks still can");
+    }
+
+    /** A knock that only a run one level up can catch: that run is left out, for Auto Clutch, not placed too high. */
+    @Test
+    void aRaisedRunIsLeftOut() {
+        assertTrue(BridgeMath.raised(BridgeMath.plan(hit(0, 0.5, 0.7), bridge(), NOW, 5, 1.5, REACH, 40, 200, true), 64),
+                "without the take-off height the only run is one level up");
+        assertNull(BridgeMath.plan(hit(0, 0.5, 0.7), bridge(), NOW, 5, 1.5, REACH, 40, 200, true, 64),
+                "with it, no run is placed above the take-off");
     }
 
     /** Cells pack and unpack, negative coordinates too. */
