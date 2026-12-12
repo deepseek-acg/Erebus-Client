@@ -201,7 +201,7 @@ public final class BridgeMath {
      * @param reach   block reach from the eye, to the nearest point of the face each block is clicked on
      */
     public static Plan plan(Body b, World w, Turn turn, int maxBlocks, double okFall, double reach, int horizon, int maxTicks) {
-        return plan(b, w, turn, maxBlocks, okFall, reach, horizon, maxTicks, false);
+        return plan(b, w, turn, maxBlocks, okFall, reach, horizon, maxTicks, false, Double.NaN);
     }
 
     /**
@@ -210,6 +210,34 @@ public final class BridgeMath {
      */
     public static Plan plan(Body b, World w, Turn turn, int maxBlocks, double okFall, double reach, int horizon, int maxTicks,
                             boolean spare) {
+        return plan(b, w, turn, maxBlocks, okFall, reach, horizon, maxTicks, spare, Double.NaN);
+    }
+
+    /**
+     * How far above the take-off a step may be and still count as the same level: a little over a block boundary for
+     * floating-point noise from the step itself. A take-off on a slab is at 64.5, so a block top at 65 is still above it.
+     */
+    public static final double REST_EPS = 0.05;
+
+    /**
+     * Whether this tick is the first one off the ground after standing on it, going up: a jump (the game's own, a
+     * buffered one, or a wind charge jump) whose key press may have been missed. A landing is the other way round, a
+     * knock is caught as a knock, and water, lava, a ladder and a vehicle are not a jump off an edge. The velocity is
+     * the one the game left at the end of the tick that started on the ground: 0.3332 up after a plain jump.
+     */
+    static boolean tookOff(boolean leftGround, double vy, boolean knocked, boolean inWater, boolean inLava,
+                           boolean onClimbable, boolean passenger) {
+        return leftGround && !knocked && vy > 0.02 && !inWater && !inLava && !onClimbable && !passenger;
+    }
+
+    /**
+     * {@link #plan(Body, World, Turn, int, double, double, int, int, boolean)}, with no run whose blocks or landing are
+     * above {@code takeOffY} (the feet height the player left the ground at). A run above it is often already below the
+     * player by the time its first block can go in, so it is too high to land on; if no run at or below it can be timed
+     * the plan is null. {@code NaN} for no such height.
+     */
+    public static Plan plan(Body b, World w, Turn turn, int maxBlocks, double okFall, double reach, int horizon, int maxTicks,
+                            boolean spare, double takeOffY) {
         Flight now = fly(b, w, List.of(), maxTicks);
         Plan best = null;
         double bestScore = Double.MAX_VALUE;
@@ -223,6 +251,9 @@ public final class BridgeMath {
             for (List<int[]> run : runs(w, cx, cy, cz, maxBlocks)) {
                 Plan p = time(b, w, turn, turns, run, reach, maxTicks, now);
                 if (p == null || p.flight().fall() >= okFall) continue;
+                // a run above the take-off is often below the player by the time its first block can go in, so it is
+                // too high to land on: leave it out, and let Auto Clutch have the fall instead
+                if (raised(p, takeOffY)) continue;
                 double score = score(p, b, w);
                 if (score < bestScore) {
                     bestScore = score;
@@ -237,22 +268,6 @@ public final class BridgeMath {
     }
 
     /**
-     * Times the rest of a run again from where the player is now: the steps from {@code from} on, of the run that was
-     * planned when the flight was further back. For a click that came late (a slow turn, a click the game refused), the
-     * ticks the run was planned with have gone, but the cells and faces are still the shortest way out. Null if the rest
-     * can no longer be placed or catch; a fresh run from where the player is may still do.
-     */
-    static Plan retime(Body b, World w, Turn turn, List<Step> steps, int from, double reach, int maxTicks) {
-        if (from < 0 || from >= steps.size()) return null;
-        List<int[]> run = new ArrayList<>(steps.size() - from);
-        for (int i = from; i < steps.size(); i++) {
-            Step s = steps.get(i);
-            run.add(new int[]{s.x(), s.y(), s.z(), s.sx(), s.sy(), s.sz(), s.face()});
-        }
-        return time(b, w, turn, new HashMap<>(), run, reach, maxTicks, fly(b, w, List.of(), maxTicks));
-    }
-
-    /**
      * How good a run is: lower is better. Any run that leaves {@link #GOOD_MARGIN} beats any that doesn't, however many
      * blocks it takes; among those, the fewest blocks, then the shortest fall, then the earliest landing. A run without
      * that much room is rated by the room it does leave, then by its blocks.
@@ -262,6 +277,19 @@ public final class BridgeMath {
         double fall = p.flight().fall(), land = p.flight().land();
         if (m >= GOOD_MARGIN) return p.steps().size() * 1000 + fall * 10 + land;
         return 1_000_000 - m * 1000 + p.steps().size() + fall * 0.01;
+    }
+
+    /**
+     * Whether a run has a block whose top, or a landing, is above the height the player left the ground at. The block a
+     * step places has its top at {@code y + 1}; the feet land at that top (or on the ground below). A take-off on a slab
+     * is measured from the feet, so a full block in the cell above it is still above.
+     */
+    static boolean raised(Plan p, double takeOffY) {
+        if (Double.isNaN(takeOffY)) return false;
+        for (Step s : p.steps()) {
+            if (s.y() + 1 > takeOffY + REST_EPS) return true;
+        }
+        return p.flight().lands() && p.flight().at(p.flight().land())[1] > takeOffY + REST_EPS;
     }
 
     /**
@@ -372,11 +400,20 @@ public final class BridgeMath {
      * @param maxBlocks how many blocks the catch may still place
      */
     public static Plan pad(Body b, World w, Turn turn, double okFall, double reach, int maxTicks, int maxBlocks) {
+        return pad(b, w, turn, okFall, reach, maxTicks, maxBlocks, Double.NaN);
+    }
+
+    /**
+     * {@link #pad(Body, World, Turn, double, double, int, int)}, with no spare whose block or landing is above
+     * {@code takeOffY} (see {@link #plan(Body, World, Turn, int, double, double, int, int, boolean, double)}).
+     */
+    public static Plan pad(Body b, World w, Turn turn, double okFall, double reach, int maxTicks, int maxBlocks,
+                           double takeOffY) {
         Flight now = fly(b, w, List.of(), maxTicks);
         if (!holds(now, b, w, List.of())) return null;
         Plan p = new Plan(List.of(), now);
         Plan q = widen(p, b, w, turn, new HashMap<>(), okFall, reach, maxTicks, maxBlocks);
-        return q == p ? null : q;
+        return q == p || raised(q, takeOffY) ? null : q;
     }
 
     /**
@@ -593,11 +630,9 @@ public final class BridgeMath {
 
     /**
      * How close to a block the hitbox may be planned to come while it is placed: the forecast a few ticks ahead can be a
-     * little off (a frame late, a key the player pressed), and a block that would go into the hitbox is refused. The
-     * last block of a long run may only be clear by a few centimetres; the game checks the real box, so a plan this
-     * close is still worth trying.
+     * little off (a frame late, a key the player pressed), and a block that would go into the hitbox is refused.
      */
-    static final double CLEARANCE = 0.02;
+    static final double CLEARANCE = 0.05;
 
     /** Whether the hitbox with its feet at {@code at} comes within {@link #CLEARANCE} of the cell. */
     static boolean overlaps(double[] at, Body b, int x, int y, int z) {

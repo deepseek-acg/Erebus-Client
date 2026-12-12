@@ -22,6 +22,7 @@ import net.minecraft.core.Holder;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.util.Mth;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectCategory;
 import net.minecraft.world.effect.MobEffectInstance;
@@ -29,6 +30,8 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownSplashPotion;
 import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.BowItem;
+import net.minecraft.world.item.CrossbowItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.alchemy.PotionContents;
@@ -52,6 +55,7 @@ import net.minecraft.world.level.block.StonecutterBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -60,6 +64,11 @@ import java.util.concurrent.ThreadLocalRandom;
 /**
  * Throws splash potions at your feet for you: Instant Health when your health drops to a threshold, and the buffs you
  * pick (Strength, Speed, Fire Resistance...) when they run out or are about to. Only splash potions are used.
+ *
+ * <p>It does nothing of its own while a player is attacking you: a player's hit on you in the last five seconds, a
+ * player swinging at you in reach, one drawing a bow, crossbow or trident at you, or one near you with a crystal in
+ * hand, stops everything. A go already under way stops at once and gives your use key, slot and view back. The second a
+ * potion takes is worth less than the hit it draws.
  *
  * <p>Everything is real input, the way you would do it by hand: the camera is turned down by simulated mouse movement,
  * the potion's hotbar slot picked with its number key, each potion thrown with a use click, and then the slot and the
@@ -173,6 +182,10 @@ public final class AutoPot extends Module {
     private float backToYaw, backToPitch;
     /** The tick you last hit a player (see {@link #attacked}). */
     private static int lastHitTick = -1000;
+    /** The tick a player last hit you (see {@link #playerAttacking}). */
+    private int lastAttackedTick = -1000;
+    /** The player those ticks belong to: a respawn makes a new one, whose tick count starts over. */
+    private Player watchedPlayer;
 
     /** A need noticed, waiting out its reaction time; the time it may act; when a lost chance roll may be tried again. */
     private boolean pending;
@@ -190,8 +203,8 @@ public final class AutoPot extends Module {
     public AutoPot() {
         super("Auto Pot", "Throws splash potions at your feet: Instant Health at a health threshold, and the buffs you pick when "
                 + "they run out or are about to. Turns the camera down by mouse movement, throws with use clicks, then puts "
-                + "the view and slot back. Brings potions from the inventory into the hotbar when it runs out. Every delay "
-                + "is Gaussian and every decision can be a chance roll.", Category.COMBAT);
+                + "the view and slot back. Brings potions from the inventory into the hotbar when it runs out. Does nothing "
+                + "while a player is attacking you. Every delay is Gaussian and every decision can be a chance roll.", Category.COMBAT);
 
         group("Healing");
         heal = add(new BoolSetting("Heal", "Throw Instant Health splash potions when your health is low.", true));
@@ -329,6 +342,7 @@ public final class AutoPot extends Module {
         why = null;
         ourSlot = -1;
         backTo = null;
+        // the last hit is kept across a toggle: enabling in a fight still counts it (see playerAttacking)
     }
 
     @Override
@@ -357,7 +371,6 @@ public final class AutoPot extends Module {
 
     @Override
     public void onPreTick() {
-        if (backTo != null && phase == Phase.IDLE) followBack();
         if (mc.player == null || mc.level == null || mc.gameMode == null) {
             if (phase != Phase.IDLE) finish(false);
             pending = false;
@@ -367,6 +380,16 @@ public final class AutoPot extends Module {
             abandon();
             return;
         }
+        if (playerAttacking()) {
+            // in a fight the potion is rarely worth the second the camera spends at your feet: stop everything, and
+            // stop a go already under way before it touches the slot, the use key or the view again
+            if (phase != Phase.IDLE) finish(true);
+            pending = false;
+            deferred = false;
+            why = "player attacking";
+            return;
+        }
+        if (backTo != null && phase == Phase.IDLE) followBack();
         if (phase != Phase.IDLE && openedByUs && !safeToOpen()) {
             // someone came near or a hit landed while the inventory was open: a screen is the one thing that stops
             // your movement and attacks, so close it now instead of finishing the move
@@ -566,6 +589,45 @@ public final class AutoPot extends Module {
         if (player == mc.player && target instanceof Player) lastHitTick = player.tickCount;
     }
 
+    /**
+     * Whether a player is attacking you: one hit you in the last five seconds, one is swinging at you within melee
+     * reach, one is drawing a bow, crossbow or trident at you, or one near enough to set off a crystal has one in
+     * hand. A hit counts from your own hurt animation, since the client is not told who hurt it by
+     * {@code getLastHurtByMob}: only the damage source comes with the hurt.
+     */
+    private boolean playerAttacking() {
+        if (mc.player != watchedPlayer) { // a respawn makes a new player, whose tick count starts over
+            watchedPlayer = mc.player;
+            lastAttackedTick = -1000;
+        }
+        if (mc.player.hurtTime > 0 && hurtByPlayer()) lastAttackedTick = mc.player.tickCount;
+        if (PotMath.recentlyAttacked(mc.player.tickCount, lastAttackedTick)) return true;
+        for (Player p : mc.level.players()) {
+            if (p == mc.player || !p.isAlive() || p.isSpectator()) continue;
+            double distance = p.distanceTo(mc.player);
+            if (distance > PotMath.AIM_RANGE) continue;
+            Vec3 toMe = mc.player.getEyePosition().subtract(p.getEyePosition());
+            double facing = toMe.lengthSqr() < 1e-9 ? 1 : p.getViewVector(1f).dot(toMe.normalize());
+            if (p.swinging && PotMath.swingingAtYou(distance, p.swingTime, facing)) return true;
+            if (p.isUsingItem() && aimed(p.getUseItem()) && PotMath.drawingAtYou(distance, facing)) return true;
+            boolean crystal = p.getMainHandItem().is(Items.END_CRYSTAL) || p.getOffhandItem().is(Items.END_CRYSTAL);
+            if (crystal && PotMath.crystalAtYou(distance, facing)) return true;
+        }
+        return false;
+    }
+
+    /** Whether this is aimed by drawing or charging it: a bow, a crossbow or a trident. */
+    private static boolean aimed(ItemStack s) {
+        return s.getItem() instanceof BowItem || s.getItem() instanceof CrossbowItem || s.is(Items.TRIDENT);
+    }
+
+    /** Whether your last damage came from a player, by their hand or from what they shot. */
+    private static boolean hurtByPlayer() {
+        DamageSource src = mc.player.getLastDamageSource();
+        if (src == null) return false;
+        return src.getEntity() instanceof Player p && p != mc.player || src.getDirectEntity() instanceof Player;
+    }
+
     /** Whether healing is due: on, below the (jittered) threshold, and the last potion has landed and shown. */
     private boolean healNeeded() {
         if (!heal.get()) return false;
@@ -617,7 +679,7 @@ public final class AutoPot extends Module {
             if (p.distanceToSqr(mc.player) <= r * r) return false;
         }
         if (mc.player.hurtTime > 0) return false;
-        return mc.player.tickCount - mc.player.getLastHurtByMobTimestamp() > 60;
+        return !PotMath.recentlyAttacked(mc.player.tickCount, lastAttackedTick, 60);
     }
 
     /** Keep stocked: one potion of each kind in use brought into the hotbar, if there's one in the inventory and room for it. */

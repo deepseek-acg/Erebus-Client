@@ -138,13 +138,55 @@ class BridgeMathTest {
     }
 
     /**
-     * A Knockback I hit (0.7 out) comes to rest 0.12 past the end of the third block: held by the 0.15 that must be over
-     * it, but nothing to spare. With a fourth block allowed, the plan finds a run one level up (on the bridge's top,
-     * then out) that catches earlier and comes to rest with {@link BridgeMath#GOOD_MARGIN}; with only three, it has to
-     * take the level run that ends on the edge.
+     * The run one level above the bridge lands sooner, but is left out when the take-off height is known: the run at the
+     * bridge's own height wins, even with the same blocks and the same room. This is the "goes up a block" case.
      */
     @Test
-    void aRunThatWouldEndOnTheEdgeGetsABlockWithRoom() {
+    void noStepAboveTheTakeOffHeight() {
+        BridgeMath.Plan p = BridgeMath.plan(hit(0, 0.4, 0.7), bridge(), NOW, 5, 1.5, REACH, 40, 200, true, 64);
+        assertNotNull(p);
+        for (BridgeMath.Step s : p.steps()) assertEquals(63, s.y(), "step y " + s.y());
+        assertEquals(64, p.flight().at(p.flight().land())[1], 1e-9);
+    }
+
+
+    /** The take-off helper: only the first upward tick off the ground, not a landing, a walk off or a knock. */
+    @Test
+    void onlyAnUpwardJumpOffTheGroundIsATakeOff() {
+        assertTrue(BridgeMath.tookOff(true, 0.3332, false, false, false, false, false));
+        assertFalse(BridgeMath.tookOff(false, 0.3332, false, false, false, false, false), "still on the ground");
+        assertFalse(BridgeMath.tookOff(true, -0.1552, false, false, false, false, false), "a walk off");
+        assertFalse(BridgeMath.tookOff(true, 0.3332, true, false, false, false, false), "a knock");
+        assertFalse(BridgeMath.tookOff(true, 0.3332, false, true, false, false, false), "in water");
+        assertFalse(BridgeMath.tookOff(true, 0.3332, false, false, true, false, false), "in lava");
+        assertFalse(BridgeMath.tookOff(true, 0.3332, false, false, false, true, false), "on a ladder");
+        assertFalse(BridgeMath.tookOff(true, 0.3332, false, false, false, false, true), "in a vehicle");
+    }
+
+    /** A take-off on a slab is at the feet, so a full block in the cell above is still above it. */
+    @Test
+    void aSlabTakeOffStillRejectsAFullBlockAboveIt() {
+        // a 0.5 tolerance would call a block top at 65 level with feet at 64.5; the real feet height is not
+        assertNull(BridgeMath.plan(hit(0, 0.5, 0.7), bridge(), NOW, 5, 1.5, REACH, 40, 200, true, 64.5));
+    }
+
+    /** The first air tick, with the real 0.3332 up: the plan stays at the take-off height. */
+    @Test
+    void theFirstAirTickPlansNoHigherThanTheTakeOff() {
+        BridgeMath.Body real = new BridgeMath.Body(0.5, 64.9, 1.6, 0, 0.2, 0.35, G, HW, BridgeMath.HEIGHT, EYE, 0, false,
+                0.6 * 0.91, 0, 0);
+        BridgeMath.Plan p = BridgeMath.plan(real, bridge(), NOW, 4, 1.5, REACH, 40, 200, false, 64);
+        assertNotNull(p);
+        for (BridgeMath.Step s : p.steps()) assertTrue(s.y() + 1 <= 64 + BridgeMath.REST_EPS, "top " + (s.y() + 1));
+    }
+
+
+    /**
+     * A Knockback I hit (0.7 out) comes to rest 0.12 past the end of the third block: held by the 0.15 that must be over
+     * it, but nothing to spare. The plan takes a fourth block and comes to rest with {@link BridgeMath#GOOD_MARGIN}.
+     */
+    @Test
+    void aRunOnTheEdgeGetsItsSpareBlock() {
         Blocks w = bridge();
         BridgeMath.Body b = hit(0, 0.4, 0.7);
         BridgeMath.Plan tight = BridgeMath.plan(b, w, NOW, 3, 1.5, REACH, 40, 200, false);
@@ -152,109 +194,18 @@ class BridgeMathTest {
         assertEquals(3, tight.steps().size());
         double before = BridgeMath.margin(tight.flight(), b, w, tight.steps());
         assertTrue(before < BridgeMath.GOOD_MARGIN - 0.05, "margin " + before);
-        BridgeMath.Plan room = BridgeMath.plan(b, w, NOW, 4, 1.5, REACH, 40, 200, true);
-        assertNotNull(room);
-        assertEquals(4, room.steps().size());
-        assertEquals(BridgeMath.GOOD_MARGIN, BridgeMath.margin(room.flight(), b, w, room.steps()), 1e-9);
-        // the run starts on the bridge's top and goes out one level up, so the feet come down on it early
-        for (BridgeMath.Step s : room.steps()) assertEquals(64, s.y());
-        assertEquals(3, room.steps().get(3).z());
-        for (BridgeMath.Step s : room.steps()) {
-            assertTrue(BridgeMath.reaches(room.flight().at(s.tick()), b, s, REACH));
-            assertFalse(BridgeMath.inside(room.flight().at(s.tick()), b, s));
-            assertTrue(s.tick() <= room.flight().land(), "tick " + s.tick());
-        }
-        assertTrue(room.flight().land() > room.steps().get(3).tick());
-        // the whole hitbox is on the block at rest: 3.38 to 3.98 on the block from 3 to 4. Its leading edge is only
-        // 0.02 from the far edge, so the bridge guard, not the room, is what keeps the player on it there.
-        double rest = room.flight().at(room.flight().land())[2];
-        assertTrue(rest - b.halfWidth() > 3.0, "rest " + rest);
-        assertTrue(rest + b.halfWidth() < 4.0, "rest " + rest);
-    }
-
-    /** One tick of {@link BridgeMath#fly} from a body: the body at the next tick. */
-    private static BridgeMath.Body next(BridgeMath.Body b, BridgeMath.World w) {
-        double x = b.x(), y = b.y(), z = b.z(), vx = b.vx(), vy = b.vy(), vz = b.vz();
-        double hw = b.halfWidth();
-        double drag = b.onGround() ? b.groundDrag() : BridgeMath.AIR_DRAG;
-        if (!b.onGround()) {
-            vx += b.ax();
-            vz += b.az();
-        }
-        double ny = y + vy;
-        boolean down = false;
-        if (vy < 0) {
-            double top = w.floor(x - hw, z - hw, x + hw, z + hw, y, ny);
-            if (top != Double.NEGATIVE_INFINITY && top >= ny) {
-                ny = top;
-                vy = 0;
-                down = true;
-            }
-        }
-        x += vx;
-        y = ny;
-        z += vz;
-        vx *= drag;
-        vz *= drag;
-        vy = (vy - b.gravity()) * BridgeMath.DRAG;
-        return new BridgeMath.Body(x, y, z, vx, vy, vz, b.gravity(), b.halfWidth(), b.height(), b.eye(), 0, down,
-                b.groundDrag(), b.ax(), b.az());
-    }
-
-    /**
-     * A slow first turn: by the time the camera is on the raised run the player is below it, and only a run at the
-     * bridge's level still catches. A plan again from the air finds it; keeping the raised run and giving up when it
-     * is too late is a fall to death after one or two blocks, which is what the module did.
-     */
-    @Test
-    void aSlowFirstTurnStillCatchesOnALevelRun() {
-        Blocks w = bridge();
-        BridgeMath.Body hit = hit(0, 0.4, 0.7);
-        BridgeMath.Plan raised = BridgeMath.plan(hit, w, NOW, 5, 1.5, REACH, 40, 200, true);
-        assertNotNull(raised);
-        assertEquals(4, raised.steps().size());
-        // the first click comes five ticks after the hit: the raised run is behind and above the player
-        BridgeMath.Body late = hit;
-        for (int i = 0; i < 5; i++) late = next(late, w);
-        // the camera still needs two ticks to get onto the bridge's side
-        BridgeMath.Plan level = BridgeMath.plan(late, w, (x, y, z, f) -> 2, 5, 1.5, REACH, 40, 200, true);
-        assertNotNull(level, "a run at the bridge's level still catches");
-        for (BridgeMath.Step s : level.steps()) assertEquals(63, s.y());
-        assertTrue(level.flight().lands());
-        assertTrue(BridgeMath.holds(level.flight(), late, w, level.steps()));
-        assertTrue(level.flight().fall() < 1.5);
-    }
-
-    /**
-     * A click that comes late does not throw the run away: the rest of it is timed again from where the player really
-     * is, with the same cells, and still catches. This is the other half of the case the module gave up on (and fell)
-     * before.
-     */
-    @Test
-    void theRestOfARunIsRetimedWhenAClickComesLate() {
-        Blocks w = bridge();
-        BridgeMath.Body b = hit(0, 0.4, 0.7);
-        BridgeMath.Plan p = BridgeMath.plan(b, w, NOW, 5, 1.5, REACH, 40, 200, true);
-        assertNotNull(p);
-        assertEquals(4, p.steps().size());
-        // the camera needs a tick to get onto the first face: the same run, timed again, still catches
-        BridgeMath.Plan again = BridgeMath.retime(b, w, (x, y, z, face) -> 1, p.steps(), 0, REACH, 200);
-        assertNotNull(again, "the run is still placeable a tick later");
-        assertEquals(4, again.steps().size());
-        for (int i = 0; i < again.steps().size(); i++) {
-            // the same cells and faces as the run first planned, only new ticks
-            assertEquals(p.steps().get(i).x(), again.steps().get(i).x());
-            assertEquals(p.steps().get(i).y(), again.steps().get(i).y());
-            assertEquals(p.steps().get(i).z(), again.steps().get(i).z());
-            assertEquals(p.steps().get(i).face(), again.steps().get(i).face());
-        }
-        assertTrue(again.flight().lands());
-        assertTrue(BridgeMath.holds(again.flight(), b, w, again.steps()));
-        assertTrue(again.flight().fall() < 1.5);
-        // a player already below the rest of the run cannot have it timed again
-        BridgeMath.Body below = new BridgeMath.Body(0.5, 61, 1.5, 0, -1, 0, G, HW, BridgeMath.HEIGHT, EYE, 0, false,
-                0.6 * 0.91, 0, 0);
-        assertNull(BridgeMath.retime(below, w, NOW, p.steps(), 1, REACH, 200));
+        BridgeMath.Plan spare = BridgeMath.plan(b, w, NOW, 4, 1.5, REACH, 40, 200, true);
+        assertNotNull(spare);
+        assertEquals(4, spare.steps().size());
+        assertEquals(BridgeMath.GOOD_MARGIN, BridgeMath.margin(spare.flight(), b, w, spare.steps()), 1e-9);
+        BridgeMath.Step extra = spare.steps().get(3);
+        assertEquals(4, extra.z());
+        assertEquals(63, extra.y());
+        // the first three are the same run, at the same ticks
+        assertEquals(tight.steps(), spare.steps().subList(0, 3));
+        // it goes in before the player comes to rest on it, never into the hitbox
+        assertTrue(extra.tick() <= spare.flight().land(), "tick " + extra.tick());
+        assertFalse(BridgeMath.inside(spare.flight().at(extra.tick()), b, extra));
     }
 
     /** No room for a spare under Max blocks, or none needed: the fewest blocks that leave room, as before. */
@@ -511,6 +462,15 @@ class BridgeMathTest {
                 0.6 * 0.91, 0, 0);
         assertFalse(BridgeMath.steerBack(b, w, 200, 0.02, 0.1).lands());
         assertNotNull(BridgeMath.plan(b, w, NOW, 4, 1.5, REACH, 40, 200), "but blocks still can");
+    }
+
+    /** A knock that only a run one level up can catch: that run is left out, for Auto Clutch, not placed too high. */
+    @Test
+    void aRaisedRunIsLeftOut() {
+        assertTrue(BridgeMath.raised(BridgeMath.plan(hit(0, 0.5, 0.7), bridge(), NOW, 5, 1.5, REACH, 40, 200, true), 64),
+                "without the take-off height the only run is one level up");
+        assertNull(BridgeMath.plan(hit(0, 0.5, 0.7), bridge(), NOW, 5, 1.5, REACH, 40, 200, true, 64),
+                "with it, no run is placed above the take-off");
     }
 
     /** Cells pack and unpack, negative coordinates too. */
