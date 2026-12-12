@@ -15,6 +15,12 @@ import net.minecraft.util.Mth;
  * exactly the packets the game builds for any camera turn, and nothing is written to the rotation directly. It is a
  * hidden turn all the same, which is why it is an option and off by default.
  *
+ * <p>While the view is held, your movement keys go by the view, not by your player: the game turns them by your
+ * player's yaw, so {@link HeldViewMove} gives the mixins the view's yaw instead, and a sprint jump and
+ * sprint-swimming's up and down follow the view too ({@code HeldViewMoveMixin}, {@code HeldViewJumpMixin},
+ * {@code HeldViewSwimMixin}). W walks where you look whatever way your player was turned to aim, and the same holds
+ * during the catch-up, so nothing changes the moment the two meet.
+ *
  * <p>Once the module lets go, your player turns back onto the view, through the same simulated mouse movement at the
  * module's turn speed, and the camera follows your player again when the two meet. Nothing may keep them apart:
  * <ul>
@@ -27,7 +33,8 @@ import net.minecraft.util.Mth;
  * </ul>
  */
 public final class HeldView {
-    private enum State { OFF, HELD, SYNCING }
+    /** Package-private so the state rule can be tested without a client. */
+    enum State { OFF, HELD, SYNCING }
 
     /** The catch-up may run this long with the mouse in the game (a menu pauses it) before the view jumps instead. */
     static final long SYNC_LIMIT_NANOS = 2_000_000_000L;
@@ -56,6 +63,12 @@ public final class HeldView {
     public static void hold(Object who, MouseSim.Profile p) {
         LocalPlayer pl = Minecraft.getInstance().player;
         if (pl == null || Freecam.active() != null) return;
+        // riding and gliding steer by the mount or the body, not by the walked keys: the view would hide the aim
+        // the server gets, so let go at once and the camera shows that turn instead
+        if (pl.isPassenger() || pl.isFallFlying()) {
+            if (state != State.OFF) end();
+            return;
+        }
         if (state == State.OFF) {
             viewYaw = pl.getYRot();
             viewPitch = pl.getXRot();
@@ -89,6 +102,19 @@ public final class HeldView {
 
     public static float yaw() {
         return viewYaw;
+    }
+
+    /**
+     * The yaw your movement keys go by: the held view's while one is held, your player's otherwise. Also during the
+     * catch-up, so the keys don't change direction when your player and the view meet.
+     */
+    public static float moveYaw(float playerYaw) {
+        return moveYaw(playerYaw, state);
+    }
+
+    /** The keys' yaw in a given state: HELD and SYNCING go by the view, OFF by the player. For tests. */
+    static float moveYaw(float playerYaw, State s) {
+        return HeldViewMove.yaw(playerYaw, viewYaw, s != State.OFF);
     }
 
     public static float pitch() {

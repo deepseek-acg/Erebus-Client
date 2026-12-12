@@ -83,7 +83,8 @@ import java.util.Set;
  * pearl, and a straight-up charge passes in front of it. So while you run forward the pearl is thrown leaning a degree
  * or so along your view, by the speed its drag will take off it, and the charge can still go straight up with the
  * camera where it is. Tilting the charge back instead would need the yaw turned round, and a turned yaw turns your run
- * with it, which moves the catch again. The straight line is used when it is sure; while you move, a forward lean of
+ * with it (unless Keep view holds your screen, where the run follows the view instead), which moves the catch again.
+ * The straight line is used when it is sure; while you move, a forward lean of
  * the charge along your view comes next. Only when neither has a fair chance (a stop, a jump or a fall that took the
  * pearl off the line) does the module turn the camera to point the charge at the pearl's future point, with the
  * charge's own movement taken out of it. Every plan is replayed tick by tick before it is used; no charge is spent when
@@ -170,8 +171,9 @@ public final class AutoPearlCatch extends Module {
         keepView = add(new BoolSetting("Keep view", "Your screen stays where you were looking while your player turns for the "
                 + "throws, and your mouse keeps turning your view. Afterwards your player turns back onto your view at Turn "
                 + "speed and the two join up again; meanwhile your mouse turns both, so the gap only closes. The server "
-                + "still sees every turn, as usual: only your screen doesn't show it. Your keys keep walking the way your "
-                + "player faces, and a click before the two join up goes where your player faces.", false));
+                + "still sees every turn, as usual: only your screen doesn't show it. Your keys walk the way your view "
+                + "faces (W goes where you look, and a sprint jump too), but a click before the two join up goes where "
+                + "your player faces.", false));
         swapBack = add(new BoolSetting("Swap back", "Go back to the slot you had after the charge is thrown.", true));
         group("Render");
         showPath = add(new BoolSetting("Show path", "Draw the charge's line and the catch point while it lines up.", true));
@@ -719,8 +721,9 @@ public final class AutoPearlCatch extends Module {
         double jumpPower = p.getAttributeValue(Attributes.JUMP_STRENGTH) * jumpFactor + p.getJumpBoostPower();
         double gravity = p.getGravity();
         if (p.hasEffect(MobEffects.SLOW_FALLING) && p.getDeltaMovement().y <= 0) gravity = Math.min(gravity, 0.01);
-        return new SelfMotion.Input(forward, strafe, scale, p.getYRot(), speed, sprinting ? 0.026 : 0.02, friction,
-                o.keyJump.isDown(), sprinting, jumpPower, gravity);
+        // with Keep view the keys go by the held view, sprint boost too (HeldViewMove), so the prediction must as well
+        return new SelfMotion.Input(forward, strafe, scale, HeldView.moveYaw(p.getYRot()), speed,
+                sprinting ? 0.026 : 0.02, friction, o.keyJump.isDown(), sprinting, jumpPower, gravity);
     }
 
     /** The blocks around you, as the game collides your box with them. */

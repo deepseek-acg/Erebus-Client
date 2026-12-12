@@ -461,7 +461,8 @@ public final class BlockClutch extends Module {
         double len = Math.sqrt(mv.x * mv.x + mv.y * mv.y);
         if (len < 1.0E-4) return new double[2];
         double sx = mv.x / Math.max(1, len) * speed, sz = mv.y / Math.max(1, len) * speed;
-        float rad = p.getYRot() * Mth.DEG_TO_RAD;
+        // a held view is where the player looks: the keys go by it, not by the yaw the aim turned their body to
+        float rad = HeldView.moveYaw(p.getYRot()) * Mth.DEG_TO_RAD;
         double sin = Mth.sin(rad), cos = Mth.cos(rad);
         return new double[]{sx * cos - sz * sin, sz * cos + sx * sin};
     }
@@ -644,7 +645,8 @@ public final class BlockClutch extends Module {
         var o = mc.options;
         float forward = held(o.keyUp, o.keyDown), strafe = held(o.keyLeft, o.keyRight);
         double slow = p.isMovingSlowly() ? p.getAttributeValue(Attributes.SNEAKING_SPEED) : 1;
-        return BridgeMath.jump(b, forward, strafe, p.getYRot(), p.isSprinting(), Edges.groundSpeed(p) * slow,
+        // a sprint jump's 0.2 boost follows the held view too (HeldViewJumpMixin)
+        return BridgeMath.jump(b, forward, strafe, HeldView.moveYaw(p.getYRot()), p.isSprinting(), Edges.groundSpeed(p) * slow,
                 p.isSprinting() ? 0.026 : 0.02, power);
     }
 
@@ -662,8 +664,9 @@ public final class BlockClutch extends Module {
     private BridgeMath.Body withHeldKeys(LocalPlayer p, BridgeMath.Body b) {
         var o = mc.options;
         float forward = held(o.keyUp, o.keyDown), strafe = held(o.keyLeft, o.keyRight);
-        // handed back, your player turns onto your held view, or back to where it was with Look back
-        float yaw = HeldView.owner() == this ? HeldView.yaw() : turned && lookBack.get() ? startYaw : p.getYRot();
+        // handed back, your player turns onto the held view (this module's or another's), or back where it was with
+        // Look back; the keys go by the held view meanwhile
+        float yaw = HeldView.engaged() ? HeldView.yaw() : turned && lookBack.get() ? startYaw : p.getYRot();
         double[] a = Edges.push(forward, strafe, yaw, p.isSprinting() ? 0.026 : 0.02);
         return new BridgeMath.Body(b.x(), b.y(), b.z(), b.vx(), b.vy(), b.vz(), b.gravity(), b.halfWidth(), b.height(),
                 b.eye(), b.fallSoFar(), b.onGround(), b.groundDrag(), a[0], a[1]);

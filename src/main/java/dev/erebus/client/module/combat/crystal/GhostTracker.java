@@ -108,6 +108,27 @@ public final class GhostTracker {
         return out;
     }
 
+    /** What to do with a ghost whose answer is overdue ({@link #expired}). */
+    public enum Expiry {
+        /** A crystal now stands on its base: the server has the base and the old crystal is gone. */
+        ANSWERED,
+        /** Never put back: restore it once. */
+        RESTORE,
+        /** Put back once and ghosted again: leave it hidden and keep away from its base. */
+        ABANDON
+    }
+
+    /**
+     * The decision for one overdue ghost. A crystal standing on its base answers the record: the break landed and the
+     * next crystal took its place, or the server re-sent this one under another id. Restoring it would put two crystals
+     * on one base, and abandoning it would park a base that works and count a strike for a break that landed — and at
+     * ping the place after a break can land after the spot was let go of, so this is a common way out, not a rare one.
+     */
+    public static Expiry expiry(Pending p, boolean crystalOnBase) {
+        if (crystalOnBase) return Expiry.ANSWERED;
+        return p.restoredOnce() ? Expiry.ABANDON : Expiry.RESTORE;
+    }
+
     /**
      * After a restore: the crystal is back in the client world, so the record stops being an unconfirmed removal
      * ({@link #pendingAt} and {@link #expired} skip it), but the id is remembered as restored, and removing it again

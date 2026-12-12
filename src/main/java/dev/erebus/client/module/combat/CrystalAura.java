@@ -962,10 +962,15 @@ public final class CrystalAura extends Module implements Debuggable {
         // no remove packet in time: the server kept it
         for (GhostTracker.Pending p : engine.ghosts.expired(ticks, engine.latency.timeout() + 2)) {
             if (mc.level.getEntity(p.id()) != null) continue; // standing again: the cycle breaks it again
-            if (!p.restoredOnce()) {
-                if (!restore(p)) abandon(p);
-            } else {
-                abandon(p); // the second time on one crystal: leave it hidden, and keep away from where it stands
+            switch (GhostTracker.expiry(p, crystalOn(p.base()) != null)) {
+                case ANSWERED -> { // a crystal stands there: the break landed. Not restored, not parked, no strike
+                    engine.ghosts.spawnedOn(p.base());
+                    dbg("ghost", "answered", p.id(), "base", p.base().toShortString());
+                }
+                case RESTORE -> {
+                    if (!restore(p)) abandon(p);
+                }
+                case ABANDON -> abandon(p); // the second time on one crystal: leave it hidden, and keep away from there
             }
         }
         if (removeOnHitActive() && engine.ghosts.strikes(ticks, 200) >= 3) {

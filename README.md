@@ -486,7 +486,9 @@ player's:
 Every turn is shown on your screen, with one exception you choose: **Keep view** in Auto Pearl Catch and Block Clutch
 (off by default) keeps your screen on your own view while your player turns for the throws or the blocks (`input/HeldView`,
 `mixin/HeldViewCameraMixin`). The turn itself is the same simulated mouse movement, and the server sees the same
-packets; only your screen doesn't show it.
+packets; only your screen doesn't show it. While the view is held your keys go by it, not by your player's turned
+body: W walks where you look, and a sprint jump or sprint-swimming's up and down follow (`input/HeldViewMove`,
+`mixin/HeldViewMoveMixin`, `mixin/HeldViewJumpMixin`, `mixin/HeldViewSwimMixin`).
 
 The anchor and crystal modules turn the camera, so before clicking they predict the crosshair with
 the same raycast the game uses (`input/Crosshair`) and pick a point on the block face that the
@@ -716,7 +718,9 @@ about 6 seconds, about 11 a second where 2 a second had been the most; at 50 ms 
 second. If the
 server didn't break it after all (a ghost: the hit was refused, or the crystal can't be hurt), it
 isn't sent again on its own, so the aura puts it back in your world once the server's answer is
-overdue, breaks it again, and if it ghosts a second time leaves that spot alone for a while. If
+overdue, breaks it again, and if it ghosts a second time leaves that spot alone for a while. A crystal
+found standing on its base when that answer is overdue is taken as the answer: the module goes on
+from it and neither puts the old one back nor counts a failed break. If
 crystals keep coming back (a second one within 10 s), Remove on hit pauses for 30 s with a message.
 Nothing is put back during a lag spike, when the answers are only late.
 
@@ -877,8 +881,9 @@ catches the charge in mid-air and you are teleported to where the pearl was. Pre
   catch, a failed throw or switching the module off all start it. As a last resort, another module taking the camera,
   Freecam, death, leaving the world, or a catch-up still unfinished after 2 seconds with the mouse in the game ends
   it at once, and the screen jumps to your player's real view. The server sees every turn as usual: only your screen
-  doesn't. While it's held, your movement keys walk the way your player faces, and a click of your own goes where
-  your player faces, not where your crosshair is. `locks` in the terminal shows when the view is held.
+  doesn't. While it's held, your movement keys walk the way your view faces: W goes where you look, A and D strafe
+  across the screen, and a sprint jump follows. A click of your own still goes where your player faces, not where your
+  crosshair is. `locks` in the terminal shows when the view is held.
 - **It comes before Auto Shield.** A press with Auto Shield's shield up lowers it at once and puts your slot back,
   so the catch starts from your own slot, and the shield stays down from the press to the teleport, whoever dives at
   you meanwhile. Until 0.9.31 a raised shield made the press fail with "stop using your item first", and a shield
@@ -2302,7 +2307,8 @@ it under where you're flying, before you're below it.
   player turns back onto your view at **Turn speed** and the two join up again, in place of **Look back**; meanwhile
   your mouse turns both, so the gap only closes. If another module takes the camera, or the catch-up can't finish
   within 2 seconds, your screen jumps to your player's rotation. The server still sees every turn, as usual: only your
-  screen doesn't show it. In a test with it on, plain hits were caught 2 of 2 and sprint-jumps into the void 3 of 3
+  screen doesn't show it. Your keys go by your view meanwhile, so W walks where you look and a sprint jump follows;
+  your clicks still go where your player faces. In a test with it on, plain hits were caught 2 of 2 and sprint-jumps into the void 3 of 3
   (the screen stayed facing forward through the half turn to place), and your player was back on your view 5 or 6
   ticks after the catch.
 - **Bridge guard.** On any tick your next step on the ground would take you off an edge with a drop of Min fall or the
