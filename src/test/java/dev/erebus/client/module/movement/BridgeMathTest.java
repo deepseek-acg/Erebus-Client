@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class BridgeMathTest {
@@ -312,6 +313,129 @@ class BridgeMathTest {
         assertTrue(p.flight().lands());
         assertTrue(BridgeMath.holds(p.flight(), jump, w, p.steps()));
         assertEquals(24, p.steps().get(p.steps().size() - 1).z());
+    }
+
+    /**
+     * A jump off the lip with the movement key held: the key's air push carries you into the void, while letting go
+     * soon after take-off lands you back on the bridge. The plan must be made for the arc with the key, or there is
+     * nothing to catch; a plan for the arc without it is null. The S case is the same arc from the other facing.
+     */
+    @Test
+    void aHeldJumpOffTheLipIsPlannedOnItsOwnArc() {
+        Blocks w = bridgeAlongZ();
+        BridgeMath.Body stand = new BridgeMath.Body(0.5, 64, 19.8, 0, 0, 0.0546, G, HW, BridgeMath.HEIGHT, EYE, 0, true,
+                0.6 * 0.91, 0, 0);
+        for (float forward : new float[]{1, -1}) { // W, and S with the player facing the other way
+            BridgeMath.Body jump = BridgeMath.jump(stand, forward, 0, forward > 0 ? 0 : 180, false, 0.1, 0.02, 0.42);
+            assertFalse(BridgeMath.fly(jump, w, List.of(), 200).lands(), "the held arc misses the bridge");
+            BridgeMath.Plan p = BridgeMath.plan(jump, w, NOW, 5, 1.5, REACH, 30, 200, true, 64);
+            assertNotNull(p, "a run is planned under the held arc");
+            assertTrue(BridgeMath.holds(p.flight(), jump, w, p.steps()));
+            BridgeMath.Body released = new BridgeMath.Body(jump.x(), jump.y(), jump.z(), jump.vx(), jump.vy(),
+                    jump.vz(), jump.gravity(), jump.halfWidth(), jump.height(), jump.eye(), jump.fallSoFar(),
+                    jump.onGround(), jump.groundDrag(), 0, 0);
+            assertTrue(BridgeMath.fly(released, w, List.of(), 200).lands(), "letting go lands on the bridge");
+            assertNull(BridgeMath.plan(released, w, NOW, 5, 1.5, REACH, 30, 200, true, 64),
+                    "and leaves nothing to catch: the plan must not be made for this arc");
+        }
+    }
+
+    /** The plan for a held jump is made on its held body; letting go plans the coasted one. */
+    @Test
+    void aHeldJumpIsPlannedOnItsOwnBody() {
+        BridgeMath.Body stand = new BridgeMath.Body(0.5, 64, 19.8, 0, 0, 0.0546, G, HW, BridgeMath.HEIGHT, EYE, 0, true,
+                0.6 * 0.91, 0, 0);
+        BridgeMath.Body held = BridgeMath.jump(stand, 1, 0, 0, false, 0.1, 0.02, 0.42);
+        assertSame(held, BridgeMath.catchBody(held, true, true), "keys kept: the held body itself");
+        BridgeMath.Body released = BridgeMath.catchBody(held, true, false);
+        assertEquals(0, released.ax(), 0);
+        assertEquals(0, released.az(), 0);
+        assertSame(held, BridgeMath.catchBody(held, false, false), "keys not let go: no change");
+    }
+
+    /**
+     * A sprint jump with the key held is out past any run, but the jump after letting go is not: the fallback must
+     * plan the body with no input push, not the coast of the held one (which keeps the ground push the release drops).
+     */
+    @Test
+    void aHeldSprintJumpIsCaughtOnItsReleasedArc() {
+        Blocks w = bridgeAlongZ();
+        BridgeMath.Body stand = new BridgeMath.Body(0.5, 64, 19.8, 0, 0, 0.13 * 0.546, G, HW, BridgeMath.HEIGHT, EYE, 0,
+                true, 0.6 * 0.91, 0, 0);
+        BridgeMath.Body held = BridgeMath.jump(stand, 1, 0, 0, true, 0.13, 0.026, 0.42);
+        assertNull(BridgeMath.plan(held, w, NOW, 6, 1.5, REACH, 40, 120, true, 64), "the held arc is out of reach");
+        BridgeMath.Body released = BridgeMath.jump(stand, 0, 0, 0, true, 0.13, 0.026, 0.42);
+        assertEquals(0, released.ax(), 0);
+        assertEquals(0, released.az(), 0);
+        assertTrue(released.vz() < held.vz(), "letting go drops the ground push");
+        BridgeMath.Plan p = BridgeMath.plan(released, w, NOW, 6, 1.5, REACH, 40, 120, true, 64);
+        assertNotNull(p, "the released arc can be caught");
+        assertTrue(BridgeMath.holds(p.flight(), released, w, p.steps()));
+    }
+
+    /** A take-off catch is active on the first air tick: its leap flag is false then, so the release must use heldJump. */
+    @Test
+    void aTakeoffCatchFallsBackToTheReleasedArcInTheAir() {
+        assertTrue(BridgeMath.releasedFallback(false, true, true), "active take-off catch");
+        assertFalse(BridgeMath.releasedFallback(false, true, false), "a knock does not use the held jump path");
+        assertTrue(BridgeMath.releasedFallback(true, false, false), "a held leap seen in the air");
+    }
+
+    /**
+     * The take-off catch keeps the keys through the jump and plans the jump's own coast: the ground push is kept for
+     * the jump tick, and the air push is let go after it. This is the plan that starts on the take-off tick.
+     */
+    @Test
+    void aHeldSprintJumpIsCaughtOnItsOwnCoast() {
+        Blocks w = bridgeAlongZ();
+        BridgeMath.Body stand = new BridgeMath.Body(0.5, 64, 19.8, 0, 0, 0.13 * 0.546, G, HW, BridgeMath.HEIGHT, EYE, 0,
+                true, 0.6 * 0.91, 0, 0);
+        BridgeMath.Body held = BridgeMath.jump(stand, 1, 0, 0, true, 0.13, 0.026, 0.42);
+        assertNull(BridgeMath.plan(held, w, NOW, 6, 1.5, REACH, 40, 120, true, 64), "the held arc is out of reach");
+        BridgeMath.Body coast = BridgeMath.coast(held);
+        assertEquals(0, coast.ax(), 0);
+        assertEquals(0, coast.az(), 0);
+        BridgeMath.Plan p = BridgeMath.plan(coast, w, NOW, 6, 1.5, REACH, 40, 120, true, 64);
+        assertNotNull(p, "the jump's own coast can be caught");
+        assertTrue(BridgeMath.holds(p.flight(), coast, w, p.steps()));
+    }
+
+    /**
+     * The catch is deferred past the take-off: the first tick in the air has the real body with the jump's momentum and
+     * the air push let go. A run must be planned from that body; this is the path a jump with no held plan takes.
+     */
+    @Test
+    void aHeldSprintJumpIsCaughtFromItsFirstAirBody() {
+        Blocks w = bridgeAlongZ();
+        BridgeMath.Body stand = new BridgeMath.Body(0.5, 64, 19.8, 0, 0, 0.13 * 0.546, G, HW, BridgeMath.HEIGHT, EYE, 0,
+                true, 0.6 * 0.91, 0, 0);
+        BridgeMath.Body jump = BridgeMath.jump(stand, 1, 0, 0, true, 0.13, 0.026, 0.42);
+        // the first tick in the air: the jump's velocity, no ground, and no air push once the key is let go
+        BridgeMath.Body air = new BridgeMath.Body(jump.x(), jump.y(), jump.z(), jump.vx(), 0.3332, jump.vz(), G, HW,
+                BridgeMath.HEIGHT, EYE, 0, false, 0.6 * 0.91, 0, 0);
+        BridgeMath.Body released = BridgeMath.coast(air);
+        BridgeMath.Plan p = BridgeMath.plan(released, w, NOW, 6, 1.5, REACH, 40, 120, true, 64);
+        assertNotNull(p, "the real first-air arc can be caught");
+        assertTrue(BridgeMath.holds(p.flight(), released, w, p.steps()));
+    }
+
+    /**
+     * A walk jump from further in lands back on the bridge once the keys are let go, so there is nothing to place: the
+     * save case, with no run for either arc.
+     */
+    @Test
+    void aHeldWalkJumpThatLettingGoSavesHasNoRun() {
+        Blocks w = bridgeAlongZ();
+        BridgeMath.Body stand = new BridgeMath.Body(0.5, 64, 20.4, 0, 0, 0.0546, G, HW, BridgeMath.HEIGHT, EYE, 0, true,
+                0.6 * 0.91, 0, 0);
+        BridgeMath.Body held = BridgeMath.jump(stand, 1, 0, 0, false, 0.1, 0.02, 0.42);
+        assertNull(BridgeMath.plan(held, w, NOW, 5, 1.5, REACH, 30, 120, true, 64));
+        BridgeMath.Body released = BridgeMath.jump(stand, 0, 0, 0, false, 0.1, 0.02, 0.42);
+        BridgeMath.Flight f = BridgeMath.fly(released, w, List.of(), 120);
+        assertTrue(f.lands());
+        assertTrue(BridgeMath.holds(f, released, w, List.of()));
+        assertNull(BridgeMath.plan(released, w, NOW, 5, 1.5, REACH, 30, 120, true, 64),
+                "it lands on the bridge, so it is a save and not a catch");
     }
 
     /**

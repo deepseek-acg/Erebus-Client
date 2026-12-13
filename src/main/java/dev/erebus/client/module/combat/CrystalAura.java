@@ -3,6 +3,7 @@ package dev.erebus.client.module.combat;
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.erebus.client.input.Crosshair;
 import dev.erebus.client.debug.Debuggable;
+import dev.erebus.client.input.HeldView;
 import dev.erebus.client.debug.Trace;
 import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
@@ -96,6 +97,8 @@ import java.util.function.Predicate;
  * the opponent's hurt time to run out. This class is the hands: the spot's cycle (block, crystal, break), the one
  * click gate every click goes through, the camera, the hotbar, the input lock, and "Remove on hit", which takes a
  * crystal we have just hit out of our own world so the next one can be placed without waiting for the server.
+ * With **Keep view** on, your screen stays on your own view while your player is turned for a spot
+ * ({@link HeldView}), and your player turns back onto it when the spot is let go of.
  */
 public final class CrystalAura extends Module implements Debuggable {
     private static final Logger LOG = LoggerFactory.getLogger("Erebus");
@@ -165,6 +168,7 @@ public final class CrystalAura extends Module implements Debuggable {
     private final RangeSetting turnSpeed;
     private final ModeSetting aimPoint;
     private final NumberSetting pull;
+    private final BoolSetting keepView;
     private final BoolSetting lookBack;
     // items
     private final BoolSetting preferOffhand;
@@ -444,7 +448,14 @@ public final class CrystalAura extends Module implements Debuggable {
         pull = add(new NumberSetting("Pull", "How strongly the camera is pulled to the spot. Low is a weak pull you can steer "
                 + "through; 100 is a full-speed turn, essentially direct control. The settle before a click is held still "
                 + "so the click lands.", 100, 5, 100, 1).unit("%"));
-        lookBack = add(new BoolSetting("Look back", "Turn back to where you were looking half a second after it stops. Moving the mouse cancels it.", false));
+        keepView = add(new BoolSetting("Keep view", "Your screen stays where you look while the aura works a spot and "
+                + "turns your player to it. Your mouse keeps turning your view, not your player, and your keys walk where you "
+                + "look. When it lets go of the spot, your player turns back onto your view at a natural pace, a little "
+                + "different each time and faster while you move the mouse, so your view can't get away from it; that return "
+                + "uses its own base pace, not Turn speed. The server sees every turn as usual: only your screen doesn't show "
+                + "it. Your own clicks still go where your player faces.", false));
+        lookBack = add(new BoolSetting("Look back", "Turn back to where you were looking half a second after it stops. Moving the mouse cancels it.", false)
+                .visibleWhen(() -> !keepView.get()));
 
         group("Items");
         preferOffhand = add(new BoolSetting("Prefer offhand", "With crystals in your offhand, place them without switching away from your weapon.", true));
@@ -680,6 +691,7 @@ public final class CrystalAura extends Module implements Debuggable {
         // the holder is already making is theirs: an engaged spot can now be waiting out another module's hands
         boolean ownTurn = view != null && MouseSim.aimingAt(view.yaw(), view.pitch());
         if (MouseSim.active() && !MouseSim.returning() && (ownTurn || !InputLock.heldByOther(this))) MouseSim.stop();
+        releaseView(); // your player turns back onto your view
         if (mc.player != null && !InputLock.heldByOther(this)) {
             int back = restoreTarget();
             if (back >= 0) InputSim.selectSlot(back);
@@ -811,6 +823,7 @@ public final class CrystalAura extends Module implements Debuggable {
     public void onPreTick() {
         if (mc.player == null || mc.level == null || mc.gameMode == null) {
             if (mode != Mode.IDLE) MouseSim.stop(); // a turn left running would keep holding the camera on the next world
+            releaseView();
             mode = Mode.IDLE;
             spot = null;
             InputLock.release(this);
@@ -820,6 +833,7 @@ public final class CrystalAura extends Module implements Debuggable {
         if (mc.level != seenLevel) { // another dimension or server: nothing from the old one applies (or is looked back to)
             if (seenLevel != null) {
                 if (mode != Mode.IDLE && !InputLock.heldByOther(this)) MouseSim.stop();
+                releaseView();
                 InputLock.release(this);
                 reset(); // the old world's entities are gone with it: nothing to put back
             }
@@ -853,6 +867,7 @@ public final class CrystalAura extends Module implements Debuggable {
             // a holder that never lets go costs the spot. The aura's own turn is stopped, but a turn the holder has
             // retargeted is theirs.
             if (view != null && MouseSim.aimingAt(view.yaw(), view.pitch())) MouseSim.stop();
+            releaseView(); // the screen is the holder's while it has the hands
             info = "waiting: " + InputLock.holderName();
             handsPaused++;
             freezeClocks();
@@ -868,6 +883,8 @@ public final class CrystalAura extends Module implements Debuggable {
             return;
         }
         handsPaused = 0;
+        // Keep view: the screen stays on the player's own view while the aura works the spot
+        if (mode != Mode.IDLE) holdView();
         if (mode == Mode.IDLE) {
             idle();
             // a spot found this tick is worked in this same tick: on a hit the turn is the whole race
@@ -1049,7 +1066,7 @@ public final class CrystalAura extends Module implements Debuggable {
             }
             if (lookPending && idleTicks >= RESTORE_AFTER) {
                 lookPending = false;
-                if (lookBack.get()) {
+                if (!keepView.get() && lookBack.get()) {
                     MouseSim.returnTo(startYaw, startPitch, new MouseSim.Profile(turnSpeed.highFloat(), turnSpeed.lowFloat(), 30f, 0.05f, 0, 0, 1e9f));
                 }
             }
@@ -1145,6 +1162,7 @@ public final class CrystalAura extends Module implements Debuggable {
         LivingEntity who = s.target().entity();
         if (backWho != who || !back.recent(ticks, BACK_REFRESH)) rememberOpponent(who);
         mode = Mode.ENGAGED;
+        holdView(); // from your view as it is now
         pausedTicks = 0;
         handsPaused = 0;
         lastClickTick = ticks;
@@ -1977,6 +1995,19 @@ public final class CrystalAura extends Module implements Debuggable {
         return new MouseSim.Profile((float) (turnSpeed.high() * j1), turnSpeed.lowFloat(), (float) (30 * j2), 0.05f, 0f, 1.5f, 10f);
     }
 
+    /**
+     * Keep view: hold the screen where it is while the aura works the spot. Called every tick of the engagement, so a
+     * hurt-time wait or a pause keeps the same screen instead of starting a sync that the next aim would undo.
+     */
+    private void holdView() {
+        if (keepView.get()) HeldView.hold(this, profile());
+    }
+
+    /** Give the held view back, if it is ours: your player turns back onto it at the catch-up's own pace. */
+    private void releaseView() {
+        if (HeldView.owner() == this) HeldView.release(this);
+    }
+
     private Crosshair.AimPoint aimMode() {
         return switch (aimPoint.get()) {
             case "Center" -> Crosshair.AimPoint.CENTER;
@@ -2011,6 +2042,7 @@ public final class CrystalAura extends Module implements Debuggable {
             dbg("drop", "why", why);
         }
         if (MouseSim.active() && !MouseSim.returning() && !InputLock.heldByOther(this)) MouseSim.stop();
+        releaseView(); // your player turns back onto your view
         InputLock.release(this);
         mode = Mode.IDLE;
         spot = null;
@@ -2027,6 +2059,7 @@ public final class CrystalAura extends Module implements Debuggable {
     private void dropLock() {
         // a held camera would stay held with nobody driving it; one the new holder is already turning is theirs
         if (MouseSim.active() && !MouseSim.returning() && !InputLock.heldByOther(this)) MouseSim.stop();
+        releaseView();
         mode = Mode.IDLE;
         spot = null;
         armed = null;
@@ -2097,6 +2130,10 @@ public final class CrystalAura extends Module implements Debuggable {
      */
     private boolean flickedAway(Crosshair.Aim v) {
         double amount = yieldAmount.get();
+        if (HeldView.engaged() && v != null) {
+            // your hand moves the held view, not your player: "away" is measured from what you see
+            return MouseSim.userMovedAway(amount, 150, v.yaw(), v.pitch(), HeldView.yaw(), HeldView.pitch());
+        }
         if (MouseSim.active()) return MouseSim.userMovedAway(amount, 150);
         return v != null && MouseSim.userMovedAway(amount, 150, v.yaw(), v.pitch());
     }

@@ -1,5 +1,6 @@
 package dev.erebus.client.module.combat;
 
+import dev.erebus.client.LegacyMode;
 import dev.erebus.client.input.Crosshair;
 import dev.erebus.client.input.CursorLock;
 import dev.erebus.client.input.InputLock;
@@ -10,6 +11,7 @@ import dev.erebus.client.input.SlotGuard;
 import dev.erebus.client.mixin.ContainerScreenAccess;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
+import dev.erebus.client.module.combat.legacy.LegacyCombat;
 import dev.erebus.client.module.combat.pot.PotMath;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.ModeSetting;
@@ -65,10 +67,12 @@ import java.util.concurrent.ThreadLocalRandom;
  * Throws splash potions at your feet for you: Instant Health when your health drops to a threshold, and the buffs you
  * pick (Strength, Speed, Fire Resistance...) when they run out or are about to. Only splash potions are used.
  *
- * <p>It does nothing of its own while a player is attacking you: a player's hit on you in the last five seconds, a
- * player swinging at you in reach, one drawing a bow, crossbow or trident at you, or one near you with a crystal in
- * hand, stops everything. A go already under way stops at once and gives your use key, slot and view back. The second a
- * potion takes is worth less than the hit it draws.
+ * <p>On the modern side it does nothing of its own while a player is attacking you: a player's hit on you in the last
+ * five seconds, a player swinging at you in reach, one drawing a bow, crossbow or trident at you, or one near you with a
+ * crystal in hand, stops everything. A go already under way stops at once and gives your use key, slot and view back.
+ * The second a potion takes is worth less than the hit it draws. On the legacy (1.8) side pot PvP is fought under
+ * pressure: the module keeps healing and buffing while a player hits or swings at you, and still refuses an inventory
+ * refill that would leave you open.
  *
  * <p>Everything is real input, the way you would do it by hand: the camera is turned down by simulated mouse movement,
  * the potion's hotbar slot picked with its number key, each potion thrown with a use click, and then the slot and the
@@ -203,8 +207,9 @@ public final class AutoPot extends Module {
     public AutoPot() {
         super("Auto Pot", "Throws splash potions at your feet: Instant Health at a health threshold, and the buffs you pick when "
                 + "they run out or are about to. Turns the camera down by mouse movement, throws with use clicks, then puts "
-                + "the view and slot back. Brings potions from the inventory into the hotbar when it runs out. Does nothing "
-                + "while a player is attacking you. Every delay is Gaussian and every decision can be a chance roll.", Category.COMBAT);
+                + "the view and slot back. Brings potions from the inventory into the hotbar when it runs out. On the modern "
+                + "side it does nothing while a player is attacking you; on the 1.8 side it keeps potting under pressure. "
+                + "Every delay is Gaussian and every decision can be a chance roll.", Category.COMBAT);
 
         group("Healing");
         heal = add(new BoolSetting("Heal", "Throw Instant Health splash potions when your health is low.", true));
@@ -248,7 +253,8 @@ public final class AutoPot extends Module {
                 + "due within 15 seconds, so they share one look down instead of taking one each.", true).visibleWhen(buffs::get));
         withHits = add(new BoolSetting("Time with your hits", "While you're trading hits (you hit a player in the last 2 "
                 + "seconds), a buff that is still running is refreshed just after your next hit, while your weapon recharges "
-                + "anyway. One that has run out goes at once, and healing never waits.", true).visibleWhen(buffs::get));
+                + "anyway. One that has run out goes at once, and healing never waits. Hidden on the 1.8 side, where there is "
+                + "no charge to wait for.", true).visibleWhen(() -> !LegacyMode.active()));
         onlyNearPlayers = add(new BoolSetting("Only near players", "Only refresh buffs while another player is near (healing "
                 + "always works).", false).visibleWhen(buffs::get));
         playerRange = add(new NumberSetting("Player range", "How near, in blocks.", 16, 4, 64, 1)
@@ -380,9 +386,11 @@ public final class AutoPot extends Module {
             abandon();
             return;
         }
-        if (playerAttacking()) {
-            // in a fight the potion is rarely worth the second the camera spends at your feet: stop everything, and
-            // stop a go already under way before it touches the slot, the use key or the view again
+        boolean attacked = playerAttacking();
+        if (attacked && !LegacyCombat.potsUnderPressure(LegacyMode.active())) {
+            // in a modern fight the potion is rarely worth the second the camera spends at your feet: stop everything,
+            // and stop a go already under way before it touches the slot, the use key or the view again. On the 1.8
+            // side pot PvP happens under pressure, so the go keeps going; safeToOpen still refuses an unsafe refill.
             if (phase != Phase.IDLE) finish(true);
             pending = false;
             deferred = false;
@@ -574,7 +582,7 @@ public final class AutoPot extends Module {
      * look down then costs no hit. (The slot switch restarts the recharge, but from a hit just made, little is lost.)
      */
     private boolean waitForHit(List<Kind> due) {
-        if (!withHits.get() || due.isEmpty()) return false;
+        if (LegacyMode.active() || !withHits.get() || due.isEmpty()) return false;
         int since = mc.player.tickCount - lastHitTick;
         if (since <= 3 || since > 40) return false;
         for (Kind k : due) {
@@ -610,7 +618,8 @@ public final class AutoPot extends Module {
             double facing = toMe.lengthSqr() < 1e-9 ? 1 : p.getViewVector(1f).dot(toMe.normalize());
             if (p.swinging && PotMath.swingingAtYou(distance, p.swingTime, facing)) return true;
             if (p.isUsingItem() && aimed(p.getUseItem()) && PotMath.drawingAtYou(distance, facing)) return true;
-            boolean crystal = p.getMainHandItem().is(Items.END_CRYSTAL) || p.getOffhandItem().is(Items.END_CRYSTAL);
+            boolean crystal = !LegacyMode.active()
+                    && (p.getMainHandItem().is(Items.END_CRYSTAL) || p.getOffhandItem().is(Items.END_CRYSTAL));
             if (crystal && PotMath.crystalAtYou(distance, facing)) return true;
         }
         return false;

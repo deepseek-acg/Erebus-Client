@@ -8,7 +8,8 @@ import net.minecraft.world.phys.Vec3;
  * Where the movement keys go while a module holds your view.
  *
  * <p>The game turns the keys by your player's yaw ({@code Entity.moveRelative} calls {@code Entity.getInputVector}
- * with {@code getYRot}). While a module holds your view for an aim (Keep view in Block Clutch and Auto Pearl Catch),
+ * with {@code getYRot}). While a module holds your view for an aim (Keep view in Crystal Aura, Auto Pearl Catch and
+ * Block Clutch),
  * your player's yaw is not where you are looking: the camera is drawn from the held view. Turning the keys by that
  * yaw would make W walk the way your body was turned, which can be sideways or backwards on the screen. Turning them
  * by the view's yaw instead makes W walk where you look, A and D strafe across the screen, and a diagonal keeps its

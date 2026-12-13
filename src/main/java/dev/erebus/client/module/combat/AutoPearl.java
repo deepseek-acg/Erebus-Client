@@ -29,22 +29,22 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * One press: pearl to the best spot near the opponent, hit them as you arrive, and hand the hit to Crystal Aura for
- * the hit crystal.
+ * One press: pearl to the best spot near the opponent and hit them as you arrive. On the modern side the hit can be
+ * handed to Crystal Aura for the hit crystal; on the legacy (1.8) side it is a plain hit, with no crystal chain.
  *
  * <ol>
  * <li><b>Plan.</b> {@link PearlPlanner} flies every throw worth considering through the world and rates where each
- * puts you (reach, the low ground, cover from their crystals, a crystal spot, line of sight, safety, flight time, the
- * throw's spread) against
+ * puts you (reach, the low ground, terrain cover, line of sight, safety, flight time, the throw's spread, and a
+ * crystal spot on the modern side) against
  * staying where you are. If you're already in reach and nothing beats it, there's no pearl: straight to the hit.</li>
  * <li><b>Aim and throw.</b> Pearl slot by its number key, the camera turned by synthetic mouse movement, and right
  * before the use click the throw is flown again from the exact view the camera landed on and from where you stand by
  * then. If it no longer lands well it falls back to the next best throw, or plans again.</li>
  * <li><b>Fly.</b> Your weapon goes in hand as the pearl leaves (so it charges in flight) and the camera turns to
  * where the opponent will be from where you'll land.</li>
- * <li><b>Hit and chain.</b> Once the teleport lands: aim at them, wait for the charge, and attack with the game's own
- * click. Crystal Aura is told the hit is coming in the same tick and runs its "After a hit" hit crystal on them with
- * its own settings (even if it's off, or set to another activation).</li>
+ * <li><b>Hit and chain.</b> Once the teleport lands: aim at them, wait for the charge (already full on the 1.8 side),
+ * and attack with the game's own click. On the modern side Crystal Aura is told the hit is coming in the same tick and runs its "After a hit" hit
+ * crystal on them with its own settings (even if it's off, or set to another activation); the legacy side stops here.</li>
  * </ol>
  *
  * <p>Simulated input only. Press the key again to cancel. Another module taking the controls (Auto Totem) stops it.
@@ -117,13 +117,13 @@ public final class AutoPearl extends Module {
 
     public AutoPearl() {
         super("Auto Pearl", "One press: pearls to the best spot near the opponent (in reach but not on top of them, on the low "
-                + "ground or in cover, next to a crystal spot Crystal Aura can aim at), hits them as you land and chains into Crystal "
-                + "Aura's hit crystal. Every throw is simulated through the world first, unsafe landings are refused, and if staying "
-                + "put is as good it skips the pearl and just hits. Bind it to a key; press again to cancel.", Category.COMBAT);
+                + "ground or in cover), hits them as you land. On the modern side the hit can chain into Crystal Aura's hit crystal; "
+                + "on the 1.8 side it is a plain hit. Every throw is simulated through the world first, unsafe landings are refused, "
+                + "and if staying put is as good it skips the pearl and just hits. Bind it to a key; press again to cancel.", Category.COMBAT);
         group("Pearl");
-        goal = add(new ModeSetting("Goal", "What the landing is for. Engage: inside weapon reach for an immediate hit. Cover: where "
-                + "their crystals can't reach you (a hole, about a block under them, walled in), close enough to fight from. "
-                + "Auto: weighs reach, low ground, cover and crystal spots together.",
+        goal = add(new ModeSetting("Goal", "What the landing is for. Engage: inside weapon reach for an immediate hit. Cover: a "
+                + "spot with terrain between you and them (a hole, about a block under them, walled in), close enough to fight "
+                + "from. Auto: weighs reach, low ground and cover together (and crystal spots on the modern side).",
                 "Auto", "Auto", "Engage", "Cover"));
         range = add(new NumberSetting("Target range", "How far away (blocks) the opponent can be.", 16, 4, 32, 0.5).unit(" blocks"));
         skipInReach = add(new BoolSetting("Skip if in reach", "If they're already in reach, only pearl for a clearly better spot "
@@ -134,16 +134,18 @@ public final class AutoPearl extends Module {
                 40, 10, 80, 1).unit(" ticks"));
         minHealth = add(new NumberSetting("Min health after", "Health (half hearts) you must still have after the pearl's 5 damage "
                 + "and any fall after the landing.", 6, 0, 20, 0.5));
-        avoidCrystals = add(new BoolSetting("Avoid crystals", "Refuse landings where a crystal already standing could kill you.", true));
+        avoidCrystals = add(new BoolSetting("Avoid crystals", "Refuse landings where a crystal already standing could kill you. "
+                + "Hidden on the 1.8 side, where there are no crystals.", true).visibleWhen(() -> !LegacyMode.active()));
         targetMobs = add(new BoolSetting("Target mobs", "Also go for hostile mobs. Handy for trying it on a dummy.", false));
 
-        group("Hit crystal");
+        group("Hit");
         chain = add(new BoolSetting("Chain hit crystal", "After your hit, run Crystal Aura's hit crystal on them (its obsidian, "
                 + "crystal and timed break), using Crystal Aura's settings even while it's off. Off on the legacy side: a 1.8 server has no "
                 + "end crystals.", true).visibleWhen(() -> !LegacyMode.active()));
         weapon = add(new ModeSetting("Weapon", "What to hit with: swapped in as the pearl leaves, so it charges in flight. Falls "
                 + "back to any melee weapon. Keep: don't swap.", "Sword", "Sword", "Axe", "Any", "Keep"));
-        waitCharge = add(new BoolSetting("Wait for charge", "Only hit with the weapon charged (a full hit, and a crit while falling).", true));
+        waitCharge = add(new BoolSetting("Wait for charge", "Only hit with the weapon charged (a full hit, and a crit while falling). "
+                + "Hidden on the 1.8 side, where every hit is full.", true).visibleWhen(() -> !LegacyMode.active()));
         reachWait = add(new NumberSetting("Reach wait", "After landing, how long (ticks) to wait for them to be in reach before giving up.",
                 20, 5, 60, 1).unit(" ticks"));
 
@@ -157,7 +159,7 @@ public final class AutoPearl extends Module {
         group("Render");
         showPath = add(new BoolSetting("Show path", "Draw the planned pearl path and landing.", true));
         pathColor = add(new ColorSetting("Path color", 0xFF7DD3FC).visibleWhen(showPath::get));
-        addVisuals("Labels the landing with what it gives you (reach, height, crystal spot).");
+        addVisuals("Labels the landing with what it gives you (reach, height, cover; a crystal spot too on the modern side).");
     }
 
     @Override
@@ -282,7 +284,8 @@ public final class AutoPearl extends Module {
         boolean chainable = chain.get() && !LegacyMode.active() && hasItem(Items.END_CRYSTAL); // no crystals in 1.8
         float[] limits = chainable ? CrystalAura.chainLimits() : null; // the chained hit crystal is held to the aura's own limits
         float minCrystal = limits != null ? limits[0] : 4, maxSelf = limits != null ? limits[1] : 20;
-        return new PearlPlanner.Options(g, maxFlight.intValue(), minHealth.floatValue(), avoidCrystals.get(),
+        boolean avoid = avoidCrystals.get() && !LegacyMode.active(); // no crystals in 1.8
+        return new PearlPlanner.Options(g, maxFlight.intValue(), minHealth.floatValue(), avoid,
                 chainable, hotbarSlot(Items.OBSIDIAN) >= 0, minCrystal, maxSelf);
     }
 

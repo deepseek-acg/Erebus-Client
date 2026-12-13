@@ -230,6 +230,30 @@ public final class BridgeMath {
         return leftGround && !knocked && vy > 0.02 && !inWater && !inLava && !onClimbable && !passenger;
     }
 
+    /** The body with nothing pressed: the flight once the movement keys are let go. */
+    public static Body coast(Body b) {
+        if (b.ax() == 0 && b.az() == 0) return b;
+        return new Body(b.x(), b.y(), b.z(), b.vx(), b.vy(), b.vz(), b.gravity(), b.halfWidth(), b.height(),
+                b.eye(), b.fallSoFar(), b.onGround(), b.groundDrag(), 0, 0);
+    }
+
+    /**
+     * The body a catch plans for: the real one while its movement keys are kept (a jump of your own with a key held),
+     * else the one after letting go. Planning the keys-released arc for a held jump finds nothing to catch when letting
+     * go would land you back on the bridge, so the catch never starts.
+     */
+    public static Body catchBody(Body real, boolean letGo, boolean keepKeys) {
+        return keepKeys || !letGo ? real : coast(real);
+    }
+
+    /**
+     * Whether a catch with no plan falls back to the released arc: a held jump seen at take-off, or a catch that started
+     * at take-off with its keys kept for the jump tick (it is active by the first air tick, so its leap flag is false).
+     */
+    public static boolean releasedFallback(boolean heldLeap, boolean active, boolean heldJump) {
+        return heldLeap || active && heldJump;
+    }
+
     /**
      * {@link #plan(Body, World, Turn, int, double, double, int, int, boolean)}, with no run whose blocks or landing are
      * above {@code takeOffY} (the feet height the player left the ground at). A run above it is often already below the

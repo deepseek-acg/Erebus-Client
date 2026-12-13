@@ -50,8 +50,8 @@ public final class AutoPCrit extends Module {
     private boolean clicked;
 
     public AutoPCrit() {
-        super("Auto P Crit", "P-crits the opponent after their hit knocks you into the air: while you fall with a charged weapon "
-                + "and your crosshair on them, it clicks attack for the 1.5x crit. Real attack clicks only; it never aims or "
+        super("Auto P Crit", "P-crits the opponent after their hit knocks you into the air: while you fall with a weapon ready "
+                + "(every hit is full on the 1.8 side) and your crosshair on them, it clicks attack for the 1.5x crit. Real attack clicks only; it never aims or "
                 + "takes the camera. A 1.8 server has no charge and lets a sprinting hit crit, so the legacy side only waits for the fall.", Category.COMBAT);
         group("P crit");
         chance = add(new NumberSetting("Chance", "Chance to p-crit each time a hit knocks you into the air; a failed roll sits "

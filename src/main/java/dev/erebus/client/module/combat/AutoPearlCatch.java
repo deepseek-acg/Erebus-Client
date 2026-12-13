@@ -169,8 +169,9 @@ public final class AutoPearlCatch extends Module {
         turnSpeed = add(new RangeSetting("Turn speed", "How fast the camera turns, in degrees per second: it starts at the high "
                 + "end and eases down to the low end.", 350, 1500, 50, 3000, 10).unit("°/s").logScale());
         keepView = add(new BoolSetting("Keep view", "Your screen stays where you were looking while your player turns for the "
-                + "throws, and your mouse keeps turning your view. Afterwards your player turns back onto your view at Turn "
-                + "speed and the two join up again; meanwhile your mouse turns both, so the gap only closes. The server "
+                + "throws, and your mouse keeps turning your view. Afterwards your player turns back onto your view at a "
+                + "natural pace, a little different for each hold and faster while you move the mouse (not Turn speed), so "
+                + "the two join up again; meanwhile your mouse turns both, so the gap only closes. The server "
                 + "still sees every turn, as usual: only your screen doesn't show it. Your keys walk the way your view "
                 + "faces (W goes where you look, and a sprint jump too), but a click before the two join up goes where "
                 + "your player faces.", false));

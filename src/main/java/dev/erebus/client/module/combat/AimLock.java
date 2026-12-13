@@ -20,8 +20,8 @@ import java.util.Locale;
 
 /**
  * Turns your view onto the opponent nearest your crosshair, so Trigger Bot never waits for your own mouse: the
- * weapon is already on them when a charged click is due, which is what lands the first hit of a fight and every hit
- * of a combo. Once the camera has arrived it only holds the view ({@link MouseSim#settled()}), so Trigger Bot may
+ * weapon is already on them when a click is due (every hit is full on the 1.8 side), which is what lands the first
+ * hit of a fight and every hit of a combo. Once the camera has arrived it only holds the view ({@link MouseSim#settled()}), so Trigger Bot may
  * click; when they move out from under the crosshair it turns again, and when nobody is left it lets go.
  *
  * <p>Simulated mouse movement only ({@link MouseSim}): the turn goes through your sensitivity, in whole mouse

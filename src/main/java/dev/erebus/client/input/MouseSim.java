@@ -208,12 +208,22 @@ public final class MouseSim {
      * a flick away.
      */
     public static boolean userMovedAway(double degrees, long millis, float viewYaw, float viewPitch) {
+        LocalPlayer p = Minecraft.getInstance().player;
+        if (p == null) return true;
+        return userMovedAway(degrees, millis, viewYaw, viewPitch, p.getYRot(), p.getXRot());
+    }
+
+    /**
+     * Like {@link #userMovedAway(double, long, float, float)}, measured from an explicit view rather than your player:
+     * while a held view is where you look, your hand turns that view, not your player, so a flick has to be judged
+     * against the view you see.
+     */
+    public static boolean userMovedAway(double degrees, long millis, float viewYaw, float viewPitch,
+                                        float fromYaw, float fromPitch) {
         double[] n = userNet(millis);
         double len = Math.hypot(n[0], n[1]);
         if (len <= degrees) return false;
-        LocalPlayer p = Minecraft.getInstance().player;
-        if (p == null) return true;
-        double ty = Mth.wrapDegrees(viewYaw - p.getYRot()), tp = viewPitch - p.getXRot();
+        double ty = Mth.wrapDegrees(viewYaw - fromYaw), tp = viewPitch - fromPitch;
         double tl = Math.hypot(ty, tp);
         if (tl < 1e-3) return true; // already there: any big move is leaving it
         return (n[0] * ty + n[1] * tp) / (len * tl) < 0.5; // not mostly towards it
