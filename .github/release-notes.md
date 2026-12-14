@@ -2,7 +2,7 @@ Erebus for Minecraft **1.21.11** (Fabric).
 
 **Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11. Requires Fabric Loader 0.20+ and Java 21. Open the dashboard with Right Shift.
 
-### Next
+### New in 0.9.40
 - **No more rubberbanding from Block Clutch and Keep view.** Since 0.9.38 a held view (Keep view in Block Clutch, Auto Pearl Catch and Crystal Aura) made your keys walk where your screen looked while your player faced another way. The server moves you by the rotation it is sent, so an anticheat that replays your movement (Grim and the like) pulled you back: on a Grim server every jump into the void that Block Clutch caught was pulled back once you landed and walked on. Your keys, a sprint jump's boost and swimming go by your player's own rotation again. On the same server with 120 ms of lag, 6 of 6 such jumps were caught with no pull-back (before: 5 pull-backs in 4 jumps, and 1 fall), as were 4 of 4 with Keep view on; Auto Bridge (4 runs) and the bridge guard had none. While Keep view holds your screen, W walks the way your player faces until the two meet again.
 - **Block Clutch holds your screen only with Keep view on.** A jump with a movement key held no longer holds the view by itself. The key is kept for the jump tick and let go on the first tick in the air, and the shorter arc is caught.
 
