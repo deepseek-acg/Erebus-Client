@@ -5,9 +5,11 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.util.Mth;
 
+import java.util.concurrent.ThreadLocalRandom;
+
 /**
- * Keeps your view where you are looking while a module turns your player for a moment (Keep view in Auto Pearl Catch
- * and Block Clutch).
+ * Keeps your view where you are looking while a module turns your player for a moment (Keep view in Crystal Aura, Auto
+ * Pearl Catch and Block Clutch).
  *
  * <p>The game normally draws the camera from your player's rotation, the one it sends to the server and throws with.
  * While a module holds the view, the camera is drawn from a separate view instead ({@code HeldViewCameraMixin}), your
@@ -15,8 +17,14 @@ import net.minecraft.util.Mth;
  * exactly the packets the game builds for any camera turn, and nothing is written to the rotation directly. It is a
  * hidden turn all the same, which is why it is an option and off by default.
  *
- * <p>Once the module lets go, your player turns back onto the view, through the same simulated mouse movement at the
- * module's turn speed, and the camera follows your player again when the two meet. Nothing may keep them apart:
+ * <p>Your movement keys go by your player, not by the view, while it is held: the server moves you by the rotation it
+ * is sent, and an anticheat that replays your movement (Grim and the like) pulls you back for any step that doesn't
+ * match it. So W walks the way your player faces, which during a hold can differ from the screen.
+ *
+ * <p>Once the module lets go, your player turns back onto the view, through the same simulated mouse movement at a
+ * base speed picked at random for each catch-up plus your own camera movement at the time ({@link HeldViewSync}), and
+ * the camera follows your player again when the two meet. The turn is clamped to the gap, so it cannot pass the view.
+ * Nothing may keep them apart:
  * <ul>
  *   <li>During the catch-up your mouse turns your player and the view by the same amount, so you can keep looking
  *       around but can't widen the gap the turn is closing.</li>
@@ -27,7 +35,8 @@ import net.minecraft.util.Mth;
  * </ul>
  */
 public final class HeldView {
-    private enum State { OFF, HELD, SYNCING }
+    /** Package-private so the state rule can be tested without a client. */
+    enum State { OFF, HELD, SYNCING }
 
     /** The catch-up may run this long with the mouse in the game (a menu pauses it) before the view jumps instead. */
     static final long SYNC_LIMIT_NANOS = 2_000_000_000L;
@@ -45,6 +54,9 @@ public final class HeldView {
     private static float aimedYaw;
     private static float aimedPitch;
     private static boolean aimed;
+    // the catch-up: a base turn for this hold, and the player's own camera speed, which is added while it lasts
+    private static float syncBaseSpeed;
+    private static double syncManualSpeed;
 
     private HeldView() {
     }
@@ -56,9 +68,17 @@ public final class HeldView {
     public static void hold(Object who, MouseSim.Profile p) {
         LocalPlayer pl = Minecraft.getInstance().player;
         if (pl == null || Freecam.active() != null) return;
+        // riding and gliding steer by the mount or the body, not by the walked keys: the view would hide the aim
+        // the server gets, so let go at once and the camera shows that turn instead
+        if (pl.isPassenger() || pl.isFallFlying()) {
+            if (state != State.OFF) end();
+            return;
+        }
         if (state == State.OFF) {
             viewYaw = pl.getYRot();
             viewPitch = pl.getXRot();
+            syncManualSpeed = 0;
+            lastFrame = System.nanoTime(); // the first frame's dt is a frame, not the time since the last hold
         }
         if (state == State.SYNCING) stopOwnTurn();
         state = State.HELD;
@@ -127,11 +147,16 @@ public final class HeldView {
         // the view before your movement this frame: during the catch-up that movement turns your player as well, so the
         // gap the turn has to close is the one before it (aiming at the view after it closed it twice, a step past)
         float beforeYaw = viewYaw, beforePitch = viewPitch;
+        double per = MouseSim.degreesPerCount();
         if (inGame) {
-            double per = MouseSim.degreesPerCount();
             viewYaw += (float) (dx * per * (mc.options.invertMouseX().get() ? -1 : 1));
             viewPitch = Mth.clamp(viewPitch + (float) (dy * per * (mc.options.invertMouseY().get() ? -1 : 1)), -90f, 90f);
         }
+        // the player's own speed this frame, with a short tail after the mouse stops: the catch-up is never slower
+        // than the hand that moves the view, so the view cannot get away from it
+        double dtSeconds = dt / 1e9;
+        double manual = inGame ? HeldViewSync.manualSpeed(dx, dy, per, dtSeconds) : 0;
+        syncManualSpeed = Math.max(manual, syncManualSpeed * Math.exp(-dtSeconds / HeldViewSync.MANUAL_DECAY_SECONDS));
         if (state == State.HELD) return inGame;
         if (!inGame) return false; // a menu: the catch-up waits, and so does its time limit
         // another module turned the camera since our last frame: it has the camera now, and you see what it does
@@ -156,7 +181,13 @@ public final class HeldView {
         // closes the gap as it was, measured in your player's own yaw range
         aimedYaw = pl.getYRot() + (float) gapYaw;
         aimedPitch = beforePitch;
-        MouseSim.aim(aimedYaw, aimedPitch, profile, false);
+        // a base for this catch-up, plus your own speed; the frame cap keeps it from passing the gap, so it cannot
+        // outrun the view it is closing on
+        double gap = Math.hypot(gapYaw, gapPitch);
+        float top = (float) HeldViewSync.topSpeed(gap, syncBaseSpeed, syncManualSpeed, dtSeconds);
+        float low = Math.min(syncBaseSpeed, top);
+        MouseSim.aim(aimedYaw, aimedPitch,
+                new MouseSim.Profile(top, low, profile.ease(), profile.curve(), 0f, 0f, 1e9f), false);
         aimed = true;
         return false;
     }
@@ -164,6 +195,8 @@ public final class HeldView {
     private static void startSync() {
         state = State.SYNCING;
         syncNanos = 0;
+        // a base picked for this catch-up; the player's own speed is measured each frame
+        syncBaseSpeed = HeldViewSync.baseSpeed(ThreadLocalRandom.current().nextDouble());
         aimed = false;
     }
 

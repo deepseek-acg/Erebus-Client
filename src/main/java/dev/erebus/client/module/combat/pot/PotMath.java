@@ -71,4 +71,50 @@ public final class PotMath {
     public static boolean lowEnough(float pitch, float from) {
         return pitch >= from - 1e-3f;
     }
+
+    /** Ticks a player's hit on you keeps Auto Pot stopped: five seconds. */
+    public static final int ATTACK_MEMORY = 100;
+    /** Melee reach plus a step: someone this close swinging at you is attacking. */
+    public static final double SWING_REACH = 4.5;
+    /** A swing this fresh (ticks since it started) is the one being made now. */
+    private static final int SWING_TICKS = 2;
+    /** How far a drawn bow, crossbow or trident is watched: well past where an arrow can reach. */
+    public static final double AIM_RANGE = 40;
+    /** How near a player with a crystal in hand is watched. */
+    public static final double CRYSTAL_RANGE = 12;
+    /** A weapon draw this near your line (10 degrees) is aimed at you. */
+    private static final double AIM_FACING = 0.985;
+    /** A crystal can be set off looking at the ground beside you rather than at you (45 degrees). */
+    private static final double CRYSTAL_FACING = 0.7;
+
+    /** Whether a player's hit on you at tick {@code at} still counts as them attacking at tick {@code now}. */
+    public static boolean recentlyAttacked(int now, int at) {
+        return recentlyAttacked(now, at, ATTACK_MEMORY);
+    }
+
+    /**
+     * Whether a player's hit on you at tick {@code at} still counts at tick {@code now}, within {@code memory} ticks.
+     * A new player after a respawn counts from 0, so a stale tick is not an attack.
+     */
+    public static boolean recentlyAttacked(int now, int at, int memory) {
+        return now >= at && now - at <= memory;
+    }
+
+    /**
+     * Whether a player swinging at you is attacking: in reach, mid-swing, and facing you within 60 degrees
+     * ({@code facing} is the dot of their look and the way to you).
+     */
+    public static boolean swingingAtYou(double distance, int swingTime, double facing) {
+        return distance <= SWING_REACH && swingTime <= SWING_TICKS && facing > 0.5;
+    }
+
+    /** Whether a player drawing or charging a ranged weapon is doing it at you. */
+    public static boolean drawingAtYou(double distance, double facing) {
+        return distance <= AIM_RANGE && facing > AIM_FACING;
+    }
+
+    /** Whether a player with a crystal in hand is near enough and looking your way to set one off at you. */
+    public static boolean crystalAtYou(double distance, double facing) {
+        return distance <= CRYSTAL_RANGE && facing > CRYSTAL_FACING;
+    }
 }

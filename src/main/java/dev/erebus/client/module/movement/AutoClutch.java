@@ -191,6 +191,8 @@ public final class AutoClutch extends Module {
     private boolean sneaking;
     private int sneakTicks;
     private boolean useHeldBack;
+    /** Whether the pickup is holding the jump key to get the eye out of a source it is inside. */
+    private boolean jumpHeldBack;
     private int clicks;
     private int clickedAt;
     private ItemStack clickedWith = ItemStack.EMPTY;
@@ -560,6 +562,23 @@ public final class AutoClutch extends Module {
             finish(true);
             return;
         }
+        // A source one cell above the feet (put down on a single snow layer, which has no collision) has the eye inside
+        // it: a ray from inside its shape misses it, so the bucket would never fill. Jump until the eye is over it.
+        if (placedAt != null && eye.y >= placedAt.getY()) {
+            double top = placedAt.getY() + (fluid != null && fluid.is(FluidTags.WATER)
+                    ? fluid.getHeight(mc.level, placedAt) : 1.0);
+            if (eye.y < top) {
+                if (!mc.options.keyJump.isDown()) {
+                    mc.options.keyJump.setDown(true);
+                    jumpHeldBack = true;
+                }
+                return;
+            }
+        }
+        if (jumpHeldBack) {
+            mc.options.keyJump.setDown(InputSim.heldPhysically(mc.options.keyJump));
+            jumpHeldBack = false;
+        }
         Vec3 to = spot.subtract(eye);
         double flat = Math.sqrt(to.x * to.x + to.z * to.z);
         aimYaw = flat < 0.2 ? p.getYRot() : (float) Math.toDegrees(Math.atan2(-to.x, to.z));
@@ -630,23 +649,40 @@ public final class AutoClutch extends Module {
         boolean wanted = dmg >= minDamage.get() * 2 || (dies && lethal.get());
         if (!wanted || ground == null) return null;
 
-        // the top of the block landed on, under the hitbox where it lands, kept inside that block
-        double tx = Mth.clamp(l.x(), ground.getX() + 0.15, ground.getX() + 0.85);
-        double tz = Mth.clamp(l.z(), ground.getZ() + 0.15, ground.getZ() + 0.85);
-        double ty = l.y();
+        // Where the click will land: the highest outline over the ground, which may be a block that does not collide (a
+        // single snow layer has an outline 0.125 high but no collision, so the feet go through it and the crosshair hits
+        // the outline over the ground). A bucket then puts its water one cell above it, inside your body; a block stands
+        // on it, so its clearance also covers the cell above. A block too tall to aim over leaves no click plan: the
+        // water would go over your head.
+        double[] outlineTops = new double[2];
+        for (int up = 1; up <= 2; up++) {
+            BlockPos over = ground.above(up);
+            VoxelShape shape = mc.level.getBlockState(over).getShape(mc.level, over);
+            outlineTops[up - 1] = shape.isEmpty() ? Double.NaN : over.getY() + shape.max(Direction.Axis.Y);
+        }
+        ClutchMath.ClickTarget click = ClutchMath.clickTarget(ground.getX(), ground.getY(), ground.getZ(), l.y(), outlineTops);
+        double tx = 0, ty = 0, tz = 0, clickLift = 0;
+        boolean evaporates = false;
+        if (click != null) {
+            tx = Mth.clamp(l.x(), click.x() + 0.15, click.x() + 0.85);
+            tz = Mth.clamp(l.z(), click.z() + 0.15, click.z() + 0.85);
+            ty = click.top();
+            clickLift = click.lift();
+            evaporates = mc.level.environmentAttributes().getValue(EnvironmentAttributes.WATER_EVAPORATES,
+                    new BlockPos(click.x(), click.y() + 1, click.z()));
+        }
         double reach = p.blockInteractionRange();
-        boolean evaporates = mc.level.environmentAttributes().getValue(EnvironmentAttributes.WATER_EVAPORATES, ground.above());
 
-        if (water.get() && !evaporates) {
-            Plan w = clickPlan(p, Kind.WATER, slotOf(p, Items.WATER_BUCKET), l, tx, ty, tz, reach, dmg, dies);
+        if (click != null && water.get() && !evaporates) {
+            Plan w = clickPlan(p, Kind.WATER, slotOf(p, Items.WATER_BUCKET), l, tx, ty, tz, reach, dmg, dies, 0);
             if (w != null) return w;
         }
-        if (snow.get()) {
-            Plan s = clickPlan(p, Kind.SNOW, slotOf(p, Items.POWDER_SNOW_BUCKET), l, tx, ty, tz, reach, dmg, dies);
+        if (click != null && snow.get()) {
+            Plan s = clickPlan(p, Kind.SNOW, slotOf(p, Items.POWDER_SNOW_BUCKET), l, tx, ty, tz, reach, dmg, dies, clickLift);
             if (s != null) return s;
         }
-        if (slime.get() && !sneak) {
-            Plan s = clickPlan(p, Kind.SLIME, slotOf(p, Items.SLIME_BLOCK), l, tx, ty, tz, reach, dmg, dies);
+        if (click != null && slime.get() && !sneak) {
+            Plan s = clickPlan(p, Kind.SLIME, slotOf(p, Items.SLIME_BLOCK), l, tx, ty, tz, reach, dmg, dies, clickLift);
             if (s != null) return s;
         }
         // A wind charge has one tick to catch you on most falls (past about 12 blocks), and misses whenever the server
@@ -658,12 +694,12 @@ public final class AutoClutch extends Module {
             if (w != null) return w;
         }
         // hay and honey take 80% off a fall one block shorter: only worth it if that brings it under the line
-        if (cushions.get()) {
+        if (click != null && cushions.get()) {
             double cushioned = damage(fall - 1, 0.2);
             if (cushioned < dmg && (cushioned < minDamage.get() * 2 || (dies && cushioned < hp))) {
                 int slot = slotOf(p, Items.HAY_BLOCK);
                 if (slot < 0) slot = slotOf(p, Items.HONEY_BLOCK);
-                Plan c = clickPlan(p, Kind.CUSHION, slot, l, tx, ty, tz, reach, dmg, dies);
+                Plan c = clickPlan(p, Kind.CUSHION, slot, l, tx, ty, tz, reach, dmg, dies, clickLift);
                 if (c != null) return c;
             }
         }
@@ -675,7 +711,7 @@ public final class AutoClutch extends Module {
     }
 
     private Plan clickPlan(LocalPlayer p, Kind kind, int slot, ClutchMath.Landing l, double tx, double ty, double tz,
-                           double reach, double dmg, boolean dies) {
+                           double reach, double dmg, boolean dies, double lift) {
         if (slot < 0) return null;
         double now = p.getEyeHeight();
         double[] eye;
@@ -687,7 +723,7 @@ public final class AutoClutch extends Module {
         } else {
             eye = new double[]{sneaking ? ClutchMath.STAND_EYE : now};
         }
-        int t = ClutchMath.clickTick(l, tx, ty, tz, kind.clearance, reach, eye);
+        int t = ClutchMath.clickTick(l, tx, ty, tz, kind.clearance + lift, reach, eye);
         if (t < 0) return null;
         return new Plan(kind, slot, t, tx, ty, tz, l, dmg, dies, Float.NaN, Float.NaN);
     }
@@ -824,6 +860,10 @@ public final class AutoClutch extends Module {
         if (useHeldBack) {
             useHeldBack = false;
             if (mc.screen == null) mc.options.keyUse.setDown(InputSim.heldPhysically(mc.options.keyUse));
+        }
+        if (jumpHeldBack) {
+            jumpHeldBack = false;
+            mc.options.keyJump.setDown(InputSim.heldPhysically(mc.options.keyJump));
         }
         if (giveBack && mc.player != null) {
             if (swapBack.get() && originalSlot >= 0 && ourSlot >= 0 && InputSim.selectedSlot() == ourSlot

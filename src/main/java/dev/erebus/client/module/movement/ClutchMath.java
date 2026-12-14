@@ -55,6 +55,12 @@ public final class ClutchMath {
     public static final double WIND_HALF = 0.15625;
     /** Margin kept inside the reach, so a crosshair that just reaches the face still clicks on the server. */
     public static final double REACH_MARGIN = 0.1;
+    /**
+     * How far above the landing a block that does not collide may stand and still be clicked. A single snow layer has an
+     * outline 0.125 high but no collision shape, so the feet pass through it; the crosshair hits its outline over the
+     * ground, and a click aimed at the ground would be refused every tick. Grass and flowers are the same.
+     */
+    public static final double CLICK_BAND = 0.9;
 
     private ClutchMath() {
     }
@@ -158,6 +164,37 @@ public final class ClutchMath {
         if (resistance >= 0) damage *= Math.max(0, 1 - (resistance + 1) * 0.2);
         int points = Math.max(0, Math.min(20, protection));
         return damage * (1 - points / 25.0);
+    }
+
+    /**
+     * The block the crosshair hits when aimed down at the landing, and how far the cell for a block placed on it starts
+     * above its outline.
+     *
+     * @param outlineTops the outline tops of the two cells above the ground block, NaN for an empty one
+     * @return null when a block in those cells stands taller than {@link #CLICK_BAND}: a block placed above it would go
+     *         over the player's head, and the click is left out
+     */
+    public static ClickTarget clickTarget(int groundX, int groundY, int groundZ, double landY, double[] outlineTops) {
+        int x = groundX, y = groundY, z = groundZ;
+        double top = landY;
+        for (int i = 0; i < outlineTops.length; i++) {
+            double t = outlineTops[i];
+            if (Double.isNaN(t)) continue;
+            if (t > landY + CLICK_BAND) return null;
+            x = groundX;
+            y = groundY + i + 1;
+            z = groundZ;
+            top = t;
+        }
+        return new ClickTarget(x, y, z, top);
+    }
+
+    /** A block to click: its cell and the top of its outline. */
+    public record ClickTarget(int x, int y, int z, double top) {
+        /** How far above the outline top the cell for a block placed on this one starts. */
+        public double lift() {
+            return y + 1 - top;
+        }
     }
 
     /**

@@ -76,6 +76,15 @@ public final class Ping {
         return tabMs();
     }
 
+    /**
+     * {@link #ms()} without the spread: the round trip most samples come in over. Timing that must not act early (a
+     * click into a hurt window does nothing) uses this end, not the high one.
+     */
+    public static double lowMs() {
+        if (measured()) return EST.low();
+        return tabMs();
+    }
+
     /** {@link #ms()} in whole ticks, rounded up; {@code fallback} when nothing is known at all. */
     public static int ticks(int fallback) {
         double ms = ms();
@@ -127,6 +136,11 @@ public final class Ping {
         /** The mean plus the spread: a round trip that most samples come in under. */
         double high() {
             return mean + dev;
+        }
+
+        /** The mean less the spread: a round trip that most samples come in over. */
+        double low() {
+            return Math.max(0, mean - dev);
         }
     }
 }

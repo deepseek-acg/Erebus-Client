@@ -25,7 +25,8 @@ final class Edges {
     /**
      * The ground's push for one tick of the movement keys as they are down now, at full speed, uncrouched: the most this
      * tick's move can have. {@code KeyboardInput.tick} makes the key vector, {@code Entity.getInputVector} turns it to
-     * the yaw, {@code LivingEntity.getFrictionInfluencedSpeed} sizes it.
+     * the yaw, {@code LivingEntity.getFrictionInfluencedSpeed} sizes it. The player's own yaw even while Keep view
+     * holds the screen elsewhere: that is the one the server moves you by.
      */
     static double[] push(LocalPlayer p) {
         var o = Minecraft.getInstance().options;

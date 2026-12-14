@@ -75,6 +75,28 @@ class GhostTrackerTest {
     }
 
     @Test
+    void expiryDecision() {
+        GhostTracker.Pending first = new GhostTracker.Pending(1, UUID.randomUUID(), POS, BASE, 100, false);
+        GhostTracker.Pending again = new GhostTracker.Pending(2, UUID.randomUUID(), POS, BASE, 100, true);
+        assertEquals(GhostTracker.Expiry.RESTORE, GhostTracker.expiry(first, false));
+        assertEquals(GhostTracker.Expiry.ABANDON, GhostTracker.expiry(again, false), "put back before: left hidden");
+        assertEquals(GhostTracker.Expiry.ANSWERED, GhostTracker.expiry(first, true), "a crystal on its base answers it");
+        assertEquals(GhostTracker.Expiry.ANSWERED, GhostTracker.expiry(again, true));
+    }
+
+    /** The place after a break can land after the spot was let go of: a crystal on the base is an answer, not a ghost. */
+    @Test
+    void newCrystalAnswersAnOverdueGhost() {
+        GhostTracker g = new GhostTracker();
+        g.removed(9, UUID.randomUUID(), POS, BASE, 100);
+        assertEquals(1, g.expired(120, 10).size());
+        g.spawnedOn(BASE);
+        assertTrue(g.expired(120, 10).isEmpty());
+        assertEquals(0, g.strikes(120, 200), "no strike for a break that landed");
+        assertTrue(g.phantoms(120).isEmpty(), "no phantom box on a base that works");
+    }
+
+    @Test
     void resolvedAndClear() {
         GhostTracker g = new GhostTracker();
         g.removed(3, UUID.randomUUID(), POS, BASE, 100);

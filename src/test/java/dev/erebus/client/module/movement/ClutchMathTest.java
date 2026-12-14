@@ -217,4 +217,55 @@ class ClutchMathTest {
         ClutchMath.Landing tall = ClutchMath.land(0.5, 100, 0.5, 0, 0, 0, G, HW, 0, false, GROUND, 200);
         assertNull(ClutchMath.wind(tall, 0, 0, 0, 0, ClutchMath.STAND_EYE, 90, 0, HW, GROUND));
     }
+
+    // ---------------------------------------------------------------- the click over a landing (snow, slabs, plants)
+
+    private static final double NONE = Double.NaN;
+
+    /** A single snow layer: an outline 0.125 over the ground, which the feet pass through. */
+    @Test
+    void aSingleSnowLayerIsClickedOnItsOutline() {
+        ClutchMath.ClickTarget c = ClutchMath.clickTarget(0, 62, 0, 63, new double[]{63.125, NONE});
+        assertNotNull(c);
+        assertEquals(63, c.y());
+        assertEquals(63.125, c.top(), 1e-9);
+        // a block placed on the snow goes in the cell above it, whose bottom is 0.875 above the outline
+        assertEquals(0.875, c.lift(), 1e-9);
+    }
+
+    /** A full block: the crosshair hits its top, and a block placed on it starts one cell up with no extra lift. */
+    @Test
+    void aFullBlockIsClickedAtTheGroundTop() {
+        ClutchMath.ClickTarget c = ClutchMath.clickTarget(0, 62, 0, 63, new double[]{NONE, NONE});
+        assertNotNull(c);
+        assertEquals(62, c.y());
+        assertEquals(63, c.top(), 1e-9);
+        assertEquals(0, c.lift(), 1e-9);
+    }
+
+    /** A slab's top is half a block under the cell above it: a block placed there needs half a block more clearance. */
+    @Test
+    void aSlabIsClickedAtItsTopAndNeedsTheExtraClearance() {
+        ClutchMath.ClickTarget c = ClutchMath.clickTarget(0, 62, 0, 62.5, new double[]{NONE, NONE});
+        assertNotNull(c);
+        assertEquals(62.5, c.top(), 1e-9);
+        assertEquals(0.5, c.lift(), 1e-9);
+    }
+
+    /** Grass has an outline 0.8 over the ground: the click goes there, and the water goes one cell above the grass. */
+    @Test
+    void grassIsClickedOverTheGround() {
+        ClutchMath.ClickTarget c = ClutchMath.clickTarget(0, 62, 0, 63, new double[]{63.8, NONE});
+        assertNotNull(c);
+        assertEquals(63, c.y());
+        assertEquals(63.8, c.top(), 1e-9);
+        assertEquals(0.2, c.lift(), 1e-9);
+    }
+
+    /** A block taller than the band would put the water over the player's head: no click plan. */
+    @Test
+    void aBlockTallerThanTheBandLeavesNothingToClick() {
+        assertNull(ClutchMath.clickTarget(0, 62, 0, 63, new double[]{NONE, 64.8}));
+        assertNull(ClutchMath.clickTarget(0, 62, 0, 63, new double[]{63.125, 64.8}));
+    }
 }

@@ -22,6 +22,7 @@ import net.minecraft.tags.ItemTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.ItemUseAnimation;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.enchantment.Enchantment;
 import net.minecraft.world.item.enchantment.EnchantmentHelper;
@@ -69,6 +70,9 @@ import java.util.concurrent.ThreadLocalRandom;
  * way keeps the shield up through your clicks: standing down for every click left you open in the middle of a fight,
  * which is when dives come. While Auto Mace has a smash of yours coming, it stays down too: a raised shield would hold
  * the use key through your own hit.
+ *
+ * <p>Eating and drinking are never stopped, whatever Interrupt items says: raising the shield switches your slot,
+ * which would throw the rest of the food or potion away.
  *
  * <p>The lead is your measured round trip ({@link dev.erebus.client.util.Ping}), not the tab list's ping, which reads 0
  * for the first half minute and often after: with it the shield went up a whole raise too late.
@@ -186,8 +190,9 @@ public final class AutoShield extends Module {
                 .visibleWhen(faceAttacker::get));
         useHotbarShield = add(new BoolSetting("Hotbar shield", "With no shield in your offhand, pick the one in your hotbar.",
                 true));
-        interrupt = add(new BoolSetting("Interrupt items", "Stop eating, drinking or drawing a bow for the shield. Off: "
-                + "something you're using is left alone.", true));
+        interrupt = add(new BoolSetting("Interrupt items", "Stop other item uses for the shield, drawing a bow or charging "
+                + "a trident. Off: something you're using is left alone. Eating and drinking are never stopped either way: "
+                + "the slot switch would throw the food or potion away.", true));
         swapBack = add(new BoolSetting("Swap back", "Go back to the slot you had once the shield is down.", true));
         yieldToSwaps = add(new BoolSetting("Stand down on swap", "When you switch slots yourself, with a number key or the "
                 + "scroll wheel, lower the shield and keep it down for a moment: you're reaching for a pearl, a wind charge "
@@ -534,9 +539,12 @@ public final class AutoShield extends Module {
             why = InputLock.holderName() + " has the hands";
             return false;
         }
-        if (mc.player.isUsingItem() && !usingShield() && !interrupt.get()) {
-            why = "using an item";
-            return false;
+        if (mc.player.isUsingItem() && !usingShield()) {
+            boolean eating = eating();
+            if (eating || !interrupt.get()) {
+                why = eating ? "eating" : "using an item";
+                return false;
+            }
         }
         return true;
     }
@@ -651,6 +659,15 @@ public final class AutoShield extends Module {
 
     private boolean usingShield() {
         return mc.player.isUsingItem() && mc.player.getUseItem().is(Items.SHIELD);
+    }
+
+    /**
+     * Whether you are eating or drinking. The shield never stops these: raising it switches your slot, which throws the
+     * rest of the food or potion away, and the meal is usually worth more than the shield.
+     */
+    private boolean eating() {
+        ItemUseAnimation use = mc.player.getUseItem().getUseAnimation();
+        return use == ItemUseAnimation.EAT || use == ItemUseAnimation.DRINK;
     }
 
     /**

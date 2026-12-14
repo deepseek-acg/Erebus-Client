@@ -7,11 +7,14 @@ import dev.erebus.client.input.Jitter;
 import dev.erebus.client.input.MouseSim;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
+import dev.erebus.client.module.combat.legacy.LegacyCombat;
+import dev.erebus.client.module.combat.legacy.LegacyHitMemory;
 import dev.erebus.client.module.render.Freecam;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.NumberSetting;
 import dev.erebus.client.setting.RangeSetting;
 import dev.erebus.client.setting.TextSetting;
+import dev.erebus.client.util.Ping;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.monster.Enemy;
@@ -33,9 +36,9 @@ import java.util.concurrent.ThreadLocalRandom;
  * attack key is pressed and the game's own attack step does the rest, with the view and the crosshair it already has.
  * Nothing is aimed for you, so it never takes the camera.
  *
- * <p>Every click is rolled as one of three shots. A <b>hit</b> waits until your weapon is at 90% charge, the game's own
- * sprint-knockback and crit gate, so the click comes a tick before full charge, lands just under full damage, and still
- * counts as a full, sprinting hit. An <b>early</b> shot goes out on its reaction, usually before the charge is full (a
+ * <p>Every click is rolled as one of three shots. On the modern side a <b>hit</b> waits until your weapon is at 90%
+ * charge, the game's own sprint-knockback and crit gate, so the click comes a tick before full charge, lands just under
+ * full damage, and still counts as a full, sprinting hit. An <b>early</b> shot goes out on its reaction, usually before the charge is full (a
  * weak hit), or at them past your reach (no hit at all; the click is left unspent while Wait for crit or Hit Select
  * holds it). A <b>miss</b> is a swing sent while your crosshair is beside them, inside the Miss cone of their body, or on
  * them but past your reach, so it goes past them. A miss needs the game's own crosshair to be off them: if your aim
@@ -45,6 +48,14 @@ import java.util.concurrent.ThreadLocalRandom;
  * that order, and whatever is left is a hit. The reaction to aiming at someone, and every click after, is a fresh
  * random time; someone entering the distance range with the crosshair on them is clicked at once, with no
  * reaction wait.
+ *
+ * <p>On the legacy (1.8) side the charge is full and the server has no cooldown, but a normal hit into a half-second
+ * hurt window you opened is ignored while the window is still running when the click arrives. Such a hit is held until
+ * the window has no more ticks left than your round trip, and then goes out on the first tick it can land: the window,
+ * not the reaction time, sets that click. The low end of the round trip is measured from your own actions and rounded
+ * down, so an estimate that is wrong leaves the click a tick late (it still lands) rather than early (it does nothing). A window opened by fire or someone else is not held: a full hit can
+ * be stronger and land. A falling crit goes out unless the strongest hit in the window was also a crit, and an early
+ * swing is held out of your own window too (a weak hit there does nothing).
  *
  * <p>With Wait for crit on, a hit or an early swing that could land is also held while the player is in the air and
  * the game could still count a crit: the click waits for the falling part of the jump and for the weapon to charge (the
@@ -116,7 +127,9 @@ public final class TriggerBot extends Module {
                 + "it under your crosshair is clicked at once; after that, clicks come after a random reaction time, with adjustable chances of a miss "
                 + "or an early swing. A miss is a real swing past them, so while your crosshair stays on them a rolled miss is a skipped "
                 + "click instead. Real attack clicks only: it never aims for you. Auto Clicker stands down while Trigger Bot has a target "
-                + "(with its Pause for Trigger Bot on).",
+                + "(with its Pause for Trigger Bot on). On the 1.8 side a normal hit is held while your own hurt window is "
+                + "about to ignore it, then goes out on its first legal tick; a window from fire or someone else is hit at "
+                + "once.",
                 Category.COMBAT);
         group("Trigger");
         distance = add(new RangeSetting("Distance", "The range where Trigger Bot works, from your eyes to the nearest point of their "
@@ -324,8 +337,10 @@ public final class TriggerBot extends Module {
     private boolean fire(LivingEntity aim) {
         boolean onAim = aimedAt(aim);
         return switch (shot) {
-            // a full hit: on them, charged (so the game counts the crit), and not held for it
-            case HIT -> onAim && charge() > CHARGED && !holdingCrit() && !ShieldBreaker.busyWith(aim) && HitSelect.allows(aim, false);
+            // a full hit: on them, charged (so the game counts the crit), not held for it, and on the 1.8 side not
+            // wasted in a hurt window that will still be running when the click arrives
+            case HIT -> onAim && charge() > CHARGED && !holdingCrit() && !legacyWindowHeld(aim)
+                    && !ShieldBreaker.busyWith(aim) && HitSelect.allows(aim, false);
             // early: on them, held while Wait for crit holds the click or the swing still has to charge, or at them
             // past your reach. Both halves honour the holds: neither may spend a click Wait for crit or Hit Select is
             // holding (a rolled early swing at someone just past your reach did, because `||` bound looser than `&&`).
@@ -333,6 +348,7 @@ public final class TriggerBot extends Module {
                     && (mc.player.onGround() || !waitForCrit.get() || charge() > CHARGED
                             || !critPossible() || critWaitTicks >= critWaitLimit() || comboed())
                     && !ShieldBreaker.busyWith(aim) // the shield would eat it: the axe hit comes first
+                    && !legacyWindowHeld(aim) // a weak 1.8 swing into your own window does nothing
                     && HitSelect.allows(aim, false)) // Hit Select holds it: wait rather than spend the click
                     || (freeSwing() && aimOff <= 0 && !holdingCrit() && HitSelect.allows(aim, false));
             // a miss: a swing beside their body, with nothing else under the crosshair for it to land on
@@ -559,6 +575,26 @@ public final class TriggerBot extends Module {
 
     private static float charge() {
         return LegacyMode.charge(mc.player); // full on the legacy side, where the server has no attack cooldown
+    }
+
+    /**
+     * Whether a normal hit is held for the target's own 1.8 hurt window; a stronger crit goes out. A window that has not
+     * reached you yet counts too: a second click before the answer lands does nothing. Also arms the click for the
+     * window's first legal tick, so the window and not the reaction time sets it.
+     */
+    private boolean legacyWindowHeld(LivingEntity aim) {
+        if (!LegacyMode.active()) return false;
+        int ping = LegacyCombat.pingTicks(Ping.lowMs());
+        LegacyHitMemory.Last own = LegacyHitMemory.ownWindow(aim);
+        boolean held = own != null
+                ? LegacyCombat.holdsNormalHit(true, aim.hurtTime, ping, critNow(), true, own.crit())
+                // fire or someone else: a full hit can land. But the answer to your own hit may still be on its way,
+                // and a click now would land inside the window it opened
+                : !critNow() && LegacyHitMemory.windowOnTheWay(aim);
+        if (!held) return false;
+        why = "they're hurt";
+        dueAt = 0;
+        return true;
     }
 
     /**
