@@ -41,6 +41,68 @@ public final class MaceAim {
     }
 
     /**
+     * The height up the box nearest the eye, kept a margin inside it. The game's pick reaches a point only if the ray
+     * from your eye to that point is within your reach, so a smash from above has to aim at the head and one from
+     * below at the feet: the middle of the box is the far side of it from there, and a torso aim can be out of reach
+     * while the head is in it.
+     */
+    public static double heightFor(AABB box, Vec3 eye) {
+        double h = box.maxY - box.minY;
+        if (h <= 1e-9) return 0.5;
+        return Mth.clamp((eye.y - box.minY) / h, 0.05, 0.95);
+    }
+
+    /**
+     * The point on the box nearest the eye, kept a margin inside it: the game's pick reach is measured along the ray
+     * to the point it hits, so aiming at the near face of the hitbox reaches a target whose middle is just past the
+     * reach. Any part of the box is enough for the attack.
+     */
+    public static Vec3 nearest(AABB box, Vec3 eye, double height) {
+        double mx = Math.min(0.06, (box.maxX - box.minX) / 2);
+        double my = Math.min(0.05, (box.maxY - box.minY) / 2);
+        double mz = Math.min(0.06, (box.maxZ - box.minZ) / 2);
+        return new Vec3(
+                Mth.clamp(eye.x, box.minX + mx, box.maxX - mx),
+                Mth.clamp(box.minY + (box.maxY - box.minY) * height, box.minY + my, box.maxY - my),
+                Mth.clamp(eye.z, box.minZ + mz, box.maxZ - mz));
+    }
+
+    /**
+     * The point to aim at when the shot is for the next tick: inside both the box the target is in now and the box
+     * they will be in. Since {@code next} already holds their step, a lead added on top of it counts that tick twice
+     * and lands on the edge of the box, where a target that stops or turns is just outside. This aims at the overlap
+     * instead, pulled towards the next box by less as {@code lead} rises, so a stop and a carry-on are both on it.
+     * When the two boxes do not overlap (a step wider than the hitbox), the middle of the next box is the best there is.
+     */
+    public static Vec3 nextPoint(AABB now, AABB next, double height, Vec3 step, double lead) {
+        double keep = 0.5 - Math.min(0.25, 0.0625 * Math.max(0, lead));
+        Vec3 point = point(next, height, new Vec3(-step.x * keep, 0, -step.z * keep));
+        double xMin = Math.max(now.minX, next.minX) + 0.06;
+        double xMax = Math.min(now.maxX, next.maxX) - 0.06;
+        double yMin = Math.max(now.minY, next.minY) + 0.06;
+        double yMax = Math.min(now.maxY, next.maxY) - 0.06;
+        double zMin = Math.max(now.minZ, next.minZ) + 0.06;
+        double zMax = Math.min(now.maxZ, next.maxZ) - 0.06;
+        return new Vec3(
+                xMax > xMin ? Mth.clamp(point.x, xMin, xMax) : point.x,
+                yMax > yMin ? Mth.clamp(point.y, yMin, yMax) : point.y,
+                zMax > zMin ? Mth.clamp(point.z, zMin, zMax) : point.z);
+    }
+
+    /**
+     * The point to turn onto: the next-tick point, or the near face of the next box when that point is at the edge of
+     * the pick's reach. Any part of the hitbox is enough for the attack, and the near face is the shortest ray.
+     */
+    public static Vec3 aimPoint(AABB now, AABB next, Vec3 eye, Vec3 step, double lead, double reach) {
+        double height = heightFor(next, eye);
+        Vec3 point = nextPoint(now, next, height, step, lead);
+        // At the edge of reach, a target that is standing still gets the near face, where the ray is shortest. A moving
+        // one keeps the point inside both boxes: the near face of the next box would be outside the box it stops in.
+        return eye.distanceTo(point) > reach - 0.05 && step.lengthSqr() < 1e-4
+                ? nearest(next, eye, height) : point;
+    }
+
+    /**
      * The angle in degrees between {@code look} and the nearest part of the box: 0 when any part of it is under the
      * ray, however small. A target seen edge-on is measured at that edge rather than at its middle, so a box whose
      * middle is outside a field of view still counts while a part of it is inside.
@@ -82,6 +144,31 @@ public final class MaceAim {
 
     private static double degrees(Vec3 d, Vec3 p) {
         return Math.toDegrees(Math.acos(Mth.clamp(d.dot(p), -1.0, 1.0)));
+    }
+
+    /** How far below the eyes a box has to start before it counts as under you. */
+    static final double BELOW_DROP = 0.25;
+    /** How far across, from your feet, a box under you may be and still count. */
+    static final double BELOW_RADIUS = 3.0;
+    /** The smallest forward share of the flat direction: about 78 degrees either side of the look's yaw. */
+    static final double BELOW_FRONT = 0.2;
+    /** Closer than this across, a box under you counts whatever way you face. */
+    static final double BELOW_UNDER = 0.6;
+
+    /**
+     * Whether a box is close under the eyes and not behind the look's yaw: the one case the aim cone always drops,
+     * since the cone is measured from a forward look and a target below is past its edge. Directly under you counts
+     * whatever way you face; otherwise it has to be in the front half, so this cannot spin the camera round.
+     */
+    public static boolean below(AABB box, Vec3 eye, float yaw) {
+        if (box.maxY >= eye.y - BELOW_DROP) return false;
+        double dx = (box.minX + box.maxX) / 2 - eye.x;
+        double dz = (box.minZ + box.maxZ) / 2 - eye.z;
+        double flat = Math.hypot(dx, dz);
+        if (flat > BELOW_RADIUS) return false;
+        if (flat < BELOW_UNDER) return true;
+        double lx = -Math.sin(Math.toRadians(yaw)), lz = Math.cos(Math.toRadians(yaw));
+        return dx * lx + dz * lz > BELOW_FRONT * flat;
     }
 
     /** The box where a target moving {@code velocity} per tick will be in {@code ticks}. */

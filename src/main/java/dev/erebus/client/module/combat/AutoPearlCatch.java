@@ -307,7 +307,9 @@ public final class AutoPearlCatch extends Module {
         // only the two throws need the hands; the catch after them is watched without the lock
         if (stage != Stage.CONFIRM) {
             if (InputLock.lost(this)) {
-                setEnabled(false, false); // another module took the hands: drop it
+                // another module took the hands: say which one, instead of stopping silently and looking like a miss
+                String who = InputLock.holderName();
+                fail(who == null ? "another module took the hands" : who + " took the hands");
                 return;
             }
             if (mc.screen != null) {
@@ -490,9 +492,12 @@ public final class AutoPearlCatch extends Module {
         PearlCatchMath.Plan now = PearlCatchMath.check(pearl, me.x(), me.eyeY(), me.z(), mx, my, mz, me.onGround(),
                 mc.player.getYRot(), mc.player.getXRot(), spread, world);
         if (!PearlCatchMath.goodEnough(now, p)) {
-            // the camera is still turning onto the plan. When it gets there by the next tick, wait for it; when it
-            // doesn't, or it was kept where it is, a fair throw in hand goes now
-            if (now == null || now.chance() < PearlCatchMath.FAIR || (!holding && turnTicks(target) <= 1)) return;
+            // The camera is still turning onto the plan. When it gets there by the next tick, wait for it; when it
+            // doesn't, a throw in hand goes now only if it is above the floor. A view kept where it is (the turn could
+            // not finish in time) is thrown at a fair chance: the pearl is already in the air, a fair catch is worth
+            // more than none, and waiting for a turn that cannot finish lets the pearl slow past every plan.
+            double floor = holding ? PearlCatchMath.FAIR : PearlCatchMath.MIN_CHANCE;
+            if (now == null || now.chance() < floor || (!holding && turnTicks(target) <= 1)) return;
         }
         // the catch is decided to the tick: when this tick's charge would likely slip past the pearl and the next
         // tick's wouldn't, wait one (only just past the delay: later charges are the less reliable ones). The next

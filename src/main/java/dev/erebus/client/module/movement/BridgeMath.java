@@ -238,9 +238,9 @@ public final class BridgeMath {
     }
 
     /**
-     * The body a catch plans for: the real one while its movement keys are kept (a jump of your own with a key held),
-     * else the one after letting go. Planning the keys-released arc for a held jump finds nothing to catch when letting
-     * go would land you back on the bridge, so the catch never starts.
+     * The body a catch plans for: the real one while its movement keys are kept, else the one after letting go. A catch
+     * that holds the view lets the keys go, so its plan is the coast; a jump that would land back on the bridge after
+     * letting go starts nothing.
      */
     public static Body catchBody(Body real, boolean letGo, boolean keepKeys) {
         return keepKeys || !letGo ? real : coast(real);
@@ -248,7 +248,8 @@ public final class BridgeMath {
 
     /**
      * Whether a catch with no plan falls back to the released arc: a held jump seen at take-off, or a catch that started
-     * at take-off with its keys kept for the jump tick (it is active by the first air tick, so its leap flag is false).
+     * at take-off with its keys kept for the jump tick (the pure rule; the module now lets the keys go when the view is
+     * held, so it does not reach that case).
      */
     public static boolean releasedFallback(boolean heldLeap, boolean active, boolean heldJump) {
         return heldLeap || active && heldJump;

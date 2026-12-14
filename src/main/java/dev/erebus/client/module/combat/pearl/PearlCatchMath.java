@@ -78,8 +78,21 @@ public final class PearlCatchMath {
      * turns the run is the better bet.
      */
     public static final double FAIR = 0.5;
+    /**
+     * The least likely catch that is thrown when the throw needs a turn of the camera. Below it the pearl and charge
+     * are not spent on a coin flip: the module keeps looking and says it found no sure catch. The early charge (3 ticks
+     * by default) is well above it. A view kept where it is, because the turn could not finish in time, is thrown at
+     * {@link #FAIR} instead: the pearl is already in the air, and waiting for the turn lets it slow past every plan.
+     */
+    public static final double MIN_CHANCE = 0.7;
     /** A thrower slower than this (blocks a tick) counts as still. */
     public static final double STILL_SPEED = 0.02;
+    /**
+     * The horizontal speed (blocks a tick) at which a turn of the yaw starts to cost the throw: above it, a fair plan
+     * that keeps the yaw is used before the point-at turn is tried, since the turn turns the run too; below it, the
+     * drift is too small to move the charge's start, so a fair plan must not stop the point-at rescue.
+     */
+    public static final double TURN_COST_SPEED = 0.1;
     /**
      * How much less likely than the best plan the view in hand may be and still be thrown with, and how much more
      * likely an aimed plan must be than the straight one to be worth its turn. A turn takes ticks while the pearl
@@ -220,7 +233,9 @@ public final class PearlCatchMath {
                 lean = better(lean, replay(yaw, -90f + l, eyeX, eyeY, eyeZ, mx, my, mz, spread, world, paths));
             }
             Plan kept = preferred(straight, lean);
-            if (kept != null && kept.chance() >= FAIR) return kept;
+            // Below TURN_COST_SPEED the drift is too small for a turn to take the run anywhere: a fair plan here
+            // must not stop the point-at rescue, which may be clearly better.
+            if (kept != null && kept.chance() >= FAIR && Math.hypot(mx, mz) >= TURN_COST_SPEED) return kept;
             straight = kept; // a turn has to beat this
         }
 
@@ -344,11 +359,11 @@ public final class PearlCatchMath {
 
     /**
      * Whether the view in hand ({@code now}, from {@link #check}) is close enough to the best plan to throw on: about
-     * as likely to catch, within {@link #VIEW_SLACK}, or {@link #SURE} on its own.
+     * as likely to catch, within {@link #VIEW_SLACK}, or {@link #SURE} on its own, and never below {@link #MIN_CHANCE}.
      */
     public static boolean goodEnough(Plan now, Plan best) {
         if (now == null || best == null) return false;
-        return now.chance() >= Math.min(SURE, best.chance() - VIEW_SLACK);
+        return now.chance() >= Math.max(MIN_CHANCE, Math.min(SURE, best.chance() - VIEW_SLACK));
     }
 
     /**
@@ -370,16 +385,21 @@ public final class PearlCatchMath {
      * round trip after the server spawned it, and a charge thrown now reaches the server half a round trip later
      * again. The throw flown from its own launch state ({@code launched}, {@code elapsed} ticks on) is where the
      * server's pearl is when the charge arrives, but it can't know the throw's random spread, which the real pearl's
-     * velocity carries. So the seen pearl is matched to the flown path (the tick whose point is nearest), and flown on
-     * from there for the ticks it is behind. A seen pearl ahead of the path is taken as it is.
+     * velocity carries. So the seen pearl is matched to the flown path by its position and its velocity together, and
+     * flown on from there for the ticks it is behind. A seen pearl ahead of the path is taken as it is.
+     *
+     * <p>Position alone is not enough: near the top of the flight one tick's move is smaller than the spread the
+     * throw has accumulated, so the nearest point can be a tick or two out (a pearl at tick 30 with a 0.02 spread was
+     * nearest the path's tick 32). Velocity alone is not enough either: one tick's change is about 0.03 vertically,
+     * the same size as the spread. Together they pick the tick: the spread moves a whole flight, but not its shape.
      */
     public static Pearl catchUp(Pearl seen, Pearl launched, int elapsed) {
         Pearl p = launched;
         int at = 0;
-        double best = distanceSq(p, seen);
+        double best = match(p, seen);
         for (int k = 1; k <= elapsed; k++) {
             p = p.step();
-            double d = distanceSq(p, seen);
+            double d = match(p, seen);
             if (d < best) {
                 best = d;
                 at = k;
@@ -390,9 +410,23 @@ public final class PearlCatchMath {
         return out;
     }
 
-    private static double distanceSq(Pearl a, Pearl b) {
+    /**
+     * The position error, in blocks, that counts as one tick in the catch-up match: the spread can move the seen pearl
+     * this far from the path, so a point this close is as good as on it.
+     */
+    private static final double MATCH_POSITION = 0.75;
+    /**
+     * The velocity error, in blocks a tick, that counts as one tick in the catch-up match: the spread is about this
+     * size, and one tick changes the velocity by about as much.
+     */
+    private static final double MATCH_VELOCITY = 0.03;
+
+    /** Position and velocity together, in ticks: how far a path point is from the seen pearl. */
+    private static double match(Pearl a, Pearl b) {
         double dx = a.x() - b.x(), dy = a.y() - b.y(), dz = a.z() - b.z();
-        return dx * dx + dy * dy + dz * dz;
+        double dvx = a.vx() - b.vx(), dvy = a.vy() - b.vy(), dvz = a.vz() - b.vz();
+        return (dx * dx + dy * dy + dz * dz) / (MATCH_POSITION * MATCH_POSITION)
+                + (dvx * dvx + dvy * dvy + dvz * dvz) / (MATCH_VELOCITY * MATCH_VELOCITY);
     }
 
     /**
@@ -459,15 +493,16 @@ public final class PearlCatchMath {
         cx[0] = eyeX;
         cy[0] = eyeY;
         cz[0] = eyeZ;
-        int there = 1; // the pearl's ticks the charge is still in the air for
-        while (there < ticks) {
-            int j = there;
-            double nx = cx[j - 1] + vx, ny = cy[j - 1] + vy, nz = cz[j - 1] + vz;
-            if (world.hit(cx[j - 1], cy[j - 1], cz[j - 1], nx, ny, nz) >= 0) break;
-            cx[j] = nx;
-            cy[j] = ny;
-            cz[j] = nz;
-            there++;
+        // The charge is a straight line: one clip over the whole line finds the first block or entity on it, where a
+        // clip a tick cost 45 of them per plan and made the solve tens of thousands of clips a tick in the game. The
+        // line ends where the last needed charge position is, so the first hit is at the same tick the steps found.
+        double farX = eyeX + vx * (ticks - 1), farY = eyeY + vy * (ticks - 1), farZ = eyeZ + vz * (ticks - 1);
+        double first = world.hit(eyeX, eyeY, eyeZ, farX, farY, farZ);
+        int there = first < 0 ? ticks : Math.max(1, Math.min(ticks, (int) Math.ceil(first * (ticks - 1))));
+        for (int k = 1; k < there; k++) {
+            cx[k] = eyeX + vx * k;
+            cy[k] = eyeY + vy * k;
+            cz[k] = eyeZ + vz * k;
         }
         double[] at = new double[4];
         int tick = enters(xs, ys, zs, cx, cy, cz, Math.min(there, paths.ticks()), 0, 0, 0, at);

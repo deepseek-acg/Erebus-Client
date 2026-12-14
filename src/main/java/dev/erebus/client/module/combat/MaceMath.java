@@ -32,6 +32,20 @@ public final class MaceMath {
         return possible(onGround, gliding, slowFalling, flying) && fallDistance > MIN_FALL;
     }
 
+    /**
+     * The fall the server has after a tick that moved you by {@code dy}, from the fall it had before it. The server
+     * resets the fall on any upward move ({@code ServerGamePacketListenerImpl.handleMovePlayer}), and on the ground;
+     * otherwise it grows by the descent. Gliding, the game clamps it to one block while the descent is slower than half
+     * a block a tick ({@code Entity.checkFallDistanceAccumulation}). The client's own {@code fallDistance} is not reset
+     * by a rise, so after a Wind Burst bounce or a wind charge the client reads a whole fall too high. A smash clicked
+     * on that value is a plain hit on the server, with no fall bonus and no reset.
+     */
+    public static double serverFall(double fall, double dy, boolean onGround, boolean gliding) {
+        if (onGround || dy > 0) return 0;
+        double next = Math.max(0, fall - Math.min(0, dy));
+        return gliding && dy > -0.5 && next > 1.0 ? 1.0 : next;
+    }
+
     /** The fall bonus, including Density: +4 a block for 1-3, +2 for 4-8, +1 beyond 8, plus 0.5 a level a block. */
     public static double bonus(double fallDistance, int densityLevel) {
         double d = Math.max(0, fallDistance);

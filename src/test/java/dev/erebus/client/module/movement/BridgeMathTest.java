@@ -597,6 +597,18 @@ class BridgeMathTest {
                 "with it, no run is placed above the take-off");
     }
 
+    /** A jump whose keys are let go is planned without the sprint boost: the game stops the sprint before it jumps. */
+    @Test
+    void aReleasedJumpHasNoSprintBoost() {
+        BridgeMath.Body b = new BridgeMath.Body(0.5, 64, 0.5, 0, 0, 0, G, HW, BridgeMath.HEIGHT, EYE, 0, true,
+                0.6 * 0.91, 0, 0);
+        BridgeMath.Body released = BridgeMath.jump(b, 0, 0, 0, false, 0.216, 0.02, 0.42);
+        assertEquals(0, released.vx(), 1e-9);
+        assertEquals(0, released.vz(), 1e-9);
+        BridgeMath.Body sprint = BridgeMath.jump(b, 0, 0, 0, true, 0.216, 0.026, 0.42);
+        assertEquals(0.2, sprint.vz(), 1e-9, "the boost the released jump must not have");
+    }
+
     /** Cells pack and unpack, negative coordinates too. */
     @Test
     void packingRoundTrips() {

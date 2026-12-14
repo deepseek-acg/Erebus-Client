@@ -8,6 +8,7 @@ import dev.erebus.client.input.InputSim;
 import dev.erebus.client.input.MouseSim;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
+import dev.erebus.client.module.combat.AutoPearlCatch;
 import dev.erebus.client.module.combat.AutoTotem;
 import dev.erebus.client.module.render.Freecam;
 import dev.erebus.client.setting.BoolSetting;
@@ -685,10 +686,12 @@ public final class BlockClutch extends Module {
         return new double[]{sx * cos - sz * sin, sz * cos + sx * sin};
     }
 
-    /** Takes the hands: when they are free, or over the void from anyone but Auto Totem. */
+    /** Takes the hands: when they are free, or over the void from anyone but Auto Totem, Auto Clutch or a pearl catch. */
     private boolean claim(boolean deadly) {
         if (InputLock.tryClaim(this)) return true;
-        if (deadly && !(InputLock.holder() instanceof AutoTotem) && !(InputLock.holder() instanceof AutoClutch)) {
+        // a pearl catch is a throw and a teleport in the next few ticks: let it finish, then catch what is left
+        if (deadly && !(InputLock.holder() instanceof AutoTotem) && !(InputLock.holder() instanceof AutoClutch)
+                && !(InputLock.holder() instanceof AutoPearlCatch)) {
             InputLock.take(this);
             return true;
         }

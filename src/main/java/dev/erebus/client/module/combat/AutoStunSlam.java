@@ -117,6 +117,8 @@ public final class AutoStunSlam extends Module {
     /** This fall's Mace delay with its sub-tick jitter, -1 until it is rolled. */
     private int gapRoll = -1;
     private boolean slammedThisFall;
+    /** A same-tick slam whose axe hit has not been confirmed yet (see attackSent). */
+    private boolean slamPending;
     /**
      * Who the last of its clicks went at, and on which of its ticks: the game runs the click later in the tick, after
      * the stage has moved on, and Hit Select asks about it then.
@@ -218,6 +220,7 @@ public final class AutoStunSlam extends Module {
         passed.clear();
         gapRoll = -1;
         slammedThisFall = false;
+        slamPending = false;
         clicked = null;
         originalSlot = -1;
         why = null;
@@ -234,6 +237,12 @@ public final class AutoStunSlam extends Module {
             reset();
             return;
         }
+        if (slamPending) {
+            // the axe hit was not confirmed on its tick: the two clicks did not go at them, so this fall is not spent
+            slamPending = false;
+            slammedThisFall = false;
+            why = "slam missed";
+        }
         if (mc.player.onGround()) {
             // a new fall starts fresh: new rolls, a new slam
             rolled.clear();
@@ -241,6 +250,7 @@ public final class AutoStunSlam extends Module {
             gapRoll = -1;
             planned = null;
             slammedThisFall = false;
+            slamPending = false;
         }
         stageTicks++;
         ticks++;
@@ -313,10 +323,6 @@ public final class AutoStunSlam extends Module {
             why = "no room for the mace";
             return;
         }
-        if (via >= 0 && !InputSim.slotKeyBound(axe)) {
-            why = "bind hotbar " + (axe + 1); // the axe has to come back by its key after the spear's pick
-            return;
-        }
         if (!InputLock.tryClaim(this)) {
             why = InputLock.holderName() + " has the hands";
             return;
@@ -339,6 +345,7 @@ public final class AutoStunSlam extends Module {
             InputSim.click(mc.options.keyAttack);
             maceAfterAxe = mace;
             maceAfterAxeTick = ticks;
+            slamPending = true;
             slammedThisFall = true;
             why = "slammed";
             stageTicks = 0;
@@ -367,22 +374,20 @@ public final class AutoStunSlam extends Module {
         int gap = gapRoll >= 0 ? gapRoll : maceGap.intValue();
         if (stageTicks < gap) return;
         if (!airborne() || mc.player.fallDistance <= StunSlamMath.SMASH_FALL || target == null || !target.isAlive()
-                || stageTicks > gap + MACE_GRACE || !free()) {
+                || stageTicks > gap + MACE_GRACE) {
             why = "slam missed";
             slammedThisFall = true;
             finish(); // landed, or they're gone: a mace hit now would be no smash
             return;
         }
+        // A click now would be dropped by the game's miss cooldown or a one-tick item use. The axe already took the
+        // shield down, so wait inside the grace instead of throwing the mace hit away and marking the fall done.
+        if (!free()) return;
         int via = via(target);
         if (via == NO_PICK) return; // the crosshair slipped off them: wait a little for it
         if (!isMace(mc.player.getInventory().getItem(maceSlot))) maceSlot = findMace();
         if (maceSlot < 0) {
             why = "no mace in hotbar";
-            finish();
-            return;
-        }
-        if (via >= 0 && !InputSim.slotKeyBound(maceSlot)) {
-            why = "bind hotbar " + (maceSlot + 1);
             finish();
             return;
         }
@@ -407,6 +412,7 @@ public final class AutoStunSlam extends Module {
         m.maceAfterAxe = -1;
         if (m.maceAfterAxeTick != m.ticks || hit != m.target || !isAxe(mc.player.getMainHandItem())) return;
         if (!isMace(mc.player.getInventory().getItem(mace))) return;
+        m.slamPending = false; // the axe hit really went at them: this slam is real
         InputSim.scrollTo(mace);
     }
 
@@ -596,11 +602,36 @@ public final class AutoStunSlam extends Module {
         return info == null ? 2 : Math.min(10, Math.max(0, Math.round(info.getLatency() / 50f)));
     }
 
-    /** Whether the hands, the view and the screen are free for the clicks. */
+    /** Whether the hands, the view and the screen are free for the clicks, with the reason when they are not. */
     private boolean free() {
-        if (mc.screen != null || !mc.mouseHandler.isMouseGrabbed() || Freecam.active() != null) return false;
-        if (mc.player.isUsingItem() || mc.player.isHandsBusy() || mc.player.isDeadOrDying()) return false;
-        return !InputLock.heldByOther(this);
+        if (mc.screen != null || !mc.mouseHandler.isMouseGrabbed()) {
+            why = "menu open";
+            return false;
+        }
+        if (Freecam.active() != null) {
+            why = "freecam";
+            return false;
+        }
+        if (mc.player.isUsingItem()) {
+            why = "using an item";
+            return false;
+        }
+        if (mc.player.isDeadOrDying()) return false;
+        if (mc.player.isHandsBusy()) {
+            why = "hands busy";
+            return false;
+        }
+        // The game drops attack clicks while its miss cooldown runs (ten ticks after a swing that hit nothing).
+        // Queueing the axe or mace now would mark this fall as slammed while both clicks are thrown away.
+        if (((MinecraftAccess) mc).erebus$missTime() > 0) {
+            why = "attack cooldown";
+            return false;
+        }
+        if (InputLock.heldByOther(this)) {
+            why = InputLock.holderName() + " has the hands";
+            return false;
+        }
+        return true;
     }
 
     private static boolean isAxe(ItemStack s) {

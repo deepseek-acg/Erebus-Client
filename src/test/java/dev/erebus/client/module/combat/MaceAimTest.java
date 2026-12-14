@@ -60,6 +60,111 @@ class MaceAimTest {
     }
 
     @Test
+    void anEyeAboveTheBoxAimsAtTheHeadWhereThePickReaches() {
+        Vec3 eye = new Vec3(0, 3.0, -2.5);
+        double height = MaceAim.heightFor(BOX, eye);
+        assertTrue(height > 0.8);
+        Vec3 head = MaceAim.point(BOX, height, Vec3.ZERO);
+        Vec3 torso = MaceAim.point(BOX, 0.62, Vec3.ZERO);
+        assertTrue(eye.distanceTo(head) < 3.0, "the head is within the pick reach");
+        assertTrue(eye.distanceTo(torso) > 3.0, "the torso is not, so a fixed torso aim misses");
+    }
+
+    @Test
+    void anEyeBelowTheBoxAimsAtTheFeet() {
+        Vec3 eye = new Vec3(0, -1.0, -2.5);
+        assertTrue(MaceAim.heightFor(BOX, eye) < 0.2);
+    }
+
+    @Test
+    void theNearestPointFromAboveAimsAtTheTopOfTheHead() {
+        Vec3 eye = new Vec3(0, 3.0, -2.7);
+        Vec3 p = MaceAim.nearest(BOX, eye, MaceAim.heightFor(BOX, eye));
+        assertTrue(eye.distanceTo(p) < 3.0);
+        assertTrue(BOX.contains(p));
+    }
+
+    @Test
+    void theNearestPointShortensTheRayToTheBox() {
+        Vec3 eye = new Vec3(0, 1.1, -3.2);
+        Vec3 centre = MaceAim.point(BOX, 0.62, Vec3.ZERO);
+        Vec3 near = MaceAim.nearest(BOX, eye, 0.62);
+        assertTrue(eye.distanceTo(centre) > 3.0, "the middle is past the pick reach");
+        assertTrue(eye.distanceTo(near) < 3.0, "the near face is inside it");
+        assertTrue(BOX.contains(near));
+    }
+
+    @Test
+    void theNextTicksPointIsInBothBoxesWhileTheyOverlap() {
+        // a strafe of 0.28 a tick: the boxes overlap by 0.32, so the point must be on the target whether they carry on
+        // or stop dead. The old lead on top of the already-led box put it 0.06-0.2 outside the box they stopped in.
+        AABB next = BOX.move(0.28, 0, 0);
+        for (int lead = 0; lead <= 4; lead++) {
+            Vec3 p = MaceAim.nextPoint(BOX, next, 0.62, new Vec3(0.28, 0, 0), lead);
+            assertTrue(BOX.contains(p), "stopped, lead " + lead);
+            assertTrue(next.contains(p), "carried on, lead " + lead);
+        }
+    }
+
+    @Test
+    void theNextTicksPointStaysInsideWhenTheTargetFallsTowardsYou() {
+        AABB next = BOX.move(0.1, -0.3, 0.1);
+        Vec3 p = MaceAim.nextPoint(BOX, next, 0.62, new Vec3(0.1, -0.3, 0.1), 4);
+        assertTrue(BOX.contains(p));
+        assertTrue(next.contains(p));
+    }
+
+    @Test
+    void theNextTicksPointStaysInBothBoxesWhenTheTargetRises() {
+        AABB next = BOX.move(0, 1.0, 0);
+        Vec3 p = MaceAim.nextPoint(BOX, next, 0.62, new Vec3(0, 1.0, 0), 1);
+        assertTrue(BOX.contains(p));
+        assertTrue(next.contains(p));
+    }
+
+    @Test
+    void theAimPointIsTheNextTicksPointForAMovingTarget() {
+        AABB next = BOX.move(0.28, 0, 0);
+        Vec3 eye = new Vec3(0, 1.2, -2.5);
+        Vec3 p = MaceAim.aimPoint(BOX, next, eye, new Vec3(0.28, 0, 0), 1, 3);
+        assertTrue(BOX.contains(p));
+        assertTrue(next.contains(p));
+    }
+
+    @Test
+    void aTargetBelowAndInFrontCountsPastTheAimCone() {
+        Vec3 eye = new Vec3(0, 3.0, 0);
+        assertTrue(MaceAim.below(BOX.move(0, -1.5, 1.2), eye, 0)); // ahead and under
+        assertFalse(MaceAim.below(BOX.move(0, -1.5, -1.2), eye, 0)); // behind: no spin
+        assertTrue(MaceAim.below(BOX.move(0, -1.5, 0), eye, 0)); // right under, whatever way you face
+        assertFalse(MaceAim.below(BOX.move(0, -1.5, 4), eye, 0)); // too far across
+        assertFalse(MaceAim.below(BOX, new Vec3(0, 1.6, 0), 0)); // the same level
+    }
+
+    @Test
+    void anEyeAboveAndForwardStillLooksDownOntoTheBox() {
+        Vec3 eye = new Vec3(0, 2.6, -1.2);
+        Vec3 p = MaceAim.aimPoint(BOX, BOX, eye, Vec3.ZERO, 1, 3);
+        MaceAim.View v = MaceAim.view(eye, p);
+        assertTrue(v.pitch() > 30f, "the look is down: " + v.pitch());
+        assertTrue(MaceAim.hits(BOX, eye, p));
+    }
+
+    @Test
+    void theAimPointAtTheEdgeOfReachUsesTheNearFace() {
+        Vec3 eye = new Vec3(0, 1.1, -3.2);
+        Vec3 p = MaceAim.aimPoint(BOX, BOX, eye, Vec3.ZERO, 1, 3);
+        assertTrue(eye.distanceTo(p) < 3.0);
+    }
+
+    @Test
+    void aStepWiderThanTheBoxStillAimsAtTheNextBox() {
+        AABB next = BOX.move(0.6, 0, 0); // a sprint jump: the boxes only touch
+        Vec3 p = MaceAim.nextPoint(BOX, next, 0.62, new Vec3(0.6, 0, 0), 1);
+        assertTrue(next.contains(p));
+    }
+
+    @Test
     void aViewStraightAheadLooksStraightAhead() {
         MaceAim.View v = MaceAim.view(Vec3.ZERO, new Vec3(0, 0, 10));
         assertEquals(0, v.yaw(), 1e-4);

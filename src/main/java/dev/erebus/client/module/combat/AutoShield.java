@@ -41,8 +41,9 @@ import java.util.concurrent.ThreadLocalRandom;
  * Raises your shield against a mace smash or an elytra mace dive before it lands. Every tick it follows the players
  * around you, keeps their fall distance the way the server counts it, and plays their dive forward ({@link ShieldMath}):
  * when one will reach you with a smash in the next few ticks, the use key goes down with a shield in hand, early enough
- * for the shield's 5-tick raise and your ping, and the camera looks at them for as long as the shield is up for them.
- * Once the threat is over it lets go after a short random wait.
+ * for the shield's 5-tick raise and your ping, and the camera looks at them while the shield is up for a dive that is on
+ * its way (a smash that is only possible raises the shield but leaves the view alone). Once the threat is over it lets go
+ * after a short random wait.
  *
  * <p>Why it looks right at them: the shield only takes a hit from within 90 degrees of where you face, measured flat,
  * from where they are on the server when they swing. That is not where they are drawn (they are shown a few ticks late,
@@ -142,10 +143,22 @@ public final class AutoShield extends Module {
     private int standDownLeft;
     /** Ticks left during which a click of yours keeps the shield down for smashes that are only possible (see threat). */
     private int clickQuietLeft;
+    /** The tick the shield was first found not up, or -1; the raise is given up on after RAISE_WAIT. */
+    private int waitingSince = -1;
+    /** A tick to let the game release an item whose use key was let go before the shield press. */
+    private int releaseWait;
+    /** The tick its use key was last pressed (-1: not yet). */
+    private int pressedAt = -1;
+    /** Ticks left before a shield that wouldn't go up is tried again (see hold): nothing changes in between. */
+    private int giveUpLeft;
     /** Ticks the current gap in the forecast has been bridged (see onPreTick). */
     private int gapTicks;
     /** The longest gap bridged: someone hovering over you can't keep the shield up by it. */
     private static final int MAX_GAP = 10;
+    /** How long the shield is given to come up before the hands go back: a press the game threw away is seen by then. */
+    private static final int RAISE_WAIT = 6;
+    /** How long a raise that failed is left alone before another is tried (a real dive clears it, see onPreTick). */
+    private static final int RETRY_PAUSE = 15;
     /** Whether the shield is up for a smash that is only possible, not on its way (Fast approaches). */
     private boolean anticipatedThreat;
     /** The player's attack clicks taken off the tick the shield came down, to give back on the next one. */
@@ -221,6 +234,7 @@ public final class AutoShield extends Module {
         seenSlots = PlayerActs.slots();
         seenAttacks = PlayerActs.attacks();
         standDownLeft = 0;
+        giveUpLeft = 0;
         clickQuietLeft = 0;
         heldClicks = 0;
     }
@@ -260,14 +274,28 @@ public final class AutoShield extends Module {
             why = "pearl catch";
             return;
         }
-        if (standingDown()) return;
         if (yieldToSmash.get() && AutoMace.smashComing()) {
             if (shielding) lower(true);
             forget();
             why = "your smash";
             return;
         }
+        // this tick's dive goes to the click check: a click that comes the very tick a dive is first seen must not lower
+        // the shield for it, or the shield starts its 5 ticks over and the smash lands in the middle of them
         Threat t = threat();
+        if (standingDown(t)) return;
+        if (giveUpLeft > 0 && !shielding) {
+            // a shield that would not go up is not tried again every few ticks: the hands and the slot would churn for
+            // nothing. A dive that really comes clears the wait and gets a fresh try: a raise that failed once must not
+            // leave the shield down for the next one, which can land inside the wait.
+            if (t == null) {
+                giveUpLeft--;
+                forget();
+                why = "shield won't raise";
+                return;
+            }
+            giveUpLeft = 0;
+        }
         if (t == null && shielding && threatLastTick && attacker != null && gapTicks < MAX_GAP && stillComing(attacker)) {
             // a gap in the forecast mid-dive: the anticipated lunge stops counting at the jab a tick or two before the
             // throw it starts reads as on its way, and a fall can read short for a tick. Lowered here, the shield would
@@ -316,9 +344,9 @@ public final class AutoShield extends Module {
      * a blocked smash is worth more than it); while the shield is only held after a dive (Lower after), or up for a
      * smash that is only possible (a lunge they could jab, a glider who could turn at you), the click lowers it and goes
      * out a tick later, and the could-be smashes are left alone for Stand down for ticks. A dive that is on its way still
-     * raises it.
+     * raises it, including one first seen on this very tick ({@code now}).
      */
-    private boolean standingDown() {
+    private boolean standingDown(Threat now) {
         int slots = PlayerActs.slots(), attacks = PlayerActs.attacks();
         boolean switched = slots != seenSlots && yieldToSwaps.get();
         boolean hit = attacks != seenAttacks && yieldToHits.get();
@@ -330,7 +358,7 @@ public final class AutoShield extends Module {
             if (shielding) lower(false);
         } else if (hit) {
             clickQuietLeft = standDown.intValue();
-            boolean onItsWay = threatLastTick && !anticipatedThreat;
+            boolean onItsWay = now != null && !now.anticipated() || threatLastTick && !anticipatedThreat;
             if (shielding && !onItsWay) {
                 if (usingShield()) holdClicks();
                 lower(true);
@@ -439,7 +467,8 @@ public final class AutoShield extends Module {
         double[] mv = {mc.player.getX() - mc.player.xo, mc.player.getZ() - mc.player.zo};
         Threat best = null;
         for (Player p : mc.level.players()) {
-            if (p == mc.player || !p.isAlive() || p.isSpectator() || p.isCreative() || TriggerBot.spared(p)) continue;
+            // a player Trigger Bot spares can still smash you: spares are about your hits, not theirs
+            if (p == mc.player || !p.isAlive() || p.isSpectator() || p.isCreative()) continue;
             Double fall = falls.get(p.getId());
             if (fall == null || standing(p)) continue;
             // a spear in hand counts as the mace it is swapped to for the hit (Spear Swap): its 1.5-block smash, not
@@ -460,9 +489,19 @@ public final class AutoShield extends Module {
                 c = fastApproach(p, eye, v, gliding, mace, fall, box, mv, lead);
                 anticipated = c != null;
             }
-            if (c != null && (best == null || c.tick() < best.tick)) best = new Threat(p, c.tick(), c.coverYaw(), anticipated);
+            if (c != null && (best == null || rank(anticipated, c.tick()) < rank(best.anticipated(), best.tick))) {
+                best = new Threat(p, c.tick(), c.coverYaw(), anticipated);
+            }
         }
         return best;
+    }
+
+    /**
+     * How threats sort: a smash on its way before one that is only possible, then the sooner one. A click of yours must
+     * not lower the shield for a real dive because a could-be one happens to be a tick nearer.
+     */
+    private static long rank(boolean anticipated, int tick) {
+        return (anticipated ? 1L << 32 : 0) + tick;
     }
 
     /**
@@ -551,8 +590,10 @@ public final class AutoShield extends Module {
 
     /** Picks the hands for the shield and claims them; false when there's no shield to raise. */
     private boolean raise() {
+        ItemStack offhand = mc.player.getOffhandItem();
         int slot;
-        if (mc.player.getOffhandItem().is(Items.SHIELD)) {
+        // a shield an axe has hit can't block until its 5 seconds are up: the hands aren't taken for one
+        if (offhand.is(Items.SHIELD) && !mc.player.getCooldowns().isOnCooldown(offhand)) {
             // the use key goes to the main hand first: it has to hold something a right click does nothing with
             slot = harmless(mc.player.getMainHandItem()) ? InputSim.selectedSlot() : harmlessSlot();
             if (slot < 0) {
@@ -562,7 +603,11 @@ public final class AutoShield extends Module {
         } else {
             slot = useHotbarShield.get() ? slotOf() : -1; // the shield itself in the main hand
             if (slot < 0) {
-                why = "no shield";
+                why = offhand.is(Items.SHIELD) ? "shield disabled" : "no shield";
+                return false;
+            }
+            if (mc.player.getCooldowns().isOnCooldown(mc.player.getInventory().getItem(slot))) {
+                why = "shield disabled";
                 return false;
             }
         }
@@ -570,12 +615,26 @@ public final class AutoShield extends Module {
             why = InputLock.holderName() + " has the hands";
             return false;
         }
+        if (mc.player.isUsingItem() && !usingShield()) {
+            // Interrupt items: a bow in use takes the use key, and the shield would never start. Let the key up and let
+            // the game's own input step send the release; acting on the player here would send it outside that input.
+            // The press waits up to two ticks so the release goes first and the key is not pressed into the item
+            // (eating and drinking never come here: free() waits).
+            if (mc.options.keyUse.isDown()) mc.options.keyUse.setDown(false);
+            pressedUse = true; // the key is ours to give back, even if the player was holding it for the bow
+            releaseWait = 2;
+        } else {
+            releaseWait = 0;
+        }
         if (InputSim.selectedSlot() != slot) {
             if (originalSlot < 0) originalSlot = InputSim.selectedSlot();
             InputSim.selectSlot(slot);
             ourSlot = slot;
         }
         shielding = true;
+        waitingSince = -1;
+        pressedAt = -1;
+        giveUpLeft = 0;
         why = null;
         return true;
     }
@@ -586,13 +645,56 @@ public final class AutoShield extends Module {
      * them.
      */
     private void hold() {
-        if (!mc.options.keyUse.isDown()) {
-            mc.options.keyUse.setDown(true);
-            pressedUse = true;
+        if (releaseWait > 0) {
+            releaseWait--;
+            if (mc.player.isUsingItem() && !usingShield()) {
+                if (releaseWait > 0) {
+                    if (mc.options.keyUse.isDown()) mc.options.keyUse.setDown(false);
+                    return; // the game has not let the other item go yet: give it another tick
+                }
+                // it did not let go in two ticks: no shield this time, and the hands go back
+                why = "shield won't raise";
+                giveUpLeft = RETRY_PAUSE;
+                lower(true);
+                forget();
+                return;
+            }
+            return; // the key stays up for this tick; the press goes on the next
+        }
+        if (!usingShield()) {
+            if (waitingSince < 0) waitingSince = mc.player.tickCount;
+            // The game throws a use key press away while a right click is still on its delay, a slot is switching, or an
+            // item use was just let go. Holding the key down after that never starts the shield, and the camera turned
+            // for nothing: press it again instead, letting go first so the game counts a new click, two ticks apart.
+            if (pressedAt < 0 || mc.player.tickCount - pressedAt >= 2) {
+                if (mc.options.keyUse.isDown()) mc.options.keyUse.setDown(false);
+                // a real click, not only the key down: the game starts an item use from the key's click count, and a key
+                // already held has none. The click puts the key back down, so the shield stays up once it starts.
+                InputSim.click(mc.options.keyUse);
+                pressedAt = mc.player.tickCount;
+                pressedUse = true;
+            }
+            if (mc.player.tickCount - waitingSince >= RAISE_WAIT) {
+                // nothing in hand raises it (an item that takes the click, a shield that won't go up): give it back, and
+                // leave it alone for a moment
+                why = "shield won't raise";
+                giveUpLeft = RETRY_PAUSE;
+                lower(true);
+                forget();
+                return;
+            }
+        } else {
+            waitingSince = -1; // it is up: a later disable gets a fresh raise window
+            if (!mc.options.keyUse.isDown()) {
+                mc.options.keyUse.setDown(true);
+                pressedUse = true;
+            }
         }
         float yaw = mc.player.getYRot();
         float pitch = mc.player.getXRot();
-        boolean turn = faceAttacker.get() && attacker != null && contactIn >= 0;
+        // The camera only turns for a shield that is really up: a view locked on someone you are not blocking behind is
+        // worse than no shield at all. A could-be smash (a lunge they could jab) has no aim to make yet either.
+        boolean turn = faceAttacker.get() && attacker != null && contactIn >= 0 && !anticipatedThreat && usingShield();
         float wantYaw = yaw;
         if (turn) {
             wantYaw = coverYaw;
@@ -647,6 +749,9 @@ public final class AutoShield extends Module {
     private void reset() {
         shielding = false;
         pressedUse = false;
+        waitingSince = -1;
+        releaseWait = 0;
+        pressedAt = -1;
         ourSlot = -1;
         originalSlot = -1;
         holdLeft = 0;
@@ -699,7 +804,7 @@ public final class AutoShield extends Module {
                 d.overshootDeg(), d.overshootMin());
     }
 
-    /** The tab list's ping in whole ticks, at most 10. */
+    /** Your round trip in whole ticks, at most 10: measured where it can be, as a 4-tick guess before that. */
     private int pingTicks() {
         if (mc.getConnection() == null || mc.player == null) return 2;
         // measured from your own clicks where it can be: the tab list read 0 at a 240 ms round trip, and the shield

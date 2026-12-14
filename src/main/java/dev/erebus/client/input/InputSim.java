@@ -25,12 +25,26 @@ public final class InputSim {
         InputConstants.Key key = KeyBindingHelper.getBoundKeyOf(mapping);
         if (key == null || key.equals(InputConstants.UNKNOWN)) return false;
         KeyMapping.click(key);
-        if (mapping == mc().options.keyAttack) simulatedAttacks++;
+        if (mapping == mc().options.keyAttack) {
+            simulatedAttacks++;
+            attackClicks++;
+        }
         return true;
     }
 
     /** Attack clicks simulated input has queued since the client tick began (see {@link #beginTick}). */
     private static int simulatedAttacks;
+
+    /**
+     * Attack clicks simulated input has queued in all. The per-tick count above is only right for a module that ticks
+     * after the one that clicked; a module that ticks before it reads this and compares with the count it saw last tick.
+     */
+    private static int attackClicks;
+
+    /** How many attack clicks simulated input has queued in all, from any module or macro. */
+    public static int attackCount() {
+        return attackClicks;
+    }
 
     /** Starts a client tick: attack clicks simulated from here on are counted, so a module can tell them from the player's own. */
     public static void beginTick() {

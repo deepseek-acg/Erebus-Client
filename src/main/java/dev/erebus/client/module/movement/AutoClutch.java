@@ -4,10 +4,13 @@ import dev.erebus.client.input.Crosshair;
 import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
 import dev.erebus.client.input.MouseSim;
+import dev.erebus.client.input.PlayerActs;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
 import dev.erebus.client.module.combat.AutoMace;
+import dev.erebus.client.module.combat.AutoPearlCatch;
 import dev.erebus.client.module.combat.AutoTotem;
+import dev.erebus.client.module.combat.crystal.WeaponMath;
 import dev.erebus.client.module.render.Freecam;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.NumberSetting;
@@ -20,6 +23,7 @@ import net.minecraft.core.Holder;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.protocol.game.ClientboundExplodePacket;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.tags.ItemTags;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.util.Mth;
@@ -46,6 +50,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
@@ -84,6 +89,11 @@ import java.util.concurrent.ThreadLocalRandom;
  * <p>All real input: the hotbar slot picked with its number key, the camera turned down by simulated mouse movement
  * (visible, as it must be), and a use click when the crosshair is on the block. Afterwards it picks the water back up,
  * goes back to your slot and turns the view back.
+ *
+ * <p>A fall you are still fighting is left to you ({@link DiveHold}): with Leave attacks on, a mace or a spear in the
+ * hotbar, with an opponent close in front of the crosshair, holds the clutch off, and so does an attack click with
+ * someone under it. A swing that hits nothing is a miss and hands the fall back at once, so a missed
+ * dive still gets saved; a plan that has already begun is given back to your aim.
  *
  * <p>Two things change the fall the server counts without the client hearing of it, and both are followed here:
  * <ul>
@@ -159,10 +169,20 @@ public final class AutoClutch extends Module {
     private static final double WIND_SPREAD = 0.03;
     /** How long to wait at most on one plan. */
     private static final int TIMEOUT = 120;
+    /** How far off the crosshair an opponent may be and still be the hit a dive is going for, in degrees. */
+    private static final double DIVE_CONE = 30;
+    /** How far ahead an opponent can be and still be what a dive is going for. */
+    private static final double DIVE_LOOK = 10;
 
     private static AutoClutch instance;
     /** What this tick's fall was left to (a smash, Block Clutch), for the module list; null for nothing. */
     private String heldOff;
+    /** Whether the player is going for a hit this tick, so the fall is theirs (see {@link DiveHold}). */
+    private boolean attacking;
+    private DiveHold.Hold diveHold = DiveHold.Hold.NONE;
+    /** The attack clicks seen so far: the player's own, and those a module made for them. */
+    private int seenAttacks;
+    private int seenClicks;
 
     private final NumberSetting minDamage;
     private final BoolSetting lethal;
@@ -176,6 +196,7 @@ public final class AutoClutch extends Module {
     private final BoolSetting pickUp;
     private final BoolSetting crouch;
     private final BoolSetting maceDives;
+    private final BoolSetting leaveAttacks;
     private final RangeSetting turnSpeed;
     private final BoolSetting lookBack;
     private final BoolSetting swapBack;
@@ -223,6 +244,11 @@ public final class AutoClutch extends Module {
                 + "would hurt: a mace in hand over another player, or (with Auto Mace on) a mace in your hand or hotbar and a "
                 + "fall that brings someone into reach. The smash resets your fall, and turning the camera down would throw "
                 + "the dive away. If the chance goes, the clutch still comes when there is time.", true));
+        leaveAttacks = add(new BoolSetting("Leave attacks", "Don't clutch while you're going for a hit, even a fall that "
+                + "would hurt: a mace or a spear aimed at someone, your attack key held on them, or a click with someone under "
+                + "the crosshair. The turn down would take your aim off the hit. A swing that hits nothing is a miss, and the "
+                + "fall is the clutch's again from that tick, so a missed dive still gets saved; while you keep attacking to "
+                + "the ground, the fall is yours.", true));
 
         group("Resources");
         water = add(new BoolSetting("Water bucket", "Put water down where you land (not where water boils away, like the "
@@ -261,11 +287,16 @@ public final class AutoClutch extends Module {
         reset();
         fallOffset = 0;
         impactY = Double.NaN;
+        diveHold = DiveHold.Hold.NONE;
+        seenAttacks = PlayerActs.attacks();
+        seenClicks = InputSim.attackCount();
     }
 
     @Override
     protected void onDisable() {
         if (phase != Phase.IDLE) finish(true);
+        diveHold = DiveHold.Hold.NONE;
+        attacking = false;
         InputLock.release(this);
     }
 
@@ -360,6 +391,7 @@ public final class AutoClutch extends Module {
         recentAt = (recentAt + 1) % recentY.length;
         if (p.fallDistance < fallOffset) fallOffset = 0; // the client reset it too (landed, water...)
         boolean down = p.onGround() || p.isInWater() || p.isInLava() || p.onClimbable() || p.isPassenger();
+        trackDiveHold(p, down);
         // How the server ends a blast's cap (Player.causeFallDamage, tryResetCurrentImpulseContext and the 40-tick grace
         // of setIgnoreFallDamageFromCurrentImpulse, the reset on the ground in ServerGamePacketListenerImpl.handleMovePlayer):
         // a landing at or above the blast, or one that hurts anyway, ends it; on the ground it lasts out the grace.
@@ -416,11 +448,12 @@ public final class AutoClutch extends Module {
         act(p);
     }
 
-    /** Takes the hands for the clutch: when they are free, or from anyone but Auto Totem when the fall would kill. */
+    /** Takes the hands for the clutch: when they are free, or from anyone but Auto Totem or a pearl catch when the fall would kill. */
     private boolean claim(Plan next) {
         if (InputLock.tryClaim(this)) return true;
         Object holder = InputLock.holder();
-        if (next.lethal() && lethal.get() && !(holder instanceof AutoTotem)) {
+        // a pearl catch is using the hands for a throw that can save the fall: let it finish first
+        if (next.lethal() && lethal.get() && !(holder instanceof AutoTotem) && !(holder instanceof AutoPearlCatch)) {
             InputLock.take(this);
             return true;
         }
@@ -604,6 +637,13 @@ public final class AutoClutch extends Module {
         if (p.isCreative() || p.isSpectator() || p.getAbilities().mayfly || p.getAbilities().invulnerable) return false;
         if (p.isFallFlying() || p.hasEffect(MobEffects.SLOW_FALLING) || p.hasEffect(MobEffects.LEVITATION)) return false;
         if (mc.screen != null || Freecam.active() != null) return false;
+        // going for a hit: the dive is aimed with the camera, and the turn down to a bucket throws it away. A swing that
+        // hits nothing is a miss, and {@link DiveHold} hands the fall back to the clutch from that tick. This also ends a
+        // plan already begun (the arms are up, nothing clicked): the aim comes back to the player, and the fall is theirs
+        if (attacking) {
+            heldOff = "attack";
+            return false;
+        }
         // a smash that lands resets the fall on the server (see motion), and the turn down for the clutch would throw the
         // dive away: a fall that may still smash someone is left to the mace, even one that would hurt. If the chance
         // goes (they move off, the hit misses), the next tick plans the clutch as usual, while there is time for one.
@@ -616,11 +656,71 @@ public final class AutoClutch extends Module {
         }
         // Block Clutch is catching the fall on blocks at the bridge's height: wait. If it can't (no time, no blocks),
         // it lets go and this one plans the fall as usual
-        if (phase == Phase.IDLE && BlockClutch.catching()) {
-            heldOff = "block clutch";
+        if (phase == Phase.IDLE && (BlockClutch.catching() || AutoPearlCatch.catching())) {
+            heldOff = BlockClutch.catching() ? "block clutch" : "pearl catch";
             return false;
         }
         return true;
+    }
+
+    /**
+     * Follows the player's clicks and aim, for {@link DiveHold}: a fall they are still fighting is left to them. A click
+     * is the player's own ({@link PlayerActs}) or one a module made for them (Trigger Bot, Auto Clicker, Auto Mace): both
+     * count as a hit when someone is under the crosshair or in the aim cone, and a miss only when there was neither.
+     */
+    private void trackDiveHold(LocalPlayer p, boolean down) {
+        int attacks = PlayerActs.attacks(), clicks = InputSim.attackCount();
+        boolean clicked = attacks != seenAttacks || clicks != seenClicks;
+        seenAttacks = attacks;
+        seenClicks = clicks;
+        // nothing to plan on the ground, and no raycast worth making: the hold is cleared and the counts stay current,
+        // so a click just before take-off is not counted again in the air
+        boolean inView = !down && opponentAhead(p);
+        boolean hit = inView || clicked && !down && aimed(p);
+        diveHold = DiveHold.next(diveHold, !down, inView, clicked, hit, !down && armedForAFight(p));
+        attacking = leaveAttacks.get() && !down
+                && DiveHold.attacking(diveHold, mc.options.keyAttack.isDown(), inView);
+    }
+
+    /**
+     * Whether a dive can still be made: a mace or a spear in the hotbar (the spear-mace dive holds a spear, jabs, and
+     * changes to a mace on the way down). A sword, an axe or a trident cannot reset the fall the clutch would save, so
+     * an aim with one does not hold the clutch off.
+     */
+    private static boolean armedForAFight(LocalPlayer p) {
+        for (int i = 0; i < 9; i++) {
+            ItemStack s = p.getInventory().getItem(i);
+            if (s.is(Items.MACE) || s.is(ItemTags.SPEARS) || WeaponMath.spear(s)) return true;
+        }
+        return false;
+    }
+
+    /** The opponent the crosshair is on, by the game's own pick, so a swing with nothing here is a miss. */
+    private static boolean aimed(LocalPlayer p) {
+        HitResult hit = Crosshair.current();
+        if (!(hit instanceof EntityHitResult e)) return false;
+        if (!(e.getEntity() instanceof Player o) || o == p || !o.isAlive() || o.isSpectator() || o.isCreative()) {
+            return false;
+        }
+        return p.distanceTo(o) <= p.entityInteractionRange() + 0.5;
+    }
+
+    /**
+     * Whether an opponent is close in front of the crosshair: the hit a dive is going for, even while the aim moves a
+     * little off them on the way down.
+     */
+    private static boolean opponentAhead(LocalPlayer p) {
+        Vec3 look = p.getViewVector(1f);
+        Vec3 eye = p.getEyePosition();
+        for (Player o : mc.level.players()) {
+            if (o == p || !o.isAlive() || o.isSpectator() || o.isCreative()) continue;
+            Vec3 to = o.getBoundingBox().getCenter().subtract(eye);
+            double d = to.length();
+            if (d < 1.0E-3 || d > DIVE_LOOK) continue;
+            if (Math.toDegrees(Math.acos(Mth.clamp(to.scale(1 / d).dot(look), -1, 1))) > DIVE_CONE) continue;
+            return true;
+        }
+        return false;
     }
 
     private boolean playerBelow(LocalPlayer p) {

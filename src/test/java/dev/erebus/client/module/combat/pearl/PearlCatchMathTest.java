@@ -171,6 +171,14 @@ class PearlCatchMathTest {
     }
 
     @Test
+    void aChargeStoppedBelowThePearlDoesNotCatch() {
+        // a block at y 83 stops the charge before the pearl at about 84.5
+        PearlCatchMath.World ceiling = (fx, fy, fz, tx, ty, tz) -> fy < 83 && ty >= 83 ? (83 - fy) / (ty - fy) : -1;
+        PearlCatchMath.Pearl p = thrown(0, -90, 0, 0, 0, true, 80, 3);
+        assertNull(PearlCatchMath.check(p, 0, 80, 0, 0, 0, 0, true, 0, -90, ceiling));
+    }
+
+    @Test
     void aPearlThatHitsTheFloorIsNotCaught() {
         // one move above the floor: its next move lands, so there is no path to catch it on
         PearlCatchMath.Pearl p = PearlCatchMath.Pearl.launch(0, 1.62, 0, 0, 80, 0, 0, 0, true).step();
@@ -200,6 +208,40 @@ class PearlCatchMathTest {
     }
 
     @Test
+    void aSlowPearlIsMatchedByItsVelocityAsWellAsItsPosition() {
+        PearlCatchMath.Pearl launched = PearlCatchMath.Pearl.launch(0, 80, 0, 0, -90, 0, 0, 0, true);
+        // The server's pearl at tick 30, with a plausible +0.02 spread on x and y. Near the top the path's points
+        // are close: the nearest point alone is tick 32, two ticks of flight late. The velocity says 30.
+        PearlCatchMath.Pearl seen = new PearlCatchMath.Pearl(launched.x(), launched.y(), launched.z(),
+                launched.vx() + 0.02, launched.vy() + 0.02, launched.vz());
+        for (int k = 0; k < 30; k++) seen = seen.step();
+        // This client sees it two ticks behind: by now the server's pearl is at tick 32. The old nearest-position
+        // match picked tick 32 and flew it on by nothing, returning the seen pearl.
+        PearlCatchMath.Pearl want = seen.step().step();
+        PearlCatchMath.Pearl got = PearlCatchMath.catchUp(seen, launched, 32);
+        assertEquals(want.x(), got.x(), 1e-9);
+        assertEquals(want.y(), got.y(), 1e-9);
+        assertEquals(want.z(), got.z(), 1e-9);
+        assertEquals(want.vx(), got.vx(), 1e-9);
+        assertEquals(want.vy(), got.vy(), 1e-9);
+        assertEquals(want.vz(), got.vz(), 1e-9);
+    }
+
+    @Test
+    void aTinyDriftDoesNotStopThePointAtRescue() {
+        // The pearl went out while the player was running +z at 0.16; six ticks later they have slowed to 0.028.
+        // The straight or leaned throw has a fair chance (0.671), but the point-at turn is clearly better (0.811).
+        PearlCatchMath.Pearl p = PearlCatchMath.Pearl.launch(0, 80, 0, 0, -90, 0, 0, 0.16, true);
+        for (int k = 0; k < 6; k++) p = p.step();
+        PearlCatchMath.Plan plan = PearlCatchMath.solve(p, 0, 80, 0, 0, 0, 0.028, true, 0f, AIR);
+        assertNotNull(plan);
+        assertFalse(plan.straight(), "the charge is not the straight-up one: pitch " + plan.pitch());
+        assertTrue(plan.chance() >= 0.75, "the point-at plan is used: " + plan.chance());
+        assertEquals(plan.tick(), serverCatch(plan, p, 0, 80, 0, 0, 0, 0.028),
+                "the server's own rule catches it then");
+    }
+
+    @Test
     void theViewInHandIsThrownWhenItCatchesAboutAsWellAsTheBestPlan() {
         PearlCatchMath.Pearl p = thrown(0, -90, 0.25, 0, 0, false, 80, 3);
         PearlCatchMath.Plan best = PearlCatchMath.solve(p, 0, 80, 0, 0, 0, 0, false, 0, AIR);
@@ -214,6 +256,14 @@ class PearlCatchMathTest {
                 best.yaw() + 25f, best.pitch() + 12f, AIR);
         assertFalse(PearlCatchMath.goodEnough(off, best));
         assertFalse(PearlCatchMath.goodEnough(null, best));
+    }
+
+    @Test
+    void aCoinFlipIsNotThrown() {
+        PearlCatchMath.Plan thin = new PearlCatchMath.Plan(0, -90, 10, 0, 0, 0, 0.65, 0);
+        assertFalse(PearlCatchMath.goodEnough(thin, thin), "a 0.65 catch is below the floor");
+        PearlCatchMath.Plan ok = new PearlCatchMath.Plan(0, -90, 10, 0, 0, 0, 0.71, 0);
+        assertTrue(PearlCatchMath.goodEnough(ok, thin), "just above the floor is thrown");
     }
 
     @Test

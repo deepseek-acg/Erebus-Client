@@ -19,6 +19,22 @@ class MaceMathTest {
     }
 
     @Test
+    void theServersFallResetsOnARiseAndGrowsOnADescent() {
+        assertEquals(3.4, MaceMath.serverFall(3.0, -0.4, false, false), 1e-9);
+        assertEquals(0, MaceMath.serverFall(3.0, 0.4, false, false), 1e-9); // a Wind Burst bounce: the client keeps its 3.0
+        assertEquals(0, MaceMath.serverFall(3.0, -0.4, true, false), 1e-9); // landing
+        assertEquals(0, MaceMath.serverFall(0, 0, false, false), 1e-9);
+        assertEquals(1.2, MaceMath.serverFall(1.0, -0.2, false, false), 1e-9);
+    }
+
+    @Test
+    void aShallowGlideIsClampedToOneBlock() {
+        assertEquals(1.0, MaceMath.serverFall(3.0, -0.4, false, true), 1e-9);
+        assertEquals(1.6, MaceMath.serverFall(1.0, -0.6, false, true), 1e-9); // steeper than half a block: the clamp is off
+        assertEquals(3.4, MaceMath.serverFall(3.0, -0.4, false, false), 1e-9); // not gliding: no clamp
+    }
+
+    @Test
     void aSmashIsPossibleWithoutAFallButNeedsBothFeetOffTheGround() {
         assertTrue(MaceMath.possible(false, false, false, false));
         assertFalse(MaceMath.possible(true, false, false, false));

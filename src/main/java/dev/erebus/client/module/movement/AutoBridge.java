@@ -45,6 +45,8 @@ public final class AutoBridge extends Module {
     private boolean steering;
     /** Whether it has the crouch key down. */
     private boolean crouched;
+    /** Whether the sneak key was down at the end of the previous tick: the state the previous input packet carried. */
+    private boolean sneakSent;
     private BlockPos lastCell;
     private int lastClickAt = -100;
     private String why;
@@ -71,6 +73,9 @@ public final class AutoBridge extends Module {
     protected void onEnable() {
         steering = false;
         crouched = false;
+        // The state the last input packet carried. A crouch you were already holding was sent long ago; only a crouch
+        // this module is about to press has to wait a tick for the server to hear it.
+        sneakSent = InputSim.sneakKeyDown();
         lastCell = null;
         why = null;
     }
@@ -87,9 +92,17 @@ public final class AutoBridge extends Module {
     }
 
     @Override
+    public void onTick() {
+        // the input packet for this tick has gone out: the server has this sneak state for the next click
+        sneakSent = InputSim.sneakKeyDown();
+    }
+
+    @Override
     public void onPreTick() {
         LocalPlayer p = mc.player;
         if (p == null || mc.level == null || mc.gameMode == null) {
+            // no player to ask: put the key back to how it is held, not leave the module's crouch stuck down
+            if (crouched) InputSim.sneak(InputSim.sneakHeldPhysically());
             steering = false;
             crouched = false;
             return;
@@ -101,14 +114,26 @@ public final class AutoBridge extends Module {
         }
         steering = true;
         why = "bridging";
-        boolean clicked = place.get() && bridging(p) && placeNext(p);
-        // crouch only when this tick's step would leave the block: the click above goes in before the move
+        // The sneak state at the end of the previous tick: that is what the previous input packet carried. Do not read
+        // the key now: Block Clutch's bridge guard runs before this module and may set it this tick. The use click goes
+        // out before this tick's input packet (Minecraft.handleKeybinds before LocalPlayer.tick), so a click on the
+        // tick the crouch goes down is checked from the old standing state and the old position: Grim replays the
+        // place at the last claimed position, and its hidden-face check can cancel it there. The client keeps the
+        // predicted block, the player walks onto a ghost block, and the server pulls them back. A click waits for the
+        // next tick, when the crouch and the edge stop have had a tick to be sent. A crouch you were already holding
+        // was sent long ago: it does not wait.
+        boolean sneaking = sneakSent;
+        // crouch only when this tick's step would leave the block: the click goes in before the move
         // (Minecraft.tick handles keys before it ticks the player), but the block only counts once it is there, so
-        // the tick of the click is still crouched and the next one walks on
+        // the tick the crouch goes down is still on the block and the next one walks on
         double[] step = Edges.step(p);
         boolean edge = Edges.leaves(p, step[0], step[1], SUPPORT);
         setCrouch(edge);
-        if (edge && !clicked && place.get() && bridging(p) && p.getDeltaMovement().horizontalDistanceSqr() < 1.0E-4) {
+        // still crouched after this tick's decision: a click made as the crouch comes up would go out from a moving body
+        boolean clicked = place.get() && bridging(p) && sneaking && InputSim.sneakKeyDown() && placeNext(p);
+        // the first crouch tick has no click yet, so it must not look like a missed one
+        if (edge && !clicked && sneaking && place.get() && bridging(p)
+                && p.getDeltaMovement().horizontalDistanceSqr() < 1.0E-4) {
             why = pitchHint(p);
         }
     }
@@ -186,7 +211,7 @@ public final class AutoBridge extends Module {
 
     /** Hands the crouch key back as you hold it. */
     private void stop() {
-        if (steering && mc.player != null) InputSim.sneak(InputSim.sneakHeldPhysically());
+        if (steering) InputSim.sneak(InputSim.sneakHeldPhysically());
         steering = false;
         crouched = false;
     }

@@ -1,5 +1,6 @@
 package dev.erebus.client.mixin;
 
+import dev.erebus.client.module.combat.AutoMace;
 import dev.erebus.client.module.combat.HitSelect;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.phys.EntityHitResult;
@@ -21,6 +22,10 @@ public abstract class HitSelectMixin {
 
     @Inject(method = "startAttack", at = @At("HEAD"), cancellable = true)
     private void erebus$hitSelect(CallbackInfoReturnable<Boolean> cir) {
+        // Hit Select holds the player's own clicks. Auto Mace chose its smash already and tagged it (one click only):
+        // holding that one here would drop a hit the module counted, and the target in front would go unhit. Trigger
+        // Bot and the other modules still ask Hit Select themselves.
+        if (AutoMace.takeAttackBypass()) return;
         if (hitResult instanceof EntityHitResult e && !HitSelect.allows(e.getEntity(), true)) {
             cir.setReturnValue(false);
         }

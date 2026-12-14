@@ -8,6 +8,7 @@ import dev.erebus.client.input.InputSim;
 import dev.erebus.client.input.Jitter;
 import dev.erebus.client.input.MouseSim;
 import dev.erebus.client.mixin.FireworkRocketAccess;
+import dev.erebus.client.mixin.KeyMappingAccess;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
 import dev.erebus.client.module.combat.crystal.WeaponMath;
@@ -69,7 +70,8 @@ import java.util.concurrent.ThreadLocalRandom;
  *
  * <p><b>Who.</b> Whoever your crosshair is on comes first. Otherwise it is who you have been looking at over the last
  * second ({@link LookIntent}), helped by distance and by whether your fall can actually reach them, and it only leaves
- * the current target for someone clearly better.
+ * the current target for someone clearly better. Someone close under your eyes counts even past the aim cone, where a
+ * forward look leaves them outside it: the fall dropping you onto them is what the mace is for.
  *
  * <p><b>The hands.</b> The mace is picked by its number key in the same input step as the attack click. The game
  * handles hotbar keys before the attack, and sends the slot before the attack packet; the server sets the slot at
@@ -93,6 +95,9 @@ import java.util.concurrent.ThreadLocalRandom;
  * <p>A critical hit needs a charged item and no sprint on the server's side. With Drop sprint on, the forward key is
  * let go for the one tick before a hit lines up, so the game's own sprint check ends the sprint and tells the server
  * before the attack goes out; the key comes back on the tick of the hit.
+ *
+ * <p>The game's own miss cooldown only stops the click. The target pick and the turn keep running through it, so the
+ * next click goes out as soon as the game takes one, instead of the module looking idle for the ten ticks after a miss.
  *
  * <p>With a Wind Burst mace the smash throws you back up, which is the new drop the next smash needs. With Swap on the
  * hit, the slot goes back after every hit so your item recharges during the bounce; with it off, the mace stays in
@@ -147,6 +152,8 @@ public final class AutoMace extends Module implements Debuggable {
     private Stage stage = Stage.IDLE;
 
     private static AutoMace instance;
+    /** This module's attack click is queued this tick, for Hit Select's mixin (see {@link #takeAttackBypass}). */
+    private static boolean attackQueued;
 
     // ---- the terminal's recording and counters ----
     private final Trace trace = new Trace();
@@ -242,6 +249,14 @@ public final class AutoMace extends Module implements Debuggable {
     /** The ground under the feet, worked out once a tick: the gate, the scan, the dive and the re-glide all ask for it. */
     private double floorY;
     private int floorTick = -1;
+    /**
+     * The fall the server has for you, tick by tick. The server resets it on any upward move
+     * ({@code ServerGamePacketListenerImpl.handleMovePlayer}); the client's own {@code fallDistance} is not reset by a
+     * rise. After a Wind Burst bounce or a wind charge the client therefore reads up to a whole fall too high, and a
+     * click on it is a plain hit: no fall bonus, no smash. This follows the server's rule from your own movement.
+     */
+    private double serverFall;
+    private int serverFallTick = -1;
 
     // re-glide
     /** The wings went back on in the air: press jump so the player glides again. */
@@ -313,9 +328,11 @@ public final class AutoMace extends Module implements Debuggable {
         aimRange = add(new NumberSetting("Aim range", "Farthest it starts turning to someone in the air. Range still " +
                 "decides whether the hit can land.", 8, 2, 24, 0.5).unit(" blocks").visibleWhen(aim::get));
         aimFov = add(new NumberSetting("Aim FOV", "Only someone whose hitbox is within this cone around your crosshair is " +
-                "turned to (full angle), so a target you already aim at any part of still counts. Whoever is under your " +
-                "crosshair comes first; otherwise it picks who you have been looking at over the last second, not just " +
-                "who is nearest the crosshair on this tick. Narrower never spins you round like a turret.", 70, 20, 180, 5)
+                "turned to (full angle), so a target you already aim at any part of still counts. A close target under " +
+                "your eyes counts past the cone too, where the fall is dropping you onto them: the cone is measured from " +
+                "a forward look, which leaves a target below outside it. Whoever is under your crosshair comes first; " +
+                "otherwise it picks who you have been looking at over the last second, not just who is nearest the " +
+                "crosshair on this tick. Narrower never spins you round like a turret.", 70, 20, 180, 5)
                 .unit("°").visibleWhen(aim::get));
         turnSpeed = add(new RangeSetting("Turn speed", "Fastest the turn moves, in degrees per second, at the high end, easing " +
                 "down to the low end so it lands instead of snapping.", 30, 540, 5, 3000, 5).unit("°/s").logScale().legacyNumber()
@@ -324,9 +341,10 @@ public final class AutoMace extends Module implements Debuggable {
                 "it in the air, where the fall is too short for the pause.", 160, 0, 600, 10)
                 .unit(" ms").visibleWhen(aim::get));
         prediction = add(new NumberSetting("Prediction", "The aim always looks from where your eyes will be at the next " +
-                "tick to where their box will be by then. This leads the point further inside that box, by this many ticks of " +
-                "how you are moving against each other, towards the edge they are moving to; it never goes past them, " +
-                "because the game only sends an attack when its own crosshair pick is on them.", 1, 0, 4, 0.25)
+                "tick to the nearest part of where their box will be by then, inside both the box they are in and the box " +
+                "they will be in, so a target that stops or turns is still under it. This keeps the point closer to the " +
+                "box they will be in; it never goes past either box, because the game only sends an attack when its own " +
+                "crosshair pick is on them.", 1, 0, 4, 0.25)
                 .unit(" ticks").visibleWhen(aim::get));
         flickRelease = add(new BoolSetting("Flick to release", "Moving the mouse quickly away from the target gives the camera " +
                 "back for the rest of the fall.", true).visibleWhen(aim::get));
@@ -381,13 +399,34 @@ public final class AutoMace extends Module implements Debuggable {
     }
 
     /**
+     * Takes the flag that this tick's attack click is this module's own. Hit Select's mixin asks once, for the game's
+     * attack step: a smash the module already chose must go out, or the whole fall is spent on a click the game never
+     * sends. Only one click is tagged, so a later click in the same tick still gets Hit Select.
+     */
+    public static boolean takeAttackBypass() {
+        boolean queued = attackQueued;
+        attackQueued = false;
+        return queued;
+    }
+
+    /**
      * Whether a smash of yours is on its way: this fall's projected hit has the turn committed, or the mace is out for
      * the click. Auto Shield keeps the shield down meanwhile, since the use key held for it would stop the hit.
      */
     public static boolean smashComing() {
         AutoMace m = instance;
         if (m == null || !m.isEnabled() || mc.player == null || mc.player.onGround()) return false;
-        return m.committed || m.stage == Stage.SWAPPED || m.stage == Stage.HIT;
+        if (m.committed || m.stage == Stage.SWAPPED || m.stage == Stage.HIT) return true;
+        // The first tick a smash is really on: Auto Shield's own tick runs before this module's, so it can only learn it
+        // from the state still on screen. Without this its shield can still be up when the click is read, and the game
+        // throws that click away.
+        Player p = mc.player;
+        if (m.target == null || !m.allowed(m.target) || !m.canReach(m.target)) return false;
+        // this tick or the next: the shield has to start coming down a tick before the click, or the game reads the
+        // click while the item is still in use and throws it away
+        double nextFall = MaceMath.serverFall(m.serverFall, p.getDeltaMovement().y, false, false);
+        return MaceMath.smash(false, p.isFallFlying(), p.hasEffect(MobEffects.SLOW_FALLING), p.getAbilities().flying,
+                Math.max(m.serverFall, nextFall));
     }
 
     /** How far ahead {@link #smashPossible} plays the fall: three seconds is past the ground from any height you see. */
@@ -415,7 +454,7 @@ public final class AutoMace extends Module implements Debuggable {
         // the hit is often on the last tick in the air, with them in reach already: the forecast only looks at the ticks
         // to come, so this tick counts too when the fall is banked
         boolean banked = MaceMath.smash(false, p.isFallFlying(), p.hasEffect(MobEffects.SLOW_FALLING), p.getAbilities().flying,
-                p.fallDistance);
+                m.serverFall);
         if (m.target != null && m.allowed(m.target)
                 && (banked && m.canReach(m.target) || m.contact(m.target, SMASH_HORIZON) != null)) {
             return true;
@@ -476,6 +515,9 @@ public final class AutoMace extends Module implements Debuggable {
         maceSlot = -1;
         wait = 0;
         smashedThisFall = false;
+        serverFall = 0;
+        serverFallTick = -1;
+        attackQueued = false;
         holding = false;
         chain = false;
         overTicks = 0;
@@ -510,6 +552,7 @@ public final class AutoMace extends Module implements Debuggable {
 
     @Override
     public void onPreTick() {
+        attackQueued = false; // a click from last tick that the game never stepped is not this tick's
         // forward let go of last tick for a hit expected on this one: it comes back at the end of this pre-tick, before
         // the game reads the movement keys, unless the hit is still a tick away and the drop is held for one more
         boolean dropped = forwardDropped;
@@ -531,13 +574,15 @@ public final class AutoMace extends Module implements Debuggable {
             InputLock.release(this);
             return;
         }
+        updateServerFall();
         stageTicks++;
         if (rising() && spearInHand()) releaseAim(); // a Lunge goes where you look: the rise is the player's with a spear out
         // A smash resets the fall: the next one needs a new drop. A missed click doesn't reset it, so this stays set
         // until checkSwing() finds the server never answered it. After a Wind Burst the new drop starts with the burst
         // throwing you up, which shows as upward motion: the client only clamps its fall distance (1.21.9+) instead of
         // zeroing it, so that has to count as a new fall too.
-        if (mc.player.onGround() || mc.player.fallDistance <= 0.5 || mc.player.getDeltaMovement().y > 0) {
+        if (mc.player.onGround() || serverFall <= 0.5 || mc.player.getDeltaMovement().y > 0) {
+            if (mc.player.getDeltaMovement().y > 0) serverFall = 0; // a rise spends the fall; the server resets it too
             smashedThisFall = false;
             gaveUp = null; // a new fall: a flick away in the last one doesn't carry over
             swungAt = null; // and its own swings, so a miss last time can't be counted against this one
@@ -562,7 +607,7 @@ public final class AutoMace extends Module implements Debuggable {
     /** Waits for a fall and someone in range, then takes the mace and swings. */
     private void idle() {
         // a glide is the player's: another module turning the camera doesn't stand this one down, the chest swap does not need it
-        if (!(mc.player.isFallFlying() ? freeForDive() : free())) return;
+        if (!(mc.player.isFallFlying() ? freeForDive() : available())) return;
         if (elytraSlot >= 0) reEquip(); // retried until it works, on the ground too
         if (holding) {
             if (!maceStillOut()) {
@@ -659,7 +704,7 @@ public final class AutoMace extends Module implements Debuggable {
             resetHands();
             return;
         }
-        if (!free()) {
+        if (!available()) {
             finish(); // a screen, an item in use or another module's hands: don't spend the click
             return;
         }
@@ -684,6 +729,11 @@ public final class AutoMace extends Module implements Debuggable {
             finish();
             return;
         }
+        if (((dev.erebus.client.mixin.MinecraftAccess) mc).erebus$missTime() > 0) {
+            // the game drops an attack click during its miss cooldown: keep the mace out and the turn running, wait
+            why = "attack cooldown";
+            return;
+        }
         if (charge() * 100 < minCharge.get()) {
             why = String.format(Locale.ROOT, "charge %.0f%%", charge() * 100);
             // keep the mace out while the fall lasts: swapping back and forth would cost the hit
@@ -694,6 +744,7 @@ public final class AutoMace extends Module implements Debuggable {
             finish();
             return;
         }
+        if (!clickClear()) return;
         int spear = spearFor(target, maceSlot);
         if (spear >= 0 && plainLater(target)) {
             why = "closing in"; // the plain reach is a tick or two away: the mace is out, the click waits for it
@@ -732,6 +783,8 @@ public final class AutoMace extends Module implements Debuggable {
             why = "bind attack"; // checked before the slot key, so a click that can't go out doesn't leave the mace in hand
             return;
         }
+        if (!free()) return; // the click gate: the game's miss cooldown, a screen, or another module's hands
+        if (!clickClear()) return;
         if (!InputLock.tryClaim(this)) {
             why = hands();
             return;
@@ -758,6 +811,19 @@ public final class AutoMace extends Module implements Debuggable {
         wait = originalSlot >= 0 ? swapBackTicks() : 1;
     }
 
+    /**
+     * Whether one more attack click this tick would be the game's own: no click is already queued (a queued one is
+     * stepped first, and an air click sets the miss cooldown that eats the next). Without this the module records a
+     * swing the game never makes and spends the fall's one hit on it.
+     */
+    private boolean clickClear() {
+        if (((KeyMappingAccess) mc.options.keyAttack).erebus$clickCount() > 0 || InputSim.simulatedAttacks() > 0) {
+            why = "click queued";
+            return false;
+        }
+        return true;
+    }
+
     /** Whether the attack key has a binding, so a click queued on it will really go out. */
     private static boolean attackBound() {
         var key = net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper.getBoundKeyOf(mc.options.keyAttack);
@@ -780,6 +846,7 @@ public final class AutoMace extends Module implements Debuggable {
         statSwings++;
         if (trace.on()) trace.add(String.format(Locale.ROOT, "swing at %s: fell %.1f, %.1f away, ~%.0f damage", t.getName().getString(),
                 mc.player.fallDistance, mc.player.distanceTo(t), damage()));
+        attackQueued = true;
         swungAt = t;
         swungHealth = t.getHealth();
         swungHurt = t.hurtTime;
@@ -807,6 +874,7 @@ public final class AutoMace extends Module implements Debuggable {
             swungAt = null;
         } else if (answered || swingTicks > grace) {
             if (answered) {
+                serverFall = 0; // the smash reset the server's fall: a continued drop starts a new one
                 statLanded++;
                 double lost = Math.max(0, swungHealth - swungAt.getHealth());
                 statDamage += lost;
@@ -916,7 +984,7 @@ public final class AutoMace extends Module implements Debuggable {
         Vec3 eye = mc.player.position().add(0, eyeHeight, 0);
         Vec3 v = mc.player.getDeltaMovement();
         AABB box = MaceAim.lead(t.getBoundingBox(), velocity(t), prediction.get());
-        return DiveMath.solve(eye, v, mc.player.fallDistance, box, velocity(t), reach(),
+        return DiveMath.solve(eye, v, serverFall, box, velocity(t), reach(),
                 Math.max(MaceMath.MIN_FALL + 0.01, minFall.get()), ground() + eyeHeight, 60, glideTicks() + extraGlide,
                 rocketBoost(), targetFloor(t));
     }
@@ -941,6 +1009,38 @@ public final class AutoMace extends Module implements Debuggable {
     private LivingEntity floorFor;
     private int floorForTick = -1;
     private double targetFloorY;
+
+    /**
+     * One tick of the fall the server has: reset on the ground and on any rise, grown by every descent. The movement of
+     * the last tick is the one the server has processed by the time this tick's attack reaches it, so the value is the
+     * one its smash check will use.
+     */
+    private void updateServerFall() {
+        Player p = mc.player;
+        if (serverFallTick != p.tickCount - 1) {
+            // first tick after enabling or a gap: the client's fall is the best starting point, unless a rise has just
+            // reset the server's
+            serverFall = p.onGround() || p.getDeltaMovement().y > 0 ? 0 : Math.max(0, p.fallDistance);
+            serverFallTick = p.tickCount;
+            return;
+        }
+        serverFallTick = p.tickCount;
+        double dy = p.getY() - p.yo;
+        if (Math.abs(dy) > 4) {
+            serverFall = 0; // a teleport or a knockback, not a tick of falling
+            return;
+        }
+        if (p.onClimbable()) {
+            serverFall = 0; // a ladder resets the fall, as the game does
+            return;
+        }
+        if (p.hasEffect(MobEffects.SLOW_FALLING) || p.hasEffect(MobEffects.LEVITATION)) {
+            serverFall = 0; // the game resets the fall every tick with either effect
+            return;
+        }
+        // in water the game stops adding the descent, so the fall it had on entry is the one it keeps
+        serverFall = MaceMath.serverFall(serverFall, p.isInWater() ? 0 : dy, p.onGround(), p.isFallFlying());
+    }
 
     private double ground() {
         if (floorTick == mc.player.tickCount) return floorY;
@@ -1293,11 +1393,11 @@ public final class AutoMace extends Module implements Debuggable {
         if (!(autoSwitch.get() ? findMace() >= 0 : isMace(p.getMainHandItem()))) {
             return blocked(autoSwitch.get() ? "no mace in hotbar" : "hold a mace");
         }
-        double fall = Math.max(MaceMath.MIN_FALL, minFall.get());
-        if (p.fallDistance > fall && canReach(t)) {
-            committed = true; // the smash is on right now
+        if (bankedNow(t)) {
+            committed = true; // the smash is on right now, on the same rules the click uses
             return true;
         }
+        double fall = Math.max(MaceMath.MIN_FALL, minFall.get());
         int window = MaceTiming.aimWindow(angleTo(t), turnPace(), reactionTicks());
         // carried across them, the angle grows every tick and the time in reach is a couple of ticks: start turning as
         // soon as the pass is projected, not at the last moment a still target would allow
@@ -1329,7 +1429,7 @@ public final class AutoMace extends Module implements Debuggable {
     private DiveMath.Hit contact(LivingEntity t, int maxTicks) {
         Vec3 tv = velocity(t);
         if (t.onGround()) tv = new Vec3(tv.x, 0, tv.z);
-        return DiveMath.solve(mc.player.getEyePosition(1f), mc.player.getDeltaMovement(), mc.player.fallDistance,
+        return DiveMath.solve(mc.player.getEyePosition(1f), mc.player.getDeltaMovement(), serverFall,
                 t.getBoundingBox(), tv, reach() + CONTACT_SLACK, Math.max(MaceMath.MIN_FALL + 0.01, minFall.get()),
                 ground() + mc.player.getEyeHeight(), maxTicks, 0, null, targetFloor(t));
     }
@@ -1387,6 +1487,27 @@ public final class AutoMace extends Module implements Debuggable {
     }
 
     /**
+     * Whether they are close under your eyes: within three blocks across, with their box below yours. The aim cone is
+     * measured from the look, so a target below it is always past the cone's edge, and it is the case a falling mace
+     * is for. The caller still asks whether the fall projects a smash on them.
+     */
+    private static boolean below(LivingEntity le) {
+        return MaceAim.below(le.getBoundingBox(), mc.player.getEyePosition(), mc.player.getYRot());
+    }
+
+    /**
+     * Whether this fall is already long enough for a smash and they are already in reach. The forecast used to pick
+     * someone looks at the ticks to come, so without this a target right under you, banked and in reach on this very
+     * tick, would count as no smash coming and be skipped.
+     */
+    private boolean bankedNow(LivingEntity le) {
+        Player p = mc.player;
+        return serverFall >= minFall.get()
+                && MaceMath.smash(p.onGround(), p.isFallFlying(), p.hasEffect(MobEffects.SLOW_FALLING), p.getAbilities().flying, serverFall)
+                && canReach(le);
+    }
+
+    /**
      * Whether this fall is being carried sideways fast (a Lunge, a wind charge's push): then the target can be well
      * outside the aim cone and the pass through reach lasts two or three ticks. Never while gliding: that is a dive.
      */
@@ -1424,7 +1545,9 @@ public final class AutoMace extends Module implements Debuggable {
         }
         boolean carried = !diving && carried();
         boolean held = target != null && pickable(target, scan, under)
-                && (angleTo(target) <= aimFov.get() / 2 + 10 || carried && contact(target, COMMITTED_TICKS) != null);
+                && (angleTo(target) <= aimFov.get() / 2 + 10
+                || carried && contact(target, COMMITTED_TICKS) != null
+                || below(target) && (contact(target, COMMITTED_TICKS) != null || bankedNow(target)));
         LivingEntity best = null;
         double bestScore = Double.MAX_VALUE;
         double heldScore = Double.MAX_VALUE;
@@ -1434,12 +1557,14 @@ public final class AutoMace extends Module implements Debuggable {
             boolean current = held && le == target;
             double angle = angleTo(le);
             // a glide's own timing is DiveMath's in dive(): the plain fall projected here says nothing about it
-            boolean reachable = !diving && contact(le, COMMITTED_TICKS) != null;
+            boolean reachable = !diving && (contact(le, COMMITTED_TICKS) != null || bankedNow(le));
             if (!current) {
                 // any part of the hitbox inside the cone keeps them in the scan. So does a pass your speed is carrying
                 // you through: a Lunge goes out looking level, with them well below the crosshair, and the fall plus the
-                // momentum bringing them into reach is the clearest sign of who the smash is for
-                if (angle > aimFov.get() / 2 && !(carried && reachable)) continue;
+                // momentum bringing them into reach is the clearest sign of who the smash is for. So does someone
+                // close under your eyes: the cone is measured from a forward look, where a target below is past its
+                // edge, yet the fall dropping you onto them is exactly what a mace is for
+                if (angle > aimFov.get() / 2 && !(carried && reachable) && !(below(le) && (reachable || bankedNow(le)))) continue;
                 if (!pickable(le, scan, under)) continue; // the kinds of target, the range, the filters and the line of sight
             }
             double score = LookIntent.score(angle, looks.recent(le.getId(), angle), mc.player.distanceTo(le), reachable);
@@ -1536,7 +1661,7 @@ public final class AutoMace extends Module implements Debuggable {
     private boolean plainLater(LivingEntity t) {
         Vec3 tv = velocity(t);
         if (t.onGround()) tv = new Vec3(tv.x, 0, tv.z);
-        return DiveMath.solve(mc.player.getEyePosition(1f), mc.player.getDeltaMovement(), mc.player.fallDistance,
+        return DiveMath.solve(mc.player.getEyePosition(1f), mc.player.getDeltaMovement(), serverFall,
                 t.getBoundingBox(), tv, mc.player.entityInteractionRange() - PLAIN_MARGIN,
                 Math.max(MaceMath.MIN_FALL + 0.01, minFall.get()), ground() + mc.player.getEyeHeight(), PLAIN_LATER_TICKS,
                 0, null, targetFloor(t)) != null;
@@ -1621,6 +1746,12 @@ public final class AutoMace extends Module implements Debuggable {
             why = "you took over";
             return false;
         }
+        if (box.contains(eye)) {
+            // already inside their box: the pick is on them from here (a ray that starts inside hits), and a point on
+            // the box at the same height would be the eye itself, a zero-length view
+            releaseAim();
+            return aimedAt(t);
+        }
         if (turning && MouseSim.active() && !MouseSim.turningTo(lastYaw, lastPitch)) turning = false; // someone else's turn
         if (!turning && MouseSim.active()) {
             // another module is already turning: click only when its turn has put them under the crosshair, never fight it
@@ -1640,10 +1771,10 @@ public final class AutoMace extends Module implements Debuggable {
         // change is the next tick's pick, which looks from the eye after this tick's move to their box after theirs, so
         // that is where it aims. The server is no constraint here: it accepts an attack up to three blocks past the
         // reach, against its own box, so a ping's lead would only aim the crosshair off the box the game picks. The
-        // point stays inside that next box, led towards the edge they move to against us; MaceAim clamps a lead that
-        // overshoots, so Prediction never sends it past them.
-        Vec3 drift = velocity(t).subtract(mc.player.getDeltaMovement()).scale(Math.max(0, lead));
-        Vec3 point = MaceAim.point(box, 0.62, drift);
+        // point is inside both the box they are in and the box they will be in, at the nearest part of it to the eye:
+        // from above that is the head, where a torso aim can be past the pick reach. Prediction keeps it closer to the
+        // next box, and MaceAim keeps it off both boxes' edges.
+        Vec3 point = MaceAim.aimPoint(t.getBoundingBox(), box, eye, velocity(t), lead, reach());
         MaceAim.View view = MaceAim.view(eye, point);
         if (eye.y > box.maxY && eye.x > box.minX + 0.05 && eye.x < box.maxX - 0.05
                 && eye.z > box.minZ + 0.05 && eye.z < box.maxZ - 0.05) {
@@ -1746,7 +1877,7 @@ public final class AutoMace extends Module implements Debuggable {
         }
         if (p.getDeltaMovement().y >= 0) return; // still rising: the rise is yours
         if (!MaceMath.possible(p.onGround(), p.isFallFlying(), p.hasEffect(MobEffects.SLOW_FALLING), p.getAbilities().flying)) return;
-        double fallNext = p.fallDistance - p.getDeltaMovement().y;
+        double fallNext = MaceMath.serverFall(serverFall, p.getDeltaMovement().y, false, false);
         if (fallNext <= Math.max(MaceMath.MIN_FALL, minFall.get())) return;
         if (p.getAttackStrengthScale(1.5f) <= 0.9f) return; // a tick from now: no crit to gain from an uncharged item
         Vec3 eye = nextEye();
@@ -1843,24 +1974,41 @@ public final class AutoMace extends Module implements Debuggable {
         if (mc.player.isSpectator() || mc.player.isDeadOrDying() || mc.player.isHandsBusy()) return blocked(null);
         if (Freecam.active() != null) return blocked("freecam");
         if (mc.player.isUsingItem()) return blocked("using an item");
-        if (((dev.erebus.client.mixin.MinecraftAccess) mc).erebus$missTime() > 0) return blocked(null);
+        // The wings come off for good: don't start a dive in a cooldown the click can't use.
+        if (((dev.erebus.client.mixin.MinecraftAccess) mc).erebus$missTime() > 0) return blocked("attack cooldown");
         if (InputLock.heldByOther(this)) return blocked(hands());
         return true;
     }
 
-    /** Whether the hands, the screen and the view are free to swap and click right now. */
+    /** Whether the hands, the screen and the view are free to click right now. */
     private boolean free() {
+        return free(true);
+    }
+
+    /**
+     * Whether they are free to swap and turn. With {@code click} off, the game's attack-miss cooldown is left out: a
+     * missed click says nothing about the next fall, and the target pick and the turn still have to run while it cools
+     * down, or the fall is over before the module looks again. The cooldown only stops the click itself.
+     */
+    private boolean free(boolean click) {
         if (mc.screen != null || !mc.mouseHandler.isMouseGrabbed()) return blocked("menu open");
         if (mc.player.isSpectator() || mc.player.isDeadOrDying() || mc.player.isHandsBusy()) return blocked(null);
         if (Freecam.active() != null) return blocked("freecam");
         if (mc.player.isUsingItem()) return blocked("using an item");
-        if (((dev.erebus.client.mixin.MinecraftAccess) mc).erebus$missTime() > 0) return blocked(null);
+        if (click && ((dev.erebus.client.mixin.MinecraftAccess) mc).erebus$missTime() > 0) {
+            return blocked("attack cooldown");
+        }
         if (MouseSim.active() && !(turning && MouseSim.turningTo(lastYaw, lastPitch))
                 && !(Crosshair.current() instanceof EntityHitResult e && e.getEntity() instanceof LivingEntity le && allowed(le))) {
             return blocked("camera busy"); // another module's turn: click only if it already put a target under the crosshair
         }
         if (InputLock.heldByOther(this)) return blocked(hands());
         return true;
+    }
+
+    /** {@link #free(boolean)} for the aim and the target pick: the click's own cooldown is not part of it. */
+    private boolean available() {
+        return free(false);
     }
 
     /**
@@ -1872,15 +2020,15 @@ public final class AutoMace extends Module implements Debuggable {
         boolean gliding = p.isFallFlying();
         boolean slow = p.hasEffect(MobEffects.SLOW_FALLING);
         boolean flying = p.getAbilities().flying;
-        if (!MaceMath.smash(p.onGround(), gliding, slow, flying, p.fallDistance)) {
+        if (!MaceMath.smash(p.onGround(), gliding, slow, flying, serverFall)) {
             if (p.onGround()) return blocked("on ground");
             if (gliding) return blocked("gliding");
             if (slow) return blocked("slow falling");
             if (flying) return blocked("flying");
-            return blocked(String.format(Locale.ROOT, "fall %.1f/%.1f", p.fallDistance, minFall.get()));
+            return blocked(String.format(Locale.ROOT, "fall %.1f/%.1f", serverFall, minFall.get()));
         }
-        if (p.fallDistance < minFall.get()) {
-            return blocked(String.format(Locale.ROOT, "fall %.1f/%.1f", p.fallDistance, minFall.get()));
+        if (serverFall < minFall.get()) {
+            return blocked(String.format(Locale.ROOT, "fall %.1f/%.1f", serverFall, minFall.get()));
         }
         return true;
     }
@@ -1946,13 +2094,13 @@ public final class AutoMace extends Module implements Debuggable {
         double base = WeaponMath.attackDamage(held ? p.getMainHandItem() : mace, (net.minecraft.client.player.LocalPlayer) p);
         double bar = held ? charge() : 0; // a mace that comes out early is in hand, recharging, by the hit
         boolean crit = bar > 0.9 && critPossible();
-        return MaceMath.hit(Math.max(0, p.fallDistance), density(mace), crit, bar, base);
+        return MaceMath.hit(Math.max(0, serverFall), density(mace), crit, bar, base);
     }
 
     /** Whether a hit now could be critical, but for the bar: {@code Player.canCriticalAttack} on the player's side. */
-    private static boolean critPossible() {
+    private boolean critPossible() {
         Player p = mc.player;
-        return p.fallDistance > 0 && !p.onGround() && !p.onClimbable() && !p.isInWater() && !p.isMobilityRestricted()
+        return serverFall > 0 && !p.onGround() && !p.onClimbable() && !p.isInWater() && !p.isMobilityRestricted()
                 && !p.isPassenger() && !p.isSprinting();
     }
 
@@ -2012,8 +2160,9 @@ public final class AutoMace extends Module implements Debuggable {
     public void debugState(Rows out) {
         out.row("State", (isEnabled() ? "on" : "off") + " · " + stage.name().toLowerCase(Locale.ROOT) + (why != null ? " · " + why : ""));
         if (mc.player == null) return;
-        out.row("You", String.format(Locale.ROOT, "fell %.1f · moving %.2f down a tick · %s", mc.player.fallDistance,
-                -mc.player.getDeltaMovement().y, mc.player.onGround() ? "on the ground" : mc.player.isFallFlying() ? "gliding" : "in the air"));
+        out.row("You", String.format(Locale.ROOT, "fell %.1f (server %.1f) · moving %.2f down a tick · %s",
+                mc.player.fallDistance, serverFall, -mc.player.getDeltaMovement().y,
+                mc.player.onGround() ? "on the ground" : mc.player.isFallFlying() ? "gliding" : "in the air"));
         if (target == null) {
             out.row("Target", "none");
         } else {

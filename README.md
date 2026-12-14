@@ -389,7 +389,7 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 | X-Ray | Render | Shows only ores, spawners, storage and the blocks you pick; dims ores that are probably fakes on anti-xray servers and outlines the real ones; shades caves, lava and water. Ported from Nyx. |
 | Auto Sprint | Movement | Holds the sprint key for you, so you sprint whenever the game lets you. Works with toggle sprint; optional food saver and swim switch. |
 | Elytra Fly | Movement | Flies your elytra to a goal, around an area or along a path planned on the map (M), holding a height over the ground, firing fireworks from your hotbar, and turning the camera through your own mouse settings in one smooth, eased turn. |
-| Auto Clutch | Movement | Saves you from fall damage with what's in your hotbar: a water bucket (picked back up), powder snow, a slime block, a wind charge bursting under you, a hay bale or honey block, or an ender pearl thrown down when nothing else can work. Follows your fall to the ground, acts on falls past the damage you set (**Min damage**) or any that would kill you, and uses real input: number keys, a visible turn of the camera and use clicks. |
+| Auto Clutch | Movement | Saves you from fall damage with what's in your hotbar: a water bucket (picked back up), powder snow, a slime block, a wind charge bursting under you, a hay bale or honey block, or an ender pearl thrown down when nothing else can work. Follows your fall to the ground, acts on falls past the damage you set (**Min damage**) or any that would kill you, and uses real input: number keys, a visible turn of the camera and use clicks. Leaves a fall you are still fighting to you: a mace or spear aimed at someone, your attack key held on them, or a click with someone under the crosshair. A missed swing gives the fall back to the clutch. |
 | Auto Bridge | Movement | Ninja bridges for you when you bridge normally: walk backwards off a bridge looking down with blocks in hand, and it crouches only on the tick you'd step off the edge and places the next block, so you move at full speed instead of crouched. Real input: the crouch key and use clicks. |
 | Block Clutch | Movement | Catches you on blocks when you're knocked off a bridge towards the void or a long drop, or jump off into the void yourself: turns round and places blocks out from the bridge under where you're flying, one a tick, timed to your flight, the way a block clutch is done by hand, and lands you well inside the blocks. **Bridge guard** also stops you walking off an edge over the void, and catches a jump off it: the held arc at take-off, or the air arc after it. Real input: number keys, a visible turn of the camera (a jump of your own with a movement key held may keep your view while it catches), use clicks and the crouch key. |
 | XP Optimizer | Player | Throws experience bottles with a human click rhythm (wandering click speed, Gaussian jitter) and stops as soon as the XP on its way will finish repairing your mending gear. Hold right-click, or bind it to throw until repaired and turn off. |
@@ -402,11 +402,11 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 | Aim Assist | Combat | Pulls your view towards the opponent you're aiming near, on top of your own mouse movement: variable speed with a cap, Gaussian speed and aim-point randomness, friend/team/bot filters, prediction and projectile drop compensation. |
 | Aim Lock | Combat | Turns your view onto the opponent nearest your crosshair so Trigger Bot's clicks land (on the 1.8 side every click is a full hit): the first hit of a fight and every hit of a combo. It uses Trigger Bot's target filters and starts the turn within its own longer Range, preferring someone Trigger Bot can click; it stops turning once the crosshair is on them, turns again when they move off it, and never sees through walls; simulated mouse movement only. |
 | Auto Pearl | Combat | One key press: pearls to the best spot near the opponent (in reach, on the low ground or in cover), hits them as you land. On the modern side the hit can chain into Crystal Aura's hit crystal; on the 1.8 side it is a plain hit. Every throw is simulated through the world first; unsafe landings are refused; if staying put is as good, it skips the pearl and just hits. |
-| Auto Pearl Catch | Combat | One press: throws an ender pearl straight up, then a wind charge up into it, so the pearl catches the charge in mid-air and teleports you to the catch. The charge goes out early and straight up, so it reliably catches; running, the pearl leans a degree forward so the line still holds. Each throw is scored by its chance to catch, and a turn is used only when the straight line has none. Your movement is predicted from your keys, and your ping is made up for. Real use clicks and simulated mouse movement. |
+| Auto Pearl Catch | Combat | One press: throws an ender pearl straight up, then a wind charge up into it, so the pearl catches the charge in mid-air and teleports you to the catch. The charge goes out early and straight up, so it reliably catches; running, the pearl leans a degree forward so the line still holds. Each throw is scored by its chance to catch, and a turn is used only when it is clearly better than the straight or leaned throw. A throw below a 0.7 chance is refused, so the pearl and charge are not spent on a coin flip. The seen pearl is matched to its flight by position and velocity together, so a slow pearl near the top is not planned a tick or two off; a drift too small to turn your run does not stop the rescue turn. Your movement is predicted from your keys, and your ping is made up for. Real use clicks and simulated mouse movement. |
 | Auto Hit Crystal | Combat | Watches your own ender pearls: when one lands within range of an opponent, it takes the hit at once (the weapon went in while the pearl flew, so it is out and charging), aims, waits for reach if needed, hits, and hands the hit to Crystal Aura's hit crystal (even while the aura is off). One hit per pearl it follows; a second pearl while one is in flight, or one thrown while another module has the hands, is ignored. |
 | Auto P Crit | Combat | P-crits the opponent after their hit knocks you into the air: while you fall with a weapon ready (every hit is full on the 1.8 side) and your crosshair on them, it clicks attack for the 1.5x crit. Real attack clicks only; it never aims for you. |
-| Auto Mace | Combat | Swings a mace for you at the end of a fall: when a smash is really coming, it turns your view onto the one you are looking at, leads their movement, and clicks attack for the smash the tick the game's own pick is on them. The mace is picked in the same input step as the click, so the smash keeps the charge and crit of what you were holding, and Drop sprint makes it a crit while you sprint. The turn is simulated mouse movement with a reaction time, a speed limit and a smooth ease in and out, and a flick of yours gives the camera back. With an elytra you fly the dive (rockets included) and it takes the wings off for the hit, puts them back on and starts you gliding again, and a Wind Burst mace is kept out for the bounces. Real input throughout; it never writes your rotation. |
-| Auto Stun Slam | Combat | Falling onto a player who holds a shield up at you: an axe hit disables the shield, and a mace smash in the same tick lands in full, from any height. Picks the axe with its number key, clicks attack twice and turns to the mace in between, then swaps back, with an adjustable success rate, reaction time and hit timing. You (or Auto Mace) aim; it never turns the camera. |
+| Auto Mace | Combat | Swings a mace for you at the end of a fall: when a smash is really coming, it turns your view onto the one you are looking at, leads their movement, and clicks attack for the smash the tick the game's own pick is on them. The mace is picked in the same input step as the click, so the smash keeps the charge and crit of what you were holding, and Drop sprint makes it a crit while you sprint. The game's attack-miss cooldown only stops the click; picking a target and the turn keep running through it. The turn is simulated mouse movement with a reaction time, a speed limit and a smooth ease in and out, and a flick of yours gives the camera back. With an elytra you fly the dive (rockets included) and it takes the wings off for the hit, puts them back on and starts you gliding again, and a Wind Burst mace is kept out for the bounces. Real input throughout; it never writes your rotation. |
+| Auto Stun Slam | Combat | Falling onto a player who holds a shield up at you: an axe hit disables the shield, and a mace smash in the same tick lands in full, from any height. Picks the axe with its number key, clicks attack twice and turns to the mace in between, then swaps back, with an adjustable success rate, reaction time and hit timing. It waits out the game's attack-miss cooldown for the axe, and a one-tick item use for the mace; an unbound hotbar key no longer blocks either. You (or Auto Mace) aim; it never turns the camera. |
 | Attribute Swap | Combat | Turns your own attack click into a spear jab for movement: while you hold its key, left-clicking picks your Lunge spear by its number key for that one click, so Lunge dashes you forward, and your slot goes back afterwards. It needs no target and never aims; holding the key does nothing until you click. |
 | Spear Swap | Combat | Hits with your weapon at a spear's reach: when your attack click would miss someone just past your weapon's 3 blocks, the game's crosshair pick is made with a spear from your hotbar (about 4.6 blocks, more while you move forward) and your weapon's number key goes down in the same input step as the click. The hit keeps your weapon's damage, charge and enchantments. Also gives Auto Mace's smashes the spear's reach, for a fall the plain reach wouldn't catch. |
 | Wind Jump | Combat | Jumps on the tick before your own wind charge bursts, so the jump and the blast launch you together: several blocks more height than the charge alone. It follows the charge's flight to know where and when it will burst, and jumps from the ground when the burst is at your feet; real jump presses. |
@@ -414,7 +414,7 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 | W Tap | Combat | Taps W after your hit to reset your sprint, so your next hit has a sprinting hit's knockback. On the modern side a chance decides whether a hit taps (60% by default); on the 1.8 side every grounded sprint hit that can land taps. Adjustable tap delay and hold with Gaussian jitter; optional S tap steps back after close hits; only after a sprint hit, holding forward and on the ground. |
 | Jump Reset | Combat | Jumps on the tick a hit knocks you back while you sprint at the attacker: the sprint jump's push towards them cancels about half the knockback. Adjustable chance and delay; skips jumps that would only send you further. |
 | Shield Breaker | Combat | When the player you aim at raises a shield towards you, swaps to the axe in your hotbar, hits once to disable it for 5 seconds, and swaps back. Real hotbar and attack key presses. |
-| Auto Shield | Combat | Raises your shield before a mace smash or an elytra mace dive lands on you, early enough for the shield's 5-tick raise and your ping, and looks at the attacker the whole time so the shield faces them when they swing. Counts a Lunge spear or an elytra closing fast from out of range. Real use key, hotbar keys and mouse movement. |
+| Auto Shield | Combat | Raises your shield before a mace smash or an elytra mace dive lands on you, early enough for the shield's 5-tick raise and your ping, and looks at the attacker the whole time so the shield faces them when they swing. Counts a Lunge spear or an elytra closing fast from out of range. Checks that the shield is really up, pressing the use key again if the game threw it away, and only then turns you. Real use key, hotbar keys and mouse movement. |
 | Hit Select | Combat | Holds back attack clicks that would be wasted: a hit into the hurt window your own last hit opened (the server ignores an equal hit, so the click does nothing) or, on the modern side, an uncharged hit; remembers the window for each opponent; optionally lets them swing first in a new trade or waits for the sprint to come back so the hit is a sprint hit. A held click goes out the moment the hold ends, at the same opponent. Covers your clicks and the other combat modules'. Min charge is hidden on the 1.8 side; there a held click still swings the arm, and the window's edge sets the release with a measured round trip rounded down. |
 | Auto Clicker | Combat | Clicks attack for you while you hold left click, at a click speed that wanders between two values with Gaussian jitter on every gap; only clicks while the game's crosshair is on an entity, so it never spends your charge or the game's post-miss pause, leaves block breaking to the game and stands down while Trigger Bot has a target (with Pause for Trigger Bot on). Preemptive (on) holds a click for an opponent who is still closing in, so it goes out the tick they come into reach with the weapon left charging. On the **legacy side** it clicks for a 1.8 server, where every click is a full hit. |
 | Anchor Aura | Combat | Runs the same sequence by itself at whichever nearby spot hurts an opponent most, never inside anyone's hitbox and never at a spot that could kill you. Steps aside when you draw a weapon (until your hit) and while Auto Safe Anchor is working from a held key. Ported from Mist. |
@@ -1749,10 +1749,13 @@ rotation.
 - **The prediction.** The click goes out on the tick the game's own crosshair pick is on any part of their hitbox:
   the pick the attack will really use, made from where you are at that tick, not the last drawn frame, which at fall
   speed looks from a block or more higher. The turn aims for the next tick's pick: from where your eyes will be after
-  this tick's fall, at where their box will be by then. **Prediction** (1 tick) leads the point further inside that box
-  by how you are moving against each other, towards the edge they are moving to, and never past it. The server does
-  not need a lead for your ping: it accepts an attack up to three blocks past your reach, against its own copy of their
-  box, so leading for it would only aim off the box the game picks.
+  this tick's fall, at the nearest part of their box by then (its head when you come from above, its feet from below)
+  and inside both the box they are in and the box they will be in, so a target that stops or turns is still under it.
+  **Prediction** (1 tick) keeps the point closer to the box they will be in, never past either box. At the edge of the
+  pick's reach it aims at the near face of the box, where the ray is shortest: any part of the box is enough, so a
+  target whose middle is just past your reach is still hit. The server does not need a lead for your ping: it accepts
+  an attack up to three blocks past your reach, against its own copy of their box, so leading for it would only aim
+  off the box the game picks.
 - **Carried passes.** Moving sideways fast in the air (a Lunge, a wind charge's push, more than 0.45 blocks a tick),
   you are in reach for two or three ticks, and a Lunge goes out looking level with them well below the crosshair. So
   anyone the fall and that momentum will carry you into reach of counts as a target even outside **Aim FOV**, the
@@ -1764,9 +1767,15 @@ rotation.
   that would carry them up and away or down through the floor. That decides both whether your fall meets them and
   where the turn aims. Flyers, swimmers, climbers and riders keep the straight line.
 - **The fall.** A smash needs more than 1.5 blocks fallen and no elytra glide; Slow Falling never builds the fall, so
-  the module waits it out. **Min fall** (default 1.6) raises that bar for a stronger hit. A smash resets your fall, so
-  the next one needs a new drop; a click that missed does not reset it, so it doesn't keep swinging on the way down.
-  A swing the server never answers (no health drop and no hurt flash within your ping and a few ticks) is allowed one
+  the module waits it out. The fall it counts is the one the server has, which resets on any rise: after a Wind Burst
+  bounce or a wind charge your own client value can read a block or more high, and a click on it would be a plain hit
+  with no smash. **Min fall** (default 1.6) raises that bar for a stronger hit. A smash resets your fall, so the next
+  one needs a new drop; a click that missed does not reset it, so it doesn't keep swinging on the way down.
+  A miss also starts the game's 10-tick attack cooldown: only the click waits for it now, while picking the target and
+  the turn keep running, so the next smash is lined up when the game takes a click again. It only goes for a smash: the
+  game needs more than 1.5 blocks of fall, so a target right in front on flat ground, or a normal jump (1.25 blocks up),
+  cannot be smashed; use Trigger Bot for a plain hit. **Min fall** raises the bar, so maxing it makes the module
+  stricter, not more consistent. A swing the server never answers (no health drop and no hurt flash within your ping and a few ticks) is allowed one
   more try later in a long fall: two swings is the limit, and the wait for the answer comes first, so a short jump has
   no time for it.
 - **The hands.** **Auto switch** (on) picks a mace from your hotbar. With **Swap on the hit** (on), its number key is
@@ -2022,14 +2031,22 @@ been held for 5 ticks, though, so raising it when you see them arrive is too lat
 - A shield blocks only hits from within 90 degrees of where you face, measured flat from where they are on the server
   when they swing. That isn't where you see them (they are shown late, and later by your ping), they may swing on any
   tick from the first one in reach to the last before they land, and a diver nearly overhead switches sides with a
-  tenth of a block of drift. With **Face attacker** (on) the camera looks at them for as long as the shield is up for
-  them: the yaw on the middle of every tick they could swing from, re-aimed every tick so your own mouse can't pull the
-  shield off them, at **Turn speed**. **Look up at them** (on) also tilts the camera up to them, so you see them come.
-  With the use key down it also lifts the crosshair off a chest or door so it doesn't open.
+  tenth of a block of drift. With **Face attacker** (on) the camera looks at them while the shield is up for a dive
+  that is on its way: the yaw on the middle of every tick they could swing from, re-aimed every tick so your own mouse
+  can't pull the shield off them, at **Turn speed**. A smash that is only possible raises the shield but leaves the view
+  alone, so a lunge they never jab doesn't turn you. **Look up at them** (on) also tilts the camera up to them, so you
+  see them come. With the use key down it also lifts the crosshair off a chest or door so it doesn't open.
 - With the shield in your offhand, the use key needs a main hand that does nothing on a right click (empty, a sword, a
   mace, a totem), so it switches to one if you hold an axe, food or a bow. With none in the offhand, **Hotbar shield**
   (on) picks the one in your hotbar. **Interrupt items** (on) lets it stop other item uses for it, like drawing a bow.
-  Eating and drinking are never stopped: it waits until you finish.
+  Eating and drinking are never stopped: it waits until you finish. The item is let go through the use key, so the
+  game sends the release, and the shield press waits a tick so the release goes first.
+- **The shield is checked.** The game reads a use key press once, and throws it away while a right click is still on its
+  delay, a slot is switching, or another item use was just let go. Holding the key down after that raised nothing, and
+  the camera turned onto the diver for a shield that never came. The press is made again, two ticks apart, until the
+  shield is in use, and the camera turns only then. If it still won't go up in 6 ticks, the hands and the slot go back.
+  A shield an axe has disabled is not raised, and the hotbar shield is used instead. **Interrupt items** now really lets
+  go of the other use first. A click of yours can no longer lower the shield for a dive first seen on that same tick.
 - **A dive it loses sight of for a tick or two keeps the shield up.** Their position comes in steps, and the forecast
   can miss a tick of a dive that is still coming; lowering then and raising again starts the 5-tick count over, which
   is what let a smash through. While someone it was shielding against is still in the air within 16 blocks, it holds
@@ -2103,6 +2120,11 @@ them; it never turns the camera.
   still be in the air, in reach and past the smash's fall when the mace is due. It acts on a shield that faces you
   within its blocking angle and will be blocking by the time the hit gets there: a shield blocks once it has been up
   5 ticks, and what you see of it is half a ping late.
+- **The game's cooldown.** An attack that hits nothing starts a 10-tick cooldown in which the game drops every attack. The
+  axe waits it out instead of being clicked, marked as a slam and lost. Once the axe has taken the shield down, a
+  short item use no longer throws away the mace: it waits inside its grace. An unbound hotbar
+  key no longer stops either hit; the slot is set the scroll-wheel way. A same-tick slam counts only once the axe hit is
+  confirmed, so a pick race does not spend the fall.
 - **Any height.** Both hits in one tick need just one tick with them in reach while you're still in the air, and every
   fall that reaches them has one: the last tick before you land is enough, however fast you're falling. Until 0.9.30
   the mace went a tick after the axe, which needs two ticks in reach. Falling a block and a half or more a tick, you
@@ -2127,7 +2149,8 @@ them; it never turns the camera.
 - **Swap back** (on) after **Swap back after** ticks (default 1–2). Friends and teammates (Trigger Bot's list) and
   players in creative are left alone, and Shield Breaker leaves the shield to it.
 - In a test with 120 ms ± 30 ms of lag each way, no spear, onto a player holding a shield up: 12 of 12 slams landed
-  from 7, 20, 30, 40, 50, 60, 70 and 90 blocks (about 16, 33, 44, 53, 64, a kill, 85 and 105 damage). With the old
+  from 7, 20, 30, 40, 50, 60, 70 and 90 blocks (about 16, 33, 44, 53, 64, a kill, 85 and 105 damage; a local test, not
+  6b6t). With the old
   next-tick mace, none of 4 from 30 and 50 blocks.
 - Earlier, with the mace a tick after the axe (now Mace gap 1), falling 7 blocks onto a player holding a shield up: Auto Mace alone took 0 to 1 health (the shield ate
   the smash), with Auto Stun Slam about 20 (Early) and 22 (Late) every time it rolled to go. From higher up it used to
@@ -2215,8 +2238,12 @@ take some off). If the fall is worth saving, it picks a resource and the tick to
   hand over another player, or, with Auto Mace on, a mace in your hand or hotbar and a fall that brings someone into
   its reach and aim (a smash already earned that lands this tick counts too). The smash resets your fall, and turning
   the camera down would throw the dive away. If the chance goes (they move off, the hit misses) the clutch still comes
-  while there is time for one. It also waits while **Block Clutch** is catching you at a bridge's height, and plans the
-  fall as usual if that can't.
+  while there is time for one. **Leave attacks** (on) holds off while you keep going for a hit: a mace or a spear
+  aimed at someone within 10 blocks, your attack key held on them, or any attack click, yours or a module's, with
+  someone under the crosshair (that one holds 15 ticks). A swing that hits nothing is a miss, and the fall is the
+  clutch's from that tick, so a missed dive still gets saved; a mace or spear aimed with no click holds it for 20 ticks.
+  If you keep attacking to the ground, the fall is yours. It also waits while **Block Clutch** is catching you at a
+  bridge's height, and plans the fall as usual if that can't.
 - **Resources, in this order.** **Water bucket** (not where water boils away, like the Nether), **Powder snow**,
   **Slime block** (not while you hold sneak, which takes the bounce away) and **Hay and honey** (80% off, only when that
   brings the fall under the line). Each goes down by clicking the top of the block you'll land on, which has to be
@@ -2370,13 +2397,13 @@ it under where you're flying, before you're below it.
   edge isn't counted: the edge stop keeps you on.
 - **With Auto Clutch.** Auto Clutch waits while Block Clutch is catching you. When the run can't be done (too far out,
   no time, no blocks), Block Clutch lets go and Auto Clutch plans the fall with your water, wind charges or pearls. Over
-  the void the hands are taken from anything but Auto Totem and Auto Clutch.
+  the void the hands are taken from anything but Auto Totem, Auto Clutch and a pearl catch that is already throwing.
 
 Results on a one-wide bridge at y -41 over the void (bedrock cleared) or over ground 20 blocks down. The test client was
 behind 120 ± 30 ms of lag each way and rendered in software, so it turned the camera slower than a normal client. A bot
 hit the Tester once from the bridge side and was moved away straight after. These runs were made on 0.9.36. The 0.9.37
-changes (the 0.45 margin, two spare blocks and the bridge guard) are covered by unit tests; they were not re-run in
-game here:
+changes (the 0.45 margin, two spare blocks and the bridge guard) and the 0.9.41 held-view/keys change are covered by
+unit tests; they were not re-run in game here:
 
 | Knock | Facing | Result |
 | --- | --- | --- |
@@ -2411,12 +2438,18 @@ your own starts a few ticks before the last possible one.
 
 Turns ordinary bridging into ninja bridging. Walk backwards off the end of a bridge (S, not W) looking down, with a block
 in hand, and it works the crouch key for you. You only crouch on the tick your next step would leave the block, when
-vanilla's edge stop holds you on it, and stand up again once the next block is down. You walk at full speed between
-blocks instead of crawling crouched. If you hold crouch yourself, it's overridden the same way while it bridges.
+vanilla's edge stop holds you on it, and stand up again once the next block is down. The click for a block follows one
+tick later, so the crouch and the stopped edge have had a tick to be sent to the server before it checks the place. You
+walk at full speed between blocks instead of crawling crouched, one tick slower for each block. If you hold crouch
+yourself, it's overridden the same way while it bridges. A crouch you already hold counts from the first tick, so
+turning the module on does not cost a click.
 
 - **Placing.** With **Place** on (the default) it also clicks once per block when the crosshair is on the side of the
   block you stand on that faces the way you're walking, and the block would go at the bridge's level, right next to
-  you. The view is yours: it never turns the camera. Crouched, the edge stop leaves your eye 0.3 out past the edge, and
+  you. The view is yours: it never turns the camera. The click goes out on the tick after the crouch: the game sends
+  the use click before its input packet, so a click on the same tick can be checked from where you were before the edge
+  and be refused. At high ping the server can still be behind, but the tick gives it the best chance. Crouched, the edge
+  stop leaves your eye 0.3 out past the edge, and
   from there the crosshair meets that side only while looking down about 77 to 82 degrees. Outside that range you stay
   crouched at the edge rather than walk off, and the module's label says **look lower** or **look higher**. With
   **Place** off it only times the crouch, and you click.
@@ -2428,7 +2461,8 @@ blocks instead of crawling crouched. If you hold crouch yourself, it's overridde
   blocks, respawn anchors) aren't placed against.
 
 Results behind 120 ± 30 ms of lag each way. The Tester stood on the end of a 3-block bridge over the void, facing back
-along it, and held S for 3 seconds:
+along it, and held S for 3 seconds. These runs were made before the click waited a tick for the crouch; the timing has
+changed since, and they were not repeated:
 
 | Setup | Result |
 | --- | --- |
