@@ -1,5 +1,6 @@
 package dev.erebus.client.module.movement;
 
+import dev.erebus.client.input.HeldViewKeys;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.util.Mth;
@@ -25,14 +26,14 @@ final class Edges {
     /**
      * The ground's push for one tick of the movement keys as they are down now, at full speed, uncrouched: the most this
      * tick's move can have. {@code KeyboardInput.tick} makes the key vector, {@code Entity.getInputVector} turns it to
-     * the yaw, {@code LivingEntity.getFrictionInfluencedSpeed} sizes it. The player's own yaw even while Keep view
-     * holds the screen elsewhere: that is the one the server moves you by.
+     * the yaw, {@code LivingEntity.getFrictionInfluencedSpeed} sizes it. While Keep view holds the screen the game
+     * reads the keys translated for it ({@link HeldViewKeys}), turned by the player's own yaw.
      */
     static double[] push(LocalPlayer p) {
         var o = Minecraft.getInstance().options;
-        float forward = impulse(o.keyUp.isDown(), o.keyDown.isDown());
-        float strafe = impulse(o.keyLeft.isDown(), o.keyRight.isDown());
-        return push(forward, strafe, p.getYRot(), groundSpeed(p));
+        int[] k = HeldViewKeys.effective(p, (int) impulse(o.keyUp.isDown(), o.keyDown.isDown()),
+                (int) impulse(o.keyLeft.isDown(), o.keyRight.isDown()));
+        return push(k[0], k[1], p.getYRot(), groundSpeed(p));
     }
 
     /** {@code push} for a key vector (forward and left, each -1, 0 or 1) at a yaw, in degrees. */

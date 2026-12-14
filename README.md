@@ -487,9 +487,11 @@ Every turn is shown on your screen, with one exception you choose: **Keep view**
 and Crystal Aura (off by default) keeps your screen on your own view while your player turns for the throws, the
 blocks or the crystal spots (`input/HeldView`, `mixin/HeldViewCameraMixin`). The turn itself is the same simulated
 mouse movement, and the server sees the same packets; only your screen doesn't show it. While the view is held your
-keys still go by your player, not by the screen: the server moves you by the rotation it is sent, and an anticheat
-that replays your movement (Grim and the like) pulls you back for any step that doesn't match it, so W walks the way
-your player faces until the two meet again. When the module lets go, your player turns back onto your view at a base
+movement keys are translated so you still walk where the screen looks: the game reads, and sends, the one of the eight
+key combinations that walks your player closest to the way you mean (`input/HeldViewKeys`,
+`mixin/HeldViewKeysMixin`). The move itself stays your player's, turned by the rotation the server is sent, so an
+anticheat that replays your movement (Grim and the like) sees ordinary keys that match it. The walk is within 22.5°
+of the way you mean, exact at multiples of 45°; a translation without a forward key walks instead of sprinting. When the module lets go, your player turns back onto your view at a base
 pace picked at random for each hold, plus your own mouse movement, so it keeps up with your hand and cannot pass
 your view (`input/HeldViewSync`). With **Keep view** off, nothing holds your screen.
 
@@ -757,7 +759,7 @@ by default, the high end easing to the low end); **Switch back to pearl**
   closer than that, or still in the air from the knock-up, it goes back to your own slot instead.
 
 **Keep view** (off). Your screen stays where you look while the aura works a spot and turns your player to it, and
-your mouse keeps turning your view; your keys walk the way your player faces, as the server moves you (`input/HeldView`). When it
+your mouse keeps turning your view; your keys are translated to walk about where you look (`input/HeldView`, `input/HeldViewKeys`). When it
 lets go of the spot, your player turns back onto your view at a base pace picked at random for each hold, plus
 your own mouse movement (not **Turn speed**), so the two always meet and your view cannot get away from it. Yield to
 mouse counts a flick on your screen, so flicking away from the spot still makes it let go. Your own clicks still go
@@ -2348,9 +2350,9 @@ it under where you're flying, before you're below it.
   player turns back onto your view at a base pace picked at random for each hold, plus your own mouse movement (not
   **Turn speed**), and the two join up again, in place of **Look back**; meanwhile your mouse turns both, so the gap
   only closes. If another module takes the camera, or the catch-up can't finish within 2 seconds, your screen jumps to
-  your player's rotation. The server still sees every turn, as usual: only your screen doesn't show it. Your keys and
-  clicks still go where your player faces meanwhile, the way the server moves you, so a key given back before the two
-  meet walks that way (an anticheat would pull you back for walking where the screen looks). If another
+  your player's rotation. The server still sees every turn, as usual: only your screen doesn't show it. Your movement
+  keys are translated to the key combination nearest to where you look, so W still walks about where your screen
+  looks (within 22.5°); your clicks go where your player faces. If another
   module already holds your view, it is used as it is and not taken from that module. In a test with it on, plain hits were caught 2 of 2 and sprint-jumps into the void 3 of 3
   (the screen stayed facing forward through the half turn to place), and your player turned back onto your view after
   the catch.

@@ -2,6 +2,7 @@ package dev.erebus.client.module.movement;
 
 import dev.erebus.client.input.Crosshair;
 import dev.erebus.client.input.HeldView;
+import dev.erebus.client.input.HeldViewKeys;
 import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
 import dev.erebus.client.input.MouseSim;
@@ -506,9 +507,9 @@ public final class BlockClutch extends Module {
             return;
         }
         // a jump seen while a movement key is held: the danger was judged on the arc the key makes. That arc is never
-        // the one planned: once the aim turns the body, a held key pushes the way the body faces (the server moves you
-        // by your rotation, so the keys cannot follow the screen without an anticheat pulling you back), so the key is
-        // kept for the jump tick only and the coast after it is caught
+        // the one planned: once the aim turns the body, a held key no longer pushes the way it did (the server moves you
+        // by your rotation; with Keep view the keys are only translated to the nearest of eight ways, HeldViewKeys), so
+        // the key is kept for the jump tick only and the coast after it is caught
         boolean heldLeap = leap && (held(mc.options.keyUp, mc.options.keyDown) != 0
                 || held(mc.options.keyLeft, mc.options.keyRight) != 0);
         // the plan is for the flight it will steer: once it starts, the movement keys are let go (a held jump keeps its
@@ -876,7 +877,9 @@ public final class BlockClutch extends Module {
      */
     private BridgeMath.Body jumpBody(LocalPlayer p, BridgeMath.Body b, double power) {
         var o = mc.options;
-        float forward = held(o.keyUp, o.keyDown), strafe = held(o.keyLeft, o.keyRight);
+        // the keys as the game will read them: translated for a held view (HeldViewKeys)
+        int[] k = HeldViewKeys.effective(p, (int) held(o.keyUp, o.keyDown), (int) held(o.keyLeft, o.keyRight));
+        float forward = k[0], strafe = k[1];
         // the sneak key this tick, not p.isMovingSlowly() (the previous tick's crouch): the bridge guard let go of
         // crouch on the jump tick, and the forecast would then come up 0.3x short and place the blocks too close
         double slow = InputSim.sneakKeyDown() ? p.getAttributeValue(Attributes.SNEAKING_SPEED) : 1;
@@ -900,7 +903,7 @@ public final class BlockClutch extends Module {
         var o = mc.options;
         float forward = held(o.keyUp, o.keyDown), strafe = held(o.keyLeft, o.keyRight);
         // handed back, your player turns onto the held view (this module's or another's), or back where it was with
-        // Look back; the keys go by the held view meanwhile
+        // Look back; meanwhile the keys are translated to walk about where the held view looks (HeldViewKeys)
         float yaw = HeldView.engaged() ? HeldView.yaw() : turned && lookBack.get() ? startYaw : p.getYRot();
         double[] a = Edges.push(forward, strafe, yaw, p.isSprinting() ? 0.026 : 0.02);
         return new BridgeMath.Body(b.x(), b.y(), b.z(), b.vx(), b.vy(), b.vz(), b.gravity(), b.halfWidth(), b.height(),

@@ -12,6 +12,7 @@
     "FreecamHandMixin",
     "FreecamInputMixin",
     "HeldViewCameraMixin",
+    "HeldViewKeysMixin",
     "HitSelectMixin",
     "HolderTagAccess$Reference",
     "JigsawAccess$Element",

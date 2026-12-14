@@ -17,9 +17,10 @@ import java.util.concurrent.ThreadLocalRandom;
  * exactly the packets the game builds for any camera turn, and nothing is written to the rotation directly. It is a
  * hidden turn all the same, which is why it is an option and off by default.
  *
- * <p>Your movement keys go by your player, not by the view, while it is held: the server moves you by the rotation it
- * is sent, and an anticheat that replays your movement (Grim and the like) pulls you back for any step that doesn't
- * match it. So W walks the way your player faces, which during a hold can differ from the screen.
+ * <p>The movement itself always goes by your player's rotation: the server moves you by the rotation it is sent, and an
+ * anticheat that replays your movement (Grim and the like) pulls you back for any step that doesn't match it. To still
+ * walk where the screen looks, the keys the game reads are translated while the view is held ({@link HeldViewKeys}):
+ * the nearest of the eight key combinations to the way you mean on screen.
  *
  * <p>Once the module lets go, your player turns back onto the view, through the same simulated mouse movement at a
  * base speed picked at random for each catch-up plus your own camera movement at the time ({@link HeldViewSync}), and

@@ -1,6 +1,7 @@
 package dev.erebus.client.module.combat;
 
 import dev.erebus.client.input.HeldView;
+import dev.erebus.client.input.HeldViewKeys;
 import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
 import dev.erebus.client.input.Jitter;
@@ -699,8 +700,11 @@ public final class AutoPearlCatch extends Module {
             return null;
         }
         var o = mc.options;
-        double forward = (o.keyUp.isDown() ? 1 : 0) - (o.keyDown.isDown() ? 1 : 0);
-        double strafe = (o.keyLeft.isDown() ? 1 : 0) - (o.keyRight.isDown() ? 1 : 0);
+        // the keys as the game will read them: translated while Keep view holds the screen (HeldViewKeys)
+        int[] keys = HeldViewKeys.effective(p, (o.keyUp.isDown() ? 1 : 0) - (o.keyDown.isDown() ? 1 : 0),
+                (o.keyLeft.isDown() ? 1 : 0) - (o.keyRight.isDown() ? 1 : 0));
+        double forward = keys[0];
+        double strafe = keys[1];
         boolean slow = p.isMovingSlowly();
         double scale = slow ? p.getAttributeValue(Attributes.SNEAKING_SPEED) : 1;
         boolean sprinting = p.isSprinting();
@@ -722,7 +726,7 @@ public final class AutoPearlCatch extends Module {
         double jumpPower = p.getAttributeValue(Attributes.JUMP_STRENGTH) * jumpFactor + p.getJumpBoostPower();
         double gravity = p.getGravity();
         if (p.hasEffect(MobEffects.SLOW_FALLING) && p.getDeltaMovement().y <= 0) gravity = Math.min(gravity, 0.01);
-        // the keys go by the player's own yaw, even while Keep view holds the screen: the server moves you by that one
+        // the keys turn by the player's own yaw, even while Keep view holds the screen: the server moves you by that one
         return new SelfMotion.Input(forward, strafe, scale, p.getYRot(), speed,
                 sprinting ? 0.026 : 0.02, friction, o.keyJump.isDown(), sprinting, jumpPower, gravity);
     }
