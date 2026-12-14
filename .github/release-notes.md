@@ -2,7 +2,7 @@ Erebus for Minecraft **1.21.11** (Fabric).
 
 **Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11. Requires Fabric Loader 0.20+ and Java 21. Open the dashboard with Right Shift.
 
-### Next
+### New in 0.9.41
 - **Keep view walks where you look again, without rubberbanding.** While Keep view holds your screen (Block Clutch, Auto Pearl Catch, Crystal Aura), your movement keys are translated: the game reads, and sends the server, the one of the eight key combinations that walks your player closest to where you look on screen. The movement is ordinary keys at your player's real rotation, so an anticheat sees nothing to pull you back for. The walk is within 22.5° of the way you mean, exact at multiples of 45°, and a translation without a forward key walks instead of sprinting. On a Grim server with 120 ms of lag, 6 of 6 jumps into the void were caught with Keep view on and no pull-back, and W given back after the landing walked on along the bridge instead of back the way your player faced.
 
 ### New in 0.9.40
