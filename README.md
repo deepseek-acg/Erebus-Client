@@ -487,14 +487,11 @@ Every turn is shown on your screen, with one exception you choose: **Keep view**
 and Crystal Aura (off by default) keeps your screen on your own view while your player turns for the throws, the
 blocks or the crystal spots (`input/HeldView`, `mixin/HeldViewCameraMixin`). The turn itself is the same simulated
 mouse movement, and the server sees the same packets; only your screen doesn't show it. While the view is held your
-keys go by it, not by your player's turned body: W walks where you look, and a sprint jump or sprint-swimming's up
-and down follow (`input/HeldViewMove`, `mixin/HeldViewMoveMixin`, `mixin/HeldViewJumpMixin`, `mixin/HeldViewSwimMixin`).
-When the module lets go, your player turns back onto your view at a base pace picked at random for each hold, plus
-your own mouse movement, so it keeps up with your hand and cannot pass your view (`input/HeldViewSync`). One more
-turn stays with you: a jump of your own into the void with a movement key held keeps your view for that catch even
-with **Keep view** off, so the held key keeps pushing where you look while your player turns to place; if that arc
-can't be caught it lets the key go, and if letting go lands you back it only holds the key (see Block
-Clutch).
+keys still go by your player, not by the screen: the server moves you by the rotation it is sent, and an anticheat
+that replays your movement (Grim and the like) pulls you back for any step that doesn't match it, so W walks the way
+your player faces until the two meet again. When the module lets go, your player turns back onto your view at a base
+pace picked at random for each hold, plus your own mouse movement, so it keeps up with your hand and cannot pass
+your view (`input/HeldViewSync`). With **Keep view** off, nothing holds your screen.
 
 The anchor and crystal modules turn the camera, so before clicking they predict the crosshair with
 the same raycast the game uses (`input/Crosshair`) and pick a point on the block face that the
@@ -760,7 +757,7 @@ by default, the high end easing to the low end); **Switch back to pearl**
   closer than that, or still in the air from the knock-up, it goes back to your own slot instead.
 
 **Keep view** (off). Your screen stays where you look while the aura works a spot and turns your player to it, and
-your mouse keeps turning your view; your keys walk where you look (`input/HeldView`, `input/HeldViewMove`). When it
+your mouse keeps turning your view; your keys walk the way your player faces, as the server moves you (`input/HeldView`). When it
 lets go of the spot, your player turns back onto your view at a base pace picked at random for each hold, plus
 your own mouse movement (not **Turn speed**), so the two always meet and your view cannot get away from it. Yield to
 mouse counts a flick on your screen, so flicking away from the spot still makes it let go. Your own clicks still go
@@ -2300,9 +2297,9 @@ it under where you're flying, before you're below it.
   arc your held key makes can be caught, it is planned at take-off, with the whole jump to place its blocks, so it can
   put a run under you rather than a block at the last tick. If that arc cannot be caught within **Max blocks**, the jump
   is not cut: it goes on with the keys you hold and keeps the momentum you jumped with; the catch is planned for that
-  jump, and on the first tick in the air the key is let go, catching the shorter arc. The view stays
-  where you look for that catch (even with **Keep view** off), so the key goes on pushing the way you look while your
-  player turns to place. If even the shorter arc would land you back on the bridge, it only holds the key back until you
+  jump, and on the first tick in the air the key is let go, catching the shorter arc. A jump with a movement key held
+  is always caught this way: once your player turns to place, a held key would push the way your player faces, not
+  where you look. If even the shorter arc would land you back on the bridge, it only holds the key back until you
   land, and no blocks go down. If the jump key is
   missed (a buffered jump, a key a tick late), the first tick in the air gives the motion the game really left: 0.3332
   up, after the 0.42 impulse is spent. The catch starts from that when the arc would come down in the void. It only
@@ -2351,10 +2348,9 @@ it under where you're flying, before you're below it.
   player turns back onto your view at a base pace picked at random for each hold, plus your own mouse movement (not
   **Turn speed**), and the two join up again, in place of **Look back**; meanwhile your mouse turns both, so the gap
   only closes. If another module takes the camera, or the catch-up can't finish within 2 seconds, your screen jumps to
-  your player's rotation. The server still sees every turn, as usual: only your screen doesn't show it. Your keys go
-  by your view meanwhile, so W walks where you look and a sprint jump follows; your clicks still go where your player
-  faces. A jump of your own with a movement key held keeps the view for that catch, even with Keep view off, so the key
-  and the jump's boost keep their way; if the catch lets the key go, the view stays until the catch ends. If another
+  your player's rotation. The server still sees every turn, as usual: only your screen doesn't show it. Your keys and
+  clicks still go where your player faces meanwhile, the way the server moves you, so a key given back before the two
+  meet walks that way (an anticheat would pull you back for walking where the screen looks). If another
   module already holds your view, it is used as it is and not taken from that module. In a test with it on, plain hits were caught 2 of 2 and sprint-jumps into the void 3 of 3
   (the screen stayed facing forward through the half turn to place), and your player turned back onto your view after
   the catch.

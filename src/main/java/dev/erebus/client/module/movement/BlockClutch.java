@@ -116,9 +116,9 @@ public final class BlockClutch extends Module {
     private boolean turned;
     private boolean released;
     private boolean useHeldBack;
-    /** This catch is a jump of your own with a movement key held: the view is kept so the key keeps its way. */
+    /** This catch is a jump of your own with a movement key held: the keys stay down for the jump tick only. */
     private boolean heldJump;
-    /** The view is kept for this catch: a held jump, Keep view, or a released take-off that must not be aimed first. */
+    /** The view is kept for this catch: Keep view is on. */
     private boolean viewKept;
     /** The catch is on the arc the keys make once they are let go: they go up now, whatever Let go says. */
     private boolean releasedArc;
@@ -350,7 +350,7 @@ public final class BlockClutch extends Module {
         else if (keepView.get() || viewKept) {
             if (viewOwned && HeldView.engaged() && HeldView.owner() != this) {
                 // another module took the view: use its view as it is, do not fight for it or stop the catch (the keys
-                // and the planner already go by HeldView.moveYaw, so they follow whichever view is held)
+                // and the planner go by the player's own yaw, whichever view is held)
                 if (DEBUG) LOG.info("Block Clutch: view taken by {}, using it", HeldView.owner());
                 viewOwned = false;
             }
@@ -505,12 +505,14 @@ public final class BlockClutch extends Module {
             why = null;
             return;
         }
-        // a jump seen while a movement key is held: the danger was judged on the arc the key makes, so the plan must be
-        // that arc too; the view is kept for the catch so the key goes on pushing the way the player looks
+        // a jump seen while a movement key is held: the danger was judged on the arc the key makes. That arc is never
+        // the one planned: once the aim turns the body, a held key pushes the way the body faces (the server moves you
+        // by your rotation, so the keys cannot follow the screen without an anticheat pulling you back), so the key is
+        // kept for the jump tick only and the coast after it is caught
         boolean heldLeap = leap && (held(mc.options.keyUp, mc.options.keyDown) != 0
                 || held(mc.options.keyLeft, mc.options.keyRight) != 0);
         // the plan is for the flight it will steer: once it starts, the movement keys are let go (a held jump keeps its
-        // keys, since letting go would change the arc the blocks are for)
+        // keys for the jump tick, which the jump's own push and momentum need)
         BridgeMath.Body planned = BridgeMath.catchBody(body, letGo.get(), heldJump || heldLeap);
         // your own fall: yours to stop while steering back still can, unless the catch has to start now or never
         // crouched on the ground (or Auto Bridge working the crouch key), vanilla's edge back-off keeps you on: the
@@ -526,8 +528,8 @@ public final class BlockClutch extends Module {
         boolean voidBelow = !flight.lands() || flight.at(flight.land())[1] < mc.level.getMinY();
         double okFall = p.getAttributeValue(Attributes.SAFE_FALL_DISTANCE) + 1;
         // with no block in the hotbar the keys-only save below is still possible: it needs no block
-        BridgeMath.Plan plan = slot < 0 ? null : BridgeMath.plan(planned, world, this::turnTicks,
-                maxBlocks.get().intValue(), okFall, p.blockInteractionRange(), HORIZON, FLIGHT,
+        BridgeMath.Plan plan = slot < 0 || heldLeap || heldJump ? null : BridgeMath.plan(planned, world,
+                this::turnTicks, maxBlocks.get().intValue(), okFall, p.blockInteractionRange(), HORIZON, FLIGHT,
                 spare.get() && spares == 0, takeOffY);
         boolean releasedTakeoff = false;
         if (plan == null && heldLeap && p.onGround()) {
@@ -569,9 +571,8 @@ public final class BlockClutch extends Module {
                 startHeldBack();
                 return;
             }
-            // the jump's 0.2 boost and the aim both follow the view: keep it so neither turns the body before the
-            // jump tick, which would carry the player a different way than the released arc is planned for. Set only
-            // once the hands are claimed, so a refused claim does not leave the next catch on the released arc.
+            // the catch goes on along the released arc. Set only once the hands are claimed, so a refused claim does
+            // not leave the next catch on the released arc.
             releasedTakeoff = plan != null;
         }
         if (plan == null) {
@@ -605,10 +606,7 @@ public final class BlockClutch extends Module {
             if (!claim(voidBelow || flight.fall() >= p.getHealth() + p.getAbsorptionAmount())) return;
             ownCatch = own;
             heldJump = heldLeap;
-            if (releasedTakeoff) {
-                viewKept = true;
-                releasedArc = true;
-            }
+            if (releasedTakeoff) releasedArc = true;
             start(p);
             BridgeMath.Step first = plan.first();
             int turn = turnTicks(first.sx(), first.sy(), first.sz(), first.face());
@@ -680,8 +678,8 @@ public final class BlockClutch extends Module {
         double len = Math.sqrt(mv.x * mv.x + mv.y * mv.y);
         if (len < 1.0E-4) return new double[2];
         double sx = mv.x / Math.max(1, len) * speed, sz = mv.y / Math.max(1, len) * speed;
-        // a held view is where the player looks: the keys go by it, not by the yaw the aim turned their body to
-        float rad = HeldView.moveYaw(p.getYRot()) * Mth.DEG_TO_RAD;
+        // the player's own yaw, even under a held view: the server moves you by that one (Entity.moveRelative)
+        float rad = p.getYRot() * Mth.DEG_TO_RAD;
         double sin = Mth.sin(rad), cos = Mth.cos(rad);
         return new double[]{sx * cos - sz * sin, sz * cos + sx * sin};
     }
@@ -711,7 +709,7 @@ public final class BlockClutch extends Module {
         startPitch = p.getXRot();
         turned = false;
         handsLost = 0;
-        viewKept = viewKept || keepView.get() || heldJump;
+        viewKept = viewKept || keepView.get();
         if (viewKept) {
             if (HeldView.engaged() && HeldView.owner() != this) {
                 viewOwned = false; // use the view another module holds as it is: do not take it from them
@@ -874,7 +872,7 @@ public final class BlockClutch extends Module {
 
     /**
      * The body at the take-off of the jump the player is about to make: the game's jump power up, the keys they hold
-     * pushing at the ground's speed on that tick and the air's after, and a sprint's boost along the view.
+     * pushing at the ground's speed on that tick and the air's after, and a sprint's boost along the player's yaw.
      */
     private BridgeMath.Body jumpBody(LocalPlayer p, BridgeMath.Body b, double power) {
         var o = mc.options;
@@ -882,8 +880,8 @@ public final class BlockClutch extends Module {
         // the sneak key this tick, not p.isMovingSlowly() (the previous tick's crouch): the bridge guard let go of
         // crouch on the jump tick, and the forecast would then come up 0.3x short and place the blocks too close
         double slow = InputSim.sneakKeyDown() ? p.getAttributeValue(Attributes.SNEAKING_SPEED) : 1;
-        // a sprint jump's 0.2 boost follows the held view too (HeldViewJumpMixin)
-        return BridgeMath.jump(b, forward, strafe, HeldView.moveYaw(p.getYRot()), p.isSprinting(), Edges.groundSpeed(p) * slow,
+        // a sprint jump's 0.2 boost goes along the player's own yaw (LivingEntity.jumpFromGround)
+        return BridgeMath.jump(b, forward, strafe, p.getYRot(), p.isSprinting(), Edges.groundSpeed(p) * slow,
                 p.isSprinting() ? 0.026 : 0.02, power);
     }
 
@@ -929,8 +927,8 @@ public final class BlockClutch extends Module {
     private BridgeMath.Body releasedJump(LocalPlayer p, BridgeMath.Body takeoff, double power) {
         if (!p.onGround()) return BridgeMath.coast(takeoff);
         double slow = InputSim.sneakKeyDown() ? p.getAttributeValue(Attributes.SNEAKING_SPEED) : 1;
-        // the sprint boost follows the held view (HeldViewJumpMixin), so the plan must use that yaw too
-        return BridgeMath.jump(takeoff, 0, 0, HeldView.moveYaw(p.getYRot()), p.isSprinting(), Edges.groundSpeed(p) * slow,
+        // the sprint boost goes along the player's own yaw (LivingEntity.jumpFromGround)
+        return BridgeMath.jump(takeoff, 0, 0, p.getYRot(), p.isSprinting(), Edges.groundSpeed(p) * slow,
                 p.isSprinting() ? 0.026 : 0.02, power);
     }
 

@@ -722,8 +722,8 @@ public final class AutoPearlCatch extends Module {
         double jumpPower = p.getAttributeValue(Attributes.JUMP_STRENGTH) * jumpFactor + p.getJumpBoostPower();
         double gravity = p.getGravity();
         if (p.hasEffect(MobEffects.SLOW_FALLING) && p.getDeltaMovement().y <= 0) gravity = Math.min(gravity, 0.01);
-        // with Keep view the keys go by the held view, sprint boost too (HeldViewMove), so the prediction must as well
-        return new SelfMotion.Input(forward, strafe, scale, HeldView.moveYaw(p.getYRot()), speed,
+        // the keys go by the player's own yaw, even while Keep view holds the screen: the server moves you by that one
+        return new SelfMotion.Input(forward, strafe, scale, p.getYRot(), speed,
                 sprinting ? 0.026 : 0.02, friction, o.keyJump.isDown(), sprinting, jumpPower, gravity);
     }
 

@@ -17,11 +17,9 @@ import java.util.concurrent.ThreadLocalRandom;
  * exactly the packets the game builds for any camera turn, and nothing is written to the rotation directly. It is a
  * hidden turn all the same, which is why it is an option and off by default.
  *
- * <p>While the view is held, your movement keys go by the view, not by your player: the game turns them by your
- * player's yaw, so {@link HeldViewMove} gives the mixins the view's yaw instead, and a sprint jump and
- * sprint-swimming's up and down follow the view too ({@code HeldViewMoveMixin}, {@code HeldViewJumpMixin},
- * {@code HeldViewSwimMixin}). W walks where you look whatever way your player was turned to aim, and the same holds
- * during the catch-up, so nothing changes the moment the two meet.
+ * <p>Your movement keys go by your player, not by the view, while it is held: the server moves you by the rotation it
+ * is sent, and an anticheat that replays your movement (Grim and the like) pulls you back for any step that doesn't
+ * match it. So W walks the way your player faces, which during a hold can differ from the screen.
  *
  * <p>Once the module lets go, your player turns back onto the view, through the same simulated mouse movement at a
  * base speed picked at random for each catch-up plus your own camera movement at the time ({@link HeldViewSync}), and
@@ -111,19 +109,6 @@ public final class HeldView {
 
     public static float yaw() {
         return viewYaw;
-    }
-
-    /**
-     * The yaw your movement keys go by: the held view's while one is held, your player's otherwise. Also during the
-     * catch-up, so the keys don't change direction when your player and the view meet.
-     */
-    public static float moveYaw(float playerYaw) {
-        return moveYaw(playerYaw, state);
-    }
-
-    /** The keys' yaw in a given state: HELD and SYNCING go by the view, OFF by the player. For tests. */
-    static float moveYaw(float playerYaw, State s) {
-        return HeldViewMove.yaw(playerYaw, viewYaw, s != State.OFF);
     }
 
     public static float pitch() {
