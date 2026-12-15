@@ -84,10 +84,10 @@ public final class ClientPage extends Page {
         py = screen.paneHeader(pane, px, py, pw, "Client", null, null, null);
 
         py = SettingsBuilder.section(pane, "Sides", px, py, pw);
-        py = screen.paragraph(pane, px, py, pw, "Erebus has two sides. The modern side is the whole client. The legacy side is "
-                + "the 1.8 one: a square dashboard with its own look, and combat that fits a server without the attack cooldown. "
-                + "Movement, render, player, world and basefinding are the same modules on both. Switch with the Legacy mode "
-                + "button under Client in the sidebar; a short cinematic carries the window between them.");
+        py = screen.paragraph(pane, px, py, pw, "Erebus has two sides. The modern side has every module. The legacy "
+                + "side is built for 1.8 servers: a square dashboard and combat without an attack cooldown. Movement, render, "
+                + "player, world and basefinding modules work the same on both sides. Switch with the Legacy mode button under "
+                + "Client.");
 
         py = SettingsBuilder.section(pane, "Interface", px, py, pw);
         py = SettingsBuilder.build(pane, Erebus.client().interfaceSettings(), px, py, pw, DashboardScreen.W, DashboardScreen.H, screen::rebuild);
@@ -95,31 +95,29 @@ public final class ClientPage extends Page {
 
         py = SettingsBuilder.section(pane, "Messages", px, py, pw);
         py = SettingsBuilder.build(pane, Erebus.client().messageSettings(), px, py, pw, DashboardScreen.W, DashboardScreen.H, screen::rebuild);
-        py = screen.paragraph(pane, px, py + 2, pw, "Everything the modules tell you shows as a notification and is kept on the "
-                + "Messages page, with buttons to copy coordinates or a seed.");
+        py = screen.paragraph(pane, px, py + 2, pw, "Module messages appear as notifications and stay on the Messages page, "
+                + "with buttons to copy coordinates or a seed.");
 
         py = SettingsBuilder.section(pane, "World tags", px, py, pw);
         py = SettingsBuilder.build(pane, Erebus.client().tagSettings(), px, py, pw, DashboardScreen.W, DashboardScreen.H, screen::rebuild);
-        py = screen.paragraph(pane, px, py + 2, pw, "The labels over finds, lit areas, activity, players and waypoints. Modules that "
-                + "draw them have their own Tag size too, to make one module's tags smaller than the rest.");
+        py = screen.paragraph(pane, px, py + 2, pw, "Labels over finds, lit areas, activity, players and waypoints. Modules "
+                + "that draw them also have their own Tag size.");
 
         py = SettingsBuilder.section(pane, "Camera style", px, py + 8, pw);
         py = SettingsBuilder.row(pane, Erebus.client().cameraStyle, px, py, pw, DashboardScreen.W, DashboardScreen.H, screen::rebuild);
-        py = screen.paragraph(pane, px, py + 2, pw, "Record your own mouse for a few seconds and every module's turn through it "
-                + "takes your shape: how quickly the flick gets going, how far it bows, how often it overshoots. Aim Assist adds its "
-                + "pull in the game's own mouse handling, so it is left as it is. The turn speed range you set "
-                + "for a module is kept, and the style only shapes the path between its two ends. Only your mouse movement is "
-                + "read, never names, chat or coordinates, and the profile stays on this computer in config/erebus/camera.json: it "
-                + "is personal, so Share settings leaves it out.");
+        py = screen.paragraph(pane, px, py + 2, pw, "Record your mouse for a few seconds and modules will shape their turns "
+                + "like yours: how quickly a flick starts, how far it curves and how often it overshoots. Each module keeps its "
+                + "turn speed range. The style only changes the path between its two ends. Aim Assist works through your mouse "
+                + "input, so it is unaffected. Only mouse movement is read, never names, chat or coordinates. The profile stays "
+                + "in config/erebus/camera.json on this computer and is left out of Share settings.");
         py = cameraRecording(pane, px, py, pw);
 
         py = SettingsBuilder.section(pane, "Timing", px, py + 8, pw);
         py = SettingsBuilder.build(pane, Erebus.client().timingSettings(), px, py, pw, DashboardScreen.W, DashboardScreen.H, screen::rebuild);
-        py = screen.paragraph(pane, px, py + 2, pw, "Every module's and macro's delays, reactions and pauses go through this: "
-                + "the time is taken in milliseconds, a little Gaussian noise is added, and the tick that moment falls in is "
-                + "used, so a 3-tick delay is sometimes 2 or 4 and still 3 on average. A delay set to 0 (the same tick) stays "
-                + "0, and one of a tick or more never drops to 0. In an open inventory a module's cursor moves and key presses "
-                + "go out at a random point between ticks, still in their order and before the next tick.");
+        py = screen.paragraph(pane, px, py + 2, pw, "Every module and macro delay, reaction and pause passes through "
+                + "this. Small Gaussian noise is added below one tick, so a 3-tick delay is sometimes 2 or 4 but stays at 3 on "
+                + "average. A delay of 0 stays 0, and a delay of one tick or more never drops to 0. Inventory clicks and cursor "
+                + "moves also fall at random points between ticks, in order and before the next tick.");
 
         py = SettingsBuilder.section(pane, "Keybinds", px, py, pw);
         for (Object[] kb : new Object[][]{{"Open menu", Erebus.menuKey()}, {"Open map", Erebus.mapKey()}}) {
@@ -160,8 +158,7 @@ public final class ClientPage extends Page {
     private void record() {
         if (!CameraRecorder.recording()) {
             CameraRecorder.start();
-            Notifications.info("Camera style", "Recording. Turn the camera the way you normally do, then come back and "
-                    + "press Stop and build.");
+            Notifications.info("Camera style", "Recording. Turn the camera as you normally would, then return and press Stop and build.");
             screen.rebuild();
             return;
         }
@@ -170,14 +167,14 @@ public final class ClientPage extends Page {
         Optional<CameraProfile> built = CameraStyle.learn(frames);
         if (built.isEmpty()) {
             // the frames are dropped and the style that was already there stays: a bad take never replaces a good one
-            Notifications.message("Camera style", "Not enough of your own movement in that recording: turn the camera a "
-                    + "few times the way you do in a fight, then stop.", Notifications.Kind.WARNING);
+            Notifications.message("Camera style", "Not enough movement in that recording. Turn the camera a few times like "
+                    + "you would in a fight, then stop.", Notifications.Kind.WARNING);
         } else {
             CameraProfile p = built.get();
             Erebus.config().saveCamera();
             Erebus.client().cameraStyle.set("Recorded");
             Notifications.message("Camera style", "Saved " + p.flicks() + " flicks and " + p.tracking()
-                    + " tracking turns from " + p.segments() + " turns. Every module now turns through the mouse in that shape.",
+                    + " tracking turns from " + p.segments() + " turns. Modules now use this turn shape.",
                     Notifications.Kind.SUCCESS);
         }
         screen.rebuild();
@@ -188,7 +185,7 @@ public final class ClientPage extends Page {
         CameraStyle.forget();
         Erebus.client().cameraStyle.set("Off");
         Erebus.config().saveCamera();
-        Notifications.success("Camera style", "Recording deleted; the camera is back to each module's own settings.");
+        Notifications.success("Camera style", "Recording deleted. Modules are back to their own camera settings.");
         screen.rebuild();
     }
 }

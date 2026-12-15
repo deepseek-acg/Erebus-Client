@@ -26,7 +26,7 @@ import java.util.Set;
  *
  * <p>Switching to a set turns its modules on and turns off the modules that only other sets use. A module no set lists
  * is never touched, so a render or world module stays as the player left it unless they put it in a set. One-shot
- * modules (Auto Safe Anchor, Auto Pearl, Auto Pearl Catch) run when turned on, so they can't be part of a set.
+ * modules (Safe Anchor, Auto Pearl, Pearl Catch) run when turned on, so they can't be part of a set.
  *
  * <p>Auto detect only acts when the kit it sees changes (a duel's kit handed out, items swapped for another gamemode),
  * and only once the new kit has stayed the same for {@link #SETTLE_TICKS}. A set picked by hand is kept until then, so
@@ -44,11 +44,11 @@ public final class ModuleSets {
     private static final int SCAN_EVERY = 5;
 
     public static final BoolSetting AUTO_DETECT = new BoolSetting("Auto detect",
-            "Switches to the set whose kit items match what you carry (inventory, hotbar, offhand and armour), when your kit "
-            + "changes: a duel's kit handed out, or swapping items for another gamemode. A set you pick yourself is kept "
-            + "until your kit changes again.", true);
+            "Switches to the set whose kit items best match what you carry in your inventory, hotbar, offhand and armor. "
+            + "Works when a duel kit is handed out or you swap items for another gamemode. A set you pick yourself stays "
+            + "active until your kit changes again.", true);
     public static final KeybindSetting CYCLE_KEY = new KeybindSetting("Cycle key",
-            "Switches to the next set in the list each press, from anywhere in the game.", KeybindSetting.NONE);
+            "Switches to the next set in the list each time you press it.", KeybindSetting.NONE);
 
     private static final List<ModuleSet> SETS = new ArrayList<>();
     private static String active;
@@ -142,7 +142,7 @@ public final class ModuleSets {
     /** Switches to the next set in the list (the first when none is active). */
     public static void cycle() {
         if (SETS.isEmpty()) {
-            Notifications.info("Module sets", "There are no sets: add one on the Module Sets page.");
+            Notifications.info("Module sets", "No sets yet. Add one on the Module Sets page.");
             return;
         }
         int i = SETS.indexOf(active());

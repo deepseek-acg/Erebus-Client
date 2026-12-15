@@ -45,7 +45,7 @@ import java.util.Map;
  * <p>A held click doesn't reach the game's attack step, the same as if you hadn't clicked: no attack is sent. With
  * Buffer click on, the last held click goes out the moment the hold ends, at the opponent it was made on, so a click
  * made a tick early isn't lost and can't land on someone else. It covers every attack click, yours and Trigger Bot's,
- * Auto Clicker's and Auto P Crit's; Trigger Bot also asks it first, so it waits instead of spending a click. Spear
+ * Auto Clicker's and Auto P-Crit's; Trigger Bot also asks it first, so it waits instead of spending a click. Spear
  * stabs aren't held (their knockback lands even into a hurt window). A held streak never lasts longer than Max hold,
  * so you can't be left unable to hit (except a 1.8 hurt-window hold, which ends with the window).
  */
@@ -104,53 +104,39 @@ public final class HitSelect extends Module {
     private int bufferedTarget = -1;
 
     public HitSelect() {
-        super("Hit Select", "Holds back attack clicks that would be wasted: a hit into the hurt window your own last hit opened (the "
-                + "server ignores an equal hit, so the click does nothing) or, on the modern side, a weak, uncharged hit. Optionally waits for the opponent "
-                + "to swing first in a new trade so yours is the counter, or for the sprint to come back so the next hit is a "
-                + "sprint hit. Covers your clicks and the other combat modules'; a held click is not made (on the 1.8 side it "
-                + "still swings your arm), and can go out as soon as the hold ends.", Category.COMBAT);
+        super("Hit Select", "Holds back attack clicks that would be wasted, such as hits into your own hurt window or "
+                + "uncharged hits. Optionally waits for the opponent's hit or for sprint before swinging.", Category.COMBAT);
         group("Wasted hits");
-        skipHurt = add(new BoolSetting("Skip hurt targets", "Hold a hit while the opponent is still in the hurt window your own full hit "
-                + "opened. The server ignores an equal hit there, so the click does nothing; on 1.9+ it also spends your "
-                + "charge. A window from fire, a fall or a weak hit isn't held: a full hit still lands into it.", true));
-        swingHeld = add(new BoolSetting("Swing held clicks", "On the 1.8 side a held click still swings your arm on your "
-                + "screen (and sends the arm animation, the same as a click that misses), so a fast click stream keeps its "
-                + "rhythm and the hold never feels dead. No attack goes out.", true).visibleWhen(LegacyMode::active));
-        releaseEarly = add(new NumberSetting("Release early", "Let the hit go this many ticks before the window looks over. 0 is exact "
-                + "with Count your ping on; raise it if your hits still come out a tick late.", 0, 0, 5, 1).unit(" ticks")
-                .visibleWhen(skipHurt::get));
-        countPing = add(new BoolSetting("Count your ping", "You see their hurt window late and your click reaches the server late: "
-                + "release the hit earlier by your ping, so it lands as the window ends on the server. On the 1.8 side the "
-                + "round trip is measured from your own actions and rounded down: a click a tick early does nothing, one a "
-                + "tick late still lands. Elsewhere it is the tab-list ping, which the server updates only now and then.", true)
-                .visibleWhen(skipHurt::get));
-        minCharge = add(new NumberSetting("Min charge", "Hold a hit until the weapon is charged at least this much. 0 turns it off; "
-                + "hidden on the legacy side, since there is no charge there.", 0, 0, 100, 5).unit("%")
-                .visibleWhen(() -> !LegacyMode.active()));
+        skipHurt = add(new BoolSetting("Skip hurt targets", "Hold hits while the target is still in the hurt window your last full "
+                + "hit opened. A full hit would be ignored there. Other hurt sources are not held.", true));
+        swingHeld = add(new BoolSetting("Swing held clicks", "In 1.8, a held click still swings your arm so fast clicking keeps "
+                + "its rhythm.", true).visibleWhen(LegacyMode::active));
+        releaseEarly = add(new NumberSetting("Release early", "Release the hit this many ticks before the server's hurt window "
+                + "ends.", 0, 0, 5, 1).unit(" ticks").visibleWhen(skipHurt::get));
+        countPing = add(new BoolSetting("Count your ping", "Adjust the release for your ping so the hit lands as the window "
+                + "ends on the server.", true).visibleWhen(skipHurt::get));
+        minCharge = add(new NumberSetting("Min charge", "Hold hits until the weapon is at least this charged. 0 disables it.",
+                0, 0, 100, 5).unit("%").visibleWhen(() -> !LegacyMode.active()));
         group("Counter");
-        letThemFirst = add(new BoolSetting("Let them hit first", "When a new trade starts (nobody hit for a moment), hold your first hit "
-                + "until they hit you, so yours is the counter. Only while they're close and facing you.", false));
-        counterWait = add(new NumberSetting("Counter wait", "Longest to wait for their hit before swinging anyway, counted from the "
-                + "first held click of the trade.", 600, 100, 2000, 50).unit(" ms").visibleWhen(letThemFirst::get));
-        counterRange = add(new NumberSetting("Counter range", "Only wait for their hit while they're this close (their reach is 3, plus "
-                + "a step).", 3.6, 2, 6, 0.1).unit(" blocks").visibleWhen(letThemFirst::get));
+        letThemFirst = add(new BoolSetting("Let them hit first", "In a new trade, wait for the opponent to hit first so your hit "
+                + "is the counter.", false));
+        counterWait = add(new NumberSetting("Counter wait", "Maximum time to wait for their hit before swinging anyway.",
+                600, 100, 2000, 50).unit(" ms").visibleWhen(letThemFirst::get));
+        counterRange = add(new NumberSetting("Counter range", "Only wait for the opponent's hit while they are this close.",
+                3.6, 2, 6, 0.1).unit(" blocks").visibleWhen(letThemFirst::get));
         group("Timing");
-        sprintHits = add(new BoolSetting("Wait for sprint", "Hold a hit while you're actually moving forward on the ground and not "
-                + "sprinting: a sprint hit knocks back more than twice as far as a standing one, so a tick or two for the "
-                + "sprint to come back after your last hit beats the weak hit. It only waits while the sprint can come back "
-                + "(the sprint key or Auto Sprint is engaged, or your hit just reset it), so standing still never holds. "
-                + "Capped by Max hold; a crit never waits. Off: hit as soon as their hurt window allows.", false));
+        sprintHits = add(new BoolSetting("Wait for sprint", "Hold hits while moving forward and not sprinting until sprint returns, "
+                + "so the hit knocks back further.", false));
         group("Limits");
-        allowCrits = add(new BoolSetting("Always allow crits", "A charged falling crit goes out whatever else would hold it, unless "
-                + "your last hit was a crit too (an equal hit into its window does nothing).", true));
-        buffer = add(new BoolSetting("Buffer click", "Remember the last held click and send it the moment the hold ends, at the same "
-                + "opponent, so a click made a tick too early still lands and can't reach anyone else. On the 1.8 side a click "
-                + "held for a hurt window is kept until the window ends (up to 600 ms), so its edge still gets it.", true));
-        bufferTime = add(new NumberSetting("Buffer time", "How long a held click is remembered.", 150, 50, 400, 10).unit(" ms")
+        allowCrits = add(new BoolSetting("Always allow crits", "Always allow charged falling crits, unless your previous hit was "
+                + "also a crit.", true));
+        buffer = add(new BoolSetting("Buffer click", "Send the last held click as soon as the hold ends, at the same target.",
+                true));
+        bufferTime = add(new NumberSetting("Buffer time", "How long a held click stays buffered.", 150, 50, 400, 10).unit(" ms")
                 .visibleWhen(buffer::get));
-        maxHold = add(new NumberSetting("Max hold", "The longest a streak of held clicks lasts before the next one goes through anyway, so "
-                + "you're never left unable to hit. Min charge isn't limited by it: the charge always comes.", 700, 100, 3000, 50).unit(" ms"));
-        playersOnly = add(new BoolSetting("Players only", "Only select hits on players; mobs are hit as you click.", true));
+        maxHold = add(new NumberSetting("Max hold", "Maximum time a click can be held before it goes out anyway. Min charge is "
+                + "not affected.", 700, 100, 3000, 50).unit(" ms"));
+        playersOnly = add(new BoolSetting("Players only", "Only manage hits on players. Mobs are hit normally.", true));
         instance = this;
     }
 

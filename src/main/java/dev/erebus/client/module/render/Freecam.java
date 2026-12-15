@@ -44,27 +44,28 @@ public final class Freecam extends Module {
     private boolean savedSmartCull = true;
 
     public Freecam() {
-        super("Freecam", "Fly the camera away from your player and look around while your player stays put. Client-side only.", Category.RENDER);
-        speed = add(new NumberSetting("Speed", "How fast the camera flies, in blocks per tick. Hold sprint to go 2.5x faster.", 1, 0.05, 10, 0.05));
-        freezePlayer = add(new BoolSetting("Freeze player", "Your movement keys only move the camera, so your player stands still. "
-                + "Off: your player keeps walking with the keys too.", true));
+        super("Freecam", "Detaches the camera so you can fly around and look at your surroundings while your player stays "
+                + "in place. Client-side only.", Category.RENDER);
+        speed = add(new NumberSetting("Speed", "Camera speed in blocks per tick. Hold sprint for 2.5x speed.", 1, 0.05, 10, 0.05));
+        freezePlayer = add(new BoolSetting("Freeze player", "Your movement keys move only the camera, leaving your player still. "
+                + "Off: your player also follows the keys.", true));
         disableOnDamage = add(new BoolSetting("Disable on damage", "Turn Freecam off when your player takes damage.", true));
-        keepEntities = add(new BoolSetting("Keep entities visible", "Mobs, players and items near your player stay drawn when the camera is far "
-                + "away from them.", true));
-        blockClicks = add(new BoolSetting("Block clicks", "Ignore attack and use clicks while the camera is out, so you don't hit or use "
-                + "whatever your real player happens to be looking at.", true));
-        hideHand = add(new BoolSetting("Hide hand", "Don't draw your hand and held item while the camera is out.", true));
+        keepEntities = add(new BoolSetting("Keep entities visible", "Keep nearby mobs, players and items visible even when the camera "
+                + "moves far from your player.", true));
+        blockClicks = add(new BoolSetting("Block clicks", "Ignore attack and use clicks while the camera is away, so you don't "
+                + "interact with what your real player is looking at.", true));
+        hideHand = add(new BoolSetting("Hide hand", "Hide your hand and held item while the camera is out.", true));
         group("Spectate");
-        spectate = add(new BoolSetting("Spectate mode", "Keep the camera inside what your client has loaded: it can't leave loaded chunks or "
-                + "your render distance, and it follows you if the server moves you.", false));
-        verticalSpeed = add(new NumberSetting("Vertical speed", "Camera speed when flying up or down in spectate mode, in blocks per tick.",
+        spectate = add(new BoolSetting("Spectate mode", "Keep the camera within loaded chunks and your render distance, and "
+                + "follow your player if the server moves you.", false));
+        verticalSpeed = add(new NumberSetting("Vertical speed", "Vertical camera speed in spectate mode, in blocks per tick.",
                 0.8, 0.05, 8, 0.05).visibleWhen(spectate::get));
-        unlimited = add(new BoolSetting("No distance limit", "No maximum distance from your player in spectate mode (it still stops at the "
-                + "edge of loaded chunks).", false).visibleWhen(spectate::get));
-        maxDistance = add(new NumberSetting("Max distance", "How far the camera may go from your player in spectate mode, in blocks. Also "
-                + "limited by your render distance.", 128, 16, 512, 8).visibleWhen(() -> spectate.get() && !unlimited.get()));
+        unlimited = add(new BoolSetting("No distance limit", "Remove the distance limit in spectate mode. The camera still stops at "
+                + "the edge of loaded chunks.", false).visibleWhen(spectate::get));
+        maxDistance = add(new NumberSetting("Max distance", "Maximum distance from your player in spectate mode, also limited by "
+                + "render distance.", 128, 16, 512, 8).visibleWhen(() -> spectate.get() && !unlimited.get()));
         instance = this;
-        addVisuals("While the camera is out, marks your body: a halo over it, brackets around it and a line back to it.");
+        addVisuals("Marks your body while the camera is away: a halo, brackets and a line back to it.");
         addTagSize();
     }
 

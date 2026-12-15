@@ -189,7 +189,7 @@ public final class MacroGraph extends Widget {
                 ui.rect(bx + NODE_W / 2, n.y + NODE_H / 2, 1, by - n.y - NODE_H / 2, wire);
                 if (n.step.steps.isEmpty()) {
                     ui.border(bx, by, NODE_W, NODE_H, 4, Colors.withAlpha(ui.theme.dim(), 0x80));
-                    ui.text(ui.ellipsize("drop steps here", NODE_W - 10), bx + 6, by + 8, ui.theme.dim());
+                    ui.text(ui.ellipsize("Drop steps here", NODE_W - 10), bx + 6, by + 8, ui.theme.dim());
                 } else if (n.step.kind == Step.Kind.LOOP) {
                     // a Repeat loops: from its last step back up the left edge to the Repeat
                     Node last = find(n.step.steps.get(n.step.steps.size() - 1));

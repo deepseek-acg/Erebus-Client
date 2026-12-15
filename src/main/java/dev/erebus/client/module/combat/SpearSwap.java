@@ -59,29 +59,26 @@ public final class SpearSwap extends Module {
     private String why;
 
     public SpearSwap() {
-        super("Spear Swap", "Hits with your weapon at a spear's reach: when your click would miss someone just past your "
-                + "weapon's reach, the game's crosshair pick is made with a spear from your hotbar, and your weapon's number "
-                + "key goes down in the same input step as the click. The hit keeps your weapon's damage, charge and "
-                + "enchantments. Also gives Auto Mace's smashes the spear's reach.", Category.COMBAT);
+        super("Spear Swap", "Extends your melee reach with a spear from your hotbar. When your click would miss just past "
+                + "your weapon's reach, the hit is made with the spear while keeping your weapon's damage and enchantments.",
+                Category.COMBAT);
         instance = this;
         group("Swap");
-        anyItem = add(new BoolSetting("Any item", "Swap for a click with anything in hand. Off: only with a sword, an axe, "
-                + "a mace or a trident.", false));
-        playersOnly = add(new BoolSetting("Players only", "Only for a click on a player. Off: mobs too.", false));
-        withMace = add(new BoolSetting("With Auto Mace", "Let Auto Mace's smash use the spear's reach the same way: the "
-                + "spear for the pick, then the mace's key and the click. Only for a fall that would otherwise miss: when "
-                + "the plain reach has them a tick or two later, the smash waits for it.", true));
+        anyItem = add(new BoolSetting("Any item", "Swap for a click with any item in hand, not just weapons.", false));
+        playersOnly = add(new BoolSetting("Players only", "Only swap for clicks on players.", false));
+        withMace = add(new BoolSetting("With Auto Mace", "Also let Auto Mace's smashes use spear reach when a normal smash "
+                + "would miss.", true));
     }
 
     @Override
     public String modernOnly() {
-        return "The spear is a 1.21 item: a 1.8 server has no spear to pick with.";
+        return "The spear needs 1.21, so there is nothing to pick with on a 1.8 server.";
     }
 
     @Override
     public String warning() {
-        return "It relies on the game picking your target with the item in hand before it handles the hotbar keys: a server "
-                + "that checks your reach strictly against the item you hit with may refuse these hits.";
+        return "This relies on the game picking your target with the spear before it handles hotbar keys. A server that "
+                + "checks reach strictly against the held item may reject these hits.";
     }
 
     @Override

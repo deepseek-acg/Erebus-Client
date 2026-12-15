@@ -102,31 +102,33 @@ public final class Trajectory extends Module {
     private final BoolSetting flying;
 
     public Trajectory() {
-        super("Trajectory", "Draws where the projectile in your hand will fly, following your view: bows, crossbows "
-                + "loaded with arrows (a Multishot fan drawn arrow by arrow), tridents, ender pearls, snowballs, eggs, "
-                + "potions, experience bottles and wind charges. The arc follows the shot to the impact (or as far as "
-                + "Length allows), highlights the box it will hit, and can also show other players' shots and where "
-                + "the projectiles already in the air are heading.", Category.RENDER);
+        super("Trajectories", "Shows the flight path of the projectile in your hand, including bows, crossbows, tridents, "
+                + "pearls, snowballs, eggs, potions, XP bottles and wind charges. The arc stops at the impact point and "
+                + "highlights what it will hit.", Category.RENDER);
         group("Line");
         color = add(new ColorSetting("Color", 0xFF7CE7FF));
         width = add(new NumberSetting("Line width", "Thickness of the arc.", 2, 0.5, 5, 0.5));
-        length = add(new NumberSetting("Length", "How many ticks of flight to draw (20 ticks = one second).", 100, 20, 200, 5)
+        length = add(new NumberSetting("Length", "How many ticks of flight to draw. 20 ticks is one second.", 100, 20, 200, 5)
                 .unit(" ticks"));
-        throughWalls = add(new BoolSetting("Through walls", "Draw the arc over blocks, so it stays visible anywhere.", true));
+        throughWalls = add(new BoolSetting("Through walls", "Draw the arc over blocks so it stays visible.", true));
         group("Impact");
-        impactMarker = add(new BoolSetting("Impact marker", "Mark where the projectile would land.", true));
-        entityHits = add(new BoolSetting("Entity hits", "Stop the arc at the first player or mob in the way, where they "
-                + "stand now, instead of at the block behind them.", true));
-        hitbox = add(new BoolSetting("Hitbox highlight", "Box whatever the shot would hit: the mob's own box, or the block "
-                + "face it lands on.", true));
+        impactMarker = add(new BoolSetting("Impact marker", "Mark the impact point.", true));
+        entityHits = add(new BoolSetting("Entity hits", "Stop the arc at the first player or mob in its path, where they are "
+                + "now, instead of the block behind them.", true));
+        hitbox = add(new BoolSetting("Hitbox highlight", "Outline what the shot will hit: the mob's hitbox or the block face.", true));
         group("When");
-        preview = add(new BoolSetting("Preview before ready", "While a bow, crossbow or trident is held but not drawn, "
-                + "loaded or thrown yet, show its full-strength arc, dimmed, so you can line the shot up early.", true));
+        preview = add(new BoolSetting("Preview before ready", "While a bow, crossbow or trident is held but not yet drawn, "
+                + "loaded or thrown, show its full-strength arc dimmed so you can line up early.", true));
         group("Others");
-        otherPlayers = add(new BoolSetting("Other players", "Draw every other player's shot too, dimmed: what they hold "
+        otherPlayers = add(new BoolSetting("Other players", "Also draw other players' shots, dimmed, showing what they hold "
                 + "and where they aim.", true));
-        flying = add(new BoolSetting("Projectiles in flight", "Draw where the arrows, pearls and other projectiles "
-                + "already in the air will fly next, from their own speed.", true));
+        flying = add(new BoolSetting("Projectiles in flight", "Draw the predicted path of projectiles already in the air "
+                + "from their current speed.", true));
+    }
+
+    @Override
+    public String[] formerNames() {
+        return new String[]{"Trajectory"};
     }
 
     @Override

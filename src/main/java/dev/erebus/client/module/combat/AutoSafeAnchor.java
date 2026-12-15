@@ -24,7 +24,7 @@ import net.minecraft.world.phys.HitResult;
  * has the hands.
  */
 public final class AutoSafeAnchor extends AnchorSequence {
-    /** The one Auto Safe Anchor, for the modules that yield to its held key. */
+    /** The one Safe Anchor, for the modules that yield to its held key. */
     private static AutoSafeAnchor instance;
     private final BoolSetting useExisting;
     private final BoolSetting spamWhileHeld;
@@ -41,23 +41,15 @@ public final class AutoSafeAnchor extends AnchorSequence {
     private String lastWarning;
 
     public AutoSafeAnchor() {
-        super("Auto Safe Anchor", "One press: places a respawn anchor where you look, charges it, shields the blast and detonates it. "
-                + "An anchor above you is detonated without a shield. Keep holding the key to spam anchors after the first: no "
-                + "shield, and Anti suicide is ignored. Done entirely with simulated mouse and key input, never with crafted packets.", Category.COMBAT);
+        super("Safe Anchor", "With one key press, places a respawn anchor where you look, charges it, shields the blast, and detonates it. Holding the key spams anchors after the first, without a shield or Anti suicide protection.", Category.COMBAT);
         group("General");
-        useExisting = add(new BoolSetting("Use existing", "If you look at an anchor that's already there, charge and detonate that one.", true));
-        spamWhileHeld = add(new BoolSetting("Spam while held", "Keep the keybind down and, after the first anchor, it places and blows "
-                + "up anchors back to back where you look, with no shield and Anti suicide ignored, until you let go. The "
-                + "first anchor of every press is shielded and checked, however long the key is down. The blasts can kill you.", true));
-        repeatWhileHeld = add(new BoolSetting("Repeat while held", "Keep running safe sequences (shielded, checked) while the keybind is held "
-                + "down, instead of one per press.", false).visibleWhen(() -> !spamWhileHeld.get()));
+        useExisting = add(new BoolSetting("Use existing", "If you look at an anchor that is already there, charge and detonate it.", true));
+        spamWhileHeld = add(new BoolSetting("Spam while held", "After the first anchor, keep placing and detonating anchors where you look while the key is held, with no shield and Anti suicide ignored. Every press starts with one shielded, checked anchor. The blasts can kill you.", true));
+        repeatWhileHeld = add(new BoolSetting("Repeat while held", "Run safe, shielded sequences continuously while the key is held instead of one per press.", false).visibleWhen(() -> !spamWhileHeld.get()));
         repeatDelay = add(new NumberSetting("Repeat delay", "Ticks between anchors while the key is held.", 2, 0, 40, 1)
                 .visibleWhen(() -> spamWhileHeld.get() || repeatWhileHeld.get()));
-        yieldToMouse = add(new BoolSetting("Yield to mouse", "Flick the mouse away from the spot and it lets go of it where "
-                + "it is: no more turning back to the anchor, and no look back afterwards, so your view stays where you "
-                + "moved it. With the key held, the next anchor goes where you look now.", true));
-        yieldAmount = add(new NumberSetting("Yield above", "How far you have to turn away from the spot (in 150 ms) for it "
-                + "to let go. Turning towards the spot never counts.", 20, 5, 90, 1).unit("°").visibleWhen(yieldToMouse::get));
+        yieldToMouse = add(new BoolSetting("Yield to mouse", "Flick away from the spot to release it immediately, with no look back. While the key is held, the next anchor goes where you look now.", true));
+        yieldAmount = add(new NumberSetting("Yield above", "How far you must turn away from the spot within 150 ms to release it. Turning toward the spot does not count.", 20, 5, 90, 1).unit("°").visibleWhen(yieldToMouse::get));
         addSequenceSettings();
         instance = this;
     }
@@ -74,6 +66,11 @@ public final class AutoSafeAnchor extends AnchorSequence {
         if (!a.isEnabled()) return false;
         if (a.spamming) return true;
         return a.keyHeld() && (a.spamWhileHeld.get() || a.repeatWhileHeld.get());
+    }
+
+    @Override
+    public String[] formerNames() {
+        return new String[]{"Auto Safe Anchor"};
     }
 
     @Override
@@ -216,7 +213,7 @@ public final class AutoSafeAnchor extends AnchorSequence {
     private void startFromLook() {
         HitResult look = Crosshair.current();
         if (!(look instanceof BlockHitResult hit) || hit.getType() != HitResult.Type.BLOCK) {
-            abort("you aren't looking at a block");
+            abort("you are not looking at a block");
             return;
         }
         BlockPos looked = hit.getBlockPos();

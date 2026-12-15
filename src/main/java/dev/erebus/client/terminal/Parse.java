@@ -194,7 +194,7 @@ public final class Parse {
         }
         for (String part : rangeParts(text)) {
             Double d = number(part);
-            if (d != null && (d < lo || d > hi)) return trim(d) + " is outside " + trim(lo) + " to " + trim(hi) + ", so it was kept inside.";
+            if (d != null && (d < lo || d > hi)) return trim(d) + " is outside " + trim(lo) + " to " + trim(hi) + ". Clamped to the allowed range.";
         }
         return null;
     }
@@ -208,10 +208,10 @@ public final class Parse {
     public static String kind(Setting<?> s) {
         if (s instanceof BoolSetting) return "on or off";
         if (s instanceof NumberSetting n) return "a number from " + trim(n.min) + " to " + trim(n.max);
-        if (s instanceof RangeSetting r) return "two numbers from " + trim(r.min) + " to " + trim(r.max) + " (low high)";
+        if (s instanceof RangeSetting r) return "two numbers from " + trim(r.min) + " to " + trim(r.max) + " (low then high)";
         if (s instanceof ModeSetting m) return "one of " + String.join(", ", m.modes);
         if (s instanceof ColorSetting) return "a color like #FF7457F5 or #7457F5";
-        if (s instanceof KeybindSetting) return "a key (R, F4, right shift...) or none";
+        if (s instanceof KeybindSetting) return "a key name like R, F4 or right shift, or none";
         if (s instanceof TextSetting t) return "text, up to " + t.maxLength + " characters";
         return "a value";
     }
@@ -227,23 +227,23 @@ public final class Parse {
     @SuppressWarnings({"unchecked", "rawtypes"})
     public static String set(Setting<?> s, String text, Function<String, Integer> key) {
         String v = text.strip();
-        if (v.isEmpty()) return "Give a value: " + kind(s) + ".";
+        if (v.isEmpty()) return "Enter a value: " + kind(s) + ".";
         if (s instanceof BoolSetting b) {
             Boolean on = v.equalsIgnoreCase("toggle") ? Boolean.valueOf(!b.get()) : bool(v);
-            if (on == null) return "\"" + v + "\" isn't on or off.";
+            if (on == null) return "\"" + v + "\" is not on or off.";
             b.set(on);
             return null;
         }
         if (s instanceof NumberSetting n) {
             Double d = number(v);
-            if (d == null) return "\"" + v + "\" isn't a number.";
+            if (d == null) return "\"" + v + "\" is not a number.";
             n.set(d);
             return null;
         }
         if (s instanceof RangeSetting r) {
             String[] parts = rangeParts(v);
             Double lo = number(parts[0]), hi = parts.length > 1 ? number(parts[1]) : lo;
-            if (lo == null || hi == null || parts.length > 2) return "Give two numbers, low and high (\"60 160\").";
+            if (lo == null || hi == null || parts.length > 2) return "Enter two numbers: low then high, such as 60 160.";
             r.set(new RangeSetting.Range(lo, hi));
             return null;
         }
@@ -258,19 +258,19 @@ public final class Parse {
                     }
                 }
             }
-            if (found == null) return "No mode \"" + v + "\": " + kind(s) + ".";
+            if (found == null) return "No mode \"" + v + "\". Expected " + kind(s) + ".";
             m.set(found);
             return null;
         }
         if (s instanceof ColorSetting c) {
             Integer col = Colors.parseHex(v);
-            if (col == null) return "\"" + v + "\" isn't a color: " + kind(s) + ".";
+            if (col == null) return "\"" + v + "\" is not a color. Expected " + kind(s) + ".";
             c.set(col);
             return null;
         }
         if (s instanceof KeybindSetting k) {
             Integer code = v.equalsIgnoreCase("none") ? Integer.valueOf(KeybindSetting.NONE) : key.apply(v);
-            if (code == null) return "\"" + v + "\" isn't a key name.";
+            if (code == null) return "\"" + v + "\" is not a key name.";
             k.set(code);
             return null;
         }
@@ -279,6 +279,6 @@ public final class Parse {
             ((Setting) t).set(unq);
             return null;
         }
-        return "This setting can't be set from the terminal.";
+        return "This setting cannot be changed from the terminal.";
     }
 }

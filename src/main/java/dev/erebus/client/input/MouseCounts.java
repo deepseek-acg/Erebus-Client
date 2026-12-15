@@ -40,7 +40,7 @@ public final class MouseCounts {
      * not the straight-line distance: diagonally the nearest point of the grid can be up to 0.71 counts away, and a turn
      * that waited for 0.5 there never ended. Every check of a turn's arrival must use this one rule: in 0.9.30 the turn
      * stopped within 0.75 counts while {@code MouseSim.settled()} still waited for 0.5, so a turn that stopped in
-     * between never counted as lined up (Auto Pearl Catch failed catches on the run, where its aim moves a hair every
+     * between never counted as lined up (Pearl Catch failed catches on the run, where its aim moves a hair every
      * tick).
      *
      * @param errorYaw   degrees still to turn in yaw

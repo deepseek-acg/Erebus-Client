@@ -69,7 +69,7 @@ public final class ModuleSetsPage extends Page {
                     .icon(Icon.GRID)
                     .detail(() -> row.modules.size() + (row.modules.size() == 1 ? " module" : " modules")
                             + (row.key != KeybindSetting.NONE ? " · " + KeybindSetting.keyName(row.key) : ""))
-                    .tooltip("Left click to edit it, right click to switch to it."));
+                    .tooltip("Left click to edit, right click to switch."));
             ry += ListRow.CARD_PITCH;
         }
         ry += 6;
@@ -81,8 +81,8 @@ public final class ModuleSetsPage extends Page {
         ry += ListRow.CARD_PITCH;
         list.add(new ListRow(lx, ry, lw, ListRow.CARD_HEIGHT, "Restore default sets", () -> false, null, () -> {
             int n = ModuleSets.restoreDefaults();
-            Notifications.info("Module sets", n == 0 ? "All the default sets are already in the list."
-                    : "Added back " + n + (n == 1 ? " default set." : " default sets."));
+            Notifications.info("Module sets", n == 0 ? "All default sets are already in the list."
+                    : "Restored " + n + (n == 1 ? " default set." : " default sets."));
             screen.rebuild();
         }, null).icon(Icon.FLAG).detail(() -> "Any you deleted").chevron());
 
@@ -96,11 +96,10 @@ public final class ModuleSetsPage extends Page {
             ModuleSet a = ModuleSets.active();
             return a == null ? "none active" : "active: " + a.name;
         }, null, null);
-        py = screen.paragraph(pane, px, py + 2, pw, "A set is the modules you want on for one purpose, such as a PvP "
-                + "gamemode. Switching to a set turns its modules on and turns off the ones only other sets use; a module "
-                + "no set lists is left as it is. Switch from this list (right click), with the cycle key, or with a set's "
-                + "own key. Modules that run once when turned on (Auto Safe Anchor, Auto Pearl, Auto Pearl Catch) can't be "
-                + "in a set.");
+        py = screen.paragraph(pane, px, py + 2, pw, "A set holds the modules you want for one purpose, such as a PvP "
+                + "gamemode. Switching turns its modules on and turns off modules that only other sets use. Modules no set "
+                + "lists are left alone. Switch from this list (right click), with the cycle key or with a set's own key. "
+                + "One-shot modules (Safe Anchor, Auto Pearl and Pearl Catch) cannot be in a set.");
         py = SettingsBuilder.build(pane, ModuleSets.settings(), px, py, pw, DashboardScreen.W, DashboardScreen.H, screen::rebuild);
         pane.add(new Drawable(px, py + 2, pw, 12, (ui, self, mx, my) -> {
             ModuleSet d = ModuleSets.detected();
@@ -110,7 +109,7 @@ public final class ModuleSetsPage extends Page {
         py += 20;
 
         if (selected == null) {
-            screen.paragraph(pane, px, py, pw, "There are no sets. Add one from the list, or restore the default ones.");
+            screen.paragraph(pane, px, py, pw, "There are no sets. Add one from the list or restore the default sets.");
             return;
         }
         ModuleSet s = selected;
@@ -141,23 +140,23 @@ public final class ModuleSetsPage extends Page {
         }).icon(Icon.CHECK));
         pane.add(new Button(px + bw + 6, py, bw, 18, "Duplicate", Button.Style.SECONDARY, () -> {
             ModuleSet c = ModuleSets.duplicate(s);
-            if (c == null) Notifications.info("Module sets", "There can be at most " + ModuleSets.COUNT_MAX + " sets.");
+            if (c == null) Notifications.info("Module sets", "You can have at most " + ModuleSets.COUNT_MAX + " sets.");
             else pick(c);
         }).icon(Icon.COPY));
         py += 24;
         pane.add(new Button(px, py, bw, 18, "Move up", Button.Style.GHOST, () -> {
             ModuleSets.move(s, -1);
             screen.rebuild();
-        }).icon(Icon.CHEVRON_UP).tooltip("Earlier in the list and the cycle."));
+        }).icon(Icon.CHEVRON_UP).tooltip("Move earlier in the list and cycle."));
         pane.add(new Button(px + bw + 6, py, bw, 18, "Move down", Button.Style.GHOST, () -> {
             ModuleSets.move(s, 1);
             screen.rebuild();
-        }).icon(Icon.CHEVRON_DOWN).tooltip("Later in the list and the cycle."));
+        }).icon(Icon.CHEVRON_DOWN).tooltip("Move later in the list and cycle."));
         py += 24;
         if (s.preset != null) {
             pane.add(new Button(px, py, bw, 18, "Reset to default", Button.Style.GHOST, () -> {
                 ModuleSets.resetToPreset(s);
-                Notifications.info("Module sets", s.name + " has its default modules and kit items again.");
+                Notifications.info("Module sets", s.name + " reset to its default modules and kit.");
                 screen.rebuild();
             }).icon(Icon.FLAG));
         }
@@ -166,12 +165,12 @@ public final class ModuleSetsPage extends Page {
             ModuleSets.remove(s);
             selected = null;
             DashboardScreen.PICKED.remove(id());
-            Notifications.info("Module sets", "Deleted " + gone + ". Its modules stay as they are.");
+            Notifications.info("Module sets", "Deleted " + gone + ". Its modules were not changed.");
             screen.rebuild();
         }).icon(Icon.TRASH));
         py += 26;
-        py = screen.paragraph(pane, px, py, pw, "The list's order is the cycle key's order. A deleted default set "
-                + "comes back with Restore default sets.");
+        py = screen.paragraph(pane, px, py, pw, "The list order is the cycle order. Restore default sets brings back any "
+                + "default set you deleted.");
 
         // which modules are on while it's active, by category
         py = SettingsBuilder.section(pane, "Modules", px, py + 4, pw);
@@ -193,10 +192,10 @@ public final class ModuleSetsPage extends Page {
 
         // the kit auto detect matches it by
         py = SettingsBuilder.section(pane, "Kit for auto detect", px, py + 4, pw);
-        py = screen.paragraph(pane, px, py, pw, "The items this set's gamemode carries. Auto detect picks the set whose "
-                + "items are most like what you carry: what a set lists and you carry counts for it, what it lists and you "
-                + "don't, or what you carry and it doesn't list, counts against it. A set with no items is never picked "
-                + "by auto detect.");
+        py = screen.paragraph(pane, px, py, pw, "The items this gamemode usually carries. Auto detect picks the set whose "
+                + "listed items best match what you carry. An item you carry that the set lists counts for it. An item it "
+                + "lists that you lack, or one you carry that it does not list, counts against it. Sets with no items are "
+                + "never picked.");
         for (Material m : Material.values()) {
             screen.label(pane, px + 6, py, pw - Switch.W - 12, SettingsBuilder.ROW, m.label);
             pane.add(new Switch(px + pw - Switch.W, py + (SettingsBuilder.ROW - Switch.H) / 2 - 1,
@@ -214,7 +213,7 @@ public final class ModuleSetsPage extends Page {
     private void create(boolean fromCurrent) {
         ModuleSet s = ModuleSets.create(fromCurrent);
         if (s == null) {
-            Notifications.info("Module sets", "There can be at most " + ModuleSets.COUNT_MAX + " sets.");
+            Notifications.info("Module sets", "You can have at most " + ModuleSets.COUNT_MAX + " sets.");
             return;
         }
         pick(s);

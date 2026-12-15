@@ -17,9 +17,9 @@ import java.util.Map;
 public final class ModuleListElement extends HudElement {
     private static final int LINE_H = 11;
 
-    private final ModeSetting color = add(new ModeSetting("Color", "How lines are colored.", "Gradient", "Gradient", "Accent", "Rainbow"));
+    private final ModeSetting color = add(new ModeSetting("Color", "How the module names are colored.", "Gradient", "Gradient", "Accent", "Rainbow"));
     private final ModeSetting sort = add(ModeSetting.of("Sort", "Width", "Width", "Alphabetical"));
-    private final BoolSetting suffixes = add(new BoolSetting("Suffixes", "Show each module's mode next to its name.", true));
+    private final BoolSetting suffixes = add(new BoolSetting("Suffixes", "Show each module's current mode next to its name.", true));
     private final BoolSetting background = add(new BoolSetting("Background", true));
     private final BoolSetting sideBar = add(new BoolSetting("Side bar", "Colored bar on the outer edge of each line.", true));
     private final BoolSetting animate = add(new BoolSetting("Animate", "Move the gradient over time.", true));
@@ -51,8 +51,7 @@ public final class ModuleListElement extends HudElement {
     private final java.util.Map<String, Line> lines = new java.util.LinkedHashMap<>();
 
     public ModuleListElement() {
-        super("modules", "Module list", "Enabled modules, sorted so the list forms a clean edge. They slide in and out as you "
-                + "turn them on and off.", true, HAnchor.RIGHT, VAnchor.TOP, 2, 2);
+        super("modules", "Module list", "Enabled modules, sorted for a clean edge. Lines slide in and out as modules toggle.", true, HAnchor.RIGHT, VAnchor.TOP, 2, 2);
     }
 
     @Override
@@ -97,11 +96,11 @@ public final class ModuleListElement extends HudElement {
         for (Module m : Erebus.modules().enabled()) entries.add(new Entry(ui, m.name, suffixes.get() ? m.suffix() : null));
         if (entries.isEmpty() && preview) {
             entries.add(new Entry(ui, "Crystal Aura", suffixes.get() ? "Damage" : null));
-            entries.add(new Entry(ui, "AutoTotem", null));
-            entries.add(new Entry(ui, "Surround", suffixes.get() ? "Teleport" : null));
-            entries.add(new Entry(ui, "ElytraFly", suffixes.get() ? "Control" : null));
-            entries.add(new Entry(ui, "ESP", suffixes.get() ? "Box" : null));
-            entries.add(new Entry(ui, "Sprint", null));
+            entries.add(new Entry(ui, "Auto Totem", null));
+            entries.add(new Entry(ui, "Anti Crystal", null));
+            entries.add(new Entry(ui, "Elytra Fly", suffixes.get() ? "Control" : null));
+            entries.add(new Entry(ui, "Player ESP", suffixes.get() ? "Box" : null));
+            entries.add(new Entry(ui, "Auto Sprint", null));
         }
         if (sort.is("Width")) entries.sort(Comparator.comparingInt(Entry::textWidth).reversed());
         else entries.sort(Comparator.comparing(Entry::name, String.CASE_INSENSITIVE_ORDER));

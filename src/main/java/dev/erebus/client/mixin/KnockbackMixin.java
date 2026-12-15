@@ -42,6 +42,6 @@ public abstract class KnockbackMixin {
     @Inject(method = "handleExplosion", at = @At("RETURN"))
     private void erebus$explosion(ClientboundExplodePacket packet, CallbackInfo ci) {
         dev.erebus.client.module.movement.AutoClutch.exploded(packet);
-        if (packet.playerKnockback().isPresent()) dev.erebus.client.module.movement.BlockClutch.blasted();
+        if (packet.playerKnockback().isPresent()) dev.erebus.client.module.movement.BlockClutch.blasted(packet);
     }
 }

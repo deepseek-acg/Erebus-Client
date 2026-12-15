@@ -23,14 +23,12 @@ public final class RotationElement extends HudElement {
     /** Width of the text column. Rows are laid out inside it from their measured widths, so nothing overflows. */
     private static final int TEXT = 104;
 
-    private final BoolSetting dial = add(new BoolSetting("Dial", "Draw the heading dial and pitch gauge.", true));
-    private final BoolSetting axis = add(new BoolSetting("Axis helper", "How far you are from the nearest axis or diagonal "
-            + "(green within a tenth of a degree).", true));
+    private final BoolSetting dial = add(new BoolSetting("Dial", "Show the heading dial and pitch gauge.", true));
+    private final BoolSetting axis = add(new BoolSetting("Axis helper", "Show how far you are from the nearest axis or diagonal. Turns green within 0.1°.", true));
     private final BoolSetting background = add(new BoolSetting("Background", true));
 
     public RotationElement() {
-        super("rotation", "Rotation", "Exact yaw and pitch with a dial, and how far off the nearest axis or diagonal you are "
-                + "(for highways).", false, HAnchor.LEFT, VAnchor.CENTER, 4, 0);
+        super("rotation", "Rotation", "Exact yaw and pitch with a dial, plus your offset from the nearest axis or diagonal.", false, HAnchor.LEFT, VAnchor.CENTER, 4, 0);
     }
 
     @Override

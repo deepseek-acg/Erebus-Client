@@ -123,66 +123,41 @@ public final class TriggerBot extends Module {
     private static final int REACQUIRE_TICKS = 8;
 
     public TriggerBot() {
-        super("Trigger Bot", "Clicks attack for you while your crosshair is on an opponent within a distance range. Someone entering "
-                + "it under your crosshair is clicked at once; after that, clicks come after a random reaction time, with adjustable chances of a miss "
-                + "or an early swing. A miss is a real swing past them, so while your crosshair stays on them a rolled miss is a skipped "
-                + "click instead. Real attack clicks only: it never aims for you. Auto Clicker stands down while Trigger Bot has a target "
-                + "(with its Pause for Trigger Bot on). On the 1.8 side a normal hit is held while your own hurt window is "
-                + "about to ignore it, then goes out on its first legal tick; a window from fire or someone else is hit at "
-                + "once.",
+        super("Trigger Bot", "Attacks automatically while your crosshair is on an opponent in range. Clicks come after a "
+                + "reaction time, with optional miss and early-swing chances.",
                 Category.COMBAT);
         group("Trigger");
-        distance = add(new RangeSetting("Distance", "The range where Trigger Bot works, from your eyes to the nearest point of their "
-                + "hitbox, the way the game measures reach (so height counts): the low end "
-                + "is how close someone may be to count, the high end how far. Someone entering it under your crosshair gets a click "
-                + "attempt at once, with no reaction wait; while they stay inside, clicks keep coming after each reaction. A hit still "
-                + "waits for the weapon to be charged. A sword or axe reaches 3 blocks, so past that early and miss clicks can't land.",
+        distance = add(new RangeSetting("Distance", "Range where Trigger Bot clicks, measured from your eyes to the target's "
+                + "hitbox. Someone entering the range under your crosshair is clicked at once.",
                 0, 3, 0, 12, 0.1).unit(" blocks").legacy("min_distance", "max_distance"));
-        missChance = add(new NumberSetting("Miss chance", "Chance that a click is rolled as a miss: a swing beside their body inside the Miss cone, "
-                + "with nothing else under the crosshair. A miss is given up if your aim stays on them for Miss wait; it is never "
-                + "turned into a hit. A swing at nothing also starts the game's 10-tick pause and resets your charge, so 0 (the "
-                + "default) always swings the full hit.", 0, 0, 100, 1).unit("%"));
-        earlyChance = add(new NumberSetting("Early chance", "Chance that a click is an early swing: as soon as the reaction has passed and your "
-                + "crosshair is on them, usually before the weapon is charged (a weak hit), or at them past your reach (no hit). "
-                + "With Wait for crit on in the air, it is held for the charged, falling crit instead. 0 (the default) always waits "
-                + "for the full hit, so every click counts.", 0, 0, 100, 1)
-                .unit("%"));
-        missCone = add(new NumberSetting("Miss cone", "How far off their body your crosshair may be for a miss click: degrees outside the "
-                + "hitbox.", 8, 2, 40, 1).unit("°"));
-        waitForCrit = add(new BoolSetting("Wait for crit", "Hold a hit or an early swing while you're in the air and a crit is still possible, so a "
-                + "jump becomes a full crit when you're falling and the weapon is charged. Misses aren't held; a crit that can't happen this "
-                + "airtime (water, climbing, sprinting, blindness, riding or creative flight) doesn't hold the click. Sprinting can't crit, so "
-                + "let go of sprint before you jump; riding doesn't hold at all. A 1.8 server has no charge to wait for and lets a "
-                + "sprinting hit crit: the legacy side only waits for the fall, sprinting or not.",
-                true));
-        critWait = add(new NumberSetting("Crit wait", "The longest a click is held for a crit, from the moment it could have gone out. A "
-                + "jump falls within about 6 ticks; longer only keeps you from hitting.", 8, 2, 40, 1).unit(" ticks")
+        missChance = add(new NumberSetting("Miss chance", "Chance to roll a click as a miss, swinging beside the target. A "
+                + "miss is skipped if your aim stays on them.", 0, 0, 100, 1).unit("%"));
+        earlyChance = add(new NumberSetting("Early chance", "Chance to swing early, usually before the weapon is fully charged.",
+                0, 0, 100, 1).unit("%"));
+        missCone = add(new NumberSetting("Miss cone", "How far off the target's hitbox counts as a miss, in degrees.", 8, 2, 40, 1)
+                .unit("°"));
+        waitForCrit = add(new BoolSetting("Wait for crit", "Hold a click in the air until you are falling and charged, so it "
+                + "lands as a critical hit.", true));
+        critWait = add(new NumberSetting("Crit wait", "Maximum time to hold a click for a crit.", 8, 2, 40, 1).unit(" ticks")
                 .visibleWhen(waitForCrit::get));
-        hitBackFirst = add(new BoolSetting("Hit back first", "Never hold for a crit while a player is hitting you (hurt in the last half "
-                + "second): you're in the air because they knocked you there, and waiting for the fall hands them the next hit. "
-                + "Hitting back at once is what breaks a combo.", true).visibleWhen(waitForCrit::get));
+        hitBackFirst = add(new BoolSetting("Hit back first", "Never wait for a crit while another player is hitting you.", true)
+                .visibleWhen(waitForCrit::get));
         group("Timing");
-        reaction = add(new RangeSetting("Reaction", "How long after picking someone, or after a click, the next click attempt is due: a "
-                + "random time between the two ends, rounded up to the next game tick (50 ms). Someone entering the range under your "
-                + "crosshair gets a hit attempt due at once, without this wait; like every hit it still waits for the weapon to charge "
-                + "(and for Wait for crit). 0–50 (the default) is the tightest; raise it for a more human rhythm.",
+        reaction = add(new RangeSetting("Reaction", "Delay after picking a target or after a click before the next click attempt.",
                 0, 50, 0, 500, 1).unit(" ms").legacy("min_reaction", "max_reaction"));
-        missWait = add(new NumberSetting("Miss wait", "How long a miss waits for your aim to move off them before the click is given up. "
-                + "Clicks only go out on game ticks, so it is rounded up to the next 50 ms; it is never turned into a hit.", 250, 0, 500, 5)
-                .unit(" ms"));
-        clickGap = add(new NumberSetting("Click gap", "Ticks after a click before the next one can go out. While you hold left click "
-                + "yourself, a swing at nothing also waits out the game's own 10-tick pause.", 2, 0, 20, 1).unit(" ticks"));
+        missWait = add(new NumberSetting("Miss wait", "How long a miss waits for your aim to leave the target before it is "
+                + "cancelled.", 250, 0, 500, 5).unit(" ms"));
+        clickGap = add(new NumberSetting("Click gap", "Minimum ticks between clicks.", 2, 0, 20, 1).unit(" ticks"));
         group("Weapon");
-        weaponsOnly = add(new BoolSetting("Weapon only", "Only click with a sword, axe, spear, mace or trident in hand.", true));
+        weaponsOnly = add(new BoolSetting("Weapon only", "Only click while holding a sword, axe, spear, mace or trident.", true));
         group("Targets");
-        mobs = add(new BoolSetting("Target mobs", "Hostile mobs count too (players always do).", false));
-        friends = add(new TextSetting("Friends", "Names never clicked for, separated by commas.", "", 256).personal());
-        ignoreTeam = add(new BoolSetting("Ignore teammates", "Skip players on your scoreboard team. Name colour isn't used: most servers "
-                + "colour names by rank, which would make everyone of your rank a teammate.", true));
-        ignoreInvisible = add(new BoolSetting("Ignore invisible", "Skip players you can't see (invisibility).", false));
-        ignoreBots = add(new BoolSetting("Ignore bots", "Skip players missing from the tab list: NPCs and the fake players some anticheats spawn "
-                + "around you.", true));
-        ignoreCreative = add(new BoolSetting("Ignore creative", "Skip players in creative mode (they can't be hurt).", true));
+        mobs = add(new BoolSetting("Target mobs", "Also target hostile mobs.", false));
+        friends = add(new TextSetting("Friends", "Player names to never click for, separated by commas.", "", 256).personal());
+        ignoreTeam = add(new BoolSetting("Ignore teammates", "Skip players on your scoreboard team. Name colors are ignored "
+                + "because servers often color names by rank.", true));
+        ignoreInvisible = add(new BoolSetting("Ignore invisible", "Skip invisible players.", false));
+        ignoreBots = add(new BoolSetting("Ignore bots", "Skip players not shown in the tab list, such as NPCs and bots.", true));
+        ignoreCreative = add(new BoolSetting("Ignore creative", "Skip players in creative mode.", true));
         instance = this;
     }
 
@@ -472,7 +447,7 @@ public final class TriggerBot extends Module {
     private final List<Ranked> ranked = new ArrayList<>();
 
     /**
-     * Whether a player is on your side for Trigger Bot's target rules (Friends, teammates): also used by Auto P Crit,
+     * Whether a player is on your side for Trigger Bot's target rules (Friends, teammates): also used by Auto P-Crit,
      * so a friend under the crosshair is never p-critted either.
      */
     public static boolean spared(Player p) {

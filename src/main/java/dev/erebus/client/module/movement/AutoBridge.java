@@ -52,15 +52,14 @@ public final class AutoBridge extends Module {
     private String why;
 
     public AutoBridge() {
-        super("Auto Bridge", "Ninja bridges for you when you bridge normally: walk backwards off the end of a bridge looking "
-                + "down with blocks in hand, and it crouches only on the tick you would step off the edge and places the next "
-                + "block, so you walk at full speed instead of crouched. Uses real input: the crouch key and use clicks.",
-                Category.MOVEMENT);
+        super("Auto Bridge", "Ninja bridges while you walk backwards off a bridge with blocks in hand. It crouches only "
+                + "on the tick you would step off the edge and places the next block, so you keep full walking speed. "
+                + "Uses real crouch and use input.", Category.MOVEMENT);
         instance = this;
-        minPitch = add(new NumberSetting("Min pitch", "Only bridge while looking at least this far down. The crosshair "
-                + "reaches the side of the block under you at about 75 to 80 degrees.", 65, 45, 90, 1).unit("°"));
-        place = add(new BoolSetting("Place", "Click to place the next block when the crosshair is on the side of the block "
-                + "you stand on. Off: only the crouch timing, you click yourself.", true));
+        minPitch = add(new NumberSetting("Min pitch", "Only bridge while looking at least this far down. The block under you "
+                + "comes into view around 75-80°.", 65, 45, 90, 1).unit("°"));
+        place = add(new BoolSetting("Place", "Place the next block when your crosshair is on the side of the block you stand "
+                + "on. Off: only handles crouching.", true));
     }
 
     /** Whether Auto Bridge is working the crouch key now: others leave it alone meanwhile. */
@@ -209,9 +208,13 @@ public final class AutoBridge extends Module {
         crouched = down;
     }
 
-    /** Hands the crouch key back as you hold it. */
+    /** Hands the crouch key back as you hold it, or to the bridge guard when it keeps the edge. */
     private void stop() {
-        if (steering) InputSim.sneak(InputSim.sneakHeldPhysically());
+        if (steering) {
+            LocalPlayer p = mc.player;
+            if (p != null && BlockClutch.guardHolds(p)) InputSim.sneak(true); // no tick without the edge held
+            else InputSim.sneak(InputSim.sneakHeldPhysically());
+        }
         steering = false;
         crouched = false;
     }

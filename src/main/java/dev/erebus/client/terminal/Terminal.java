@@ -36,7 +36,7 @@ public final class Terminal {
 
     static {
         Commands.registerAll();
-        print("Erebus terminal. Type help for the commands, Tab to complete, Up/Down for history.", Kind.DIM);
+        print("Erebus terminal. Type help for commands, Tab to complete, Up/Down for history.", Kind.DIM);
     }
 
     private Terminal() {

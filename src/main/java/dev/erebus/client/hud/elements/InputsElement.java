@@ -25,8 +25,8 @@ public final class InputsElement extends HudElement {
     private static final int MGAP = 3;
     private static final int BLOCK_GAP = 6;
 
-    private final BoolSetting keys = add(new BoolSetting("Movement keys", "W, A, S and D.", true));
-    private final BoolSetting mouse = add(new BoolSetting("Mouse buttons", "Left and right, and how often you click them.", true));
+    private final BoolSetting keys = add(new BoolSetting("Movement keys", "Show W, A, S and D.", true));
+    private final BoolSetting mouse = add(new BoolSetting("Mouse buttons", "Show the mouse buttons with your click speed.", true));
     private final BoolSetting clicks = add(new BoolSetting("CPS", "Clicks per second under each mouse button.", true));
     private final BoolSetting background = add(new BoolSetting("Background", true));
 
@@ -38,8 +38,7 @@ public final class InputsElement extends HudElement {
     private boolean sample;
 
     public InputsElement() {
-        super("inputs", "Inputs", "W, A, S and D lighting up as you hold them, and the mouse buttons with your clicks per "
-                + "second.", false, HAnchor.LEFT, VAnchor.BOTTOM, 4, 100);
+        super("inputs", "Inputs", "W, A, S and D keycaps that light up, plus the mouse buttons and clicks per second.", false, HAnchor.LEFT, VAnchor.BOTTOM, 4, 100);
     }
 
     private int naturalW() {

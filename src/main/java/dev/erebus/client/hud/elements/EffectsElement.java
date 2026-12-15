@@ -25,7 +25,7 @@ public final class EffectsElement extends HudElement {
     private static final int ROW = 13;
     private static final String[] ROMAN = {"", " II", " III", " IV", " V", " VI", " VII", " VIII", " IX", " X"};
 
-    private final BoolSetting bars = add(new BoolSetting("Bars", "A bar under each effect running down as it wears off.", true));
+    private final BoolSetting bars = add(new BoolSetting("Bars", "Show a bar under each effect that drains as it expires.", true));
     private final BoolSetting background = add(new BoolSetting("Background", true));
     /** The longest each effect has had since it started, for its bar. */
     private final Map<Holder<MobEffect>, Integer> longest = new HashMap<>();
@@ -35,7 +35,7 @@ public final class EffectsElement extends HudElement {
     }
 
     public EffectsElement() {
-        super("effects", "Effects", "Potion effects with their level and time left, each with a bar running down.", false,
+        super("effects", "Effects", "Active potion effects with their level, time left and a draining bar.", false,
                 HAnchor.RIGHT, VAnchor.CENTER, 4, 0);
     }
 

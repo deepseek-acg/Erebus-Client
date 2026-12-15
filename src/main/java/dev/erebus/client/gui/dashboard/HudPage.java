@@ -120,7 +120,7 @@ public final class HudPage extends Page {
         }));
         pane.add(new Button(px + pw - 94, py + 1, 94, 16, "Reset position", Button.Style.SECONDARY, () -> {
             e.resetPosition();
-            Notifications.info(e.name, "position reset");
+            Notifications.info(e.name, "Position reset");
         }));
         py += 28;
 

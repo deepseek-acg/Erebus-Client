@@ -44,15 +44,15 @@ public final class TitleBrand {
 
     /** The splash texts one is picked from, as written. */
     private static final String[] SPLASHES = {
-            "we have like.... 3 modules!",
-            "w claude client",
-            "the enemy cannot use you if you are useless",
+            "We have like... three modules!",
+            "W Claude client",
+            "The enemy can't use you if you're useless",
             ":D",
-            "ram altman is coming for u...",
-            "I love minceraft",
-            "someone should really add better splash texts...",
-            "plz help im stuck in the basement",
-            "we got our modules from temu",
+            "Ram Altman is coming for you...",
+            "I love Minecraft",
+            "Someone should add better splash texts...",
+            "Please help, I'm stuck in the basement",
+            "Our modules are from Temu",
     };
     /** The game's splash yellow ({@code SplashManager.DEFAULT_STYLE}). */
     private static final Style SPLASH_STYLE = Style.EMPTY.withColor(0xFFFFFF00);

@@ -78,20 +78,20 @@ public final class MacroEditorPage extends Page {
                         .detail(() -> row.triggerSummary() != null ? row.triggerSummary()
                                 : row.key >= 0 ? KeybindSetting.keyName(row.key) : null)
                         .trailing(() -> String.valueOf(row.stepCount()))
-                        .tooltip(row.stepCount() + " steps · left click to pick it, right click to turn it on or off."));
+                        .tooltip(row.stepCount() + " · left click to pick, right click to turn on or off."));
                 ry += ListRow.CARD_PITCH;
             }
             ry += 6;
             list.add(new ListRow(lx, ry, lw, ListRow.CARD_HEIGHT, "New macro", () -> false, null, () -> {
                 Macro created = Macros.create();
                 if (created == null) {
-                    Notifications.info("Macro Editor", "The editor keeps at most " + Macro.COUNT_MAX + " macros.");
+                    Notifications.info("Macro Editor", "The editor holds at most " + Macro.COUNT_MAX + " macros.");
                     return;
                 }
                 selected = created;
                 DashboardScreen.PICKED.put(id(), created.name);
                 screen.rebuild();
-            }, null).icon(Icon.PLUS).detail(() -> "Key or event, then steps").chevron());
+            }, null).icon(Icon.PLUS).detail(() -> "Trigger, then steps").chevron());
             ry += ListRow.CARD_PITCH;
             list.add(new ListRow(lx, ry, lw, ListRow.CARD_HEIGHT, "Duplicate picked macro", () -> false, null,
                     this::duplicate, null).icon(Icon.COPY)
@@ -105,15 +105,14 @@ public final class MacroEditorPage extends Page {
         int pw = pane.width - 24;
         int py = y + 12;
         py = screen.paneHeader(pane, px, py, pw, "Macro Editor", () -> all.size() + (all.size() == 1 ? " macro" : " macros"), null, null);
-        py = screen.paragraph(pane, px, py + 2, pw, "Build your own macros: a key or a game event (a hit, being hurt, a "
-                + "totem pop, a module turning on, a timer, low health) runs a list of steps, and every input step only "
-                + "presses the keys and clicks you would, so the game sends what its own crosshair and hands do. Steps "
-                + "attack, use, jump, sneak or pick a slot; wait (with a Gaussian random extra); branch with If, loop with "
-                + "Repeat or wait until something holds; set variables with arithmetic; and turn modules on or off, change "
-                + "their settings or run another macro.");
-        py = screen.paragraph(pane, px, py, pw, "It opens fullscreen, like the map, as a list or a node graph you drag "
-                + "steps around in, or in ELI5 mode as colorful blocks that snap together. Macros save to "
-                + "config/erebus/macros.json, and copy to the clipboard or a file to share.");
+        py = screen.paragraph(pane, px, py + 2, pw, "Build macros from a key press or game event, such as a hit, taking "
+                + "damage, a totem pop, a module toggle, a timer or low health. Each macro runs a list of steps, and every input "
+                + "step uses the same keys and clicks you would. Steps can attack, use an item, jump, sneak, pick a slot, wait, "
+                + "branch with If, repeat, wait until a condition holds, set variables, toggle modules, change module settings "
+                + "or call another macro.");
+        py = screen.paragraph(pane, px, py, pw, "The editor opens fullscreen as a step list, a node graph or, in ELI5 "
+                + "mode, snap-together blocks. Macros save to config/erebus/macros.json and can be copied to the clipboard or "
+                + "a file.");
         py = screen.warning(pane, px, py, pw, Module.DEVELOPMENT_NOTE);
         pane.add(new Button(px, py, Math.min(pw, 170), 22, "Open editor", Button.Style.PRIMARY,
                 () -> screen.openMacroEditor(selected)).icon(Icon.GRID));
@@ -140,12 +139,12 @@ public final class MacroEditorPage extends Page {
             screen.onClose();
         }).icon(Icon.CHECK));
         py += 26;
-        py = screen.paragraph(pane, px, py, pw, "Its name, trigger and steps are in the editor, and the list's right "
-                + "click turns it on or off. Run now closes the menu and runs it once in the world. A key a vanilla "
-                + "control also uses (L opens advancements) does both, so pick a free key.");
+        py = screen.paragraph(pane, px, py, pw, "Edit its name, trigger and steps in the editor. Right-click the macro in "
+                + "the list to turn it on or off. Run now closes the menu and runs it once in the world. If a key is also used by "
+                + "a vanilla control, such as L for advancements, both will react.");
         py = SettingsBuilder.section(pane, "Steps", px, py + 4, pw);
         if (m.steps.isEmpty()) {
-            screen.paragraph(pane, px, py, pw, "No steps yet: open the editor to add them.");
+            screen.paragraph(pane, px, py, pw, "No steps yet. Open the editor to add some.");
         } else {
             for (dev.erebus.client.macro.Step s : m.steps) {
                 pane.add(new dev.erebus.client.gui.widget.Drawable(px, py, pw, 15, (ui, self, mx, my) -> {
@@ -164,13 +163,13 @@ public final class MacroEditorPage extends Page {
         String from = selected.displayName();
         Macro copy = Macros.duplicate(selected);
         if (copy == null) {
-            Notifications.info("Macro Editor", "The editor keeps at most " + Macro.COUNT_MAX + " macros.");
+            Notifications.info("Macro Editor", "The editor holds at most " + Macro.COUNT_MAX + " macros.");
             return;
         }
         selected = copy;
         DashboardScreen.PICKED.put(id(), copy.name);
         screen.rebuild();
         Notifications.info("Macro Editor", "Copied " + from + " to " + copy.displayName()
-                + ": it starts off with no key, so set its own key, then turn it on.");
+                + ". It starts with no key and is off.");
     }
 }

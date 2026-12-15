@@ -41,11 +41,11 @@ public final class SetPresets {
 
     public static final List<Preset> ALL = List.of(
             new Preset("crystal", "Crystal",
-                    List.of("Crystal Aura", "Crystal Guard", "Auto Hit Crystal", "Anchor Aura", "Auto Totem", "Anti D-Tap"),
+                    List.of("Crystal Aura", "Anti Crystal", "Auto Hit Crystal", "Anchor Aura", "Auto Totem", "Anti D-Tap"),
                     EnumSet.of(CRYSTAL, OBSIDIAN, ANCHOR, GLOWSTONE, TOTEM, PEARL, XP, GAPPLE, NETHERITE)),
-            new Preset("sword", "Sword", melee("Auto P Crit"), EnumSet.of(SWORD)),
+            new Preset("sword", "Sword", melee("Auto P-Crit"), EnumSet.of(SWORD)),
             new Preset("axe", "Axe", melee("Shield Breaker"), EnumSet.of(AXE, SHIELD, SWORD, BOW)),
-            new Preset("uhc", "UHC", melee("Shield Breaker", "Auto P Crit"),
+            new Preset("uhc", "UHC", melee("Shield Breaker", "Auto P-Crit"),
                     EnumSet.of(SWORD, AXE, SHIELD, BOW, LAVA, COBWEB, GAPPLE)),
             new Preset("pot", "Pot", melee("Auto Pot"), EnumSet.of(SWORD, HEAL_SPLASH, BUFF_SPLASH, PEARL)),
             new Preset("nethpot", "Neth Pot", melee("Auto Pot", "Auto Totem"),
@@ -66,22 +66,22 @@ public final class SetPresets {
     /** The kit items a module works with, for a new set's starting items. */
     private static final Map<String, Set<Material>> NEEDS = Map.ofEntries(
             Map.entry("Crystal Aura", EnumSet.of(CRYSTAL, OBSIDIAN)),
-            Map.entry("Crystal Guard", EnumSet.of(OBSIDIAN)),
+            Map.entry("Anti Crystal", EnumSet.of(OBSIDIAN)),
             Map.entry("Auto Hit Crystal", EnumSet.of(CRYSTAL, PEARL)),
             Map.entry("Anchor Aura", EnumSet.of(ANCHOR, GLOWSTONE)),
-            Map.entry("Auto Safe Anchor", EnumSet.of(ANCHOR, GLOWSTONE)),
+            Map.entry("Safe Anchor", EnumSet.of(ANCHOR, GLOWSTONE)),
             Map.entry("Auto Totem", EnumSet.of(TOTEM)),
             Map.entry("Anti D-Tap", EnumSet.of(TOTEM)),
             Map.entry("Auto Pot", EnumSet.of(HEAL_SPLASH)),
             Map.entry("Auto Pearl", EnumSet.of(PEARL)),
-            Map.entry("Auto Pearl Catch", EnumSet.of(PEARL, WIND_CHARGE)),
+            Map.entry("Pearl Catch", EnumSet.of(PEARL, WIND_CHARGE)),
             Map.entry("Auto Mace", EnumSet.of(MACE)),
             Map.entry("Auto Stun Slam", EnumSet.of(MACE, AXE)),
             Map.entry("Shield Breaker", EnumSet.of(AXE)),
             Map.entry("Auto Shield", EnumSet.of(SHIELD)),
             Map.entry("Wind Jump", EnumSet.of(WIND_CHARGE)),
             Map.entry("Attribute Swap", EnumSet.of(SPEAR)),
-            Map.entry("XP Optimizer", EnumSet.of(XP)),
+            Map.entry("Auto Mend", EnumSet.of(XP)),
             Map.entry("Elytra Fly", EnumSet.of(ELYTRA)));
 
     /** The kit items the given modules work with together. */

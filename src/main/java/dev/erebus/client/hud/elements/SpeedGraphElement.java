@@ -21,10 +21,9 @@ public final class SpeedGraphElement extends HudElement {
     private static final int W = 140;
     private static final int H = 54;
 
-    private final NumberSetting seconds = add(new NumberSetting("Length", "How many seconds the graph covers.", 8, 2, 30, 1).unit("s"));
+    private final NumberSetting seconds = add(new NumberSetting("Length", "Time window shown on the graph.", 8, 2, 30, 1).unit("s"));
     private final ModeSetting unit = add(ModeSetting.of("Unit", "Blocks/s", "Blocks/s", "km/h"));
-    private final BoolSetting vertical = add(new BoolSetting("Include vertical", "Count up and down movement too (off: only "
-            + "across the ground).", false));
+    private final BoolSetting vertical = add(new BoolSetting("Include vertical", "Include vertical movement. Off: horizontal speed only.", false));
     private final BoolSetting background = add(new BoolSetting("Background", true));
 
     private final float[] samples = new float[SAMPLES];
@@ -33,7 +32,7 @@ public final class SpeedGraphElement extends HudElement {
     private Vec3 lastPos;
 
     public SpeedGraphElement() {
-        super("speedgraph", "Speed graph", "Your speed over the last few seconds, with now, average and peak.", false,
+        super("speedgraph", "Speed graph", "Your speed over the last few seconds, with current, average and peak values.", false,
                 HAnchor.LEFT, VAnchor.BOTTOM, 4, 92);
     }
 

@@ -19,15 +19,13 @@ public final class WorldInfoElement extends TextHudElement {
     private static final String[] MOON = {"full moon", "waning gibbous", "last quarter", "waning crescent", "new moon",
             "waxing crescent", "first quarter", "waxing gibbous"};
 
-    private final BoolSetting time = add(new BoolSetting("Time", "Day number, time of day and the moon.", true));
+    private final BoolSetting time = add(new BoolSetting("Time", "Day number, time of day and moon phase.", true));
     private final BoolSetting biome = add(new BoolSetting("Biome", true));
-    private final BoolSetting light = add(new BoolSetting("Light", "Block and sky light at your feet, and whether monsters "
-            + "can spawn there (block light 0).", true));
-    private final BoolSetting chunk = add(new BoolSetting("Chunk", "The chunk, your spot in it, and the region file.", true));
+    private final BoolSetting light = add(new BoolSetting("Light", "Block and sky light at your feet, plus whether monsters can spawn here.", true));
+    private final BoolSetting chunk = add(new BoolSetting("Chunk", "Chunk coordinates, your position inside it and the region file.", true));
 
     public WorldInfoElement() {
-        super("worldinfo", "World info", "Day and time, moon, biome, light level (and whether monsters can spawn) and the "
-                + "chunk and region you're in.", false, HAnchor.LEFT, VAnchor.TOP, 4, 40, true);
+        super("worldinfo", "World info", "Day and time, moon phase, biome, light level, spawn conditions and chunk info.", false, HAnchor.LEFT, VAnchor.TOP, 4, 40, true);
     }
 
     @Override

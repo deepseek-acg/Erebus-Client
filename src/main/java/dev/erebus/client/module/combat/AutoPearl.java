@@ -116,50 +116,36 @@ public final class AutoPearl extends Module {
     }
 
     public AutoPearl() {
-        super("Auto Pearl", "One press: pearls to the best spot near the opponent (in reach but not on top of them, on the low "
-                + "ground or in cover), hits them as you land. On the modern side the hit can chain into Crystal Aura's hit crystal; "
-                + "on the 1.8 side it is a plain hit. Every throw is simulated through the world first, unsafe landings are refused, "
-                + "and if staying put is as good it skips the pearl and just hits. Bind it to a key; press again to cancel.", Category.COMBAT);
+        super("Auto Pearl", "Throws an ender pearl to a strong landing spot near the opponent, then hits them on landing. Unsafe landings are rejected, and it skips the pearl when staying put is just as good. On modern servers the hit can chain into Crystal Aura's hit crystal.", Category.COMBAT);
         group("Pearl");
-        goal = add(new ModeSetting("Goal", "What the landing is for. Engage: inside weapon reach for an immediate hit. Cover: a "
-                + "spot with terrain between you and them (a hole, about a block under them, walled in), close enough to fight "
-                + "from. Auto: weighs reach, low ground and cover together (and crystal spots on the modern side).",
+        goal = add(new ModeSetting("Goal", "What the landing should give you. Engage: within weapon reach for an immediate hit. Cover: terrain between you and them, close enough to fight from. Auto: balances reach, low ground, cover, and crystal spots on modern servers.",
                 "Auto", "Auto", "Engage", "Cover"));
-        range = add(new NumberSetting("Target range", "How far away (blocks) the opponent can be.", 16, 4, 32, 0.5).unit(" blocks"));
-        skipInReach = add(new BoolSetting("Skip if in reach", "If they're already in reach, only pearl for a clearly better spot "
-                + "(twice Min gain); otherwise hit from where you are.", true));
-        minGain = add(new NumberSetting("Min gain", "How much better (rating points) the landing has to be than staying where "
-                + "you are. Higher pearls only for a clear advantage.", 10, 0, 40, 1));
-        maxFlight = add(new NumberSetting("Max flight", "Longest flight considered, in ticks. Long flights give them time to move.",
+        range = add(new NumberSetting("Target range", "How far away an opponent can be, in blocks.", 16, 4, 32, 0.5).unit(" blocks"));
+        skipInReach = add(new BoolSetting("Skip if in reach", "When the opponent is already in reach, only throw for a clearly better spot (twice Min gain). Otherwise hit from where you stand.", true));
+        minGain = add(new NumberSetting("Min gain", "How much better the landing's rating must be than staying put. Higher values throw only for a clear advantage.", 10, 0, 40, 1));
+        maxFlight = add(new NumberSetting("Max flight", "Longest pearl flight to consider, in ticks. Longer flights give the opponent time to move.",
                 40, 10, 80, 1).unit(" ticks"));
-        minHealth = add(new NumberSetting("Min health after", "Health (half hearts) you must still have after the pearl's 5 damage "
-                + "and any fall after the landing.", 6, 0, 20, 0.5));
-        avoidCrystals = add(new BoolSetting("Avoid crystals", "Refuse landings where a crystal already standing could kill you. "
-                + "Hidden on the 1.8 side, where there are no crystals.", true).visibleWhen(() -> !LegacyMode.active()));
-        targetMobs = add(new BoolSetting("Target mobs", "Also go for hostile mobs. Handy for trying it on a dummy.", false));
+        minHealth = add(new NumberSetting("Min health after", "Health (half hearts) you must have left after the pearl's 5 damage and any fall on landing.", 6, 0, 20, 0.5));
+        avoidCrystals = add(new BoolSetting("Avoid crystals", "Reject landings where an existing crystal could kill you. Hidden on the 1.8 side.", true).visibleWhen(() -> !LegacyMode.active()));
+        targetMobs = add(new BoolSetting("Target mobs", "Also target hostile mobs.", false));
 
         group("Hit");
-        chain = add(new BoolSetting("Chain hit crystal", "After your hit, run Crystal Aura's hit crystal on them (its obsidian, "
-                + "crystal and timed break), using Crystal Aura's settings even while it's off. Off on the legacy side: a 1.8 server has no "
-                + "end crystals.", true).visibleWhen(() -> !LegacyMode.active()));
-        weapon = add(new ModeSetting("Weapon", "What to hit with: swapped in as the pearl leaves, so it charges in flight. Falls "
-                + "back to any melee weapon. Keep: don't swap.", "Sword", "Sword", "Axe", "Any", "Keep"));
-        waitCharge = add(new BoolSetting("Wait for charge", "Only hit with the weapon charged (a full hit, and a crit while falling). "
-                + "Hidden on the 1.8 side, where every hit is full.", true).visibleWhen(() -> !LegacyMode.active()));
-        reachWait = add(new NumberSetting("Reach wait", "After landing, how long (ticks) to wait for them to be in reach before giving up.",
+        chain = add(new BoolSetting("Chain hit crystal", "After your hit, run Crystal Aura's hit crystal sequence using Crystal Aura's settings, even if Crystal Aura is off. Hidden on the 1.8 side.", true).visibleWhen(() -> !LegacyMode.active()));
+        weapon = add(new ModeSetting("Weapon", "Weapon to draw for the hit. It is selected as the pearl leaves so it charges in flight, falling back to any melee weapon. Keep: do not swap.", "Sword", "Sword", "Axe", "Any", "Keep"));
+        waitCharge = add(new BoolSetting("Wait for charge", "Only hit with a charged weapon, for full damage and a crit while falling. Hidden on the 1.8 side.", true).visibleWhen(() -> !LegacyMode.active()));
+        reachWait = add(new NumberSetting("Reach wait", "Ticks to wait for the opponent to come into reach after landing.",
                 20, 5, 60, 1).unit(" ticks"));
 
         group("Camera");
-        turnSpeed = add(new RangeSetting("Turn speed", "How fast the camera turns, in degrees per second: it starts at the high end "
-                + "and eases down to the low end as it lines up.", 400, 2000, 50, 3000, 10).unit("°/s").logScale());
-        settleTicks = add(new NumberSetting("Settle time", "Ticks the camera holds still on the throw before the pearl goes out.",
+        turnSpeed = add(new RangeSetting("Turn speed", "Camera turn speed in degrees per second. Starts at the high end and eases to the low end as it lines up.", 400, 2000, 50, 3000, 10).unit("°/s").logScale());
+        settleTicks = add(new NumberSetting("Settle time", "Ticks the camera must hold steady on the throw before the pearl is released.",
                 1, 0, 5, 1));
-        swapBack = add(new BoolSetting("Swap back", "If it stops before the throw, go back to the slot you had.", true));
+        swapBack = add(new BoolSetting("Swap back", "Return to your previous slot if the throw is cancelled.", true));
 
         group("Render");
-        showPath = add(new BoolSetting("Show path", "Draw the planned pearl path and landing.", true));
+        showPath = add(new BoolSetting("Show path", "Draw the planned pearl path and landing spot.", true));
         pathColor = add(new ColorSetting("Path color", 0xFF7DD3FC).visibleWhen(showPath::get));
-        addVisuals("Labels the landing with what it gives you (reach, height, cover; a crystal spot too on the modern side).");
+        addVisuals("Labels the landing with its reach, height, cover, and on modern servers its crystal spot.");
     }
 
     @Override
@@ -309,7 +295,7 @@ public final class AutoPearl extends Module {
             return;
         }
         if (InputLock.lost(this)) {
-            if (stage == Stage.PLAN || stage == Stage.AIM) chat("stopped: " + holder() + " took the controls");
+            if (stage == Stage.PLAN || stage == Stage.AIM) chat("stopped: " + holder() + " is using your hands");
             setEnabled(false, false);
             return;
         }

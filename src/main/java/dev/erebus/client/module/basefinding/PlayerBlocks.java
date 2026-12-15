@@ -69,32 +69,32 @@ public final class PlayerBlocks extends Module {
     private int structureCount;
 
     public PlayerBlocks() {
-        super("Player Blocks", "Highlights blocks that never generate naturally, so anything it shows was placed by a player. "
-                + "Also gives Stash ESP what it needs to tell bases apart from stashes.", Category.BASEFINDING);
+        super("Player Blocks", "Highlights blocks that never generate naturally, so everything it shows was placed by a player. Its "
+                + "placed-block counts also help Stash ESP tell bases from stashes.", Category.BASEFINDING);
         group("Find");
-        wrongDimension = add(new BoolSetting("Wrong-dimension blocks", "Flag blocks that only generate in another dimension: end stone, "
-                + "purpur and end rods outside the End, nether bricks outside the Nether.", true));
-        minPerChunk = add(new NumberSetting("Min per chunk", "Ignore chunks with fewer than this many (filters out the odd stray block).", 1, 1, 20, 1));
+        wrongDimension = add(new BoolSetting("Wrong-dimension blocks", "Flag blocks that only generate in another dimension, such as end "
+                + "stone, purpur and end rods outside the End, or nether bricks outside the Nether.", true));
+        minPerChunk = add(new NumberSetting("Min per chunk", "Ignore chunks with fewer flagged blocks than this, filtering out stray ones.", 1, 1, 20, 1));
         for (Type t : Type.values()) {
             if (t == Type.NaturalStructures || t == Type.BuildingMaterials || t == Type.Custom) continue;
-            typeOn.put(t, add(new BoolSetting(t.label, "Show " + t.label.toLowerCase() + ".", true)));
+            typeOn.put(t, add(new BoolSetting(t.label, "Include " + t.label.toLowerCase() + " in the scan.", true)));
         }
         group("Building materials");
-        common = add(new BoolSetting("Building materials", "Also flag common building blocks (planks, glass, wool, stone bricks, cobblestone, "
-                + "torches, beds, doors...) when they're not part of a natural structure and not natural for the biome.", true));
-        commonMin = add(new NumberSetting("Materials per chunk", "A chunk needs at least this many building-material blocks before they're shown.",
+        common = add(new BoolSetting("Building materials", "Also flag common building blocks such as planks, glass, wool, stone bricks, "
+                + "cobblestone, torches, beds and doors when they are not part of a natural structure or the biome.", true));
+        commonMin = add(new NumberSetting("Materials per chunk", "Minimum building-material blocks in a chunk before they are shown.",
                 4, 1, 20, 1).visibleWhen(common::get));
-        structureCheck = add(new BoolSetting("Skip structures", "Don't flag building materials near natural structures (villages, strongholds, "
-                + "mineshafts, temples, ruins, ancient cities, trial chambers, outposts, mansions, ruined portals, bastions, end cities).", true)
+        structureCheck = add(new BoolSetting("Skip structures", "Ignore building materials near natural structures such as villages, "
+                + "strongholds, mineshafts, temples, ancient cities, trial chambers, outposts, mansions and bastions.", true)
                 .visibleWhen(common::get));
-        biomeCheck = add(new BoolSetting("Check biome", "Don't flag materials that are natural where they are: snow and ice in cold biomes, "
-                + "terracotta in badlands, prismarine in oceans, shipwreck wood on beaches, Nether and End terrain.", true).visibleWhen(common::get));
-        showStructures = add(new BoolSetting("Show structures", "Outline the blocks that gave away a natural structure (gray), so you can see "
-                + "why an area is being ignored.", false).visibleWhen(common::get));
+        biomeCheck = add(new BoolSetting("Check biome", "Ignore materials that spawn naturally in the local biome, such as snow and ice "
+                + "in cold biomes, terracotta in badlands, prismarine in oceans and wood on beaches.", true).visibleWhen(common::get));
+        showStructures = add(new BoolSetting("Show structures", "Outline the blocks that revealed a natural structure in gray, so you can "
+                + "see why an area is ignored.", false).visibleWhen(common::get));
         group("Render");
-        fill = add(new BoolSetting("Fill", "Also shade the inside of each box a little (off = outline only).", false));
-        maxShown = add(new NumberSetting("Max shown", "Only outline this many blocks (the closest ones), to keep the game smooth.", 400, 50, 1500, 50));
-        addVisuals("The closest placed blocks glow softly instead of a flat fill.");
+        fill = add(new BoolSetting("Fill", "Also shade the inside of each box.", false));
+        maxShown = add(new NumberSetting("Max shown", "Draw only this many blocks, nearest first, to keep the frame rate smooth.", 400, 50, 1500, 50));
+        addVisuals("The nearest placed blocks glow softly instead of using a flat fill.");
     }
 
     /** Player-placed and natural-structure counts in view, for the legend HUD element. */

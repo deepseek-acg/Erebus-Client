@@ -234,25 +234,25 @@ public final class SettingsShare {
 
     /** Reads a share from text: the clipboard, or a file's contents. */
     public static Share read(String text, String source) {
-        if (text == null || text.isBlank()) return Share.failed("there's nothing to import", source);
-        if (text.length() > MAX_CHARS) return Share.failed("that's too big to be an Erebus settings share", source);
+        if (text == null || text.isBlank()) return Share.failed("There is nothing to import.", source);
+        if (text.length() > MAX_CHARS) return Share.failed("That is too large to be an Erebus settings share.", source);
         JsonElement root;
         try {
             root = JsonParser.parseString(text.trim());
         } catch (RuntimeException e) {
-            return Share.failed("that isn't an Erebus settings share", source);
+            return Share.failed("This is not an Erebus settings share.", source);
         }
-        if (!root.isJsonObject()) return Share.failed("that isn't an Erebus settings share", source);
+        if (!root.isJsonObject()) return Share.failed("This is not an Erebus settings share.", source);
         JsonObject o = root.getAsJsonObject();
         if (o.has("erebus") && o.get("erebus").isJsonPrimitive() && !KIND.equals(o.get("erebus").getAsString())) {
             String kind = o.get("erebus").getAsString();
-            return Share.failed(kind.startsWith("macro") ? "that's a macro: import it in the Macro Editor" : "that isn't an Erebus settings share", source);
+            return Share.failed(kind.startsWith("macro") ? "This is a macro. Import it in the Macro Editor." : "This is not an Erebus settings share.", source);
         }
-        if (!o.has("parts") || !o.get("parts").isJsonObject()) return Share.failed("that isn't an Erebus settings share", source);
+        if (!o.has("parts") || !o.get("parts").isJsonObject()) return Share.failed("This is not an Erebus settings share.", source);
         // a file from a newer Erebus can hold parts this version would half-apply: refuse it rather than guess
         if (o.has("version") && o.get("version").isJsonPrimitive() && o.get("version").getAsJsonPrimitive().isNumber()
                 && o.get("version").getAsInt() > VERSION) {
-            return Share.failed("it was made with a newer Erebus (version " + o.get("version").getAsInt() + "); update Erebus first", source);
+            return Share.failed("It was made with a newer Erebus (version " + o.get("version").getAsInt() + "). Update Erebus first.", source);
         }
         JsonObject parts = o.getAsJsonObject("parts");
         String from = o.has("from") && o.get("from").isJsonPrimitive() ? o.get("from").getAsString() : "?";
@@ -261,7 +261,7 @@ public final class SettingsShare {
         boolean backup = o.has("backup") && o.get("backup").isJsonPrimitive() && o.get("backup").getAsJsonPrimitive().isBoolean()
                 && o.get("backup").getAsBoolean();
         Share s = new Share(parts, from, backup, null, source);
-        if (s.present().isEmpty()) return Share.failed("it holds no settings", source);
+        if (s.present().isEmpty()) return Share.failed("It contains no settings.", source);
         return s;
     }
 
@@ -269,10 +269,10 @@ public final class SettingsShare {
     public static Share read(Path file) {
         String name = file.getFileName().toString();
         try {
-            if (Files.size(file) > MAX_CHARS) return Share.failed("the file is too big", name);
+            if (Files.size(file) > MAX_CHARS) return Share.failed("The file is too large.", name);
             return read(Files.readString(file, StandardCharsets.UTF_8), name);
         } catch (IOException e) {
-            return Share.failed("couldn't read the file", name);
+            return Share.failed("Could not read the file.", name);
         }
     }
 
@@ -293,8 +293,8 @@ public final class SettingsShare {
                     JsonObject mine = filterModules(cfg.saveModules(), opt, null);
                     int changed = 0;
                     for (String name : in.keySet()) if (differs(in.get(name), mine.get(name))) changed++;
-                    String line = "Modules: " + changed + (changed == 1 ? " module" : " modules") + " set differently";
-                    if (!unknown.isEmpty()) line += ", " + unknown.size() + " this version doesn't have (skipped)";
+                    String line = "Modules: " + changed + (changed == 1 ? " module" : " modules") + " changed";
+                    if (!unknown.isEmpty()) line += ", " + unknown.size() + " not in this version, skipped";
                     out.add(line);
                 }
                 case HUD -> {
@@ -304,7 +304,7 @@ public final class SettingsShare {
                     JsonObject me = mine.getAsJsonObject("elements");
                     int changed = 0;
                     for (String id : ie.keySet()) if (me.has(id) && differs(ie.get(id), me.get(id))) changed++;
-                    out.add("HUD: " + changed + (changed == 1 ? " element" : " elements") + " placed or set differently");
+                    out.add("HUD: " + changed + (changed == 1 ? " element" : " elements") + " changed");
                 }
                 case THEME -> {
                     JsonObject in = s.part(p);
@@ -318,13 +318,13 @@ public final class SettingsShare {
                     JsonObject mine = filterClient(ConfigManager.saveSettings(Erebus.client().all()), opt);
                     int changed = 0;
                     for (String id : in.keySet()) if (mine.has(id) && differs(in.get(id), mine.get(id))) changed++;
-                    out.add("Client settings: " + changed + (changed == 1 ? " setting" : " settings") + " different");
+                    out.add("Client settings: " + changed + (changed == 1 ? " setting" : " settings") + " changed");
                 }
                 case MACROS -> {
                     JsonObject in = s.part(p);
                     int n = in.has("macros") && in.get("macros").isJsonArray() ? in.getAsJsonArray("macros").size() : 0;
                     if (s.backup) {
-                        out.add("Macros: yours replaced by the " + n + " from the backup");
+                        out.add("Macros: replaced by " + n + " from the backup");
                     } else {
                         int room = Math.max(0, dev.erebus.client.macro.Macro.COUNT_MAX - Macros.all().size());
                         int take = Math.min(n, room);
@@ -337,9 +337,9 @@ public final class SettingsShare {
         // a part that is there but unreadable is skipped, not counted as "nothing changed"
         for (Part p : Part.values()) {
             if (!s.parts.has(p.id) || s.has(p)) continue;
-            out.add(p.label + ": unreadable in this file (skipped)");
+            out.add(p.label + ": unreadable in this file, skipped");
         }
-        if (out.isEmpty()) out.add("Nothing: none of the parts it holds is picked.");
+        if (out.isEmpty()) out.add("Nothing to change: none of its parts are selected.");
         return out;
     }
 
@@ -383,14 +383,14 @@ public final class SettingsShare {
         if (s.problem != null) return new Result(List.of(), null, s.problem, null);
         Options use = s.backup ? Options.everything() : opt;
         List<Part> todo = parts(s, use);
-        if (todo.isEmpty()) return new Result(List.of(), null, "none of the parts it holds is picked", null);
+        if (todo.isEmpty()) return new Result(List.of(), null, "None of its parts are selected.", null);
         String backup;
         try {
             backup = write(BACKUP + stamp(), build(Options.everything(), true));
             pruneBackups();
         } catch (IOException e) {
             // without a way back, nothing is changed
-            return new Result(List.of(), null, "couldn't save a backup first, so nothing was changed", null);
+            return new Result(List.of(), null, "Could not save a backup, so nothing was changed.", null);
         }
         ConfigManager cfg = Erebus.config();
         String note = null;
@@ -424,7 +424,7 @@ public final class SettingsShare {
                         if (added.added().isEmpty()) {
                             note = "no macros were imported" + (added.problem() == null ? "" : ": " + added.problem());
                         } else if (added.problem() != null) {
-                            note = added.added().size() + " macros imported; " + added.problem();
+                            note = added.added().size() + " macros imported. " + added.problem();
                         }
                     }
                 }

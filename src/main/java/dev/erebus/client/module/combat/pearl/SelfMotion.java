@@ -3,7 +3,7 @@ package dev.erebus.client.module.combat.pearl;
 /**
  * Your own movement over the next few ticks, as the game will make it from your velocity and the keys you hold.
  *
- * <p>Auto Pearl Catch needs it because both throws pick up the movement the server last accepted from you, and the
+ * <p>Pearl Catch needs it because both throws pick up the movement the server last accepted from you, and the
  * charge leaves from where you will be a few ticks after the pearl. Assuming you keep your current speed misses
  * whenever it changes: a sprint still picking up (0.15 to 0.28 blocks a tick over about five ticks), letting go of the
  * keys (a stop sheds 45% of the speed a tick on the ground), a jump, or a landing.

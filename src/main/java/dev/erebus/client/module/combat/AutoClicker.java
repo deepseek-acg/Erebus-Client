@@ -85,33 +85,24 @@ public final class AutoClicker extends Module {
     }
 
     public AutoClicker() {
-        super("Auto Clicker", "Clicks attack for you while you hold left click, at a click speed that wanders between two values "
-                + "with Gaussian jitter on every gap. Only clicks while the game's crosshair is on someone, so it never spends your "
-                + "weapon's charge or the game's pause after a swing at nothing, and it stands down while Trigger Bot has a target. "
-                + "It gets ready before an opponent is in reach, so the first click lands the tick they arrive. On the legacy side "
-                + "it clicks for a 1.8 server, where every click is a full hit. Real attack clicks only.",
+        super("Auto Clicker", "Clicks attack for you while you hold left click. Click speed drifts within the range, and it only "
+                + "clicks when your crosshair is on a target.",
                 Category.COMBAT);
         group("Clicking");
-        cpsRange = add(new RangeSetting("CPS", "Click speed range, in clicks per second: the speed wanders between the two ends, so it "
-                + "never holds one rate. Drag either end of the slider to set the slowest and the fastest speed.", 8, 12, 1, 20, 0.5)
+        cpsRange = add(new RangeSetting("CPS", "Click speed range in clicks per second. Drag either end to set the slowest and "
+                + "fastest speeds.", 8, 12, 1, 20, 0.5)
                 .legacy("min_cps", "max_cps"));
-        jitter = add(new NumberSetting("Jitter", "Gaussian noise added to every gap between clicks (standard deviation).", 16, 0, 60, 1)
+        jitter = add(new NumberSetting("Jitter", "Random timing variation added to each gap between clicks.", 16, 0, 60, 1)
                 .unit(" ms"));
-        drift = add(new NumberSetting("Speed change", "How often the click speed picks a new value to drift towards.", 0.9, 0.2, 3, 0.1)
+        drift = add(new NumberSetting("Speed change", "How often the click speed picks a new pace to drift toward.", 0.9, 0.2, 3, 0.1)
                 .unit(" s"));
         group("Preemptive");
-        preemptive = add(new BoolSetting("Preemptive", "Start on an opponent before they are in reach: while someone is closing on your "
-                + "crosshair, a click is held for them, so it goes out on the first tick they are in reach, with the weapon left charging "
-                + "the whole way (unless something else spent the charge). It never swings at the air to get ready, which would reset your "
-                + "charge and start the game's 10-tick pause, and it goes out even if that is only a tick after the last click: the set "
-                + "speed is a floor between rhythm clicks, and one attack a tick (20 CPS) is the fastest this can ever go. The module list "
-                + "names whoever is closing and shows `armed` once the click is held for them.", true));
-        lookAhead = add(new NumberSetting("Look ahead", "How long before an opponent enters reach the clicker gets ready. Longer starts "
-                + "earlier and covers a faster approach, up to a second; shorter only readies for someone really about to arrive.",
+        preemptive = add(new BoolSetting("Preemptive", "Start on an opponent before they enter reach, so the first click lands as "
+                + "soon as they arrive. It never swings at nothing while waiting.", true));
+        lookAhead = add(new NumberSetting("Look ahead", "How long before an opponent enters reach to prepare the click.",
                 300, 0, 1000, 10).unit(" ms").visibleWhen(preemptive::get));
         group("Trigger Bot");
-        pauseForTrigger = add(new BoolSetting("Pause for Trigger Bot", "Stop clicking while Trigger Bot has someone in its sights, "
-                + "so its own hit lands instead of being cut short by a spam click.", true));
+        pauseForTrigger = add(new BoolSetting("Pause for Trigger Bot", "Stop clicking while Trigger Bot has a target.", true));
     }
 
     @Override

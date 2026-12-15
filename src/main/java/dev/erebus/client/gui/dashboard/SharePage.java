@@ -61,7 +61,7 @@ public final class SharePage extends Page {
         int lw = DashboardScreen.cardWidth();
         int cy = SettingsBuilder.section(root, "Give", lx, y + 10, lw);
         root.add(new ListRow(lx, cy, lw, ListRow.CARD_HEIGHT, "Copy to clipboard", () -> false, null, this::copy, null)
-                .icon(Icon.COPY).detail(() -> "One line to share").chevron());
+                .icon(Icon.COPY).detail(() -> "One line for a message").chevron());
         cy += ListRow.CARD_PITCH;
         root.add(new ListRow(lx, cy, lw, ListRow.CARD_HEIGHT, "Save to a file", () -> false, null, this::saveFile, null)
                 .icon(Icon.DROP).detail(() -> "config/erebus/shared").chevron());
@@ -92,14 +92,14 @@ public final class SharePage extends Page {
         int py = y + 12;
         py = screen.paneHeader(pane, px, py, pw, "Share settings", null, null, null);
         if (pending != null) py = preview(pane, px, py, pw);
-        py = screen.paragraph(pane, px, py, pw, "Give your settings to someone, or take theirs: Copy to clipboard puts the "
-                + "picked parts in one line of text to paste in a message, and Save to a file writes them to "
-                + "config/erebus/shared. Importing shows what it would change before changing anything.");
+        py = screen.paragraph(pane, px, py, pw, "Give your settings to someone, or import theirs. Copy to clipboard puts the "
+                + "selected parts on one line for a message. Save to a file writes them to config/erebus/shared. Imports "
+                + "show their changes before anything is applied.");
         py = SettingsBuilder.build(pane, Erebus.client().shareSettings(), px, py, pw, DashboardScreen.W, DashboardScreen.H, screen::rebuild);
-        screen.paragraph(pane, px, py + 4, pw, "The same switches pick which parts of an import are applied. Keys, which "
-                + "modules are on and friend lists are yours: they stay out unless switched on, and an import without them "
-                + "keeps your own. Imported macros are added next to yours, turned off. Before every import, all your "
-                + "settings are saved as a backup in config/erebus/shared; import that file to undo it.");
+        screen.paragraph(pane, px, py + 4, pw, "The same switches choose which parts an import applies. Keybinds, module "
+                + "on/off states and friend lists stay yours unless switched on. An import without them keeps your own. "
+                + "Imported macros are added next to yours and start turned off. Every import first saves a backup in "
+                + "config/erebus/shared. Import that backup to undo it.");
     }
 
     /** The share waiting to be imported: where it's from, what it would change, and Import / Cancel. */
@@ -108,7 +108,7 @@ public final class SharePage extends Page {
         py = SettingsBuilder.section(pane, s.backup ? "Ready to restore" : "Ready to import", px, py, pw);
         String head = "From " + s.source + ", made with Erebus " + s.from + ".";
         py = screen.paragraph(pane, px, py, pw, head + (s.backup
-                ? " Restoring it puts all its settings back as they were, keys, on/off and macros included."
+                ? " Restoring it puts all settings back as they were, including keys, on/off states and macros."
                 : " Applying it changes:"));
         List<String> lines = SettingsShare.preview(s, options());
         for (String line : lines) {
@@ -131,7 +131,7 @@ public final class SharePage extends Page {
             StringBuilder b = new StringBuilder("It has no ");
             int i = 0;
             for (SettingsShare.Part p : missing) b.append(i++ == 0 ? "" : i == missing.size() ? " or " : ", ").append(p.label);
-            py = screen.paragraph(pane, px, py + 2, pw, b + ": yours stay as they are.");
+            py = screen.paragraph(pane, px, py + 2, pw, b + ", so yours stay as they are.");
         } else {
             py += 6;
         }
@@ -147,7 +147,7 @@ public final class SharePage extends Page {
     private void copy() {
         SettingsShare.Options opt = options();
         if (opt.parts().isEmpty()) {
-            Notifications.info("Share settings", "Pick at least one part to share.");
+            Notifications.info("Share settings", "Select at least one part to share.");
             return;
         }
         Minecraft.getInstance().keyboardHandler.setClipboard(SettingsShare.exportText(opt));
@@ -157,21 +157,21 @@ public final class SharePage extends Page {
     private void saveFile() {
         SettingsShare.Options opt = options();
         if (opt.parts().isEmpty()) {
-            Notifications.info("Share settings", "Pick at least one part to share.");
+            Notifications.info("Share settings", "Select at least one part to share.");
             return;
         }
         try {
             String f = SettingsShare.exportFile(opt);
             Notifications.info("Saved to config/erebus/shared", f);
         } catch (java.io.IOException e) {
-            Notifications.info("Share settings", "Couldn't write the file: " + e.getMessage());
+            Notifications.info("Share settings", "Could not write the file: " + e.getMessage());
         }
     }
 
     private void fileMenu(int atX, int atY) {
         List<Path> files = SettingsShare.files();
         if (files.isEmpty()) {
-            Notifications.info("Share settings", "No files in config/erebus/shared yet");
+            Notifications.info("Share settings", "No files in config/erebus/shared yet.");
             return;
         }
         ContextMenu menu = new ContextMenu("config/erebus/shared");
@@ -200,7 +200,7 @@ public final class SharePage extends Page {
             r = SettingsShare.apply(s, options());
         } catch (RuntimeException e) {
             // a part that broke must not escape into the click handler; the backup saved before it is on disk
-            Notifications.info("Import failed", "Your settings are in config/erebus/shared as the backup saved before it: " + e);
+            Notifications.info("Import failed", "Restore the backup in config/erebus/shared to undo it: " + e);
             pending = null;
             screen.rebuild();
             return;

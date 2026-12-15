@@ -1,6 +1,7 @@
 package dev.erebus.client.input;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import dev.erebus.client.mixin.KeyMappingAccess;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -49,6 +50,7 @@ public final class InputSim {
     /** Starts a client tick: attack clicks simulated from here on are counted, so a module can tell them from the player's own. */
     public static void beginTick() {
         simulatedAttacks = 0;
+        notePlayerSlot();
     }
 
     /** How many attack clicks a macro or a module has queued since the client tick began. */
@@ -61,10 +63,39 @@ public final class InputSim {
         return click(mc().options.keyUse);
     }
 
+    /** Whether a use, attack or hotbar-slot press is queued for this tick and not handled yet. */
+    public static boolean clickOrSlotQueued() {
+        var o = mc().options;
+        if (((KeyMappingAccess) o.keyUse).erebus$clickCount() != 0
+                || ((KeyMappingAccess) o.keyAttack).erebus$clickCount() != 0) return true;
+        for (KeyMapping k : o.keyHotbarSlots) {
+            if (((KeyMappingAccess) k).erebus$clickCount() != 0) return true;
+        }
+        return false;
+    }
+
     /** The slot the simulated input picked last, and how many picks it has made: a module's own swap-back is not the
      * player switching slots. */
     private static int pickedSlot = -1;
     private static int pickCount;
+    /** The last slot the player had herself, not one a module picked for a click or a throw. */
+    private static int playerSlot = -1;
+
+    /** Notes the player's own slot when the current one did not come from a simulated pick. */
+    private static void notePlayerSlot() {
+        int sel = selectedSlot();
+        if (sel >= 0 && sel != pickedSlot) playerSlot = sel;
+    }
+
+    /**
+     * The last hotbar slot the player had herself: what a catch that takes over from another module's picked slot (a
+     * potion or an obsidian pick, say) puts back when it is done.
+     */
+    public static int playerSlot() {
+        notePlayerSlot();
+        int sel = selectedSlot();
+        return playerSlot >= 0 ? playerSlot : sel;
+    }
 
     /**
      * Picks a hotbar slot by pressing its number key. If that key is unbound, selects the slot the way the scroll
@@ -77,6 +108,7 @@ public final class InputSim {
      */
     public static void selectSlot(int slot) {
         if (mc().player == null || mc().screen != null || mc().player.getInventory().getSelectedSlot() == slot) return;
+        notePlayerSlot();
         if (mc().player.hasInfiniteMaterials() || !click(mc().options.keyHotbarSlots[slot])) {
             mc().player.getInventory().setSelectedSlot(slot);
         }
@@ -96,6 +128,7 @@ public final class InputSim {
     public static boolean scrollTo(int slot) {
         if (mc().player == null || mc().screen != null || slot < 0 || slot > 8) return false;
         if (mc().player.getInventory().getSelectedSlot() == slot) return true;
+        notePlayerSlot();
         mc().player.getInventory().setSelectedSlot(slot);
         pickedSlot = slot;
         pickCount++;

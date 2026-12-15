@@ -17,13 +17,13 @@ public final class FinderLegendElement extends HudElement {
     private record Row(String label, int color, int count) {
     }
 
-    private final BoolSetting onlyFound = add(new BoolSetting("Only what's found", "List only the types that are around right now.", true));
+    private final BoolSetting onlyFound = add(new BoolSetting("Only what's found", "Only list find types that are nearby right now.", true));
     private final BoolSetting background = add(new BoolSetting("Background", true));
     private final List<Row> rows = new ArrayList<>();
     private static final int LINE = 11;
 
     public FinderLegendElement() {
-        super("legend", "Finder legend", "Colour key for Stash ESP and Player Blocks, with counts.", true,
+        super("legend", "Finder legend", "Color key for Stash ESP and Player Blocks, with current counts.", true,
                 HAnchor.RIGHT, VAnchor.CENTER, 4, 0);
     }
 

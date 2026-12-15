@@ -150,7 +150,7 @@ public final class WorldMapScreen extends UiScreen {
             ui.rect(0, TOP - 1, width, 1, ui.theme.divider());
             ui.icon(Icon.MAP, 9, 9, 8, ui.theme.accent());
             int tx = 24 + ui.textBold("Map", 24, 9, ui.theme.text());
-            String where = MapStore.ready() ? MapStore.server() + "  ·  " + dimName(MapStore.dimension()) : "Not recording: turn on the Map module";
+            String where = MapStore.ready() ? MapStore.server() + "  ·  " + dimName(MapStore.dimension()) : "Not recording. Turn on the Map module.";
             ui.text(ui.ellipsize(where, Math.max(40, chipsLeft - tx - 20)), tx + 10, 9, ui.theme.dim());
         }));
         int bx = width - 8;
@@ -185,7 +185,7 @@ public final class WorldMapScreen extends UiScreen {
         } else { // not enough room: one Layers button that opens a menu of toggles
             Chip[] holder = new Chip[1];
             holder[0] = root.add(new Chip(0, 5, Icon.EYE, null, "Layers", () -> false, () -> {
-                ContextMenu menu = new ContextMenu("Show on the map");
+                ContextMenu menu = new ContextMenu("Show on map");
                 for (int i = chips.length - 1; i >= 0; i--) {
                     String name = (String) chips[i][0];
                     menu.item(layer(name) ? Icon.CHECK : null, name, () -> flip(name));
@@ -216,12 +216,12 @@ public final class WorldMapScreen extends UiScreen {
             double s = scale();
             String z = s >= 1 ? String.format(Locale.ROOT, "%.1f px per block", s) : String.format(Locale.ROOT, "1 px = %,.0f blocks", 1 / s);
             String hint = switch (ElytraPlan.tool()) {
-                case GOAL -> "Draw: click to set the goal";
-                case PATH -> "Draw: click to add a path point";
-                case AREA -> "Draw: click the two corners";
+                case GOAL -> "Click to set the goal";
+                case PATH -> "Click to add a path point";
+                case AREA -> "Click two corners for the area";
             };
             String help = routeDraw ? hint + "  ·  Scroll: zoom  ·  Right-click: actions"
-                    : "Drag: move  ·  Scroll: zoom  ·  Right-click: actions  ·  Space: you";
+                    : "Drag: move  ·  Scroll: zoom  ·  Right-click: actions  ·  Space: center on you";
             int right = width - 8;
             int zw = ui.width(z);
             if (x + zw + 16 < right) ui.textRight(z, right, ty, ui.theme.dim());
@@ -262,7 +262,7 @@ public final class WorldMapScreen extends UiScreen {
         if (tab == 0) {
             if (finds.isEmpty()) {
                 list.add(new dev.erebus.client.gui.widget.TextBlock(sx + 10, ry + 4, side() - 22,
-                        "Nothing found here yet. Turn on Stash ESP and Player Blocks (Basefinding); structures you pass are recognised automatically.",
+                        "Nothing found yet. Turn on Stash ESP and Player Blocks under Basefinding. Structures you pass are detected automatically.",
                         dev.erebus.client.gui.widget.TextBlock.Tone.DIM));
             }
             for (MapStore.Mark m : finds) {
@@ -273,7 +273,7 @@ public final class WorldMapScreen extends UiScreen {
             List<Waypoints.Waypoint> wps = Waypoints.all();
             if (wps.isEmpty()) {
                 list.add(new dev.erebus.client.gui.widget.TextBlock(sx + 10, ry + 4, side() - 22,
-                        "No waypoints yet. Right-click anywhere on the map and choose Add waypoint, or use the button below.",
+                        "No waypoints yet. Right-click the map and choose Add waypoint, or use the button below.",
                         dev.erebus.client.gui.widget.TextBlock.Tone.DIM));
             }
             for (Waypoints.Waypoint w : wps) {
@@ -329,15 +329,15 @@ public final class WorldMapScreen extends UiScreen {
         if (routeDraw) {
             String hint = switch (ElytraPlan.tool()) {
                 case GOAL -> "Click the map to set the goal.";
-                case PATH -> "Click the map to add a point to the end of the path.";
+                case PATH -> "Click the map to add a point to the path.";
                 case AREA -> ElytraPlan.area().size() >= 2 ? "Click the map to start a new area."
-                        : "Click two corners of the area on the map.";
+                        : "Click two corners to mark the area.";
             };
             list.add(new TextBlock(sx + 10, ry + 2, side() - 22, hint, TextBlock.Tone.DIM));
             ry += 28;
         } else {
             list.add(new TextBlock(sx + 10, ry + 2, side() - 22,
-                    "Draw is off: turn on Draw in the top bar, then click the map to plan a flight.", TextBlock.Tone.DIM));
+                    "Draw is off. Turn on Draw in the top bar, then click the map to plan a flight.", TextBlock.Tone.DIM));
             ry += 38;
         }
         ElytraPlan.Point goal = ElytraPlan.goal();
@@ -345,7 +345,7 @@ public final class WorldMapScreen extends UiScreen {
         List<ElytraPlan.Point> area = ElytraPlan.area();
         if (goal == null && path.isEmpty() && area.isEmpty()) {
             list.add(new TextBlock(sx + 10, ry + 2, side() - 22,
-                    "Nothing planned yet. A goal is one place to fly to; a path is flown in the order you click; an area is swept back and forth.",
+                    "Nothing planned yet. A goal is one destination. A path is flown in click order. An area is swept back and forth.",
                     TextBlock.Tone.DIM));
             return;
         }
@@ -392,9 +392,9 @@ public final class WorldMapScreen extends UiScreen {
         };
         if (!planned) { // the module has its own reasons for not starting (no elytra), and says them itself
             Notifications.info("Elytra Fly", switch (tool) {
-                case GOAL -> "no goal yet: click the map with the Goal tool";
-                case PATH -> "a path needs at least two points";
-                case AREA -> "an area needs two corners";
+                case GOAL -> "No goal yet. Click the map with the Goal tool.";
+                case PATH -> "A path needs at least two points.";
+                case AREA -> "An area needs two corners.";
             });
             return;
         }
@@ -685,7 +685,7 @@ public final class WorldMapScreen extends UiScreen {
             menu = new ContextMenu(wx + ", " + wz)
                     .item(Icon.FLAG, "Add waypoint here", () -> {
                         Waypoints.Waypoint w = Waypoints.add(Waypoints.nextName(), wx, wy, wz);
-                        if (w != null) Notifications.success(w.name(), "added at " + wx + " " + wz);
+                        if (w != null) Notifications.success(w.name(), "Added at " + wx + " " + wz);
                         tab = 1;
                         rebuild();
                     })
@@ -720,7 +720,7 @@ public final class WorldMapScreen extends UiScreen {
         return new ContextMenu(m.label())
                 .item(Icon.EYE, lit ? "Stop highlighting" : "Highlight in the world", () -> {
                     boolean on = BaseFinds.toggleHighlight(m);
-                    Notifications.info(shortName(m), on ? "highlighted in the world" : "highlight off");
+                    Notifications.info(shortName(m), on ? "Highlighted in the world" : "Highlight off");
                 })
                 .item(Icon.CHECK, m.explored() ? "Mark not explored" : "Mark explored", () -> {
                     MapStore.setExplored(m, !m.explored());
@@ -748,7 +748,7 @@ public final class WorldMapScreen extends UiScreen {
 
     private void copy(int x, int y, int z) {
         mc().keyboardHandler.setClipboard(x + " " + y + " " + z);
-        Notifications.info("Coordinates", "copied " + x + " " + y + " " + z);
+        Notifications.info("Coordinates", "Copied " + x + " " + y + " " + z);
     }
 
     @Override
@@ -816,10 +816,10 @@ public final class WorldMapScreen extends UiScreen {
             if (inside) ui.cursor(routeDraw ? CursorTypes.CROSSHAIR
                     : dragging ? CursorTypes.RESIZE_ALL : hover != null ? CursorTypes.POINTING_HAND : CursorTypes.ARROW);
             if (!MapStore.ready()) {
-                ui.textCentered("The Map module is off, so nothing is being recorded.", x + width / 2, y + height / 2 - 10, ui.theme.text());
-                ui.textCentered("Turn it on in the dashboard (World > Map), then come back.", x + width / 2, y + height / 2 + 4, ui.theme.dim());
+                ui.textCentered("The Map module is off. Nothing is being recorded.", x + width / 2, y + height / 2 - 10, ui.theme.text());
+                ui.textCentered("Turn it on under World > Map in the dashboard, then come back.", x + width / 2, y + height / 2 + 4, ui.theme.dim());
             } else if (!follow) {
-                String back = "Space: back to you";
+                String back = "Space: center on you";
                 int bw = ui.width(back) + 16;
                 ui.round(x + width / 2 - bw / 2, y + 8, bw, 16, 8, 0xC0101014);
                 ui.textCentered(back, x + width / 2, y + 12, ui.theme.text());

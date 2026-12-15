@@ -23,7 +23,7 @@ public abstract class Module {
     public final String name;
     public final String description;
     public final Category category;
-    public final KeybindSetting keybind = new KeybindSetting("Keybind", "Key that toggles this module.", KeybindSetting.NONE);
+    public final KeybindSetting keybind = new KeybindSetting("Keybind", "Key that turns this module on and off.", KeybindSetting.NONE);
 
     private final List<Setting<?>> settings = new ArrayList<>();
     private final boolean defaultEnabled;
@@ -61,7 +61,7 @@ public abstract class Module {
     protected void addVisuals(String what) {
         group("Visuals");
         visualsSetting = add(new dev.erebus.client.setting.BoolSetting("Better visuals", what
-                + " Purely cosmetic. Also needs Better visuals on in the dashboard's Client page.", true));
+                + " Cosmetic only. Also needs Better visuals on the Client page.", true));
     }
 
     /** Whether the cosmetic extras should be drawn: this module's switch and the client-wide one are both on. */
@@ -74,8 +74,8 @@ public abstract class Module {
     /** Adds a Tag size for the labels this module floats in the world (on top of the client-wide one). */
     protected void addTagSize() {
         group("Tags");
-        tagSizeSetting = add(new dev.erebus.client.setting.NumberSetting("Tag size", "How big this module's labels in the world are, "
-                + "on top of the Tag size on the Client page (which also has opacity, fading and when to show details).", 1.0, 0.4, 2.0, 0.05)
+        tagSizeSetting = add(new dev.erebus.client.setting.NumberSetting("Tag size", "Size of this module's world labels, "
+                + "on top of the Tag size on the Client page.", 1.0, 0.4, 2.0, 0.05)
                 .unit("x"));
     }
 
@@ -222,10 +222,10 @@ public abstract class Module {
      * is at your own risk. Modules return it from {@link #warning()}; the dashboard's pages show it the same way.
      */
     public static final String DEVELOPMENT_NOTE =
-            "These features are still currently in development or testing and may not be fully functional, use at your own risk";
+            "This feature is still in development and may not work as intended. Use it at your own risk.";
 
     /** What a module ruled out by legacy mode says when someone tries to turn it on. */
-    private static final String LEGACY_NOTE = " Leave legacy mode (the Legacy mode button under Client) to use it.";
+    private static final String LEGACY_NOTE = " Turn off Legacy mode under Client to use it.";
 
     /**
      * A short warning shown under this module's description (a cost users should know about, or a development note), or
@@ -267,7 +267,7 @@ public abstract class Module {
     }
 
     /**
-     * Whether this module runs once when turned on and then turns itself off (Auto Safe Anchor, Auto Pearl): turning it
+     * Whether this module runs once when turned on and then turns itself off (Safe Anchor, Auto Pearl): turning it
      * on is using it, so a module set can't hold it.
      */
     public final boolean oneShot() {

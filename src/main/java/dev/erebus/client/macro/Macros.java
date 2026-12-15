@@ -892,7 +892,7 @@ public final class Macros {
         try {
             root = JsonParser.parseString(text.trim());
         } catch (RuntimeException e) {
-            return new ImportResult(added, "that isn't a macro export");
+            return new ImportResult(added, "that is not a macro export");
         }
         List<JsonElement> found = new ArrayList<>();
         if (root.isJsonObject()) {
@@ -903,7 +903,7 @@ public final class Macros {
         } else if (root.isJsonArray()) {
             root.getAsJsonArray().forEach(found::add);
         }
-        if (found.isEmpty()) return new ImportResult(added, "that isn't a macro export");
+        if (found.isEmpty()) return new ImportResult(added, "that is not a macro export");
         int skipped = 0;
         for (JsonElement e : found) {
             if (MACROS.size() >= Macro.COUNT_MAX) {

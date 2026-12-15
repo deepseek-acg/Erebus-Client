@@ -72,41 +72,43 @@ public final class XpOptimizer extends Module {
     private long lastThrow;
 
     public XpOptimizer() {
-        super("XP Optimizer", "Throws experience bottles with a human click rhythm (a wandering click speed and Gaussian jitter on "
-                + "every click) and stops the moment the XP in the air and on the ground will finish repairing your mending "
-                + "gear, so no bottle is wasted. Real key presses only.", Category.PLAYER);
+        super("Auto Mend", "Throws experience bottles to repair your mending gear. It switches to bottles, looks down "
+                + "and uses a natural click rhythm, and can stop before wasting a bottle.", Category.PLAYER);
         group("When");
-        activation = add(new ModeSetting("Activation", "Hold use: takes over when you hold right-click with bottles (the game's "
-                + "own repeat is held back). While enabled: switches to bottles, looks down and throws until your gear is repaired, "
-                + "then turns itself off (bind it to a key).", "Hold use", "Hold use", "While enabled"));
-        onlyLookingDown = add(new BoolSetting("Only looking down", "With Hold use, only take over while you look down (so a bottle "
-                + "thrown at something isn't held back).", true).visibleWhen(() -> activation.is("Hold use")));
-        lookDown = add(new BoolSetting("Look down", "With While enabled, turn the view straight down by simulated mouse "
-                + "movement first, and back afterwards.", true).visibleWhen(() -> activation.is("While enabled")));
-        turnSpeed = add(new RangeSetting("Turn speed", "The turn down and back, in degrees per second: the high end is its top "
-                + "speed, easing down to the low end as it arrives.", 25, 900, 5, 3000, 5).unit("°/s").logScale()
+        activation = add(new ModeSetting("Activation", "Hold use: works while you hold right-click with bottles and "
+                + "suppresses the game's repeat. While enabled: switches to bottles, looks down and throws, then turns off "
+                + "when repaired if Stop when repaired is on.", "Hold use", "Hold use", "While enabled"));
+        onlyLookingDown = add(new BoolSetting("Only looking down", "With Hold use, only take over while looking down so bottles "
+                + "thrown at other targets are left alone.", true).visibleWhen(() -> activation.is("Hold use")));
+        lookDown = add(new BoolSetting("Look down", "With While enabled, look straight down before throwing and return to "
+                + "your view afterwards.", true).visibleWhen(() -> activation.is("While enabled")));
+        turnSpeed = add(new RangeSetting("Turn speed", "Speed of the look down and back, in degrees per second. Starts at "
+                + "the high end and eases to the low end.", 25, 900, 5, 3000, 5).unit("°/s").logScale()
                 .visibleWhen(() -> activation.is("While enabled") && lookDown.get()));
-        autoSwitch = add(new BoolSetting("Switch to bottles", "With While enabled, pick the bottles from the hotbar with its "
-                + "number key, and go back to the slot you had afterwards.", true).visibleWhen(() -> activation.is("While enabled")));
+        autoSwitch = add(new BoolSetting("Switch to bottles", "With While enabled, select bottles from your hotbar and "
+                + "return to your previous slot afterwards.", true).visibleWhen(() -> activation.is("While enabled")));
 
         group("Repair");
         stopWhenRepaired = add(new BoolSetting("Stop when repaired", "Stop throwing once the XP in the air and on the ground "
-                + "covers what your mending gear (armor and hands) still needs. With Hold use, holding right-click longer "
-                + "throws nothing more.", true));
-        extraBottles = add(new NumberSetting("Extra bottles", "Throw this many more than the estimate says (each gives 3 to 11 "
-                + "XP, 7 on average).", 0, 0, 8, 1).visibleWhen(stopWhenRepaired::get));
+                + "covers what your mending gear still needs. With Hold use, holding right-click longer throws nothing more.", true));
+        extraBottles = add(new NumberSetting("Extra bottles", "Throw this many more bottles than the estimate (each gives "
+                + "3-11 XP, 7 on average).", 0, 0, 8, 1).visibleWhen(stopWhenRepaired::get));
 
         group("Clicking");
-        cpsRange = add(new RangeSetting("CPS", "Click speed range, in clicks per second: the speed wanders between the two ends. Drag "
-                + "either end of the slider to set the slowest and the fastest speed.", 9, 13, 1, 20, 0.5)
-                .legacy("min_cps", "max_cps"));
-        jitter = add(new NumberSetting("Jitter", "Gaussian noise on every gap between clicks (standard deviation).", 16, 0, 60, 1)
-                .unit("ms"));
-        drift = add(new NumberSetting("Speed change", "How often the click speed picks a new value to drift towards.", 0.9, 0.2, 3, 0.1)
+        cpsRange = add(new RangeSetting("CPS", "Click speed range in clicks per second. The speed wanders between both ends. "
+                + "Drag either end to change them.", 9, 13, 1, 20, 0.5).legacy("min_cps", "max_cps"));
+        jitter = add(new NumberSetting("Jitter", "Random variation added to each gap between clicks, as a standard "
+                + "deviation.", 16, 0, 60, 1).unit("ms"));
+        drift = add(new NumberSetting("Speed change", "How often the click speed picks a new target to drift toward.", 0.9, 0.2, 3, 0.1)
                 .unit("s"));
-        maxPerTick = add(new NumberSetting("Max per tick", "Most bottles in one game tick (20 a second).", 2, 1, 4, 1));
-        addVisuals("A repair bar under the crosshair: your mending gear's durability, what the XP on its way will add, and "
-                + "how much is still needed.");
+        maxPerTick = add(new NumberSetting("Max per tick", "Maximum bottles thrown in one game tick (20 per second).", 2, 1, 4, 1));
+        addVisuals("A repair bar under the crosshair showing your mending gear's durability, incoming XP and how much is "
+                + "still needed.");
+    }
+
+    @Override
+    public String[] formerNames() {
+        return new String[]{"XP Optimizer"};
     }
 
     @Override
@@ -212,7 +214,7 @@ public final class XpOptimizer extends Module {
         if (!holding()) {
             int slot = hotbarBottles();
             if (slot < 0 || !autoSwitch.get()) {
-                chat(slot < 0 ? "No experience bottles in your hotbar." : "Hold the bottles (or turn on Switch to bottles).");
+                chat(slot < 0 ? "No experience bottles in your hotbar." : "Hold experience bottles, or enable Switch to bottles.");
                 toggle();
                 return;
             }
@@ -241,7 +243,7 @@ public final class XpOptimizer extends Module {
         lookedDown = false;
         if (activation.is("While enabled")) {
             if (thrown > 0) chat("Threw " + thrown + (thrown == 1 ? " bottle" : " bottles") + (need <= 0 ? ", gear repaired." : "."));
-            else if (need <= 0) chat("Nothing to repair: no mending gear you wear or hold is damaged.");
+            else if (need <= 0) chat("Nothing to repair. No worn or held mending gear is damaged.");
         }
     }
 

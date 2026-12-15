@@ -71,7 +71,7 @@ final class Commands {
         add("help", List.of("?"), "[command]", "List the commands, or explain one.", "", Commands::help,
                 rest -> rest.contains(" ") ? List.of() : commandNames(rest));
         add("clear", List.of("cls"), "", "Clear the screen (Ctrl+L does too).", "", (a, o) -> Terminal.clear(), null);
-        add("history", List.of(), "", "The commands typed so far.", "", (a, o) -> {
+        add("history", List.of(), "", "Show commands typed in this session.", "", (a, o) -> {
             List<String> h = Terminal.history();
             if (h.isEmpty()) o.dim("Nothing typed yet.");
             for (int i = 0; i < h.size(); i++) o.row(String.valueOf(i + 1), h.get(i));
@@ -98,8 +98,7 @@ final class Commands {
 
         // ---------------------------------------------------------------- modules and settings
         add("modules", List.of("mods", "ls"), "[category | on | off | text]", "List the modules, all or some.",
-                "With a category (combat, render...), only those; on or off, only the ones on or off; any other text "
-                        + "searches the names.", Commands::modules,
+                "Pass a category (combat, render, movement...), on or off, or part of a module name.", Commands::modules,
                 rest -> Parse.words(rest, categoryWords()));
         add("toggle", List.of("t"), "<module>", "Turn a module on or off.", "",
                 (a, o) -> {
@@ -129,8 +128,8 @@ final class Commands {
             if (!s.description.isEmpty()) o.dim(s.description);
         }, rest -> completeSetting(rest, false));
         add("set", List.of(), "<module> <setting> <value>", "Change a setting.",
-                "Values: on/off (or toggle) for switches, a number for sliders, \"low high\" for ranges, a mode's "
-                        + "name, a color like #7457F5, a key name or none, or text.", (a, o) -> {
+                "Accepts on/off (or toggle), a number, \"low high\" for ranges, a mode name, a color like #7457F5, "
+                + "a key name, none, or text.", (a, o) -> {
                     Module m = a.module();
                     Setting<?> s = a.setting(m.settings(), m.name);
                     String problem = Parse.set(s, a.rest(), Commands::keyCode);
@@ -139,8 +138,8 @@ final class Commands {
                     String asked = Parse.outside(s, a.rest());
                     if (asked != null) o.warn(asked);
                 }, rest -> completeSetting(rest, true));
-        add("reset", List.of(), "<module> [setting]", "Put a setting, or all of a module's settings, back to default.",
-                "The module's key and whether it's on are left alone.", (a, o) -> {
+        add("reset", List.of(), "<module> [setting]", "Reset one setting, or all settings of a module.",
+                "The keybind and on/off state are kept.", (a, o) -> {
                     Module m = a.module();
                     if (a.empty()) {
                         for (Setting<?> s : m.settings()) if (!(s instanceof KeybindSetting)) s.reset();
@@ -151,9 +150,9 @@ final class Commands {
                     s.reset();
                     o.ok(m.name + " › " + s.name + " = " + show(s));
                 }, rest -> completeSetting(rest, false));
-        add("bind", List.of(), "<module> [key | none]", "Show or change the key that toggles a module.",
-                "Key names as the game shows them: R, F4, Right Shift, Keypad 1... Short forms like rshift, lalt, "
-                        + "esc and kp1 work too.", (a, o) -> {
+        add("bind", List.of(), "<module> [key | none]", "Set or clear a module's toggle key.",
+                "Uses key names like R, F4, Right Shift or Keypad 1. Short forms such as rshift, lalt, esc and "
+                + "kp1 also work.", (a, o) -> {
                     Module m = a.module();
                     if (a.empty()) {
                         o.row(m.name, m.keybind.isBound() ? m.keybind.keyName() : "no key");
@@ -174,7 +173,7 @@ final class Commands {
                 "List the macros, run or stop one, or show the macro variables.", "", Commands::macros,
                 Commands::completeMacros);
         add("config", List.of("cfg"), "[save | load | folder]", "Save the settings now, load them again from disk, or "
-                + "open the config folder.", "Load reads config/erebus again and replaces what's set now.", (a, o) -> {
+                + "open the config folder.", "Load reads config/erebus again and replaces current settings.", (a, o) -> {
                     Path dir = FabricLoader.getInstance().getConfigDir().resolve("erebus");
                     switch (a.word().toLowerCase(Locale.ROOT)) {
                         case "", "path" -> o.row("Config", dir.toAbsolutePath());
@@ -199,10 +198,10 @@ final class Commands {
             o.ok("Sent.");
         }, null);
         add("log", List.of("logs"), "[lines]", "The latest Erebus lines from the game log (logs/latest.log).",
-                "Lines from Erebus's own logger: its warnings and errors. Up to 200 lines; 20 by default.", Commands::log, null);
+                "Shows Erebus warnings and errors from the game log. Up to 200 lines, 20 by default.", Commands::log, null);
 
         // ---------------------------------------------------------------- the game
-        add("player", List.of("me", "pos"), "", "Where you are and how you're doing.", "", Commands::player, null);
+        add("player", List.of("me", "pos"), "", "Show your position, health, food, speed and held item.", "", Commands::player, null);
         add("inv", List.of("inventory", "hotbar"), "", "Your hotbar, offhand and armor, and how many totems you have.", "",
                 Commands::inv, null);
         add("near", List.of("players"), "[radius]", "Players around you: distance, health, what they hold, pops.",
@@ -210,22 +209,22 @@ final class Commands {
         add("target", List.of("look"), "", "What the crosshair is on.", "", Commands::target, null);
         add("server", List.of(), "", "The server: address, brand, players, your ping.", "", Commands::server, null);
         add("perf", List.of("fps"), "", "Frame rate, memory and what's loaded.", "", Commands::perf, null);
-        add("locks", List.of("input"), "", "Who has the hands, the cursor and the inventory right now.",
-                "The modules share one set of hands (keys and mouse): this shows which one holds them, who holds the cursor "
-                        + "in an inventory, whether the player's slot keys are held back, and whether the camera is being turned.",
+        add("locks", List.of("input"), "", "Show who holds the keys, mouse, cursor and camera right now.",
+                "Shows which module holds the shared keys and mouse, who holds the inventory cursor, whether slot keys "
+                + "are locked, and whether the camera is being turned.",
                 Commands::locks, null);
 
         // ---------------------------------------------------------------- looking into a module while you play
         lookInto("crystal", List.of("ca"), dev.erebus.client.module.combat.CrystalAura.class,
-                "Crystal Aura: its spot, the opponent's hurt time and movement, blasts and d-tap timing.");
+                "Crystal Aura: current spot, target hurt time and movement, blasts and d-tap timing.");
         lookInto("anchor", List.of("asa"), dev.erebus.client.module.combat.AutoSafeAnchor.class,
-                "Auto Safe Anchor: the sequence's stage and the tick each click went out on.");
+                "Safe Anchor: sequence stage and the tick each click was sent.");
         lookInto("anchoraura", List.of("aa"), dev.erebus.client.module.combat.AnchorAura.class,
-                "Anchor Aura: the sequence's stage and the tick each click went out on.");
+                "Anchor Aura: sequence stage and the tick each click was sent.");
         lookInto("mace", List.of(), dev.erebus.client.module.combat.AutoMace.class,
-                "Auto Mace: its target, the coming hit, swings and whether the server answered them.");
-        add("debug", List.of("dbg"), "<module> [" + LOOK_SUBS + "]", "Look into any module that can be looked into.",
-                "The same as the module's own command (crystal, anchor, anchoraura, mace), by module name. " + LOOK_HELP,
+                "Auto Mace: target, incoming hit, swings and whether the server answered.");
+        add("debug", List.of("dbg"), "<module> [" + LOOK_SUBS + "]", "Inspect any module that supports debugging.",
+                "Same as the module's own command (crystal, anchor, anchoraura, mace), by module name. " + LOOK_HELP,
                 (a, o) -> {
                     Module m = a.module();
                     if (!(m instanceof Debuggable d)) throw Args.fail(m.name + " has nothing to look into. These do: " + lookable() + ".");
@@ -236,17 +235,16 @@ final class Commands {
     // ===================================================================================================== looking into modules
 
     private static final String LOOK_SUBS = "state | stats | log [lines] | rec [on|off] | clear";
-    private static final String LOOK_HELP = "With nothing after it: what the module is doing right now. stats: counters since they "
-            + "were last cleared. rec: start (or stop) recording its decisions while you play, kept in memory only, the newest "
-            + Trace.CAPACITY + " lines. log [lines]: the newest recorded lines (25 by default), each with how many ticks ago it "
-            + "happened. clear: empty the recording and the counters. Close the terminal to play: modules wait while any screen "
-            + "is open, so what they do is recorded between looks.";
+    private static final String LOOK_HELP = "With no argument, shows what the module is doing now. stats: counters since the last clear. "
+                + "rec: start or stop recording decisions while you play, kept in memory, newest " + Trace.CAPACITY + " lines. "
+                + "log [lines]: newest recorded lines (25 by default), each with its age in ticks. clear: empty the recording and "
+                + "counters. Modules pause while a screen is open, so close the terminal to play.";
 
     /** A command that looks into one module: its state, its counters, and its recording. */
     private static void lookInto(String name, List<String> aliases, Class<? extends Module> type, String description) {
         add(name, aliases, "[" + LOOK_SUBS + "]", description, LOOK_HELP, (a, o) -> {
             Module m = Erebus.modules().get(type);
-            if (!(m instanceof Debuggable d)) throw Args.fail("That module isn't loaded.");
+            if (!(m instanceof Debuggable d)) throw Args.fail("That module is not loaded.");
             lookInto(m, d, a, o, name);
         }, rest -> rest.contains(" ") ? List.of() : Parse.words(rest, List.of("state", "stats", "log", "rec", "clear")));
     }
@@ -258,8 +256,8 @@ final class Commands {
             case "state", "now" -> {
                 o.head(m.name + ": now");
                 d.debugState(o::row);
-                if (trace.on()) o.dim("Recording: " + trace.size() + " lines so far. " + cmd + " log shows them.");
-                else o.dim(cmd + " rec records what it decides while you play; " + cmd + " stats counts it.");
+                if (trace.on()) o.dim("Recording: " + trace.size() + " lines so far. Use " + cmd + " log to view them.");
+                else o.dim("Use " + cmd + " rec to record what it decides while you play, or " + cmd + " stats for counters.");
             }
             case "stats" -> {
                 o.head(m.name + ": counters");
@@ -286,17 +284,17 @@ final class Commands {
                     o.dim("Close the terminal and play, then " + cmd + " log. The newest " + Trace.CAPACITY + " lines are kept, in memory only.");
                 } else if (w.equals("off") || w.equals("stop")) {
                     trace.stop();
-                    o.ok("Stopped recording " + m.name + "; " + trace.size() + " lines kept (" + cmd + " log).");
+                    o.ok("Stopped recording " + m.name + ". " + trace.size() + " lines kept (" + cmd + " log).");
                 } else {
-                    throw Args.usage("rec on or rec off?");
+                    throw Args.usage("Use rec on or rec off.");
                 }
             }
             case "clear", "reset" -> {
                 trace.clear();
                 d.resetStats();
-                o.ok("Cleared " + m.name + "'s recording and counters" + (trace.on() ? "; still recording." : "."));
+                o.ok("Cleared " + m.name + "'s recording and counters" + (trace.on() ? ". Recording continues." : "."));
             }
-            default -> throw Args.usage("Try " + cmd + " " + LOOK_SUBS + ".");
+            default -> throw Args.usage("Use " + cmd + " with state, stats, log, rec or clear.");
         }
     }
 
@@ -319,7 +317,7 @@ final class Commands {
         if (!a.empty()) {
             String n = a.word();
             Command c = Terminal.command(n);
-            if (c == null) throw Args.fail("No command \"" + n + "\".");
+            if (c == null) throw Args.fail("No command named \"" + n + "\".");
             o.head(c.usage());
             o.line(c.description);
             if (!c.details.isEmpty()) o.dim(c.details);
@@ -328,8 +326,8 @@ final class Commands {
         }
         o.head("Commands");
         for (Command c : Terminal.commands()) o.row(c.name, c.description);
-        o.dim("help <command> shows what a command takes. Module and setting names can have spaces (set auto totem "
-                + "mode smart) or not (set autototem mode smart).");
+        o.dim("Run help <command> to see its arguments. Module and setting names work with or without spaces "
+                + "(set auto totem mode smart, or set autototem mode smart).");
     }
 
     // ===================================================================================================== modules
@@ -476,7 +474,7 @@ final class Commands {
                 names.add(e.id);
             }
             String near = Parse.closest(a.rest(), names);
-            throw Args.fail("No HUD element \"" + a.rest() + "\"." + (near != null ? " Did you mean " + near + "?" : " Type hud for the list."));
+            throw Args.fail("No HUD element named \"" + a.rest() + "\"." + (near != null ? " Did you mean " + near + "?" : " Type hud for the list."));
         }
         return m.item();
     }
@@ -516,7 +514,7 @@ final class Commands {
                 hud.resetLayout();
                 o.ok("Every element is back in its default place and size.");
             }
-            default -> throw Args.usage("list, on, off, preset or reset?");
+            default -> throw Args.usage("Use list, on, off, preset or reset.");
         }
     }
 
@@ -540,7 +538,7 @@ final class Commands {
     private static Macro macro(Args a) {
         if (a.empty()) throw Args.usage("Which macro?");
         Parse.Match<Macro> m = Parse.match(a.rest(), Macros.all(), mac -> List.of(mac.name));
-        if (m == null) throw Args.fail("No macro called \"" + a.rest() + "\". Type macros for the list.");
+        if (m == null) throw Args.fail("No macro named \"" + a.rest() + "\". Type macros for the list.");
         return m.item();
     }
 
@@ -558,7 +556,7 @@ final class Commands {
             case "run", "start" -> {
                 Macro m = macro(a);
                 Macros.request(m);
-                o.ok("Running " + m.name + " (it starts once the menu is closed: macros pause while a screen is open).");
+                o.ok("Running " + m.name + ". It starts when the menu closes, since macros pause while a screen is open.");
             }
             case "stop" -> {
                 if (a.empty()) {
@@ -575,7 +573,7 @@ final class Commands {
                 if (vars.isEmpty()) o.dim("No variables set.");
                 for (Map.Entry<String, Double> e : vars.entrySet()) o.row(e.getKey(), trim(e.getValue()));
             }
-            default -> throw Args.usage("list, run, stop or vars?");
+            default -> throw Args.usage("Use list, run, stop or vars.");
         }
     }
 

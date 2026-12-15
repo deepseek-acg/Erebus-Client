@@ -50,15 +50,13 @@ public final class AutoPCrit extends Module {
     private boolean clicked;
 
     public AutoPCrit() {
-        super("Auto P Crit", "P-crits the opponent after their hit knocks you into the air: while you fall with a weapon ready "
-                + "(every hit is full on the 1.8 side) and your crosshair on them, it clicks attack for the 1.5x crit. Real attack clicks only; it never aims or "
-                + "takes the camera. A 1.8 server has no charge and lets a sprinting hit crit, so the legacy side only waits for the fall.", Category.COMBAT);
-        group("P crit");
-        chance = add(new NumberSetting("Chance", "Chance to p-crit each time a hit knocks you into the air; a failed roll sits "
-                + "that one out.", 100, 0, 100, 1).unit("%"));
-        maxDistance = add(new NumberSetting("Max distance", "Only p-crit an opponent within this many blocks, feet to feet. A p-crit "
-                + "wants them close; the game's own reach still limits the click.", 3, 0.5, 6, 0.1).unit(" blocks"));
-        weaponsOnly = add(new BoolSetting("Weapon only", "Only p-crit with a sword, axe, spear, mace or trident in hand.", true));
+        super("Auto P-Crit", "Lands a p-crit when an opponent's hit knocks you into the air. Clicks attack while you fall "
+                + "and your crosshair is on them.", Category.COMBAT);
+        group("P-Crit");
+        chance = add(new NumberSetting("Chance", "Chance to try for a p-crit after each knock-up.", 100, 0, 100, 1).unit("%"));
+        maxDistance = add(new NumberSetting("Max distance", "Maximum target distance for a p-crit, in blocks.", 3, 0.5, 6, 0.1)
+                .unit(" blocks"));
+        weaponsOnly = add(new BoolSetting("Weapon only", "Only p-crit while holding a sword, axe, spear, mace or trident.", true));
         instance = this;
     }
 
@@ -112,12 +110,17 @@ public final class AutoPCrit extends Module {
     }
 
     @Override
+    public String[] formerNames() {
+        return new String[]{"Auto P Crit"};
+    }
+
+    @Override
     public String warning() {
         var modules = dev.erebus.client.Erebus.modules();
         var sprint = modules == null ? null : modules.get(dev.erebus.client.module.movement.AutoSprint.class);
         // a 1.8 server lets a sprinting hit crit: Auto Sprint costs nothing there
         return sprint != null && sprint.isEnabled() && !LegacyMode.active()
-                ? "Auto Sprint keeps you sprinting, and a sprinting hit can't crit. Turn it off (or let go of sprint) for p-crits."
+                ? "Auto Sprint prevents critical hits. Turn it off or release sprint to land p-crits."
                 : null;
     }
 

@@ -114,69 +114,65 @@ public final class ElytraFly extends Module {
     private boolean wornDown;
 
     public ElytraFly() {
-        super("Elytra Fly", "Flies your elytra to a goal, around an area or along a path drawn on the map, keeping a "
-                + "height over the ground by keeping the speed up with fireworks from your hotbar or off hand, so a "
-                + "climb never spends more than it can afford and stalls into the ground, and easing the view there in "
-                + "one smooth turn. Plan the route on the full map (M): its Route tab draws the goal, the "
-                + "path and the area, and a click on the map adds to whichever you picked.", Category.MOVEMENT);
+        super("Elytra Fly", "Flies your elytra to a goal, along a path or over an area marked on the map, using fireworks "
+                + "from your hotbar to hold speed and height. Plan the route on the map (M), then start the flight.",
+                Category.MOVEMENT);
 
         group("Flight plan");
-        mode = add(new ModeSetting("Fly to", "What to fly. Goal: the goal set on the map. Path: the line drawn on the map, in "
-                + "order. Area: back and forth over the two corners marked on the map.", GOAL, GOAL, PATH, AREA));
-        lanesAlong = add(new ModeSetting("Area lanes", "Which way the lanes run over the area. East-west steps north-south; "
-                + "north-south steps east-west. The sweep starts at the corner nearest you.", "East-west", "East-west",
+        mode = add(new ModeSetting("Fly to", "What to fly. Goal: the goal set on the map. Path: the lines drawn on the map, "
+                + "in order. Area: back and forth between the two corners marked on the map.", GOAL, GOAL, PATH, AREA));
+        lanesAlong = add(new ModeSetting("Area lanes", "Direction of the lanes over the area. East-west steps north-south, "
+                + "and vice versa. The sweep starts at the corner nearest you.", "East-west", "East-west",
                 "North-south").visibleWhen(() -> mode.is(AREA)));
-        laneSpacing = add(new NumberSetting("Lane spacing", "How far apart the lanes are. Wider covers the area quicker and "
-                + "misses more between lanes; 8 or less is a proper search.", 32, 4, 128, 4).unit(" blocks")
+        laneSpacing = add(new NumberSetting("Lane spacing", "Distance between lanes. Wider covers ground faster with more "
+                + "gaps. 8 or less is a proper search.", 32, 4, 128, 4).unit(" blocks")
                 .visibleWhen(() -> mode.is(AREA)));
 
         group("How it flies");
-        clearance = add(new NumberSetting("Height above the map", "How high above the ground the map recorded on the route "
-                + "it flies. Higher clears hills and trees; lower is harder to see coming.", 24, 2, 200, 2).unit(" blocks"));
-        followTerrain = add(new BoolSetting("Over the hills", "Raises the flight over ground that rises ahead, as far as the "
+        clearance = add(new NumberSetting("Height above the map", "How high above the recorded ground it flies. Higher clears "
+                + "hills and trees. Lower keeps the flight close to the ground.", 24, 2, 200, 2).unit(" blocks"));
+        followTerrain = add(new BoolSetting("Over the hills", "Raise the flight over ground that rises ahead, as far as "
                 + "loaded chunks show, so a hill doesn't end the trip.", true));
-        lookahead = add(new NumberSetting("Look ahead", "How far along the route it aims, instead of at the next point: higher "
-                + "rounds corners off smoothly, lower hugs the line.", 24, 2, 128, 2).unit(" blocks"));
-        arriveWithin = add(new NumberSetting("Arrive within", "How close to the end counts as arrived.", 6, 1, 64, 1)
+        lookahead = add(new NumberSetting("Look ahead", "How far along the route it aims instead of the next point. Higher "
+                + "rounds corners smoothly. Lower hugs the line.", 24, 2, 128, 2).unit(" blocks"));
+        arriveWithin = add(new NumberSetting("Arrive within", "Distance from the end that counts as arrived.", 6, 1, 64, 1)
                 .unit(" blocks"));
-        repeat = add(new BoolSetting("Go round again", "Start the route again when it ends: the area is swept again from the "
-                + "first lane, the path is flown again from its first point.", false).visibleWhen(() -> !mode.is(GOAL)));
-        landAtEnd = add(new BoolSetting("Land at the end", "On arrival, come down and land where the route ends instead of "
-                + "stopping in the air with the camera back in your hands.", true));
-        takeOff = add(new BoolSetting("Take off for me", "Jump twice for you (once on the ground, once in the air) to start "
-                + "gliding. Off: it waits until you're gliding yourself.", true));
-        glideTrim = add(new NumberSetting("Glide trim", "Nose down (+) or up (-) a little on top of the aim: down trades "
-                + "height for speed, up trades speed for height.", 0, -10, 10, 1).unit("°"));
-        maxPitch = add(new NumberSetting("Max pitch", "The steepest it points the nose, up or down.", 40, 10, 80, 5)
+        repeat = add(new BoolSetting("Go round again", "Restart the route when it ends: the area is swept again from the "
+                + "first lane, or the path is flown again from its first point.", false).visibleWhen(() -> !mode.is(GOAL)));
+        landAtEnd = add(new BoolSetting("Land at the end", "Come down and land where the route ends instead of stopping in "
+                + "the air.", true));
+        takeOff = add(new BoolSetting("Take off for me", "Jump twice, once on the ground and once in the air, to start "
+                + "gliding. Off: waits until you start gliding yourself.", true));
+        glideTrim = add(new NumberSetting("Glide trim", "Pitch offset on top of the aim. Positive noses down for speed. "
+                + "Negative noses up for height.", 0, -10, 10, 1).unit("°"));
+        maxPitch = add(new NumberSetting("Max pitch", "Steepest nose angle it will use, up or down.", 40, 10, 80, 5)
                 .unit("°"));
 
         group("Rockets");
-        rockets = add(new BoolSetting("Use fireworks", "Use firework rockets from your hotbar to keep the speed up and to "
-                + "climb. Off: pure gliding, which always loses height.", true));
-        rocketBelow = add(new NumberSetting("Rocket under", "Fire a rocket when the speed drops under this. A level glide "
-                + "settles near 30 m/s but sinks 3 blocks a second, so holding the height costs speed; a rocket pulls "
-                + "it back up to about 33.", 22, 5, 40, 1).unit(" m/s")
+        rockets = add(new BoolSetting("Use fireworks", "Use firework rockets from your hotbar to keep speed up and climb. "
+                + "Off: pure gliding, which always loses height.", true));
+        rocketBelow = add(new NumberSetting("Rocket under", "Fire a rocket when your speed falls below this. A level glide "
+                + "holds near 30 m/s but keeps sinking. A rocket restores speed to about 33 m/s.", 22, 5, 40, 1).unit(" m/s")
                 .visibleWhen(rockets::get));
-        rocketClimb = add(new BoolSetting("Rocket to climb", "Also fire while it still has height to gain, even if the speed "
-                + "is fine.", true).visibleWhen(rockets::get));
-        rocketEvery = add(new NumberSetting("At most every", "Never fire rockets closer together than this, so a stack lasts "
-                + "and the boosts don't stack into one shove.", 10, 2, 100, 1).unit(" ticks").visibleWhen(rockets::get));
+        rocketClimb = add(new BoolSetting("Rocket to climb", "Also fire while the route still has height to gain, even if "
+                + "your speed is fine.", true).visibleWhen(rockets::get));
+        rocketEvery = add(new NumberSetting("At most every", "Minimum ticks between rockets, so a stack lasts longer and "
+                + "the boosts don't stack.", 10, 2, 100, 1).unit(" ticks").visibleWhen(rockets::get));
 
         group("Camera");
-        turnSpeed = add(new RangeSetting("Turn speed", "The fastest the camera turns, in degrees per second, at the high end, "
-                + "easing down to the low end. Lower turns like a hand, higher like a reflex.", 50, 480, 5, 3000, 5)
+        turnSpeed = add(new RangeSetting("Turn speed", "Speed of the camera turn, in degrees per second. Starts at the high "
+                + "end and eases to the low end. Lower feels more manual. Higher feels sharper.", 50, 480, 5, 3000, 5)
                 .unit("°/s").logScale().legacyNumber());
-        smoothing = add(new NumberSetting("Smoothing", "How quickly the view settles onto where it wants to look: lower "
-                + "glides in and feels heavier, higher follows the line closely. The aim itself is eased, so a new "
-                + "heading bends the turn instead of starting a fresh one.", 12, 2, 30, 1));
-        curve = add(new NumberSetting("Curve", "How far a turn bows sideways before it settles on the line, instead of "
-                + "going straight there.", 0.08, 0, 0.4, 0.02));
+        smoothing = add(new NumberSetting("Smoothing", "How quickly the view settles onto its target direction. Lower "
+                + "glides in. Higher follows the route closely.", 12, 2, 30, 1));
+        curve = add(new NumberSetting("Curve", "How far a turn bows sideways before settling onto the line.",
+                0.08, 0, 0.4, 0.02));
 
         group("You're in charge");
-        stopOnMouse = add(new BoolSetting("Moving the mouse takes over", "A flick of your own mouse stops the flight and "
-                + "gives you the camera. Off: it keeps flying through your movement.", true));
+        stopOnMouse = add(new BoolSetting("Moving the mouse takes over", "A mouse flick of your own stops the flight and "
+                + "returns the camera. Off: the flight continues through your mouse movement.", true));
 
-        addVisuals("Draw the planned route and the point it is aiming at in the world.");
+        addVisuals("Draws the planned route and its current aim point in the world.");
     }
 
     public static ElytraFly get() {
@@ -234,7 +230,7 @@ public final class ElytraFly extends Module {
         return List.of(
                 new Action("Open map", MapModule::openFullMap),
                 new Action("Fly the plan", () -> {
-                    if (!fly(plannedTool())) chat("There is nothing on the map to fly yet. Open it (M) and draw a goal, a path or an area.");
+                    if (!fly(plannedTool())) chat("There is nothing on the map to fly yet. Open the map (M) and draw a goal, path or area.");
                 }),
                 new Action("Clear the plan", () -> {
                     ElytraPlan.clearAll();
@@ -338,7 +334,7 @@ public final class ElytraFly extends Module {
         if (mc.level != flightLevel) {
             // another dimension or server: the plan was in the old world's coordinates, and the flight's state (that it
             // glided, the hotbar slot it changed) belongs to it, so carrying on would take off on a plan never asked for
-            chat("Elytra Fly: the world changed, so the flight stopped.");
+                            chat("Elytra Fly: world changed, flight stopped.");
             setEnabled(false);
             return;
         }
@@ -366,7 +362,7 @@ public final class ElytraFly extends Module {
             return;
         }
         if (!MapStore.ready()) {
-            chat("Elytra Fly needs the Map module for its plan: turn it on in the dashboard (World > Map).");
+            chat("Elytra Fly needs the Map module. Turn it on under World > Map.");
             setEnabled(false);
             return;
         }
@@ -391,7 +387,7 @@ public final class ElytraFly extends Module {
         }
         // a flick just before turning the module on isn't a takeover: give the camera a moment to settle
         if (tick > 10 && stopOnMouse.get() && MouseSim.userMoved(8, 300)) {
-            chat("You took the camera: flight stopped.");
+            chat("You took the camera. Flight stopped.");
             setEnabled(false);
             return;
         }
@@ -423,7 +419,7 @@ public final class ElytraFly extends Module {
         nextJump = tick + (mc.player.onGround() ? (mayFly ? 7 : 4) : 10);
         if (!warnedTakeoff && tick > 100 && !mc.player.onGround()) {
             warnedTakeoff = true;
-            chat("Couldn't start gliding: jump twice in the air, from the ground, with a working elytra on.");
+                            chat("Couldn't start gliding. Jump from the ground, then again in the air with a working elytra.");
         }
     }
 
@@ -511,7 +507,7 @@ public final class ElytraFly extends Module {
         boolean onRoute = mode.is(GOAL) || (follower.progress(px, pz) > 0.001 && remaining > 1);
         if (mc.player.isFallFlying() && !landing && onRoute) {
             if (watchdog.stuck(remaining)) {
-                chat("Elytra Fly: not getting any closer after 20 seconds, so it stopped. The route may be blocked.");
+                chat("Elytra Fly: no progress for 20 seconds, so the flight stopped. The route may be blocked.");
                 setEnabled(false);
                 return;
             }
@@ -520,9 +516,9 @@ public final class ElytraFly extends Module {
         }
 
         if (flew && !landing && !mc.player.isFallFlying() && mc.player.onGround()) {
-            chat(wornDown ? "Landed: your elytra is nearly worn out. Mend or swap it, then turn Elytra Fly on again."
-                    : hasRockets() ? "Landed before the end: the way there may be blocked."
-                    : "Landed before the end: without fireworks an elytra can only glide down.");
+                            chat(wornDown ? "Landed: your elytra is nearly worn out. Repair or replace it, then enable Elytra Fly again."
+                        : hasRockets() ? "Landed early: the route may be blocked."
+                        : "Landed early: without fireworks an elytra can only glide down.");
             setEnabled(false);
             return;
         }
@@ -559,7 +555,7 @@ public final class ElytraFly extends Module {
             // about 5 blocks a second (updateFallFlyingMovement), so allow 3, and the flare at the bottom
             wornDown = true;
             altitude.reset();
-            chat("Elytra Fly: your elytra is nearly worn out, so it is coming down here.");
+            chat("Elytra Fly: elytra nearly worn out, landing here.");
         }
         boolean approaching = !landing && !wornDown && landAtEnd.get() && !looping
                 && remaining < AltitudeControl.approachStart(clearance.get());
@@ -682,7 +678,7 @@ public final class ElytraFly extends Module {
             // rocket only fires when the hand on the mouse has nothing to use, so hold nothing for a moment. With no
             // empty slot it would use what is held instead: throw a pearl or a potion, start eating, place a block
             int empty = emptyHotbarSlot();
-            if (empty < 0) return " · free a hotbar slot for the off-hand fireworks";
+            if (empty < 0) return " · free a hotbar slot for off-hand fireworks";
             slot = empty;
         }
         if (slot >= 0 && slot != InputSim.selectedSlot()) {

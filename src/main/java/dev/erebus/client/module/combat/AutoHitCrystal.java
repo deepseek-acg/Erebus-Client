@@ -77,37 +77,30 @@ public final class AutoHitCrystal extends Module {
     private final Set<Integer> seen = new HashSet<>();
 
     public AutoHitCrystal() {
-        super("Auto Hit Crystal", "Watches your own ender pearls: when one lands with an opponent close, it hits them "
-                + "for you — weapon out, aim, charged click — and hands the hit to Crystal Aura's hit crystal (its obsidian, "
-                + "crystal and timed break), even while the aura is off. One hit per pearl it follows; only pearls it saw you throw.",
+        super("Auto Hit Crystal", "After one of your ender pearls lands near an opponent, this switches to a weapon, aims, and lands a charged hit. It then chains into Crystal Aura's hit crystal even when Crystal Aura is off.",
                 Category.COMBAT);
         group("Trigger");
-        range = add(new NumberSetting("Range", "How close (blocks) the opponent has to be when your pearl lands.",
+        range = add(new NumberSetting("Range", "How close an opponent must be when your pearl lands, in blocks.",
                 5, 1, 16, 0.5).unit(" blocks"));
-        targetMobs = add(new BoolSetting("Target mobs", "Also go for hostile mobs. Handy for trying it on a dummy.", false));
+        targetMobs = add(new BoolSetting("Target mobs", "Also target hostile mobs.", false));
 
         group("Hit");
-        weapon = add(new ModeSetting("Weapon", "What to hit with. Keep: only hit with a weapon already in hand.",
+        weapon = add(new ModeSetting("Weapon", "Weapon to hit with. Keep: only hit with the weapon already in hand.",
                 "Sword", "Sword", "Axe", "Any", "Keep"));
-        waitCharge = add(new BoolSetting("Wait for charge", "Only hit with the weapon charged (a full hit, and a crit "
-                + "while falling).", true));
-        weaponEarly = add(new BoolSetting("Weapon early", "Put the weapon in hand a few ticks into the flight, so it is out "
-                + "(and charging) the tick you land and a second tap still throws its pearl. Off: it is picked when you land. "
-                + "Skipped while Trigger Bot has a target: its click would spend the charge.", true));
-        reachWait = add(new NumberSetting("Reach wait", "After landing, how long (ticks) to wait for them to be in reach "
-                + "before giving up.", 20, 5, 60, 1).unit(" ticks"));
+        waitCharge = add(new BoolSetting("Wait for charge", "Only hit with a charged weapon, for full damage and a crit while falling.", true));
+        weaponEarly = add(new BoolSetting("Weapon early", "Draw the weapon a few ticks into the pearl's flight so it is already charging when you land, letting a quick second press throw another pearl. Off: draw it after landing. Skipped when Trigger Bot has a target, which would spend the charge.", true));
+        reachWait = add(new NumberSetting("Reach wait", "Ticks to wait for the opponent to come into reach after landing.", 20, 5, 60, 1).unit(" ticks"));
 
         group("Camera");
-        turnSpeed = add(new RangeSetting("Turn speed", "How fast the camera turns, in degrees per second: it starts at "
-                + "the high end and eases down to the low end as it lines up.", 400, 2000, 50, 3000, 10).unit("°/s").logScale());
+        turnSpeed = add(new RangeSetting("Turn speed", "Camera turn speed in degrees per second. Starts at the high end and eases to the low end as it lines up.", 400, 2000, 50, 3000, 10).unit("°/s").logScale());
 
         group("Items");
-        swapBack = add(new BoolSetting("Swap back", "If it stops before the hit, go back to the slot you had.", true));
+        swapBack = add(new BoolSetting("Swap back", "Return to your previous slot if the hit is cancelled before it lands.", true));
     }
 
     @Override
     public String modernOnly() {
-        return "A 1.8 server has no end crystals: there is nothing to hit.";
+        return "1.8 servers have no end crystals.";
     }
 
     @Override

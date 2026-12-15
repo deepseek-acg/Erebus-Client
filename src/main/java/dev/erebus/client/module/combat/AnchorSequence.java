@@ -74,7 +74,7 @@ import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
 
 /**
- * The respawn anchor sequence shared by Auto Safe Anchor and Anchor Aura: place an anchor, charge it with
+ * The respawn anchor sequence shared by Safe Anchor and Anchor Aura: place an anchor, charge it with
  * glowstone, wall the blast off with a shield block, detonate, check it went off. Ported from Mist, stage for stage.
  *
  * <p>Everything is simulated input, never hand-built interactions or packets: the hotbar slot is picked with its
@@ -232,97 +232,76 @@ public abstract class AnchorSequence extends Module implements Debuggable {
     /** Adds the sequence's settings. Subclasses call this where they want them listed. */
     protected final void addSequenceSettings() {
         group("Timing");
-        startDelay = add(new NumberSetting("Start delay", "Ticks to wait before the first action.", 0, 0, 20, 1));
+        startDelay = add(new NumberSetting("Start delay", "Ticks to wait before starting.", 0, 0, 20, 1));
         placeDelay = add(new NumberSetting("Place delay", "Ticks to wait after placing the anchor.", 0, 0, 20, 1));
-        chargeDelay = add(new NumberSetting("Charge delay", "Ticks to wait after charging it.", 0, 0, 20, 1));
-        shieldDelay = add(new NumberSetting("Shield delay", "Ticks to wait after the shield is down, before detonating.", 0, 0, 20, 1));
+        chargeDelay = add(new NumberSetting("Charge delay", "Ticks to wait after charging the anchor.", 0, 0, 20, 1));
+        shieldDelay = add(new NumberSetting("Shield delay", "Ticks to wait after the shield is placed before detonating.", 0, 0, 20, 1));
         noShieldDelay = add(new NumberSetting("No-shield delay", "Ticks to wait before detonating when no shield is placed.", 0, 0, 20, 1));
-        swapDelay = add(new NumberSetting("Swap delay", "Ticks between switching hotbar slot and clicking. 0 clicks in the same tick as the switch.", 0, 0, 10, 1));
-        settleTicks = add(new NumberSetting("Settle time", "Ticks the crosshair must stay on the target before a click, so the server already has the view. "
-                + "Moving the mouse while it is still on the target doesn't reset it. 1 is the minimum that guarantees it.", 1, 1, 10, 1));
+        swapDelay = add(new NumberSetting("Swap delay", "Ticks between switching hotbar slots and clicking. 0 clicks in the same tick.", 0, 0, 10, 1));
+        settleTicks = add(new NumberSetting("Settle time", "Ticks the crosshair must stay on target before clicking so the server receives the view first. Moving within the target does not reset it. 1 is the safe minimum.", 1, 1, 10, 1));
         sneakDelay = add(new NumberSetting("Crouch delay", "Ticks crouched before a crouch-place click.", 1, 1, 10, 1));
-        standDelay = add(new NumberSetting("Stand delay", "Ticks standing up before charging or detonating (a crouched click wouldn't use the anchor).", 1, 1, 10, 1));
-        randomExtra = add(new NumberSetting("Random extra", "Up to this many extra ticks on each delay, rolled again for every one.",
+        standDelay = add(new NumberSetting("Stand delay", "Ticks standing before charging or detonating. A crouched click uses the anchor instead.", 1, 1, 10, 1));
+        randomExtra = add(new NumberSetting("Random extra", "Maximum extra ticks added to each delay, rolled separately for each delay.",
                 0, 0, 10, 1));
-        randomExtraChance = add(new NumberSetting("Random extra chance", "Chance that a given delay rolls for its extra at all; the rest go "
-                + "out at exactly the delay you set. Only used when Random extra is above 0.", 100, 0, 100, 5).unit("%"));
-        randomMode = add(new ModeSetting("Random spread", "Uniform: any amount up to the maximum equally. Gaussian: usually about half, sometimes more or less.",
+        randomExtraChance = add(new NumberSetting("Random extra chance", "Chance that a delay gets its random extra. Otherwise it uses the exact delay set. Only applies when Random extra is above 0.", 100, 0, 100, 5).unit("%"));
+        randomMode = add(new ModeSetting("Random spread", "Uniform: any extra up to the maximum is equally likely. Gaussian: usually around half the maximum.",
                 "Uniform", "Uniform", "Gaussian").visibleWhen(() -> randomExtra.intValue() > 0));
-        verifyDelay = add(new NumberSetting("Detonate retry", "Ticks to wait for the blast after a detonate click before clicking again. "
-                + "The sequence ends as soon as the anchor is gone.", 5, 2, 20, 1));
-        chargeRetries = add(new NumberSetting("Charge attempts", "How many times to try charging before giving up.", 3, 1, 6, 1));
-        detonateRetries = add(new NumberSetting("Detonate attempts", "How many detonate clicks before giving up.", 3, 1, 6, 1));
-        timeout = add(new NumberSetting("Timeout", "Give up if a sequence takes longer than this many ticks. The extra time a weak "
-                + "Pull spends turning is added to this, so a slow pull isn't cut off mid-turn.", 80, 20, 200, 5));
+        verifyDelay = add(new NumberSetting("Detonate retry", "Ticks to wait for the blast after a detonate click before trying again. Ends immediately when the anchor disappears.", 5, 2, 20, 1));
+        chargeRetries = add(new NumberSetting("Charge attempts", "Maximum attempts to charge the anchor.", 3, 1, 6, 1));
+        detonateRetries = add(new NumberSetting("Detonate attempts", "Maximum detonate clicks before giving up.", 3, 1, 6, 1));
+        timeout = add(new NumberSetting("Timeout", "Give up after this many ticks. Extra time spent turning with a low Pull value is added automatically.", 80, 20, 200, 5));
 
         group("Camera");
-        turnSpeed = add(new RangeSetting("Turn speed", "How fast the camera turns, in degrees per second: it starts at the high end and "
-                + "eases down to the low end as it lines up, so the last few degrees don't crawl.", 150, 1500, 5, 3000, 5)
+        turnSpeed = add(new RangeSetting("Turn speed", "Camera turn speed in degrees per second. Starts at the high end and eases to the low end as it lines up.", 150, 1500, 5, 3000, 5)
                 .unit("°/s").logScale().legacy("min_speed", "max_speed"));
-        easing = add(new NumberSetting("Easing", "How quickly a turn closes in. Higher snaps, lower glides.", 26, 2, 50, 1));
-        curve = add(new NumberSetting("Curve", "How much the path bows sideways instead of a straight line, like a hand moving a mouse.", 0.08, 0, 0.6, 0.05));
-        overshootChance = add(new NumberSetting("Overshoot chance", "Chance a larger turn goes a little past the target and comes back.", 0, 0, 1, 0.05));
+        easing = add(new NumberSetting("Easing", "How sharply the turn settles. Higher values snap faster. Lower values glide.", 26, 2, 50, 1));
+        curve = add(new NumberSetting("Curve", "How much the turn path bows to the side, like a hand moving a mouse.", 0.08, 0, 0.6, 0.05));
+        overshootChance = add(new NumberSetting("Overshoot chance", "Chance for a larger turn to go slightly past the target and come back.", 0, 0, 1, 0.05));
         overshootAmount = add(new NumberSetting("Overshoot amount", "How far past the target an overshoot goes, in degrees.", 1.5, 0.5, 8, 0.5)
                 .visibleWhen(() -> overshootChance.get() > 0));
-        aimPoint = add(new ModeSetting("Aim point", "Where on a block face to aim. Nearest: the smallest turn. Center: the middle of the face. "
-                + "Random: anywhere that works.", "Nearest", "Nearest", "Center", "Random"));
-        edgeMargin = add(new NumberSetting("Edge margin", "How far from a face's edges the aim point stays, as a fraction of the face.", 0.12, 0.05, 0.45, 0.01));
-        pull = add(new NumberSetting("Pull", "How strongly the camera is pulled to the target. Low is a weak pull you can steer "
-                + "through; 100 is a full-speed turn, essentially direct control. The settle before a click is counted "
-                + "on the target, so the click lands.", 100, 5, 100, 1).unit("%"));
-        lookBack = add(new BoolSetting("Look back", "Turn back to where you were looking when it's done. Moving the mouse cancels it.", true));
+        aimPoint = add(new ModeSetting("Aim point", "Where to aim on a block face. Nearest: smallest turn. Center: middle of the face. Random: any valid point.", "Nearest", "Nearest", "Center", "Random"));
+        edgeMargin = add(new NumberSetting("Edge margin", "Distance the aim point keeps from the face edges, as a fraction of the face.", 0.12, 0.05, 0.45, 0.01));
+        pull = add(new NumberSetting("Pull", "How strongly the camera pulls toward the target. Low values let you steer against it. 100 is direct control. The settle check still requires the crosshair on target.", 100, 5, 100, 1).unit("%"));
+        lookBack = add(new BoolSetting("Look back", "Turn back to your original view when finished. Moving the mouse cancels it.", true));
         lookBackDelay = add(new NumberSetting("Look back delay", "Ticks to wait before turning back.", 0, 0, 40, 1).visibleWhen(lookBack::get));
-        lookBackSpeed = add(new RangeSetting("Look back speed", "The turn back, in degrees per second: the high end is its top speed, "
-                + "easing down to the low end as it arrives.", 150, 600, 5, 3000, 5)
+        lookBackSpeed = add(new RangeSetting("Look back speed", "Turn-back speed in degrees per second. Starts at the high end and eases to the low end on arrival.", 150, 600, 5, 3000, 5)
                 .unit("°/s").logScale().legacyNumber().visibleWhen(lookBack::get));
 
         group("Shield");
-        shieldMode = add(new ModeSetting("Shield", "Always: always try to wall off the blast. When exposed: only when the blast would reach you. "
-                + "Never: detonate straight after charging.", "Always", "Always", "When exposed", "Never"));
-        shieldThreshold = add(new NumberSetting("Exposed above", "With Shield on When exposed, shield only if the blast would do more than this much damage to you.",
+        shieldMode = add(new ModeSetting("Shield", "Always: try to block the blast. When exposed: only if the blast would damage you. Never: detonate right after charging.", "Always", "Always", "When exposed", "Never"));
+        shieldThreshold = add(new NumberSetting("Exposed above", "With Shield set to When exposed, raise a shield only if the blast would deal more than this damage to you.",
                 0.5, 0, 20, 0.5).visibleWhen(() -> shieldMode.is("When exposed")));
-        shieldBlock = add(new ModeSetting("Shield block", "What to shield with. Obsidian stays after the blast; glowstone doesn't. "
-                + "Any solid uses the first full block in your hotbar.", "Glowstone", "Glowstone", "Obsidian", "Any solid")
+        shieldBlock = add(new ModeSetting("Shield block", "Block used for the shield. Obsidian survives the blast, glowstone does not. Any solid uses the first full block in your hotbar.", "Glowstone", "Glowstone", "Obsidian", "Any solid")
                 .visibleWhen(() -> !shieldMode.is("Never")));
-        crouchPlace = add(new BoolSetting("Crouch place", "If the anchor is the only thing to place the shield against, crouch so the click places "
-                + "the block instead of using the anchor.", true).visibleWhen(() -> !shieldMode.is("Never")));
-        shieldRange = add(new NumberSetting("Shield search", "How far from the anchor (blocks) to look for a shield spot between it and you.", 3, 1.5, 4.5, 0.5)
+        crouchPlace = add(new BoolSetting("Crouch place", "Crouch when placing the shield against the anchor itself, so the click places a block instead of using the anchor.", true).visibleWhen(() -> !shieldMode.is("Never")));
+        shieldRange = add(new NumberSetting("Shield search", "How far from the anchor, in blocks, to search for a shield spot between it and you.", 3, 1.5, 4.5, 0.5)
                 .visibleWhen(() -> !shieldMode.is("Never")));
-        shieldRetries = add(new NumberSetting("Shield retries", "How many more shield spots to try if a placement doesn't land.", 2, 0, 5, 1)
+        shieldRetries = add(new NumberSetting("Shield retries", "Extra shield spots to try if a placement fails.", 2, 0, 5, 1)
                 .visibleWhen(() -> !shieldMode.is("Never")));
-        detonateUnshielded = add(new BoolSetting("Detonate if shield fails", "If a shield spot existed but the block never went down, detonate anyway. "
-                + "Off: cancel rather than take the blast.", false).visibleWhen(() -> !shieldMode.is("Never")));
+        detonateUnshielded = add(new BoolSetting("Detonate if shield fails", "Detonate anyway if the shield block could not be placed. Off: cancel instead of taking the blast.", false).visibleWhen(() -> !shieldMode.is("Never")));
 
         group("Items");
-        detonateWith = add(new ModeSetting("Detonate with", "Empty slot: an empty hotbar slot, or a safe item if there's none. Safe item: an item "
-                + "that won't place or be used. Slot: a hotbar slot you choose.", "Empty slot", "Empty slot", "Safe item", "Slot"));
-        detonateSlot = add(new NumberSetting("Detonate slot", "Hotbar slot (1-9) to detonate with.", 9, 1, 9, 1).visibleWhen(() -> detonateWith.is("Slot")));
-        swapBack = add(new BoolSetting("Swap back", "Go back to the hotbar slot you had before.", true));
-        pearlBack = add(new BoolSetting("Switch back to pearl", "After the blast, go to the hotbar slot with your ender pearl if "
-                + "you have one and the opponent has ended up further than Pearl back beyond from where the blast found them, and "
-                + "from you; while they're closer than that, go back to the slot you had. Without an opponent to measure (Auto Safe "
-                + "Anchor), the pearl is used. Swap back alone decides when this is off.", false));
-        pearlBackRange = add(new NumberSetting("Pearl back beyond", "With Switch back to pearl on: how far (blocks, across the "
-                + "ground) the opponent has to be knocked or walk away from where they were when the blast went off, and to be from "
-                + "you when it stops, before the pearl is used. Closer than that they're still in reach, so the slot you had is used "
-                + "instead. 0 always goes to the pearl.", 5, 0, 16, 0.5)
+        detonateWith = add(new ModeSetting("Detonate with", "Item to hold when detonating. Empty slot: an empty hotbar slot, or a safe item if none. Safe item: an item that will not place or activate. Slot: a chosen hotbar slot.", "Empty slot", "Empty slot", "Safe item", "Slot"));
+        detonateSlot = add(new NumberSetting("Detonate slot", "Hotbar slot (1-9) to hold when detonating.", 9, 1, 9, 1).visibleWhen(() -> detonateWith.is("Slot")));
+        swapBack = add(new BoolSetting("Swap back", "Return to your previous hotbar slot.", true));
+        pearlBack = add(new BoolSetting("Switch back to pearl", "After the blast, switch to your ender pearl slot if the opponent is beyond Pearl back beyond from both the blast and you. Safe Anchor uses it whenever you have a pearl. Off: Swap back decides.", false));
+        pearlBackRange = add(new NumberSetting("Pearl back beyond", "With Switch back to pearl on, how far the opponent must move from the blast and stay from you before the pearl slot is used. 0 always uses the pearl slot.", 5, 0, 16, 0.5)
                 .unit(" blocks").visibleWhen(() -> pearlBack.get() && targetsOpponent()));
 
         group("Safety");
         antiSuicide = add(new BoolSetting("Anti suicide", "Cancel before detonating if the blast could kill you.", true));
         safetyMargin = add(new NumberSetting("Safety margin", "Health (half hearts) to keep above the estimated blast damage.", 2, 0, 10, 0.5)
                 .visibleWhen(antiSuicide::get));
-        usingItem = add(new ModeSetting("While using an item", "What to do if you're eating, drinking or blocking: wait until you stop, or cancel.",
+        usingItem = add(new ModeSetting("While using an item", "Wait for you to stop eating, drinking, or blocking, or cancel the sequence.",
                 "Wait", "Wait", "Cancel"));
-        onlyOnGround = add(new BoolSetting("Only on ground", "Don't start while you're in the air.", false));
-        warnings = add(new BoolSetting("Warnings", "Show a notification when a sequence can't start or gets cancelled, and why.", true));
+        onlyOnGround = add(new BoolSetting("Only on ground", "Do not start while airborne.", false));
+        warnings = add(new BoolSetting("Warnings", "Show a notification when a sequence cannot start or is cancelled, with the reason.", true));
 
         group("Render");
-        showTarget = add(new BoolSetting("Show target", "Outline the anchor and shield spots while a sequence runs.", true));
+        showTarget = add(new BoolSetting("Show target", "Outline the anchor and shield spots while the sequence runs.", true));
         anchorColor = add(new ColorSetting("Anchor color", 0xFFFF6B35).visibleWhen(showTarget::get));
         shieldColor = add(new ColorSetting("Shield color", 0xFFFFD24A).visibleWhen(showTarget::get));
-        addVisuals("Shows each step at the anchor (placing, charging with its charges lit, shielding, detonating), the shield block "
-                + "to come, the blast radius, where it's aiming and who it's for.");
+        addVisuals("Shows each step at the anchor, the planned shield, the blast radius, the aim point, and the target.");
         addTagSize();
     }
 
@@ -378,7 +357,7 @@ public abstract class AnchorSequence extends Module implements Debuggable {
 
     @Override
     public String modernOnly() {
-        return "A 1.8 server has no respawn anchors: there is nothing to charge.";
+        return "1.8 servers have no respawn anchors to charge.";
     }
 
     @Override
@@ -598,7 +577,7 @@ public abstract class AnchorSequence extends Module implements Debuggable {
                 case SHIELD -> {
                     if (chargeClicked) {
                         if (!mc.level.getBlockState(anchorPos).is(Blocks.RESPAWN_ANCHOR)) {
-                            abort("the anchor isn't there any more");
+                            abort("the anchor is gone");
                             return;
                         }
                         // glowstone on the clicked face means the click placed a block instead of charging
@@ -623,7 +602,7 @@ public abstract class AnchorSequence extends Module implements Debuggable {
                     ShieldPlan plan = findShieldSlot() != -1 ? planShield() : null;
                     if (plan == null) {
                         if (shieldAttempts > 0 && !detonateUnshielded.get()) {
-                            abort("couldn't place the shield; cancelled so you don't take the blast");
+                            abort("couldn't place the shield, sequence cancelled");
                             return;
                         }
                         stage = Stage.DETONATE; // no room for a shield: detonate straight away
@@ -677,7 +656,7 @@ public abstract class AnchorSequence extends Module implements Debuggable {
                         if (shieldTarget != null) failedShields.add(shieldTarget);
                         if (shieldAttempts > shieldRetries.intValue()) {
                             if (!detonateUnshielded.get()) {
-                                abort("couldn't place the shield; cancelled so you don't take the blast");
+                                abort("couldn't place the shield, sequence cancelled");
                                 return;
                             }
                             stage = Stage.DETONATE;
@@ -736,13 +715,13 @@ public abstract class AnchorSequence extends Module implements Debuggable {
                         return;
                     }
                     if (detonateAttempts >= detonateRetries.intValue()) {
-                        abort("it didn't go off after " + detonateAttempts + " clicks");
+                        abort("it didn't detonate after " + detonateAttempts + " clicks");
                         return;
                     }
                     if (state.getValue(BlockStateProperties.RESPAWN_ANCHOR_CHARGES) == 0) {
                         // the server never registered the charge (lag): charge again, then detonate
                         if (chargeAttempts >= chargeRetries.intValue()) {
-                            abort("it didn't go off, and wouldn't charge");
+                            abort("it didn't detonate and couldn't be charged");
                             return;
                         }
                         if (!readyStanding()) return;
@@ -1112,7 +1091,7 @@ public abstract class AnchorSequence extends Module implements Debuggable {
 
     @Override
     public String traceWhat() {
-        return "each anchor's start, every click with the sequence tick it went out on, shield decisions, and how it ended";
+        return "anchor starts, clicks, shield decisions, and how each sequence ended";
     }
 
     @Override
@@ -1239,7 +1218,7 @@ public abstract class AnchorSequence extends Module implements Debuggable {
 
     /**
      * How far (degrees, net over 150 ms) the player has to flick the mouse away from the spot for the sequence to let
-     * go of it, or 0 to never let go. Off here; Auto Safe Anchor turns it on.
+     * go of it, or 0 to never let go. Off here; Safe Anchor turns it on.
      */
     protected double yieldAbove() {
         return 0;
@@ -1299,7 +1278,7 @@ public abstract class AnchorSequence extends Module implements Debuggable {
 
     /**
      * Ends a running sequence at once and gives the camera, hotbar and keys back to the player, without swapping back
-     * or looking back: the player has taken over (drawing a weapon, or Auto Safe Anchor's held spam). Does nothing when
+     * or looking back: the player has taken over (drawing a weapon, or Safe Anchor's held spam). Does nothing when
      * no sequence is running.
      */
     protected final void yieldSequence() {
@@ -1346,7 +1325,7 @@ public abstract class AnchorSequence extends Module implements Debuggable {
      * worth going back to. They have to have covered that much ground since the blast and be that far from you now:
      * running at you covers ground without getting further away. Closer than **Pearl back beyond** they're still in
      * reach, so the player's own slot is the better place to be. Measured across the ground: an anchor's own knock-up
-     * is mostly straight up. With no opponent to measure (Auto Safe Anchor is for you, not them), the pearl is used;
+     * is mostly straight up. With no opponent to measure (Safe Anchor is for you, not them), the pearl is used;
      * with an opponent who is gone, it isn't needed.
      */
     private boolean opponentMovedAway() {

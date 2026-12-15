@@ -229,57 +229,47 @@ public final class AutoClutch extends Module {
     private String why;
 
     public AutoClutch() {
-        super("Auto Clutch", "Saves you from fall damage with what's in your hotbar: a water bucket (picked back up), powder "
-                + "snow, a slime block, a wind charge bursting under you, a hay bale or honey block, or an ender pearl "
-                + "thrown down when nothing else can work. Follows your fall to the ground, acts only on falls past the damage you set (or any that "
-                + "would kill you), and uses real input: number keys, a visible turn of the camera and use clicks.",
-                Category.MOVEMENT);
+        super("Auto Clutch", "Saves you from fall damage with a water bucket, powder snow, slime block, hay bale, honey block, "
+                + "wind charge or ender pearl from your hotbar. Uses whatever is available in time and only steps in for falls "
+                + "past Min damage or falls that would kill you.", Category.MOVEMENT);
         instance = this;
         group("When");
-        minDamage = add(new NumberSetting("Min damage", "Only clutch a fall that would take at least this many hearts, "
-                + "counting Feather Falling, Protection, Resistance and what you land on.", 2, 0.5, 20, 0.5).unit(" hearts"));
-        lethal = add(new BoolSetting("Always save lethal falls", "Clutch any fall that would kill you, whatever Min damage "
-                + "says, and take the hands from another module for it (never from Auto Totem).", true));
-        maceDives = add(new BoolSetting("Leave mace dives", "Don't clutch while a smash is still possible, even if the fall "
-                + "would hurt: a mace in hand over another player, or (with Auto Mace on) a mace in your hand or hotbar and a "
-                + "fall that brings someone into reach. The smash resets your fall, and turning the camera down would throw "
-                + "the dive away. If the chance goes, the clutch still comes when there is time.", true));
-        leaveAttacks = add(new BoolSetting("Leave attacks", "Don't clutch while you're going for a hit, even a fall that "
-                + "would hurt: a mace or a spear aimed at someone, your attack key held on them, or a click with someone under "
-                + "the crosshair. The turn down would take your aim off the hit. A swing that hits nothing is a miss, and the "
-                + "fall is the clutch's again from that tick, so a missed dive still gets saved; while you keep attacking to "
-                + "the ground, the fall is yours.", true));
+        minDamage = add(new NumberSetting("Min damage", "Only clutch falls that would deal at least this many hearts, "
+                + "including Feather Falling, Protection, Resistance and the landing block.", 2, 0.5, 20, 0.5).unit(" hearts"));
+        lethal = add(new BoolSetting("Always save lethal falls", "Clutch any fall that would kill you, regardless of Min damage, "
+                + "and take over the hands from another module (never Auto Totem).", true));
+        maceDives = add(new BoolSetting("Leave mace dives", "Skip falls while a mace smash is still possible: a mace in hand "
+                + "over another player, or Auto Mace ready to hit from your hotbar. The clutch returns once the chance is gone "
+                + "and there is still time.", true));
+        leaveAttacks = add(new BoolSetting("Leave attacks", "Skip falls while you are going for a hit: a mace or spear aimed "
+                + "at someone, attack held on them, or a click with them under your crosshair. A missed swing hands the fall "
+                + "back to the clutch.", true));
 
         group("Resources");
-        water = add(new BoolSetting("Water bucket", "Put water down where you land (not where water boils away, like the "
-                + "Nether).", true));
-        snow = add(new BoolSetting("Powder snow", "Put powder snow down where you land: landing in it does no damage.", true));
-        slime = add(new BoolSetting("Slime block", "Put a slime block down where you land: bouncing off it does no damage. "
-                + "Not while you hold sneak, which takes the bounce away.", true));
-        cushions = add(new BoolSetting("Hay and honey", "Put a hay bale or honey block down where you land: they take 80% of "
-                + "the damage off, so they are used only when no full save is in the hotbar.", true));
-        wind = add(new BoolSetting("Wind charge", "Throw a wind charge down so it bursts on the ground just before you land: "
-                + "its blast counts your fall only from where it caught you, a couple of blocks up. Past about 11 blocks it "
-                + "usually has one tick to catch you, and lag can make it miss, so on a fall that would kill you the pearl "
-                + "goes first unless the wind charge is sure. From full falling speed some heights can't be caught at all.", true));
-        pearl = add(new BoolSetting("Ender pearl", "Throw a pearl down ahead of you when nothing else can be put down in "
-                + "time. It has to land before you, so it goes up to 2 seconds early, and a little off straight down so it "
-                + "can't land on you: you end up a few blocks to the side.", true));
-        pearlAt = add(new NumberSetting("Pearl at", "Only spend an ender pearl on a fall of at least this many hearts. The pearl "
-                + "costs 2.5 hearts of its own (less with Feather Falling), so it is only thrown when the fall would cost "
-                + "more, and a lethal fall gets one whatever this says.", 5, 1, 20, 0.5).unit(" hearts")
-                .visibleWhen(pearl::get));
-        pickUp = add(new BoolSetting("Pick water back up", "Fill the bucket again from the water (or powder snow) after "
-                + "landing.", true));
-        crouch = add(new BoolSetting("Crouch for reach", "Hold sneak on the way down when a bucket is used: a crouching eye is "
-                + "lower, so the ground comes into reach on more of the ticks of a fast fall.", true));
+        water = add(new BoolSetting("Water bucket", "Place water where you land, except where water evaporates, like the "
+                + "Nether.", true));
+        snow = add(new BoolSetting("Powder snow", "Place powder snow where you land. Landing in it prevents all fall damage.", true));
+        slime = add(new BoolSetting("Slime block", "Place a slime block where you land to bounce without damage. Not while "
+                + "you hold sneak, which cancels the bounce.", true));
+        cushions = add(new BoolSetting("Hay and honey", "Place a hay bale or honey block to reduce fall damage by 80%. Used "
+                + "only when no item can save you completely.", true));
+        wind = add(new BoolSetting("Wind charge", "Throw a wind charge to burst just before you land. It counts only the fall "
+                + "from the burst. Past about 11 blocks the catch is less reliable, so lethal falls prefer an ender pearl "
+                + "unless it is sure.", true));
+        pearl = add(new BoolSetting("Ender pearl", "Throw an ender pearl when nothing else can be placed in time. It lands "
+                + "up to 2 seconds ahead and a few blocks to the side, so it won't land on you.", true));
+        pearlAt = add(new NumberSetting("Pearl at", "Minimum damage in hearts before using an ender pearl. It costs 2.5 "
+                + "hearts itself, so it is used only when the fall would cost more. Lethal falls always get one.", 5, 1, 20, 0.5)
+                .unit(" hearts").visibleWhen(pearl::get));
+        pickUp = add(new BoolSetting("Pick water back up", "Refill the bucket from the water or powder snow after landing.", true));
+        crouch = add(new BoolSetting("Crouch for reach", "Hold sneak while falling with a bucket to lower your eye level, "
+                + "keeping the ground in reach for more of a fast fall.", true));
 
         group("Camera");
-        turnSpeed = add(new RangeSetting("Turn speed", "How fast the camera turns down to the ground, in degrees per second: "
-                + "the high end is its top speed, easing down to the low end as it lines up.", 150, 1800, 30, 3600, 10)
-                .unit("°/s").logScale());
-        lookBack = add(new BoolSetting("Look back", "Turn back to where you were looking afterwards.", true));
-        swapBack = add(new BoolSetting("Swap back", "Go back to the hotbar slot you had afterwards.", true));
+        turnSpeed = add(new RangeSetting("Turn speed", "Speed of the turn down to the ground, in degrees per second. Starts "
+                + "at the high end and eases to the low end.", 150, 1800, 30, 3600, 10).unit("°/s").logScale());
+        lookBack = add(new BoolSetting("Look back", "Return to your original view afterwards.", true));
+        swapBack = add(new BoolSetting("Swap back", "Return to your original hotbar slot afterwards.", true));
     }
 
     @Override

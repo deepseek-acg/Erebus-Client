@@ -57,7 +57,7 @@ public final class ThemePage extends Page {
         }
         ry += 8;
         screen.paragraph(root, lx, ry, lw,
-                "Start from a preset, then change anything on the right. Edits apply right away and are saved when you close the menu.");
+                "Pick a preset, then adjust anything on the right. Changes apply immediately and save when you close the menu.");
 
         int paneX = x + DashboardScreen.LIST + 1;
         ScrollPanel pane = screen.listPanel(root, paneX, y + 1, w - DashboardScreen.LIST - 2, h - 2).key("theme");
@@ -142,7 +142,7 @@ public final class ThemePage extends Page {
                 () -> apply(t, t.base())));
         py += 26;
         screen.paragraph(pane, px, py, pw,
-                "Blur uses Minecraft's Menu Background Blur setting; it has no effect if that is set to 0.");
+                "Blur uses Minecraft's Menu Background Blur setting and does nothing when it is set to 0.");
     }
 
     private void apply(Theme t, ThemePreset p) {

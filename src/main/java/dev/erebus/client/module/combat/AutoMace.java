@@ -12,6 +12,7 @@ import dev.erebus.client.mixin.KeyMappingAccess;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
 import dev.erebus.client.module.combat.crystal.WeaponMath;
+import dev.erebus.client.module.movement.BlockClutch;
 import dev.erebus.client.module.render.Freecam;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.NumberSetting;
@@ -271,6 +272,8 @@ public final class AutoMace extends Module implements Debuggable {
     /** Whether jump was down before the press, and whether that was the player's own key. */
     private boolean jumpWasDown;
     private boolean jumpPhysical;
+    /** A re-glide press was let go for another module: the key goes back as the player holds it once free. */
+    private boolean jumpOwed;
     /** Most ticks ahead a committed turn keeps tracking a smash that is still coming. */
     private static final int COMMITTED_TICKS = 20;
     /** Blocks of slack on the reach while projecting the fall: the turn should be under way a little before the hit. */
@@ -296,99 +299,70 @@ public final class AutoMace extends Module implements Debuggable {
     private static final int CARRIED_TICKS = 8;
 
     public AutoMace() {
-        super("Auto Mace", "Swings the mace for you at the end of a fall: it turns your view onto someone in range, leads " +
-                "their movement, and clicks attack for the smash with the mace picked from your hotbar first, then swaps back. " +
-                "The turn is simulated mouse movement with a speed limit, a smooth ease in and out and an optional reaction " +
-                "time, and it gives the camera back when you flick. With an elytra you fly the dive and it takes the wings off " +
-                "for the hit. " +
-                "It still never writes your rotation.", Category.COMBAT);
+        super("Auto Mace", "Swings your mace at the end of a fall. It aims at a target in reach, leads their movement, " +
+                "and clicks attack with the mace picked from your hotbar. With an elytra it handles the dive and takes the " +
+                "wings off for the hit.", Category.COMBAT);
         group("Smash");
-        minFall = add(new NumberSetting("Min fall", "Only smash after falling at least this far. The game's own smash needs more " +
-                "than 1.5 blocks, and a hit resets your fall, so the next one needs a new drop. Higher is a stronger hit but a " +
-                "harder one to line up.", 1.6, 1.6, 20, 0.1).unit(" blocks"));
-        range = add(new NumberSetting("Range", "Only smash someone within this many blocks, eyes to the nearest point of their " +
-                "hitbox. The game's own crosshair pick still limits the hit: 3 blocks with most items in hand, 4.5 with a " +
-                "spear (in hand, or from the hotbar with Spear Swap) and more while you move forward, whose pick the mace " +
-                "hit uses when it is swapped in on the hit. The server takes a mace hit up to 6. A spear from the hotbar is " +
-                "only used when the plain reach won't have them later in the fall.", 6, 1, 6, 0.1).unit(" blocks"));
-        minCharge = add(new NumberSetting("Min charge", "Only hit once the item the hit is made with is at least this charged: " +
-                "the one in your hand at the click (with Swap on the hit, the item you were holding, not the mace). The fall " +
-                "bonus doesn't need a full bar: 0 hits at any charge. Above 90% also makes it a crit when you aren't " +
-                "sprinting.", 0, 0, 100, 5).unit("%"));
-        dropSprint = add(new BoolSetting("Drop sprint", "Let go of forward for the one tick before a hit lines up, so the " +
-                "sprint ends before the attack and the smash is a critical hit (x1.5 on the whole hit, fall bonus included). " +
-                "Forward comes back on the tick of the hit; holding sprint starts it again straight after.", true));
+        minFall = add(new NumberSetting("Min fall", "Minimum fall before a smash. Higher falls hit harder but are harder " +
+                "to line up.", 1.6, 1.6, 20, 0.1).unit(" blocks"));
+        range = add(new NumberSetting("Range", "Maximum distance to smash, from your eyes to the target's hitbox. " +
+                "Your weapon's reach still limits the hit unless Spear Swap is on.", 6, 1, 6, 0.1).unit(" blocks"));
+        minCharge = add(new NumberSetting("Min charge", "Minimum attack charge for a hit. 0 allows any charge. Above " +
+                "90% also crits when you are not sprinting.", 0, 0, 100, 5).unit("%"));
+        dropSprint = add(new BoolSetting("Drop sprint", "Release forward briefly before the hit so the smash crits. " +
+                "Forward comes back on the hit tick.", true));
 
         group("Aim");
-        aim = add(new BoolSetting("Aim", "Turn onto the target for you instead of waiting for your crosshair to be on them. " +
-                "Only when a smash is coming: you are falling, a mace is ready, and the fall will bring them into reach " +
-                "within the few ticks the turn needs. Never while you rise, and never for an ordinary jump. " +
-                "The turn is simulated mouse movement: a speed limit, a smooth ease in and out, an optional reaction time, " +
-                "never a snap, and your own flick takes the camera back. Off: it only smashes what is already under your crosshair.", true));
-        aimRange = add(new NumberSetting("Aim range", "Farthest it starts turning to someone in the air. Range still " +
-                "decides whether the hit can land.", 8, 2, 24, 0.5).unit(" blocks").visibleWhen(aim::get));
-        aimFov = add(new NumberSetting("Aim FOV", "Only someone whose hitbox is within this cone around your crosshair is " +
-                "turned to (full angle), so a target you already aim at any part of still counts. A close target under " +
-                "your eyes counts past the cone too, where the fall is dropping you onto them: the cone is measured from " +
-                "a forward look, which leaves a target below outside it. Whoever is under your crosshair comes first; " +
-                "otherwise it picks who you have been looking at over the last second, not just who is nearest the " +
-                "crosshair on this tick. Narrower never spins you round like a turret.", 70, 20, 180, 5)
+        aim = add(new BoolSetting("Aim", "Aim at the target when a smash is about to land. Off: only hits what is " +
+                "already under your crosshair.", true));
+        aimRange = add(new NumberSetting("Aim range", "Maximum distance to start turning toward a target in the air. " +
+                "Range still limits the hit.", 8, 2, 24, 0.5).unit(" blocks").visibleWhen(aim::get));
+        aimFov = add(new NumberSetting("Aim FOV", "Only targets within this angle of your crosshair are aimed at. " +
+                "Targets directly below you still count.", 70, 20, 180, 5)
                 .unit("°").visibleWhen(aim::get));
-        turnSpeed = add(new RangeSetting("Turn speed", "Fastest the turn moves, in degrees per second, at the high end, easing " +
-                "down to the low end so it lands instead of snapping.", 30, 540, 5, 3000, 5).unit("°/s").logScale().legacyNumber()
+        turnSpeed = add(new RangeSetting("Turn speed", "Camera turn speed in degrees per second. Starts at the high end " +
+                "and eases down to the low end.", 30, 540, 5, 3000, 5).unit("°/s").logScale().legacyNumber()
                 .visibleWhen(aim::get));
-        reaction = add(new NumberSetting("Reaction", "How long after picking someone before the turn starts. Fast aim skips " +
-                "it in the air, where the fall is too short for the pause.", 160, 0, 600, 10)
+        reaction = add(new NumberSetting("Reaction", "Delay after picking a target before the turn starts. Fast aim " +
+                "skips this while falling.", 160, 0, 600, 10)
                 .unit(" ms").visibleWhen(aim::get));
-        prediction = add(new NumberSetting("Prediction", "The aim always looks from where your eyes will be at the next " +
-                "tick to the nearest part of where their box will be by then, inside both the box they are in and the box " +
-                "they will be in, so a target that stops or turns is still under it. This keeps the point closer to the " +
-                "box they will be in; it never goes past either box, because the game only sends an attack when its own " +
-                "crosshair pick is on them.", 1, 0, 4, 0.25)
+        prediction = add(new NumberSetting("Prediction", "Ticks to lead the target. Aims at the nearest point inside " +
+                "both their current and predicted hitbox.", 1, 0, 4, 0.25)
                 .unit(" ticks").visibleWhen(aim::get));
-        flickRelease = add(new BoolSetting("Flick to release", "Moving the mouse quickly away from the target gives the camera " +
+        flickRelease = add(new BoolSetting("Flick to release", "A quick mouse flick away from the target gives the camera " +
                 "back for the rest of the fall.", true).visibleWhen(aim::get));
-        quickAim = add(new BoolSetting("Fast aim", "While you are falling into a smash, turn onto the target at full speed and " +
-                "skip the Reaction pause, so the turn can start only a few ticks before the hit and still be on them in time.",
-                true).visibleWhen(aim::get));
+        quickAim = add(new BoolSetting("Fast aim", "Turn at full speed and skip the reaction delay when falling into a " +
+                "smash.", true).visibleWhen(aim::get));
 
         group("Hands");
-        autoSwitch = add(new BoolSetting("Auto switch", "Pick a mace from the hotbar when you aren't holding one. Off: it only " +
-                "smashes with the mace already in your hand.", true));
-        swapOnHit = add(new BoolSetting("Swap on the hit", "Pick the mace with its number key in the same input step as the " +
-                "attack click. The server only re-reads your held item's damage and attack charge on your next tick, so the " +
-                "smash keeps the charge, crit and base damage of what you were holding (a charged sword: a critical smash) " +
-                "with the mace's fall bonus and enchantments, and a spear's longer reach picks the target. Off: the mace " +
-                "comes out early in the fall and charges in hand, for a server that patches this.", true)
+        autoSwitch = add(new BoolSetting("Auto switch", "Pick a mace from your hotbar when you are not holding one. Off: " +
+                "only uses the mace in your hand.", true));
+        swapOnHit = add(new BoolSetting("Swap on the hit", "Pick the mace on the hit tick, keeping your held item's charge " +
+                "and crit. Off: holds the mace early to charge in hand.", true)
                 .visibleWhen(autoSwitch::get));
-        swapBack = add(new BoolSetting("Swap back", "Go back to the slot you had after the smash. With Swap on the hit, that " +
-                "item recharges during a Wind Burst bounce for the next smash.", true)
+        swapBack = add(new BoolSetting("Swap back", "Return to your previous slot after the smash. With Swap on the hit, " +
+                "that item recharges for the next smash.", true)
                 .visibleWhen(autoSwitch::get));
-        backDelay = add(new RangeSetting("Swap back after", "Ticks after the hit before swapping back: the wait is drawn " +
-                "from this range for every hit, so it doesn't land on the same tick every time.", 2, 4, 1, 10, 1)
+        backDelay = add(new RangeSetting("Swap back after", "Ticks to wait after a hit before returning to your slot, " +
+                "chosen from this range.", 2, 4, 1, 10, 1)
                 .unit(" ticks").legacyExact().visibleWhen(() -> autoSwitch.get() && swapBack.get()));
 
         group("Elytra");
-        elytra = add(new BoolSetting("Elytra mace", "While gliding, take the elytra off when the dive has brought the target " +
-                "into reach, then smash after it. You fly the dive: this never turns the camera while the wings are on. A smash " +
-                "can't land while gliding, so this is what an elytra mace is: dive, wings off, hit before the ground.", true));
-        autoUnequip = add(new BoolSetting("Auto unequip", "Take the elytra off for you with one chest swap, a chestplate from " +
-                "your hotbar, timed so the server has you falling before the click. Off: it leaves the wings on and aims the " +
-                "smash once you end the glide yourself.", true).visibleWhen(elytra::get));
-        elytraRange = add(new NumberSetting("Elytra range", "Farthest it will dive from. A dive covers a lot of ground, so " +
-                "this is much longer than the melee aim range.", 40, 8, 128, 2).unit(" blocks").visibleWhen(elytra::get));
-        releaseEarly = add(new NumberSetting("Release early", "Take the elytra off this many ticks sooner than the ping " +
-                "suggests, for a server whose real lag is worse than the tab list says. At dive speed a tick is a few blocks.",
-                1, 0, 8, 1).unit(" ticks").visibleWhen(() -> elytra.get() && autoUnequip.get()));
-        reEquip = add(new BoolSetting("Re-equip", "Put the elytra back on after the hit, so a Wind Burst bounce doesn't leave " +
-                "you falling without wings.", true).visibleWhen(elytra::get));
-        reGlide = add(new BoolSetting("Re-glide", "Once Re-equip has the wings back on in the air, press jump for you so you " +
-                "are gliding again, ready for the next rocket. It waits while the fall is carrying you back onto the same " +
-                "target (a Wind Burst bounce into a second smash), and lets go of a held jump for a tick first, because the " +
-                "game only starts a glide on a fresh press.", true).visibleWhen(() -> elytra.get() && reEquip.get()));
+        elytra = add(new BoolSetting("Elytra mace", "Take the elytra off when a dive brings the target into reach, then " +
+                "smash before you land.", true));
+        autoUnequip = add(new BoolSetting("Auto unequip", "Swap the elytra for a chestplate from your hotbar before the hit. " +
+                "Off: leaves the wings on.", true).visibleWhen(elytra::get));
+        elytraRange = add(new NumberSetting("Elytra range", "Maximum distance to start a dive from. Longer than the melee " +
+                "aim range.", 40, 8, 128, 2).unit(" blocks").visibleWhen(elytra::get));
+        releaseEarly = add(new NumberSetting("Release early", "Ticks to remove the elytra earlier than ping suggests, for " +
+                "servers with higher real lag.", 1, 0, 8, 1).unit(" ticks").visibleWhen(() -> elytra.get() && autoUnequip.get()));
+        reEquip = add(new BoolSetting("Re-equip", "Put the elytra back on after the hit to catch a Wind Burst bounce.", true)
+                .visibleWhen(elytra::get));
+        reGlide = add(new BoolSetting("Re-glide", "Press jump after re-equipping so you glide again. Lets go of a held " +
+                "jump first.", true).visibleWhen(() -> elytra.get() && reEquip.get()));
 
         group("Targets");
-        mobs = add(new BoolSetting("Target mobs", "Hostile mobs count too (players always do).", false));
+        mobs = add(new BoolSetting("Target mobs", "Also target hostile mobs. Players are always targeted.", false));
         instance = this;
     }
 
@@ -474,14 +448,14 @@ public final class AutoMace extends Module implements Debuggable {
 
     @Override
     public String modernOnly() {
-        return "The mace is a 1.21 weapon: a 1.8 server has no smash attack.";
+        return "The mace is a 1.21 weapon. A 1.8 server has no smash attack.";
     }
 
     @Override
     public String warning() {
         if (mc.player == null) return null;
         if (mc.player.isSprinting() && !dropSprint.get()) {
-            return "Sprinting: the smash still lands, but it won't crit. Let go of sprint before you fall, or turn on Drop sprint.";
+            return "You are sprinting, so the smash will not crit. Stop sprinting before you fall or enable Drop sprint.";
         }
         return null;
     }
@@ -496,6 +470,12 @@ public final class AutoMace extends Module implements Debuggable {
     protected void onDisable() {
         if (forwardDropped) giveForwardBack();
         if (jumpStage != 0) giveJumpBack();
+        if (jumpOwed) {
+            jumpOwed = false;
+            if (mc.screen == null && !BlockClutch.holdsMovementKeys()) {
+                mc.options.keyJump.setDown(InputSim.heldPhysically(mc.options.keyJump));
+            }
+        }
         if (mc.player != null) {
             reEquip();
             if (originalSlot >= 0 && swapBack.get() && InputSim.selectedSlot() == maceSlot) {
@@ -740,7 +720,7 @@ public final class AutoMace extends Module implements Debuggable {
             return;
         }
         if (!attackBound()) {
-            why = "bind attack";
+            why = "attack key unbound";
             finish();
             return;
         }
@@ -780,7 +760,7 @@ public final class AutoMace extends Module implements Debuggable {
             return; // wait out the bar instead of spending an uncharged hit
         }
         if (!attackBound()) {
-            why = "bind attack"; // checked before the slot key, so a click that can't go out doesn't leave the mace in hand
+            why = "attack key unbound"; // checked before the slot key, so a click that can't go out doesn't leave the mace in hand
             return;
         }
         if (!free()) return; // the click gate: the game's miss cooldown, a screen, or another module's hands
@@ -1223,7 +1203,7 @@ public final class AutoMace extends Module implements Debuggable {
             return;
         }
         if (!attackBound()) {
-            why = "bind attack";
+            why = "attack key unbound";
             finish();
             return;
         }
@@ -1291,6 +1271,26 @@ public final class AutoMace extends Module implements Debuggable {
      * while anything else is going on, and gives up after three presses or two seconds, or once they land.
      */
     private void reGlide() {
+        if (BlockClutch.holdsMovementKeys() || InputLock.heldByOther(this)) {
+            // Block Clutch has the fall or another module has the hands: no jump to glide into it; a half-done press
+            // is let go and remembered, not pressed again
+            glideWanted = false;
+            if (jumpStage != 0) {
+                jumpStage = 0;
+                jumpOwed = true;
+                if (mc.screen == null) mc.options.keyJump.setDown(false);
+            }
+            return;
+        }
+        if (jumpOwed) {
+            // give the key back once the player is down, or at once if they let it go: a fresh press in the air with
+            // wings on would start a glide into the catch
+            boolean physical = InputSim.heldPhysically(mc.options.keyJump);
+            if (mc.screen == null && mc.player != null && (mc.player.onGround() || !physical)) {
+                jumpOwed = false;
+                mc.options.keyJump.setDown(physical);
+            }
+        }
         if (jumpStage == 2) {
             giveJumpBack(); // pressed last tick: the game has read it
             if (mc.player != null && mc.player.isFallFlying()) glideWanted = false;
@@ -1868,7 +1868,7 @@ public final class AutoMace extends Module implements Debuggable {
      */
     private void dropSprintBefore(LivingEntity t, boolean holding) {
         Player p = mc.player;
-        if (smashedThisFall) return;
+        if (smashedThisFall || BlockClutch.holdsMovementKeys() || InputLock.heldByOther(this)) return;
         if (holding) {
             if (++dropTicks > DROP_TICKS) return; // the hit isn't coming: forward goes back
         } else {
@@ -1898,6 +1898,7 @@ public final class AutoMace extends Module implements Debuggable {
     private void giveForwardBack() {
         forwardDropped = false;
         if (mc.screen != null) return; // a screen let go of every key: the game picks them up again when it closes
+        if (BlockClutch.holdsMovementKeys()) return; // Block Clutch gives the movement keys back itself
         mc.options.keyUp.setDown(!forwardPhysical || InputSim.heldPhysically(mc.options.keyUp));
     }
 

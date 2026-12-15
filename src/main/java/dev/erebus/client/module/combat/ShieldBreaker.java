@@ -51,16 +51,14 @@ public final class ShieldBreaker extends Module {
     private String why;
 
     public ShieldBreaker() {
-        super("Shield Breaker", "When the player you're aiming at raises a shield towards you, swaps to the axe in your hotbar, "
-                + "hits once to disable the shield for 5 seconds, and swaps back. Real hotbar and attack key presses.",
-                Category.COMBAT);
-        reaction = add(new RangeSetting("Reaction", "Random time between seeing the shield go up and starting the swap.", 60, 140,
+        super("Shield Breaker", "Swaps to an axe when the player you are aiming at raises a shield, hits once to disable "
+                + "it, and swaps back.", Category.COMBAT);
+        reaction = add(new RangeSetting("Reaction", "Reaction time between seeing the shield and starting the swap.", 60, 140,
                 0, 400, 5).unit(" ms"));
-        swapBack = add(new BoolSetting("Swap back", "Go back to the slot you had after the hit.", true));
-        backDelay = add(new NumberSetting("Swap back after", "Ticks after the hit before swapping back.", 2, 1, 10, 1).unit(" ticks")
-                .visibleWhen(swapBack::get));
-        onlyFacing = add(new BoolSetting("Only facing you", "Only when the shield faces you: a shield only blocks hits from in front.",
-                true));
+        swapBack = add(new BoolSetting("Swap back", "Return to your previous slot after the hit.", true));
+        backDelay = add(new NumberSetting("Swap back after", "Ticks after the hit before returning to your slot.", 2, 1, 10, 1)
+                .unit(" ticks").visibleWhen(swapBack::get));
+        onlyFacing = add(new BoolSetting("Only facing you", "Only break shields facing you.", true));
         instance = this;
     }
 
@@ -72,7 +70,7 @@ public final class ShieldBreaker extends Module {
 
     @Override
     public String modernOnly() {
-        return "A 1.8 server has no shields: there is nothing for it to break.";
+        return "Shields need 1.9 or newer, so there is nothing to break on a 1.8 server.";
     }
 
     @Override

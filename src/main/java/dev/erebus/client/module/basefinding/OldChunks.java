@@ -34,19 +34,20 @@ import java.util.Set;
 public final class OldChunks extends Module {
     private enum Age { OLD, NEW, UNKNOWN }
 
-    private final BoolSetting showOld = add(new BoolSetting("Show old", "Mark chunks generated in an old version (red).", true));
-    private final BoolSetting showNew = add(new BoolSetting("Show new", "Also mark chunks generated in a recent version (faint green).", false));
-    private final NumberSetting height = add(new NumberSetting("Draw height", "How far below your feet the chunk squares are drawn (0 = at your feet).",
+    private final BoolSetting showOld = add(new BoolSetting("Show old", "Mark old chunks in red.", true));
+    private final BoolSetting showNew = add(new BoolSetting("Show new", "Also mark recently generated chunks in faint green.", false));
+    private final NumberSetting height = add(new NumberSetting("Draw height", "How far below your feet to draw the chunk squares. 0 draws them at your feet.",
             0, -32, 32, 1));
-    private final BoolSetting outline = add(new BoolSetting("Outline only", "Draw just the chunk border, without the fill.", false));
+    private final BoolSetting outline = add(new BoolSetting("Outline only", "Draw only the chunk border, without the fill.", false));
 
     private final Map<Long, Age> ages = new HashMap<>();
     private final List<Long> queue = new ArrayList<>();
     private int queueIndex;
 
     public OldChunks() {
-        super("Old Chunks", "Shows chunks generated in old versions of the game. Old chunks mark old trails and old bases.", Category.BASEFINDING);
-        addVisuals("Old chunks near you get posts at their corners and a slow shimmer.");
+        super("Old Chunks", "Marks chunks generated in older versions of the game. Old chunks trace old travel routes toward old "
+                + "bases.", Category.BASEFINDING);
+        addVisuals("Old chunks near you get corner posts and a slow shimmer.");
     }
 
     @Override

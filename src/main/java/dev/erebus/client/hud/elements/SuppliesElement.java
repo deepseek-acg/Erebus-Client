@@ -26,7 +26,7 @@ public final class SuppliesElement extends HudElement {
     private final List<Integer> counts = new ArrayList<>();
 
     public SuppliesElement() {
-        super("supplies", "Supplies", "Totems, crystals, golden apples and other items you carry.", true,
+        super("supplies", "Supplies", "Totems, crystals, golden apples and other supplies you carry.", true,
                 HAnchor.LEFT, VAnchor.BOTTOM, 4, 46);
         supply("Totems", Items.TOTEM_OF_UNDYING, 23);
         supply("Crystals", Items.END_CRYSTAL, 448);

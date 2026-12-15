@@ -1,9 +1,11 @@
 package dev.erebus.client.module.combat;
 
+import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
 import dev.erebus.client.input.Jitter;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
+import dev.erebus.client.module.movement.BlockClutch;
 import dev.erebus.client.module.render.Freecam;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.NumberSetting;
@@ -46,26 +48,20 @@ public final class WindJump extends Module {
     private String why;
 
     public WindJump() {
-        super("Wind Jump", "Jumps on the tick before your own wind charge bursts, so the jump and the blast launch you "
-                + "together: several blocks more height than the charge alone. It follows the charge's flight to know where "
-                + "and when it will burst, and jumps one tick early; real jump key presses, only from the ground and only for "
-                + "a burst at your feet.", Category.COMBAT);
+        super("Wind Jump", "Jumps just before your wind charge bursts, stacking the jump and the blast for extra height. "
+                + "Only jumps from the ground for a burst at your feet.", Category.COMBAT);
         group("Jump");
-        timing = add(new NumberSetting("Timing", "Ticks before the burst to jump. The jump has to be in before the blast "
-                + "adds to it, so 1 (the tick before) is the height you want; 0 jumps on the bursting tick, which can land "
-                + "after the push and lose it. Higher is earlier and safer, for a high ping.", 1, 0, 4, 1).unit(" ticks"));
-        distance = add(new NumberSetting("Distance", "Only jump for a burst this close to you (blocks, from your hitbox to "
-                + "the burst). A blast has to land at your feet to launch you, not on the other side of the fight.", 2, 0.5, 6, 0.5)
-                .unit(" blocks"));
-        belowOnly = add(new BoolSetting("Below only", "Only jump for a burst at or below your feet: one that goes off above "
-                + "you pushes you down instead.", true));
-        ownCharges = add(new BoolSetting("Own charges only", "Only jump for wind charges you threw. Off: another player's "
-                + "charge at your feet gets the jump too.", true));
+        timing = add(new NumberSetting("Timing", "Ticks before the burst to jump. 1 is the usual choice. Higher is safer with " +
+                "high ping.", 1, 0, 4, 1).unit(" ticks"));
+        distance = add(new NumberSetting("Distance", "Only jump for bursts within this distance of your hitbox.",
+                2, 0.5, 6, 0.5).unit(" blocks"));
+        belowOnly = add(new BoolSetting("Below only", "Only jump for bursts at or below your feet.", true));
+        ownCharges = add(new BoolSetting("Own charges only", "Only jump for wind charges you threw.", true));
     }
 
     @Override
     public String modernOnly() {
-        return "Wind charges are a 1.21 item: a 1.8 server has none to jump off.";
+        return "Wind charges need 1.21, so there is nothing to jump off on a 1.8 server.";
     }
 
     @Override
@@ -188,6 +184,7 @@ public final class WindJump extends Module {
     /** Whether a jump now is worth pressing: on the ground, in game, not swimming or climbing. */
     private boolean canJump() {
         if (mc.screen != null || Freecam.active() != null) return false;
+        if (InputLock.heldByOther(this) || BlockClutch.holdsMovementKeys()) return false; // not into another module's catch
         if (!mc.player.onGround() || mc.player.isInWater() || mc.player.isInLava() || mc.player.onClimbable()) return false;
         // throwing the charge is an item use: that is the point, so it is not a reason to hold back
         return !mc.player.isPassenger() && !mc.player.getAbilities().flying && !mc.player.isFallFlying();

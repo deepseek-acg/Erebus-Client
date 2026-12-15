@@ -53,11 +53,11 @@ public final class Args {
         if (empty()) return def;
         String w = word();
         Double d = Parse.number(w);
-        if (d == null || d != Math.rint(d)) throw new Problem("\"" + w + "\" isn't a whole number.", true);
+        if (d == null || d != Math.rint(d)) throw new Problem("\"" + w + "\" is not a whole number.", true);
         int v = (int) Math.round(d);
         // a value outside the range is refused, not quietly replaced by the end of it: the player asked for something
         // the command can't do, and should hear why
-        if (v < min || v > max) throw new Problem(v + " is outside " + min + " to " + max + ".", true);
+        if (v < min || v > max) throw new Problem(v + " is outside the range " + min + " to " + max + ".", true);
         return v;
     }
 
@@ -90,7 +90,7 @@ public final class Args {
             for (Module mod : Erebus.modules().all()) all.add(mod.name);
             String w = peek();
             String near = Parse.closest(w, all);
-            throw fail("No module called \"" + w + "\"." + (near != null ? " Did you mean " + near + "?" : " Type modules for the list."));
+            throw fail("No module named \"" + w + "\"." + (near != null ? " Did you mean " + near + "?" : " Type modules for the list."));
         }
         rest = m.rest();
         return m.item();

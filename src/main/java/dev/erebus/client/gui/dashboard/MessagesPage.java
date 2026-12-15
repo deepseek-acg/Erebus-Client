@@ -95,8 +95,8 @@ public final class MessagesPage extends Page {
         for (Notifications.Entry e : all) if (source == null || source.equals(e.title)) shown.add(e);
         if (shown.isEmpty()) {
             screen.emptyState(pane, px, py, pw, h - (py - y) - 20, dev.erebus.client.render.font.Icon.INFO, "Nothing yet",
-                    "Finds, alerts, seeds and everything else the modules have to tell you show up here, as well as in the "
-                            + "notifications in the corner. None of it goes to chat.");
+                    "Finds, alerts, seeds and other module messages appear here. They also show as notifications in the "
+                            + "corner.");
             return;
         }
         for (Notifications.Entry e : shown) py = card(pane, px, py, pw, e);

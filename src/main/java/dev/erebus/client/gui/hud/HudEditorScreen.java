@@ -133,13 +133,13 @@ public final class HudEditorScreen extends UiScreen {
         }
         toolbar.add(root.add(new Button(xs[count - 2], ys[count - 2], widths[count - 2], bh, "Reset", Button.Style.GHOST, () -> {
             hud.resetLayout();
-            Notifications.info("HUD", "layout reset");
+            Notifications.info("HUD", "Layout reset");
         })));
         toolbar.add(root.add(new Button(xs[count - 1], ys[count - 1], widths[count - 1], bh, "Done", Button.Style.PRIMARY, this::onClose)));
         toolbarBottom = barY + barH;
 
         toolbar.add(root.add(new Drawable(0, toolbarBottom + 4, width, 10, (ui, self, mx, my) ->
-                ui.textCentered(ui.ellipsize("Drag to move · Corners or scroll: resize · Alt: free · Arrows: nudge · Right-click: hide · H: toolbar",
+                ui.textCentered(ui.ellipsize("Drag to move · Scroll or corners to resize · Alt for free movement · Arrows nudge · Right-click hides · H toggles toolbar",
                         width - 16), width / 2, self.y, Colors.mulAlpha(ui.theme.text(), 0.85f)))));
     }
 
@@ -307,7 +307,7 @@ public final class HudEditorScreen extends UiScreen {
         if (event.button() == 1) {
             Erebus.hud().setEnabled(e, false);
             if (selected == e) selected = null;
-            Notifications.info(e.name, "hidden · turn it back on from the HUD page");
+            Notifications.info(e.name, "Hidden. Turn it back on from the HUD page.");
             return true;
         }
         if (event.button() == 0) {
@@ -407,7 +407,7 @@ public final class HudEditorScreen extends UiScreen {
             }
             case GLFW.GLFW_KEY_DELETE, GLFW.GLFW_KEY_BACKSPACE -> {
                 Erebus.hud().setEnabled(selected, false);
-                Notifications.info(selected.name, "hidden");
+                Notifications.info(selected.name, "Hidden");
                 selected = null;
                 return true;
             }

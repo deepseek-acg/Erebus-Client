@@ -30,7 +30,7 @@ public enum Material {
     LAVA("Lava buckets", 2),
     COBWEB("Cobwebs", 2),
     ELYTRA("Elytra", 1),
-    NETHERITE("Netherite armour", 1);
+    NETHERITE("Netherite armor", 1);
 
     public final String label;
     public final double weight;

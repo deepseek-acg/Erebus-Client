@@ -98,12 +98,12 @@ public final class CameraStyle {
         if (CameraRecorder.recording()) {
             int frames = CameraRecorder.size();
             return frames >= CameraRecorder.CAPACITY
-                    ? "Recording: buffer full, keeping the newest frames"
+                    ? "Recording: buffer full, keeping newest frames"
                     : "Recording: " + frames + " frames";
         }
         CameraProfile p = learned;
-        if (p == null) return "Nothing recorded yet";
-        return p.segments() + " turns from your mouse: " + p.flicks() + " flicks, " + p.tracking() + " tracking";
+        if (p == null) return "No recording yet";
+        return p.segments() + " mouse turns: " + p.flicks() + " flicks, " + p.tracking() + " tracking";
     }
 
     private static double clamp(double v, double min, double max) {

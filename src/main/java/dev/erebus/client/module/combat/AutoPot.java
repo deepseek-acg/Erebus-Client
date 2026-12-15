@@ -13,6 +13,7 @@ import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
 import dev.erebus.client.module.combat.legacy.LegacyCombat;
 import dev.erebus.client.module.combat.pot.PotMath;
+import dev.erebus.client.module.movement.BlockClutch;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.ModeSetting;
 import dev.erebus.client.setting.NumberSetting;
@@ -205,33 +206,31 @@ public final class AutoPot extends Module {
     private String why;
 
     public AutoPot() {
-        super("Auto Pot", "Throws splash potions at your feet: Instant Health at a health threshold, and the buffs you pick when "
-                + "they run out or are about to. Turns the camera down by mouse movement, throws with use clicks, then puts "
-                + "the view and slot back. Brings potions from the inventory into the hotbar when it runs out. On the modern "
-                + "side it does nothing while a player is attacking you; on the 1.8 side it keeps potting under pressure. "
-                + "Every delay is Gaussian and every decision can be a chance roll.", Category.COMBAT);
+        super("Auto Pot", "Throws splash potions at your feet to heal and refresh buffs. On modern servers it does nothing "
+                + "while a player is attacking you. On 1.8 it keeps potting under pressure. Restores your view and slot, and "
+                + "can restock potions from your inventory.", Category.COMBAT);
 
         group("Healing");
-        heal = add(new BoolSetting("Heal", "Throw Instant Health splash potions when your health is low.", true));
-        health = add(new NumberSetting("Health", "Throw at or below this health, in half hearts (20 = full).", 10, 1, 39, 1)
+        heal = add(new BoolSetting("Heal", "Throw Instant Health potions when health drops to the threshold.", true));
+        health = add(new NumberSetting("Health", "Health threshold in half hearts (20 is full).", 10, 1, 39, 1)
                 .visibleWhen(heal::get));
-        healthJitter = add(new NumberSetting("Health jitter", "Gaussian noise on the health threshold (standard deviation, half "
-                + "hearts), drawn again after each throw, so it doesn't always react at the same health.", 1, 0, 6, 0.5)
+        healthJitter = add(new NumberSetting("Health jitter", "Random variation on the health threshold in half hearts.",
+                1, 0, 6, 0.5)
                 .visibleWhen(heal::get));
-        absorption = add(new BoolSetting("Count absorption", "Count absorption hearts towards your health. Off: only real health "
-                + "counts (healing can't top up absorption).", false).visibleWhen(heal::get));
-        healTo = add(new NumberSetting("Heal to", "Throw enough potions in one go to get back to about this health (half hearts), "
-                + "counting 4 for Healing and 8 for Healing II.", 18, 2, 40, 1).visibleWhen(heal::get));
-        maxPotions = add(new NumberSetting("Max per go", "Most healing potions thrown in one look down.", 2, 1, 5, 1)
+        absorption = add(new BoolSetting("Count absorption", "Include absorption hearts when checking health. Off: only real health counts.",
+                false).visibleWhen(heal::get));
+        healTo = add(new NumberSetting("Heal to", "Target health per heal in half hearts. Each potion counts as 4 or 8.", 18, 2, 40, 1)
                 .visibleWhen(heal::get));
-        healChance = add(new NumberSetting("Heal chance", "Chance to act each time healing is needed. A miss tries again after "
-                + "the Recheck time.", 100, 1, 100, 1).unit("%").visibleWhen(heal::get));
-        takeOver = add(new NumberSetting("Take over below", "At or below this health (half hearts), take the hands from another "
-                + "module that is using them (never from Auto Totem). Above it, wait for them to be free. 0 = always wait.",
+        maxPotions = add(new NumberSetting("Max per go", "Maximum healing potions thrown in one look down.", 2, 1, 5, 1)
+                .visibleWhen(heal::get));
+        healChance = add(new NumberSetting("Heal chance", "Chance to heal each time it is needed. Missed rolls retry after Recheck.",
+                100, 1, 100, 1).unit("%").visibleWhen(heal::get));
+        takeOver = add(new NumberSetting("Take over below", "Health at or below which it takes over other modules' hands "
+                + "(never Auto Totem). 0 always waits.",
                 6, 0, 20, 1).visibleWhen(heal::get));
 
         group("Buffs");
-        buffs = add(new BoolSetting("Buffs", "Throw splash potions of the effects ticked below when they run out or are about to.",
+        buffs = add(new BoolSetting("Buffs", "Keep the selected splash potion buffs active.",
                 true));
         buff("Strength", MobEffects.STRENGTH, true);
         buff("Speed", MobEffects.SPEED, true);
@@ -243,93 +242,86 @@ public final class AutoPot extends Module {
         buff("Night Vision", MobEffects.NIGHT_VISION, false);
         buff("Water Breathing", MobEffects.WATER_BREATHING, false);
         buff("Slow Falling", MobEffects.SLOW_FALLING, false);
-        refreshAt = add(new NumberSetting("Refresh at", "Throw again when this many seconds of the effect are left (0 = only "
-                + "once it's gone).", 4, 0, 60, 1).unit(" s").visibleWhen(buffs::get));
-        refreshJitter = add(new NumberSetting("Refresh jitter", "Gaussian noise on Refresh at (standard deviation, seconds), "
-                + "drawn again for each effect after each throw.", 1, 0, 10, 0.5).unit(" s").visibleWhen(buffs::get));
-        buffChance = add(new NumberSetting("Buff chance", "Chance to act each time a buff is due. A miss tries again after the "
-                + "Recheck time.", 100, 1, 100, 1).unit("%").visibleWhen(buffs::get));
-        buffsTogether = add(new BoolSetting("Buffs together", "Whenever a potion goes, healing or a buff, also throw every buff "
-                + "due within 15 seconds, so they share one look down instead of taking one each.", true).visibleWhen(buffs::get));
-        withHits = add(new BoolSetting("Time with your hits", "While you're trading hits (you hit a player in the last 2 "
-                + "seconds), a buff that is still running is refreshed just after your next hit, while your weapon recharges "
-                + "anyway. One that has run out goes at once, and healing never waits. Hidden on the 1.8 side, where there is "
-                + "no charge to wait for.", true).visibleWhen(() -> !LegacyMode.active()));
-        onlyNearPlayers = add(new BoolSetting("Only near players", "Only refresh buffs while another player is near (healing "
-                + "always works).", false).visibleWhen(buffs::get));
-        playerRange = add(new NumberSetting("Player range", "How near, in blocks.", 16, 4, 64, 1)
+        refreshAt = add(new NumberSetting("Refresh at", "Refresh a buff when this many seconds remain. 0 waits until it expires.",
+                4, 0, 60, 1).unit(" s").visibleWhen(buffs::get));
+        refreshJitter = add(new NumberSetting("Refresh jitter", "Random variation on refresh timing in seconds.",
+                1, 0, 10, 0.5).unit(" s").visibleWhen(buffs::get));
+        buffChance = add(new NumberSetting("Buff chance", "Chance to refresh each due buff. Missed rolls retry after Recheck.",
+                100, 1, 100, 1).unit("%").visibleWhen(buffs::get));
+        buffsTogether = add(new BoolSetting("Buffs together", "Also throw buffs due within 15 seconds in the same look down.",
+                true).visibleWhen(buffs::get));
+        withHits = add(new BoolSetting("Time with your hits", "Refresh running buffs just after your next hit while your "
+                + "weapon recharges. Expired buffs go immediately.", true).visibleWhen(() -> !LegacyMode.active()));
+        onlyNearPlayers = add(new BoolSetting("Only near players", "Only refresh buffs while another player is nearby. "
+                + "Healing is unaffected.", false).visibleWhen(buffs::get));
+        playerRange = add(new NumberSetting("Player range", "Player detection distance in blocks.", 16, 4, 64, 1)
                 .visibleWhen(() -> buffs.get() && onlyNearPlayers.get()));
-        sideEffects = add(new BoolSetting("Allow side effects", "Also use potions that carry a harmful effect too (Turtle "
-                + "Master's Slowness for Resistance). Off: only potions with nothing harmful in them.", false));
+        sideEffects = add(new BoolSetting("Allow side effects", "Allow potions with harmful side effects, such as Turtle "
+                + "Master for Resistance.", false));
 
         group("When");
         onlyOnGround = add(new BoolSetting("Only on ground", "Only throw while standing on the ground.", false));
-        interrupt = add(new BoolSetting("Interrupt eating and blocking", "Let go of the use key to stop eating, drinking or "
-                + "blocking when a potion is due. Off: wait until you stop (healing below Take over still interrupts).", false));
-        reaction = add(new RangeSetting("Reaction", "From noticing a need to starting to act: a Gaussian time centred in this "
-                + "range.", 90, 220, 0, 1000, 5).unit(" ms"));
-        recheck = add(new RangeSetting("Recheck", "After a lost chance roll, wait this long (Gaussian in the range) before "
-                + "rolling again.", 200, 600, 50, 3000, 10).unit(" ms"));
-        cooldown = add(new RangeSetting("Cooldown", "After a go, wait this long (Gaussian in the range) before the next. Healing "
-                + "also waits for the last potion to land and the health to show.", 250, 600, 0, 3000, 10).unit(" ms"));
+        interrupt = add(new BoolSetting("Interrupt eating and blocking", "Release use to interrupt eating, drinking, or "
+                + "blocking when a potion is due.", false));
+        reaction = add(new RangeSetting("Reaction", "Reaction time in milliseconds before starting to heal or buff.",
+                90, 220, 0, 1000, 5).unit(" ms"));
+        recheck = add(new RangeSetting("Recheck", "Delay after a missed chance roll before trying again, in milliseconds.",
+                200, 600, 50, 3000, 10).unit(" ms"));
+        cooldown = add(new RangeSetting("Cooldown", "Delay after each throw in milliseconds. Healing also waits for the "
+                + "potion to land.", 250, 600, 0, 3000, 10).unit(" ms"));
 
         group("Throwing");
-        switchPause = add(new RangeSetting("Switch pause", "After picking the potion's slot, before throwing it: a Gaussian time "
-                + "in the range. The slot is picked as the camera starts down, so this only adds time when it is longer than "
-                + "the turn; at 0 the pick and the throw can share a tick (the game sends your slot before the throw).",
-                0, 40, 0, 500, 5).unit(" ms").formerDefault(50, 110));
-        throwGap = add(new RangeSetting("Throw gap", "Between potions in one go: a Gaussian time in the range (at least a "
-                + "tick).", 0, 50, 0, 600, 5).unit(" ms").formerDefault(60, 140));
-        returnPause = add(new RangeSetting("Return pause", "After the last throw, before looking back: a Gaussian time in the "
-                + "range.", 0, 50, 0, 800, 5).unit(" ms").formerDefault(40, 120));
-        sneakOverBlocks = add(new BoolSetting("Sneak over usable blocks", "If you're looking at a block a click would use (a "
-                + "chest, door, trapdoor, respawn anchor...), hold sneak for the throw so the potion is thrown instead.", true));
+        switchPause = add(new RangeSetting("Switch pause", "Extra delay after selecting a potion slot before throwing, "
+                + "in milliseconds.", 0, 40, 0, 500, 5).unit(" ms").formerDefault(50, 110));
+        throwGap = add(new RangeSetting("Throw gap", "Delay between potions in one go, in milliseconds.", 0, 50, 0, 600, 5)
+                .unit(" ms").formerDefault(60, 140));
+        returnPause = add(new RangeSetting("Return pause", "Delay after the last throw before looking back, in milliseconds.",
+                0, 50, 0, 800, 5).unit(" ms").formerDefault(40, 120));
+        sneakOverBlocks = add(new BoolSetting("Sneak over usable blocks", "Hold sneak when looking at a usable block so the "
+                + "potion is thrown instead of using the block.", true));
 
         group("Camera");
-        pitch = add(new NumberSetting("Look down", "How far down to look, in degrees (90 = straight down, where the potion "
-                + "breaks right at your feet).", 89, 60, 90, 0.5).unit("°"));
-        aimJitter = add(new NumberSetting("Aim jitter", "Gaussian noise on where the camera stops (standard deviation, degrees).",
-                1.5, 0, 6, 0.1).unit("°"));
-        throwFrom = add(new NumberSetting("Throw from", "Throw as soon as the view is at least this far down, while it's still "
-                + "turning: lower is quicker.", 80, 45, 90, 0.5).unit("°"));
-        turnSpeed = add(new RangeSetting("Turn speed", "The turn down, in degrees per second: the high end is its top speed, "
-                + "easing down to the low end as it lines up (each go varies it a little, never past either end).", 25, 800, 5, 3000, 5)
+        pitch = add(new NumberSetting("Look down", "Pitch to look down to in degrees (90 is straight down).", 89, 60, 90, 0.5)
+                .unit("°"));
+        aimJitter = add(new NumberSetting("Aim jitter", "Random variation on the final pitch in degrees.", 1.5, 0, 6, 0.1)
+                .unit("°"));
+        throwFrom = add(new NumberSetting("Throw from", "Pitch at which to throw while still turning down. Lower is faster.",
+                80, 45, 90, 0.5).unit("°"));
+        turnSpeed = add(new RangeSetting("Turn speed", "Camera turn speed in degrees per second, from low to high end.",
+                25, 800, 5, 3000, 5)
                 .unit("°/s").logScale().legacyNumber());
-        lookBack = add(new BoolSetting("Look back", "Turn back to where you were looking afterwards. Moving the mouse yourself "
-                + "cancels the turn back.", true));
-        backToThem = add(new BoolSetting("Look back at them", "If a player was in or near your crosshair when the camera went "
-                + "down, look back to where they are now (at the same spot on them), not where they were.", true)
+        lookBack = add(new BoolSetting("Look back", "Turn back to your original view after throwing.", true));
+        backToThem = add(new BoolSetting("Look back at them", "If a player was near your crosshair, look back at their current "
+                + "position.", true)
                 .visibleWhen(lookBack::get));
-        returnSpeed = add(new RangeSetting("Return speed", "The turn back to where you were looking, in degrees per second: the "
-                + "high end is its top speed, easing down to the low end.", 25, 650, 5, 3000, 5).unit("°/s")
+        returnSpeed = add(new RangeSetting("Return speed", "Camera turn speed when looking back, in degrees per second.",
+                25, 650, 5, 3000, 5).unit("°/s")
                 .logScale().legacyNumber().visibleWhen(lookBack::get));
-        swapBack = add(new BoolSetting("Swap back", "Go back to the hotbar slot you had afterwards.", true));
+        swapBack = add(new BoolSetting("Swap back", "Return to your previous hotbar slot afterwards.", true));
 
         group("Refill");
-        refill = add(new ModeSetting("Refill", "When needed: when a potion that's due isn't in the hotbar, bring one from the "
-                + "inventory first. Keep stocked: also do it while nothing is due, so a potion of each kind you use is "
-                + "always in the hotbar. Off: only throw what's already in the hotbar.", "When needed",
+        refill = add(new ModeSetting("Refill", "When needed: restock a due potion from the inventory. Keep stocked: also "
+                + "keep common potions stocked. Off: use only what is in the hotbar.", "When needed",
                 "When needed", "Keep stocked", "Off"));
-        refillSlot = add(new NumberSetting("Refill slot", "Hotbar slot (1-9) potions are brought into, whatever is in it (that "
-                + "item goes to the potion's place). 0 = only empty hotbar slots.", 0, 0, 9, 1)
+        refillSlot = add(new NumberSetting("Refill slot", "Hotbar slot (1-9) to restock into. 0 uses only empty slots.",
+                0, 0, 9, 1)
                 .visibleWhen(() -> !refill.is("Off")));
-        safeOpen = add(new BoolSetting("Safe refill", "Only open your inventory when no other player is near and you were not "
-                + "hit in the last few seconds. In a fight it throws only the potions already in your hotbar, so it never "
-                + "stands you still with a screen open.", true).visibleWhen(() -> !refill.is("Off")));
-        safeRange = add(new NumberSetting("Safe distance", "No other player within this many blocks when the inventory opens.",
+        safeOpen = add(new BoolSetting("Safe refill", "Only open the inventory when no other player is near and you were not "
+                + "hit recently.", true).visibleWhen(() -> !refill.is("Off")));
+        safeRange = add(new NumberSetting("Safe distance", "Minimum distance from other players before opening the inventory.",
                 20, 4, 64, 1).unit(" blocks").visibleWhen(() -> !refill.is("Off") && safeOpen.get()));
-        openPause = add(new RangeSetting("Open pause", "After the inventory opens, before the cursor moves: a Gaussian time in "
-                + "the range.", 30, 90, 0, 500, 5).unit(" ms").visibleWhen(() -> !refill.is("Off")));
-        cursorTime = add(new RangeSetting("Cursor time", "How long the cursor takes to reach each potion: a Gaussian time in the "
-                + "range.", 60, 130, 0, 500, 5).unit(" ms").visibleWhen(() -> !refill.is("Off")));
-        closePause = add(new RangeSetting("Close pause", "After the last move, before the inventory closes: a Gaussian time in "
-                + "the range.", 40, 110, 0, 500, 5).unit(" ms").visibleWhen(() -> !refill.is("Off")));
+        openPause = add(new RangeSetting("Open pause", "Delay after opening the inventory before moving the cursor, in milliseconds.",
+                30, 90, 0, 500, 5).unit(" ms").visibleWhen(() -> !refill.is("Off")));
+        cursorTime = add(new RangeSetting("Cursor time", "Time for the cursor to reach each potion, in milliseconds.",
+                60, 130, 0, 500, 5).unit(" ms").visibleWhen(() -> !refill.is("Off")));
+        closePause = add(new RangeSetting("Close pause", "Delay before closing the inventory after moving potions, in milliseconds.",
+                40, 110, 0, 500, 5).unit(" ms").visibleWhen(() -> !refill.is("Off")));
 
         healKind = new Kind("Healing", MobEffects.INSTANT_HEALTH, heal);
     }
 
     private void buff(String name, Holder<MobEffect> effect, boolean def) {
-        BoolSetting on = add(new BoolSetting(name, "Keep " + name + " up with splash potions.", def).visibleWhen(buffs::get));
+        BoolSetting on = add(new BoolSetting(name, "Keep " + name + " active with splash potions.", def).visibleWhen(buffs::get));
         buffKinds.add(new Kind(name, effect, on));
     }
 
@@ -468,10 +460,16 @@ public final class AutoPot extends Module {
             return;
         }
         interruptUse = !stock && (interrupt.get() || urgent); // also for the deferred start a tick later
-        // the hands: a free set is claimed; at low health they're taken from anyone but Auto Totem
-        if (!InputLock.tryClaim(this)) {
+        // the hands: a free set is claimed; at low health they're taken from anyone but Auto Totem or a block clutch
+        if (InputLock.tryClaim(this)) {
+            if (clickQueued()) {
+                // a press queued earlier this tick (a swap back, or the player's click): let it be handled first
+                InputLock.release(this);
+                return;
+            }
+        } else {
             Object holder = InputLock.holder();
-            if (!urgent || holder instanceof AutoTotem) {
+            if (!urgent || holder instanceof AutoTotem || holder instanceof BlockClutch) {
                 why = "waiting for " + InputLock.holderName();
                 return;
             }
@@ -741,7 +739,7 @@ public final class AutoPot extends Module {
             return;
         }
         if (!InputSim.click(mc.options.keyInventory)) {
-            why = "bind inventory";
+            why = "inventory key unbound";
             finish(true);
             return;
         }
@@ -821,7 +819,7 @@ public final class AutoPot extends Module {
         }
         KeyMapping key = mc.options.keyHotbarSlots[move[1]];
         if (!InputSim.pressInScreen(key)) {
-            why = "bind hotbar keys";
+            why = "hotbar keys unbound";
             finish(true); // no key, no move: don't keep the inventory open for one that can never press
             return;
         }
@@ -972,7 +970,7 @@ public final class AutoPot extends Module {
             if (sneaking && (!shifted || ++sneakTicks < 2)) return;
         }
         if (!InputSim.use()) {
-            why = "bind use";
+            why = "use key unbound";
             finish(true);
             return;
         }
@@ -1254,8 +1252,7 @@ public final class AutoPot extends Module {
 
     /** Whether a use or attack press is queued for this tick and not handled yet. */
     private static boolean clickQueued() {
-        return ((dev.erebus.client.mixin.KeyMappingAccess) mc.options.keyUse).erebus$clickCount() != 0
-                || ((dev.erebus.client.mixin.KeyMappingAccess) mc.options.keyAttack).erebus$clickCount() != 0;
+        return InputSim.clickOrSlotQueued();
     }
 
     private boolean carriedEmpty() {

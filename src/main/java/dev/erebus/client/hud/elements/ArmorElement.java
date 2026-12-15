@@ -25,7 +25,7 @@ public final class ArmorElement extends HudElement {
     private ItemStack[] previewStacks;
 
     public ArmorElement() {
-        super("armor", "Armor", "Your armor pieces and how much durability is left, as bars.", true,
+        super("armor", "Armor", "Your armor pieces with a durability bar for each.", true,
                 HAnchor.RIGHT, VAnchor.BOTTOM, 4, 46);
     }
 

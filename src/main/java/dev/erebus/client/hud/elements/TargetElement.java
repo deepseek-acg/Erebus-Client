@@ -26,16 +26,15 @@ public final class TargetElement extends HudElement {
     private static final int W = 156, H = 62;
     private static final int FACE = 24;
 
-    private final NumberSetting range = add(new NumberSetting("Range", "Show the nearest player this close when you aren't "
-            + "looking at or fighting anyone.", 8, 0, 32, 1).unit("m"));
+    private final NumberSetting range = add(new NumberSetting("Range", "Fallback target distance when you are not looking at or fighting anyone.",
+            8, 0, 32, 1).unit("m"));
     private final BoolSetting background = add(new BoolSetting("Background", true));
     private float shownHealth = -1;
     private int lastId = -1;
     private Player target;
 
     public TargetElement() {
-        super("target", "Target", "The player you're fighting: face, health and absorption, armor wear, distance, totem pops "
-                + "and whether they hold a totem.", false, HAnchor.CENTER, VAnchor.CENTER, 0, 46);
+        super("target", "Target", "The player you are fighting: health, absorption, armor wear, distance, totem pops and held totem.", false, HAnchor.CENTER, VAnchor.CENTER, 0, 46);
     }
 
     private Player pick(LocalPlayer me) {

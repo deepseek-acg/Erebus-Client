@@ -12,11 +12,11 @@ import java.util.Locale;
 
 public final class CoordinatesElement extends TextHudElement {
     private final BoolSetting otherDimension = add(new BoolSetting("Other dimension",
-            "Also show the matching Nether or Overworld coordinates.", true));
-    private final BoolSetting facing = add(new BoolSetting("Facing", "Show the direction you are facing.", true));
+            "Show your matching coordinates in the Nether or Overworld.", true));
+    private final BoolSetting facing = add(new BoolSetting("Facing", "Show the direction you face.", true));
 
     public CoordinatesElement() {
-        super("coordinates", "Coordinates", "Your position, the matching coordinates in the other dimension, and facing.",
+        super("coordinates", "Coordinates", "Your position, the matching coordinates in the other dimension and the direction you face.",
                 true, HAnchor.LEFT, VAnchor.BOTTOM, 4, 4, true);
     }
 

@@ -1,9 +1,11 @@
 package dev.erebus.client.module.combat;
 
+import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
 import dev.erebus.client.input.Jitter;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
+import dev.erebus.client.module.movement.BlockClutch;
 import dev.erebus.client.module.render.Freecam;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.NumberSetting;
@@ -44,18 +46,16 @@ public final class JumpReset extends Module {
     private int attempts;
 
     public JumpReset() {
-        super("Jump Reset", "Jumps the moment a hit knocks you back on the ground, the way players time a jump to take less knockback: "
-                + "a sprint jump towards the attacker cancels about half of it. Real jump key presses, with an adjustable chance and "
-                + "delay.", Category.COMBAT);
-        chance = add(new NumberSetting("Chance", "Chance a knockback gets a jump reset.", 100, 0, 100, 5).unit("%"));
-        delay = add(new RangeSetting("Delay", "Ticks after the knockback before the jump. 0 is the same tick, the strongest reset; "
-                + "a random 0–1 looks less perfect but a late jump resets less.", 0, 0, 0, 3, 1).unit(" ticks"));
-        playersOnly = add(new BoolSetting("Players only", "Only jump off hits from players (not mobs, explosions or arrows).", true));
-        onlyWhenHelps = add(new BoolSetting("Only when it helps", "Only jump while you're sprinting forward and facing into the "
-                + "knockback: the sprint jump's push towards where you face is what cancels it. Any other jump lifts you higher and "
-                + "sends you further.", true));
-        minKnockback = add(new NumberSetting("Min knockback", "Ignore pushes weaker than this (blocks per tick, sideways): a nudge from "
-                + "walking into someone isn't a hit.", 0.15, 0.05, 1, 0.05));
+        super("Jump Reset", "Jumps when a hit knocks you back on the ground to reduce knockback. Works while sprinting toward "
+                + "the attacker.", Category.COMBAT);
+        chance = add(new NumberSetting("Chance", "Chance to jump-reset a knockback.", 100, 0, 100, 5).unit("%"));
+        delay = add(new RangeSetting("Delay", "Ticks after the knockback before jumping. 0 is the same tick and gives the "
+                + "strongest reset.", 0, 0, 0, 3, 1).unit(" ticks"));
+        playersOnly = add(new BoolSetting("Players only", "Only react to hits from players.", true));
+        onlyWhenHelps = add(new BoolSetting("Only when it helps", "Only jump while sprinting toward the attacker, where the "
+                + "jump cancels knockback. Other jumps can send you further.", true));
+        minKnockback = add(new NumberSetting("Min knockback", "Ignore knockback weaker than this, in blocks per tick.",
+                0.15, 0.05, 1, 0.05));
         instance = this;
     }
 
@@ -117,6 +117,7 @@ public final class JumpReset extends Module {
     /** Whether a jump now is a reset: on the ground, in game, after the right kind of hit. */
     private boolean canJump() {
         if (mc.screen != null || Freecam.active() != null) return false;
+        if (InputLock.heldByOther(this) || BlockClutch.holdsMovementKeys()) return false; // not into another module's catch
         if (!mc.player.onGround() || mc.player.isInWater() || mc.player.isInLava() || mc.player.onClimbable()) return false;
         if (mc.player.isPassenger() || mc.player.getAbilities().flying) return false;
         if (onlyWhenHelps.get()) {

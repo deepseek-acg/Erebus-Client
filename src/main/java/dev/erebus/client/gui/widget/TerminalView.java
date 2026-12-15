@@ -146,7 +146,7 @@ public final class TerminalView extends Widget {
         }
         ui.g.disableScissor();
         if (scrollUp > 0) { // a hint that there's more below, and how to get back
-            String more = "Newer lines below · End";
+            String more = "New lines below · End";
             int w = ui.width(more) + 10;
             ui.round(x + width - w - PAD, bottom - 14, w, 12, 3, ui.theme.header());
             ui.text(more, x + width - w - PAD + 5, bottom - 12, ui.theme.dim());
@@ -164,7 +164,7 @@ public final class TerminalView extends Widget {
         if (caretPx - inputScroll < 0) inputScroll = caretPx;
         ui.g.enableScissor(innerX, iy, innerX + innerW, iy + INPUT_H);
         if (input.isEmpty() && !focused) {
-            ui.text("Click here and type a command (help lists them)", innerX, ty, Colors.mulAlpha(ui.theme.dim(), 0.7f));
+            ui.text("Type a command here, or run help for the list.", innerX, ty, Colors.mulAlpha(ui.theme.dim(), 0.7f));
         } else {
             ui.text(input, innerX - inputScroll, ty, ui.theme.text());
         }

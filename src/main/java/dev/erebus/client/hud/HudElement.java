@@ -80,7 +80,7 @@ public abstract class HudElement {
         this.defaultV = v;
         this.defaultOffX = offX;
         this.defaultOffY = offY;
-        scale = add(new NumberSetting("Scale", "How big this element is drawn. In the HUD editor, drag one of its corners or "
+        scale = add(new NumberSetting("Scale", "Size of this element on screen. In the HUD editor, drag a corner or "
                 + "scroll over it.", 1.0, MIN_SCALE, MAX_SCALE, 0.05).unit("x"));
         resetPosition();
     }
@@ -238,7 +238,7 @@ public abstract class HudElement {
         height = 0;
         LoggerFactory.getLogger("Erebus")
                 .error("HUD element '{}' failed and is hidden; turn it off and on in the HUD page to try again", id, t);
-        Notifications.info(name, "failed and is hidden · turn it off and on in the HUD page");
+        Notifications.info(name, "failed and was hidden · toggle it in the HUD page to retry");
     }
 
     private void drawFrame(Ui ui, boolean preview) {

@@ -14,6 +14,7 @@ import dev.erebus.client.module.combat.crystal.PlaceRules;
 import dev.erebus.client.module.combat.dtap.TapHold;
 import dev.erebus.client.module.combat.dtap.TapMath;
 import dev.erebus.client.module.combat.pot.PotMath;
+import dev.erebus.client.module.movement.BlockClutch;
 import dev.erebus.client.module.render.Freecam;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.NumberSetting;
@@ -144,49 +145,31 @@ public final class AntiDTap extends Module {
     private long seenPopAt;
 
     public AntiDTap() {
-        super("Anti D-Tap", "Keeps a totem in your chosen hotbar slot, restocking it from your inventory when it's safe, and picks "
-                        + "it the moment an opponent is about to land a crystal: one already standing within their reach, or one they "
-                        + "are aiming to place on an obsidian or bedrock base near you. With a totem in your offhand it picks for a "
-                        + "blast that would pop you: the one in your hand pops first, so the offhand one saves you from the second "
-                        + "crystal. Holds it while the danger lasts, then puts your slot back. Real hotbar keys and inventory input.",
+        super("Anti D-Tap", "Keeps a totem in a chosen hotbar slot and switches to it when a crystal blast could hurt you, restocking the slot when it is safe. With an offhand totem, it still switches for blasts that would pop it so the offhand totem stays for the next crystal.",
                 Category.COMBAT);
         group("Totem");
-        slotSetting = add(new NumberSetting("Totem slot", "The hotbar slot kept for a totem. A totem works in the main hand, so "
-                + "this is what the module picks.", 9, 1, 9, 1));
-        stock = add(new BoolSetting("Keep it stocked", "Keep a totem in that slot: when it's empty or holds something else, move one "
-                + "there from your inventory (the other item takes the totem's place). Off if Auto Totem's Keep hotbar slot already "
-                + "does this.", true));
-        stockOnlySafe = add(new BoolSetting("Only when safe", "Only restock while standing still on the ground with nobody within "
-                + "12 blocks, and never while a crystal threat is active.", true).visibleWhen(stock::get));
+        slotSetting = add(new NumberSetting("Totem slot", "Hotbar slot (1-9) reserved for a totem. The module switches to this slot when danger is detected.", 9, 1, 9, 1));
+        stock = add(new BoolSetting("Keep it stocked", "Move a totem from your inventory into that slot when it is empty or holds another item. Turn off if Auto Totem already keeps the slot stocked.", true));
+        stockOnlySafe = add(new BoolSetting("Only when safe", "Only restock while standing still on the ground with no players within 12 blocks, and only when no crystal threat is active.", true).visibleWhen(stock::get));
 
         group("Trigger");
-        dangerDamage = add(new NumberSetting("Danger damage", "A blast counts when it would do at least this much damage to you "
-                + "(after armor). A blast that could kill you always counts. With a totem in your offhand only a blast that would pop it "
-                + "counts: the totem in your hand pops first and the offhand one is left for the next crystal.", 8, 1, 36, 0.5));
-        opponentReach = add(new NumberSetting("Opponent reach", "How far from a crystal or a base an opponent can still use it. A "
-                + "little over the game's own reach, to be safe. A crystal's blast plus this is how far away an opponent is looked "
-                + "for.", 5, 3, 6.5, 0.1).unit(" blocks"));
-        aimingOnly = add(new BoolSetting("Only when they aim at it", "Only count a base the opponent is looking at, which placing a "
-                + "crystal needs. Off: any base they can reach counts, which switches earlier but holds the totem much more often.",
+        dangerDamage = add(new NumberSetting("Danger damage", "Minimum blast damage to you (after armor) that triggers a switch. Lethal blasts always trigger. With an offhand totem, only blasts that would pop it trigger a switch.", 8, 1, 36, 0.5));
+        opponentReach = add(new NumberSetting("Opponent reach", "How far from a crystal or base an opponent can still use it, in blocks. Slightly above vanilla reach. The blast radius plus this sets the opponent search range.", 5, 3, 6.5, 0.1).unit(" blocks"));
+        aimingOnly = add(new BoolSetting("Only when they aim at it", "Only count a base the opponent is looking at, which placing a crystal requires. Off: count any base they can reach, which reacts earlier but holds the totem longer.",
                 true));
-        takeOver = add(new BoolSetting("Take over", "When the hands are busy (Crystal Aura, Auto Pearl...), take the controls when "
-                + "a blast could kill you. Never from Auto Totem or Auto Pot, and a blast that isn't lethal waits for them to let go.",
+        takeOver = add(new BoolSetting("Take over", "Take control from other modules when a blast could kill you. Never takes control from Auto Totem or Auto Pot, and non-lethal blasts wait for other modules to finish.",
                 true));
-        ignoreNames = add(new TextSetting("Ignore names", "Players never counted as a threat, separated by commas.", "", 256).personal());
+        ignoreNames = add(new TextSetting("Ignore names", "Player names that never count as a threat, separated by commas.", "", 256).personal());
 
         group("Timing");
-        react = add(new RangeSetting("React", "Reaction time before a predicted switch: a Gaussian time centred in this range, "
-                + "picked for every threat. An already standing crystal skips it.", 0, 50, 0, 300, 5).unit(" ms"));
-        holdAfter = add(new RangeSetting("Switch back after", "How long after the danger is gone to put your slot back: a Gaussian "
-                + "time in this range, picked for every hold, so a follow-up crystal doesn't catch you without the totem.", 2, 6, 0, 20, 1)
+        react = add(new RangeSetting("React", "Reaction time before switching, drawn from this range. An already placed crystal skips the delay.", 0, 50, 0, 300, 5).unit(" ms"));
+        holdAfter = add(new RangeSetting("Switch back after", "Ticks to keep the totem after the danger passes, drawn from this range. Helps against a follow-up crystal.", 2, 6, 0, 20, 1)
                 .unit(" ticks"));
 
         group("Inventory");
-        openPause = add(new RangeSetting("Open pause", "Pause after the inventory opens before the cursor moves: a Gaussian time in "
-                + "this range.", 30, 90, 0, 500, 5).unit(" ms"));
-        cursorTime = add(new NumberSetting("Cursor time", "How long the cursor takes to reach the totem.", 80, 0, 400, 10).unit(" ms"));
-        closePause = add(new RangeSetting("Close pause", "Pause after the hotbar key before the inventory closes: a Gaussian time "
-                + "in this range.", 40, 110, 0, 500, 5).unit(" ms"));
+        openPause = add(new RangeSetting("Open pause", "Pause after opening the inventory before the cursor moves.", 30, 90, 0, 500, 5).unit(" ms"));
+        cursorTime = add(new NumberSetting("Cursor time", "Time for the cursor to reach the totem, in milliseconds.", 80, 0, 400, 10).unit(" ms"));
+        closePause = add(new RangeSetting("Close pause", "Pause after pressing the hotbar key before closing the inventory.", 40, 110, 0, 500, 5).unit(" ms"));
     }
 
     // =====================================================================================================
@@ -195,7 +178,7 @@ public final class AntiDTap extends Module {
 
     @Override
     public String modernOnly() {
-        return "A 1.8 server has no totem of undying, and no crystals to need one for.";
+        return "1.8 servers have no totems of undying or end crystals.";
     }
 
     @Override
@@ -355,7 +338,7 @@ public final class AntiDTap extends Module {
 
     /**
      * Notes crystals this player puts down, so the threat scan leaves them out: while a crystal is in hand, the block
-     * being looked at is remembered; a crystal that then appears on that base is ours. Crystal Guard tracks its own
+     * being looked at is remembered; a crystal that then appears on that base is ours. Anti Crystal tracks its own
      * the same way, for the same reason.
      */
     private void trackCrystals() {
@@ -595,19 +578,26 @@ public final class AntiDTap extends Module {
                 reacting = true;
                 reactAt = System.nanoTime() + (long) (Jitter.ms(PotMath.gaussianIn(react.low(), react.high(), gauss())) * 1e6);
             }
-            // a click the game already has queued goes out with the item it was queued for: switch a tick later
-            if (System.nanoTime() < reactAt || clickQueued()) {
+            if (System.nanoTime() < reactAt) {
                 why = "reacting";
                 return;
             }
+        }
+        // a press the game already has queued goes out with the item it was queued for: switch a tick later, whether
+        // the crystal is already standing or still coming
+        if (clickQueued()) {
+            why = "reacting";
+            return;
         }
 
         // the hands: a free set is claimed; one that could kill you may be taken from another module
         boolean lethal = threat.damage() >= hp;
         if (InputLock.heldByOther(this)) {
             Object holder = InputLock.holder();
-            // Auto Totem's swap and Auto Pot's heal are survival too, and they finish quickly: never take from them
-            if (!lethal || !takeOver.get() || holder instanceof AutoTotem || holder instanceof AutoPot) {
+            // Auto Totem's swap, Auto Pot's heal and Block Clutch's catch are survival too, and finish quickly: never take
+            // from them
+            if (!lethal || !takeOver.get() || holder instanceof AutoTotem || holder instanceof AutoPot
+                    || holder instanceof BlockClutch) {
                 why = "waiting: " + InputLock.holderName();
                 return;
             }
@@ -730,8 +720,7 @@ public final class AntiDTap extends Module {
 
     /** Whether a use or attack press is queued for this tick and not handled yet. */
     private static boolean clickQueued() {
-        return ((KeyMappingAccess) mc.options.keyUse).erebus$clickCount() != 0
-                || ((KeyMappingAccess) mc.options.keyAttack).erebus$clickCount() != 0;
+        return InputSim.clickOrSlotQueued();
     }
 
     // =====================================================================================================

@@ -151,41 +151,33 @@ public final class AutoPearlCatch extends Module {
     private static AutoPearlCatch instance;
 
     public AutoPearlCatch() {
-        super("Auto Pearl Catch", "One press: throws an ender pearl straight up, then a wind charge up into it. "
-                + "Running, the pearl leans a degree forward so the charge can still go straight up. Each throw is scored "
-                + "by its chance to catch over the game's random spread and a tick of connection jitter; when the "
-                + "straight line isn't sure, one direct turn aims the charge at the pearl's future point. Your movement "
-                + "is predicted from your keys, so starting, stopping or jumping mid-throw is planned for, and your ping "
-                + "is made up for. It is held back when no catch exists. Real use clicks, simulated mouse movement, and "
-                + "your slot goes back.", Category.COMBAT);
+        super("Pearl Catch", "Throws an ender pearl straight up, then a wind charge into it to teleport to the catch. "
+                + "It scores each throw for a sure catch and holds back when no catch exists.", Category.COMBAT);
         instance = this;
         group("Throw");
-        chargeDelay = add(new NumberSetting("Charge delay", "Ticks after the pearl before the wind charge goes out. A later "
-                + "charge catches higher (about 17 blocks up at 3, 20 at 5) but less surely: the pearl is slower by then "
-                + "and can slip past the charge between two ticks, so from 4 up a share of throws miss however well they "
-                + "are aimed. The module waits a tick more when the next one is much surer, and never throws when no "
-                + "catch exists.", 3, 1, 20, 1)
+        chargeDelay = add(new NumberSetting("Charge delay", "Ticks after the pearl before throwing the wind charge. "
+                + "Later charges catch higher but less reliably.", 3, 1, 20, 1)
                 .unit(" ticks"));
         group("Camera");
-        turnSpeed = add(new RangeSetting("Turn speed", "How fast the camera turns, in degrees per second: it starts at the high "
-                + "end and eases down to the low end.", 350, 1500, 50, 3000, 10).unit("°/s").logScale());
-        keepView = add(new BoolSetting("Keep view", "Your screen stays where you were looking while your player turns for the "
-                + "throws, and your mouse keeps turning your view. Afterwards your player turns back onto your view at a "
-                + "natural pace, a little different for each hold and faster while you move the mouse (not Turn speed), so "
-                + "the two join up again; meanwhile your mouse turns both, so the gap only closes. The server "
-                + "still sees every turn, as usual: only your screen doesn't show it. Your keys walk the way your view "
-                + "faces (W goes where you look, and a sprint jump too), but a click before the two join up goes where "
-                + "your player faces.", false));
-        swapBack = add(new BoolSetting("Swap back", "Go back to the slot you had after the charge is thrown.", true));
+        turnSpeed = add(new RangeSetting("Turn speed", "Camera turn speed in degrees per second, from low to high end.",
+                350, 1500, 50, 3000, 10).unit("°/s").logScale());
+        keepView = add(new BoolSetting("Keep view", "Keep your screen on your view while your player turns, then ease back. "
+                + "Your keys follow your view.", false));
+        swapBack = add(new BoolSetting("Swap back", "Return to your previous slot after throwing the charge.", true));
         group("Render");
-        showPath = add(new BoolSetting("Show path", "Draw the charge's line and the catch point while it lines up.", true));
+        showPath = add(new BoolSetting("Show path", "Draw the charge's path and catch point while aiming.", true));
         pathColor = add(new ColorSetting("Path color", 0xFF7DD3FC).visibleWhen(showPath::get));
-        addVisuals("Labels the catch point with how soon and how high it is.");
+        addVisuals("Shows the catch point and how high and soon it will be.");
+    }
+
+    @Override
+    public String[] formerNames() {
+        return new String[]{"Auto Pearl Catch"};
     }
 
     @Override
     public String modernOnly() {
-        return "Wind charges are a 1.21 item: a 1.8 server has none to throw.";
+        return "Wind charges are a 1.21 item. A 1.8 server has none.";
     }
 
     @Override
@@ -318,7 +310,7 @@ public final class AutoPearlCatch extends Module {
             }
         }
         if (ticks > TIMEOUT) {
-            fail("took too long");
+            fail("timed out");
             return;
         }
         stageTicks++;
@@ -354,7 +346,7 @@ public final class AutoPearlCatch extends Module {
         ItemStack pearl = mc.player.getMainHandItem().is(Items.ENDER_PEARL)
                 ? mc.player.getMainHandItem() : mc.player.getOffhandItem();
         if (mc.player.getCooldowns().isOnCooldown(pearl)) {
-            info = "pearl cooldown";
+            info = "pearl on cooldown";
             if (stageTicks > AIM_WAIT) fail("ender pearl on cooldown");
             return;
         }
@@ -427,7 +419,7 @@ public final class AutoPearlCatch extends Module {
         ItemStack charge = mc.player.getMainHandItem().is(Items.WIND_CHARGE)
                 ? mc.player.getMainHandItem() : mc.player.getOffhandItem();
         if (mc.player.getCooldowns().isOnCooldown(charge)) {
-            info = "charge cooldown";
+            info = "wind charge on cooldown";
             if (stageTicks > AIM_WAIT) fail("wind charge on cooldown");
             return;
         }
@@ -479,7 +471,7 @@ public final class AutoPearlCatch extends Module {
         }
         plan = holding || p == null ? target : p; // what is drawn: the throw the camera is on its way to
         planEye = new Vec3(me.x(), me.eyeY(), me.z());
-        info = plan.straight() ? "straight up, in " + plan.tick() : "steering, in " + plan.tick();
+        info = (plan.straight() ? "straight up, " : "steering, ") + plan.tick() + "t";
         aimAt(target.yaw(), target.pitch());
         if (elapsed < delay) return;
         if (p == null) {

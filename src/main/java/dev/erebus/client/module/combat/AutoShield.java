@@ -166,64 +166,48 @@ public final class AutoShield extends Module {
     private static AutoShield instance;
 
     public AutoShield() {
-        super("Auto Shield", "Raises your shield before a mace smash or an elytra mace dive lands on you: it follows the "
-                + "players above you, counts their fall the way the server does, and puts the shield up early enough for "
-                + "its 5-tick raise and your ping, looking at them while it is up so the shield faces them when they swing. "
-                + "Real use key, hotbar keys and mouse movement only.", Category.COMBAT);
+        super("Auto Shield", "Raises your shield when a mace smash or elytra dive is about to hit you. Accounts for the "
+                + "shield's raise time and your ping, and turns you toward the attacker.", Category.COMBAT);
         instance = this;
         group("Threats");
-        anyFaller = add(new BoolSetting("Any faller", "Also shield against anyone falling at you further than Min fall, "
-                + "whatever is in their hand: a mace can be swapped to on the tick of the hit. Off: only a mace already in "
-                + "their hand (which counts from a 1.5-block fall, the least a smash needs).", true));
-        minFall = add(new NumberSetting("Min fall", "With Any faller, how far someone without a mace in hand has to have "
-                + "fallen by the time they reach you. A jump falls about 1.25 blocks, so a jump crit never counts.", 4, 1.5,
-                20, 0.5).unit(" blocks").visibleWhen(anyFaller::get));
-        gliders = add(new BoolSetting("Gliders", "Also shield against anyone diving at you on an elytra: they can take the "
-                + "wings off and smash in the last ticks.", true));
-        fastApproach = add(new BoolSetting("Fast approaches", "Don't wait for someone to be on course for you: someone in "
-                + "the air facing you with a Lunge spear (who can jab, be thrown at you and swap to a mace), or an elytra "
-                + "flyer heading your way (who can turn straight at you), counts as coming if doing it now would bring a "
-                + "smash to you before the shield could go up.", true));
+        anyFaller = add(new BoolSetting("Any faller", "Shield against anyone falling toward you, even without a mace in "
+                + "hand. A mace can be swapped in on the hit.", true));
+        minFall = add(new NumberSetting("Min fall", "Minimum fall distance for someone without a mace to trigger the shield. "
+                + "Normal jumps stay below this.", 4, 1.5, 20, 0.5).unit(" blocks").visibleWhen(anyFaller::get));
+        gliders = add(new BoolSetting("Gliders", "Also shield against players diving at you with an elytra.", true));
+        fastApproach = add(new BoolSetting("Fast approaches", "Shield against players who could reach you with a smash soon, "
+                + "such as a spear lunge or an elytra flyer heading your way.", true));
         group("Timing");
-        extraLead = add(new NumberSetting("Extra lead", "Ticks to raise it earlier than it needs: the shield blocks after "
-                + "5 ticks up, plus your ping both ways, and this on top for someone who speeds up.", 1, 0, 6, 1)
-                .unit(" ticks"));
-        releaseAfter = add(new RangeSetting("Lower after", "Once nobody is coming any more, how long the shield stays up: a "
-                + "random time in this range. A raised shield slows you to a walk, so this is kept short.", 1, 3, 0, 40, 1)
-                .unit(" ticks").formerDefault(3, 8));
+        extraLead = add(new NumberSetting("Extra lead", "Extra ticks to raise the shield earlier, beyond the raise time and "
+                + "ping.", 1, 0, 6, 1).unit(" ticks"));
+        releaseAfter = add(new RangeSetting("Lower after", "How long the shield stays up after the threat is gone.",
+                1, 3, 0, 40, 1).unit(" ticks").formerDefault(3, 8));
         group("Input");
-        faceAttacker = add(new BoolSetting("Face attacker", "Look at whoever the shield is up for, the whole time it is up: "
-                + "a shield only blocks within 90 degrees of where you face, from where they are when they swing. It aims "
-                + "at the middle of every moment they could swing from and keeps there, so lag and a diver drifting over "
-                + "your head don't get around it.", true));
-        lookUp = add(new BoolSetting("Look up at them", "Also tilt the camera up to them, so you see them coming. Off: "
-                + "only the side-to-side turn the shield needs.", true).visibleWhen(faceAttacker::get));
-        turnSpeed = add(new RangeSetting("Turn speed", "How fast the camera turns, in degrees per second: it starts at the high "
-                + "end and eases down to the low end as it lines up.", 120, 1400, 5, 3000, 5).unit("°/s").logScale()
+        faceAttacker = add(new BoolSetting("Face attacker", "Turn toward the attacker while the shield is up so it blocks "
+                + "their swing.", true));
+        lookUp = add(new BoolSetting("Look up at them", "Also tilt the camera up toward the attacker.", true)
                 .visibleWhen(faceAttacker::get));
-        useHotbarShield = add(new BoolSetting("Hotbar shield", "With no shield in your offhand, pick the one in your hotbar.",
+        turnSpeed = add(new RangeSetting("Turn speed", "Turn speed range in degrees per second.", 120, 1400, 5, 3000, 5)
+                .unit("°/s").logScale().visibleWhen(faceAttacker::get));
+        useHotbarShield = add(new BoolSetting("Hotbar shield", "Use a shield from your hotbar when your offhand is empty.",
                 true));
-        interrupt = add(new BoolSetting("Interrupt items", "Stop other item uses for the shield, drawing a bow or charging "
-                + "a trident. Off: something you're using is left alone. Eating and drinking are never stopped either way: "
-                + "the slot switch would throw the food or potion away.", true));
-        swapBack = add(new BoolSetting("Swap back", "Go back to the slot you had once the shield is down.", true));
-        yieldToSwaps = add(new BoolSetting("Stand down on swap", "When you switch slots yourself, with a number key or the "
-                + "scroll wheel, lower the shield and keep it down for a moment: you're reaching for a pearl, a wind charge "
-                + "or a weapon, and the shield would take the slot back or hold your right click.", true));
-        yieldToHits = add(new BoolSetting("Clicks lower it", "When you press attack yourself, lower a shield that is only "
-                + "held after a dive or up for a smash that is only possible (a lunge they could jab, a glider who could turn "
-                + "at you); the click goes out a tick later, and those could-be smashes are left alone for Stand down for. "
-                + "While a smash is on its way the shield stays up. Clicks from modules don't count.", true));
-        standDown = add(new NumberSetting("Stand down for", "How long it stays down after you switch slots (and how long a "
-                + "click of yours keeps it down for could-be smashes). Doing it again starts it over.", 30, 5, 100, 1).unit(" ticks")
+        interrupt = add(new BoolSetting("Interrupt items", "Stop drawing a bow or charging a trident to raise the shield. "
+                + "Eating and drinking are never interrupted.", true));
+        swapBack = add(new BoolSetting("Swap back", "Return to your previous slot when the shield goes down.", true));
+        yieldToSwaps = add(new BoolSetting("Stand down on swap", "Lower the shield when you switch slots yourself, then keep it "
+                + "down briefly so you can use a pearl, wind charge or weapon.", true));
+        yieldToHits = add(new BoolSetting("Clicks lower it", "Clicking attack lowers a shield raised for a possible smash. A "
+                + "confirmed smash keeps the shield up.", true));
+        standDown = add(new NumberSetting("Stand down for", "How long the shield stays down after a slot switch or a click "
+                + "lowers a possible-smash shield.", 30, 5, 100, 1).unit(" ticks")
                 .visibleWhen(() -> yieldToSwaps.get() || yieldToHits.get()));
-        yieldToSmash = add(new BoolSetting("Yield to your smash", "Keep the shield down while Auto Mace has a smash of yours "
-                + "coming: the shield would hold the use key through your own hit.", true));
+        yieldToSmash = add(new BoolSetting("Yield to your smash", "Keep the shield down while Auto Mace is about to smash, so "
+                + "it does not catch your own attack.", true));
     }
 
     @Override
     public String modernOnly() {
-        return "A 1.8 server has no maces and no shield blocking like this: there is nothing for it to raise against.";
+        return "Maces and shield blocking need 1.21, so there is nothing to raise on a 1.8 server.";
     }
 
     @Override
@@ -734,7 +718,7 @@ public final class AutoShield extends Module {
     }
 
     /**
-     * Lowers the shield at once for Auto Pearl Catch, the moment its key is pressed: the use key goes back to how you
+     * Lowers the shield at once for Pearl Catch, the moment its key is pressed: the use key goes back to how you
      * hold it and your slot comes back, so the catch starts from your own slot and puts you back on it after. True if a
      * shield of this module's was up (it stays in use until the game reads the released key this tick).
      */

@@ -681,8 +681,8 @@ public final class DashboardScreen extends UiScreen {
             if (hot) ui.cursor(CursorTypes.POINTING_HAND);
             if (hot) {
                 ui.tooltip(this, legacy
-                        ? "Open the modern side: 1.9+ combat modules and your own theme."
-                        : "Open the legacy side: a square, 1.8-era dashboard, and only the combat modules a 1.8 server can use.");
+                        ? "Switch to the modern side: 1.9+ combat modules and your own theme."
+                        : "Switch to the legacy side: a square 1.8-style dashboard and only combat modules that work in 1.8.");
             }
             hover.target(hot ? 1f : 0f);
             float hv = hover.update(ui.dt);

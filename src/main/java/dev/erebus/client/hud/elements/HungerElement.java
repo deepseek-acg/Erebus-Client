@@ -18,14 +18,13 @@ public final class HungerElement extends HudElement {
     private static final int W = 104;
     private static final int HINT_H = 11;
 
-    private final BoolSetting hints = add(new BoolSetting("Hints", "Say when health stops regenerating or sprinting stops.",
+    private final BoolSetting hints = add(new BoolSetting("Hints", "Show a hint when health regeneration or sprinting stops.",
             true));
     private final BoolSetting background = add(new BoolSetting("Background", true));
     private float shownSat = -1;
 
     public HungerElement() {
-        super("hunger", "Hunger", "Food and the saturation the game hides, as labelled bars, and when health stops "
-                + "regenerating or sprinting stops.", false, HAnchor.CENTER, VAnchor.BOTTOM, 98, 40);
+        super("hunger", "Hunger", "Food and hidden saturation bars, with hints for regeneration and sprinting.", false, HAnchor.CENTER, VAnchor.BOTTOM, 98, 40);
     }
 
     private int naturalH() {

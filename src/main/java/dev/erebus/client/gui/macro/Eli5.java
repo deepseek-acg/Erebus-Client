@@ -102,58 +102,58 @@ final class Eli5 {
     /** A step kind's name in plain words, for pickers and the palette. */
     static String label(Step.Kind k) {
         return switch (k) {
-            case ATTACK -> "Hit!";
-            case USE -> "Use my item";
-            case JUMP -> "Jump!";
-            case SNEAK -> "Crouch / stand up";
-            case RELEASE -> "Let go of keys";
-            case SLOT -> "Hold hotbar slot";
-            case WAIT -> "Wait a bit";
+            case ATTACK -> "Attack";
+            case USE -> "Use item";
+            case JUMP -> "Jump";
+            case SNEAK -> "Crouch / stand";
+            case RELEASE -> "Release keys";
+            case SLOT -> "Hotbar slot";
+            case WAIT -> "Wait";
             case IF -> "If ... then";
             case LOOP -> "Repeat";
             case WAIT_UNTIL -> "Wait until";
-            case SET -> "Set a number";
-            case MODULE -> "Turn a module on/off";
-            case SETTING -> "Change a module setting";
-            case CALL -> "Do another macro";
-            case NOTIFY -> "Say something";
+            case SET -> "Set variable";
+            case MODULE -> "Turn module on/off";
+            case SETTING -> "Change module setting";
+            case CALL -> "Run macro";
+            case NOTIFY -> "Show message";
             case STOP -> "Stop";
         };
     }
 
     static String hint(Step.Kind k) {
         return switch (k) {
-            case ATTACK -> "Swings once, just like when you left-click.";
-            case USE -> "Uses what's in your hand once, just like when you right-click.";
-            case JUMP -> "Hops once, just like pressing the jump key.";
-            case SNEAK -> "Crouches if you're standing, stands up if you're crouching.";
+            case ATTACK -> "Attacks once, like a left-click.";
+            case USE -> "Uses the item in your hand once, like a right-click.";
+            case JUMP -> "Jumps once, like pressing the jump key.";
+            case SNEAK -> "Crouches when standing, or stands up when crouching.";
             case RELEASE -> "Lets go of crouch and jump if the macro was holding them.";
-            case SLOT -> "Picks a slot in your hotbar, like pressing its number key.";
-            case WAIT -> "Waits a little before the next block. 20 ticks is one second.";
-            case IF -> "Only does the blocks inside when the test is true. Otherwise it skips them.";
-            case LOOP -> "Does the blocks inside again and again: a number of times, or while a test is true.";
-            case WAIT_UNTIL -> "Waits until the test is true, then carries on.";
-            case SET -> "Remembers a number under a name, so other blocks can use it.";
+            case SLOT -> "Selects a hotbar slot, like pressing its number key.";
+            case WAIT -> "Waits before the next block. 20 ticks is one second.";
+            case IF -> "Runs the blocks inside only when the test is true. Otherwise it skips them.";
+            case LOOP -> "Runs the blocks inside again and again: a set number of times, or while a test is true.";
+            case WAIT_UNTIL -> "Waits until the test is true, then continues.";
+            case SET -> "Stores a number under a name, so other blocks can use it.";
             case MODULE -> "Switches one of Erebus's modules on or off.";
-            case SETTING -> "Changes one of a module's settings to a new number.";
-            case CALL -> "Does all the blocks of another macro, then comes back here.";
-            case NOTIFY -> "Pops up a little message on your screen.";
-            case STOP -> "Stops this macro right here.";
+            case SETTING -> "Sets one of a module's settings to a new value.";
+            case CALL -> "Runs all the blocks of another macro, then returns here.";
+            case NOTIFY -> "Shows a short message on your screen.";
+            case STOP -> "Stops this macro here.";
         };
     }
 
     /** A test's name in plain words. */
     static String label(Condition.Kind k) {
         return switch (k) {
-            case AND -> "All of these are true";
-            case OR -> "Any of these is true";
-            case PLAYER_IN_REACH -> "A player is close";
-            case PLAYER_UNDER_CROSSHAIR -> "I'm looking at a player";
-            case MOB_IN_REACH -> "A mob is close";
-            case HEALTH_BELOW -> "My health is low";
-            case RANDOM -> "Lucky chance";
-            case COMPARE -> "Compare two numbers";
-            case MODULE_ON -> "A module is on";
+            case AND -> "All are true";
+            case OR -> "Any is true";
+            case PLAYER_IN_REACH -> "Player is close";
+            case PLAYER_UNDER_CROSSHAIR -> "Looking at a player";
+            case MOB_IN_REACH -> "Mob is close";
+            case HEALTH_BELOW -> "Health is low";
+            case RANDOM -> "Random chance";
+            case COMPARE -> "Compare numbers";
+            case MODULE_ON -> "Module is on";
         };
     }
 
@@ -176,15 +176,15 @@ final class Eli5 {
     static String triggerHint(Macro.Trigger t) {
         return switch (t) {
             case KEY -> "Pick a key below. Pressing it starts the macro.";
-            case ATTACK -> "Starts every time you hit a player or a mob.";
-            case HURT -> "Starts every time you take damage.";
-            case POP -> "Starts when your totem of undying saves you.";
-            case ENEMY_POP -> "Starts when a player near you uses up a totem.";
-            case JOIN -> "Starts when you join a server or a world, or go through a portal.";
-            case MODULE_ON -> "Starts when the module you pick switches on.";
-            case MODULE_OFF -> "Starts when the module you pick switches off.";
-            case INTERVAL -> "Starts again and again, every so many ticks. 20 ticks is one second.";
-            case HEALTH_BELOW -> "Starts when your health falls under the number you pick.";
+            case ATTACK -> "Runs each time you hit a player or mob.";
+            case HURT -> "Runs each time you take damage.";
+            case POP -> "Runs when your totem of undying saves you.";
+            case ENEMY_POP -> "Runs when a nearby player uses a totem.";
+            case JOIN -> "Runs when you join a world or change dimension.";
+            case MODULE_ON -> "Runs when the chosen module turns on.";
+            case MODULE_OFF -> "Runs when the chosen module turns off.";
+            case INTERVAL -> "Runs again and again, every set number of ticks. 20 ticks is one second.";
+            case HEALTH_BELOW -> "Runs when your health drops below the chosen value.";
         };
     }
 
@@ -234,13 +234,13 @@ final class Eli5 {
     static java.util.List<Part> parts(Step s) {
         java.util.List<Part> p = new java.util.ArrayList<>();
         switch (s.kind) {
-            case ATTACK -> p.add(Part.w("hit!"));
-            case USE -> p.add(Part.w("use my item"));
-            case JUMP -> p.add(Part.w("jump!"));
-            case SNEAK -> p.add(Part.w("crouch / stand up"));
-            case RELEASE -> p.add(Part.w("let go of keys"));
+            case ATTACK -> p.add(Part.w("attack"));
+            case USE -> p.add(Part.w("use item"));
+            case JUMP -> p.add(Part.w("jump"));
+            case SNEAK -> p.add(Part.w("crouch / stand"));
+            case RELEASE -> p.add(Part.w("release keys"));
             case SLOT -> {
-                p.add(Part.w("hold slot"));
+                p.add(Part.w("pick slot"));
                 p.add(Part.v(String.valueOf(s.slot)));
             }
             case WAIT -> {
@@ -294,14 +294,14 @@ final class Eli5 {
                 p.add(Part.v(s.expr));
             }
             case CALL -> {
-                p.add(Part.w("do macro"));
+                p.add(Part.w("run macro"));
                 p.add(Part.v(s.module));
             }
             case NOTIFY -> {
-                p.add(Part.w("say"));
+                p.add(Part.w("show"));
                 p.add(Part.v(s.text));
             }
-            case STOP -> p.add(Part.w("stop this macro"));
+            case STOP -> p.add(Part.w("stop"));
         }
         return p;
     }
@@ -322,7 +322,7 @@ final class Eli5 {
             case PLAYER_UNDER_CROSSHAIR -> "looking at a player";
             case MOB_IN_REACH -> "mob in " + Expr.format(c.snapped()) + " blocks";
             case HEALTH_BELOW -> "health under " + Expr.format(c.snapped());
-            case RANDOM -> Expr.format(c.snapped()) + "% lucky";
+            case RANDOM -> Expr.format(c.snapped()) + "% chance";
             case COMPARE -> c.left + " " + c.op + " " + c.right;
             case MODULE_ON -> (c.module == null || c.module.isBlank() ? "?" : c.module) + " is on";
         };

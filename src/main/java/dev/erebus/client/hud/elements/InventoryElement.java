@@ -20,10 +20,10 @@ public final class InventoryElement extends HudElement {
     private static final int CELL = 18;
     private static final int HOTBAR_GAP = 4;
 
-    private final BoolSetting hotbar = add(new BoolSetting("Hotbar", "Show the hotbar as a row under the storage slots.",
+    private final BoolSetting hotbar = add(new BoolSetting("Hotbar", "Show the hotbar below the storage slots.",
             true));
-    private final BoolSetting durability = add(new BoolSetting("Durability", "A bar under each worn item.", true));
-    private final BoolSetting held = add(new BoolSetting("Mark held slot", "Outline the hotbar slot you're holding.", true));
+    private final BoolSetting durability = add(new BoolSetting("Durability", "Show a wear bar under damaged items.", true));
+    private final BoolSetting held = add(new BoolSetting("Mark held slot", "Outline the hotbar slot you are holding.", true));
     private final BoolSetting background = add(new BoolSetting("Background", true));
 
     private final ItemStack[] stacks = new ItemStack[36];
@@ -31,8 +31,7 @@ public final class InventoryElement extends HudElement {
     private ItemStack[] sampleStacks;
 
     public InventoryElement() {
-        super("inventory", "Inventory", "Your 27 storage slots with counts and durability, and the hotbar row with the slot "
-                + "you're holding marked.", false, HAnchor.RIGHT, VAnchor.BOTTOM, 4, 100);
+        super("inventory", "Inventory", "Your storage slots and hotbar, with item counts, durability and the held slot marked.", false, HAnchor.RIGHT, VAnchor.BOTTOM, 4, 100);
     }
 
     private int rows() {

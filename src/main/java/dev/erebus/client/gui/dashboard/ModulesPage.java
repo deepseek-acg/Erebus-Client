@@ -54,10 +54,10 @@ public final class ModulesPage extends Page {
             emptyContent(true); // no list means no divider either: the empty state gets the whole content area
             if (category == null) {
                 screen.emptyState(root, x, y, w, h, dev.erebus.client.render.font.Icon.SEARCH, "No results",
-                        "Nothing matches “" + screen.search().trim() + "”" + (legacy ? " on the 1.8 side." : ". Try part of a module or category name."));
+                        "Nothing matches “" + screen.search().trim() + "”" + (legacy ? " on the 1.8 side." : ". Try a module or category name."));
             } else {
                 screen.emptyState(root, x, y, w, h, category.icon, "No " + category.label + " modules",
-                        "Nothing in this category exists on this side of the client.");
+                        "No modules in this category on this side of the client.");
             }
             return;
         }
@@ -109,9 +109,9 @@ public final class ModulesPage extends Page {
         py = screen.paragraph(pane, px, py, pw, m.description);
         if (legacy && category == Category.COMBAT) {
             // said once on the side's Combat page, above whichever module is picked, so the missing ones are explained
-            py = screen.paragraph(pane, px, py, pw, "Legacy combat: a 1.8 server has no attack cooldown, so every click is a full "
-                    + "hit. The modules that need shields, crystals, anchors or totems are not part of this side; movement, render "
-                    + "and the rest are the same modules as on the modern side.");
+            py = screen.paragraph(pane, px, py, pw, "Legacy combat: 1.8 servers have no attack cooldown, so every click is "
+                    + "a full hit. Modules that need shields, crystals, anchors or totems are not on this side. Movement, render "
+                    + "and the rest work the same as on the modern side.");
         }
         if (m.shownWarning() != null) py = screen.warning(pane, px, py, pw, m.shownWarning());
         if (!m.actions().isEmpty()) {
@@ -137,7 +137,7 @@ public final class ModulesPage extends Page {
         py = SettingsBuilder.section(pane, "Controls", px, py, pw);
         py = SettingsBuilder.row(pane, m.keybind, px, py, pw, DashboardScreen.W, DashboardScreen.H, screen::rebuild) + 8;
         screen.paragraph(pane, px, py, pw, legacy
-                ? "Tip: right-click a module in the list to turn it on or off; its settings are here."
-                : "Tip: use the switch on a module's row, or right-click the row, to turn it on or off.");
+                ? "Tip: right-click a module in the list to turn it on or off. Its settings are here."
+                : "Tip: use a module's switch or right-click its row to turn it on or off.");
     }
 }

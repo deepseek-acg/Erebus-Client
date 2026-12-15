@@ -198,7 +198,7 @@ public final class BlockCanvas extends Widget {
         if (macro.steps.isEmpty() && mode == 0) {
             int tx = canvasX(), ty = canvasY() + HAT_H + 10;
             for (String line : ui.wrap("Drag a block from the left and snap it under the green block. "
-                    + "Blocks run from top to bottom!", Math.max(60, x + width - tx - 10))) {
+                    + "Blocks run from top to bottom.", Math.max(60, x + width - tx - 10))) {
                 ui.text(line, tx, ty, ui.theme.dim());
                 ty += 11;
             }
@@ -328,7 +328,7 @@ public final class BlockCanvas extends Widget {
     private static Step fresh(Step.Kind k) {
         Step s = new Step();
         s.kind = k;
-        if (k == Step.Kind.NOTIFY) s.text = "Hello!";
+        if (k == Step.Kind.NOTIFY) s.text = "Hello";
         if (k == Step.Kind.LOOP) s.expr = "3";
         if (k == Step.Kind.WAIT) s.ticks = 4;
         return s;
@@ -412,7 +412,7 @@ public final class BlockCanvas extends Widget {
             boolean hot = mode == 0 && mx >= px + 8 && mx < px + 8 + w * palScale && my >= by && my < by + BLOCK_H * palScale;
             if (hot) {
                 ui.cursor(CursorTypes.POINTING_HAND);
-                ui.tooltip("eli5-palette", Eli5.hint(k) + " Drag it into your stack!");
+                ui.tooltip("eli5-palette", Eli5.hint(k) + " Drag it into your stack.");
             }
             ui.g.pose().pushMatrix();
             ui.g.pose().translate(px + 8, by);
@@ -428,7 +428,7 @@ public final class BlockCanvas extends Widget {
             ui.round(px + 2, y + 2, pw - STRIP_W - 3, height - 4, r, 0xD0FFFFFF);
             ui.icon(Icon.TRASH, px + (pw - STRIP_W) / 2f - 7, y + height / 2f - 16, 14, dev.erebus.client.theme.Theme.BAD);
             int ly = y + height / 2 + 4;
-            for (String line : ui.wrap("Drop to throw away", pw - STRIP_W - 8)) {
+            for (String line : ui.wrap("Drop here to delete", pw - STRIP_W - 8)) {
                 ui.textCentered(line, px + (pw - STRIP_W) / 2, ly, dev.erebus.client.theme.Theme.BAD);
                 ly += 11;
             }
@@ -547,10 +547,10 @@ public final class BlockCanvas extends Widget {
             }
         } else if (was == 4 && dragKind != null && s != null && !overPalette) {
             if (macro.count() >= Macro.STEPS_MAX) {
-                dev.erebus.client.notify.Notifications.info("Macro Editor", "A macro holds at most " + Macro.STEPS_MAX + " blocks.");
+                dev.erebus.client.notify.Notifications.info("Macro Editor", "A macro can hold up to " + Macro.STEPS_MAX + " blocks.");
             } else if (!fits(dragKind, s.list)) {
-                dev.erebus.client.notify.Notifications.info("Macro Editor", "If and Repeat blocks can only go "
-                        + Macro.DEPTH_MAX + " deep inside each other.");
+                dev.erebus.client.notify.Notifications.info("Macro Editor", "If and Repeat blocks can nest up to "
+                        + Macro.DEPTH_MAX + " deep.");
             } else {
                 Step st = fresh(dragKind);
                 s.list.add(Math.min(s.index, s.list.size()), st);

@@ -32,7 +32,7 @@ import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
 
 /**
- * Auto Safe Anchor's sequence, started by itself at whichever nearby spot hurts an opponent most. Ported from
+ * Safe Anchor's sequence, started by itself at whichever nearby spot hurts an opponent most. Ported from
  * Mist's AnchorAura.
  *
  * <p>A spot is a candidate if an anchor there could be placed (free or replaceable, outside every entity's
@@ -43,7 +43,7 @@ import java.util.concurrent.ThreadLocalRandom;
  * when the blast happens) and without the shield the sequence adds, so it errs towards not firing when you'd be
  * standing in the blast.
  *
- * <p>Like Auto Safe Anchor, it only ever presses keys and moves the mouse.
+ * <p>Like Safe Anchor, it only ever presses keys and moves the mouse.
  */
 public final class AnchorAura extends AnchorSequence {
     private static final int STAND_DOWN_TICKS = 60;
@@ -133,7 +133,7 @@ public final class AnchorAura extends AnchorSequence {
     private int ignoreSlotChangeUntil = -1;
     /** Set while a sequence is being handed back, so it isn't counted as a failed spot. */
     private boolean yielding;
-    /** Auto Safe Anchor's held key has the hands; reset the re-arm once it lets go. */
+    /** Safe Anchor's held key has the hands; reset the re-arm once it lets go. */
     private boolean heldYielded;
     private String lastWarning;
     /** A spot that failed a sequence: skipped briefly so the next anchor can try another one at once. */
@@ -144,55 +144,46 @@ public final class AnchorAura extends AnchorSequence {
         }
     };
     public AnchorAura() {
-        super("Anchor Aura", "Places, charges, shields and detonates respawn anchors by itself at whichever spot hurts the nearest "
-                + "opponent most, never inside anyone's hitbox. Steps aside while you draw a weapon and while Auto Safe Anchor works "
-                + "from a held key. Simulated mouse and key input only.", Category.COMBAT);
+        super("Anchor Aura", "Automatically places, charges, shields, and detonates respawn anchors at the best spot near an opponent, without placing inside anyone's hitbox. Pauses while you use a weapon or while Safe Anchor is active.", Category.COMBAT);
         group("Activation");
-        waitForHit = add(new BoolSetting("Wait for your hit", "When you switch to a sword, axe, spear, trident or mace yourself, stop at "
-                + "once and leave the camera and hotbar to you until you hit someone with it. Ends early if you put the weapon away.", true));
+        waitForHit = add(new BoolSetting("Wait for your hit", "Stop using the camera and hotbar when you switch to a weapon yourself, until you land a hit with it. Ends early if you put the weapon away.", true));
         group("Targeting");
-        targetRange = add(new NumberSetting("Target range", "How far away (blocks) an opponent can be.", 6, 2, 10, 0.5));
-        placeRange = add(new NumberSetting("Place range", "How far from your eyes (blocks) an anchor can go. Vanilla reach is 4.5.", 4.5, 2, 5, 0.25));
-        priority = add(new ModeSetting("Priority", "Which opponent to go for when there are several.", "Closest", "Closest", "Lowest health", "Most damage"));
+        targetRange = add(new NumberSetting("Target range", "How far away an opponent can be, in blocks.", 6, 2, 10, 0.5));
+        placeRange = add(new NumberSetting("Place range", "How far from your eyes an anchor can be placed, in blocks. Vanilla reach is 4.5.", 4.5, 2, 5, 0.25));
+        priority = add(new ModeSetting("Priority", "Which opponent to target when several are in range.", "Closest", "Closest", "Lowest health", "Most damage"));
         ignoreNaked = add(new BoolSetting("Ignore naked", "Skip players wearing no armor.", false));
-        ignoreNames = add(new TextSetting("Ignore names", "Players never to target, separated by commas.", "", 256).personal());
-        targetMobs = add(new BoolSetting("Target mobs", "Also go for hostile mobs. Handy for trying settings out on a dummy.", false));
+        ignoreNames = add(new TextSetting("Ignore names", "Player names to never target, separated by commas.", "", 256).personal());
+        targetMobs = add(new BoolSetting("Target mobs", "Also target hostile mobs.", false));
 
         group("Damage");
-        minDamage = add(new NumberSetting("Min damage", "Least damage (half hearts) an anchor must do to the opponent.", 4, 0, 30, 0.5));
-        maxSelfDamage = add(new NumberSetting("Max self damage", "Most damage (half hearts) the blast may do to you, before the shield. "
-                + "A spot that kills them may cost more with Lethal override.", 6, 0, 30, 0.5));
-        selfWeight = add(new NumberSetting("Self damage weight", "How much your own damage counts against a spot when comparing them.", 0.5, 0, 2, 0.05));
-        lethalOverride = add(new BoolSetting("Lethal override", "Take a spot that would kill the opponent even if it's under Min damage or "
-                + "costs more than Max self damage. Anti suicide still applies.", true));
-        facePlaceHealth = add(new NumberSetting("Low health below", "When the opponent has less than this health (half hearts), Min damage drops to the "
-                + "value below. 0 turns this off.", 0, 0, 36, 1));
+        minDamage = add(new NumberSetting("Min damage", "Minimum damage, in half hearts, an anchor must deal to the opponent.", 4, 0, 30, 0.5));
+        maxSelfDamage = add(new NumberSetting("Max self damage", "Maximum damage, in half hearts, the blast may deal to you before shielding. Lethal override can exceed this.", 6, 0, 30, 0.5));
+        selfWeight = add(new NumberSetting("Self damage weight", "How much damage to you counts against a spot when comparing spots.", 0.5, 0, 2, 0.05));
+        lethalOverride = add(new BoolSetting("Lethal override", "Use a spot that would kill the opponent even if it is below Min damage or above Max self damage. Anti suicide still applies.", true));
+        facePlaceHealth = add(new NumberSetting("Low health below", "When the opponent is below this health (half hearts), Min damage drops to Low health min damage. 0 disables this.", 0, 0, 36, 1));
         facePlaceDamage = add(new NumberSetting("Low health min damage", "Min damage used against a low-health opponent.", 2, 0, 20, 0.5)
                 .visibleWhen(() -> facePlaceHealth.get() > 0));
 
         group("Pacing");
-        rearmDelay = add(new NumberSetting("Re-arm delay", "Ticks between one anchor and the next.", 0, 0, 40, 1));
-        rearmRandom = add(new NumberSetting("Re-arm random", "Up to this many extra ticks on the re-arm delay.", 0, 0, 20, 1));
-        spotCooldown = add(new NumberSetting("Spot cooldown", "Seconds before a spot that was just used is used again. 0 lets it keep using the same spot.", 0, 0, 30, 0.5));
-        searchInterval = add(new NumberSetting("Search interval", "Ticks between looking for a spot while idle. Higher is lighter on your frame rate.", 1, 1, 10, 1));
-        restoreAfter = add(new NumberSetting("Restore after", "Ticks with no new anchor before swapping back and looking back (as set below), "
-                + "so it doesn't flick between anchors.", 10, 0, 60, 1));
-        holdKey = add(new KeybindSetting("Only while holding", "If set, anchors only go down while this key is held. The module's own keybind "
-                + "still turns it on and off.", KeybindSetting.NONE));
+        rearmDelay = add(new NumberSetting("Re-arm delay", "Ticks between anchors.", 0, 0, 40, 1));
+        rearmRandom = add(new NumberSetting("Re-arm random", "Maximum random extra ticks added to the re-arm delay.", 0, 0, 20, 1));
+        spotCooldown = add(new NumberSetting("Spot cooldown", "Seconds before a used spot can be chosen again. 0 allows reusing the same spot.", 0, 0, 30, 0.5));
+        searchInterval = add(new NumberSetting("Search interval", "Ticks between spot searches while idle. Higher values use less CPU.", 1, 1, 10, 1));
+        restoreAfter = add(new NumberSetting("Restore after", "Ticks without a new anchor before swapping back and looking back. Prevents flickering between anchors.", 10, 0, 60, 1));
+        holdKey = add(new KeybindSetting("Only while holding", "If set, anchors are only placed while you hold this key. The module keybind still toggles the module.", KeybindSetting.NONE));
 
         group("Spot");
-        stickToSpot = add(new BoolSetting("Stick to spot", "Keep using the same spot instead of chasing the best one every anchor. "
-                + "Moves only when the spot does little damage, the opponent is far off from it, or another spot is much better.", true));
-        keepAbove = add(new NumberSetting("Keep above", "Move on when the spot would do less than this damage (half hearts).", 3, 0, 20, 0.5)
+        stickToSpot = add(new BoolSetting("Stick to spot", "Keep the current spot instead of re-evaluating every anchor. Moves on when damage drops, the opponent moves away, or another spot is much better.", true));
+        keepAbove = add(new NumberSetting("Keep above", "Move on when the spot would deal less than this damage (half hearts).", 3, 0, 20, 0.5)
                 .visibleWhen(stickToSpot::get));
-        switchGain = add(new NumberSetting("Switch if better by", "Move to another spot only if it does at least this much more damage.", 4, 0, 20, 0.5)
+        switchGain = add(new NumberSetting("Switch if better by", "Only move to another spot if it deals at least this much more damage.", 4, 0, 20, 0.5)
                 .visibleWhen(stickToSpot::get));
-        maxAngle = add(new NumberSetting("Max angle", "Move on when the spot is more than this many degrees away from the opponent, as seen from you.",
+        maxAngle = add(new NumberSetting("Max angle", "Move on when the spot is more than this many degrees from the opponent.",
                 40, 5, 120, 5).visibleWhen(stickToSpot::get));
 
         group("Variation");
-        varyChance = add(new NumberSetting("Vary spots", "Chance to take a different spot that's nearly as good, so cycles don't all look the same.", 0, 0, 1, 0.05));
-        varyWindow = add(new NumberSetting("Vary within", "How much less damage (half hearts) a varied spot may do than the best.", 1.5, 0.5, 6, 0.5)
+        varyChance = add(new NumberSetting("Vary spots", "Chance to choose a different spot that is nearly as good, so cycles vary.", 0, 0, 1, 0.05));
+        varyWindow = add(new NumberSetting("Vary within", "How much less damage (half hearts) a varied spot may deal than the best spot.", 1.5, 0.5, 6, 0.5)
                 .visibleWhen(() -> varyChance.get() > 0));
 
         addSequenceSettings();
@@ -287,7 +278,7 @@ public final class AnchorAura extends AnchorSequence {
             heldYielded = true;
             if (sequenceActive()) yieldToPlayer();
             target = null; // the status says what is happening, not who was last fought
-            info = "yielding to Auto Safe Anchor";
+            info = "yielding to Safe Anchor";
         } else if (heldYielded) {
             heldYielded = false;
             rearm = 0; // the held key has let go: start the next anchor without waiting
@@ -415,7 +406,7 @@ public final class AnchorAura extends AnchorSequence {
             heldYielded = true;
             cancelRestore(); // the held key has the hands: no swap back or look back over it
             target = null;
-            info = "yielding to Auto Safe Anchor";
+            info = "yielding to Safe Anchor";
             return;
         }
         if (standingDown()) {

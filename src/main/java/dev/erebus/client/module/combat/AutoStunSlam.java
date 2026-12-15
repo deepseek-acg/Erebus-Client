@@ -132,42 +132,28 @@ public final class AutoStunSlam extends Module {
     private String why;
 
     public AutoStunSlam() {
-        super("Auto Stun Slam", "Falling onto a player with a shield up at you: an axe hit disables the shield, and a mace "
-                + "smash in the same tick lands in full, from any height. Picks both from your hotbar with their number keys, clicks "
-                + "attack for each, and puts your slot back. You (or Auto Mace) aim; it never turns the camera.",
+        super("Auto Stun Slam", "Breaks a raised shield with an axe hit and follows with a mace smash in the same tick "
+                + "while falling. You aim. It handles the hotbar swaps and clicks.",
                 Category.COMBAT);
         group("Chance and timing");
-        successRate = add(new NumberSetting("Success rate", "How often it goes for the slam when one is there. It rolls "
-                + "once per player per fall; a failed roll leaves that fall to you (or Auto Mace), as if you hadn't "
-                + "reacted.", 100, 0, 100, 1).unit("%"));
-        reaction = add(new RangeSetting("Reaction", "Random time from first seeing the raised shield (up to 12 blocks off, "
-                + "under or near your crosshair) before the axe may go out. It runs while you fall towards them, so the "
-                + "hit still waits for reach after it.", 0, 50, 0, 300, 5)
-                .unit(" ms"));
-        timing = add(new ModeSetting("Hit timing", "Early: the axe goes out as soon as the slam fits. Late: it waits for "
-                + "the last tick that still leaves room for the mace before you land or pass them, so the smash has the "
-                + "most fall behind it (more damage, but it relies on your crosshair staying on them).",
-                "Early", "Early", "Late"));
-        maceGap = add(new NumberSetting("Mace gap", "Ticks from the axe hit to the mace hit. 0: the same tick (attack is "
-                + "clicked twice and the scroll wheel turns to the mace between the two), which needs only one tick in reach "
-                + "and so works from any height. 1 or more picks the mace by its number key that many ticks later, which "
-                + "needs two ticks in reach: a fast dive passes through the reach in one. The mace does the same damage "
-                + "either way (its smash isn't cut by the charge the axe spent).", 0, 0, 4, 1).unit(" ticks"));
-        minFall = add(new NumberSetting("Min fall", "The fall the mace hit should have behind it at least. The game needs "
-                + "more than 1.5 blocks for a smash at all, and the smash grows with the fall.", 2, 1.5, 20, 0.5)
+        successRate = add(new NumberSetting("Success rate", "Chance to attempt the slam on each fall, rolled once per "
+                + "player.", 100, 0, 100, 1).unit("%"));
+        reaction = add(new RangeSetting("Reaction", "Reaction time between seeing the raised shield and hitting with the "
+                + "axe.", 0, 50, 0, 300, 5).unit(" ms"));
+        timing = add(new ModeSetting("Hit timing", "Early swings as soon as the slam fits. Late waits for the last tick "
+                + "that still leaves room for the mace.", "Early", "Early", "Late"));
+        maceGap = add(new NumberSetting("Mace gap", "Ticks between the axe hit and the mace hit. 0 hits both in the same "
+                + "tick. Higher waits and picks the mace by its hotbar key.", 0, 0, 4, 1).unit(" ticks"));
+        minFall = add(new NumberSetting("Min fall", "Minimum fall distance behind the mace hit.", 2, 1.5, 20, 0.5)
                 .unit(" blocks"));
         group("Fast dives");
-        spearReach = add(new BoolSetting("Spear reach", "With a spear in your hotbar, pick with it for a hit the plain reach "
-                + "doesn't make yet (like Spear Swap: the spear for the game's pick, then the axe or mace by its number key "
-                + "and the click), so the axe goes out from up to 5.5 blocks and the mace still fits a tick later. A fast "
-                + "dive passes through the 3-block reach in one tick. Turn off on a server that refuses hits from past the "
-                + "reach of the item they are made with.", true));
-        axeAlone = add(new BoolSetting("Axe alone", "When the fall has no room for both hits, still hit with the axe: their "
-                + "shield is down for 5 seconds after it, so your next smash lands in full. A smash into a raised shield "
-                + "does nothing.", true));
+        spearReach = add(new BoolSetting("Spear reach", "Use a spear from your hotbar for extra reach on fast dives. "
+                + "Disable on servers that reject hits beyond the held item's reach.", true));
+        axeAlone = add(new BoolSetting("Axe alone", "Still hit with the axe when the fall is too short for both hits. "
+                + "The shield stays disabled for 5 seconds.", true));
         group("Hands");
-        swapBack = add(new BoolSetting("Swap back", "Go back to the slot you had after the mace hit.", true));
-        backDelay = add(new RangeSetting("Swap back after", "Random ticks after the mace hit before your slot goes back.",
+        swapBack = add(new BoolSetting("Swap back", "Return to your previous slot after the mace hit.", true));
+        backDelay = add(new RangeSetting("Swap back after", "Ticks after the mace hit before returning to your slot.",
                 1, 2, 1, 10, 1).unit(" ticks").visibleWhen(swapBack::get));
         instance = this;
     }
@@ -191,7 +177,7 @@ public final class AutoStunSlam extends Module {
 
     @Override
     public String modernOnly() {
-        return "A 1.8 server has no shields or maces: there is nothing to slam.";
+        return "Shields and maces need 1.21, so there is nothing to slam on a 1.8 server.";
     }
 
     @Override

@@ -62,25 +62,23 @@ public final class AttributeSwap extends Module {
     private String why;
 
     public AttributeSwap() {
-        super("Attribute Swap", "While you hold its key, your own attack click becomes a Lunge spear jab: the spear is "
-                + "picked by its number key for that one click, so Lunge dashes you forward, then your slot goes back. It "
-                + "needs no target; the held key does nothing until you click.", Category.COMBAT);
+        super("Attribute Swap", "While its key is held, your next attack clicks with a Lunge spear instead of your weapon, "
+                + "then swaps back. Holding the key alone does nothing.", Category.COMBAT);
         group("Swap");
-        holdKey = add(new KeybindSetting("Only while holding", "If set, it only swaps while this key is held. Holding it "
-                + "does nothing on its own: only an attack click jabs. The module's own keybind still turns it on and "
-                + "off.", KeybindSetting.NONE));
-        backAfter = add(new NumberSetting("Swap back after", "Ticks after the jab before your slot goes back.", 1, 1, 10, 1)
-                .unit(" ticks"));
+        holdKey = add(new KeybindSetting("Only while holding", "Only swap while this key is held. The module's own keybind "
+                + "still toggles it.", KeybindSetting.NONE));
+        backAfter = add(new NumberSetting("Swap back after", "Ticks after the jab before returning to your previous slot.",
+                1, 1, 10, 1).unit(" ticks"));
     }
 
     @Override
     public String modernOnly() {
-        return "The spear and its Lunge are 1.21 items: a 1.8 server has no spear to jab with.";
+        return "The spear and Lunge need 1.21, so there is nothing to jab with on a 1.8 server.";
     }
 
     @Override
     public String warning() {
-        return "Attribute swapping is a game bug: it only works on the tick you attack, and some servers patch it or treat it as cheating.";
+        return "Attribute swapping is a game bug. Some servers patch it or treat it as cheating.";
     }
 
     @Override
