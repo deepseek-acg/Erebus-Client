@@ -57,6 +57,20 @@ public final class BacktrackMath {
         return Math.sqrt(Math.max(0, box.distanceToSqr(eye)));
     }
 
+    /** How much closer the real box must be than the shown one before a hold stops helping, in blocks. */
+    public static final double CLOSER_EPSILON = 0.01;
+
+    /**
+     * Whether the target's real position is closer to {@code eye} than the position on screen. Holding its updates
+     * only helps while it moves away (the held, shown position is the nearer one); once the real box is nearer, the
+     * old position is the harder one to hit and the hold should end.
+     */
+    public static boolean realIsCloser(Vec3 eye, double width, double height, Vec3 shownFeet, Vec3 realFeet) {
+        double shown = eyeDistance(eye, boxAt(width, height, shownFeet));
+        double real = eyeDistance(eye, boxAt(width, height, realFeet));
+        return real < shown - CLOSER_EPSILON;
+    }
+
     /** Whether a box is within the configured range of the eyes. */
     public static boolean inRange(Vec3 eye, AABB box, double range) {
         return eyeDistance(eye, box) <= range;

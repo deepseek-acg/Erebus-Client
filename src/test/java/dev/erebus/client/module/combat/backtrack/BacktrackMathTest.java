@@ -132,4 +132,16 @@ class BacktrackMathTest {
         // Enters at (0.5, 0.5, 0.5): 0.5 * sqrt(2) blocks from the eye.
         assertEquals(Math.sqrt(0.5), BacktrackMath.rayBoxDistance(eye, dir, box), 1e-9);
     }
+
+    @Test
+    void realCloserOnlyWhenTheRealBoxIsNearerThanTheShownOne() {
+        Vec3 eye = new Vec3(0, 1.62, 0);
+        Vec3 shown = new Vec3(3, 0, 0);
+        // moving away: the shown (held) box is nearer, keep holding
+        assertFalse(BacktrackMath.realIsCloser(eye, 0.6, 1.8, shown, new Vec3(3.5, 0, 0)));
+        // moving closer: release
+        assertTrue(BacktrackMath.realIsCloser(eye, 0.6, 1.8, shown, new Vec3(2.5, 0, 0)));
+        // sideways by a hair: no change worth releasing for
+        assertFalse(BacktrackMath.realIsCloser(eye, 0.6, 1.8, shown, new Vec3(3, 0, 0.001)));
+    }
 }

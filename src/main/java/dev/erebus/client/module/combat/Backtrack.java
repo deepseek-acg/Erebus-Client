@@ -52,7 +52,9 @@ import java.util.Locale;
  * replays them, in order, through the game's own client handler. It never builds or changes a packet. Every other
  * incoming packet passes straight through, including the target's motion, its entity data (pose, hitbox, hurt flash)
  * and rotation-only updates; only updates that carry a new position are held. Targets riding a vehicle are skipped,
- * since their movement comes from vehicle packets instead of their own.
+ * since their movement comes from vehicle packets instead of their own. As in Vape's docs, updates are held only while
+ * the target moves away from you: an update that puts its real hitbox closer than the one on screen releases the hold
+ * and applies at once, because the older position would then be the harder one to hit.
  *
  * <p><b>Single-Hit</b> opens a window with a valid attack for Hold milliseconds; that attack itself gets no backtrack
  * benefit. The next attack on the same target is the single held hit: the held updates are replayed immediately and
@@ -538,10 +540,19 @@ public final class Backtrack extends Module {
             if (!move.hasPosition() || move.getEntity(mc.level) != target) return false;
             if (shadow == null) resetShadow(target);
             Vec3 endpoint = shadow.decode(move.getXa(), move.getYa(), move.getZa());
+            // Where the game shows the target: the last position it applied, before anything held.
+            Vec3 shown = shownPosition(target);
             shadow.setBase(endpoint);
             real.moveTo(endpoint);
             if (requireHittable.get() && !aimSafe(target)) {
                 handleUnsafe(listener, now);
+                return false;
+            }
+            if (BacktrackMath.realIsCloser(mc.player.getEyePosition(), target.getBbWidth(), target.getBbHeight(),
+                    shown, endpoint)) {
+                // As in Vape, hold only while the target moves away. Coming closer, the held position is the farther
+                // one: catch up now and let this update apply, so the target is shown where it really is.
+                release(listener, target);
                 return false;
             }
             return enqueue(packet, listener, now);
@@ -645,6 +656,15 @@ public final class Backtrack extends Module {
             queue.clear();
         }
         resetAll();
+    }
+
+    /** The target's last applied server position (its own delta base), or where it is drawn when that is unset. */
+    private static Vec3 shownPosition(LivingEntity le) {
+        Vec3 base = le.getPositionCodec().getBase();
+        if (base == null || (base.x == 0 && base.y == 0 && base.z == 0 && le.position().lengthSqr() > 1e-9)) {
+            return le.position();
+        }
+        return base;
     }
 
     private void resetShadow(LivingEntity le) {

@@ -502,6 +502,47 @@ class PacketGateTest {
         assertEquals(0, PacketGate.pending());
     }
 
+    @Test
+    void movementScopeHoldsOnlyMovement() {
+        Object owner = new Object();
+        Packet<?> move = movement();
+        Packet<?> hit = swing(InteractionHand.MAIN_HAND);
+        PacketGate.hold(owner, 1_000_000_000L, false, PacketGate.Scope.MOVEMENT);
+        assertTrue(PacketGate.submit(move, null, sender));
+        assertFalse(PacketGate.submit(hit, null, sender));
+        assertFalse(PacketGate.submit(ServerboundClientTickEndPacket.INSTANCE, null, sender));
+        // Packets the gate passes are sent by the caller; only the held movement waits for the release.
+        assertEquals(1, PacketGate.pending());
+        PacketGate.release(owner);
+        assertEquals(List.of(move), sent);
+    }
+
+    @Test
+    void allScopeHoldsTickEndAndLatencyRepliesButNotKeepalive() {
+        Object owner = new Object();
+        Packet<?> move = movement();
+        Packet<?> pong = new ServerboundPongPacket(11);
+        Packet<?> keepAlive = new ServerboundKeepAlivePacket(12L);
+        PacketGate.hold(owner, 1_000_000_000L, false, PacketGate.Scope.ALL);
+        assertTrue(PacketGate.submit(move, null, sender));
+        assertTrue(PacketGate.submit(ServerboundClientTickEndPacket.INSTANCE, null, sender));
+        assertTrue(PacketGate.submit(pong, null, sender));
+        assertFalse(PacketGate.submit(keepAlive, null, sender));
+        assertFalse(PacketGate.submit(passThrough(3), null, sender));
+        assertEquals(3, PacketGate.pending());
+        PacketGate.release(owner);
+        assertEquals(List.of(move, ServerboundClientTickEndPacket.INSTANCE, pong), sent);
+    }
+
+    @Test
+    void refreshingAHoldKeepsTheWiderScope() {
+        Object owner = new Object();
+        PacketGate.hold(owner, 1_000_000_000L, false, PacketGate.Scope.ALL);
+        PacketGate.hold(owner, 1_000_000_000L, false, PacketGate.Scope.MOVEMENT);
+        assertTrue(PacketGate.submit(ServerboundClientTickEndPacket.INSTANCE, null, sender));
+        assertTrue(PacketGate.holding(owner));
+    }
+
     private static Packet<?> action() {
         return new ServerboundPlayerActionPacket(ServerboundPlayerActionPacket.Action.RELEASE_USE_ITEM,
                 BlockPos.ZERO, Direction.DOWN);

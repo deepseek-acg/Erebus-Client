@@ -1,7 +1,7 @@
 package dev.erebus.client.mixin;
 
-import dev.erebus.client.module.combat.KnockbackDelay;
-import dev.erebus.client.module.combat.knockbackdelay.InboundPacketTask;
+import dev.erebus.client.input.InboundGate;
+import dev.erebus.client.input.InboundPacketTask;
 import net.minecraft.network.PacketListener;
 import net.minecraft.network.protocol.Packet;
 import org.spongepowered.asm.mixin.Mixin;
@@ -12,10 +12,10 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Lets KnockbackDelay hold the player's own queued knockback velocity task on the client thread, before its vanilla
- * handler runs, and replay it later through the same {@code handle()} method. All other inbound tasks run immediately.
- * Replaying through {@code handle()} keeps the vanilla accepting-message check and error handling and runs every other
- * handler mixin in the right order.
+ * Lets {@link InboundGate} hold incoming game tasks on the client thread, before their vanilla handler runs, for Blink
+ * and KnockbackDelay, and replay them later in order through the same {@code handle()} method. Replaying through
+ * {@code handle()} keeps the vanilla accepting-message check and error handling and runs every other handler mixin in
+ * the right order.
  */
 @Mixin(targets = "net.minecraft.network.PacketProcessor$ListenerAndPacket")
 public abstract class InboundPacketTaskMixin implements InboundPacketTask {
@@ -29,8 +29,8 @@ public abstract class InboundPacketTaskMixin implements InboundPacketTask {
     protected abstract void erebus$handleOriginal();
 
     @Inject(method = "handle", at = @At("HEAD"), cancellable = true)
-    private void erebus$knockbackDelay(CallbackInfo ci) {
-        if (KnockbackDelay.tryHold((InboundPacketTask) (Object) this)) ci.cancel();
+    private void erebus$inboundGate(CallbackInfo ci) {
+        if (InboundGate.intercept((InboundPacketTask) (Object) this)) ci.cancel();
     }
 
     @Override

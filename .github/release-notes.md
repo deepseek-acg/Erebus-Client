@@ -2,6 +2,11 @@ Erebus for Minecraft **1.21.11** (Fabric).
 
 **Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11. Requires Fabric Loader 0.20+ and Java 21. Open the dashboard with Right Shift.
 
+### Next
+- **Blink (new, hidden behind `unlock`).** Chokes the packets you send while enabled, after Vape's Blink. **Direction**: Outgoing Only, or Bi-directional to also hold what the server sends until Blink lets go. **Type**: All (every play packet but keepalive replies, so the server sees one lag spike) or Movement Only (only position packets; attacks and chat still go out from your old position, which anticheats flag). **Breadcrumbs** draws your path from where Blink started, **Spawn Fake** shows a copy of you there, and **Auto Send** lets everything go once **Send Threshold** outgoing packets wait. Turning it off sends everything in order. Checked in game on a vanilla server; not tested against an anticheat.
+- **KnockbackDelay holds what arrives behind your knockback too, as Vape's docs describe.** The velocity packet and every packet after it now wait and replay in order, so the hold looks like a short lag spike. Holding only the velocity let the latency probes behind it through, which is exactly what an anticheat that brackets knockback with those probes checks. Checked in game with a 500 ms hold.
+- **Backtrack holds only while the target moves away, as Vape's docs describe.** An update that brings the target's real hitbox closer than the one on screen ends the hold and applies at once. Covered by a unit test; not checked in a fight here.
+
 ### Fixed in 0.9.47
 - **A teleport no longer drops the position that confirms it while FakeLag or a hold is queuing packets.** The gate reset for a teleport ran after the game's reply, so it also dropped the confirming position packet whenever FakeLag had delayed it. The reset now runs just before the game sends the teleport acceptance and that position. Checked in game with FakeLag at 100 ms over six teleports: before the fix every confirming position was dropped, after it none were; only older moves from the previous spot are dropped.
 - **Block Hit's Lag delay description** now says what it holds: use and item action packets, not attacks.
