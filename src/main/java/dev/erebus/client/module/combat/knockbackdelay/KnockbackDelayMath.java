@@ -4,7 +4,7 @@ package dev.erebus.client.module.combat.knockbackdelay;
  * Pure rules for KnockbackDelay. The Vape docs name Chance, Air Delay, Ground Delay and Water Check but do not give
  * the target geometry, cooldown, attack window, grounded tick count or slider bounds. The 90-degree field of view (a
  * 45-degree half-angle), the 5-block range and the 475 ms minimum gap between delayed knockbacks follow Vape's reference
- * behavior; the eye-to-box distance, the 1000 ms attack window, the 3 grounded ticks and the 0..1000 ms bounds are
+ * behavior; the eye-to-box distance, the 1000 ms attack window, the 3 grounded ticks and the 0..3000 ms bounds are
  * Erebus choices.
  */
 public final class KnockbackDelayMath {
@@ -14,18 +14,16 @@ public final class KnockbackDelayMath {
     public static final double CROSSHAIR_CONE_DEGREES = 45.0;
     /** Farthest eye-to-box distance at which a target counts as in range. */
     public static final double CROSSHAIR_RANGE = 5.0;
-    /** Hard cap on a selected delay, in milliseconds. */
-    public static final double MAX_DELAY_MS = 1000.0;
-    /** Smallest squared motion length that counts as real knockback rather than a zeroed packet. */
-    public static final double NON_ZERO_MOTION = 1e-8;
+    /** Hard cap on a selected delay, in milliseconds; the Air Delay and Ground Delay sliders end here. */
+    public static final double MAX_DELAY_MS = 3000.0;
     /** Minimum time after a delayed knockback starts before another one may be delayed, in milliseconds. */
     public static final long COOLDOWN_MS = 475L;
     /** {@link #COOLDOWN_MS} in nanoseconds. */
     public static final long COOLDOWN_NANOS = COOLDOWN_MS * 1_000_000L;
     /**
-     * Longest time after your attack goes out in which the target's velocity packet still counts as the knockback of
-     * that hit, in milliseconds. The server answers on its next tick, so the packet arrives about one round trip plus
-     * up to 50 ms later; 1000 ms covers pings up to several hundred ms without matching a much later knockback.
+     * Longest time after your attack goes out in which the server's damage event for the target still counts as that
+     * hit landing, in milliseconds. The server sends it while it handles the attack, so it arrives about one round trip
+     * later; 1000 ms covers pings up to several hundred ms without matching a much later hit.
      */
     public static final long ATTACK_WINDOW_MS = 1000L;
     /** {@link #ATTACK_WINDOW_MS} in nanoseconds. */
@@ -46,7 +44,7 @@ public final class KnockbackDelayMath {
         return groundedTicks >= GROUNDED_TICKS;
     }
 
-    /** Selects Ground Delay or Air Delay for the current grounded streak and clamps it to 0..1000 ms. */
+    /** Selects Ground Delay or Air Delay for the current grounded streak and clamps it to 0..3000 ms. */
     public static double selectDelayMs(int groundedTicks, double airDelayMs, double groundDelayMs) {
         double selected = groundDelay(groundedTicks) ? groundDelayMs : airDelayMs;
         return clamp(selected, 0, MAX_DELAY_MS);
@@ -68,7 +66,7 @@ public final class KnockbackDelayMath {
     }
 
     /**
-     * Whether a velocity packet arriving now can be the knockback of your last attack: there is an unused attack and it
+     * Whether a damage event arriving now can be the landing of your last attack: there is an unused attack and it
      * went out no more than {@link #ATTACK_WINDOW_MS} ago (inclusive).
      */
     public static boolean withinAttackWindow(long nowNanos, long attackedAtNanos, boolean hasAttack) {
@@ -82,9 +80,13 @@ public final class KnockbackDelayMath {
         return waterCheck && inLiquid;
     }
 
-    /** Whether a velocity packet carries non-zero motion. */
-    public static boolean nonZeroMotion(double lengthSqr) {
-        return lengthSqr > NON_ZERO_MOTION;
+    /**
+     * Whether a damage event says your hit landed on the target: the damaged entity is the one you attacked and the
+     * entity that caused the damage is you. The server sends no damage event for a hit that a shield blocked or that
+     * fell inside the target's invulnerability ticks without dealing more damage.
+     */
+    public static boolean isYourHit(int damagedId, int causeId, int targetId, int yourId) {
+        return damagedId == targetId && causeId == yourId && damagedId != yourId;
     }
 
     /** Milliseconds to nanoseconds, rounded; zero for a negative or NaN value. */

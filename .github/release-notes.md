@@ -2,6 +2,9 @@ Erebus for Minecraft **1.21.11** (Fabric).
 
 **Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11. Requires Fabric Loader 0.20+ and Java 21. Open the dashboard with Right Shift.
 
+### Next
+- **KnockbackDelay now works on every hit that lands, and can hold for up to 3000 ms.** It waited for the target's velocity packet, but when a player is hit, vanilla sends that packet only to the player who was hit, so on most hits nothing happened. It now starts on the server's damage event for your hit (the event names you as the attacker), which reaches everyone near the target on each hit that lands. Air Delay and Ground Delay now go up to 3000 ms (was 1000) and default to 250 ms (was 100): the opponent's knockback movement reaches you about their ping after the hit, so very short delays show little. The module list shows how many hits it has delayed. Checked in game: four hits in a row each started a hold.
+
 ### Changed in 0.9.49
 - **KnockbackDelay now delays the knockback you deal, not the knockback you take.** It starts when the server's velocity packet for the target you just hit arrives (within 1000 ms of your attack, one hold per hit), so the opponent stays in place for Air Delay or Ground Delay before flying away. Air or Ground now follows the target's footing, and Water Check skips holds while you or the target are in a liquid. That packet and everything behind it still wait and replay in order. Your own knockback is never the trigger any more.
 

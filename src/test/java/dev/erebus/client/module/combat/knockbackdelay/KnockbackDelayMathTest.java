@@ -32,7 +32,8 @@ class KnockbackDelayMathTest {
         assertEquals(200, KnockbackDelayMath.selectDelayMs(2, 200, 100), 1e-9);
         assertEquals(100, KnockbackDelayMath.selectDelayMs(3, 200, 100), 1e-9);
         assertEquals(0, KnockbackDelayMath.selectDelayMs(5, 200, -20), 1e-9);
-        assertEquals(1000, KnockbackDelayMath.selectDelayMs(5, 200, 5000), 1e-9);
+        assertEquals(2500, KnockbackDelayMath.selectDelayMs(5, 200, 2500), 1e-9);
+        assertEquals(3000, KnockbackDelayMath.selectDelayMs(5, 200, 5000), 1e-9);
     }
 
     @Test
@@ -77,10 +78,12 @@ class KnockbackDelayMathTest {
     }
 
     @Test
-    void zeroMotionIsNotKnockback() {
-        assertFalse(KnockbackDelayMath.nonZeroMotion(0));
-        assertFalse(KnockbackDelayMath.nonZeroMotion(1e-8));
-        assertTrue(KnockbackDelayMath.nonZeroMotion(1e-7));
+    void onlyYourDamageOnTheAttackedTargetCounts() {
+        assertTrue(KnockbackDelayMath.isYourHit(42, 7, 42, 7));
+        assertFalse(KnockbackDelayMath.isYourHit(42, 9, 42, 7)); // someone else hit your target
+        assertFalse(KnockbackDelayMath.isYourHit(43, 7, 42, 7)); // you damaged a different entity
+        assertFalse(KnockbackDelayMath.isYourHit(42, -1, 42, 7)); // damage with no attacker
+        assertFalse(KnockbackDelayMath.isYourHit(7, 7, 7, 7)); // you damaged yourself
     }
 
     @Test
@@ -88,6 +91,7 @@ class KnockbackDelayMathTest {
         assertEquals(100_000_000L, KnockbackDelayMath.msToNanos(100));
         assertEquals(0, KnockbackDelayMath.msToNanos(-5));
         assertEquals(0, KnockbackDelayMath.msToNanos(Double.NaN));
-        assertEquals(1_000_000_000L, KnockbackDelayMath.msToNanos(2500));
+        assertEquals(2_500_000_000L, KnockbackDelayMath.msToNanos(2500));
+        assertEquals(3_000_000_000L, KnockbackDelayMath.msToNanos(9000));
     }
 }
