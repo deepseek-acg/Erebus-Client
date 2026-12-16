@@ -8,6 +8,7 @@ import dev.erebus.client.module.Module;
 import dev.erebus.client.module.combat.knockbackdelay.KnockbackDelayMath;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.NumberSetting;
+import dev.erebus.client.util.Ping;
 import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import net.minecraft.client.multiplayer.ClientPacketListener;
@@ -46,6 +47,15 @@ import java.util.concurrent.ThreadLocalRandom;
  * your hits against where the opponent really is. A hold ends at its deadline on the next client tick or the next
  * incoming packet, whichever comes first, so it can finish up to about one tick late.
  *
+ * <p>Hits early in a hold cannot count: for 10 ticks after a hit the target ignores further hits unless they are
+ * stronger. Once those ticks are over it has already flown off with the knockback on the server, which checks your
+ * reach against that real position, so a hit counts only while that position is still in reach; the copy frozen on your
+ * screen does not show where it is. Hits that do land during a hold show nothing until it ends, because their damage
+ * events wait in the queue too. So with <b>Release when hittable</b> (on by default) a hold lasts at most until the
+ * target can be hurt again: the immunity less your round trip, since the damage event was half a round trip old when it
+ * arrived and your next attack takes another half to reach the server. Your next hit is then aimed at where the target
+ * really is.
+ *
  * <p>The damage event must arrive within 1000 ms of your attack, and each attack starts at most one hold. A hit within
  * 475 ms of the start of the previous delayed hit passes straight through, which stops chained holds.
  *
@@ -68,6 +78,7 @@ public final class KnockbackDelay extends Module {
     private final NumberSetting chance;
     private final NumberSetting airDelay;
     private final NumberSetting groundDelay;
+    private final BoolSetting releaseWhenHittable;
     private final BoolSetting waterCheck;
 
     private ClientPacketListener lastConnection;
@@ -102,6 +113,11 @@ public final class KnockbackDelay extends Module {
         groundDelay = add(new NumberSetting("Ground Delay", "How long to hold after your hit lands when the target "
                 + "had been on the ground for at least 3 ticks. Everything you see waits this long.", 250, 0, 3000, 10)
                 .unit(" ms"));
+        releaseWhenHittable = add(new BoolSetting("Release when hittable", "End the hold once the target can be hurt "
+                + "again (10 ticks after your hit, less your ping), so your next hit goes at where it really is. For "
+                + "those 10 ticks the target ignores hits anyway; after them it has been knocked away on the server, "
+                + "and a hit counts only if that real position is still in reach, which the frozen copy on your "
+                + "screen hides. Off: the full delay is used.", true));
         waterCheck = add(new BoolSetting("Water Check", "Do not delay knockback while you or the target are in water "
                 + "or another liquid. An active hold ends when you enter one.", true));
     }
@@ -142,8 +158,9 @@ public final class KnockbackDelay extends Module {
         // Like Vape, the cooldown starts when a qualifying knockback arrives, even if the selected delay is zero.
         m.lastDelayedAtNanos = now;
         m.hasDelayed = true;
-        double delayMs = KnockbackDelayMath.selectDelayMs(m.groundedTicks.get(target.getId()),
-                m.airDelay.get(), m.groundDelay.get());
+        double delayMs = KnockbackDelayMath.effectiveDelayMs(KnockbackDelayMath.selectDelayMs(
+                m.groundedTicks.get(target.getId()), m.airDelay.get(), m.groundDelay.get()),
+                m.releaseWhenHittable.get(), Ping.ms());
         if (!(delayMs > 0)) return false;
         InboundGate.hold(m, now + KnockbackDelayMath.msToNanos(delayMs));
         if (!InboundGate.holding(m)) return false;

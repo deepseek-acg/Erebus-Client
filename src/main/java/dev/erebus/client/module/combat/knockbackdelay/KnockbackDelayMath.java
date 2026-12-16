@@ -29,6 +29,14 @@ public final class KnockbackDelayMath {
     /** {@link #ATTACK_WINDOW_MS} in nanoseconds. */
     public static final long ATTACK_WINDOW_NANOS = ATTACK_WINDOW_MS * 1_000_000L;
 
+    /**
+     * How long a hit target ignores further hits, in milliseconds: vanilla sets 20 ticks of invulnerability on a hit
+     * and takes damage (and knockback) again only once 10 of them are left, unless the new hit is stronger.
+     */
+    public static final double HURT_IMMUNITY_MS = 500.0;
+    /** Round trip assumed for {@link #hittableAfterMs} when no ping is known. */
+    public static final double UNKNOWN_PING_MS = 100.0;
+
     private KnockbackDelayMath() {
     }
 
@@ -48,6 +56,27 @@ public final class KnockbackDelayMath {
     public static double selectDelayMs(int groundedTicks, double airDelayMs, double groundDelayMs) {
         double selected = groundDelay(groundedTicks) ? groundDelayMs : airDelayMs;
         return clamp(selected, 0, MAX_DELAY_MS);
+    }
+
+    /**
+     * Milliseconds after the damage event arrives until an attack sent then reaches the server once the target's hurt
+     * immunity is over. The event left the server half a round trip before it arrived, and the attack needs another
+     * half to get there, so the wait is the immunity less one round trip, never below zero. A negative or NaN ping
+     * counts as {@link #UNKNOWN_PING_MS}.
+     */
+    public static double hittableAfterMs(double pingMs) {
+        double ping = Double.isNaN(pingMs) || pingMs < 0 ? UNKNOWN_PING_MS : pingMs;
+        return clamp(HURT_IMMUNITY_MS - ping, 0, HURT_IMMUNITY_MS);
+    }
+
+    /**
+     * The hold actually used: the selected delay, or with {@code releaseWhenHittable} no longer than
+     * {@link #hittableAfterMs}. Past that point the target can be hurt again, but it has already been knocked away on
+     * the server, so a hit aimed at the frozen copy on screen misses.
+     */
+    public static double effectiveDelayMs(double selectedMs, boolean releaseWhenHittable, double pingMs) {
+        double selected = clamp(selectedMs, 0, MAX_DELAY_MS);
+        return releaseWhenHittable ? Math.min(selected, hittableAfterMs(pingMs)) : selected;
     }
 
     /** Whether an angle and distance put a target inside the field of view and range. */

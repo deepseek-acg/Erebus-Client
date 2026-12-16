@@ -94,4 +94,18 @@ class KnockbackDelayMathTest {
         assertEquals(2_500_000_000L, KnockbackDelayMath.msToNanos(2500));
         assertEquals(3_000_000_000L, KnockbackDelayMath.msToNanos(9000));
     }
+
+    @Test
+    void holdEndsWhenTheTargetCanBeHurtAgain() {
+        // 500 ms immunity less the round trip.
+        assertEquals(380, KnockbackDelayMath.hittableAfterMs(120), 1e-9);
+        assertEquals(400, KnockbackDelayMath.hittableAfterMs(-1), 1e-9, "unknown ping");
+        assertEquals(400, KnockbackDelayMath.hittableAfterMs(Double.NaN), 1e-9, "unknown ping");
+        assertEquals(0, KnockbackDelayMath.hittableAfterMs(650), 1e-9, "never negative");
+        // With the option on, a long delay is cut there; a short one is kept.
+        assertEquals(380, KnockbackDelayMath.effectiveDelayMs(1500, true, 120), 1e-9);
+        assertEquals(250, KnockbackDelayMath.effectiveDelayMs(250, true, 120), 1e-9);
+        assertEquals(1500, KnockbackDelayMath.effectiveDelayMs(1500, false, 120), 1e-9);
+        assertEquals(3000, KnockbackDelayMath.effectiveDelayMs(9000, false, 120), 1e-9, "slider cap");
+    }
 }

@@ -2,6 +2,13 @@ Erebus for Minecraft **1.21.11** (Fabric).
 
 **Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11. Requires Fabric Loader 0.20+ and Java 21. Open the dashboard with Right Shift.
 
+### Next
+- **KnockbackDelay: why hits during a hold go missing, and Release when hittable.** Measured on a vanilla test server, your hits during a hold do reach the server. It refuses most of them for two reasons the module cannot change:
+  - For 10 ticks (500 ms) after a hit the target ignores further hits unless they are stronger. A hold shorter than that covers only those ticks, so no hit inside it could count, with or without the module.
+  - After those ticks the target has already been knocked away on the server, and the server checks your reach against that real position. A hit counts only while it is still in reach, and the copy frozen on your screen doesn't show where it is. Vanilla allows 3 blocks beyond reach, so there a hit 500–1000 ms into the hold still landed; a server that checks reach strictly rejects it.
+  - Hits that did land during a hold show nothing until it ends, because their damage events wait in the queue too.
+  - **Release when hittable** (new, on) ends a hold once the target can be hurt again, 500 ms less your round trip, so your next hit goes at where the target really is. A longer delay is cut short there; turn it off for the full delay. Checked in game with a 1500 ms delay: with it on, the target showed its real position when it could be hurt again; with it off, it stayed frozen for the whole 1.5 s while the bot was already about 2 blocks further away.
+
 ### Fixed in 0.9.51
 - **FakeLag Dynamic now wins the first hit instead of only delaying it.** Before, your attack waited in the same queue as your movement. The server checks a hit from the position it has for you, so a delayed attack landed just as the opponent saw you come into range, and 400 ms of lag gave you nothing. Three changes:
   - **Release on attack** (new, on): your attack first sends everything waiting, then goes out itself. The server sees you step into range and hit at once, before the opponent sees you arrive. Until that attack the delay is kept inside reach instead of draining away.
