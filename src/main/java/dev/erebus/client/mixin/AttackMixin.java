@@ -43,6 +43,7 @@ public abstract class AttackMixin {
         dev.erebus.client.module.combat.BlockHit.attackedSent(player, target);
         dev.erebus.client.module.combat.HitFlick.attacked(player, target);
         dev.erebus.client.module.combat.Backtrack.attacked(player, target);
+        dev.erebus.client.module.combat.KnockbackDelay.attacked(player, target);
         dev.erebus.client.module.combat.SilentAura.attacked(player, target);
         dev.erebus.client.module.combat.cpvptweaks.CPvPTweaks.attacked(player, target);
         // the attack has gone out: macros triggered by your hits run on the next tick

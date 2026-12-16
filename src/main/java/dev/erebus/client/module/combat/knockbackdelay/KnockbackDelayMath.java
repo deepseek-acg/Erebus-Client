@@ -2,9 +2,10 @@ package dev.erebus.client.module.combat.knockbackdelay;
 
 /**
  * Pure rules for KnockbackDelay. The Vape docs name Chance, Air Delay, Ground Delay and Water Check but do not give
- * the target geometry, cooldown, grounded tick count or slider bounds. The 90-degree field of view (a 45-degree
- * half-angle), the 5-block range and the 475 ms minimum gap between delayed knockbacks follow Vape's reference
- * behavior; the eye-to-box distance, the 3 grounded ticks and the 0..1000 ms bounds are Erebus choices.
+ * the target geometry, cooldown, attack window, grounded tick count or slider bounds. The 90-degree field of view (a
+ * 45-degree half-angle), the 5-block range and the 475 ms minimum gap between delayed knockbacks follow Vape's reference
+ * behavior; the eye-to-box distance, the 1000 ms attack window, the 3 grounded ticks and the 0..1000 ms bounds are
+ * Erebus choices.
  */
 public final class KnockbackDelayMath {
     /** Consecutive grounded ticks needed before Ground Delay applies instead of Air Delay. */
@@ -21,6 +22,14 @@ public final class KnockbackDelayMath {
     public static final long COOLDOWN_MS = 475L;
     /** {@link #COOLDOWN_MS} in nanoseconds. */
     public static final long COOLDOWN_NANOS = COOLDOWN_MS * 1_000_000L;
+    /**
+     * Longest time after your attack goes out in which the target's velocity packet still counts as the knockback of
+     * that hit, in milliseconds. The server answers on its next tick, so the packet arrives about one round trip plus
+     * up to 50 ms later; 1000 ms covers pings up to several hundred ms without matching a much later knockback.
+     */
+    public static final long ATTACK_WINDOW_MS = 1000L;
+    /** {@link #ATTACK_WINDOW_MS} in nanoseconds. */
+    public static final long ATTACK_WINDOW_NANOS = ATTACK_WINDOW_MS * 1_000_000L;
 
     private KnockbackDelayMath() {
     }
@@ -32,7 +41,7 @@ public final class KnockbackDelayMath {
         return random01 * 100.0 < chancePercent;
     }
 
-    /** Whether the player has been on the ground long enough for Ground Delay. */
+    /** Whether the target has been on the ground long enough for Ground Delay. */
     public static boolean groundDelay(int groundedTicks) {
         return groundedTicks >= GROUNDED_TICKS;
     }
@@ -56,6 +65,16 @@ public final class KnockbackDelayMath {
     public static boolean cooldownElapsed(long nowNanos, long lastDelayedAtNanos, boolean hasDelayed) {
         if (!hasDelayed) return true;
         return nowNanos - lastDelayedAtNanos > COOLDOWN_NANOS;
+    }
+
+    /**
+     * Whether a velocity packet arriving now can be the knockback of your last attack: there is an unused attack and it
+     * went out no more than {@link #ATTACK_WINDOW_MS} ago (inclusive).
+     */
+    public static boolean withinAttackWindow(long nowNanos, long attackedAtNanos, boolean hasAttack) {
+        if (!hasAttack) return false;
+        long age = nowNanos - attackedAtNanos;
+        return age >= 0 && age <= ATTACK_WINDOW_NANOS;
     }
 
     /** Water Check suppresses the module in water or any other liquid. */

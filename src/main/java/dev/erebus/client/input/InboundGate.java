@@ -18,7 +18,7 @@ import net.minecraft.network.protocol.game.ClientboundStartConfigurationPacket;
  * and never reach this queue, so a hold cannot time the connection out.
  *
  * <p>A hold freezes everything the server says after it starts: other players' movement, block changes, health, the
- * latency probes anticheats use to match their packets to yours, and your own knockback. Replaying all of it in order
+ * latency probes anticheats use to match their packets to yours, and knockback. Replaying all of it in order
  * makes the hold look like a lag spike rather than a skipped packet. A login, respawn or configuration switch, or a
  * change of connection or player, ends every hold: the queue is replayed before the switch (or dropped if the
  * connection it belongs to is gone).

@@ -16,10 +16,10 @@ import java.util.function.Predicate;
  * the queue; once the last hold ends, the queue is replayed from the front before anything newer runs. A task can
  * never overtake an older one, whichever module held it.
  *
- * <p>A hold can start on a task (KnockbackDelay starts on your own velocity packet): the {@code starter} is asked about
- * a task that nothing holds, and when it starts a hold the task is the first one queued. This also works while the
- * queue is being replayed: a replayed task that starts a hold goes back to the front of the queue, and the replay
- * stops there. A task that started a hold runs when it is replayed; it is not asked to start one again.
+ * <p>A hold can start on a task (KnockbackDelay starts on the velocity packet of the target you just hit): the
+ * {@code starter} is asked about a task that nothing holds, and when it starts a hold the task is the first one
+ * queued. This also works while the queue is being replayed: a replayed task that starts a hold goes back to the
+ * front of the queue, and the replay stops there. A task that started a hold runs when it is replayed; it is not asked to start one again.
  *
  * <p>Pure logic with no game types, so it can be tested; the caller supplies time and the replay. Not thread-safe:
  * the game thread only.

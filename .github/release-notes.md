@@ -2,6 +2,9 @@ Erebus for Minecraft **1.21.11** (Fabric).
 
 **Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11. Requires Fabric Loader 0.20+ and Java 21. Open the dashboard with Right Shift.
 
+### Next
+- **KnockbackDelay now delays the knockback you deal, not the knockback you take.** It starts when the server's velocity packet for the target you just hit arrives (within 1000 ms of your attack, one hold per hit), so the opponent stays in place for Air Delay or Ground Delay before flying away. Air or Ground now follows the target's footing, and Water Check skips holds while you or the target are in a liquid. That packet and everything behind it still wait and replay in order. Your own knockback is never the trigger any more.
+
 ### New in 0.9.48
 - **Blink (new, hidden behind `unlock`).** Chokes the packets you send while enabled, after Vape's Blink. **Direction**: Outgoing Only, or Bi-directional to also hold what the server sends until Blink lets go. **Type**: All (every play packet but keepalive replies, so the server sees one lag spike) or Movement Only (only position packets; attacks and chat still go out from your old position, which anticheats flag). **Breadcrumbs** draws your path from where Blink started, **Spawn Fake** shows a copy of you there, and **Auto Send** lets everything go once **Send Threshold** outgoing packets wait. Turning it off sends everything in order. Checked in game on a vanilla server; not tested against an anticheat.
 - **KnockbackDelay holds what arrives behind your knockback too, as Vape's docs describe.** The velocity packet and every packet after it now wait and replay in order, so the hold looks like a short lag spike. Holding only the velocity let the latency probes behind it through, which is exactly what an anticheat that brackets knockback with those probes checks. Checked in game with a 500 ms hold.

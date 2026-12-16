@@ -58,6 +58,17 @@ class KnockbackDelayMathTest {
     }
 
     @Test
+    void attackWindowCoversOneSecondAfterAnUnusedAttack() {
+        long hit = 5_000_000_000L;
+        assertFalse(KnockbackDelayMath.withinAttackWindow(hit + 1, hit, false));
+        assertTrue(KnockbackDelayMath.withinAttackWindow(hit, hit, true));
+        assertTrue(KnockbackDelayMath.withinAttackWindow(hit + KnockbackDelayMath.ATTACK_WINDOW_NANOS, hit, true));
+        assertFalse(KnockbackDelayMath.withinAttackWindow(hit + KnockbackDelayMath.ATTACK_WINDOW_NANOS + 1, hit, true));
+        assertFalse(KnockbackDelayMath.withinAttackWindow(hit - 1, hit, true));
+        assertEquals(1_000_000_000L, KnockbackDelayMath.ATTACK_WINDOW_NANOS);
+    }
+
+    @Test
     void waterCheckBlocksOnlyWhenEnabledAndInLiquid() {
         assertTrue(KnockbackDelayMath.waterBlocked(true, true));
         assertFalse(KnockbackDelayMath.waterBlocked(false, true));
