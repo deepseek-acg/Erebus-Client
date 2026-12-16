@@ -11,6 +11,30 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** Pure Backtrack timing, ping formula and geometry checks. */
 class BacktrackMathTest {
     @Test
+    void singleHitLeadIsOneTickPerFiftyMsOfHold() {
+        assertEquals(0, BacktrackMath.singleHitLeadTicks(0));
+        assertEquals(1, BacktrackMath.singleHitLeadTicks(50));
+        assertEquals(3, BacktrackMath.singleHitLeadTicks(150));
+        assertEquals(3, BacktrackMath.singleHitLeadTicks(101));
+        assertEquals(6, BacktrackMath.singleHitLeadTicks(300));
+        assertEquals(6, BacktrackMath.singleHitLeadTicks(900)); // capped like the hold
+        assertEquals(0, BacktrackMath.singleHitLeadTicks(Double.NaN));
+    }
+
+    @Test
+    void singleHitWaitsOutHurtImmunityAndTheServersAnswer() {
+        long wait = 200_000_000L;
+        // still immune: wait however long it has been
+        assertFalse(BacktrackMath.singleHitReady(8, 3, true, 1_000_000_000L, wait));
+        // immunity nearly over after a hurt was seen: start
+        assertTrue(BacktrackMath.singleHitReady(3, 3, true, 0, wait));
+        // no hurt seen yet: the damage event may still be coming
+        assertFalse(BacktrackMath.singleHitReady(0, 3, false, wait - 1, wait));
+        // no hurt seen after the wait: the hit did not land, the target is hittable now
+        assertTrue(BacktrackMath.singleHitReady(0, 3, false, wait, wait));
+    }
+
+    @Test
     void unknownPingUsesMaxDelay() {
         assertEquals(200, BacktrackMath.adaptiveDelayMs(-1, 50, 200), 1e-9);
         assertEquals(200, BacktrackMath.adaptiveDelayMs(Double.NaN, 50, 200), 1e-9);

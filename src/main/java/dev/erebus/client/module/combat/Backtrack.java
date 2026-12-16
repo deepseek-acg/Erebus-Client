@@ -23,6 +23,7 @@ import net.minecraft.core.component.DataComponents;
 import net.minecraft.gizmos.GizmoStyle;
 import net.minecraft.gizmos.Gizmos;
 import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.common.ClientboundPingPacket;
 import net.minecraft.network.protocol.game.ClientboundEntityPositionSyncPacket;
 import net.minecraft.network.protocol.game.ClientboundMoveEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundTeleportEntityPacket;
@@ -49,25 +50,37 @@ import java.util.Locale;
 /**
  * Holds the server's position updates about one attacked target so that target stays where it was seen for a moment.
  * This is the client's deliberate packet-stream exception: it holds the original incoming target position packets and
- * replays them, in order, through the game's own client handler. It never builds or changes a packet. Every other
- * incoming packet passes straight through, including the target's motion, its entity data (pose, hitbox, hurt flash)
- * and rotation-only updates; only updates that carry a new position are held. Targets riding a vehicle are skipped,
+ * replays them, in order, through the game's own client handler. It never builds or changes a packet. The server's
+ * latency probes ({@code ClientboundPingPacket}) that arrive behind a held position are held in the same queue and
+ * answered in order when it is replayed. Anticheats that compensate for lag (Grim, Intave and the like) bracket each
+ * position update with such probes and judge a hit against the positions you have not yet confirmed; answering the
+ * probe while its position is still held tells them you already saw the newer position, so a hit on the held one is
+ * rejected as out of reach. Every other incoming packet passes straight through, including the target's motion, its
+ * entity data (pose, hitbox, hurt flash) and rotation-only updates; only updates that carry a new position are held.
+ * Those include the absolute position sync the server sends on every change of the target's on-ground state (each
+ * jump and landing), which the game interpolates to like a move; only a sync far enough away that the game snaps to it
+ * counts as a correction. Targets riding a vehicle are skipped,
  * since their movement comes from vehicle packets instead of their own. As in Vape's docs, updates are held only while
  * the target moves away from you: an update that puts its real hitbox closer than the one on screen releases the hold
  * and applies at once, because the older position would then be the harder one to hit.
  *
- * <p><b>Single-Hit</b> opens a window with a valid attack for Hold milliseconds; that attack itself gets no backtrack
- * benefit. The next attack on the same target is the single held hit: the held updates are replayed immediately and
- * Cooldown starts. If the window runs out first, the updates are replayed and Cooldown starts anyway.
+ * <p><b>Single-Hit</b> arms a window with a valid attack; that attack itself gets no backtrack benefit. A target that was
+ * just hurt takes no damage or knockback until its hurt immunity ends (10 ticks, shown on the client as its hurt
+ * animation), so a window that opened at once would be over before a follow-up hit could count. The window therefore
+ * opens about Hold milliseconds before the immunity ends and stays open for Hold milliseconds after it, so the target is
+ * shown up to Hold milliseconds in the past when the next hit can land. When no hurt follows the attack (it missed or
+ * did no damage) the window opens as soon as the server's answer would have arrived, for Hold milliseconds. The next
+ * attack on the same target is the single held hit: the held updates are replayed right after it is sent and Cooldown
+ * starts. If the window runs out first, the updates are replayed and Cooldown starts anyway.
  *
  * <p><b>Ping-Adaptive</b> keeps the most recently attacked target active for Combat time. Its updates are held for a
  * rolling delay of {@code Max delay - ping / 2}, clamped between Min delay and Max delay; unknown ping uses Max delay.
  * Half the measured round trip is the one-way latency already delaying the view, so high ping needs less extra hold.
  *
- * <p><b>Only when hittable</b> (on by default) keeps the held target at a position the server will accept a hit on.
- * Strict hit checks such as Intave's Hitbox test every attack against the target's real position on the server, which
- * follows the same entity interpolation the client uses, and cancel and flag hits that reach only the older, held
- * position. The module mirrors that real position from the held packets ({@link BacktrackLerp}), starting from the
+ * <p><b>Strict real-position check</b> (off by default) is for servers that test every attack against the target's real
+ * position on the server without compensating for lag. Holding the latency probes makes compensating anticheats accept
+ * hits on the held position, and vanilla accepts any hit within its generous range of the real position, so the check
+ * would only cancel the hits Backtrack is for; it is off unless turned on. The module mirrors that real position from the held packets ({@link BacktrackLerp}), starting from the
  * game's exact interpolation state (position, endpoint and ticks left), and advances it for the current tick before
  * checking a hit. Intave snapshots the target's hitbox when the attack packet arrives, which is that advanced server
  * position, not the older copy from before the tick's interpolation step. The hit test also shrinks the box and
@@ -99,6 +112,8 @@ public final class Backtrack extends Module {
     private static final double HIT_REACH_MARGIN = 0.10;
     /** Most held target updates replayed in one tick, so a stale queue catches up without a large burst. */
     private static final int MAX_REPLAY_PER_TICK = 8;
+    /** Squared distance past which the game snaps to a position sync instead of interpolating (64 blocks). */
+    private static final double SYNC_SNAP_DISTANCE_SQR = 4096.0;
     /** A queue older than this is released as fast as the batch limit allows instead of being held longer. */
     private static final long MAX_QUEUE_AGE_NANOS = BacktrackMath.msToNanos(400);
 
@@ -141,6 +156,13 @@ public final class Backtrack extends Module {
     private int correctionSnapId = -1;
     /** True while replaying held packets through the game's handlers, so they are not held again. */
     private boolean replaying;
+    /** Single-Hit target whose window waits for its hurt immunity to run down, with the attack time. */
+    private LivingEntity armed;
+    private long armedAtNanos;
+    /** The armed target's hurt animation has been seen since the attack, so the attack (or another) hurt it. */
+    private boolean armedSawHurt;
+    /** An armed window that has not opened by then is dropped. */
+    private static final long ARM_TIMEOUT_NANOS = BacktrackMath.msToNanos(1500);
 
     public Backtrack() {
         super("Backtrack", "Holds the server's updates for one attacked target so you can hit where they were a "
@@ -154,12 +176,11 @@ public final class Backtrack extends Module {
                 "Single-Hit", "Single-Hit", "Ping-Adaptive"));
         range = add(new NumberSetting("Range", "How far from your eyes to the target's hitbox a hold may start or "
                 + "continue.", 4.0, 1.0, 8.0, 0.1).unit(" blocks"));
-        requireHittable = add(new BoolSetting("Only when hittable",
-                "Hold the target only while a normal hit on its real position would land: on your crosshair, in "
-                + "the held item's reach and in line of sight. Strict hit checks such as Intave's flag hits that "
-                + "reach only the older position; this releases the hold, snaps the target to its real place and "
-                + "cancels an attack that is still unsafe, with its arm swing, so no packet goes out for the ghost.",
-                true));
+        requireHittable = add(new BoolSetting("Strict real-position check",
+                "Off by default. Hold the target only while a hit on its real server position would also land, and "
+                + "cancel hits that reach only the held position. Only for servers that check hits against the real "
+                + "position without lag compensation: with it on, Backtrack can only help hits you would land anyway.",
+                false));
 
         group("Targets");
         players = add(new BoolSetting("Players", "Treat players as valid targets.", true));
@@ -174,8 +195,8 @@ public final class Backtrack extends Module {
                 true));
 
         group("Single-Hit");
-        hold = add(new NumberSetting("Hold", "How long the attacked target's updates are held for your next hit, "
-                + "capped at 300 ms to keep the target's feedback stream short.",
+        hold = add(new NumberSetting("Hold", "How far in the past the target is shown when your next hit can land. "
+                + "The hold starts this long before the target's hurt immunity ends and lasts this long after it.",
                 150, 50, 300, 10).unit(" ms").visibleWhen(() -> mode.is("Single-Hit")));
         cooldown = add(new NumberSetting("Cooldown", "Wait after a Single-Hit window ends before another can start.",
                 250, 0, 2000, 25).unit(" ms").visibleWhen(() -> mode.is("Single-Hit")));
@@ -294,6 +315,24 @@ public final class Backtrack extends Module {
         return m.holdPacket(packet, listener, System.nanoTime());
     }
 
+    /**
+     * Called at the head of the game's latency probe handler, on the client thread. A probe that arrives while target
+     * positions are held joins the queue behind them, so its answer goes out only once those positions have been
+     * applied. Returns true when the probe was queued and the vanilla handler must be cancelled.
+     */
+    public static boolean tryHoldProbe(ClientboundPingPacket packet, ClientPacketListener listener) {
+        Backtrack m = instance;
+        if (m == null || !m.isEnabled() || m.replaying || mc.player == null || mc.level == null || listener == null
+                || packet == null) {
+            return false;
+        }
+        if (!m.session.active() || m.queue.isEmpty()) return false;
+        if (m.queue.offer(packet, System.nanoTime())) return true;
+        // Queue full: replay what is held, so this probe is still answered after the positions ahead of it.
+        m.flushQueue(listener);
+        return false;
+    }
+
     /** A server position correction for an entity was applied by the game. */
     public static void onTargetCorrectionApplied(int entityId) {
         Backtrack m = instance;
@@ -393,6 +432,7 @@ public final class Backtrack extends Module {
         long now = System.nanoTime();
         ClientPacketListener listener = mc.getConnection();
         normalize(now, listener);
+        tickArmed(now);
         if (!session.active()) return;
         ensureAdvanced();
         LivingEntity target = session.target();
@@ -476,21 +516,73 @@ public final class Backtrack extends Module {
         if (listener == null || mc.player == null || mc.level == null) return;
         normalize(now, listener);
         LivingEntity previous = session.target();
-        BacktrackSession.AttackResult result = session.attack(le, currentMode(), now, effectiveHoldMs(), cooldown.get());
-        if (result.flushOld()) release(listener, previous);
-        if (result.started()) {
-            resetShadow(le);
-            resetReal(le);
-            if (requireHittable.get() && !aimSafe(le)) {
-                // The real position is not on the crosshair or in reach: a hold could only show a ghost the server
-                // will reject, so do not open a window on it.
-                queue.clear();
+        if (currentMode() == BacktrackSession.Mode.SINGLE_HIT && previous != le) {
+            // A new Single-Hit window waits for the target's hurt immunity to run down (tickArmed opens it).
+            if (previous != null) {
+                release(listener, previous);
                 session.clearActive(false, now, cooldown.get());
                 shadow = null;
             }
+            if (now < session.cooldownUntilNanos()) return;
+            if (armed != le) {
+                armed = le;
+                armedAtNanos = now;
+                armedSawHurt = false;
+            }
+            return;
+        }
+        BacktrackSession.AttackResult result = session.attack(le, currentMode(), now, effectiveHoldMs(), cooldown.get());
+        if (result.flushOld()) release(listener, previous);
+        if (result.started()) {
+            startHold(le, now);
         } else if (result.flushOld()) {
             shadow = null;
         }
+    }
+
+    /** A hold on {@code le} has just started: begin tracking it from where the game shows it. */
+    private void startHold(LivingEntity le, long now) {
+        resetShadow(le);
+        resetReal(le);
+        if (requireHittable.get() && !aimSafe(le)) {
+            // The real position is not on the crosshair or in reach: a hold could only show a ghost the server
+            // will reject, so do not open a window on it.
+            queue.clear();
+            session.clearActive(false, now, cooldown.get());
+            shadow = null;
+        }
+    }
+
+    /**
+     * Opens the armed Single-Hit window once the target's hurt immunity is about Hold milliseconds from its end, so
+     * the target is shown in the past when a follow-up hit can count. Without a hurt after the attack it opens once the
+     * server's answer would have arrived.
+     */
+    private void tickArmed(long now) {
+        LivingEntity le = armed;
+        if (le == null) return;
+        if (currentMode() != BacktrackSession.Mode.SINGLE_HIT || session.active() || !validTarget(le) || !inRange(le)
+                || now - armedAtNanos > ARM_TIMEOUT_NANOS) {
+            armed = null;
+            return;
+        }
+        int lead = BacktrackMath.singleHitLeadTicks(effectiveHoldMs());
+        if (le.hurtTime > lead) armedSawHurt = true;
+        if (!BacktrackMath.singleHitReady(le.hurtTime, lead, armedSawHurt, now - armedAtNanos, answerWaitNanos())) {
+            return;
+        }
+        armed = null;
+        double windowMs = armedSawHurt ? effectiveHoldMs() * 2 : effectiveHoldMs();
+        BacktrackSession.AttackResult result = session.attack(le, BacktrackSession.Mode.SINGLE_HIT, now, windowMs,
+                cooldown.get());
+        if (result.started()) startHold(le, now);
+    }
+
+    /** How long the damage event for an attack may take to arrive: the round trip plus a margin, 150..700 ms. */
+    private static long answerWaitNanos() {
+        double ping = Ping.ms();
+        double ms = Double.isNaN(ping) || ping < 0 ? 300 : Math.max(150, Math.min(700, ping + 100));
+        return BacktrackMath.msToNanos(ms);
     }
 
     /** Applies mode switches, deadlines, validity and expired-packet flushes before packets are judged. */
@@ -540,27 +632,21 @@ public final class Backtrack extends Module {
             if (!move.hasPosition() || move.getEntity(mc.level) != target) return false;
             if (shadow == null) resetShadow(target);
             Vec3 endpoint = shadow.decode(move.getXa(), move.getYa(), move.getZa());
-            // Where the game shows the target: the last position it applied, before anything held.
-            Vec3 shown = shownPosition(target);
-            shadow.setBase(endpoint);
-            real.moveTo(endpoint);
-            if (requireHittable.get() && !aimSafe(target)) {
-                handleUnsafe(listener, now);
-                return false;
-            }
-            if (BacktrackMath.realIsCloser(mc.player.getEyePosition(), target.getBbWidth(), target.getBbHeight(),
-                    shown, endpoint)) {
-                // As in Vape, hold only while the target moves away. Coming closer, the held position is the farther
-                // one: catch up now and let this update apply, so the target is shown where it really is.
-                release(listener, target);
-                return false;
-            }
-            return enqueue(packet, listener, now);
+            return holdPosition(packet, target, endpoint, listener, now);
         }
         if (packet instanceof ClientboundEntityPositionSyncPacket sync) {
             if (sync.id() != target.getId()) return false;
-            handleCorrection(listener, now, sync.values().position());
-            return false;
+            Vec3 endpoint = sync.values().position();
+            if (shownPosition(target).distanceToSqr(endpoint) > SYNC_SNAP_DISTANCE_SQR) {
+                // The game snaps to an update this far away instead of interpolating: a real correction.
+                handleCorrection(listener, now, endpoint);
+                return false;
+            }
+            // The server sends an absolute position update every time the target's on-ground state changes, so on
+            // each jump and landing, and the game interpolates to it like any other move. Hold it in order with the
+            // moves; ending the hold on it would end it on every jump.
+            if (shadow == null) resetShadow(target);
+            return holdPosition(packet, target, endpoint, listener, now);
         }
         if (packet instanceof ClientboundTeleportEntityPacket teleport) {
             if (teleport.id() != target.getId()) return false;
@@ -568,6 +654,31 @@ public final class Backtrack extends Module {
             return false;
         }
         return false;
+    }
+
+    /**
+     * Holds a position update for the target that moves it to {@code endpoint}, unless it brings the target closer
+     * (then the queue is replayed and this update applies at once) or, with the strict check on, the real position is
+     * no longer hittable. Returns true when the packet was queued.
+     */
+    private boolean holdPosition(Packet<?> packet, LivingEntity target, Vec3 endpoint, ClientPacketListener listener,
+                                 long now) {
+        // Where the game shows the target: the last position it applied, before anything held.
+        Vec3 shown = shownPosition(target);
+        shadow.setBase(endpoint);
+        real.moveTo(endpoint);
+        if (requireHittable.get() && !aimSafe(target)) {
+            handleUnsafe(listener, now);
+            return false;
+        }
+        if (BacktrackMath.realIsCloser(mc.player.getEyePosition(), target.getBbWidth(), target.getBbHeight(),
+                shown, endpoint)) {
+            // As in Vape, hold only while the target moves away. Coming closer, the held position is the farther
+            // one: catch up now and let this update apply, so the target is shown where it really is.
+            release(listener, target);
+            return false;
+        }
+        return enqueue(packet, listener, now);
     }
 
     /**
@@ -645,6 +756,8 @@ public final class Backtrack extends Module {
         cancelledStamp = Long.MIN_VALUE;
         swingSuppressStamp = Long.MIN_VALUE;
         correctionSnapId = -1;
+        armed = null;
+        armedSawHurt = false;
     }
 
     private void flushAndReset() {
@@ -858,6 +971,10 @@ public final class Backtrack extends Module {
             for (Packet<?> packet : packets) {
                 if (packet instanceof ClientboundMoveEntityPacket move) {
                     listener.handleMoveEntity(move);
+                } else if (packet instanceof ClientboundEntityPositionSyncPacket sync) {
+                    listener.handleEntityPositionSync(sync);
+                } else if (packet instanceof ClientboundPingPacket ping) {
+                    listener.handlePing(ping);
                 }
             }
         } catch (RuntimeException e) {

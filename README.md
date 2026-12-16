@@ -423,7 +423,7 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 | Auto Shield | Combat | Raises your shield before a mace smash or an elytra mace dive lands on you, early enough for the shield's 5-tick raise and your ping, and looks at the attacker the whole time so the shield faces them when they swing. Counts a Lunge spear or an elytra closing fast from out of range. Checks that the shield is really up, pressing the use key again if the game threw it away, and only then turns you. Real use key, hotbar keys and mouse movement. |
 | Hit Select | Combat | Holds back attack clicks that would be wasted: a hit into the hurt window your own last hit opened (the server ignores an equal hit, so the click does nothing) or, on the modern side, an uncharged hit; remembers the window for each opponent; optionally lets them swing first in a new trade or waits for the sprint to come back so the hit is a sprint hit. A held click goes out the moment the hold ends, at the same opponent. Covers your clicks and the other combat modules'. Min charge is hidden on the 1.8 side; there a held click still swings the arm, and the window's edge sets the release with a measured round trip rounded down. |
 | Block Hit | Combat | Hidden until you type `unlock` in the terminal (not listed by `help`). Works the use key around your attacks: on the 1.8 side a sword blocks through the hit, and on 1.21 a shield goes up right after the hit because the game drops attack clicks while an item is in use. Manual/Lag rolls a chance per manual, Auto Clicker or Silent Aura CPS click; Auto pulses while attack is held on a valid target; Predict blocks ahead of a nearby opponent's ready hit using Maximum hurt time and ping; Lag holds the release packet for the set delay so the server keeps blocking. Never clicks attack itself. |
-| Backtrack | Combat | Hidden until you type `unlock` in the terminal (not listed by `help`). Holds the server's incoming position updates for one attacked target so you hit where they were a moment ago. As in Vape's docs, it holds only while the target moves away: an update that brings the target's real hitbox closer than the one on screen ends the hold and applies at once. **Single-Hit** opens a one-hit window with an attack; the next hit on that target flushes it and starts Cooldown. **Ping-Adaptive** keeps a recently attacked target held by a delay of Max delay minus half your ping, clamped between Min delay and Max delay. Holds and replays the game's own position packets in order; never crafts packets. **Only when hittable** (on by default) tracks the target's real server position from the game's exact interpolation state and, whenever your crosshair no longer hits that real hitbox in reach and line of sight, releases and snaps the target to it and cancels an attack that would still be unsafe together with its arm swing, so strict hit checks such as Intave's do not flag or cancel held hits; also flushes on server corrections, teleports, removal, death, respawn or disable. While a hold is active, draws a marker and label at the target's real server position. |
+| Backtrack | Combat | Hidden until you type `unlock` in the terminal (not listed by `help`). Holds the server's incoming position updates for one attacked target (including the update sent on each jump and landing) so you hit where they were a moment ago. As in Vape's docs, it holds only while the target moves away: an update that brings the target's real hitbox closer than the one on screen ends the hold and applies at once. The server's latency probes that arrive behind a held position wait with it and are answered in order, so anticheats that compensate for lag judge your hit against the position you were shown. **Single-Hit** opens its window about **Hold** before the target's hurt immunity ends (a target can't take damage again until about 500 ms after a hit), so the next hit that can count sees the target in the past; that hit flushes the window and starts Cooldown. **Ping-Adaptive** keeps a recently attacked target held by a delay of Max delay minus half your ping, clamped between Min delay and Max delay. Holds and replays the game's own packets in order; never crafts packets. **Strict real-position check** (off by default) only holds while your crosshair also hits the target's real server position and cancels hits that reach only the held one, for servers that check the real position without lag compensation. Flushes on server corrections, teleports, removal, death, respawn or disable. While a hold is active, draws a marker and label at the target's real server position. |
 | FakeLag | Combat | Hidden until you type `unlock` in the terminal (not listed by `help`). Simulates lag by delaying outgoing play packets and latency replies. **Mode**: **Latency** waits the set **Delay** on every delayed packet; **Dynamic** asks for the full Delay while a visible player (not creative) or hostile mob is outside reach (with a 0.25-block margin) and inside 8 blocks; **Repel** scales the delay from 0 at 8 blocks up to the full Delay just outside reach and can add **Transmission Offset** jitter (a new random target every 300 ms). The delay moves slowly (at most 10 ms up and 25 ms down per tick) and each packet leaves at its exact due time, so packets keep about 50 ms spacing and an attack stays in the ordered stream; Dynamic and Repel ramp down instead of flushing. After a teleport, respawn, forced rotation or large move resets the gate, the delay restarts from zero and ramps up again, so no movement gap opens. Keepalive, pong, cookie and resource-pack replies are delayed with the stream so measured latency matches the delay, and queued replies survive a teleport, respawn or reset. Teleport acceptance, client commands and common/login/configuration packets always pass. Gameplay packets leave in order and are dropped on teleport, respawn or disconnect; a teleport drops them before the game answers it, so the position that confirms the teleport always goes out. The Vape docs do not give Dynamic/Repel formulas, offset units, ranges or defaults; those are Erebus choices here. FakeLag raises measured ping while it is delaying, which changes the value Backtrack's Ping-Adaptive mode reads. Not tested in game here. |
 | KnockbackDelay | Combat | Hidden until you type `unlock` in the terminal (not listed by `help`). Delays the knockback your hits deal to the opponent, so they stay where they were for a moment instead of flying away at once. It starts when the server confirms your hit on the target you just attacked (its damage event naming you, within 1000 ms of the attack), if the **Chance** roll passes, the cooldown has passed and the target is still in view and within 5 blocks (90° field of view). The hold lasts **Ground Delay** (the target was on the ground for at least 3 ticks) or **Air Delay**: 0–3000 ms, 250 ms by default. It doesn't wait for the target's velocity packet: when a player is hit, vanilla sends the knockback velocity only to that player, so the attacker never receives it. As in Vape's docs, the trigger and every packet that arrives behind it wait and are replayed in arrival order, so the hold looks like a short lag spike and the target's knockback movement never lands before the hit. The opponent's knockback movement reaches you about their ping after the hit, so a delay shorter than that shows little. For the delay, everything you see (your own knockback too) is that far behind the server, which judges your hits against the opponent's real position. One hold per hit; a hit within 475 ms of the last delayed one passes straight through. The module list shows **holding** during a hold, otherwise how many hits it has delayed since you turned it on. **Water Check** skips holds while you or the target are in a liquid and ends an active one when you enter one. A login, respawn or configuration switch replays the queue first; a disconnect drops it. Keepalives are answered on the network thread and never wait. |
 | Hit Flick | Combat | Hidden until you type `unlock` in the terminal (not listed by `help`). Flicks off and back onto a target during an attack to alter the knockback angle: starts from your own click on a valid target and from Silent Aura when it is ready to click with the target under the crosshair. Uses real simulated mouse movement and the game's attack key; the flicked view is kept for the tick whose movement packet carries it, the return finishes inside one frame, and the attack packet leaves before the returned-rotation movement packet so the server throws the hit along the flicked yaw. No outgoing packet is ever held; Blink is kept only as a legacy setting. Has target filters, angle, chance, delay, random offset, strafe invert, Select hits, Blink and item limits. |
@@ -2711,10 +2711,16 @@ holds and replays the server's own position packets about that target and never 
   prints a responsibility notice, and unlocks every hidden module for the current game session. Type it again after a
   restart. Saved settings and keybinds stay in the config while a module is hidden.
 
-- **Mode.** **Single-Hit** (default) opens a window with a valid attack for **Hold** (default 150 ms, 50–300) and holds
-  the target's future updates. That attack gets no backtrack itself; the next attack on the same target is the single
-  held hit, and it replays the held updates at once and starts **Cooldown** (default 250 ms, 0–2000). If the window
-  expires first, the updates replay and Cooldown starts anyway. **Ping-Adaptive** keeps the most recently attacked
+- **Mode.** **Single-Hit** (default) arms a window with a valid attack. That attack gets no backtrack itself. A target
+  that was just hurt takes no damage or knockback until its hurt immunity ends, about 500 ms (10 ticks) after the hit,
+  which the client sees as its hurt animation running out. So the window opens when about **Hold** (default 150 ms,
+  50–300) of that animation is left and stays open for Hold after it: the target's updates are held from then, and
+  when the next hit can count, the target is shown up to Hold in the past. If no hurt follows the attack (it missed or
+  did no damage), the window opens once the server's answer would have arrived (your ping plus 100 ms, 150–700 ms) and
+  lasts Hold. The next attack on the same target is the single held hit: it replays the held updates right after it is
+  sent and starts **Cooldown** (default 250 ms, 0–2000). If the window expires first, the updates replay and Cooldown
+  starts anyway. (Before 0.9.50 the window opened at once and closed within 300 ms, inside the target's hurt
+  immunity, so the held hit could never deal damage.) **Ping-Adaptive** keeps the most recently attacked
   target tracked for **Combat time** (default 1000 ms, 100–5000) and replays its updates once they are older than a
   rolling delay.
 - **Ping-Adaptive delay.** **Max delay** (default 200 ms, 50–300) minus half your measured round trip, clamped between
@@ -2725,40 +2731,40 @@ holds and replays the server's own position packets about that target and never 
   at which a hold can start or continue. Target filters: Players, Mobs, Animals, Ignore invisible, Friends, Ignore
   teammates, Ignore creative and Ignore bots. Targets riding a vehicle are skipped, because their movement comes from
   vehicle packets instead of their own.
-- **What is held.** Only the active target's movement updates that carry a new position (`ClientboundMoveEntityPacket`
-  with a position). Its rotation-only updates, its motion (`ClientboundSetEntityMotionPacket`), its entity data
+- **What is held.** Only the active target's updates that carry a new position: `ClientboundMoveEntityPacket` with a
+  position, and `ClientboundEntityPositionSyncPacket`, the absolute update the server sends every time the target's
+  on-ground state changes (each jump and each landing) and that the game interpolates to like any other move. Before
+  0.9.50 that sync was treated as a correction and ended the hold, so against a player who jumps Backtrack held
+  almost nothing. Its rotation-only updates, its motion (`ClientboundSetEntityMotionPacket`), its entity data
   (`ClientboundSetEntityDataPacket`: pose, hitbox, hurt flash) and every packet about anything else pass straight
   through, so the server's hitbox and the one on screen stay the same. Held packets are replayed in arrival order
   through the game's own `ClientPacketListener` handlers on the client thread.
+- **Latency probes wait with the held positions.** A latency probe (`ClientboundPingPacket`) that arrives while target
+  positions are held joins the queue behind them and is answered only when they are replayed. Anticheats that
+  compensate for lag (Grim, Intave and the like) send such probes around position updates and judge a hit against the
+  positions you have not confirmed yet. Before 0.9.50 the probes were answered at once, which told them you had
+  already seen the newer position, so hits on the held position were rejected as out of reach. Probes are held only
+  behind a held position, never on their own. A vanilla server sends no probes; it accepts a hit when the real target
+  is within the item's reach plus a 3-block allowance.
 - **Only while moving away.** As in Vape's docs, updates are held only while the target moves away from you. When an
   update would put the target's real hitbox more than 0.01 blocks closer to your eyes than the one on screen, the held
-  updates replay, the target snaps to its real place (with Only when hittable on) and that update applies at once: the
+  updates replay, the target snaps to its real place (with Strict real-position check on) and that update applies at once: the
   older, farther position would only be harder to hit.
-- **Only when hittable** (on by default) keeps the displayed target at a position the server will accept a hit on. The
-  module tracks the target's real position on the server the way the game and strict hit checks interpolate it (each
-  position update is reached in three ticks, starting from the entity's exact interpolation state: position, endpoint
-  and steps left) and checks that your crosshair ray still hits that real hitbox inside reach (the item's own attack
-  range for spears, less a 0.10-block margin) with no block in front of it, requiring the ray to pass inside the box
-  shrunk by 0.02 blocks on each side and at both the current and next interpolation step while the mirror is still
-  interpolating. Intave snapshots the target's hitbox when an attack packet arrives, which is the server-tracked
-  position after the current tick's interpolation step, so that is the tracked position checked. It checks on every tick, on every held position update and again right before an attack packet is sent. If
-  the check fails, the held updates replay at once, the target snaps to its real position (its running interpolation
-  is restarted from there with the steps left, so it cannot drift past the real spot) and an attack that was about
-  to go out is cancelled together with its arm swing, so no attack or swing packet goes out for the ghost. Single-Hit
-  also ends its window and starts Cooldown, while Ping-Adaptive keeps tracking and holds again once your crosshair
-  covers the real target. A held hit therefore only goes out when the server's check will accept it. This stops
-  strict hit checks such as Intave's Hitbox (AttackRaytrace) from flagging held hits and cancelling them (cancelled
-  hits show up as hits that do not register), and stops Intave's Killaura "missed attack packet" check from flagging
-  a swing with no attack. Intave tests every attack against the target's real server position and drops hits that
-  reach only the older, held position. A held hit that passes still uses the older position, for example on a target
-  moving along your line of sight toward you inside reach. Because the held position is only accepted where it also
-  hits the real target, it adds no reach against such a check; turn the option off to hold the older position for the
-  whole window or delay, for servers without that check, where strict anticheats may flag or cancel hits on the
-  older position.
-- **Early flushes and cleanup.** An absolute server correction for the target (`ClientboundEntityPositionSyncPacket`
-  or `ClientboundTeleportEntityPacket`) replays the queue and passes through; the real position resets to the
-  correction and, with Only when hittable on, the target snaps to its real position right after the game applies the
-  correction. Target removal drops the queued packets; your own teleport replays them and resets
+- **Strict real-position check** (off by default; it replaced **Only when hittable**, which was on by default) holds
+  the target only while your crosshair also hits its real server position and cancels attacks that reach only the held
+  one. The module tracks the target's real position on the server the way the game interpolates it (each position
+  update is reached in three ticks, starting from the entity's exact interpolation state) and checks that your
+  crosshair ray hits that real hitbox inside reach (the item's own attack range for spears, less a 0.10-block margin)
+  with no block in front of it, on every tick, on every held position update and right before an attack is sent. If
+  the check fails, the held updates replay, the target snaps to its real position, and an attack about to go out is
+  cancelled together with its arm swing. With the check on, Backtrack can only help hits that would land on the real
+  position anyway, so it is meant only for servers that test hits against the real position without compensating for
+  lag. With it off, hits on the held position go out; lag-compensating anticheats accept them because the probes wait
+  with the held positions, and vanilla accepts them within its range allowance.
+- **Early flushes and cleanup.** An absolute server correction for the target (`ClientboundTeleportEntityPacket`, or a
+  position sync more than 64 blocks away, which the game snaps to) replays the queue and passes through; the real position resets to the
+  correction and, with Strict real-position check on, the target snaps to its real position right after the game
+  applies the correction. Target removal drops the queued packets; your own teleport replays them and resets
   tracking; respawn, login, death, mode change and turning the module off replay or drop the queue and clear the
   state. Switching the target replays the old target's queue first. The queue is capped at 32 packets, holds and
   Ping-Adaptive delays are capped at 300 ms, and a queue older than 400 ms is released at most 8 packets per tick.
@@ -2769,9 +2775,8 @@ holds and replays the server's own position packets about that target and never 
   change packet holding or hit logic.
 - **Timing and limits.** Expiry is checked on client ticks and when a packet arrives, so a hold can last up to about
   one extra client tick longer than its set time. The hold changes only what your client sees and clicks on; it does
-  not rewind the target on the server. With Only when hittable on, held hits go out only while the real target is
-  still on your crosshair in reach and line of sight, so the hold mainly helps while the target moves along your line
-  of sight; with it off, hits can reach the older position but strict servers or anticheats may reject or flag them.
+  not rewind the target on the server. A server without lag compensation that checks hits strictly against the real
+  position can still reject a hit on the held position; turn on Strict real-position check there.
 
 ## Block Hit
 
@@ -2812,6 +2817,11 @@ movement and the game's own attack key.
   no outgoing packet ever held. The return aims one tick ahead of the target's
   movement; if the game's own crosshair is not on the target at that first return tick, the flick is dropped   instead of sending a late attack. The away turn uses a slower profile, and a flick away that takes more than 12 ticks,
   or a return that is not ready when the attack tick starts, aborts and puts the camera back.
+- **A dropped flick gives your click back.** A flick started from your own click takes that click. If the flick is
+  dropped before its attack goes out (return missed, target off the crosshair, Hit Select, timeout), the click is
+  given back on the next tick as a plain attack without a flick, provided the target is under the crosshair again and
+  nothing else holds the hands; otherwise nothing is sent, so it never swings at air. Before 0.9.50 a dropped flick
+  cost the hit entirely. A flick started for Silent Aura gives nothing back, since Silent Aura clicks again itself.
 - **Target filters.** Players, Mobs, Animals, Ignore invisible, Ignore naked, Ignore behind walls, plus Friends,
   Ignore teammates, Ignore creative and Ignore bots. **Select hits** (on by default) only flicks when the target is
   vulnerable: `hurtTime <= pingTicks + 1`.

@@ -38,6 +38,28 @@ public final class BacktrackMath {
         return Math.max(low, Math.min(high, high - pingMs / 2.0));
     }
 
+    /**
+     * Ticks of the target's hurt animation left when a Single-Hit window should start: one per 50 ms of Hold, rounded
+     * up. A target cannot take damage or knockback again until its hurt immunity ends, which the client sees as its
+     * hurt animation (10 ticks) running out; starting the hold this many ticks earlier means the target is shown about
+     * Hold milliseconds in the past at the moment a follow-up hit can count.
+     */
+    public static int singleHitLeadTicks(double holdMs) {
+        if (!(holdMs > 0)) return 0;
+        return (int) Math.ceil(Math.min(holdMs, MAX_HOLD_MS) / 50.0);
+    }
+
+    /**
+     * Whether an armed Single-Hit window should start now. While the target's hurt animation has more than
+     * {@code leadTicks} left it is still immune: wait. Otherwise start, unless no hurt has been seen since the attack
+     * and the server's answer (the damage event that starts the animation) may still be on its way.
+     */
+    public static boolean singleHitReady(int hurtTime, int leadTicks, boolean sawHurt, long sinceAttackNanos,
+                                         long answerWaitNanos) {
+        if (hurtTime > leadTicks) return false;
+        return sawHurt || sinceAttackNanos >= answerWaitNanos;
+    }
+
     /** Milliseconds to nanoseconds, rounded; zero for a negative or NaN value. */
     public static long msToNanos(double ms) {
         if (!(ms > 0)) return 0;

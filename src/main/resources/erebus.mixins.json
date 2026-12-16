@@ -33,6 +33,7 @@
     "ActivityPacketsMixin",
     "AttackMixin",
     "BacktrackPacketsMixin",
+    "BacktrackProbeMixin",
     "InboundPacketTaskMixin",
     "PickItemMixin",
     "LocalPlayerSwingMixin",
