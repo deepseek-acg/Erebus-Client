@@ -2,7 +2,7 @@ Erebus for Minecraft **1.21.11** (Fabric).
 
 **Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11. Requires Fabric Loader 0.20+ and Java 21. Open the dashboard with Right Shift.
 
-### Next
+### Fixed in 0.9.51
 - **FakeLag Dynamic now wins the first hit instead of only delaying it.** Before, your attack waited in the same queue as your movement. The server checks a hit from the position it has for you, so a delayed attack landed just as the opponent saw you come into range, and 400 ms of lag gave you nothing. Three changes:
   - **Release on attack** (new, on): your attack first sends everything waiting, then goes out itself. The server sees you step into range and hit at once, before the opponent sees you arrive. Until that attack the delay is kept inside reach instead of draining away.
   - **Release when hit** (new, on): taking damage sends the queue, so the opponent sees your knockback at once instead of you still standing in their reach.
