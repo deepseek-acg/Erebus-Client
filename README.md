@@ -19,6 +19,11 @@ It has a dashboard with an editable theme, a HUD with a drag-and-drop editor, it
 The mod jar is written to `build/libs/erebus-<version>.jar`. Drop it into your `mods` folder
 alongside Fabric API.
 
+Every push to a `claude/` development branch also builds a test jar on GitHub Actions (the **Test build**
+workflow, which can also be run by hand). Open the run in the Actions tab and download the jar under
+**Artifacts** while logged in; artifacts are kept for 14 days. A test jar's version is `<version>-test-<commit>`,
+and the workflow never creates a release.
+
 To start a development client:
 
 ```bash
