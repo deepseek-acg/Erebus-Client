@@ -64,12 +64,12 @@ import java.util.Locale;
  * the target moves away from you: an update that puts its real hitbox closer than the one on screen releases the hold
  * and applies at once, because the older position would then be the harder one to hit.
  *
- * <p><b>Single-Hit</b> arms a window with a valid attack; that attack itself gets no backtrack benefit. A target that was
- * just hurt takes no damage or knockback until its hurt immunity ends (10 ticks, shown on the client as its hurt
+ * <p><b>Single-Hit</b> arms a window with a valid attack; that attack itself gets no backtrack benefit. A target that
+ * was just hurt takes no damage or knockback until its hurt immunity ends (10 ticks, shown on the client as its hurt
  * animation), so a window that opened at once would be over before a follow-up hit could count. The window therefore
- * opens about Hold milliseconds before the immunity ends and stays open for Hold milliseconds after it, so the target is
- * shown up to Hold milliseconds in the past when the next hit can land. When no hurt follows the attack (it missed or
- * did no damage) the window opens as soon as the server's answer would have arrived, for Hold milliseconds. The next
+ * opens about Hold milliseconds before the immunity ends and stays open for Hold milliseconds after it, so the target
+ * is shown up to Hold milliseconds in the past when the next hit can land. When no hurt follows the attack (it missed
+ * or did no damage) the window opens as soon as the server's answer would have arrived, for Hold milliseconds. The next
  * attack on the same target is the single held hit: the held updates are replayed right after it is sent and Cooldown
  * starts. If the window runs out first, the updates are replayed and Cooldown starts anyway.
  *
@@ -80,15 +80,16 @@ import java.util.Locale;
  * <p><b>Strict real-position check</b> (off by default) is for servers that test every attack against the target's real
  * position on the server without compensating for lag. Holding the latency probes makes compensating anticheats accept
  * hits on the held position, and vanilla accepts any hit within its generous range of the real position, so the check
- * would only cancel the hits Backtrack is for; it is off unless turned on. The module mirrors that real position from the held packets ({@link BacktrackLerp}), starting from the
- * game's exact interpolation state (position, endpoint and ticks left), and advances it for the current tick before
- * checking a hit. Intave snapshots the target's hitbox when the attack packet arrives, which is that advanced server
- * position, not the older copy from before the tick's interpolation step. The hit test also shrinks the box and
- * shortens reach by small safety margins, and holds and delays are capped at {@link BacktrackMath#MAX_HOLD_MS}. As
- * soon as the player's crosshair no longer hits that real hitbox within reach and line of sight, it replays the hold
- * and snaps the target to its real place. An attack that is still unsafe right before it would be sent is cancelled
- * together with its arm swing, so neither an attack nor a swing packet goes out for a ghost the server would reject.
- * With the option off the hold is kept regardless, which servers without that check may accept.
+ * would only cancel the hits Backtrack is for; it is off unless turned on. With it on, the module mirrors the real
+ * position from the held packets ({@link BacktrackLerp}), starting from the game's exact interpolation state (position,
+ * endpoint and ticks left), and advances it for the current tick before checking a hit. Intave snapshots the target's
+ * hitbox when the attack packet arrives, which is that advanced server position, not the older copy from before the
+ * tick's interpolation step. The hit test also shrinks the box and shortens reach by small safety margins, and holds
+ * and delays are capped at {@link BacktrackMath#MAX_HOLD_MS}. As soon as the player's crosshair no longer hits that
+ * real hitbox within reach and line of sight, it replays the hold and snaps the target to its real place. An attack
+ * that is still unsafe right before it would be sent is cancelled together with its arm swing, so neither an attack nor
+ * a swing packet goes out for a ghost the server would reject. With the option off the hold is kept regardless, which
+ * servers without that check may accept.
  *
  * <p>Server position corrections, target removal, your own teleport, death, respawn, login, mode change and disable
  * flush or drop the hold. Flushes happen on client ticks or when a packet arrives, so a hold can last up to about one
@@ -531,7 +532,8 @@ public final class Backtrack extends Module {
             }
             return;
         }
-        BacktrackSession.AttackResult result = session.attack(le, currentMode(), now, effectiveHoldMs(), cooldown.get());
+        BacktrackSession.AttackResult result =
+            session.attack(le, currentMode(), now, effectiveHoldMs(), cooldown.get());
         if (result.flushOld()) release(listener, previous);
         if (result.started()) {
             startHold(le, now);
