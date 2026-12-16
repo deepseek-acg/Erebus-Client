@@ -19,7 +19,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * out, so each runs once, on the game thread (on the network thread the handler hands the packet over by throwing
  * instead). Also clears queued play packets when the server starts a configuration switch, before the client
  * acknowledges it, so old play packets cannot go out under the new protocol state; that reset only touches the
- * synchronized packet gate, so it is safe on either thread.
+ * synchronized packet gate, so it is safe on either thread. A teleport clears them just before the handler replies to it.
  */
 @Mixin(ClientPacketListener.class)
 public abstract class CrystalPacketsMixin {
@@ -37,7 +37,14 @@ public abstract class CrystalPacketsMixin {
     private void erebus$movePlayer(ClientboundPlayerPositionPacket packet, CallbackInfo ci) {
         CrystalEvents.teleported();
         dev.erebus.client.module.movement.AutoClutch.teleported();
-        // held gameplay describes the place we were just moved from: drop it, but keep queued protocol replies
+    }
+
+    @Inject(method = "handleMovePlayer", at = @At(value = "INVOKE", ordinal = 0,
+            target = "Lnet/minecraft/network/Connection;send(Lnet/minecraft/network/protocol/Packet;)V"))
+    private void erebus$beforeTeleportReply(ClientboundPlayerPositionPacket packet, CallbackInfo ci) {
+        // held gameplay describes the place we were just moved from: drop it (keeping protocol replies) before the
+        // handler sends the teleport acceptance and the position that confirms it. Done on the way out instead, the
+        // reset would also drop that confirming position whenever a hold or delay had queued it.
         dev.erebus.client.input.PacketGate.resetPreservingReplies();
     }
 
