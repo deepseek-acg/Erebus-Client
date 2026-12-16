@@ -2,7 +2,7 @@ Erebus for Minecraft **1.21.11** (Fabric).
 
 **Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11. Requires Fabric Loader 0.20+ and Java 21. Open the dashboard with Right Shift.
 
-### Next
+### Fixed in 0.9.47
 - **A teleport no longer drops the position that confirms it while FakeLag or a hold is queuing packets.** The gate reset for a teleport ran after the game's reply, so it also dropped the confirming position packet whenever FakeLag had delayed it. The reset now runs just before the game sends the teleport acceptance and that position. Checked in game with FakeLag at 100 ms over six teleports: before the fix every confirming position was dropped, after it none were; only older moves from the previous spot are dropped.
 - **Block Hit's Lag delay description** now says what it holds: use and item action packets, not attacks.
 
