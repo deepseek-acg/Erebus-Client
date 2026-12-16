@@ -2,7 +2,7 @@ Erebus for Minecraft **1.21.11** (Fabric).
 
 **Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11. Requires Fabric Loader 0.20+ and Java 21. Open the dashboard with Right Shift.
 
-### Next
+### Changed in 0.9.49
 - **KnockbackDelay now delays the knockback you deal, not the knockback you take.** It starts when the server's velocity packet for the target you just hit arrives (within 1000 ms of your attack, one hold per hit), so the opponent stays in place for Air Delay or Ground Delay before flying away. Air or Ground now follows the target's footing, and Water Check skips holds while you or the target are in a liquid. That packet and everything behind it still wait and replay in order. Your own knockback is never the trigger any more.
 
 ### New in 0.9.48
