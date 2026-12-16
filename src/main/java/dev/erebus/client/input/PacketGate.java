@@ -269,6 +269,22 @@ public final class PacketGate {
         }
     }
 
+    /**
+     * Makes every queued packet due now and sends them in order, unless a full hold still blocks the queue (then
+     * they leave as soon as it ends). Action-held packets keep waiting for their hold. FakeLag's Dynamic mode uses
+     * this to let its delayed stream go at once, so the attack that follows reaches the server right behind the
+     * movement that puts you in range.
+     */
+    public static void releaseDelayed() {
+        synchronized (LOCK) {
+            if (queue.isEmpty()) return;
+            long now = clock.getAsLong();
+            accelerateLocked(now);
+            flushDue(now);
+            scheduleLocked(now);
+        }
+    }
+
     /** Drops holds, queued packets and delay sources without sending anything. */
     public static void reset() {
         synchronized (LOCK) {

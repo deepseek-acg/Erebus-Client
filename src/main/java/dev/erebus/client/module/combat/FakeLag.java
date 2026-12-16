@@ -4,6 +4,7 @@ import dev.erebus.client.input.PacketGate;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
 import dev.erebus.client.module.combat.fakelag.FakeLagMath;
+import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.ModeSetting;
 import dev.erebus.client.setting.NumberSetting;
 import net.minecraft.world.entity.Entity;
@@ -22,21 +23,32 @@ import java.util.function.LongSupplier;
  * Repel's delay less steady.
  *
  * <p>The docs do not publish Dynamic or Repel's formulas, the offset scale or any defaults, so those are Erebus
- * choices: Dynamic asks for the full Delay while a visible player or hostile mob is outside reach (with a 0.25-block
- * margin) and inside 8 blocks; Repel scales the delay from 0 at 8 blocks up to the full Delay just outside reach and
- * adds symmetric jitter of up to Transmission Offset milliseconds around that delay. A new jitter target is picked
- * every 300 ms. Latency is constant. FakeLag never reads {@code Ping.ms()} because its own delay changes that
- * measurement.
+ * choices. Dynamic asks for the full Delay while a visible player or hostile mob is outside reach (with a 0.25-block
+ * margin) and inside 8 blocks, unless you are moving away from it; Repel scales the delay from 0 at 8 blocks up to the
+ * full Delay just outside reach and adds symmetric jitter of up to Transmission Offset milliseconds around that delay.
+ * A new jitter target is picked every 300 ms. Latency is constant. FakeLag never reads {@code Ping.ms()} because its
+ * own delay changes that measurement.
+ *
+ * <p>Dynamic is built for the first hit. While you close in, the opponent sees you where you were Delay ago, farther
+ * away. That is only an edge if your attack does not wait in the same queue: the server checks a hit from your
+ * server-side position, so a queued attack reaches it exactly when the opponent also sees you in range, and the
+ * delay buys nothing. So with <b>Release on attack</b>, your attack first sends the whole queue at once, and the
+ * attack follows it: the server sees you step into range and hit in the same moment, about Delay before the opponent
+ * sees you arrive. Inside reach the delay is kept, not drained, until that attack. <b>Release when hit</b> does the
+ * same when you take damage, so the opponent sees your knockback at once instead of a target left standing in reach
+ * for another hit. Moving away from the target, lag would leave the server with your older, closer position, so
+ * Dynamic adds none then. Dynamic's delay rises by up to 50 ms per tick (a longer gap, never a burst), so it is built
+ * up before the opponent is in reach. A release sends what was queued in one burst; strict anticheats may notice it.
  *
  * <p>The delay lives in the shared {@link PacketGate} alongside Blink and Block Hit's Lag. Play packets stay in one
- * ordered stream: the delay rises by at most 10 ms and falls by at most 25 ms per client tick, so delivery keeps
- * roughly 50 ms spacing instead of stalling and bursting, and an attack stays in the stream. Keepalive, pong, cookie
- * and resource-pack replies are delayed with the rest of the stream, so the latency the server measures matches the
- * delay; queued replies are kept when a teleport or respawn clears old gameplay packets. Login, configuration,
- * teleport acceptance and client commands pass straight through. The gate releases each packet at its exact due time
- * (the client tick is only a fallback), so one tick of spacing stays one tick. When a teleport or respawn resets the
- * gate and drops the queue, the delay restarts from zero and ramps up again, so new movement is not held behind the
- * old delay and no long gap opens.
+ * ordered stream: the delay rises by at most 10 ms (50 ms for Dynamic) and falls by at most 25 ms per client tick, so
+ * delivery keeps roughly 50 ms spacing instead of stalling and bursting, and an attack stays in the stream unless
+ * Dynamic releases it. Keepalive, pong, cookie and resource-pack replies are delayed with the rest of the stream, so
+ * the latency the server measures matches the delay; queued replies are kept when a teleport or respawn clears old
+ * gameplay packets. Login, configuration, teleport acceptance and client commands pass straight through. The gate
+ * releases each packet at its exact due time (the client tick is only a fallback), so one tick of spacing stays one
+ * tick. When a teleport or respawn resets the gate and drops the queue, the delay restarts from zero and ramps up
+ * again, so new movement is not held behind the old delay and no long gap opens.
  *
  * <p>FakeLag is hidden until the hidden terminal command <code>unlock</code> unlocks hidden modules for the current
  * session. That command prints a responsibility notice and is not listed by <code>help</code> or Tab completion.
@@ -49,6 +61,8 @@ public final class FakeLag extends Module {
     private final ModeSetting mode;
     private final NumberSetting delay;
     private final NumberSetting transmissionOffset;
+    private final BoolSetting releaseOnAttack;
+    private final BoolSetting releaseWhenHit;
 
     /** Delay currently applied to packets, moved toward the target one tick at a time. */
     private volatile double currentDelayMs;
@@ -60,20 +74,26 @@ public final class FakeLag extends Module {
     private boolean jitterPicked;
     /** Last gate reset generation this module saw, to restart from zero after the gate drops the queue. */
     private long lastResetGeneration;
+    /** Your hurt animation counter last tick, to notice a new hit on you. Client thread only. */
+    private int lastHurtTime;
+    /** Releases since enabling, for the module list. Client thread only. */
+    private int releases;
 
     private final LongSupplier nextDelay = () -> currentDelayNanos;
 
     public FakeLag() {
         super("FakeLag", "Simulates lag by adding a smooth delay to outgoing play packets and latency replies. "
-                + "Latency adds a constant delay; Dynamic delays while a target is in combat outside reach; Repel "
+                + "Latency adds a constant delay; Dynamic lags while you close in on a target and lets go when you "
+                + "attack, so your hit lands before they see you arrive; Repel "
                 + "scales the delay to keep an opponent away and adds slowly drifting Transmission Offset jitter.",
                 Category.COMBAT);
         instance = this;
         hide();
         group("General");
         mode = add(new ModeSetting("Mode", "How packets are delayed. Latency: a constant delay. Dynamic: the full "
-                + "delay while a target is in combat outside your reach. Repel: delay grows as a target gets closer "
-                + "outside your reach, with slowly drifting Transmission Offset jitter.", "Latency",
+                + "delay while you close in on a target outside your reach, released when you attack. Repel: delay "
+                + "grows as a target gets closer outside your reach, with slowly drifting Transmission Offset jitter.",
+                "Latency",
                 "Latency", "Dynamic", "Repel"));
         delay = add(new NumberSetting("Delay", "How long (in milliseconds) to wait before sending a delayed packet.",
                 100, 0, 1000, 10).unit(" ms"));
@@ -82,11 +102,42 @@ public final class FakeLag extends Module {
                 + "so timing varies without bursts. The Vape docs list this under Repel and give no unit; "
                 + "milliseconds is an Erebus choice.", 20, 0, 200, 5).unit(" ms")
                 .visibleWhen(() -> mode.is("Repel")));
+        releaseOnAttack = add(new BoolSetting("Release on attack", "Dynamic: your attack first sends everything "
+                + "waiting, then goes out itself, so the server sees you step into range and hit at once, before the "
+                + "opponent sees you arrive. The delay is kept inside reach until then. Off: the attack waits in line "
+                + "like everything else, which gives the opponent the same timing as you.", true)
+                .visibleWhen(() -> mode.is("Dynamic")));
+        releaseWhenHit = add(new BoolSetting("Release when hit", "Dynamic: taking damage sends everything waiting, "
+                + "so the opponent sees your knockback at once instead of you still standing in their reach.", true)
+                .visibleWhen(() -> mode.is("Dynamic")));
+    }
+
+    /**
+     * Called right before your attack packet is sent. With Dynamic and Release on attack, it sends everything FakeLag
+     * was delaying and drops the delay to zero, so the attack goes out straight behind your latest position instead
+     * of Delay later.
+     */
+    public static void beforeAttack(Player player) {
+        FakeLag m = instance;
+        if (m == null || !m.isEnabled() || player == null || player != m.mc.player) return;
+        if (m.mode.is("Dynamic") && m.releaseOnAttack.get()) m.releaseQueue();
+    }
+
+    /** Sends the delayed stream at once and restarts Dynamic's delay from zero. Client thread only. */
+    private void releaseQueue() {
+        boolean wasDelaying = currentDelayNanos > 0;
+        currentDelayMs = 0;
+        currentDelayNanos = 0;
+        if (PacketGate.pending() == 0 && !wasDelaying) return;
+        PacketGate.releaseDelayed();
+        if (wasDelaying) releases++;
     }
 
     @Override
     protected void onEnable() {
         jitterPicked = false;
+        releases = 0;
+        lastHurtTime = mc.player == null ? 0 : mc.player.hurtTime;
         // Start from zero so enabling never holds new movement behind a delay left from an earlier run.
         currentDelayMs = 0;
         currentDelayNanos = 0;
@@ -110,6 +161,9 @@ public final class FakeLag extends Module {
     @Override
     public String suffix() {
         if (mode.is("Latency")) return String.format(Locale.ROOT, "Latency %.0f ms", delay.get());
+        if (mode.is("Dynamic") && currentDelayMs < 1.0 && releases > 0) {
+            return String.format(Locale.ROOT, "Dynamic off, %d released", releases);
+        }
         return currentDelayMs >= 1.0 ? String.format(Locale.ROOT, "%s %.0f ms", mode.get(), currentDelayMs)
                 : mode.get() + " off";
     }
@@ -133,15 +187,26 @@ public final class FakeLag extends Module {
             currentDelayNanos = 0;
             jitterPicked = false;
         }
+        int hurtTime = mc.player.hurtTime;
+        boolean newHit = hurtTime > lastHurtTime;
+        lastHurtTime = hurtTime;
+        boolean dynamic = mode.is("Dynamic");
+        if (dynamic && newHit && releaseWhenHit.get()) releaseQueue();
         double base = 0;
         if (mode.is("Latency")) {
             base = delay.get();
         } else {
-            double distance = nearestTargetDistance();
-            if (distance >= 0) {
+            LivingEntity target = nearestTarget();
+            if (target != null) {
+                Vec3 eye = mc.player.getEyePosition();
+                double distance = Math.sqrt(Math.max(0, target.getBoundingBox().distanceToSqr(eye)));
                 double reach = mc.player.entityInteractionRange();
-                if (mode.is("Dynamic")) {
-                    if (FakeLagMath.dynamicActive(distance, reach)) base = delay.get();
+                if (dynamic) {
+                    Vec3 velocity = mc.player.getDeltaMovement();
+                    double closing = FakeLagMath.closingSpeed(target.getX() - mc.player.getX(),
+                            target.getZ() - mc.player.getZ(), velocity.x, velocity.z);
+                    base = FakeLagMath.dynamicTargetMs(distance, reach, closing, currentDelayMs, delay.get(),
+                            releaseOnAttack.get());
                 } else if (mode.is("Repel")) {
                     base = FakeLagMath.repelBaseMs(distance, reach, delay.get());
                 }
@@ -159,7 +224,9 @@ public final class FakeLag extends Module {
         } else {
             jitterPicked = false;
         }
-        double next = FakeLagMath.slewDelayMs(currentDelayMs, target);
+        double next = dynamic
+                ? FakeLagMath.slewDelayMs(currentDelayMs, target, FakeLagMath.DYNAMIC_RISE_MS_PER_TICK)
+                : FakeLagMath.slewDelayMs(currentDelayMs, target);
         currentDelayMs = next;
         currentDelayNanos = FakeLagMath.msToNanos(next);
         // Re-register every tick: PacketGate reset drops delay sources on a teleport or respawn.
@@ -198,19 +265,21 @@ public final class FakeLag extends Module {
         }
     }
 
-    /** Eye-to-box distance of the nearest visible valid target in combat range, or -1 when there is none. */
-    private double nearestTargetDistance() {
-        if (mc.player == null || mc.level == null) return -1;
+    /** The nearest visible valid target by eye-to-box distance within combat range, or null when there is none. */
+    private LivingEntity nearestTarget() {
+        if (mc.player == null || mc.level == null) return null;
         Vec3 eye = mc.player.getEyePosition();
         double best = Double.MAX_VALUE;
+        LivingEntity nearest = null;
         for (Entity entity : mc.level.entitiesForRendering()) {
             if (!(entity instanceof LivingEntity le) || !validTarget(le)) continue;
             double distance = Math.sqrt(Math.max(0, le.getBoundingBox().distanceToSqr(eye)));
             if (distance > FakeLagMath.COMBAT_RANGE || distance >= best) continue;
             if (!Targets.visible(le)) continue;
             best = distance;
+            nearest = le;
         }
-        return best == Double.MAX_VALUE ? -1 : best;
+        return nearest;
     }
 
     private boolean validTarget(LivingEntity le) {

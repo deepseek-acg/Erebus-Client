@@ -217,6 +217,44 @@ class PacketGateTest {
     }
 
     @Test
+    void releaseDelayedSendsTheWholeDelayedQueueInOrderAtOnce() {
+        long[] now = {0L};
+        long[] delay = {400_000_000L};
+        PacketGate.setClockForTests(() -> now[0]);
+        Object owner = new Object();
+        PacketGate.setDelay(owner, () -> delay[0]);
+        Packet<?> first = swing(InteractionHand.MAIN_HAND);
+        Packet<?> second = swing(InteractionHand.OFF_HAND);
+        assertTrue(PacketGate.submit(first, null, sender));
+        now[0] = 50_000_000L;
+        assertTrue(PacketGate.submit(second, null, sender));
+        assertEquals(0, sent.size());
+
+        delay[0] = 0;
+        PacketGate.releaseDelayed();
+        assertEquals(List.of(first, second), sent);
+        assertEquals(0, PacketGate.pending());
+        // With the delay source at zero and nothing queued, the next packet goes straight out.
+        assertFalse(PacketGate.submit(swing(InteractionHand.MAIN_HAND), null, sender));
+    }
+
+    @Test
+    void releaseDelayedWaitsForAFullHold() {
+        long[] now = {0L};
+        PacketGate.setClockForTests(() -> now[0]);
+        Object delayOwner = new Object();
+        Object holdOwner = new Object();
+        PacketGate.setDelay(delayOwner, () -> 400_000_000L);
+        PacketGate.hold(holdOwner, 1_000_000_000L, false);
+        Packet<?> held = swing(InteractionHand.MAIN_HAND);
+        assertTrue(PacketGate.submit(held, null, sender));
+        PacketGate.releaseDelayed();
+        assertEquals(0, sent.size());
+        PacketGate.release(holdOwner);
+        assertEquals(List.of(held), sent, "already due once the hold ends");
+    }
+
+    @Test
     void ownerHoldBlocksDelayedReleaseUntilItEnds() {
         long[] now = {0L};
         PacketGate.setClockForTests(() -> now[0]);

@@ -2,6 +2,13 @@ Erebus for Minecraft **1.21.11** (Fabric).
 
 **Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11. Requires Fabric Loader 0.20+ and Java 21. Open the dashboard with Right Shift.
 
+### Next
+- **FakeLag Dynamic now wins the first hit instead of only delaying it.** Before, your attack waited in the same queue as your movement. The server checks a hit from the position it has for you, so a delayed attack landed just as the opponent saw you come into range, and 400 ms of lag gave you nothing. Three changes:
+  - **Release on attack** (new, on): your attack first sends everything waiting, then goes out itself. The server sees you step into range and hit at once, before the opponent sees you arrive. Until that attack the delay is kept inside reach instead of draining away.
+  - **Release when hit** (new, on): taking damage sends the queue, so the opponent sees your knockback at once instead of you still standing in their reach.
+  - The delay now builds up to 50 ms per tick (400 ms in 8 ticks, was 2 seconds), so it is ready before the opponent is in reach. Dynamic also adds no delay while you move away from the target, where lag would leave the server with your older, closer position.
+  - Checked on a vanilla test server at 400 ms with about 120 ms ping, charging a bot from 8 blocks. Release on: the hit reached the bot 200–300 ms after the click, while the bot saw you 5.5–6 blocks away. Release off: about 600 ms, with the bot seeing you 3.3–3.8 blocks away. A release sends what was queued in one burst; strict anticheats may notice it, so turn Release on attack off if your server flags it.
+
 ### Fixed in 0.9.50
 - **Backtrack's held hits can land now.** Four things stopped them:
   - The server sends an absolute position update every time the target's on-ground state changes, so on every jump and landing. Backtrack treated it as a correction and ended the hold, so against a player who jumps it held almost nothing. It is now held in order with the other position updates; only a real teleport ends the hold. Checked in game: a fleeing pig's jump update was held for 3 ticks and the follow-up hit landed.
