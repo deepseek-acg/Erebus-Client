@@ -107,8 +107,8 @@ public final class BlockHit extends Module {
                 true).visibleWhen(() -> mode.is("Manual") || mode.is("Lag")));
         add(mode);
         group("Lag");
-        lagDelay = add(new NumberSetting("Delay", "How long outgoing use and attack packets are held after the block "
-                + "is released, so the server keeps the block up. Movement packets are not held.",
+        lagDelay = add(new NumberSetting("Delay", "How long outgoing use and item action packets are held after the "
+                + "block is released, so the server keeps the block up. Movement and attacks are not held.",
                 50, 0, 500, 10).unit(" ms").visibleWhen(() -> mode.is("Lag")));
         group("Predict");
         predictMaxHurt = add(new NumberSetting("Maximum hurt time", "How far ahead an incoming hit is looked for.",

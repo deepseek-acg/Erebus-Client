@@ -3,7 +3,6 @@ package dev.erebus.client.mixin;
 import dev.erebus.client.module.combat.backtrack.InterpolationSteps;
 import net.minecraft.world.entity.InterpolationHandler;
 import net.minecraft.world.phys.Vec3;
-import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -18,7 +17,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(InterpolationHandler.class)
 public abstract class InterpolationHandlerMixin implements InterpolationSteps {
-    @Shadow @Final private int interpolationSteps;
+    // Not final: setInterpolationLength changes it, and Backtrack's snap does exactly that.
+    @Shadow private int interpolationSteps;
     @Unique private int erebus$remaining;
 
     @Shadow public abstract boolean hasActiveInterpolation();
