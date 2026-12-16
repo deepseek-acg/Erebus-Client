@@ -2,7 +2,7 @@ Erebus for Minecraft **1.21.11** (Fabric).
 
 **Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11. Requires Fabric Loader 0.20+ and Java 21. Open the dashboard with Right Shift.
 
-### Next
+### Fixed in 0.9.50
 - **Backtrack's held hits can land now.** Four things stopped them:
   - The server sends an absolute position update every time the target's on-ground state changes, so on every jump and landing. Backtrack treated it as a correction and ended the hold, so against a player who jumps it held almost nothing. It is now held in order with the other position updates; only a real teleport ends the hold. Checked in game: a fleeing pig's jump update was held for 3 ticks and the follow-up hit landed.
   - **Only when hittable** (on by default) cancelled every attack that reached only the held position, which is the hit Backtrack exists for. It is replaced by **Strict real-position check**, off by default, for servers that check hits against the real position without lag compensation. Your old setting does not carry over.
