@@ -41,15 +41,19 @@ public abstract class MouseHandlerMixin {
                     && attack.getType() == com.mojang.blaze3d.platform.InputConstants.Type.MOUSE
                     && attack.getValue() == button.button()) {
                 dev.erebus.client.input.PlayerActs.noteAttack();
+                dev.erebus.client.module.combat.BlockHit.manualAttackPressed();
             }
         }
     }
 
     @Inject(method = "onScroll", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/world/entity/player/Inventory;setSelectedSlot(I)V"))
+            target = "Lnet/minecraft/world/entity/player/Inventory;setSelectedSlot(I)V", shift = At.Shift.AFTER))
     private void erebus$playerScrolledSlot(long window, double dx, double dy, CallbackInfo ci) {
         // the wheel moving the hotbar selection in game: the player switching slots by hand
-        dev.erebus.client.input.PlayerActs.noteSlot();
+        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+        if (mc.player != null) {
+            dev.erebus.client.input.PlayerActs.noteSlot(mc.player.getInventory().getSelectedSlot());
+        }
     }
 
     @Shadow

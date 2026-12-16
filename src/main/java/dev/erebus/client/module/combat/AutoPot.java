@@ -1232,7 +1232,7 @@ public final class AutoPot extends Module {
      * Whether a use click on this block would use the block instead of the item in hand: anything with a block entity
      * (chests, furnaces, signs, beds, shulkers...) and the common blocks that react to a click without one.
      */
-    static boolean clickable(BlockState s) {
+    public static boolean clickable(BlockState s) {
         if (s.hasBlockEntity()) return true;
         if (s.is(BlockTags.DOORS) || s.is(BlockTags.TRAPDOORS) || s.is(BlockTags.FENCE_GATES) || s.is(BlockTags.BUTTONS)
                 || s.is(BlockTags.CANDLES) || s.is(BlockTags.CANDLE_CAKES)) {

@@ -37,6 +37,7 @@ public final class Modules {
         modules.register(new dev.erebus.client.module.combat.AutoTotem());
         modules.register(new dev.erebus.client.module.combat.AntiDTap()); // after Auto Totem (its swap goes first); before the click modules, which see the slot it picked
         modules.register(new dev.erebus.client.module.combat.AutoPot()); // after Auto Totem: a totem swap goes first, a heal waits for it
+        modules.register(new dev.erebus.client.module.combat.cpvptweaks.CPvPTweaks()); // after Auto Pot: its inventory work and hands go first
         modules.register(new dev.erebus.client.module.combat.AutoPCrit()); // before the click modules, so its lock stops a double swing
         modules.register(new dev.erebus.client.module.combat.AutoStunSlam()); // before Auto Mace: it takes the hands for the slam before Auto Mace's smash
         modules.register(new dev.erebus.client.module.combat.AutoMace()); // after Auto P Crit: its smash takes the hands before the click modules can
@@ -46,6 +47,12 @@ public final class Modules {
         modules.register(new dev.erebus.client.module.combat.AutoHitCrystal()); // after Auto Pearl: pearls thrown while its lock is held are skipped; before the click modules (its lock holds them)
         modules.register(new dev.erebus.client.module.combat.ShieldBreaker()); // before Trigger Bot: it reads the break this tick
         modules.register(new dev.erebus.client.module.combat.HitSelect()); // before Trigger Bot: its tick count is this tick's
+        modules.register(new dev.erebus.client.module.combat.HitFlick()); // before Silent Aura: it can take the click Silent Aura was ready to send
+        modules.register(new dev.erebus.client.module.combat.SilentAura()); // after Hit Flick, before Block Hit and the click modules
+        modules.register(new dev.erebus.client.module.combat.BlockHit()); // after Silent Aura: its end-of-tick shield lock follows Silent Aura's click; before Trigger Bot
+        modules.register(new dev.erebus.client.module.combat.Backtrack()); // holds incoming target updates; no hands and no tick-order dependency
+        modules.register(new dev.erebus.client.module.combat.FakeLag()); // delays outgoing gameplay packets; no hands
+        modules.register(new dev.erebus.client.module.combat.KnockbackDelay()); // holds incoming knockback packets; no hands
         modules.register(new dev.erebus.client.module.combat.TriggerBot());
         modules.register(new dev.erebus.client.module.combat.AimLock()); // after Trigger Bot: its click check sees the aim that landed, then this turns onto where they moved
         modules.register(new dev.erebus.client.module.combat.WTap());

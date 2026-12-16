@@ -50,7 +50,7 @@ public final class ConfigManager {
             if (!sideStored[0]) dev.erebus.client.LegacyMode.migrate(json); // an Auto Clicker 1.8 switch from before the side
             loadModules(json, loaded);
         });
-        for (dev.erebus.client.module.Module m : Erebus.modules().all()) {
+        for (dev.erebus.client.module.Module m : Erebus.modules().registered()) {
             if (!loaded.contains(m.name)) m.loadEnabled(m.defaultEnabled());
         }
         // after the modules: a set's module names are checked against them
@@ -89,7 +89,7 @@ public final class ConfigManager {
 
     JsonObject saveModules() {
         JsonObject o = new JsonObject();
-        for (dev.erebus.client.module.Module m : Erebus.modules().all()) {
+        for (dev.erebus.client.module.Module m : Erebus.modules().registered()) {
             JsonObject j = new JsonObject();
             j.addProperty("enabled", m.savedEnabled());
             j.add("keybind", m.keybind.toJson());
@@ -103,7 +103,7 @@ public final class ConfigManager {
         // settings first for every module, so a saved on/off meets the side it was saved with whichever order the two
         // happen to be stored in (the side decides which combat modules may run)
         java.util.Map<dev.erebus.client.module.Module, Boolean> saved = new java.util.LinkedHashMap<>();
-        for (dev.erebus.client.module.Module m : Erebus.modules().all()) {
+        for (dev.erebus.client.module.Module m : Erebus.modules().registered()) {
             String key = m.name;
             for (String former : m.formerNames()) {
                 if (o.has(key) && o.get(key).isJsonObject()) break;

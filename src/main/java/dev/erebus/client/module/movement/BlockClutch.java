@@ -95,6 +95,10 @@ public final class BlockClutch extends Module {
     private static final int TIMEOUT = 120;
     /** Ticks a kept-view catch may go without placing a block before it lets the keys go. */
     private static final int STALL = 6;
+    /** Ticks a step may be late, a normal one included, before the catch plans again from where the player is. */
+    private static final int STEP_GRACE = 1;
+    /** Ticks the catch keeps trying a block no run can be planned for before it lets go for Auto Clutch. */
+    private static final int STALL_LIMIT = 4;
 
     private static BlockClutch instance;
 
@@ -112,6 +116,18 @@ public final class BlockClutch extends Module {
 
     private boolean active;
     private int ticks;
+    /** Ticks since the catch started: plan step ticks count from here. */
+    private int age;
+    /** Tick age when the current plan was timed. */
+    private int planStart;
+    /** The run under way: its steps are kept in order even if a fresh plan from the air comes up short. */
+    private BridgeMath.Plan catchPlan;
+    /** The step of {@link #catchPlan} that goes in next. */
+    private int nextStep;
+    /** Ticks spent trying to place a step whose time has gone. */
+    private int stalled;
+    /** Whether the attack key was let go for this catch and must go back to how the player holds it. */
+    private boolean attackHeldBack;
     private int originalSlot = -1;
     private int ourSlot = -1;
     private float startYaw, startPitch;
@@ -181,8 +197,8 @@ public final class BlockClutch extends Module {
                 + "once steering back can no longer save you. A jump into the void is caught as well. Void: only the void. "
                 + "Void and drops: also drops of Min fall. Off: only knockbacks.", "Void", "Void", "Void and drops", "Off"));
         group("Placing");
-        maxBlocks = add(new NumberSetting("Max blocks", "Maximum blocks one catch can place. Five covers a sprint hit or "
-                + "Knockback I with room to spare.", 5, 1, 6, 1));
+        maxBlocks = add(new NumberSetting("Max blocks", "Maximum blocks one catch can place. Six covers Knockback II "
+                + "with room to spare.", 6, 1, 8, 1));
         spare = add(new BoolSetting("Spare block", "Place up to two extra blocks past the planned run when you would stop "
                 + "close to the edge, so a longer landing still stops on blocks.", true));
         letGo = add(new BoolSetting("Let go of movement", "Release your movement keys while it places, so you follow the "
@@ -279,6 +295,7 @@ public final class BlockClutch extends Module {
     @Override
     protected void onDisable() {
         if (active) finish(true, false);
+        restoreAttackKey();
         if (heldBack) {
             heldBack = false;
             giveKeysBack();
@@ -303,6 +320,10 @@ public final class BlockClutch extends Module {
                 giveKeysBack();
             }
             return;
+        }
+        if (active) {
+            holdAttackBack();
+            age++; // elapsed ticks count even while another module holds the hands for a few ticks
         }
         if (heldBack) {
             // the keys-only save: hold the four movement keys up until you land (or the save has to end)
@@ -378,20 +399,22 @@ public final class BlockClutch extends Module {
         } else if (active) {
             handsLost = 0;
         }
-        if (active && ++ticks > TIMEOUT) {
-            if (DEBUG) LOG.info("Block Clutch: gave up after {} ticks placed={} heldJump={} releasedArc={} down={}",
-                    ticks, placed, heldJump, releasedArc, down);
-            why = "gave up";
-            if (ownCatch && !down) {
-                // hold the keys up to the ground instead of giving them back into the fall
-                letGoOfMovement();
-                released = false;
+        if (active) {
+            if (++ticks > TIMEOUT) {
+                if (DEBUG) LOG.info("Block Clutch: gave up after {} ticks placed={} heldJump={} releasedArc={} down={}",
+                        ticks, placed, heldJump, releasedArc, down);
+                why = "gave up";
+                if (ownCatch && !down) {
+                    // hold the keys up to the ground instead of giving them back into the fall
+                    letGoOfMovement();
+                    released = false;
+                    finish(true, false);
+                    startHeldBack();
+                    return;
+                }
                 finish(true, false);
-                startHeldBack();
                 return;
             }
-            finish(true, false);
-            return;
         }
         if (active && placed > 0 && down && p.getDeltaMovement().y <= 0) {
             // on the new blocks (or caught by something else): the spare block if it is due in the next few ticks, then
@@ -519,6 +542,12 @@ public final class BlockClutch extends Module {
         }
         boolean voidBelow = !flight.lands() || flight.at(flight.land())[1] < mc.level.getMinY();
         double okFall = p.getAttributeValue(Attributes.SAFE_FALL_DISTANCE) + 1;
+        // a run under way keeps its next step: once the knock has lifted the player into the air, a fresh plan can be
+        // shorter or gone, and dropping the run there is how a far catch comes up short
+        if (active && !heldJump && catchPlan != null && nextStep < catchPlan.steps().size()) {
+            followRun(p, slot, planned, world, okFall, down);
+            return;
+        }
         // with no block in the hotbar the keys-only save below is still possible: it needs no block
         BridgeMath.Plan plan = slot < 0 || heldLeap || heldJump ? null : BridgeMath.plan(planned, world,
                 this::turnTicks, maxBlocks.get().intValue(), okFall, p.blockInteractionRange(), HORIZON, FLIGHT,
@@ -529,6 +558,13 @@ public final class BlockClutch extends Module {
             // keeps the push and momentum it starts with), and on the first tick in the air the air's push is let go
             // and the shorter coast is caught. This starts on the take-off tick, so it does not depend on seeing the
             // first air tick (a jump held down, a lagged tick or a hit can hide that one).
+            BridgeMath.Body released = releasedJump(p, takeoff, power);
+            BridgeMath.Flight releasedFlight = BridgeMath.fly(released, world, java.util.List.of(), FLIGHT);
+            if (saveSafe(releasedFlight, released, world, okFall)) {
+                // letting the keys go lands you back on the bridge: no block goes down for a save that needs none
+                startHeldBack();
+                return;
+            }
             BridgeMath.Body jumpCoast = BridgeMath.coast(body);
             plan = slot < 0 ? null : BridgeMath.plan(jumpCoast, world, this::turnTicks, maxBlocks.get().intValue(),
                     okFall, p.blockInteractionRange(), HORIZON, FLIGHT, spare.get() && spares == 0, takeOffY);
@@ -611,7 +647,88 @@ public final class BlockClutch extends Module {
                         leap, heldJump, ys);
             }
         }
-        act(p, slot, plan);
+        catchPlan = plan;
+        nextStep = 0;
+        stalled = 0;
+        planStart = age;
+        int before = placed;
+        act(p, slot, plan, plan.first(), false);
+        if (placed > before) nextStep++;
+    }
+
+    /**
+     * One tick of a catch that has a run under way: place the run's next block, and when its time has gone, plan again
+     * from where the player really is, before the run falls behind. The first run is kept for what a new plan misses:
+     * once the knock has lifted the player into the air, a fresh plan can be shorter or missing, and dropping the run
+     * there is how a catch came up short. If no new run and no rest of this one can be timed, the block is kept for a
+     * few ticks (a block a tick late may still catch), then the hands go back for Auto Clutch.
+     */
+    private void followRun(LocalPlayer p, int slot, BridgeMath.Body planned, BridgeMath.World world, double okFall,
+                           boolean down) {
+        BridgeMath.Step s = catchPlan.steps().get(nextStep);
+        if (!mc.level.getBlockState(new BlockPos(s.x(), s.y(), s.z())).canBeReplaced()) {
+            nextStep++; // already there (another module, or a click a tick late): on to the next
+            stalled = 0;
+            return;
+        }
+        if (!world.support(s.sx(), s.sy(), s.sz())) {
+            // the block before this one never went in (a click the game refused): try that one again, and after a few
+            // ticks with the first support still missing let the fall go to Auto Clutch
+            if (nextStep > 0) {
+                nextStep--;
+            } else if (++stalled > STALL_LIMIT) {
+                giveUpRun(down);
+            }
+            return;
+        }
+        int left = maxBlocks.get().intValue() - placed;
+        if (left <= 0) {
+            if (++stalled > STALL_LIMIT) giveUpRun(down);
+            return;
+        }
+        int at = age - planStart;
+        int before = placed;
+        act(p, slot, catchPlan, s, at > s.tick());
+        if (placed > before) {
+            nextStep++;
+            stalled = 0;
+            return;
+        }
+        if (at <= s.tick() + STEP_GRACE) return; // its turn has not come, or it is a normal tick late
+        // its time has gone (a slow turn, a refused click): a run from where the player is now may still catch, and it
+        // should be followed from here; the rest of this run is next, since a fresh plan from the air may be shorter or
+        // missing; keeping the block is the last chance
+        BridgeMath.Plan again = BridgeMath.plan(planned, world, this::turnTicks, left, okFall,
+                p.blockInteractionRange(), HORIZON, FLIGHT, spare.get() && spares == 0, takeOffY);
+        if (again == null && catchPlan.steps().size() - nextStep <= left) {
+            again = BridgeMath.retime(planned, world, this::turnTicks, catchPlan.steps(), nextStep,
+                    p.blockInteractionRange(), FLIGHT);
+            if (again != null && BridgeMath.raised(again, takeOffY)) again = null;
+        }
+        if (again != null) {
+            catchPlan = again;
+            nextStep = 0;
+            stalled = 0;
+            planStart = age;
+            int had = placed;
+            act(p, slot, again, again.first(), false);
+            if (placed > had) nextStep++;
+            return;
+        }
+        if (++stalled > STALL_LIMIT) giveUpRun(down);
+    }
+
+    /** Lets the fall go after a run can no longer be placed: Auto Clutch can plan the rest with water or charges. */
+    private void giveUpRun(boolean down) {
+        why = "out of reach";
+        if (ownCatch && !down) {
+            letGoOfMovement();
+            released = false;
+            finish(true, false);
+            startHeldBack();
+            return;
+        }
+        finish(false, false);
     }
 
     /** Whether a fall can hurt here at all, and the module may act. */
@@ -689,9 +806,15 @@ public final class BlockClutch extends Module {
 
     private void start(LocalPlayer p) {
         stopGuarding(); // crouching lowers the eye the plan reaches from
+        holdAttackBack(); // a held attack key would break the block the catch aims at and drop the use click
         guardUntil = -1;
         active = true;
         ticks = 0;
+        age = 0;
+        planStart = 0;
+        catchPlan = null;
+        nextStep = 0;
+        stalled = 0;
         placed = 0;
         spares = 0;
         noBlock = 0;
@@ -716,6 +839,12 @@ public final class BlockClutch extends Module {
 
     /** One tick of a plan: the keys, the slot, the camera, and the click when the crosshair is on the face. */
     private void act(LocalPlayer p, int slot, BridgeMath.Plan plan) {
+        act(p, slot, plan, plan.first(), false);
+    }
+
+    /** One tick of a plan, for one of its steps, late when that step's tick has gone. */
+    private void act(LocalPlayer p, int slot, BridgeMath.Plan plan, BridgeMath.Step s, boolean late) {
+        holdAttackBack();
         if (releasedArc || (letGo.get() && !heldJump)) letGoOfMovement();
         if (p.isUsingItem() || mc.options.keyUse.isDown()) {
             // a held use key eats clicks (Minecraft.handleKeybinds drops them while an item is in use): let go of it
@@ -725,20 +854,21 @@ public final class BlockClutch extends Module {
             }
             if (p.isUsingItem()) return;
         }
-        BridgeMath.Step s = plan.first();
         BlockPos support = new BlockPos(s.sx(), s.sy(), s.sz());
         BlockPos cell = new BlockPos(s.x(), s.y(), s.z());
         Direction face = Direction.from3DDataValue(s.face());
-        aimAt(p, s, plan, support, face);
+        aimAt(p, s, plan, support, face, late);
         keepAim();
         why = String.format(Locale.ROOT, "%d block%s", plan.steps().size(), plan.steps().size() == 1 ? "" : "s");
         // the click goes out before this tick's move (Minecraft.tick: handleKeybinds, then tickEntities), so it is
         // checked against the hitbox where it is now: the game refuses a block that would go into it
         boolean hit = Crosshair.hits(Crosshair.current(), support, face);
         boolean free = mc.level.getBlockState(cell).canBeReplaced() && !p.getBoundingBox().intersects(new AABB(cell));
-        if (DEBUG) LOG.info("Block Clutch: act heldJump={} steps={} firstTick={} hit={} free={} placed={}", heldJump,
+        if (DEBUG) LOG.info("Block Clutch: act heldJump={} steps={} tick={} hit={} free={} placed={}", heldJump,
                 plan.steps().size(), s.tick(), hit, free, placed);
         if (!hit || !free) return;
+        // a break in progress makes Minecraft.startUseItem drop the click: wait for the attack key, now up, to stop it
+        if (mc.gameMode.isDestroying()) return;
         // pick the block's slot only on the tick of the click: a slot key queued on a tick with no click would compete
         // with a slot pick another module makes after this one; the number key is handled before the use key
         if (InputSim.selectedSlot() != slot) {
@@ -754,14 +884,16 @@ public final class BlockClutch extends Module {
     }
 
     /**
-     * Aims at the middle of the face the first block goes on, from where the eye will be when the click can come: the
-     * next tick at the soonest, since the camera turns between ticks and the click is checked at the next one. Flying out
+     * Aims at the middle of the face the block goes on, from where the eye will be when the click can come: the next
+     * tick at the soonest, since the camera turns between ticks and the click is checked at the next one. Flying out
      * from the bridge, the view to the face gets flatter every tick; a view worked out from where the eye is now is a
      * tick late and passes under the bridge, and the edge of the face nearest the view is the first part it misses.
+     * A late step aims from the eye where it really is now.
      */
-    private void aimAt(LocalPlayer p, BridgeMath.Step s, BridgeMath.Plan plan, BlockPos support, Direction face) {
+    private void aimAt(LocalPlayer p, BridgeMath.Step s, BridgeMath.Plan plan, BlockPos support, Direction face,
+                       boolean late) {
         double[] feet = plan.flight().at(Math.max(1, s.tick()));
-        Vec3 eye = new Vec3(feet[0], feet[1] + p.getEyeHeight(), feet[2]);
+        Vec3 eye = late ? p.getEyePosition() : new Vec3(feet[0], feet[1] + p.getEyeHeight(), feet[2]);
         Vec3 to = Vec3.atCenterOf(support).add(face.getStepX() * 0.5, face.getStepY() * 0.5, face.getStepZ() * 0.5).subtract(eye);
         double flat = Math.sqrt(to.x * to.x + to.z * to.z);
         aimYaw = flat < 0.05 ? p.getYRot() : (float) Math.toDegrees(Math.atan2(-to.x, to.z));
@@ -953,6 +1085,23 @@ public final class BlockClutch extends Module {
     }
 
     /**
+     * Holds the attack key up while the catch aims and places: with it down, Minecraft breaks the bridge block the
+     * crosshair is on and then drops the use click while the block is being broken (startUseItem returns early).
+     */
+    private void holdAttackBack() {
+        KeyMapping attack = mc.options.keyAttack;
+        attackHeldBack = true;
+        if (attack.isDown()) attack.setDown(false);
+    }
+
+    /** Gives the attack key back to the player's real button state when the catch is over. */
+    private void restoreAttackKey() {
+        if (!attackHeldBack) return;
+        attackHeldBack = false;
+        if (mc.options != null) mc.options.keyAttack.setDown(InputSim.heldPhysically(mc.options.keyAttack));
+    }
+
+    /**
      * The body of the jump once the movement keys are let go before its tick: the velocity the player already has and
      * a sprint's boost, but none of the push of the keys. In the air it is the coast of the real body.
      */
@@ -1036,6 +1185,7 @@ public final class BlockClutch extends Module {
         for (KeyMapping k : new KeyMapping[]{mc.options.keyUp, mc.options.keyDown, mc.options.keyLeft, mc.options.keyRight}) {
             k.setDown(InputSim.heldPhysically(k)); // held keys walk on at once, the bridge guard keeps you on
         }
+        restoreAttackKey();
         if (useHeldBack) mc.options.keyUse.setDown(InputSim.heldPhysically(mc.options.keyUse));
         released = false;
         useHeldBack = false;
@@ -1070,8 +1220,14 @@ public final class BlockClutch extends Module {
     }
 
     private void reset() {
+        restoreAttackKey();
         active = false;
         ticks = 0;
+        age = 0;
+        planStart = 0;
+        catchPlan = null;
+        nextStep = 0;
+        stalled = 0;
         originalSlot = -1;
         ourSlot = -1;
         turned = false;

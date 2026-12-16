@@ -20,7 +20,7 @@ class ClutchSettingsTest {
         ClutchSettings.migrate(o);
         assertEquals("Off", o.get("bridge_guard").getAsString());
         assertEquals(3, o.get("guard_for").getAsInt());
-        assertEquals(5, o.get("max_blocks").getAsInt(), "the old default was not a choice");
+        assertEquals(6, o.get("max_blocks").getAsInt(), "the old default was not a choice");
     }
 
     /** A timed edge guard becomes the same time after catches. */

@@ -54,6 +54,10 @@ import java.util.Map;
  * config). None of them sends a packet or acts in the world.
  */
 final class Commands {
+    /** Printed by the hidden terminal command that unlocks hidden modules. */
+    static final String UNLOCK_MESSAGE = "These could be used to bypass anticheat, which we do not condone. "
+            + "Use responsibly. Either that or you're a developer, in which case carry on.";
+
     private Commands() {
     }
 
@@ -63,7 +67,12 @@ final class Commands {
 
     private static void add(String name, List<String> aliases, String args, String description, String details,
                             Command.Run run, Command.Complete complete) {
-        Terminal.register(new Command(name, aliases, args, description, details, run, complete));
+        Terminal.register(new Command(name, aliases, args, description, details, run, complete, false));
+    }
+
+    /** A command that runs by name but is left out of help, Tab completion and spelling suggestions. */
+    private static void addHidden(String name, String args, Command.Run run, Command.Complete complete) {
+        Terminal.register(new Command(name, List.of(), args, "", "", run, complete, true));
     }
 
     static void registerAll() {
@@ -230,6 +239,12 @@ final class Commands {
                     if (!(m instanceof Debuggable d)) throw Args.fail(m.name + " has nothing to look into. These do: " + lookable() + ".");
                     lookInto(m, d, a, o, "debug " + m.name.toLowerCase(Locale.ROOT));
                 }, Commands::completeModule);
+
+        // ---------------------------------------------------------------- hidden commands
+        addHidden("unlock", "", (a, o) -> {
+            Erebus.modules().unlockAll();
+            o.line(UNLOCK_MESSAGE);
+        }, null);
     }
 
     // ===================================================================================================== looking into modules
@@ -309,7 +324,7 @@ final class Commands {
 
     private static List<String> commandNames(String rest) {
         List<String> names = new ArrayList<>();
-        for (Command c : Terminal.commands()) names.add(c.name);
+        for (Command c : Terminal.commands()) if (!c.hidden) names.add(c.name);
         return Parse.words(rest, names);
     }
 
@@ -317,7 +332,7 @@ final class Commands {
         if (!a.empty()) {
             String n = a.word();
             Command c = Terminal.command(n);
-            if (c == null) throw Args.fail("No command named \"" + n + "\".");
+            if (c == null || c.hidden) throw Args.fail("No command named \"" + n + "\".");
             o.head(c.usage());
             o.line(c.description);
             if (!c.details.isEmpty()) o.dim(c.details);
@@ -325,7 +340,7 @@ final class Commands {
             return;
         }
         o.head("Commands");
-        for (Command c : Terminal.commands()) o.row(c.name, c.description);
+        for (Command c : Terminal.commands()) if (!c.hidden) o.row(c.name, c.description);
         o.dim("Run help <command> to see its arguments. Module and setting names work with or without spaces "
                 + "(set auto totem mode smart, or set autototem mode smart).");
     }

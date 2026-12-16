@@ -2,6 +2,7 @@ package dev.erebus.client.module.movement;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -190,12 +191,12 @@ class BridgeMathTest {
     void aRunOnTheEdgeGetsItsSpareBlock() {
         Blocks w = bridge();
         BridgeMath.Body b = hit(0, 0.4, 0.7);
-        BridgeMath.Plan tight = BridgeMath.plan(b, w, NOW, 3, 1.5, REACH, 40, 200, false);
+        BridgeMath.Plan tight = BridgeMath.plan(b, w, NOW, 3, 1.5, REACH, 40, 200, false, 64);
         assertNotNull(tight);
         assertEquals(3, tight.steps().size());
         double before = BridgeMath.margin(tight.flight(), b, w, tight.steps());
         assertTrue(before < BridgeMath.GOOD_MARGIN - 0.05, "margin " + before);
-        BridgeMath.Plan spare = BridgeMath.plan(b, w, NOW, 4, 1.5, REACH, 40, 200, true);
+        BridgeMath.Plan spare = BridgeMath.plan(b, w, NOW, 4, 1.5, REACH, 40, 200, true, 64);
         assertNotNull(spare);
         assertEquals(4, spare.steps().size());
         assertEquals(BridgeMath.GOOD_MARGIN, BridgeMath.margin(spare.flight(), b, w, spare.steps()), 1e-9);
@@ -363,7 +364,8 @@ class BridgeMathTest {
         BridgeMath.Body stand = new BridgeMath.Body(0.5, 64, 19.8, 0, 0, 0.13 * 0.546, G, HW, BridgeMath.HEIGHT, EYE, 0,
                 true, 0.6 * 0.91, 0, 0);
         BridgeMath.Body held = BridgeMath.jump(stand, 1, 0, 0, true, 0.13, 0.026, 0.42);
-        assertNull(BridgeMath.plan(held, w, NOW, 6, 1.5, REACH, 40, 120, true, 64), "the held arc is out of reach");
+        assertNull(BridgeMath.plan(held, w, NOW, 2, 1.5, REACH, 40, 120, true, 64),
+                "the held arc takes three blocks: two are not enough");
         BridgeMath.Body released = BridgeMath.jump(stand, 0, 0, 0, true, 0.13, 0.026, 0.42);
         assertEquals(0, released.ax(), 0);
         assertEquals(0, released.az(), 0);
@@ -391,7 +393,8 @@ class BridgeMathTest {
         BridgeMath.Body stand = new BridgeMath.Body(0.5, 64, 19.8, 0, 0, 0.13 * 0.546, G, HW, BridgeMath.HEIGHT, EYE, 0,
                 true, 0.6 * 0.91, 0, 0);
         BridgeMath.Body held = BridgeMath.jump(stand, 1, 0, 0, true, 0.13, 0.026, 0.42);
-        assertNull(BridgeMath.plan(held, w, NOW, 6, 1.5, REACH, 40, 120, true, 64), "the held arc is out of reach");
+        assertNull(BridgeMath.plan(held, w, NOW, 2, 1.5, REACH, 40, 120, true, 64),
+                "the held arc takes three blocks: two are not enough");
         BridgeMath.Body coast = BridgeMath.coast(held);
         assertEquals(0, coast.ax(), 0);
         assertEquals(0, coast.az(), 0);
@@ -420,16 +423,18 @@ class BridgeMathTest {
     }
 
     /**
-     * A walk jump from further in lands back on the bridge once the keys are let go, so there is nothing to place: the
-     * save case, with no run for either arc.
+     * A walk jump from further in lands back on the bridge once the keys are let go, so there is no run for that arc:
+     * it is the save case, with no block. The held arc itself has a two-block run now that the planner times later
+     * blocks against the ones already placed; the module checks this keys-only save before taking that catch.
      */
     @Test
-    void aHeldWalkJumpThatLettingGoSavesHasNoRun() {
+    void aHeldWalkJumpThatLettingGoSavesIsNotACatch() {
         Blocks w = bridgeAlongZ();
         BridgeMath.Body stand = new BridgeMath.Body(0.5, 64, 20.4, 0, 0, 0.0546, G, HW, BridgeMath.HEIGHT, EYE, 0, true,
                 0.6 * 0.91, 0, 0);
         BridgeMath.Body held = BridgeMath.jump(stand, 1, 0, 0, false, 0.1, 0.02, 0.42);
-        assertNull(BridgeMath.plan(held, w, NOW, 5, 1.5, REACH, 30, 120, true, 64));
+        assertNotNull(BridgeMath.plan(held, w, NOW, 5, 1.5, REACH, 30, 120, true, 64),
+                "the held arc can be caught on blocks");
         BridgeMath.Body released = BridgeMath.jump(stand, 0, 0, 0, false, 0.1, 0.02, 0.42);
         BridgeMath.Flight f = BridgeMath.fly(released, w, List.of(), 120);
         assertTrue(f.lands());
@@ -607,6 +612,93 @@ class BridgeMathTest {
         assertEquals(0, released.vz(), 1e-9);
         BridgeMath.Body sprint = BridgeMath.jump(b, 0, 0, 0, true, 0.216, 0.026, 0.42);
         assertEquals(0.2, sprint.vz(), 1e-9, "the boost the released jump must not have");
+    }
+
+    /**
+     * A low knock with no lift slides out nearly level with the bridge: the first blocks go in under the feet and hold
+     * the flight up, so the later blocks can be placed after the empty flight has already dropped below them.
+     */
+    @Test
+    void lowKnockIsCaughtWithEarlierBlocksHoldingTheFlightUp() {
+        for (double vz : new double[]{0.7, 0.9}) {
+            Blocks w = bridge();
+            BridgeMath.Body b = hit(0, 0, vz);
+            BridgeMath.Plan p = BridgeMath.plan(b, w, NOW, 5, 1.5, REACH, 40, 200, true, 64);
+            assertNotNull(p, "vz " + vz);
+            assertTrue(p.steps().size() >= 2, "vz " + vz + ": steps " + p.steps().size());
+            assertTrue(p.flight().lands(), "vz " + vz);
+            assertEquals(64, p.flight().at(p.flight().land())[1], 1e-9, "vz " + vz);
+            assertTrue(BridgeMath.holds(p.flight(), b, w, p.steps()), "vz " + vz);
+        }
+    }
+
+    /** A far knock that needs five blocks is timed against the blocks before each step, not the empty flight. */
+    @Test
+    void farKnockWithLiftIsCaughtWithFiveBlocks() {
+        Blocks w = bridge();
+        BridgeMath.Body b = hit(0, 0.4, 1.0);
+        BridgeMath.Plan p = BridgeMath.plan(b, w, NOW, 5, 1.5, REACH, 40, 200, true, 64);
+        assertNotNull(p);
+        assertEquals(5, p.steps().size());
+        assertTrue(p.flight().lands());
+        assertTrue(BridgeMath.holds(p.flight(), b, w, p.steps()));
+    }
+
+    /** With six blocks allowed, a Knockback II hit (1.2 out, 0.4 up) six blocks from the bridge is caught too. */
+    @Test
+    void aKnockTwoHitSixBlocksOutIsCaughtWithSixBlocks() {
+        BridgeMath.Plan p = BridgeMath.plan(hit(0, 0.4, 1.2), bridge(), NOW, 6, 1.5, REACH, 40, 200, true, 64);
+        assertNotNull(p);
+        assertEquals(6, p.steps().size());
+        assertTrue(p.flight().lands());
+    }
+
+    /** A block formation far along the flight can be used as the support, not only the bridge the hit came from. */
+    @Test
+    void aFormationFarFromTheBridgeCanBeUsed() {
+        Blocks w = bridge().add(0, 63, 8);
+        BridgeMath.Body b = hit(0, 0.4, 1.4);
+        BridgeMath.Plan p = BridgeMath.plan(b, w, NOW, 1, 1.5, REACH, 30, 200, true, 64);
+        assertNotNull(p);
+        assertEquals(1, p.steps().size());
+        BridgeMath.Step s = p.first();
+        assertEquals(0, s.x());
+        assertEquals(63, s.y());
+        assertEquals(7, s.z());
+        assertEquals(0, s.sx());
+        assertEquals(63, s.sy());
+        assertEquals(8, s.sz());
+        assertTrue(p.flight().lands());
+        assertEquals(64, p.flight().at(p.flight().land())[1], 1e-9);
+    }
+
+    /** Every shortest route from a support to a cell is returned: three cells out, a corner has three such routes. */
+    @Test
+    void runsTryEveryShortestRoute() {
+        Blocks w = new Blocks().add(0, 63, 0);
+        List<List<int[]>> runs = BridgeMath.runs(w, 1, 63, 2, 3);
+        assertEquals(3, runs.size());
+        Set<List<Long>> paths = new HashSet<>();
+        for (List<int[]> run : runs) {
+            assertEquals(3, run.size());
+            List<Long> cells = new ArrayList<>();
+            for (int i = 0; i < run.size(); i++) {
+                int[] c = run.get(i);
+                cells.add(BridgeMath.pack(c[0], c[1], c[2]));
+                if (i == 0) {
+                    assertEquals(0, c[3]);
+                    assertEquals(63, c[4]);
+                    assertEquals(0, c[5]);
+                } else {
+                    int[] prev = run.get(i - 1);
+                    assertEquals(prev[0], c[3]);
+                    assertEquals(prev[1], c[4]);
+                    assertEquals(prev[2], c[5]);
+                }
+            }
+            paths.add(cells);
+        }
+        assertEquals(3, paths.size());
     }
 
     /** Cells pack and unpack, negative coordinates too. */

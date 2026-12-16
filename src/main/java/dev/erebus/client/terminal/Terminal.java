@@ -99,7 +99,13 @@ public final class Terminal {
         String rest = sp < 0 ? "" : line.substring(sp + 1).strip();
         Command c = command(name);
         if (c == null) {
-            String near = Parse.closest(name, BY_NAME.keySet());
+            List<String> names = new ArrayList<>();
+            for (Command visible : COMMANDS) {
+                if (visible.hidden) continue;
+                names.add(visible.name.toLowerCase(Locale.ROOT));
+                for (String alias : visible.aliases) names.add(alias.toLowerCase(Locale.ROOT));
+            }
+            String near = Parse.closest(name, names);
             print("Unknown command: " + name + (near != null ? ". Did you mean " + near + "?" : ". Type help for the list."), Kind.ERROR);
             return;
         }
@@ -125,7 +131,9 @@ public final class Terminal {
         List<String> out = new ArrayList<>();
         if (sp < 0) {
             String lower = line.toLowerCase(Locale.ROOT);
-            for (Command c : COMMANDS) if (c.name.toLowerCase(Locale.ROOT).startsWith(lower)) out.add(c.name + " ");
+            for (Command c : COMMANDS) {
+                if (!c.hidden && c.name.toLowerCase(Locale.ROOT).startsWith(lower)) out.add(c.name + " ");
+            }
             return out;
         }
         Command c = command(line.substring(0, sp));

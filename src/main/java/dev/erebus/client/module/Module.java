@@ -32,6 +32,9 @@ public abstract class Module {
     private boolean suspended;
     /** Whether this module's own onEnable or onDisable is running, so a switch made from inside it isn't reported twice. */
     private boolean switching;
+    /** Whether this module stays hidden until unlocked for the current session. */
+    private boolean hidden;
+    private boolean unlocked;
     private String currentGroup;
     /** Shown in the dashboard and module list when non-null, e.g. how many things a finder has found. */
     protected String info;
@@ -107,6 +110,21 @@ public abstract class Module {
         return enabled;
     }
 
+    /** Marks this module hidden until the hidden terminal command unlocks it for the current session. */
+    protected void hide() {
+        hidden = true;
+    }
+
+    /** Whether this module is listed and can be used. Hidden modules stay out until unlocked. */
+    public boolean isAvailable() {
+        return !hidden || unlocked;
+    }
+
+    /** Called by the hidden terminal command to make hidden modules available. Normal modules ignore this. */
+    public void unlock() {
+        if (hidden) unlocked = true;
+    }
+
     /**
      * Whether the config saves this module as on: the state the player left it in. A combat module the legacy side
      * switched off keeps the on it had, and one another module only borrowed for a moment (Crystal Aura run by Auto
@@ -161,6 +179,7 @@ public abstract class Module {
 
     /** Turns the module on or off; {@code announce} = show a toast. Config loading turns modules on silently. */
     public void setEnabled(boolean on, boolean announce) {
+        if (on && !isAvailable()) return;
         if (on == enabled) return;
         // the legacy side rules it out: a config marks it suspended (loadEnabled), a person is told why
         String blocked = on ? LegacyMode.blocked(this) : null;

@@ -20,10 +20,13 @@ public final class Command {
     public final String description;
     /** Longer help, shown by "help &lt;command&gt;"; may be empty. */
     public final String details;
+    /** Hidden commands run by name but are left out of help, completion and spelling suggestions. */
+    public final boolean hidden;
     final Run run;
     final Complete complete;
 
-    Command(String name, List<String> aliases, String args, String description, String details, Run run, Complete complete) {
+    Command(String name, List<String> aliases, String args, String description, String details, Run run, Complete complete,
+            boolean hidden) {
         this.name = name;
         this.aliases = aliases;
         this.args = args;
@@ -31,6 +34,7 @@ public final class Command {
         this.details = details;
         this.run = run;
         this.complete = complete;
+        this.hidden = hidden;
     }
 
     public String usage() {

@@ -19,8 +19,21 @@ public final class ModuleManager {
         modules.add(module);
     }
 
+    /** Every module currently available to the player. Hidden modules are left out until unlocked. */
     public List<Module> all() {
+        List<Module> out = new ArrayList<>();
+        for (Module m : modules) if (m.isAvailable()) out.add(m);
+        return Collections.unmodifiableList(out);
+    }
+
+    /** Every registered module, including hidden ones not unlocked yet: config load and save use this. */
+    public List<Module> registered() {
         return Collections.unmodifiableList(modules);
+    }
+
+    /** Unlocks every hidden module for the current session. */
+    public void unlockAll() {
+        for (Module m : modules) m.unlock();
     }
 
     @SuppressWarnings("unchecked")
@@ -39,7 +52,7 @@ public final class ModuleManager {
     public List<Module> byCategory(Category category, boolean legacy) {
         List<Module> out = new ArrayList<>();
         for (Module m : modules) {
-            if (m.category != category || (legacy && !onLegacySide(m))) continue;
+            if (!m.isAvailable() || m.category != category || (legacy && !onLegacySide(m))) continue;
             out.add(m);
         }
         return out;
@@ -54,7 +67,7 @@ public final class ModuleManager {
         String q = query.trim().toLowerCase(Locale.ROOT);
         List<Module> out = new ArrayList<>();
         for (Module m : modules) {
-            if (legacy && !onLegacySide(m)) continue;
+            if (!m.isAvailable() || (legacy && !onLegacySide(m))) continue;
             if (m.name.toLowerCase(Locale.ROOT).contains(q) || m.category.label.toLowerCase(Locale.ROOT).contains(q)
                     || m.description.toLowerCase(Locale.ROOT).contains(q)) out.add(m);
         }
@@ -64,12 +77,15 @@ public final class ModuleManager {
     public List<Module> enabled() {
         List<Module> out = new ArrayList<>();
         for (Module m : modules) {
-            if (m.isEnabled()) out.add(m);
+            if (m.isAvailable() && m.isEnabled()) out.add(m);
         }
         return out;
     }
 
-    /** The module with this name (any case), or the one that was called that before a rename; null for none. */
+    /**
+     * The module with this name (any case), including a hidden one, or the one that was called that before a rename;
+     * null for none. Hidden modules keep saved sets and macros pointing at them until they are unlocked.
+     */
     public Module byName(String name) {
         for (Module m : modules) {
             if (m.name.equalsIgnoreCase(name)) return m;
@@ -83,13 +99,13 @@ public final class ModuleManager {
     /** Toggles every module bound to {@code key}. Called for key presses while no screen is open. */
     public void onKey(int key) {
         for (Module m : modules) {
-            if (m.keybind.get() == key) m.toggle();
+            if (m.isAvailable() && m.keybind.get() == key) m.toggle();
         }
     }
 
     public void preTick() {
         for (Module m : modules) {
-            if (!m.isEnabled()) continue;
+            if (!m.isAvailable() || !m.isEnabled()) continue;
             try {
                 m.onPreTick();
             } catch (Throwable t) {
@@ -100,7 +116,7 @@ public final class ModuleManager {
 
     public void tick() {
         for (Module m : modules) {
-            if (!m.isEnabled()) continue;
+            if (!m.isAvailable() || !m.isEnabled()) continue;
             try {
                 m.onTick();
             } catch (Throwable t) {
@@ -111,7 +127,7 @@ public final class ModuleManager {
 
     public void renderWorld(WorldRender ctx) {
         for (Module m : modules) {
-            if (!m.isEnabled()) continue;
+            if (!m.isAvailable() || !m.isEnabled()) continue;
             try {
                 m.onRenderWorld(ctx);
             } catch (Throwable t) {
@@ -122,7 +138,7 @@ public final class ModuleManager {
 
     public void renderOverlay(dev.erebus.client.gui.Ui ui) {
         for (Module m : modules) {
-            if (!m.isEnabled()) continue;
+            if (!m.isAvailable() || !m.isEnabled()) continue;
             try {
                 ui.tagModuleScale = m.tagSize();
                 m.onRenderOverlay(ui);

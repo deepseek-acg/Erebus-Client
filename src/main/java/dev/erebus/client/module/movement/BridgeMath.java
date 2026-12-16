@@ -267,12 +267,11 @@ public final class BridgeMath {
         Plan best = null;
         double bestScore = Double.MAX_VALUE;
         Map<Long, Integer> turns = new HashMap<>();
-        double far = reach + maxBlocks + 1;
+        // a block whose top is already lower than a safe fall from where the player is cannot land them safely
+        double lowestTop = b.y() + b.fallSoFar() - okFall;
         for (long cell : catchCells(b, w, now, horizon)) {
             int cx = unpackX(cell), cy = unpackY(cell), cz = unpackZ(cell);
-            // a run starts within reach and is at most maxBlocks long
-            double dx = cx + 0.5 - b.x(), dy = cy + 0.5 - b.y() - b.eye(), dz = cz + 0.5 - b.z();
-            if (dx * dx + dy * dy + dz * dz > far * far) continue;
+            if (cy + 1 <= lowestTop) continue;
             for (List<int[]> run : runs(w, cx, cy, cz, maxBlocks)) {
                 Plan p = time(b, w, turn, turns, run, reach, maxTicks, now);
                 if (p == null || p.flight().fall() >= okFall) continue;
@@ -290,6 +289,21 @@ public final class BridgeMath {
             best = widen(best, b, w, turn, turns, okFall, reach, maxTicks, maxBlocks);
         }
         return best;
+    }
+
+    /**
+     * Times the rest of an existing run from {@code from} on, from the body where the player is now. Used when the
+     * planned time for a block has gone: a fresh plan may be shorter or gone, while the rest of the first run can still
+     * catch once its clicks are timed afresh.
+     */
+    static Plan retime(Body b, World w, Turn turn, List<Step> steps, int from, double reach, int maxTicks) {
+        if (from < 0 || from >= steps.size()) return null;
+        List<int[]> run = new ArrayList<>(steps.size() - from);
+        for (int i = from; i < steps.size(); i++) {
+            Step s = steps.get(i);
+            run.add(new int[]{s.x(), s.y(), s.z(), s.sx(), s.sy(), s.sz(), s.face()});
+        }
+        return time(b, w, turn, new HashMap<>(), run, reach, maxTicks, fly(b, w, List.of(), maxTicks));
     }
 
     /**
@@ -516,56 +530,85 @@ public final class BridgeMath {
 
     /**
      * The shortest runs of empty cells from one next to a support out to {@code (cx, cy, cz)}, at most {@code maxBlocks}
-     * long, the cell next to the support first. All the runs of the shortest length that reach the cell, so the timing
-     * can pick between them; sideways first, then down, then up.
+     * long, the cell next to the support first. All the runs of the shortest length that reach the cell (up to a cap),
+     * so the timing can pick between them; sideways first, then down, then up.
      */
     static List<List<int[]>> runs(World w, int cx, int cy, int cz, int maxBlocks) {
         List<List<int[]>> out = new ArrayList<>();
-        // breadth first from the target cell back towards something to place on
-        Map<Long, Long> from = new HashMap<>();
+        // breadth first from the target cell back towards something to place on; a cell keeps every parent at the
+        // previous depth, so every shortest run that reaches the target can be timed
+        final int cap = 64;
+        Map<Long, List<Long>> from = new HashMap<>();
+        Map<Long, Integer> depth = new HashMap<>();
         ArrayDeque<Long> queue = new ArrayDeque<>();
         long start = pack(cx, cy, cz);
-        from.put(start, start);
-        queue.add(start);
-        Map<Long, Integer> depth = new HashMap<>();
+        from.put(start, List.of());
         depth.put(start, 1);
+        queue.add(start);
         int found = Integer.MAX_VALUE;
         int[] order = {2, 3, 4, 5, 0, 1}; // sideways, down, up
-        while (!queue.isEmpty()) {
+        while (!queue.isEmpty() && out.size() < cap) {
             long cur = queue.poll();
             int d = depth.get(cur);
             if (d > found) break;
             int x = unpackX(cur), y = unpackY(cur), z = unpackZ(cur);
             for (int f : order) {
                 int[] o = FACES[f];
-                if (w.support(x + o[0], y + o[1], z + o[2])) {
+                int sx = x + o[0], sy = y + o[1], sz = z + o[2];
+                if (w.support(sx, sy, sz)) {
                     found = d;
                     // the block goes on the face of the support turned towards this cell
                     int face = opposite(f);
-                    List<int[]> run = new ArrayList<>();
-                    run.add(new int[]{x, y, z, x + o[0], y + o[1], z + o[2], face});
-                    long at = cur;
-                    while (at != start) {
-                        long next = from.get(at);
-                        int nx = unpackX(next), ny = unpackY(next), nz = unpackZ(next);
-                        int ax = unpackX(at), ay = unpackY(at), az = unpackZ(at);
-                        run.add(new int[]{nx, ny, nz, ax, ay, az, faceTowards(nx - ax, ny - ay, nz - az)});
-                        at = next;
-                    }
-                    out.add(run);
+                    List<Long> chain = new ArrayList<>();
+                    chain.add(cur);
+                    addRuns(out, start, cur, chain, from, new int[]{x, y, z, sx, sy, sz, face}, cap);
                 }
             }
             if (d >= maxBlocks || found != Integer.MAX_VALUE) continue;
             for (int f : order) {
                 int[] o = FACES[f];
-                long n = pack(x + o[0], y + o[1], z + o[2]);
-                if (from.containsKey(n) || !w.empty(x + o[0], y + o[1], z + o[2])) continue;
-                from.put(n, cur);
+                int nx = x + o[0], ny = y + o[1], nz = z + o[2];
+                long n = pack(nx, ny, nz);
+                Integer nd = depth.get(n);
+                if (nd != null) {
+                    if (nd == d + 1 && from.get(n).size() < cap) from.get(n).add(cur);
+                    continue;
+                }
+                if (!w.empty(nx, ny, nz)) continue;
                 depth.put(n, d + 1);
+                List<Long> parents = new ArrayList<>();
+                parents.add(cur);
+                from.put(n, parents);
                 queue.add(n);
             }
         }
         return out;
+    }
+
+    /** Builds one run for each shortest chain from {@code cur} back to {@code start}, with the first cell on its support. */
+    private static void addRuns(List<List<int[]>> out, long start, long cur, List<Long> chain, Map<Long, List<Long>> from,
+                                int[] first, int cap) {
+        if (out.size() >= cap) return;
+        if (cur == start) {
+            List<int[]> run = new ArrayList<>(chain.size());
+            long at = chain.get(0);
+            run.add(new int[]{unpackX(at), unpackY(at), unpackZ(at), first[3], first[4], first[5], first[6]});
+            for (int i = 1; i < chain.size(); i++) {
+                long next = chain.get(i);
+                int ax = unpackX(at), ay = unpackY(at), az = unpackZ(at);
+                int nx = unpackX(next), ny = unpackY(next), nz = unpackZ(next);
+                run.add(new int[]{nx, ny, nz, ax, ay, az, faceTowards(nx - ax, ny - ay, nz - az)});
+                at = next;
+            }
+            out.add(run);
+            return;
+        }
+        for (long parent : from.get(cur)) {
+            chain.add(parent);
+            addRuns(out, start, parent, chain, from, first, cap);
+            chain.remove(chain.size() - 1);
+            if (out.size() >= cap) return;
+        }
     }
 
     /**
@@ -585,18 +628,21 @@ public final class BridgeMath {
             turns.put(key, t0);
         }
         if (t0 < 0) return null;
-        // until it lands on one of them, the flight is the same with the run as without it (free)
-        int end = free.path().length - 1;
+        // Each block placed changes the flight from its tick on: it can hold the player up or stop a slide, so the
+        // next block is timed against the flight with the blocks before it already there, not the empty flight.
+        Flight sofar = free;
         List<Step> steps = new ArrayList<>();
         int t = t0;
         int lastFace = -1;
-        for (int[] c : run) {
+        for (int i = 0; i < run.size(); i++) {
+            int[] c = run.get(i);
             if (lastFace >= 0) t += c[6] == lastFace ? 1 : 2;
             lastFace = c[6];
+            int end = sofar.path().length - 1;
             Step s = null;
             for (; t <= end; t++) {
                 Step at = new Step(c[0], c[1], c[2], c[3], c[4], c[5], c[6], t);
-                double[] feet = free.path()[t];
+                double[] feet = sofar.path()[t];
                 // now the hitbox is where it is; later it can be a little off the forecast
                 if (t > 0 ? overlaps(feet, b, c[0], c[1], c[2]) : inside(feet, b, at)) continue;
                 if (reaches(feet, b, at, reach)) {
@@ -606,6 +652,7 @@ public final class BridgeMath {
             }
             if (s == null) return null;
             steps.add(s);
+            if (i + 1 < run.size()) sofar = fly(b, w, steps, maxTicks);
         }
         Flight f = fly(b, w, steps, maxTicks);
         if (!holds(f, b, w, steps)) return null;

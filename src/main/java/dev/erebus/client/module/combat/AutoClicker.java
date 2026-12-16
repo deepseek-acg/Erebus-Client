@@ -117,7 +117,8 @@ public final class AutoClicker extends Module {
 
     /** Starts over: no rhythm, no reason, and the attack key back as your finger has it. */
     private void reset() {
-        if (released && mc.player != null && mc.screen == null) mc.options.keyAttack.setDown(InputSim.heldPhysically(mc.options.keyAttack));
+        if (released && !InputLock.heldByOther(this) && mc.player != null && mc.screen == null)
+            mc.options.keyAttack.setDown(InputSim.heldPhysically(mc.options.keyAttack));
         released = false;
         held = true; // turning it on mid-hold is a hold, not a press: the first click doesn't wait a gap
         armed = null;
@@ -144,7 +145,9 @@ public final class AutoClicker extends Module {
             stop(null);
             return;
         }
-        if (released) { // the one-tick release is over: the key is down again, as your finger still holds it
+        if (released && !InputLock.heldByOther(this)) {
+            // the one-tick release is over: the key is down again, as your finger still holds it; while another
+            // module has the hands it stays up until that module is done with them
             released = false;
             if (mc.screen == null) mc.options.keyAttack.setDown(InputSim.heldPhysically(mc.options.keyAttack));
         }
@@ -302,6 +305,8 @@ public final class AutoClicker extends Module {
 
     /** Sends one click and schedules the next. */
     private void click(long now) {
+        // Block Hit's chance is rolled for this click before the attack goes out, so its block is already up
+        BlockHit.beforeAttackClick();
         if (!InputSim.click(mc.options.keyAttack)) {
             stop("bind attack");
             return;

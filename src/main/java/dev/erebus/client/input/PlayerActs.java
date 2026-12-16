@@ -12,13 +12,21 @@ package dev.erebus.client.input;
 public final class PlayerActs {
     private static int slots;
     private static int attacks;
+    /** Hotbar slot picks by hand, per slot (0-8): the least used slot is borrowed for Turtle Master. */
+    private static final int[] SLOT_USES = new int[9];
 
     private PlayerActs() {
     }
 
     /** Called by the input mixins when the player presses a hotbar key for another slot or scrolls the selection. */
-    public static void noteSlot() {
+    public static void noteSlot(int slot) {
         slots++;
+        if (slot >= 0 && slot < SLOT_USES.length) SLOT_USES[slot]++;
+    }
+
+    /** How many times the player picked each hotbar slot by hand (0-8), as a copy. */
+    public static int[] slotUses() {
+        return SLOT_USES.clone();
     }
 
     /** Called by the input mixins when the player presses the attack key in game. */
