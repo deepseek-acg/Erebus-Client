@@ -295,7 +295,8 @@ public final class SilentAura extends Module {
         lastAttackTick = -1000;
         lastHitterId = -1;
         lastHitterTick = -1000;
-        attackWasDown = InputSim.heldPhysically(mc.options.keyAttack);
+        // The config can turn this on during start-up, before the game has its options.
+        attackWasDown = mc.options != null && InputSim.heldPhysically(mc.options.keyAttack);
     }
 
     @Override
