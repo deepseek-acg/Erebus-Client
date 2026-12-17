@@ -87,26 +87,27 @@ public final class Terminal {
 
     // ------------------------------------------------------------------ running
 
-    /** Runs one line as typed: echoes it, runs the command, prints what it says (or why it couldn't). */
+    /** What the echo shows in place of a hidden command's arguments: a fixed mask, so not even their length shows. */
+    static final String MASK = "••••••••";
+
+    /**
+     * Runs one line as typed: echoes it, runs the command, prints what it says (or why it couldn't). A hidden
+     * command's arguments (the unlock passphrase) are masked in the echo and the line is kept out of the history, so
+     * neither the scrollback nor Up brings it back.
+     */
     public static void run(String input) {
         String line = input == null ? "" : input.strip();
-        print("> " + line, Kind.INPUT);
-        if (line.isEmpty()) return;
-        if (HISTORY.isEmpty() || !HISTORY.get(HISTORY.size() - 1).equals(line)) HISTORY.add(line);
-        while (HISTORY.size() > MAX_HISTORY) HISTORY.remove(0);
         int sp = line.indexOf(' ');
         String name = sp < 0 ? line : line.substring(0, sp);
         String rest = sp < 0 ? "" : line.substring(sp + 1).strip();
         Command c = command(name);
+        boolean secret = c != null && c.hidden;
+        print("> " + (secret && !rest.isEmpty() ? name + " " + MASK : line), Kind.INPUT);
+        if (line.isEmpty()) return;
+        if (!secret && (HISTORY.isEmpty() || !HISTORY.get(HISTORY.size() - 1).equals(line))) HISTORY.add(line);
+        while (HISTORY.size() > MAX_HISTORY) HISTORY.remove(0);
         if (c == null) {
-            List<String> names = new ArrayList<>();
-            for (Command visible : COMMANDS) {
-                if (visible.hidden) continue;
-                names.add(visible.name.toLowerCase(Locale.ROOT));
-                for (String alias : visible.aliases) names.add(alias.toLowerCase(Locale.ROOT));
-            }
-            String near = Parse.closest(name, names);
-            print("Unknown command: " + name + (near != null ? ". Did you mean " + near + "?" : ". Type help for the list."), Kind.ERROR);
+            unknown(name);
             return;
         }
         Out out = new Out();
@@ -119,6 +120,19 @@ public final class Terminal {
             // a command that broke shouldn't take the dashboard down with it
             print(c.name + " failed: " + e, Kind.ERROR);
         }
+    }
+
+    /** The answer to a name that isn't a command, also given by a hidden command that won't run for this input. */
+    static void unknown(String name) {
+        List<String> names = new ArrayList<>();
+        for (Command visible : COMMANDS) {
+            if (visible.hidden) continue;
+            names.add(visible.name.toLowerCase(Locale.ROOT));
+            for (String alias : visible.aliases) names.add(alias.toLowerCase(Locale.ROOT));
+        }
+        String near = Parse.closest(name, names);
+        String hint = near != null ? ". Did you mean " + near + "?" : ". Type help for the list.";
+        print("Unknown command: " + name + hint, Kind.ERROR);
     }
 
     /**
