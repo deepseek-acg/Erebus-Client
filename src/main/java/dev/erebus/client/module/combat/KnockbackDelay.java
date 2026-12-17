@@ -47,6 +47,22 @@ import java.util.concurrent.ThreadLocalRandom;
  * yet. Explosion knockback travels inside the explosion packet and is not delayed. A knockback that is itself being
  * replayed (it waited behind Blink, or it ended a hold early) never starts a hold, so holds cannot chain.
  *
+ * <p>Why Yours wins trades: once a hit lands on you, the opponent cannot hurt you again for 10 ticks (your hurt
+ * immunity, 500 ms), and their attack is recharging. Standing still in that window costs nothing, and being knocked
+ * away during it only takes you out of your own reach. So with <b>Release on hit</b> (on by default) a hold starts
+ * only if your attack will be charged before it must end, and it ends at your next hit on a valid target: the
+ * knockback velocity is replayed at the head of the attack, in the same tick and just before it, and the rest of the
+ * queue right after the attack has gone out. Vanilla's attack then slows you as it always does after a charged sprint
+ * hit on a player (horizontal speed times 0.6), and the knockback you just took is part of that speed, as when a
+ * knockback and your hit fall in the same tick by chance; a crit is not a sprint hit and keeps the full knockback.
+ * Either way the knockback now carries you away right after your hit, while your attack recharges, instead of when
+ * the opponent hit you, while you could still hit back. Until then the server's world stands still on your screen,
+ * and the anticheat judges your hit by what you saw, because the latency probe behind the knockback is still
+ * queued; so the hit lands on the opponent you see even if your earlier hit has already knocked them away. The
+ * anticheat sees the velocity taken between the two latency probes that bracket it, as it would from a client that
+ * lagged. A Yours hold is not cut at your hurt immunity: when you both swing at once, your attack recharges about
+ * 450 ms after their knockback reaches you, so a hold that ended sooner would end before you could hit back.
+ *
  * <p><b>Opponent's</b> delays the knockback your hits deal to the opponent, so they stay where they were for a moment
  * instead of flying away at once. After you attack a valid target, the server's damage event for that target naming you
  * as the attacker ({@code ClientboundDamageEventPacket}) starts a hold of Air Delay or Ground Delay, if the target is
@@ -115,6 +131,7 @@ public final class KnockbackDelay extends Module {
     private final NumberSetting chance;
     private final NumberSetting airDelay;
     private final NumberSetting groundDelay;
+    private final BoolSetting releaseOnHit;
     private final BoolSetting releaseWhenHittable;
     private final BoolSetting hitEffects;
     private final BoolSetting waterCheck;
@@ -140,6 +157,8 @@ public final class KnockbackDelay extends Module {
     /** Your attack charge and crit at the head of the attack, before vanilla resets them; read once it was sent. */
     private float attackCharge;
     private boolean attackCrit;
+    /** Set at the head of an attack that ends a Yours hold (Release on hit); the hold ends once it has gone out. */
+    private boolean releaseAfterAttack;
     /**
      * Your last hit made while nothing was held, for Hit effects: when a hold starts before the server's answer to
      * it has arrived, that answer waits in the queue too, so the hit is shown when the hold starts.
@@ -168,11 +187,20 @@ public final class KnockbackDelay extends Module {
         chance = add(new NumberSetting("Chance", "Percentage chance that the knockback of a hit is delayed.",
                 100, 0, 100, 1).unit(" %"));
         airDelay = add(new NumberSetting("Air Delay", "How long to hold when the one taking the knockback (the target, "
-                + "or you in Yours mode) had not been on the ground for 3 ticks. Everything you see waits this long.",
-                250, 0, 3000, 10).unit(" ms"));
+                + "or you in Yours mode) had not been on the ground for 3 ticks; with Release on hit (Yours) or "
+                + "Release when hittable (Opponent's), the longest a hold lasts. Everything you see waits that long.",
+                KnockbackDelaySettings.DEFAULT_DELAY_MS, 0, 3000, 10).unit(" ms"));
         groundDelay = add(new NumberSetting("Ground Delay", "How long to hold when the one taking the knockback (the "
-                + "target, or you in Yours mode) had been on the ground for at least 3 ticks. Everything you see waits "
-                + "this long.", 250, 0, 3000, 10).unit(" ms"));
+                + "target, or you in Yours mode) had been on the ground for at least 3 ticks; with Release on hit "
+                + "(Yours) or Release when hittable (Opponent's), the longest a hold lasts. Everything you see waits "
+                + "that long.",
+                KnockbackDelaySettings.DEFAULT_DELAY_MS, 0, 3000, 10).unit(" ms"));
+        releaseOnHit = add(new BoolSetting("Release on hit", "Hold only if your attack is charged in time to hit "
+                + "back, and end the hold at your next hit: your knockback lands in the same tick just before it, so a "
+                + "charged sprint hit's slowdown takes 40% off it, and it carries you away right after hitting, while "
+                + "your attack recharges, instead of while you could still hit back. Off: the hold lasts the full "
+                + "delay.", true)
+                .visibleWhen(() -> knockback.is("Yours")));
         releaseWhenHittable = add(new BoolSetting("Release when hittable", "End the hold once the target can be hurt "
                 + "again (10 ticks after your hit, less your ping), so your next hit goes at where it really is. For "
                 + "those 10 ticks the target ignores hits anyway; after them it has been knocked away on the server, "
@@ -182,7 +210,8 @@ public final class KnockbackDelay extends Module {
         hitEffects = add(new BoolSetting("Hit effects", "Show your hits during a hold at once: the target's hurt flash "
                 + "and sound and your attack sound (crit, strong or weak) when the hit probably counts, the no-damage "
                 + "sound when it falls inside the target's half-second hurt immunity. The server's own effects wait "
-                + "in the queue and play again when the hold ends.", true));
+                + "in the queue and play again when the hold ends. A hit that ends the hold shows the usual way.",
+                true));
         waterCheck = add(new BoolSetting("Water Check", "Do not delay knockback while you or the target are in water "
                 + "or another liquid. An active hold ends when you enter one.", true));
     }
@@ -194,13 +223,33 @@ public final class KnockbackDelay extends Module {
 
     /**
      * Called before your attack goes out: notes its charge and whether it is a critical hit, which vanilla's own
-     * attack resets before {@link #attacked} runs.
+     * attack resets before {@link #attacked} runs. With Release on hit, an attack on a valid target during a Yours hold
+     * ends it: your knockback is applied now, so vanilla's attack slowdown that follows applies to it, and the rest of
+     * the queue once the attack has gone out ({@link #afterAttack}).
      */
     public static void beforeAttack(Player player, Entity target) {
         KnockbackDelay m = instance;
         if (m == null || !m.isEnabled() || player == null || player != mc.player) return;
         m.attackCharge = player.getAttackStrengthScale(0.5f);
         m.attackCrit = m.attackCharge > KnockbackDelayMath.FULL_CHARGE && canCriticalAttack(player, target);
+        if (m.knockback.is("Yours") && m.releaseOnHit.get() && InboundGate.holding(m)
+                && target instanceof LivingEntity le && validTarget(le)) {
+            m.releaseAfterAttack = true;
+            // Only the knockback, the oldest task waiting: the latency probe behind it stays queued, so the
+            // anticheat still judges this attack by what you saw, as the server's world did not move on your screen.
+            InboundGate.replayTrigger(m);
+        }
+    }
+
+    /**
+     * Called once your attack has gone out and every other attack hook has run: ends the Yours hold the attack was
+     * marked to end at its head, replaying the rest of the queue in order.
+     */
+    public static void afterAttack() {
+        KnockbackDelay m = instance;
+        if (m == null || !m.releaseAfterAttack) return;
+        m.releaseAfterAttack = false;
+        InboundGate.release(m);
     }
 
     /**
@@ -219,7 +268,8 @@ public final class KnockbackDelay extends Module {
             m.lastCountedHit.put(id, now);
         }
         if (InboundGate.holding(m)) {
-            if (m.hitEffects.get()) m.showHit(le, counts, m.attackCharge, m.attackCrit);
+            // A hit that ends the hold needs no stand-in: the server's answer to it arrives after the hold.
+            if (m.hitEffects.get() && !m.releaseAfterAttack) m.showHit(le, counts, m.attackCharge, m.attackCrit);
         } else {
             m.unansweredId = id;
             m.unansweredAtNanos = now;
@@ -366,9 +416,16 @@ public final class KnockbackDelay extends Module {
         if (KnockbackDelayMath.waterBlocked(waterCheck.get(), mc.player.isInLiquid())) return false;
         if (!targetInView()) return false;
         if (!KnockbackDelayMath.chancePasses(chance.get(), ThreadLocalRandom.current().nextDouble())) return false;
+        // Not cut at your hurt immunity: in a trade, where you both swing at once, your attack recharges about
+        // 450 ms after their knockback reaches you, and a hold that ended sooner would end before you could hit back.
+        double delayMs = KnockbackDelayMath.selectDelayMs(ownGroundedTicks, airDelay.get(), groundDelay.get());
+        // A hold you cannot hit back in only keeps you in the opponent's reach for longer: take the knockback now.
+        if (releaseOnHit.get() && KnockbackDelayMath.msUntilCharged(mc.player.getAttackStrengthScale(0f),
+                mc.player.getCurrentItemAttackStrengthDelay()) > delayMs) {
+            return false;
+        }
         lastDelayedAtNanos = now;
         hasDelayed = true;
-        double delayMs = KnockbackDelayMath.selectDelayMs(ownGroundedTicks, airDelay.get(), groundDelay.get());
         if (!(delayMs > 0)) return false;
         InboundGate.hold(this, now + KnockbackDelayMath.msToNanos(delayMs));
         if (!InboundGate.holding(this)) return false;
@@ -403,6 +460,7 @@ public final class KnockbackDelay extends Module {
         lastDelayedAtNanos = 0;
         lastCountedHit.clear();
         hasUnanswered = false;
+        releaseAfterAttack = false;
     }
 
     @Override
@@ -427,6 +485,9 @@ public final class KnockbackDelay extends Module {
         }
         trackGrounded();
 
+        // An attack marked at its head that never reached its end (another mod cancelled it): its knockback has
+        // already been applied, so the rest of the hold has nothing left to wait for.
+        if (releaseAfterAttack) afterAttack();
         if (InboundGate.holding(this) && waterCheck.get() && mc.player.isInLiquid()) InboundGate.release(this);
     }
 

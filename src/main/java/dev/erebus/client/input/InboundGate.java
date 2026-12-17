@@ -84,6 +84,18 @@ public final class InboundGate {
         return holds.holding(owner);
     }
 
+    /**
+     * Runs the task that started a hold now, while the holds stay on, when it is the oldest task waiting and
+     * {@code owner} holds. KnockbackDelay uses it to apply your knockback at your attack and keep the rest queued
+     * until the attack has gone out. Returns whether it ran.
+     */
+    public static boolean replayTrigger(Object owner) {
+        Minecraft mc = Minecraft.getInstance();
+        if (!mc.isSameThread() || !holds.holding(owner)) return false;
+        dropIfStale(mc);
+        return holds.replayFrontTrigger(InboundGate::replay);
+    }
+
     /** Whether {@code owner} holds and its deadline is still ahead of {@code nowNanos}. */
     public static boolean holdingUntilAfter(Object owner, long nowNanos) {
         return holds.holding(owner) && holds.deadline(owner) - nowNanos > 0;

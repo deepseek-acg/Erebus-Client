@@ -2,6 +2,22 @@ Erebus for Minecraft **1.21.11** (Fabric).
 
 **Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11. Requires Fabric Loader 0.20+ and Java 21. Open the dashboard with Right Shift.
 
+### Next
+- **KnockbackDelay: Release on hit** (new, on, Yours mode). A hold now ends at your next hit instead of after a fixed time. Your knockback is applied in the same tick, just before your attack, so it carries you away right after you hit, while your attack recharges. A charged sprint hit's vanilla slowdown takes 40% off it; a crit keeps the full knockback. A hold starts only if your attack will be charged before the delay runs out. Otherwise you take the knockback at once instead of standing in the opponent's reach with nothing to hit back with. Until your hit, the anticheat judges it by what you saw, so it lands on the opponent you see even if your last hit already knocked them away.
+- **KnockbackDelay: Air Delay and Ground Delay default to 500 ms** (were 250). With Release on hit the delay is only the longest a hold lasts, and 250 ms ended a hold before a sword recharges (550 ms after a swing). A config that still has 250 moves to 500.
+- Measured on a test server in 6-second fights against a bot that hits whenever its attack is charged and you're in reach. You were at about 100 ms ping, the bot at 0; both had Resistance IV, and the numbers are health points per fight, averaged over 3 to 12 fights:
+
+| Your style | KnockbackDelay | You took | You dealt | Your crits |
+|---|---|---|---|---|
+| Sprint hits | Off | 8.4 | 8.4 | |
+| Sprint hits | Fixed 500 ms hold (0.9.53) | 7.9 | 9.9 | |
+| Sprint hits | Release on hit | 8.1 | 10.2 | |
+| Jump crits | Off | 11.2 | 5.3 | 2.5 |
+| Jump crits | Fixed 500 ms hold (0.9.53) | 9.6 | 6.0 | 2.9 |
+| Jump crits | Release on hit | 9.3 | 8.4 | 4.0 |
+
+Release on hit lands nearly 40% more crits than the fixed hold, because you take the knockback at your crit and are ready for the next jump sooner. You take only a little less damage than with the module off (4% less in sprint trades, 17% less in crit fights): the bot's next hit comes when its attack recharges, and on its screen you're still in reach then. Release on hit mainly lets you deal more, not take less.
+
 ### New in 0.9.53
 - **KnockbackDelay: Yours is the default.** A config saved by 0.9.52 that still has Opponent's (the default then) moves to Yours; pick Opponent's again if you want it.
 - **KnockbackDelay: another hit on you ends the hold.** Before, a hold hid everything the server sent, including the opponent's next hits and your health, so a long hold could end with you suddenly dead. Now a hit on you during a hold (from any attacker, in either mode) ends it at once and replays the queue with that hit in it. Fire, falls and other damage with no attacker don't end it.

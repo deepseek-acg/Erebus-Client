@@ -147,4 +147,25 @@ class InboundHoldsTest {
         arrive("b", 0);
         assertEquals(List.of("a", "hit", "b"), ran);
     }
+
+    @Test
+    void theTriggerCanRunAheadWhileTheRestStaysHeld() {
+        // KnockbackDelay's Release on hit: your knockback runs at the head of your attack, the rest after it.
+        starter = t -> {
+            if (!t.equals("velocity")) return false;
+            holds.hold(kb, Long.MAX_VALUE);
+            return true;
+        };
+        arrive("velocity", 0);
+        arrive("probe", 0);
+        arrive("position", 0);
+        assertTrue(holds.replayFrontTrigger(replay));
+        assertEquals(List.of("velocity"), ran, "the velocity ran once, not asked to start a hold again");
+        assertTrue(holds.holding(kb));
+        assertEquals(2, holds.size());
+        assertFalse(holds.replayFrontTrigger(replay), "the probe did not start a hold: it stays queued");
+        holds.release(kb);
+        holds.drain(replay);
+        assertEquals(List.of("velocity", "probe", "position"), ran);
+    }
 }

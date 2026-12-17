@@ -42,6 +42,8 @@ public final class KnockbackDelayMath {
     public static final double NON_ZERO_MOTION = 1e-8;
     /** Round trip assumed for {@link #hittableAfterMs} when no ping is known. */
     public static final double UNKNOWN_PING_MS = 100.0;
+    /** Length of a game tick, in milliseconds. */
+    public static final double TICK_MS = 50.0;
     /** Slack on top of the ping for {@link #answerPending}: the answer waits for a server tick, and pings jitter. */
     public static final double ANSWER_SLACK_MS = 100.0;
 
@@ -136,6 +138,20 @@ public final class KnockbackDelayMath {
         double ping = Double.isNaN(pingMs) || pingMs < 0 ? UNKNOWN_PING_MS : pingMs;
         long age = nowNanos - hitAtNanos;
         return age >= 0 && age <= msToNanosUnclamped(ping + ANSWER_SLACK_MS);
+    }
+
+    /**
+     * Milliseconds until your attack is charged above {@link #FULL_CHARGE}, from the charge now
+     * ({@code getAttackStrengthScale(0)}) and the held item's attack delay in ticks
+     * ({@code getCurrentItemAttackStrengthDelay()}). Vanilla's attack uses {@code (ticks since the last attack + 0.5) /
+     * delay}, so a sword (12.5 ticks) needs 11 ticks after a swing: 550 ms. Zero when already charged.
+     */
+    public static double msUntilCharged(float chargeNow, float delayTicks) {
+        if (!(delayTicks > 0) || chargeNow >= 1f) return 0;
+        double ticks = Math.max(0f, chargeNow) * delayTicks;
+        double needed = FULL_CHARGE * delayTicks - 0.5 - ticks;
+        if (needed < 0) return 0;
+        return (Math.floor(needed) + 1) * TICK_MS;
     }
 
     /**

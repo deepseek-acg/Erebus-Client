@@ -147,6 +147,26 @@ public final class InboundHolds<T> {
         }
     }
 
+    /**
+     * Runs the task at the front of the queue now, ahead of the rest and while every hold stays on, when it is a task
+     * that started a hold. Order is kept: it was the oldest task waiting. Returns whether it ran.
+     */
+    public boolean replayFrontTrigger(Consumer<T> replay) {
+        if (replaying) return false;
+        T front = queue.peekFirst();
+        if (front == null || !triggers.contains(front)) return false;
+        queue.pollFirst();
+        replaying = true;
+        replayingTask = front;
+        try {
+            replay.accept(front);
+        } finally {
+            replaying = false;
+            replayingTask = null;
+        }
+        return true;
+    }
+
     /** Drops every hold and queued task without replaying anything. */
     public void clear() {
         holds.clear();

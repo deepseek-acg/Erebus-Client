@@ -142,4 +142,17 @@ class KnockbackDelayMathTest {
         assertTrue(KnockbackDelayMath.answerPending(1_200 * ms, 1_000 * ms, Double.NaN), "unknown ping: 100 ms");
         assertFalse(KnockbackDelayMath.answerPending(900 * ms, 1_000 * ms, 120), "not in the future");
     }
+
+    @Test
+    void anAttackIsChargedElevenSwordTicksAfterASwing() {
+        float sword = 12.5f; // attack speed 1.6
+        assertEquals(550, KnockbackDelayMath.msUntilCharged(0f, sword), 1e-9, "just swung");
+        assertEquals(250, KnockbackDelayMath.msUntilCharged(6f / sword, sword), 1e-9, "6 ticks in: 5 to go");
+        assertEquals(50, KnockbackDelayMath.msUntilCharged(10f / sword, sword), 1e-9, "10.5 / 12.5 is not above 0.9");
+        assertEquals(0, KnockbackDelayMath.msUntilCharged(11f / sword, sword), 1e-9, "11.5 / 12.5 is");
+        assertEquals(0, KnockbackDelayMath.msUntilCharged(1f, sword), 1e-9, "full");
+        // A fist (attack speed 4, 5 ticks) needs 5 ticks: 4.5 / 5 is exactly 0.9, which is not above it.
+        assertEquals(250, KnockbackDelayMath.msUntilCharged(0f, 5f), 1e-9);
+        assertEquals(0, KnockbackDelayMath.msUntilCharged(0f, 0f), 1e-9, "no delay known");
+    }
 }

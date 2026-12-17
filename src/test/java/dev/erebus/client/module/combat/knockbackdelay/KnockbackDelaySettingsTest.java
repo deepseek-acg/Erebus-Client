@@ -31,4 +31,23 @@ class KnockbackDelaySettingsTest {
         KnockbackDelaySettings.migrate(saved);
         assertFalse(saved.has("knockback"), "nothing to move: the setting loads its default, Yours");
     }
+
+    @Test
+    void theOldDelayDefaultMovesTo500() {
+        JsonObject saved = new JsonObject();
+        saved.addProperty("air_delay", 250);
+        saved.addProperty("ground_delay", 900);
+        KnockbackDelaySettings.migrate(saved);
+        assertEquals(500, saved.get("air_delay").getAsInt(), "the old default");
+        assertEquals(900, saved.get("ground_delay").getAsInt(), "a value you chose stays");
+    }
+
+    @Test
+    void aDelaySavedSinceReleaseOnHitExistedStays() {
+        JsonObject saved = new JsonObject();
+        saved.addProperty("air_delay", 250);
+        saved.addProperty("release_on_hit", true);
+        KnockbackDelaySettings.migrate(saved);
+        assertEquals(250, saved.get("air_delay").getAsInt());
+    }
 }
