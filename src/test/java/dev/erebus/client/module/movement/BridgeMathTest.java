@@ -341,17 +341,16 @@ class BridgeMathTest {
         }
     }
 
-    /** The plan for a held jump is made on its held body; letting go plans the coasted one. */
+    /** Letting the keys go plans the coasted body; keeping them plans the body with their push. */
     @Test
-    void aHeldJumpIsPlannedOnItsOwnBody() {
+    void theCatchPlansTheBodyItWillSteer() {
         BridgeMath.Body stand = new BridgeMath.Body(0.5, 64, 19.8, 0, 0, 0.0546, G, HW, BridgeMath.HEIGHT, EYE, 0, true,
                 0.6 * 0.91, 0, 0);
         BridgeMath.Body held = BridgeMath.jump(stand, 1, 0, 0, false, 0.1, 0.02, 0.42);
-        assertSame(held, BridgeMath.catchBody(held, true, true), "keys kept: the held body itself");
-        BridgeMath.Body released = BridgeMath.catchBody(held, true, false);
+        BridgeMath.Body released = BridgeMath.catchBody(held, true);
         assertEquals(0, released.ax(), 0);
         assertEquals(0, released.az(), 0);
-        assertSame(held, BridgeMath.catchBody(held, false, false), "keys not let go: no change");
+        assertSame(held, BridgeMath.catchBody(held, false), "keys not let go: no change");
     }
 
     /**
@@ -373,14 +372,6 @@ class BridgeMathTest {
         BridgeMath.Plan p = BridgeMath.plan(released, w, NOW, 6, 1.5, REACH, 40, 120, true, 64);
         assertNotNull(p, "the released arc can be caught");
         assertTrue(BridgeMath.holds(p.flight(), released, w, p.steps()));
-    }
-
-    /** A take-off catch is active on the first air tick: its leap flag is false then, so the release must use heldJump. */
-    @Test
-    void aTakeoffCatchFallsBackToTheReleasedArcInTheAir() {
-        assertTrue(BridgeMath.releasedFallback(false, true, true), "active take-off catch");
-        assertFalse(BridgeMath.releasedFallback(false, true, false), "a knock does not use the held jump path");
-        assertTrue(BridgeMath.releasedFallback(true, false, false), "a held leap seen in the air");
     }
 
     /**
@@ -711,5 +702,37 @@ class BridgeMathTest {
             assertEquals(c[1], BridgeMath.unpackY(p));
             assertEquals(c[2], BridgeMath.unpackZ(p));
         }
+    }
+
+    @Test
+    void turnTicksFollowsTheMouseEase() {
+        // already on the face: no turn
+        assertEquals(0, BridgeMath.turnTicks(2, 3, 30, 300, 2400));
+        // the old glide (ease 14) closes half the gap a tick: a 73 degree look down took four ticks in game
+        assertEquals(4, BridgeMath.turnTicks(73, 3, 14, 300, 2400));
+        // the catch's flick (ease 30) closes 78% a tick: two
+        assertEquals(2, BridgeMath.turnTicks(73, 3, 30, 300, 2400));
+        // the top speed caps a long turn: 180 degrees at 600 a second is at least six ticks
+        assertTrue(BridgeMath.turnTicks(180, 3, 30, 60, 600) >= 6);
+        // the bottom speed finishes a small one: 5 degrees at 300 a second is one tick
+        assertEquals(1, BridgeMath.turnTicks(5, 3, 1, 300, 2400));
+    }
+
+    @Test
+    void nearestOnFaceTakesTheShortestTurn() {
+        // looking down past the top edge of a south face (z = 1 plane of the block at 0,0,0): kept just inside it
+        double[] at = BridgeMath.nearestOnFace(0.5, 3, 3, 0, -1, -1, 0, 0, 0, 3, 0.2);
+        assertEquals(1.0, at[2], 1e-9);
+        assertEquals(0.8, at[1], 1e-9);
+        assertEquals(0.5, at[0], 1e-9);
+        // a ray that meets the face inside its edges stays where it is
+        at = BridgeMath.nearestOnFace(0.3, 0.4, 3, 0, 0, -1, 0, 0, 0, 3, 0.2);
+        assertEquals(0.3, at[0], 1e-9);
+        assertEquals(0.4, at[1], 1e-9);
+        // a ray going away from the face, or along it: the middle
+        at = BridgeMath.nearestOnFace(0.5, 0.5, 3, 0, 0, 1, 0, 0, 0, 3, 0.2);
+        assertEquals(0.5, at[1], 1e-9);
+        at = BridgeMath.nearestOnFace(0.5, 0.5, 3, 1, 0, 0, 0, 0, 0, 3, 0.2);
+        assertEquals(1.0, at[2], 1e-9);
     }
 }

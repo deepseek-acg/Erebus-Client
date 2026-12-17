@@ -411,7 +411,7 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 | Elytra Fly | Movement | Flies your elytra to a goal, around an area or along a path planned on the map (M), holding a height over the ground, firing fireworks from your hotbar, and turning the camera through your own mouse settings in one smooth, eased turn. |
 | Auto Clutch | Movement | Saves you from fall damage with what's in your hotbar: a water bucket (picked back up), powder snow, a slime block, a wind charge bursting under you, a hay bale or honey block, or an ender pearl thrown down when nothing else can work. Follows your fall to the ground, acts on falls past the damage you set (**Min damage**) or any that would kill you, and uses real input: number keys, a visible turn of the camera and use clicks. Leaves a mace or spear dive to you: with a mace or spear in your hotbar, aimed at someone, your attack key held on them, or a click with someone under the crosshair. A missed swing gives the fall back to the clutch. A sword or axe fight never holds it off, and neither does a fall a hit knocked you into (unless the mace is in your hand). |
 | Auto Bridge | Movement | Ninja bridges for you when you bridge normally: walk backwards off a bridge looking down with blocks in hand, and it crouches only on the tick you'd step off the edge and places the next block, so you move at full speed instead of crouched. Real input: the crouch key and use clicks. |
-| Block Clutch | Movement | Catches you on blocks when you're knocked off a bridge towards the void or a long drop, or jump off into the void yourself: turns round and places blocks out from the bridge under where you're flying, one a tick, timed to your flight, the way a block clutch is done by hand, and lands you well inside the blocks. When pushing back the way you came would land you on the bridge (a hit just after a jump, which adds no lift and drops you right beside the edge), it holds that key instead of placing. **Bridge guard** also stops you walking off an edge over the void, and catches a jump off it once no key you could press would bring it back. Real input: number keys, a visible turn of the camera (a jump of your own with a movement key held may keep your view while it catches), use clicks and the crouch key. |
+| Block Clutch | Movement | Catches you on blocks when you're knocked off a bridge towards the void or a long drop, or jump off into the void yourself: flicks round and places blocks out from the bridge under where you're flying, one a tick, timed to your flight, the way a block clutch is done by hand, and lands you well inside the blocks. When pushing back the way you came would land you on the bridge (a hit just after a jump, which adds no lift and drops you right beside the edge), it holds that key instead of placing. **Bridge guard** also stops you walking off an edge over the void, and catches a jump off it once no key you could press would bring it back. A jump you steer (a diagonal jump off a lone block, a hop along a bridge) is never cut at take-off: it is only caught on the last tick a catch still works. Real input: number keys, a visible turn of the camera, use clicks and the crouch key. |
 | Auto Mend | Player | Throws experience bottles with a natural click rhythm to repair your mending gear. Works while you hold right-click, or runs until repaired and turns off with Stop when repaired on. |
 | Auto Totem | Combat | Keeps a totem in your offhand with a random, ping-adjusted delay, by real key presses and cursor moves; Smart mode reacts to crystals, anchors, beds, falls and maces, not just low health. Ported from Nyx. |
 | Anti D-Tap | Combat | Keeps a totem in a hotbar slot and picks it when an opponent is about to land a crystal on you (one already in their reach, or one they are aiming to place on a nearby base), and after a pop or a hit that leaves you one more from a pop, for the double pop's second crystal. With a totem in your offhand it picks for a blast that would pop you: the hand's totem pops first, so the offhand one is left. Holds it through the danger and puts your slot back. Restocks the slot from your inventory when it is safe; real hotbar and inventory input. |
@@ -2423,22 +2423,21 @@ it under where you're flying, before you're below it.
   catch of your own jump, or while your keys are held up after one, is planned again from where it throws you.
 - **Your own falls.** Walking or jumping off an edge yourself is your move, so it waits until you can't save it: not
   while letting go of your keys, or pushing back the way you came, would still land you on something. In the air that
-  push is weak, so a jump that carries you past the edge would come down in the void: with **Own falls** on it is
-  caught as you take off (see below). A walk off an edge is left to you: on the ground pressing back stops you in a
+  push is weak, so a jump with no movement key held that carries you past the edge would come down in the void: with
+  **Own falls** on it is caught as you take off (see below). A walk off an edge is left to you: on the ground pressing back stops you in a
   tick or two, and once you're off it the block under the edge can't go in any more (the **Bridge guard** stops the
   step itself when it is on). While you hold a movement key, the fall stays yours for as long as anything you could
-  press would still save it, so a diagonal hop or a strafe you're about to correct isn't cut short. **Own falls** sets
+  press would still save it, so a diagonal hop or a strafe you're about to correct isn't cut short, and after that
+  for as long as a catch a few ticks later would still work: it starts on the last tick it safely can, a diagonal jump
+  off a lone block into open air included. **Own falls** sets
   which ones it catches: **Void** (only into the void, the default),
   **Void and drops** (also drops of Min fall), or **Off** (only knocks).
-- **Jumps off the edge.** With **Own falls** on, a jump whose whole arc would come down in the void, and that no key
-  you could press in the air would bring back, is caught: if the
-  arc your held key makes can be caught, it is planned at take-off, with the whole jump to place its blocks, so it can
-  put a run under you rather than a block at the last tick. If that arc cannot be caught within **Max blocks**, the jump
-  is not cut: it goes on with the keys you hold and keeps the momentum you jumped with; the catch is planned for that
-  jump, and on the first tick in the air the key is let go, catching the shorter arc. A jump with a movement key held
-  is always caught this way: once your player turns to place, a held key would push the way your player faces, not
-  where you look. If even the shorter arc would land you back on the bridge, it only holds the key back until you
-  land, and no blocks go down. If the jump key is
+- **Jumps off the edge.** With **Own falls** on, a jump with no movement key held, whose whole arc would come down in
+  the void and that no key you could press in the air would bring back, is caught as it takes off, with the whole jump
+  to place its blocks, so it can put a run under you rather than a block at the last tick. A jump with a movement key
+  held is never taken over at take-off: you may be steering it somewhere (a diagonal jump off a lone block, a hop along
+  the bridge, a pearl or a clutch of your own), so it keeps your keys, your view and your momentum until the last tick a
+  catch still works, and is caught from there. If the jump key is
   missed (a buffered jump, a key a tick late), the first tick in the air gives the motion the game really left: 0.3332
   up, after the 0.42 impulse is spent. The catch starts from that when the arc would come down in the void. It only
   acts when the jump would come down in the void (or, with **Void and drops**, after a fall of Min fall). A jump along
@@ -2465,18 +2464,18 @@ it under where you're flying, before you're below it.
   Knockback I hit would come to rest 0.12 past the end of its third block: the fourth goes under you before you need
   it (a fifth where the flight still leaves too little). A landing that stops with your hitbox already over the next
   cell can't get one there (the game refuses a block that would go into you); the bridge guard covers its slide.
-- **The click.** The camera aims at the middle of the face from where your eye will be on the next tick: flying out,
-  the view to the face gets flatter every tick, and one worked out from where you are now passes under the bridge. The
-  use click goes when the crosshair is on that face, once a tick. The block's slot is picked with its number key on the
+- **The click.** The camera flicks: most of the turn is done in the first tick, as a player clutching does, where an
+  aim assist's glide took four ticks to look down at the bridge. It aims at the point of the face nearest where you
+  already look (kept 0.2 inside its edges), from where your eye will be on the next tick: flying out, the view to the
+  face gets flatter every tick, and one worked out from where you are now passes under the bridge. The plan times each
+  block by how long that turn really takes at your **Turn speed**. The use click goes when the crosshair is on that
+  face, once a tick, and right after it the camera heads for the next block's face, so a run goes down a block a tick. The block's slot is picked with its number key on the
   tick of the click only, so a tick with no click queues no slot press for another module to meet. Bridge blocks that
   open or react to a click (chests, crafting tables, note blocks, respawn anchors) aren't placed on.
 - **The blocks.** A full solid block from your hotbar: the one in hand first, then the biggest stack. Not sand, gravel
   or concrete powder (they fall), slime or ice (you'd bounce or slide off), magma or TNT.
 - **Your keys.** **Let go of movement** (on) lets go of the movement keys while it places, so you fly the way it
-  planned. A jump of your own with a movement key held is the one exception while its arc can be caught: the keys stay
-  for the jump tick, because letting go would change the arc the blocks are for. If that arc cannot be caught, it lets
-  go and catches the shorter arc; if even that would land you back, it only holds the key until you land. Once the last
-  block is down, the keys, camera and slot (**Look back**, **Swap back**) go back as soon as the keys you're holding
+  planned. Once the last block is down, the keys, camera and slot (**Look back**, **Swap back**) go back as soon as the keys you're holding
   would still land you on the new blocks, and at the latest when you touch down. Keys go back as you hold them, even if
   another module had let one go: W Tap, Jump Reset, Wind Jump and Auto Mace leave the movement and jump keys alone while
   a catch or its keys-up save runs. The slot pick is a number key; the swap back turns the wheel at once, so a module
@@ -2500,8 +2499,11 @@ it under where you're flying, before you're below it.
   void below, it presses crouch. Crouched, vanilla's edge stop holds you on the block, so neither the slide after
   landing nor a key held the wrong way (with the view turned back, the key you held into the fall points at the void).
   A movement key still held when a catch lands walks on; the guard is what stops it at the edge of the new blocks
-  (with the guard off, it can carry you off them). Every other tick crouch is as you hold it, so you move at full
-  speed along the bridge. **Bridge guard** is **Always** by default, can be **After catches** only (with **Guard for**,
+  (with the guard off, it can carry you off them). It crouches on the ground ticks between hops too: the crouch only
+  clips that tick's step at the edge and keeps your speed, so the next jump still carries its momentum, while a hop
+  landing near an edge with the keys still held would walk off at sprint speed. With **Keep view** it also checks the
+  step your keys make the way your screen looks, which is where they push once your player turns back to it. Every
+  other tick crouch is as you hold it, so you move at full speed along the bridge. **Bridge guard** is **Always** by default, can be **After catches** only (with **Guard for**,
   0 to 10 seconds, 0 turns it off), or **Off** when you want to walk or jump off freely. It never acts over ground with
   a short drop below, while you hold crouch yourself, while you hold jump, or while **Auto Bridge** is working the
   crouch key or another module holds the hands. Its crouch is the real key: if you were holding it, it stays held. If
@@ -2553,6 +2555,24 @@ Your own moves, nobody hitting, at the same lag:
 
 The test client turned the camera slowly (software rendering, a few frames a tick at best), which is why a catch of
 your own starts a few ticks before the last possible one.
+
+Since the flick turn (and with Keep view on, Max blocks 6), on the same rig. The planner was also made about four times
+faster: a plan on a lone block took up to 190 ms of the game's tick before, which held back the frames the turn needs.
+
+| Move | Result |
+| --- | --- |
+| sprint hit, facing the attacker | 3 of 3 caught, 4 blocks (0 of 2 before: the first block went in on the 6th tick, then one every 4) |
+| sprint hit with Knockback I | 4 of 4, then 3 of 3, 5 blocks (0 of 3 before) |
+| sprint hit with Knockback I, facing away | 2 of 2 |
+| sprint hit from the side | 2 of 2 |
+| plain hit with Knockback II | 2 of 2, 5 blocks |
+| sprint hit with Knockback II | 0 of 2: about 0.93 blocks a tick, and a run grows only one block a tick once the camera is round |
+| plain hit, facing the attacker or away | 2 of 2 each |
+| hit just after a jump | 3 of 3, pushed back onto the bridge |
+| diagonal sprint jump (W + A or W + D) off a lone block | 5 of 5: the jump flew untouched to its top, then 3 blocks were placed under it |
+| three chained diagonal sprint hops across a 15 × 15 platform, off its edge | 2 of 2: no crouch or catch during the hops, the last one caught on 3 blocks |
+| sprint jump off the bridge, keys held | 3 of 3 caught |
+| walking off the edge, keys held | held at the edge by the guard |
 
 ## Auto Bridge
 

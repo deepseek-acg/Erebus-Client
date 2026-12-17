@@ -1,5 +1,6 @@
 package dev.erebus.client.module.movement;
 
+import dev.erebus.client.input.HeldView;
 import dev.erebus.client.input.HeldViewKeys;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
@@ -64,6 +65,21 @@ final class Edges {
     static double[] step(LocalPlayer p) {
         Vec3 v = p.getDeltaMovement();
         double[] a = push(p);
+        return new double[]{(v.x + a[0]) * MARGIN, (v.z + a[1]) * MARGIN};
+    }
+
+    /**
+     * {@link #step} with the keys pushing the way the screen looks while Keep view holds it: the keys are translated to
+     * the nearest of eight ways from the player's yaw, and while the player turns back onto the view (twenty degrees
+     * and more a tick) the yaw the move is made with is not the one the forecast had. The way you mean on screen is
+     * where the translation is heading. Null when no view is held.
+     */
+    static double[] stepOnScreen(LocalPlayer p) {
+        if (!HeldViewKeys.active(p)) return null;
+        var o = Minecraft.getInstance().options;
+        Vec3 v = p.getDeltaMovement();
+        double[] a = push(impulse(o.keyUp.isDown(), o.keyDown.isDown()), impulse(o.keyLeft.isDown(),
+                o.keyRight.isDown()), HeldView.yaw(), groundSpeed(p));
         return new double[]{(v.x + a[0]) * MARGIN, (v.z + a[1]) * MARGIN};
     }
 
