@@ -3,14 +3,12 @@ package dev.erebus.client.module.combat;
 import dev.erebus.client.LegacyMode;
 import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
-import dev.erebus.client.input.Jitter;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
 import dev.erebus.client.module.combat.clicker.ClickerMath;
 import dev.erebus.client.module.render.Freecam;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.NumberSetting;
-import dev.erebus.client.setting.RangeSetting;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.AABB;
@@ -19,7 +17,6 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.Locale;
-import java.util.concurrent.ThreadLocalRandom;
 
 /**
  * Clicks attack for you while you hold left click, with a click speed that wanders between two values and Gaussian
@@ -50,31 +47,24 @@ import java.util.concurrent.ThreadLocalRandom;
  * cooldown the client shows locally doesn't exist there, so every click counts as a full hit and the modules that
  * wait for the charge stop waiting. This clicker never waited for it either way: it is 1.8-style spam clicking by
  * design. Which side the client is on is chosen in the dashboard, not here.
+ *
+ * <p>The rhythm and the finger lift live in {@link ClickRhythm}, which Silent Aura's CPS mode clicks with too, with the
+ * same settings; this module adds the hold, the crosshair check and Preemptive.
  */
 public final class AutoClicker extends Module {
-    /** A pause longer than this starts the rhythm fresh: a click already due is dropped rather than made up for. */
-    private static final long PAUSE = 250_000_000L;
     /** The farthest outside reach an opponent closing on the crosshair is looked at, in blocks. */
     private static final double MAX_REACH_OUT = 6;
     /** The longest anyone is watched for before they arrive: 2 s (40 ticks). A slower approach isn't "about to" arrive. */
     private static final double WATCH_TICKS = 40;
 
-    private final RangeSetting cpsRange;
-    private final NumberSetting jitter;
-    private final NumberSetting drift;
+    private final ClickRhythm.Knobs knobs = new ClickRhythm.Knobs(() -> true);
+    /** The click rhythm Silent Aura's CPS mode shares. */
+    private final ClickRhythm rhythm = new ClickRhythm(knobs);
     private final BoolSetting preemptive;
     private final NumberSetting lookAhead;
     private final BoolSetting pauseForTrigger;
 
-    /** When the next click is due (0 = not started), when the speed picks its next value, and where it is heading. */
-    private long nextClick;
-    private long nextDrift;
-    private long lastClick;
-    private double cps;
-    private double targetCps;
     private String why;
-    /** Whether the attack key was let go of for a tick to clear the game's miss lockout (pressed again next tick). */
-    private boolean released;
     /** Whether the attack button was down when the clicker last looked, so a press can be told from a hold. */
     private boolean held = true;
     /** The opponent a click is already being held for: still out of reach, but closing on the crosshair. */
@@ -89,13 +79,9 @@ public final class AutoClicker extends Module {
                 + "clicks when your crosshair is on a target.",
                 Category.COMBAT);
         group("Clicking");
-        cpsRange = add(new RangeSetting("CPS", "Click speed range in clicks per second. Drag either end to set the slowest and "
-                + "fastest speeds.", 8, 12, 1, 20, 0.5)
-                .legacy("min_cps", "max_cps"));
-        jitter = add(new NumberSetting("Jitter", "Random timing variation added to each gap between clicks.", 16, 0, 60, 1)
-                .unit(" ms"));
-        drift = add(new NumberSetting("Speed change", "How often the click speed picks a new pace to drift toward.", 0.9, 0.2, 3, 0.1)
-                .unit(" s"));
+        add(knobs.cps.legacy("min_cps", "max_cps"));
+        add(knobs.jitter);
+        add(knobs.drift);
         group("Preemptive");
         preemptive = add(new BoolSetting("Preemptive", "Start on an opponent before they enter reach, so the first click lands as "
                 + "soon as they arrive. It never swings at nothing while waiting.", true));
@@ -117,16 +103,10 @@ public final class AutoClicker extends Module {
 
     /** Starts over: no rhythm, no reason, and the attack key back as your finger has it. */
     private void reset() {
-        if (released && !InputLock.heldByOther(this) && mc.player != null && mc.screen == null)
-            mc.options.keyAttack.setDown(InputSim.heldPhysically(mc.options.keyAttack));
-        released = false;
+        rhythm.putBack(this);
         held = true; // turning it on mid-hold is a hold, not a press: the first click doesn't wait a gap
-        armed = null;
-        lastClick = 0;
+        rhythm.reset();
         stop(null);
-        nextDrift = 0;
-        cps = 0;
-        targetCps = 0;
     }
 
     @Override
@@ -134,23 +114,18 @@ public final class AutoClicker extends Module {
         Approach a = armed;
         String s = a != null ? String.format(Locale.ROOT, "armed · %s %.2fs", a.name(), a.ticks() * 0.05)
                 : why != null ? why
-                : nextClick == 0 ? null : String.format(Locale.ROOT, "%.1f cps", cps);
+                : !rhythm.running() ? null : String.format(Locale.ROOT, "%.1f cps", rhythm.cps());
         return LegacyMode.mark(s); // the side is client-wide: show it in the module list while it is on
     }
 
     @Override
     public void onPreTick() {
         if (mc.player == null || mc.level == null) { // a world change leaves nothing from the last one to click at
-            lastClick = 0;
+            rhythm.forgetLast();
             stop(null);
             return;
         }
-        if (released && !InputLock.heldByOther(this)) {
-            // the one-tick release is over: the key is down again, as your finger still holds it; while another
-            // module has the hands it stays up until that module is done with them
-            released = false;
-            if (mc.screen == null) mc.options.keyAttack.setDown(InputSim.heldPhysically(mc.options.keyAttack));
-        }
+        rhythm.endLift(this); // a one-tick release is over: the key is down again, as your finger still holds it
         boolean down = InputSim.heldPhysically(mc.options.keyAttack);
         boolean press = down && !held; // the finger went down on this tick: the game's own input step clicks for it
         held = down;
@@ -166,7 +141,7 @@ public final class AutoClicker extends Module {
             return;
         }
         boolean loaded = armed != null; // a click has been waiting for them since they were still out of reach
-        if (unstick()) return; // the game's lockout clears this tick; the click held for them goes out on the next
+        if (rhythm.lift()) return; // the game's lockout clears this tick; the click held for them goes out on the next
         armed = null;
         clickIfDue(now, press, loaded);
     }
@@ -184,16 +159,10 @@ public final class AutoClicker extends Module {
      */
     private void clickIfDue(long now, boolean press, boolean loaded) {
         if (press) { // the press itself was a click: the next one comes one gap later
-            nextClick = now + gapNanos(now);
+            rhythm.pressed(now);
             return;
         }
-        if (nextClick != 0 && now - nextClick > PAUSE) nextClick = now; // stalled for a while: start fresh, no backlog
-        long floor = earliest(now);
-        if (!ClickerMath.dueNow(loaded, nextClick, now, floor)) {
-            if (nextClick == 0) nextClick = floor; // the first click waits for the speed's floor
-            return;
-        }
-        click(now);
+        if (rhythm.due(now, loaded)) click(now);
     }
 
     /** Whether the hands and the view are free for a click right now. */
@@ -268,22 +237,6 @@ public final class AutoClicker extends Module {
         return best;
     }
 
-    /**
-     * Clears the game's attack lockout the way a finger does, by letting go of the button. A swing at nothing locks
-     * attacks for 10 ticks, and a menu that was open locks them until the button is released; held down, neither
-     * clears early, so every click into it is thrown away (a swing at air every few clicks held the real rate to about
-     * 2 a second, and closing a menu with the button held stopped it altogether). A human clicking fast releases the
-     * button between clicks and never sees either, so for one tick the key goes up and the game clears the lockout
-     * itself. It only runs with the crosshair on an entity (see {@code onPreTick}), so it never lets go of a block break.
-     */
-    private boolean unstick() {
-        int lock = ((dev.erebus.client.mixin.MinecraftAccess) mc).erebus$missTime();
-        if (lock <= 0) return false;
-        mc.options.keyAttack.setDown(false); // this tick's attack step sees the button up and clears the lockout
-        released = true;
-        return true;
-    }
-
     /** Whether the game's crosshair is on an entity right now, the only thing an extra click can do. */
     private boolean onEntity() {
         Entity camera = mc.getCameraEntity();
@@ -294,13 +247,8 @@ public final class AutoClicker extends Module {
     /** Not clicking right now (with the reason shown in the module list, or null): the next hold starts fresh. */
     private void stop(String reason) {
         why = reason;
-        nextClick = 0;
+        rhythm.stop();
         armed = null;
-    }
-
-    /** The earliest another click may go out, so a flickering crosshair can't click faster than the set speed. */
-    private long earliest(long now) {
-        return ClickerMath.earliest(lastClick, now, cpsRange.high());
     }
 
     /** Sends one click and schedules the next. */
@@ -311,30 +259,7 @@ public final class AutoClicker extends Module {
             stop("bind attack");
             return;
         }
-        lastClick = now;
-        // On the schedule's own timeline, not from the tick the click went out on: clicks land on 50 ms ticks, and
-        // measuring from the tick held every setting under 20 CPS to two ticks a click, at most 10 CPS. Each gap is
-        // still no shorter than one click at the high end, so the rate averages out at the set speed without bursting
-        // after a late tick.
-        long base = nextClick == 0 ? now : Math.min(nextClick, now);
-        nextClick = Math.max(base + gapNanos(now), ClickerMath.earliest(lastClick, now, cpsRange.high()));
+        rhythm.clicked(now);
         armed = null;
-    }
-
-    /** The gap before the next click: a speed that drifts between the two ends of the CPS range, plus Gaussian jitter. */
-    private long gapNanos(long now) {
-        ThreadLocalRandom r = ThreadLocalRandom.current();
-        double lo = cpsRange.low(), hi = cpsRange.high();
-        if (cps <= 0) cps = lo + r.nextDouble() * (hi - lo);
-        if (now >= nextDrift) {
-            targetCps = lo + r.nextDouble() * (hi - lo);
-            nextDrift = now + (long) (drift.get() * (0.6 + 0.8 * r.nextDouble()) * 1e9);
-        }
-        cps += (targetCps - cps) * 0.25;
-        double base = 1000.0 / cps; // ms per click at the current speed
-        // the client-wide sub-tick jitter on the gap, then this module's own on top
-        double ms = Jitter.ms(base) + r.nextGaussian() * jitter.get();
-        ms = Math.max(1000.0 / hi, Math.min(base * 2.5, ms)); // no faster than the high end, no wild pause either
-        return (long) (ms * 1e6);
     }
 }

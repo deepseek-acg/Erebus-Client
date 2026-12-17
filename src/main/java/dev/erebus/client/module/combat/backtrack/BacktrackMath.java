@@ -38,6 +38,28 @@ public final class BacktrackMath {
         return Math.max(low, Math.min(high, high - pingMs / 2.0));
     }
 
+    /**
+     * Ticks of the target's hurt animation left when a Single-Hit window should start: one per 50 ms of Hold, rounded
+     * up. A target cannot take damage or knockback again until its hurt immunity ends, which the client sees as its
+     * hurt animation (10 ticks) running out; starting the hold this many ticks earlier means the target is shown about
+     * Hold milliseconds in the past at the moment a follow-up hit can count.
+     */
+    public static int singleHitLeadTicks(double holdMs) {
+        if (!(holdMs > 0)) return 0;
+        return (int) Math.ceil(Math.min(holdMs, MAX_HOLD_MS) / 50.0);
+    }
+
+    /**
+     * Whether an armed Single-Hit window should start now. While the target's hurt animation has more than
+     * {@code leadTicks} left it is still immune: wait. Otherwise start, unless no hurt has been seen since the attack
+     * and the server's answer (the damage event that starts the animation) may still be on its way.
+     */
+    public static boolean singleHitReady(int hurtTime, int leadTicks, boolean sawHurt, long sinceAttackNanos,
+                                         long answerWaitNanos) {
+        if (hurtTime > leadTicks) return false;
+        return sawHurt || sinceAttackNanos >= answerWaitNanos;
+    }
+
     /** Milliseconds to nanoseconds, rounded; zero for a negative or NaN value. */
     public static long msToNanos(double ms) {
         if (!(ms > 0)) return 0;
@@ -55,6 +77,20 @@ public final class BacktrackMath {
     /** Distance from the eyes to the nearest point of a box. */
     public static double eyeDistance(Vec3 eye, AABB box) {
         return Math.sqrt(Math.max(0, box.distanceToSqr(eye)));
+    }
+
+    /** How much closer the real box must be than the shown one before a hold stops helping, in blocks. */
+    public static final double CLOSER_EPSILON = 0.01;
+
+    /**
+     * Whether the target's real position is closer to {@code eye} than the position on screen. Holding its updates
+     * only helps while it moves away (the held, shown position is the nearer one); once the real box is nearer, the
+     * old position is the harder one to hit and the hold should end.
+     */
+    public static boolean realIsCloser(Vec3 eye, double width, double height, Vec3 shownFeet, Vec3 realFeet) {
+        double shown = eyeDistance(eye, boxAt(width, height, shownFeet));
+        double real = eyeDistance(eye, boxAt(width, height, realFeet));
+        return real < shown - CLOSER_EPSILON;
     }
 
     /** Whether a box is within the configured range of the eyes. */

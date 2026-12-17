@@ -1,0 +1,174 @@
+package dev.erebus.client.module.combat;
+
+import dev.erebus.client.input.InputLock;
+import dev.erebus.client.input.InputSim;
+import dev.erebus.client.input.Jitter;
+import dev.erebus.client.module.combat.clicker.ClickerMath;
+import dev.erebus.client.setting.NumberSetting;
+import dev.erebus.client.setting.RangeSetting;
+import net.minecraft.client.Minecraft;
+
+import java.util.function.BooleanSupplier;
+import java.util.concurrent.ThreadLocalRandom;
+
+/**
+ * Auto Clicker's click rhythm, shared with Silent Aura's CPS mode: a click speed that wanders between the two ends of
+ * the CPS range, Gaussian jitter on every gap, and the finger lift that clears the game's attack lockout. Both modules
+ * use the same code and the same settings ({@link Knobs}), so a CPS set in one clicks the same way in the other.
+ *
+ * <p>No two clicks are closer than one click at the high end of the range, and the schedule runs on its own timeline
+ * rather than from the tick a click went out on, so the rate averages out at the set speed. A pause longer than
+ * {@link #PAUSE} starts the rhythm fresh instead of making up a backlog.
+ */
+final class ClickRhythm {
+    private static final Minecraft mc = Minecraft.getInstance();
+
+    /** A pause longer than this starts the rhythm fresh: a click already due is dropped rather than made up for. */
+    static final long PAUSE = 250_000_000L;
+
+    /** Auto Clicker's rhythm settings, made once for each module that clicks this way. */
+    static final class Knobs {
+        final RangeSetting cps;
+        final NumberSetting jitter;
+        final NumberSetting drift;
+
+        /** The settings, shown only while {@code shown} says so. */
+        Knobs(BooleanSupplier shown) {
+            cps = new RangeSetting("CPS", "Click speed range in clicks per second. Drag either end to set the slowest "
+                    + "and fastest speeds.", 8, 12, 1, 20, 0.5).visibleWhen(shown);
+            jitter = new NumberSetting("Jitter", "Random timing variation added to each gap between clicks.", 16, 0,
+                    60, 1).unit(" ms").visibleWhen(shown);
+            drift = new NumberSetting("Speed change", "How often the click speed picks a new pace to drift toward.",
+                    0.9, 0.2, 3, 0.1).unit(" s").visibleWhen(shown);
+        }
+    }
+
+    private final Knobs knobs;
+    /** When the next click is due (0 = not started), when the speed picks its next value, and where it is heading. */
+    private long nextClick;
+    private long nextDrift;
+    private long lastClick;
+    private double cps;
+    private double targetCps;
+    /** Whether the attack key was let go of for a tick to clear the game's miss lockout (pressed again next tick). */
+    private boolean released;
+
+    ClickRhythm(Knobs knobs) {
+        this.knobs = knobs;
+    }
+
+    /** Starts over: no rhythm and no speed yet. The key itself is {@link #putBack put back} separately. */
+    void reset() {
+        lastClick = 0;
+        nextClick = 0;
+        nextDrift = 0;
+        cps = 0;
+        targetCps = 0;
+    }
+
+    /** Not clicking right now: the next click is the first of a new run, which goes out at once. */
+    void stop() {
+        nextClick = 0;
+    }
+
+    /** Forgets the last click too, for a world change: there is nothing from the last world to keep a gap from. */
+    void forgetLast() {
+        lastClick = 0;
+        nextClick = 0;
+    }
+
+    /** Whether a rhythm is running (a click has been scheduled). */
+    boolean running() {
+        return nextClick != 0;
+    }
+
+    /** The current speed, for the module list. */
+    double cps() {
+        return cps;
+    }
+
+    /** Your own press went down this tick, and the game clicks for it: the next click comes one gap later. */
+    void pressed(long now) {
+        nextClick = now + gapNanos(now);
+    }
+
+    /**
+     * Whether a click is due now. The first click of a run goes out at once (one click at the high end of the set
+     * speed after the last one, at the soonest). A {@code loaded} click was held for an opponent coming into reach
+     * and goes out whatever the rhythm says (see {@link ClickerMath#dueNow}).
+     */
+    boolean due(long now, boolean loaded) {
+        if (nextClick != 0 && now - nextClick > PAUSE) nextClick = now; // stalled for a while: start fresh, no backlog
+        long floor = ClickerMath.earliest(lastClick, now, knobs.cps.high());
+        if (ClickerMath.dueNow(loaded, nextClick, now, floor)) return true;
+        if (nextClick == 0) nextClick = floor; // the first click waits for the speed's floor
+        return false;
+    }
+
+    /** A click went out now: schedules the next one. */
+    void clicked(long now) {
+        lastClick = now;
+        // On the schedule's own timeline, not from the tick the click went out on: clicks land on 50 ms ticks, and
+        // measuring from the tick held every setting under 20 CPS to two ticks a click, at most 10 CPS. Each gap is
+        // still no shorter than one click at the high end, so the rate averages out at the set speed without bursting
+        // after a late tick.
+        long base = nextClick == 0 ? now : Math.min(nextClick, now);
+        nextClick = Math.max(base + gapNanos(now), ClickerMath.earliest(lastClick, now, knobs.cps.high()));
+    }
+
+    /**
+     * The gap before the next click: a speed that drifts between the two ends of the CPS range, plus Gaussian jitter.
+     */
+    private long gapNanos(long now) {
+        ThreadLocalRandom r = ThreadLocalRandom.current();
+        double lo = knobs.cps.low(), hi = knobs.cps.high();
+        if (cps <= 0) cps = lo + r.nextDouble() * (hi - lo);
+        if (now >= nextDrift) {
+            targetCps = lo + r.nextDouble() * (hi - lo);
+            nextDrift = now + (long) (knobs.drift.get() * (0.6 + 0.8 * r.nextDouble()) * 1e9);
+        }
+        cps += (targetCps - cps) * 0.25;
+        double base = 1000.0 / cps; // ms per click at the current speed
+        // the client-wide sub-tick jitter on the gap, then the module's own on top
+        double ms = Jitter.ms(base) + r.nextGaussian() * knobs.jitter.get();
+        ms = Math.max(1000.0 / hi, Math.min(base * 2.5, ms)); // no faster than the high end, no wild pause either
+        return (long) (ms * 1e6);
+    }
+
+    // =====================================================================================================
+    // The finger lift
+    // =====================================================================================================
+
+    /**
+     * Clears the game's attack lockout the way a finger does, by letting go of the button. A swing at nothing locks
+     * attacks for 10 ticks, and a menu that was open locks them until the button is released; held down, neither
+     * clears early, so every click into it is thrown away. A human clicking fast releases the button between clicks
+     * and never sees either, so for one tick the key goes up and the game clears the lockout itself
+     * ({@code Minecraft.continueAttack} zeroes it when the key is up). Only call it with the crosshair on an entity,
+     * so it never lets go of a block break. True when the key was let go of this tick.
+     */
+    boolean lift() {
+        int lock = ((dev.erebus.client.mixin.MinecraftAccess) mc).erebus$missTime();
+        if (lock <= 0) return false;
+        mc.options.keyAttack.setDown(false); // this tick's attack step sees the button up and clears the lockout
+        released = true;
+        return true;
+    }
+
+    /**
+     * Ends a one-tick lift at the start of the next tick: the key is down again, as your finger still holds it. While
+     * another module has the hands it stays up until that module is done with them.
+     */
+    void endLift(Object owner) {
+        if (!released || InputLock.heldByOther(owner)) return;
+        released = false;
+        if (mc.screen == null) mc.options.keyAttack.setDown(InputSim.heldPhysically(mc.options.keyAttack));
+    }
+
+    /** Puts the key back as your finger has it, for a module turning off mid-lift. */
+    void putBack(Object owner) {
+        if (released && !InputLock.heldByOther(owner) && mc.player != null && mc.screen == null)
+            mc.options.keyAttack.setDown(InputSim.heldPhysically(mc.options.keyAttack));
+        released = false;
+    }
+}

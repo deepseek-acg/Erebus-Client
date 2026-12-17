@@ -217,6 +217,44 @@ class PacketGateTest {
     }
 
     @Test
+    void releaseDelayedSendsTheWholeDelayedQueueInOrderAtOnce() {
+        long[] now = {0L};
+        long[] delay = {400_000_000L};
+        PacketGate.setClockForTests(() -> now[0]);
+        Object owner = new Object();
+        PacketGate.setDelay(owner, () -> delay[0]);
+        Packet<?> first = swing(InteractionHand.MAIN_HAND);
+        Packet<?> second = swing(InteractionHand.OFF_HAND);
+        assertTrue(PacketGate.submit(first, null, sender));
+        now[0] = 50_000_000L;
+        assertTrue(PacketGate.submit(second, null, sender));
+        assertEquals(0, sent.size());
+
+        delay[0] = 0;
+        PacketGate.releaseDelayed();
+        assertEquals(List.of(first, second), sent);
+        assertEquals(0, PacketGate.pending());
+        // With the delay source at zero and nothing queued, the next packet goes straight out.
+        assertFalse(PacketGate.submit(swing(InteractionHand.MAIN_HAND), null, sender));
+    }
+
+    @Test
+    void releaseDelayedWaitsForAFullHold() {
+        long[] now = {0L};
+        PacketGate.setClockForTests(() -> now[0]);
+        Object delayOwner = new Object();
+        Object holdOwner = new Object();
+        PacketGate.setDelay(delayOwner, () -> 400_000_000L);
+        PacketGate.hold(holdOwner, 1_000_000_000L, false);
+        Packet<?> held = swing(InteractionHand.MAIN_HAND);
+        assertTrue(PacketGate.submit(held, null, sender));
+        PacketGate.releaseDelayed();
+        assertEquals(0, sent.size());
+        PacketGate.release(holdOwner);
+        assertEquals(List.of(held), sent, "already due once the hold ends");
+    }
+
+    @Test
     void ownerHoldBlocksDelayedReleaseUntilItEnds() {
         long[] now = {0L};
         PacketGate.setClockForTests(() -> now[0]);
@@ -500,6 +538,47 @@ class PacketGateTest {
         assertTrue(done.await(2, TimeUnit.SECONDS));
         assertEquals(List.of(move), wire);
         assertEquals(0, PacketGate.pending());
+    }
+
+    @Test
+    void movementScopeHoldsOnlyMovement() {
+        Object owner = new Object();
+        Packet<?> move = movement();
+        Packet<?> hit = swing(InteractionHand.MAIN_HAND);
+        PacketGate.hold(owner, 1_000_000_000L, false, PacketGate.Scope.MOVEMENT);
+        assertTrue(PacketGate.submit(move, null, sender));
+        assertFalse(PacketGate.submit(hit, null, sender));
+        assertFalse(PacketGate.submit(ServerboundClientTickEndPacket.INSTANCE, null, sender));
+        // Packets the gate passes are sent by the caller; only the held movement waits for the release.
+        assertEquals(1, PacketGate.pending());
+        PacketGate.release(owner);
+        assertEquals(List.of(move), sent);
+    }
+
+    @Test
+    void allScopeHoldsTickEndAndLatencyRepliesButNotKeepalive() {
+        Object owner = new Object();
+        Packet<?> move = movement();
+        Packet<?> pong = new ServerboundPongPacket(11);
+        Packet<?> keepAlive = new ServerboundKeepAlivePacket(12L);
+        PacketGate.hold(owner, 1_000_000_000L, false, PacketGate.Scope.ALL);
+        assertTrue(PacketGate.submit(move, null, sender));
+        assertTrue(PacketGate.submit(ServerboundClientTickEndPacket.INSTANCE, null, sender));
+        assertTrue(PacketGate.submit(pong, null, sender));
+        assertFalse(PacketGate.submit(keepAlive, null, sender));
+        assertFalse(PacketGate.submit(passThrough(3), null, sender));
+        assertEquals(3, PacketGate.pending());
+        PacketGate.release(owner);
+        assertEquals(List.of(move, ServerboundClientTickEndPacket.INSTANCE, pong), sent);
+    }
+
+    @Test
+    void refreshingAHoldKeepsTheWiderScope() {
+        Object owner = new Object();
+        PacketGate.hold(owner, 1_000_000_000L, false, PacketGate.Scope.ALL);
+        PacketGate.hold(owner, 1_000_000_000L, false, PacketGate.Scope.MOVEMENT);
+        assertTrue(PacketGate.submit(ServerboundClientTickEndPacket.INSTANCE, null, sender));
+        assertTrue(PacketGate.holding(owner));
     }
 
     private static Packet<?> action() {

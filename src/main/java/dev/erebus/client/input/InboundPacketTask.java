@@ -1,10 +1,10 @@
-package dev.erebus.client.module.combat.knockbackdelay;
+package dev.erebus.client.input;
 
 import net.minecraft.network.PacketListener;
 import net.minecraft.network.protocol.Packet;
 
 /**
- * Duck interface added to {@code PacketProcessor$ListenerAndPacket} by its mixin, so the inbound gate can read the
+ * Duck interface added to {@code PacketProcessor$ListenerAndPacket} by its mixin, so {@link InboundGate} can read the
  * task and replay it through the original {@code handle()} later.
  */
 public interface InboundPacketTask {

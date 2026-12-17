@@ -60,8 +60,9 @@ import java.util.function.LongSupplier;
  * Holds outgoing game packets for modules that need the server to see an older state or a delayed stream. One FIFO
  * serves every owner, so packets never overtake each other between Block Hit's Lag and FakeLag.
  *
- * <p>Owner holds are either full or action-only. A full hold holds movement and action packets until the last full
- * hold is released; a hold marked {@code flushOnAttack} ends as soon as an interact packet reaches the gate, after
+ * <p>Owner holds are either full or action-only. A full hold holds the packets in its {@link Scope} (movement only,
+ * movement and actions, or every delayable play packet but keepalive replies; Blink uses the first and last) until the
+ * last full hold is released; a hold marked {@code flushOnAttack} ends as soon as an interact packet reaches the gate, after
  * that packet has been put behind the held ones. A full hold that is not marked keeps its share of the queue until
  * its own timer runs out. Block Hit's Lag uses an action-only hold ({@link #holdActionOnly}) that holds only use and
  * item action packets (use item, use item on and player action); movement, attacks, swings, player commands and
@@ -109,9 +110,34 @@ public final class PacketGate {
         }
     }
 
-    private record Hold(long deadlineNanos, boolean flushOnAttack) {
-        Hold refreshed(long deadlineNanos, boolean flushOnAttack) {
-            return new Hold(deadlineNanos, this.flushOnAttack || flushOnAttack);
+    /** Which outgoing packets a full hold keeps back. */
+    public enum Scope {
+        /** Only position packets: player movement, vehicle movement and boat paddling. */
+        MOVEMENT,
+        /** Movement and every action in the world: use, attack, swing, player commands and input. */
+        GAMEPLAY,
+        /**
+         * Every delayable play packet: gameplay, tick end, slot changes, containers, chat and the latency replies.
+         * Keepalive replies still pass, so a long hold cannot time the connection out.
+         */
+        ALL;
+
+        boolean holds(Packet<?> packet) {
+            return switch (this) {
+                case MOVEMENT -> packet instanceof ServerboundMovePlayerPacket
+                        || packet instanceof ServerboundMoveVehiclePacket
+                        || packet instanceof ServerboundPaddleBoatPacket;
+                case GAMEPLAY -> holdable(packet);
+                case ALL -> delayable(packet) && !(packet instanceof ServerboundKeepAlivePacket);
+            };
+        }
+    }
+
+    private record Hold(long deadlineNanos, boolean flushOnAttack, Scope scope) {
+        Hold refreshed(long deadlineNanos, boolean flushOnAttack, Scope scope) {
+            // Two calls for one owner keep the wider of the two scopes.
+            Scope wider = scope.ordinal() > this.scope.ordinal() ? scope : this.scope;
+            return new Hold(deadlineNanos, this.flushOnAttack || flushOnAttack, wider);
         }
     }
 
@@ -170,13 +196,29 @@ public final class PacketGate {
      * @param flushOnAttack whether the hold ends once an attack packet has been queued after the held packets
      */
     public static void hold(Object owner, long maxNanos, boolean flushOnAttack) {
-        if (owner == null || maxNanos <= 0) return;
+        hold(owner, maxNanos, flushOnAttack, Scope.GAMEPLAY);
+    }
+
+    /**
+     * Like {@link #hold(Object, long, boolean)}, holding only the packets in {@code scope}. While any full hold is
+     * active the whole queue waits; packets outside every active hold's scope pass straight to the wire.
+     */
+    public static void hold(Object owner, long maxNanos, boolean flushOnAttack, Scope scope) {
+        if (owner == null || maxNanos <= 0 || scope == null) return;
         synchronized (LOCK) {
             long now = clock.getAsLong();
             long deadline = now + maxNanos;
             Hold old = holds.get(owner);
-            holds.put(owner, old == null ? new Hold(deadline, flushOnAttack) : old.refreshed(deadline, flushOnAttack));
+            holds.put(owner, old == null ? new Hold(deadline, flushOnAttack, scope)
+                    : old.refreshed(deadline, flushOnAttack, scope));
             scheduleLocked(now);
+        }
+    }
+
+    /** Whether {@code owner} has a full hold. */
+    public static boolean holding(Object owner) {
+        synchronized (LOCK) {
+            return holds.containsKey(owner);
         }
     }
 
@@ -222,6 +264,22 @@ public final class PacketGate {
             removed |= actionHolds.remove(owner) != null;
             if (!removed) return;
             long now = clock.getAsLong();
+            flushDue(now);
+            scheduleLocked(now);
+        }
+    }
+
+    /**
+     * Makes every queued packet due now and sends them in order, unless a full hold still blocks the queue (then
+     * they leave as soon as it ends). Action-held packets keep waiting for their hold. FakeLag's Dynamic mode uses
+     * this to let its delayed stream go at once, so the attack that follows reaches the server right behind the
+     * movement that puts you in range.
+     */
+    public static void releaseDelayed() {
+        synchronized (LOCK) {
+            if (queue.isEmpty()) return;
+            long now = clock.getAsLong();
+            accelerateLocked(now);
             flushDue(now);
             scheduleLocked(now);
         }
@@ -329,7 +387,7 @@ public final class PacketGate {
             flushDue(now);
 
             boolean attack = packet instanceof ServerboundInteractPacket;
-            boolean heldByFull = !holds.isEmpty() && holdable(packet);
+            boolean heldByFull = !holds.isEmpty() && heldByAnyHold(packet);
             boolean heldByAction = !heldByFull && !actionHolds.isEmpty() && actionPacket(packet);
             boolean delayEligible = delayable(packet);
             long delayNanos = delayEligible && !delays.isEmpty() ? effectiveDelayNanos() : 0;
@@ -374,6 +432,14 @@ public final class PacketGate {
             scheduleLocked(now);
             return false;
         }
+    }
+
+    /** Whether some active full hold's scope covers {@code packet}. Must be called with LOCK held. */
+    private static boolean heldByAnyHold(Packet<?> packet) {
+        for (Hold hold : holds.values()) {
+            if (hold.scope().holds(packet)) return true;
+        }
+        return false;
     }
 
     /** Queues only packets that describe where the player is and what they do in the world. */

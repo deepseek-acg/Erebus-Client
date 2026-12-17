@@ -19,6 +19,11 @@ It has a dashboard with an editable theme, a HUD with a drag-and-drop editor, it
 The mod jar is written to `build/libs/erebus-<version>.jar`. Drop it into your `mods` folder
 alongside Fabric API.
 
+Every push to a `claude/` development branch also builds a test jar on GitHub Actions (the **Test build**
+workflow, which can also be run by hand). Open the run in the Actions tab and download the jar under
+**Artifacts** while logged in; artifacts are kept for 14 days. A test jar's version is `<version>-test-<commit>`,
+and the workflow never creates a release.
+
 To start a development client:
 
 ```bash
@@ -58,7 +63,7 @@ To start a development client:
 - **Messages** keeps everything the modules told you this session (finds, alerts, seeds,
   triangulated withers), newest first, grouped by module, with buttons to copy coordinates, the seed
   or the whole message. The sidebar shows how many came in since you last looked.
-- **Client** has the menu scale, menu keybind and general preferences, the World tags settings, the
+- **Client** has the menu scale, menu keybind and general preferences, the Teams and World tags settings, the
   camera style, **Timing jitter** and **Also in chat**.
 - **Legacy mode** (the button under Client in the sidebar) opens the client's 1.8 side: a square, hard-framed
   dashboard with its own look, and only the combat modules a 1.8 server can use. A short cinematic squeezes the window
@@ -151,6 +156,21 @@ Notifications HUD element), wrapped over a few lines and staying up longer the l
 kept on the Messages page. The Notifications element has the toast duration, message width and how
 many lines of a long message to show. **Also in chat** on the Client page puts messages in chat too,
 only for you.
+
+### Teams
+
+Who counts as a teammate for every combat module's **Ignore teammates** (Silent Aura, Trigger Bot, Aim Assist, Hit
+Flick, Backtrack), and who Auto P-Crit and Auto Mace never hit. Set on the Client page, under Teams:
+
+- **Leather color** (on), checked first: a player wearing leather armor dyed a color you also wear, on any piece, is a
+  teammate. When you both wear dyed leather the dye decides, so a different color is an opponent whatever their
+  trims. Undyed leather is the default look and isn't a team mark.
+- **Armor trims** (on), used when one of you wears no dyed leather: a player whose whole set (all four pieces) has
+  the same trim pattern and trim material as your whole set is a teammate.
+- **Scoreboard teams** (on): a player on your scoreboard team, on servers that use teams.
+
+Trigger Bot's module list says which rule spared someone under your crosshair (for example `teammate (same leather
+color)`).
 
 ### World tags
 
@@ -389,9 +409,9 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 | X-Ray | Render | Shows only ores, spawners, storage and the blocks you pick; dims ores that are probably fakes on anti-xray servers and outlines the real ones; shades caves, lava and water. Ported from Nyx. |
 | Auto Sprint | Movement | Holds the sprint key for you, so you sprint whenever the game lets you. Works with toggle sprint; optional food saver and swim switch. |
 | Elytra Fly | Movement | Flies your elytra to a goal, around an area or along a path planned on the map (M), holding a height over the ground, firing fireworks from your hotbar, and turning the camera through your own mouse settings in one smooth, eased turn. |
-| Auto Clutch | Movement | Saves you from fall damage with what's in your hotbar: a water bucket (picked back up), powder snow, a slime block, a wind charge bursting under you, a hay bale or honey block, or an ender pearl thrown down when nothing else can work. Follows your fall to the ground, acts on falls past the damage you set (**Min damage**) or any that would kill you, and uses real input: number keys, a visible turn of the camera and use clicks. Leaves a fall you are still fighting to you: a mace or spear aimed at someone, your attack key held on them, or a click with someone under the crosshair. A missed swing gives the fall back to the clutch. |
+| Auto Clutch | Movement | Saves you from fall damage with what's in your hotbar: a water bucket (picked back up), powder snow, a slime block, a wind charge bursting under you, a hay bale or honey block, or an ender pearl thrown down when nothing else can work. Follows your fall to the ground, acts on falls past the damage you set (**Min damage**) or any that would kill you, and uses real input: number keys, a visible turn of the camera and use clicks. Leaves a mace or spear dive to you: with a mace or spear in your hotbar, aimed at someone, your attack key held on them, or a click with someone under the crosshair. A missed swing gives the fall back to the clutch. A sword or axe fight never holds it off, and neither does a fall a hit knocked you into (unless the mace is in your hand). |
 | Auto Bridge | Movement | Ninja bridges for you when you bridge normally: walk backwards off a bridge looking down with blocks in hand, and it crouches only on the tick you'd step off the edge and places the next block, so you move at full speed instead of crouched. Real input: the crouch key and use clicks. |
-| Block Clutch | Movement | Catches you on blocks when you're knocked off a bridge towards the void or a long drop, or jump off into the void yourself: turns round and places blocks out from the bridge under where you're flying, one a tick, timed to your flight, the way a block clutch is done by hand, and lands you well inside the blocks. **Bridge guard** also stops you walking off an edge over the void, and catches a jump off it: the held arc at take-off, or the air arc after it. Real input: number keys, a visible turn of the camera (a jump of your own with a movement key held may keep your view while it catches), use clicks and the crouch key. |
+| Block Clutch | Movement | Catches you on blocks when you're knocked off a bridge towards the void or a long drop, or jump off into the void yourself: flicks round and places blocks out from the bridge under where you're flying, one a tick, timed to your flight, the way a block clutch is done by hand, and lands you well inside the blocks. When pushing back the way you came would land you on the bridge (a hit just after a jump, which adds no lift and drops you right beside the edge), it holds that key instead of placing. **Bridge guard** also stops you walking off an edge over the void, and catches a jump off it once no key you could press would bring it back. A jump you steer (a diagonal jump off a lone block, a hop along a bridge) is never cut at take-off: it is only caught on the last tick a catch still works. Real input: number keys, a visible turn of the camera, use clicks and the crouch key. |
 | Auto Mend | Player | Throws experience bottles with a natural click rhythm to repair your mending gear. Works while you hold right-click, or runs until repaired and turns off with Stop when repaired on. |
 | Auto Totem | Combat | Keeps a totem in your offhand with a random, ping-adjusted delay, by real key presses and cursor moves; Smart mode reacts to crystals, anchors, beds, falls and maces, not just low health. Ported from Nyx. |
 | Anti D-Tap | Combat | Keeps a totem in a hotbar slot and picks it when an opponent is about to land a crystal on you (one already in their reach, or one they are aiming to place on a nearby base), and after a pop or a hit that leaves you one more from a pop, for the double pop's second crystal. With a totem in your offhand it picks for a blast that would pop you: the hand's totem pops first, so the offhand one is left. Holds it through the danger and puts your slot back. Restocks the slot from your inventory when it is safe; real hotbar and inventory input. |
@@ -411,19 +431,20 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 | Attribute Swap | Combat | Turns your own attack click into a spear jab for movement: while you hold its key, left-clicking picks your Lunge spear by its number key for that one click, so Lunge dashes you forward, and your slot goes back afterwards. It needs no target and never aims; holding the key does nothing until you click. |
 | Spear Swap | Combat | Hits with your weapon at a spear's reach: when your attack click would miss someone just past your weapon's 3 blocks, the game's crosshair pick is made with a spear from your hotbar (about 4.6 blocks, more while you move forward) and your weapon's number key goes down in the same input step as the click. The hit keeps your weapon's damage, charge and enchantments. Also gives Auto Mace's smashes the spear's reach, for a fall the plain reach wouldn't catch. |
 | Wind Jump | Combat | Jumps on the tick before your own wind charge bursts, so the jump and the blast launch you together: several blocks more height than the charge alone. It follows the charge's flight to know where and when it will burst, and jumps from the ground when the burst is at your feet; real jump presses. |
-| Trigger Bot | Combat | Clicks attack for you while your crosshair is on an opponent inside a distance range; someone entering it under your crosshair is clicked at once, then after each random reaction time (0–50 ms by default), and every hit goes out at 90% charge on the modern side (the game's own gate, one tick before full). Miss and early-swing chances default to 0. Real attack clicks only; it never aims for you (Aim Lock does). Auto Clicker stands down while it has a target (with Auto Clicker's Pause for Trigger Bot on). On the 1.8 side every hit is full, and a normal hit is held while a hurt window you opened is about to ignore it, then goes out on its first legal tick with no reaction wait; a window from fire or someone else is not held (a full hit can land). A falling crit can be stronger and goes out, and an early swing is held out of your own window. |
+| Trigger Bot | Combat | Clicks attack for you while your crosshair is on an opponent inside a distance range; someone entering it under your crosshair is clicked at once, then after each random reaction time (0–50 ms by default), and every hit goes out at 90% charge on the modern side (the game's own gate, one tick before full). Miss and early-swing chances default to 0. Real attack clicks only; it never aims for you (Aim Lock does). Auto Clicker stands down while it has a target (with Auto Clicker's Pause for Trigger Bot on). On the 1.8 side every hit is full, and a normal hit is held while a hurt window you opened is about to ignore it, then goes out on its first legal tick with no reaction wait; a window from fire or someone else is not held (a full hit can land). A falling crit can be stronger and goes out, and an early swing is held out of your own window. Silent Aura's Trigger mode clicks with the same code and settings (`TriggerShots`). |
 | W Tap | Combat | Taps W after your hit to reset your sprint, so your next hit has a sprinting hit's knockback. On the modern side a chance decides whether a hit taps (60% by default); on the 1.8 side every grounded sprint hit that can land taps. Adjustable tap delay and hold with Gaussian jitter; optional S tap steps back after close hits; only after a sprint hit, holding forward and on the ground. |
 | Jump Reset | Combat | Jumps on the tick a hit knocks you back while you sprint at the attacker: the sprint jump's push towards them cancels about half the knockback. Adjustable chance and delay; skips jumps that would only send you further. |
 | Shield Breaker | Combat | When the player you aim at raises a shield towards you, swaps to the axe in your hotbar, hits once to disable it for 5 seconds, and swaps back. Real hotbar and attack key presses. |
 | Auto Shield | Combat | Raises your shield before a mace smash or an elytra mace dive lands on you, early enough for the shield's 5-tick raise and your ping, and looks at the attacker the whole time so the shield faces them when they swing. Counts a Lunge spear or an elytra closing fast from out of range. Checks that the shield is really up, pressing the use key again if the game threw it away, and only then turns you. Real use key, hotbar keys and mouse movement. |
 | Hit Select | Combat | Holds back attack clicks that would be wasted: a hit into the hurt window your own last hit opened (the server ignores an equal hit, so the click does nothing) or, on the modern side, an uncharged hit; remembers the window for each opponent; optionally lets them swing first in a new trade or waits for the sprint to come back so the hit is a sprint hit. A held click goes out the moment the hold ends, at the same opponent. Covers your clicks and the other combat modules'. Min charge is hidden on the 1.8 side; there a held click still swings the arm, and the window's edge sets the release with a measured round trip rounded down. |
-| Block Hit | Combat | Hidden until you type `unlock` in the terminal (not listed by `help`). Works the use key around your attacks: on the 1.8 side a sword blocks through the hit, and on 1.21 a shield goes up right after the hit because the game drops attack clicks while an item is in use. Manual/Lag rolls a chance per manual, Auto Clicker or Silent Aura CPS click; Auto pulses while attack is held on a valid target; Predict blocks ahead of a nearby opponent's ready hit using Maximum hurt time and ping; Lag holds the release packet for the set delay so the server keeps blocking. Never clicks attack itself. |
-| Backtrack | Combat | Hidden until you type `unlock` in the terminal (not listed by `help`). Holds the server's incoming position updates for one attacked target so you hit where they were a moment ago. **Single-Hit** opens a one-hit window with an attack; the next hit on that target flushes it and starts Cooldown. **Ping-Adaptive** keeps a recently attacked target held by a delay of Max delay minus half your ping, clamped between Min delay and Max delay. Holds and replays the game's own position packets in order; never crafts packets. **Only when hittable** (on by default) tracks the target's real server position from the game's exact interpolation state and, whenever your crosshair no longer hits that real hitbox in reach and line of sight, releases and snaps the target to it and cancels an attack that would still be unsafe together with its arm swing, so strict hit checks such as Intave's do not flag or cancel held hits; also flushes on server corrections, teleports, removal, death, respawn or disable. While a hold is active, draws a marker and label at the target's real server position. |
-| FakeLag | Combat | Hidden until you type `unlock` in the terminal (not listed by `help`). Simulates lag by delaying outgoing play packets and latency replies. **Mode**: **Latency** waits the set **Delay** on every delayed packet; **Dynamic** asks for the full Delay while a visible player (not creative) or hostile mob is outside reach (with a 0.25-block margin) and inside 8 blocks; **Repel** scales the delay from 0 at 8 blocks up to the full Delay just outside reach and can add **Transmission Offset** jitter (a new random target every 300 ms). The delay moves slowly (at most 10 ms up and 25 ms down per tick) and each packet leaves at its exact due time, so packets keep about 50 ms spacing and an attack stays in the ordered stream; Dynamic and Repel ramp down instead of flushing. After a teleport, respawn, forced rotation or large move resets the gate, the delay restarts from zero and ramps up again, so no movement gap opens. Keepalive, pong, cookie and resource-pack replies are delayed with the stream so measured latency matches the delay, and queued replies survive a teleport, respawn or reset. Teleport acceptance, client commands and common/login/configuration packets always pass. Gameplay packets leave in order and are dropped on teleport, respawn or disconnect; a teleport drops them before the game answers it, so the position that confirms the teleport always goes out. The Vape docs do not give Dynamic/Repel formulas, offset units, ranges or defaults; those are Erebus choices here. FakeLag raises measured ping while it is delaying, which changes the value Backtrack's Ping-Adaptive mode reads. Not tested in game here. |
-| KnockbackDelay | Combat | Hidden until you type `unlock` in the terminal (not listed by `help`). Delays your own incoming knockback so it arrives later instead of reducing its strength. Only your own non-zero velocity packet (or the one bundle that contains it) is held; every other incoming packet, including other entities' movement, health, damage, latency probes, cookies and teleports, passes immediately. It starts only while the **Chance** roll passes, the cooldown has passed and a valid target is in view and within 5 blocks (90° field of view), then replays the held packet after **Ground Delay** (at least 3 grounded ticks) or **Air Delay**. A knockback within 475 ms of the last delayed one passes straight through, and a newer own knockback during a hold replaces the held one without moving the deadline. **Water Check** stops new holds and ends an active one on the next packet or tick check after you enter water or another liquid. A position or rotation teleport, login, respawn, configuration switch, disconnect or death drops the held packet. Explosion knockback is not delayed. The 475 ms cooldown, 90° field of view and 5-block range follow Vape's reference; the eye-to-box distance, 3 grounded ticks and 0–1000 ms bounds are Erebus choices. Not tested in game here. |
-| Hit Flick | Combat | Hidden until you type `unlock` in the terminal (not listed by `help`). Flicks off and back onto a target during an attack to alter the knockback angle: starts from your own click on a valid target and from Silent Aura when it is ready to click with the target under the crosshair. Uses real simulated mouse movement and the game's attack key; the flicked view is kept for the tick whose movement packet carries it, the return finishes inside one frame, and the attack packet leaves before the returned-rotation movement packet so the server throws the hit along the flicked yaw. No outgoing packet is ever held; Blink is kept only as a legacy setting. Has target filters, angle, chance, delay, random offset, strafe invert, Select hits, Blink and item limits. |
-| Silent Aura | Combat | Aims and clicks without moving your view: the camera stays where you look (`HeldView`) while simulated mouse movement turns your player, and clicks are the game's own attack key. Target filters and modes, smooth aim speed, cone and hitbox area, CPS or Trigger clicking with cooldown/Extra delay, Mouse over delay, Select first hit, Ignore activation click, Air crits, Shield check, Target miss chance, Early hit chance and a mace smash bypass, Break blocks pause, Disable on death, Show target colors and item limits. Hands off a ready click to Hit Flick, integrates CPS clicks with Block Hit, and leaves shields/smashes to Shield Breaker, Auto Stun Slam and Auto Mace. |
-| Auto Clicker | Combat | Clicks attack for you while you hold left click, at a click speed that wanders between two values with Gaussian jitter on every gap; only clicks while the game's crosshair is on an entity, so it never spends your charge or the game's post-miss pause, leaves block breaking to the game and stands down while Trigger Bot has a target (with Pause for Trigger Bot on). Preemptive (on) holds a click for an opponent who is still closing in, so it goes out the tick they come into reach with the weapon left charging. On the **legacy side** it clicks for a 1.8 server, where every click is a full hit. |
+| Block Hit | Combat | Hidden until unlocked with the owner's passphrase (see [Unlocking](#backtrack)). Works the use key around your attacks: on the 1.8 side a sword blocks through the hit, and on 1.21 a shield goes up right after the hit because the game drops attack clicks while an item is in use. Manual/Lag rolls a chance per manual, Auto Clicker or Silent Aura CPS click; Auto pulses while attack is held on a valid target; Predict blocks ahead of a nearby opponent's ready hit using Maximum hurt time and ping; Lag holds the release packet for the set delay so the server keeps blocking. Never clicks attack itself. |
+| Backtrack | Combat | Hidden until unlocked with the owner's passphrase (see [Unlocking](#backtrack)). Holds the server's incoming position updates for one attacked target (including the update sent on each jump and landing) so you hit where they were a moment ago. As in Vape's docs, it holds only while the target moves away: an update that brings the target's real hitbox closer than the one on screen ends the hold and applies at once. The server's latency probes that arrive behind a held position wait with it and are answered in order, so anticheats that compensate for lag judge your hit against the position you were shown. **Single-Hit** opens its window about **Hold** before the target's hurt immunity ends (a target can't take damage again until about 500 ms after a hit), so the next hit that can count sees the target in the past; that hit flushes the window and starts Cooldown. **Ping-Adaptive** keeps a recently attacked target held by a delay of Max delay minus half your ping, clamped between Min delay and Max delay. Holds and replays the game's own packets in order; never crafts packets. **Strict real-position check** (off by default) only holds while your crosshair also hits the target's real server position and cancels hits that reach only the held one, for servers that check the real position without lag compensation. Flushes on server corrections, teleports, removal, death, respawn or disable. While a hold is active, draws a marker and label at the target's real server position. |
+| FakeLag | Combat | Hidden until unlocked with the owner's passphrase (see [Unlocking](#backtrack)). Simulates lag by delaying outgoing play packets and latency replies. **Mode**: **Latency** waits the set **Delay** on every delayed packet; **Dynamic** lags while you close in on a visible player (not creative) or hostile mob that is outside reach (with a 0.25-block margin) and inside 8 blocks, so the opponent sees you farther back than you are; it adds no delay while you move away, where lag would leave the server with your closer position. With **Release on attack** (on), your attack first sends everything waiting and then goes out itself, so the server sees you step into range and hit at once, about Delay before the opponent sees you arrive; until that attack the delay is kept inside reach. With the option off, the attack waits in line, and the opponent sees you in range just as your hit lands, so the delay gains you nothing. **Release when hit** (on) sends the queue when you take damage, so the opponent sees your knockback at once. Dynamic's delay rises by up to 50 ms per tick (400 ms in 8 ticks). A release sends what was queued in one burst, which strict anticheats may notice; **Repel** scales the delay from 0 at 8 blocks up to the full Delay just outside reach and can add **Transmission Offset** jitter (a new random target every 300 ms). Otherwise the delay moves slowly (at most 10 ms up, 50 ms for Dynamic, and 25 ms down per tick) and each packet leaves at its exact due time, so packets keep about 50 ms spacing and an attack stays in the ordered stream; Repel, and Dynamic without a target, ramp down instead of flushing. After a teleport, respawn, forced rotation or large move resets the gate, the delay restarts from zero and ramps up again, so no movement gap opens. Keepalive, pong, cookie and resource-pack replies are delayed with the stream so measured latency matches the delay, and queued replies survive a teleport, respawn or reset. Teleport acceptance, client commands and common/login/configuration packets always pass. Gameplay packets leave in order and are dropped on teleport, respawn or disconnect; a teleport drops them before the game answers it, so the position that confirms the teleport always goes out. The Vape docs do not give Dynamic/Repel formulas, offset units, ranges or defaults; those are Erebus choices here. FakeLag raises measured ping while it is delaying, which changes the value Backtrack's Ping-Adaptive mode reads. Dynamic was checked on a vanilla test server at 400 ms (about 120 ms ping); Latency and Repel were not tested in game. |
+| KnockbackDelay | Combat | Hidden until unlocked with the owner's passphrase (see [Unlocking](#backtrack)). **Knockback** picks whose knockback is delayed. **Yours** (default; Vape's KnockbackDelay) holds the knockback you take when it arrives while a visible valid target is under your crosshair or within 45° of it and 5 blocks, the cooldown has passed and the **Chance** roll passes: you keep your place during the hold, and because the server takes your position from your client, you really are still in range, so hits you make in the meantime land. **Release on hit** (on, Yours only) starts a hold only if your attack will be charged before the delay runs out (a sword needs 550 ms after a swing), and ends it at your next hit on a valid target: the knockback is applied in the same tick just before your attack, and the rest of the queue right after it. A charged sprint hit then slows you as vanilla always does (horizontal speed × 0.6), which takes 40% off the knockback; a crit isn't a sprint hit and keeps all of it. Either way the knockback carries you away right after your hit, while your attack recharges. Until that hit the server's world stands still on your screen and the anticheat judges the hit by what you saw (the latency probe behind the knockback is still queued), so it lands on the opponent you see even if your last hit already knocked them away. With it off the hold lasts the full delay. Air or Ground Delay follows your own footing, Water Check looks at you, and explosion knockback (sent inside the explosion packet) is not delayed. **Opponent's** delays the knockback your hits deal to the opponent, so they stay where they were on your screen for a moment instead of flying away at once. It starts when the server confirms your hit on the target you just attacked (its damage event naming you, within 1000 ms of the attack), if the **Chance** roll passes, the cooldown has passed and the target is still in view and within 5 blocks (90° field of view). The hold lasts **Ground Delay** (the target was on the ground for at least 3 ticks) or **Air Delay**: 0–3000 ms, 500 ms by default; with Release on hit (Yours) or Release when hittable (Opponent's) it's the longest a hold lasts. A config that still has the old 250 ms default moves to 500. It doesn't wait for the target's velocity packet: when a player is hit, vanilla sends the knockback velocity only to that player, so the attacker never receives it. As in Vape's docs, the trigger and every packet that arrives behind it wait and are replayed in arrival order, so the hold looks like a short lag spike and the target's knockback movement never lands before the hit. The opponent's knockback movement reaches you about their ping after the hit, so a delay shorter than that shows little. For the delay, everything you see (your own knockback too) is that far behind the server, which judges your hits against the opponent's real position. Hits early in a hold cannot count: for 10 ticks after your hit the target ignores further hits. After those ticks it has already been knocked away on the server, and a hit counts only while that real position is still in reach, which the copy frozen on your screen hides. Hits that do land during a hold show nothing until it ends. **Release when hittable** (on, Opponent's only) therefore ends a hold once the target can be hurt again (10 ticks after your hit, less your ping), so your next hit goes at where it really is; with it on, a delay longer than that is cut short. Turn it off for the full delay. In both modes **another hit on you ends the hold at once** (a damage event from another entity, or your own knockback), and the queue replays with that hit in it: otherwise the damage you take, and your health, would stay hidden until the hold ends, and a second knockback would wait behind the first, which Grim flags as queued velocity packets. Fire, fall and other damage with no attacker don't end it. **Hit effects** (on): during a hold the server's answer to your hit (attack sound, hurt sound, hurt flash) waits in the queue too, so you'd see only the client's own crit particles. With it on, a hit during a hold shows at once: the hurt flash and sound plus your crit, strong or weak attack sound when it probably counts (the target's 500 ms hurt immunity since your last counted hit has passed, estimated from your attack times), or the no-damage sound when it doesn't. A hit made just before a hold is shown when the hold starts. The server's own effects still play when the hold ends. One hold per hit; a hit within 475 ms of the last delayed one, or of a hold another hit ended, passes straight through, and a knockback being replayed never starts a hold, so holds can't chain. The module list shows **holding** during a hold, otherwise how many hits it has delayed since you turned it on. **Water Check** skips holds while you or the target are in a liquid and ends an active one when you enter one. A login, respawn or configuration switch replays the queue first; a disconnect drops it. Keepalives are answered on the network thread and never wait. |
+| Hit Flick | Combat | Hidden until unlocked with the owner's passphrase (see [Unlocking](#backtrack)). Flicks off and back onto a target during an attack to alter the knockback angle: starts from your own click on a valid target and from Silent Aura when it is ready to click with the target under the crosshair. Uses real simulated mouse movement and the game's attack key; the flicked view is kept for the tick whose movement packet carries it, the return finishes inside one frame, and the attack packet leaves before the returned-rotation movement packet so the server throws the hit along the flicked yaw. No outgoing packet is ever held; Blink is kept only as a legacy setting. Has target filters, angle, chance, delay, random offset, strafe invert, Select hits, Blink and item limits. |
+| Blink | Combat | Hidden until unlocked with the owner's passphrase (see [Unlocking](#backtrack)). Chokes the packets you send while enabled, so others see you stand still and then jump to where you are when it lets go (Vape's Blink). **Direction**: **Outgoing Only** chokes what you send and you still see the world move; **Bi-directional** also holds what the server sends, so the world around you freezes until Blink lets go and then catches up in order. **Type**: **All** holds every play packet but keepalive replies (movement, actions, tick ends, slot changes, containers, chat and latency replies), so the server sees one lag spike; **Movement Only** holds only position packets, so attacks, clicks and chat still go out from the position the server last saw, which anticheats flag. **Breadcrumbs** draws the path from where Blink started to where you are, and a box where the server still has you. **Spawn Fake** shows a copy of you, visible only to you, at that spot. **Auto Send** lets everything go once **Send Threshold** outgoing packets wait (default 60), then keeps blinking from there. Turning it off sends everything in order. A server teleport, respawn or world change drops what was held and Blink starts again from where you are; leaving the world turns it off. Checked in game on a vanilla server: the server kept the start position while the client walked 2.8 blocks and took the new position on release with no movement warning; All held chat until release while Movement Only let it through; Bi-directional held incoming chat until release; Auto Send at 20 released in steps. Not tested against an anticheat. |
+| Silent Aura | Combat | A 360° aim assist, triggerbot and autoclicker that never moves your view: Aim Assist's pull, the same code and settings, reaching opponents on any side (Max angle 360° by default) and Extra swing distance past your reach, turning your player while the camera stays where you look (`HeldView`). Clicks are the game's own attack key. Target filters and modes, Prediction, Aim Assist's speed and randomness settings, cone and aim point, Auto, Trigger or CPS clicking that is Trigger Bot's and Auto Clicker's (the same code and settings), plus Select first hit, Ignore activation click, Shield check and a mace smash bypass, Break blocks pause, Disable on death, Show target colors and item limits. Hands off a ready click to Hit Flick, integrates CPS clicks with Block Hit, and leaves shields/smashes to Shield Breaker, Auto Stun Slam and Auto Mace. |
+| Auto Clicker | Combat | Clicks attack for you while you hold left click, at a click speed that wanders between two values with Gaussian jitter on every gap; only clicks while the game's crosshair is on an entity, so it never spends your charge or the game's post-miss pause, leaves block breaking to the game and stands down while Trigger Bot has a target (with Pause for Trigger Bot on). Preemptive (on) holds a click for an opponent who is still closing in, so it goes out the tick they come into reach with the weapon left charging. On the **legacy side** it clicks for a 1.8 server, where every click is a full hit. Silent Aura's CPS mode clicks with the same rhythm and settings (`ClickRhythm`). |
 | Anchor Aura | Combat | Runs the same sequence by itself at whichever nearby spot hurts an opponent most, never inside anyone's hitbox and never at a spot that could kill you. Steps aside when you draw a weapon (until your hit) and while Safe Anchor is working from a held key. Ported from Mist. |
 
 Map, Stash ESP, Player Blocks, Old Chunks and Logout Spots are ported from Nyx and adapted to
@@ -504,19 +525,20 @@ your view (`input/HeldViewSync`). With **Keep view** off, nothing holds your scr
 view for its silent aim: your camera stays on your own view while the simulated turn is sent to the server, and a Hit
 Flick that starts while the view is held stays hidden too.
 
-Block Hit's Lag and FakeLag hold or delay the connection's own outgoing game packets through `input/PacketGate` and
-`mixin/ConnectionSendMixin`. Block Hit's Lag holds only use and item action packets (use item, use item on and player action),
+Block Hit's Lag, FakeLag and Blink hold or delay the connection's own outgoing game packets through `input/PacketGate` and
+`mixin/ConnectionSendMixin`. A full hold has a scope: Blink's All holds every delayable play packet but keepalive replies, and its Movement Only holds only position packets. Block Hit's Lag holds only use and item action packets (use item, use item on and player action),
 so movement, attacks, swings, input, commands, tick end, keepalive, chat, inventory and configuration traffic always
 pass; a held action packet waits in its own queue and cannot block FakeLag movement. FakeLag delays play packets and latency replies in one ordered stream and releases each at its exact due time.
 Each hold has a deadline and queued packets keep their order. Hit Flick never holds packets; its order comes from when
-the return turn starts. Block Hit, Hit Flick, FakeLag, KnockbackDelay and Backtrack are hidden until you type `unlock`
-in the terminal (not listed by `help`).
+the return turn starts. Block Hit, Hit Flick, FakeLag, KnockbackDelay, Blink and Backtrack are hidden until unlocked with
+the owner's passphrase (`terminal/UnlockKey`).
 
 Backtrack holds the incoming position updates (the target's movement packets that carry a position) about one target
 and replays the game's own original packets through `ClientPacketListener` on the client thread
 (`mixin/BacktrackPacketsMixin`). It never builds or changes a packet, and every other incoming packet passes straight
-through. KnockbackDelay holds only your own incoming velocity packet on the game's task queue and lets every other
-incoming task run.
+through. KnockbackDelay and Blink's Bi-directional mode hold incoming tasks through `input/InboundGate`
+(`mixin/InboundPacketTaskMixin`): one ordered queue shared by both, replayed through the game's own task handler, so
+neither can put a packet ahead of an older one.
 
 The anchor and crystal modules turn the camera, so before clicking they predict the crosshair with
 the same raycast the game uses (`input/Crosshair`) and pick a point on the block face that the
@@ -1045,7 +1067,7 @@ It never holds the camera, and it steps aside while another module is turning it
   plain draw and release.)
 - **Targets.** Players (and hostile mobs with **Target mobs**) within **Range**, picked by
   crosshair angle, distance or health, kept with **Sticky target** and switched no faster than
-  **Switch delay**. Skips **Friends** (a name list), teammates (same scoreboard team; name colour isn't
+  **Switch delay**. Skips **Friends** (a name list), teammates (see [Teams](#teams); name colour isn't
   used, since most servers colour names by rank), players missing from the tab list (**Ignore bots**: NPCs and the fake players some
   anticheats spawn to catch aim helpers), creative players, optionally invisible or naked ones, and
   anyone behind blocks unless **Through walls** is on.
@@ -1721,7 +1743,7 @@ Clicks attack for you while your crosshair is on an opponent inside a distance r
   and **Early chance** default to 0, so every click is a full hit; raise them for a more human rhythm (a miss also
   starts the game's 10-tick pause after a swing at nothing). It never clicks while you're using an
   item (the game drops those clicks), or during the game's own pause after a swing at nothing while you hold left
-  click. Filters skip friends, teammates (same scoreboard team only, not name colour), invisible players, bots,
+  click. Filters skip friends, teammates (see [Teams](#teams), not name colour), invisible players, bots,
   creative players and, unless Target mobs is on, mobs; Weapon only keeps it out of builds. The module list says why
   it's waiting (menu open, camera busy, using an item, another module has the hands) and why someone under your
   crosshair is skipped (friend, teammate, not in tab, out of range).
@@ -2392,21 +2414,30 @@ it under where you're flying, before you're below it.
   damage, a cactus, fire), and that isn't a knock: only motion that comes right after damage from something is. The
   burst of your own wind charge (a wind charge jump) isn't one either, even within a few ticks of a hit; a wind charge
   burst is told by its sound, so only someone else's counts as a blast.
+- **Pushing back.** When holding the movement key back the way you came would land you on the bridge, it does that
+  instead of placing: the key nearest straight back is held until you're standing again, with no turn and no block. A
+  hit just after a jump needs this most. The server takes it while you're still in the air, so it adds no lift, and you
+  slide flat off the edge and drop right beside it. A block there needs a turn of most of a right angle down to the
+  bridge's side, and by the time the crosshair is on the face you're falling through the cell it had to go in. If
+  pushing back stops being enough partway, the block catch takes over on the same tick. A knock that comes during a
+  catch of your own jump, or while your keys are held up after one, is planned again from where it throws you.
 - **Your own falls.** Walking or jumping off an edge yourself is your move, so it waits until you can't save it: not
   while letting go of your keys, or pushing back the way you came, would still land you on something. In the air that
-  push is weak, so a jump that carries you past the edge would come down in the void: with **Own falls** on it is
-  caught as you take off (see below). A walk off an edge is left to you: on the ground pressing back stops you in a
+  push is weak, so a jump with no movement key held that carries you past the edge would come down in the void: with
+  **Own falls** on it is caught as you take off (see below). A walk off an edge is left to you: on the ground pressing back stops you in a
   tick or two, and once you're off it the block under the edge can't go in any more (the **Bridge guard** stops the
-  step itself when it is on). **Own falls** sets which ones it catches: **Void** (only into the void, the default),
+  step itself when it is on). While you hold a movement key, the fall stays yours for as long as anything you could
+  press would still save it, so a diagonal hop or a strafe you're about to correct isn't cut short, and after that
+  for as long as a catch a few ticks later would still work: it starts on the last tick it safely can, a diagonal jump
+  off a lone block into open air included. **Own falls** sets
+  which ones it catches: **Void** (only into the void, the default),
   **Void and drops** (also drops of Min fall), or **Off** (only knocks).
-- **Jumps off the edge.** With **Own falls** on, a jump whose whole arc would come down in the void is caught: if the
-  arc your held key makes can be caught, it is planned at take-off, with the whole jump to place its blocks, so it can
-  put a run under you rather than a block at the last tick. If that arc cannot be caught within **Max blocks**, the jump
-  is not cut: it goes on with the keys you hold and keeps the momentum you jumped with; the catch is planned for that
-  jump, and on the first tick in the air the key is let go, catching the shorter arc. A jump with a movement key held
-  is always caught this way: once your player turns to place, a held key would push the way your player faces, not
-  where you look. If even the shorter arc would land you back on the bridge, it only holds the key back until you
-  land, and no blocks go down. If the jump key is
+- **Jumps off the edge.** With **Own falls** on, a jump with no movement key held, whose whole arc would come down in
+  the void and that no key you could press in the air would bring back, is caught as it takes off, with the whole jump
+  to place its blocks, so it can put a run under you rather than a block at the last tick. A jump with a movement key
+  held is never taken over at take-off: you may be steering it somewhere (a diagonal jump off a lone block, a hop along
+  the bridge, a pearl or a clutch of your own), so it keeps your keys, your view and your momentum until the last tick a
+  catch still works, and is caught from there. If the jump key is
   missed (a buffered jump, a key a tick late), the first tick in the air gives the motion the game really left: 0.3332
   up, after the 0.42 impulse is spent. The catch starts from that when the arc would come down in the void. It only
   acts when the jump would come down in the void (or, with **Void and drops**, after a fall of Min fall). A jump along
@@ -2433,18 +2464,18 @@ it under where you're flying, before you're below it.
   Knockback I hit would come to rest 0.12 past the end of its third block: the fourth goes under you before you need
   it (a fifth where the flight still leaves too little). A landing that stops with your hitbox already over the next
   cell can't get one there (the game refuses a block that would go into you); the bridge guard covers its slide.
-- **The click.** The camera aims at the middle of the face from where your eye will be on the next tick: flying out,
-  the view to the face gets flatter every tick, and one worked out from where you are now passes under the bridge. The
-  use click goes when the crosshair is on that face, once a tick. The block's slot is picked with its number key on the
+- **The click.** The camera flicks: most of the turn is done in the first tick, as a player clutching does, where an
+  aim assist's glide took four ticks to look down at the bridge. It aims at the point of the face nearest where you
+  already look (kept 0.2 inside its edges), from where your eye will be on the next tick: flying out, the view to the
+  face gets flatter every tick, and one worked out from where you are now passes under the bridge. The plan times each
+  block by how long that turn really takes at your **Turn speed**. The use click goes when the crosshair is on that
+  face, once a tick, and right after it the camera heads for the next block's face, so a run goes down a block a tick. The block's slot is picked with its number key on the
   tick of the click only, so a tick with no click queues no slot press for another module to meet. Bridge blocks that
   open or react to a click (chests, crafting tables, note blocks, respawn anchors) aren't placed on.
 - **The blocks.** A full solid block from your hotbar: the one in hand first, then the biggest stack. Not sand, gravel
   or concrete powder (they fall), slime or ice (you'd bounce or slide off), magma or TNT.
 - **Your keys.** **Let go of movement** (on) lets go of the movement keys while it places, so you fly the way it
-  planned. A jump of your own with a movement key held is the one exception while its arc can be caught: the keys stay
-  for the jump tick, because letting go would change the arc the blocks are for. If that arc cannot be caught, it lets
-  go and catches the shorter arc; if even that would land you back, it only holds the key until you land. Once the last
-  block is down, the keys, camera and slot (**Look back**, **Swap back**) go back as soon as the keys you're holding
+  planned. Once the last block is down, the keys, camera and slot (**Look back**, **Swap back**) go back as soon as the keys you're holding
   would still land you on the new blocks, and at the latest when you touch down. Keys go back as you hold them, even if
   another module had let one go: W Tap, Jump Reset, Wind Jump and Auto Mace leave the movement and jump keys alone while
   a catch or its keys-up save runs. The slot pick is a number key; the swap back turns the wheel at once, so a module
@@ -2468,8 +2499,11 @@ it under where you're flying, before you're below it.
   void below, it presses crouch. Crouched, vanilla's edge stop holds you on the block, so neither the slide after
   landing nor a key held the wrong way (with the view turned back, the key you held into the fall points at the void).
   A movement key still held when a catch lands walks on; the guard is what stops it at the edge of the new blocks
-  (with the guard off, it can carry you off them). Every other tick crouch is as you hold it, so you move at full
-  speed along the bridge. **Bridge guard** is **Always** by default, can be **After catches** only (with **Guard for**,
+  (with the guard off, it can carry you off them). It crouches on the ground ticks between hops too: the crouch only
+  clips that tick's step at the edge and keeps your speed, so the next jump still carries its momentum, while a hop
+  landing near an edge with the keys still held would walk off at sprint speed. With **Keep view** it also checks the
+  step your keys make the way your screen looks, which is where they push once your player turns back to it. Every
+  other tick crouch is as you hold it, so you move at full speed along the bridge. **Bridge guard** is **Always** by default, can be **After catches** only (with **Guard for**,
   0 to 10 seconds, 0 turns it off), or **Off** when you want to walk or jump off freely. It never acts over ground with
   a short drop below, while you hold crouch yourself, while you hold jump, or while **Auto Bridge** is working the
   crouch key or another module holds the hands. Its crouch is the real key: if you were holding it, it stays held. If
@@ -2521,6 +2555,24 @@ Your own moves, nobody hitting, at the same lag:
 
 The test client turned the camera slowly (software rendering, a few frames a tick at best), which is why a catch of
 your own starts a few ticks before the last possible one.
+
+Since the flick turn (and with Keep view on, Max blocks 6), on the same rig. The planner was also made about four times
+faster: a plan on a lone block took up to 190 ms of the game's tick before, which held back the frames the turn needs.
+
+| Move | Result |
+| --- | --- |
+| sprint hit, facing the attacker | 3 of 3 caught, 4 blocks (0 of 2 before: the first block went in on the 6th tick, then one every 4) |
+| sprint hit with Knockback I | 4 of 4, then 3 of 3, 5 blocks (0 of 3 before) |
+| sprint hit with Knockback I, facing away | 2 of 2 |
+| sprint hit from the side | 2 of 2 |
+| plain hit with Knockback II | 2 of 2, 5 blocks |
+| sprint hit with Knockback II | 0 of 2: about 0.93 blocks a tick, and a run grows only one block a tick once the camera is round |
+| plain hit, facing the attacker or away | 2 of 2 each |
+| hit just after a jump | 3 of 3, pushed back onto the bridge |
+| diagonal sprint jump (W + A or W + D) off a lone block | 5 of 5: the jump flew untouched to its top, then 3 blocks were placed under it |
+| three chained diagonal sprint hops across a 15 × 15 platform, off its edge | 2 of 2: no crouch or catch during the hops, the last one caught on 3 blocks |
+| sprint jump off the bridge, keys held | 3 of 3 caught |
+| walking off the edge, keys held | held at the edge by the guard |
 
 ## Auto Bridge
 
@@ -2699,15 +2751,32 @@ Presses attack for you while you hold left click, at a click speed that doesn't 
 Holds the server's position updates for one attacked target so the target stays where you saw them for a moment. It
 holds and replays the server's own position packets about that target and never builds or changes a packet.
 
-- **Unlocking.** Backtrack, FakeLag, KnockbackDelay, Block Hit and Hit Flick are hidden from the dashboard, module
-  list, search and terminal completion until you type `unlock` in the terminal. The command is hidden from `help`,
-  prints a responsibility notice, and unlocks every hidden module for the current game session. Type it again after a
-  restart. Saved settings and keybinds stay in the config while a module is hidden.
+- **Unlocking.** Backtrack, FakeLag, KnockbackDelay, Blink, Block Hit and Hit Flick are hidden from the dashboard, module
+  list, search, keybinds, macros and terminal completion until they are unlocked with the owner's passphrase, typed in
+  the terminal after the hidden `unlock` command. The jar holds only a slow, salted hash of the passphrase (PBKDF2,
+  600,000 iterations, in `terminal/UnlockKey`), so reading the code or the jar does not give it away. A wrong or
+  missing passphrase gets exactly the answer a name that isn't a command gets, the passphrase is shown as `••••••••`
+  in the terminal, and the line is kept out of the history. The right one prints a responsibility notice and unlocks
+  every hidden module for the current game session; type it again after a restart. Saved settings and keybinds stay in
+  the config while a module is hidden. This stops anyone who doesn't know the passphrase, by accident or by reading
+  the source; someone who changes the code and builds their own jar can take any check out, which no check inside the
+  jar can prevent.
+- **Setting the passphrase.** Until a hash is set, nothing unlocks the hidden modules. Run `java tools/UnlockHash.java`
+  from the repository: it asks for the passphrase twice without showing it (at least 16 characters; four or more
+  random words) and prints one `pbkdf2-sha256$…` line. Put that line in `UnlockKey.HASH` and build. The hash is safe to
+  commit; the passphrase itself never goes anywhere. Anyone with the jar can try guesses against the hash offline, so
+  pick a passphrase nobody could guess, and a new one (a new hash and a new build) if it gets out.
 
-- **Mode.** **Single-Hit** (default) opens a window with a valid attack for **Hold** (default 150 ms, 50–300) and holds
-  the target's future updates. That attack gets no backtrack itself; the next attack on the same target is the single
-  held hit, and it replays the held updates at once and starts **Cooldown** (default 250 ms, 0–2000). If the window
-  expires first, the updates replay and Cooldown starts anyway. **Ping-Adaptive** keeps the most recently attacked
+- **Mode.** **Single-Hit** (default) arms a window with a valid attack. That attack gets no backtrack itself. A target
+  that was just hurt takes no damage or knockback until its hurt immunity ends, about 500 ms (10 ticks) after the hit,
+  which the client sees as its hurt animation running out. So the window opens when about **Hold** (default 150 ms,
+  50–300) of that animation is left and stays open for Hold after it: the target's updates are held from then, and
+  when the next hit can count, the target is shown up to Hold in the past. If no hurt follows the attack (it missed or
+  did no damage), the window opens once the server's answer would have arrived (your ping plus 100 ms, 150–700 ms) and
+  lasts Hold. The next attack on the same target is the single held hit: it replays the held updates right after it is
+  sent and starts **Cooldown** (default 250 ms, 0–2000). If the window expires first, the updates replay and Cooldown
+  starts anyway. (Before 0.9.50 the window opened at once and closed within 300 ms, inside the target's hurt
+  immunity, so the held hit could never deal damage.) **Ping-Adaptive** keeps the most recently attacked
   target tracked for **Combat time** (default 1000 ms, 100–5000) and replays its updates once they are older than a
   rolling delay.
 - **Ping-Adaptive delay.** **Max delay** (default 200 ms, 50–300) minus half your measured round trip, clamped between
@@ -2718,36 +2787,40 @@ holds and replays the server's own position packets about that target and never 
   at which a hold can start or continue. Target filters: Players, Mobs, Animals, Ignore invisible, Friends, Ignore
   teammates, Ignore creative and Ignore bots. Targets riding a vehicle are skipped, because their movement comes from
   vehicle packets instead of their own.
-- **What is held.** Only the active target's movement updates that carry a new position (`ClientboundMoveEntityPacket`
-  with a position). Its rotation-only updates, its motion (`ClientboundSetEntityMotionPacket`), its entity data
+- **What is held.** Only the active target's updates that carry a new position: `ClientboundMoveEntityPacket` with a
+  position, and `ClientboundEntityPositionSyncPacket`, the absolute update the server sends every time the target's
+  on-ground state changes (each jump and each landing) and that the game interpolates to like any other move. Before
+  0.9.50 that sync was treated as a correction and ended the hold, so against a player who jumps Backtrack held
+  almost nothing. Its rotation-only updates, its motion (`ClientboundSetEntityMotionPacket`), its entity data
   (`ClientboundSetEntityDataPacket`: pose, hitbox, hurt flash) and every packet about anything else pass straight
   through, so the server's hitbox and the one on screen stay the same. Held packets are replayed in arrival order
   through the game's own `ClientPacketListener` handlers on the client thread.
-- **Only when hittable** (on by default) keeps the displayed target at a position the server will accept a hit on. The
-  module tracks the target's real position on the server the way the game and strict hit checks interpolate it (each
-  position update is reached in three ticks, starting from the entity's exact interpolation state: position, endpoint
-  and steps left) and checks that your crosshair ray still hits that real hitbox inside reach (the item's own attack
-  range for spears, less a 0.10-block margin) with no block in front of it, requiring the ray to pass inside the box
-  shrunk by 0.02 blocks on each side and at both the current and next interpolation step while the mirror is still
-  interpolating. Intave snapshots the target's hitbox when an attack packet arrives, which is the server-tracked
-  position after the current tick's interpolation step, so that is the tracked position checked. It checks on every tick, on every held position update and again right before an attack packet is sent. If
-  the check fails, the held updates replay at once, the target snaps to its real position (its running interpolation
-  is restarted from there with the steps left, so it cannot drift past the real spot) and an attack that was about
-  to go out is cancelled together with its arm swing, so no attack or swing packet goes out for the ghost. Single-Hit
-  also ends its window and starts Cooldown, while Ping-Adaptive keeps tracking and holds again once your crosshair
-  covers the real target. A held hit therefore only goes out when the server's check will accept it. This stops
-  strict hit checks such as Intave's Hitbox (AttackRaytrace) from flagging held hits and cancelling them (cancelled
-  hits show up as hits that do not register), and stops Intave's Killaura "missed attack packet" check from flagging
-  a swing with no attack. Intave tests every attack against the target's real server position and drops hits that
-  reach only the older, held position. A held hit that passes still uses the older position, for example on a target
-  moving along your line of sight toward you inside reach. Because the held position is only accepted where it also
-  hits the real target, it adds no reach against such a check; turn the option off to hold the older position for the
-  whole window or delay, for servers without that check, where strict anticheats may flag or cancel hits on the
-  older position.
-- **Early flushes and cleanup.** An absolute server correction for the target (`ClientboundEntityPositionSyncPacket`
-  or `ClientboundTeleportEntityPacket`) replays the queue and passes through; the real position resets to the
-  correction and, with Only when hittable on, the target snaps to its real position right after the game applies the
-  correction. Target removal drops the queued packets; your own teleport replays them and resets
+- **Latency probes wait with the held positions.** A latency probe (`ClientboundPingPacket`) that arrives while target
+  positions are held joins the queue behind them and is answered only when they are replayed. Anticheats that
+  compensate for lag (Grim, Intave and the like) send such probes around position updates and judge a hit against the
+  positions you have not confirmed yet. Before 0.9.50 the probes were answered at once, which told them you had
+  already seen the newer position, so hits on the held position were rejected as out of reach. Probes are held only
+  behind a held position, never on their own. A vanilla server sends no probes; it accepts a hit when the real target
+  is within the item's reach plus a 3-block allowance.
+- **Only while moving away.** As in Vape's docs, updates are held only while the target moves away from you. When an
+  update would put the target's real hitbox more than 0.01 blocks closer to your eyes than the one on screen, the held
+  updates replay, the target snaps to its real place (with Strict real-position check on) and that update applies at once: the
+  older, farther position would only be harder to hit.
+- **Strict real-position check** (off by default; it replaced **Only when hittable**, which was on by default) holds
+  the target only while your crosshair also hits its real server position and cancels attacks that reach only the held
+  one. The module tracks the target's real position on the server the way the game interpolates it (each position
+  update is reached in three ticks, starting from the entity's exact interpolation state) and checks that your
+  crosshair ray hits that real hitbox inside reach (the item's own attack range for spears, less a 0.10-block margin)
+  with no block in front of it, on every tick, on every held position update and right before an attack is sent. If
+  the check fails, the held updates replay, the target snaps to its real position, and an attack about to go out is
+  cancelled together with its arm swing. With the check on, Backtrack can only help hits that would land on the real
+  position anyway, so it is meant only for servers that test hits against the real position without compensating for
+  lag. With it off, hits on the held position go out; lag-compensating anticheats accept them because the probes wait
+  with the held positions, and vanilla accepts them within its range allowance.
+- **Early flushes and cleanup.** An absolute server correction for the target (`ClientboundTeleportEntityPacket`, or a
+  position sync more than 64 blocks away, which the game snaps to) replays the queue and passes through; the real position resets to the
+  correction and, with Strict real-position check on, the target snaps to its real position right after the game
+  applies the correction. Target removal drops the queued packets; your own teleport replays them and resets
   tracking; respawn, login, death, mode change and turning the module off replay or drop the queue and clear the
   state. Switching the target replays the old target's queue first. The queue is capped at 32 packets, holds and
   Ping-Adaptive delays are capped at 300 ms, and a queue older than 400 ms is released at most 8 packets per tick.
@@ -2758,9 +2831,8 @@ holds and replays the server's own position packets about that target and never 
   change packet holding or hit logic.
 - **Timing and limits.** Expiry is checked on client ticks and when a packet arrives, so a hold can last up to about
   one extra client tick longer than its set time. The hold changes only what your client sees and clicks on; it does
-  not rewind the target on the server. With Only when hittable on, held hits go out only while the real target is
-  still on your crosshair in reach and line of sight, so the hold mainly helps while the target moves along your line
-  of sight; with it off, hits can reach the older position but strict servers or anticheats may reject or flag them.
+  not rewind the target on the server. A server without lag compensation that checks hits strictly against the real
+  position can still reject a hit on the held position; turn on Strict real-position check there.
 
 ## Block Hit
 
@@ -2801,6 +2873,11 @@ movement and the game's own attack key.
   no outgoing packet ever held. The return aims one tick ahead of the target's
   movement; if the game's own crosshair is not on the target at that first return tick, the flick is dropped   instead of sending a late attack. The away turn uses a slower profile, and a flick away that takes more than 12 ticks,
   or a return that is not ready when the attack tick starts, aborts and puts the camera back.
+- **A dropped flick gives your click back.** A flick started from your own click takes that click. If the flick is
+  dropped before its attack goes out (return missed, target off the crosshair, Hit Select, timeout), the click is
+  given back on the next tick as a plain attack without a flick, provided the target is under the crosshair again and
+  nothing else holds the hands; otherwise nothing is sent, so it never swings at air. Before 0.9.50 a dropped flick
+  cost the hit entirely. A flick started for Silent Aura gives nothing back, since Silent Aura clicks again itself.
 - **Target filters.** Players, Mobs, Animals, Ignore invisible, Ignore naked, Ignore behind walls, plus Friends,
   Ignore teammates, Ignore creative and Ignore bots. **Select hits** (on by default) only flicks when the target is
   vulnerable: `hurtTime <= pingTicks + 1`.
@@ -2819,23 +2896,48 @@ movement and the game's own attack key.
 
 ## Silent Aura
 
-Aims and clicks for you without moving your client-side view, using `HeldView` and `MouseSim` for the turn and
-`InputSim` for the attack click.
+A 360° aim assist, a triggerbot and an autoclicker in one, without moving your client-side view: Aim Assist's pull
+(`AimPull`) for the turn, Trigger Bot's shots (`TriggerShots`) and Auto Clicker's rhythm (`ClickRhythm`) for the
+clicks, `HeldView` to keep your screen, `InputSim` for the attack click.
 
-- **Silent aim.** The camera stays on your own view while simulated mouse movement turns your server-side player
-  rotation. Aim Speed 1–10 maps to a smooth turn speed (default 7 is about 890°/s). Max angle (default 120°, a full
-  cone around your real view) decides which targets count; Target mode (Distance, Yaw, Armor, Threat, Health) picks
-  between them with a small stickiness so two close targets do not make it flicker; Target area aims at Center or
-  Closest point of the hitbox; Extra swing distance (default 1.0 block) starts tracking a target beyond true reach,
-  while clicks only go out when the game's own crosshair raycast hits them in reach. A small drift stays inside the
-  hitbox.
-- **Clicking.** CPS mode clicks at the **Attacks per second** range (default 8–12) with Gaussian jitter; Trigger mode
-  waits for the attack bar and **Extra delay** (negative values click early), **Mouse over delay**, **Select first
-  hit**, **Air crits**, **Shield check** (bypassed by Shield Breaker with an axe, Auto Stun Slam, or Auto Mace with an
-  axe), **Target miss chance** (a swing at empty air only) and **Early hit chance**. A valid mace smash bypasses the
-  cooldown and Extra delay. Hit Select holds are respected, and a click is not sent while Shield Breaker or Auto Stun
-  Slam is handling that target. Hands are claimed only for the tick a click is queued, then released at the end of
-  the tick.
+- **The aim is Aim Assist's.** The same code moves the crosshair, frame by frame, in whole mouse counts through your
+  sensitivity: a **Base speed** (30°/s), plus **Variable speed** (3°/s for each degree the target is away), up to the
+  **Speed cap**, eased in over **Ramp up** (200 ms) after a new target, with **Tracking** (50%) of the target's own
+  movement across the view and **On-target strength** (40%) once the crosshair is on them, **Horizontal** and
+  **Vertical** (100% and 50%), and the random **Speed spread** and **Point spread** with their smoothness. Only its
+  reach is wider: a full circle (**Max angle** 360°) and **Extra swing distance** (2 blocks) past your attack reach,
+  instead of Aim Assist's cone in front, and **Speed cap** is 540°/s instead of 160, since a target behind you is half
+  a circle away. Your own mouse doesn't have to move, and a flick doesn't let go: your mouse turns your screen, not the
+  player the aura aims.
+- **Silent.** While it aims, the camera stays on your own view and the pull turns your server-side player rotation.
+  Target mode (Distance, Yaw, Armor, Threat, Health) picks between targets with a small stickiness so two close ones do
+  not make it flicker. **Aim at** is Aim Assist's (Nearest, the shortest turn, by default; or Head, Chest, Body, Legs).
+  Clicks only go out when the game's own crosshair raycast hits the target in reach. **Prediction** (1 tick) leads a
+  moving target by its movement relative to yours, kept on the hitbox they have now. A config from before keeps its
+  choice: Aim speed becomes a Speed cap relative to the old default 7 (which becomes 540°/s), and Target area Center
+  becomes Aim at Body, Closest becomes Nearest.
+- **Measured** on a flat test world at 120 ms ping, against a bot walking into you for 4 s with a diamond sword: 5 or
+  6 hits from each side (behind, in front, left, right; 6 is about the most the sword's cooldown allows), with the
+  camera at the same yaw the whole time. A target appearing 2.4 blocks behind you took 17 ticks to turn to and was
+  first hit 7 ticks later (3 of 3 trials alike); the old smooth turn did it faster, but it was its own motion, not Aim
+  Assist's.
+- **Clicking is Trigger Bot's and Auto Clicker's.** **Click mode** Auto (the default) is Trigger on the modern side
+  and CPS on the legacy (1.8) side, where there is no cooldown to wait for. **Trigger** clicks with Trigger Bot's code
+  and settings: every click is rolled as a hit (waits for the attack bar, and with **Wait for crit** for the falling
+  part of a jump), an early swing (**Early chance**) or a miss (**Miss chance**, a swing at air while the turn has the
+  crosshair inside the **Miss cone** beside them, given up if the aim stays on them for the **Miss wait**), after a
+  **Reaction** (0–50 ms) to a new target and after each click, with a **Click gap** between clicks; **Crit wait**,
+  **Hit back first** and the legacy hurt-window hold are Trigger Bot's too. Silent Aura adds **Select first hit**,
+  **Shield check** (bypassed by Shield Breaker with an axe, Auto Stun Slam, or Auto Mace with an axe) and a mace smash
+  that goes out whatever the charge. **CPS** clicks with Auto Clicker's code and settings while the crosshair is on
+  the target: **CPS** (8–12), **Jitter** (16 ms) and **Speed change** (0.9 s), and it lets go of attack for a tick when
+  the game's attack lockout is on, as Auto Clicker does. Hit Select holds are respected, and a click is not sent while
+  Shield Breaker or Auto Stun Slam is handling that target. Hands are claimed only for the tick a click is queued, then
+  released at the end of the tick. A config from before keeps its choices: Attacks per second becomes CPS, Target miss
+  chance and Early hit chance become Miss chance and Early chance, and a Mouse over delay or Extra delay becomes the
+  low end of Reaction; Air crits gives way to Wait for crit, on by default as in Trigger Bot.
+- **Clicks measured** on the same test world: Trigger mode landed 4 to 7 hits per 4 s run from every side; CPS mode
+  clicked every 2 or 3 ticks while the crosshair was on the bot (about 8 to 10 a second), with the camera never moving.
 - **Activation.** **Require mouse down** only works while you physically hold attack. In Trigger mode, **Ignore
   activation click** holds back the first manual press that turns the aura on unless a valid target is already under
   the crosshair and the attack is ready (a click on a block is left alone so mining can start). **Disable on death**

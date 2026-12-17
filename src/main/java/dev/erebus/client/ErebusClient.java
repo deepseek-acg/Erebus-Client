@@ -52,6 +52,7 @@ public final class ErebusClient implements ClientModInitializer {
             InputSim.beginTick();
             // held packets go out on their own if a hold ran out or the world was left
             dev.erebus.client.input.PacketGate.tick();
+            dev.erebus.client.input.InboundGate.tick();
             // a disabled FakeLag steps any delay still in the queue down to zero before it lets go
             dev.erebus.client.module.combat.FakeLag.tickRetiring();
             // the tick the terminal's module recordings (crystal rec, anchor rec, ...) stamp their lines with

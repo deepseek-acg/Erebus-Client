@@ -6,6 +6,7 @@
   "client": [
     "PredictionMixin",
     "BiomeManagerAccessor",
+    "LivingEntitySoundInvoker",
     "FreecamCameraMixin",
     "FreecamClickMixin",
     "FreecamEntityMixin",
@@ -33,6 +34,7 @@
     "ActivityPacketsMixin",
     "AttackMixin",
     "BacktrackPacketsMixin",
+    "BacktrackProbeMixin",
     "InboundPacketTaskMixin",
     "PickItemMixin",
     "LocalPlayerSwingMixin",

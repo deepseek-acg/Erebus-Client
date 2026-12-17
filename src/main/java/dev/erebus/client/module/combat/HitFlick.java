@@ -1,5 +1,6 @@
 package dev.erebus.client.module.combat;
 
+import dev.erebus.client.module.combat.teams.Teams;
 import dev.erebus.client.input.Crosshair;
 import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
@@ -53,6 +54,11 @@ import java.util.function.Supplier;
  * flag. The order above is now always kept by when the return turn starts, so Blink is a hidden legacy setting with
  * no packet effect. The return turn is still a fast one-frame snap back to the target, which is inherent to sending the
  * attack before the returned rotation; if the return is not complete when the next tick starts, the flick is dropped.
+ *
+ * <p>A flick started from your own click takes that click. If the flick is dropped before its attack goes out (the
+ * return missed, the target left the crosshair, Hit Select or the timeout stopped it), the click is given back on the
+ * next tick as a plain attack without a flick, provided the target is under the crosshair again, so a dropped flick
+ * never costs the hit. A flick started for Silent Aura gives nothing back: Silent Aura clicks again itself.
  *
  * <p>It starts from a normal attack click on a valid target, and from Silent Aura when its ready click has its target
  * under the crosshair. While Silent Aura holds the view, the flick is hidden from the player; otherwise the camera
@@ -113,6 +119,12 @@ public final class HitFlick extends Module {
     private boolean flickSettled;
     /** The click this module queued is the next attack the game handles: let that one through. */
     private boolean ownClick;
+    /** The running flick took the player's own click, which must be given back if no attack is sent. */
+    private boolean tookPlayerClick;
+    /** Target of a dropped flick whose click is given back on the next tick, or null. */
+    private LivingEntity giveBackTarget;
+    /** The give-back click was queued: let it reach the game as a plain attack without starting a flick. */
+    private boolean passClick;
     private long lastFlickAt;
     private String why;
 
@@ -130,7 +142,9 @@ public final class HitFlick extends Module {
         ignoreNaked = add(new BoolSetting("Ignore naked", "Skip targets wearing no armor.", false));
         ignoreWalls = add(new BoolSetting("Ignore behind walls", "Skip targets you cannot see.", true));
         friends = add(new TextSetting("Friends", "Player names to never flick for, separated by commas.", "", 256).personal());
-        ignoreTeam = add(new BoolSetting("Ignore teammates", "Skip players on your scoreboard team.", true));
+        ignoreTeam = add(new BoolSetting("Ignore teammates", "Skip teammates, as recognized under "
+                + "Teams on the Client page: a shared leather dye, a matching trimmed set or a scoreboard team.",
+                true));
         ignoreCreative = add(new BoolSetting("Ignore creative", "Skip players in creative mode.", true));
         ignoreBots = add(new BoolSetting("Ignore bots", "Skip players not shown in the tab list, such as NPCs and bots.", true));
 
@@ -168,6 +182,10 @@ public final class HitFlick extends Module {
     public static boolean interceptClick(HitResult hit) {
         HitFlick m = instance;
         if (m == null || !m.isEnabled() || mc.player == null) return false;
+        if (m.passClick) {
+            m.passClick = false; // the click given back after a dropped flick: a plain attack
+            return false;
+        }
         if (m.stage != Stage.IDLE) {
             if (m.ownClick) {
                 m.ownClick = false; // this is the click the flick queued: let it reach the game
@@ -182,6 +200,7 @@ public final class HitFlick extends Module {
             InputLock.release(m);
             return false;
         }
+        m.tookPlayerClick = true;
         return true;
     }
 
@@ -243,8 +262,10 @@ public final class HitFlick extends Module {
     public void onPreTick() {
         if (mc.player == null || mc.level == null) {
             abort(null);
+            giveBackTarget = null;
             return;
         }
+        giveClickBack();
         if (stage == Stage.IDLE) return;
         if (mc.screen != null || !mc.mouseHandler.isMouseGrabbed()) {
             abort("menu open");
@@ -345,6 +366,23 @@ public final class HitFlick extends Module {
         }
     }
 
+    /**
+     * Gives back the player's click that a dropped flick took, as a plain attack: only on the tick after the drop,
+     * only with the target under the crosshair again and nothing else holding the hands, so it never swings at air.
+     */
+    private void giveClickBack() {
+        LivingEntity t = giveBackTarget;
+        giveBackTarget = null;
+        passClick = false;
+        if (t == null || stage != Stage.IDLE || mc.screen != null || !mc.mouseHandler.isMouseGrabbed()) return;
+        if (mc.player.isSpectator() || mc.player.isDeadOrDying() || mc.player.isHandsBusy() || mc.player.isUsingItem()
+                || InputLock.heldByOther(this) || !validTarget(t) || !Crosshair.hits(Crosshair.current(), t)) {
+            return;
+        }
+        if (((KeyMappingAccess) mc.options.keyAttack).erebus$clickCount() != 0) return; // a click is already queued
+        if (InputSim.click(mc.options.keyAttack)) passClick = true;
+    }
+
     /** Starts the flick: turn to the target's view plus the resolved angle. */
     private boolean start(LivingEntity le, Supplier<Vec3> aimPoint) {
         if (!HitFlickMath.chancePasses(chance.floatValue(), ThreadLocalRandom.current().nextDouble())) return false;
@@ -436,6 +474,7 @@ public final class HitFlick extends Module {
     // =====================================================================================================
 
     private void finish() {
+        tookPlayerClick = false;
         PacketGate.release(this);
         InputLock.release(this);
         if (MouseSim.active() && (MouseSim.aimingAt(returnYaw, returnPitch) || MouseSim.aimingAt(flickYaw, flickPitch))) {
@@ -451,6 +490,12 @@ public final class HitFlick extends Module {
 
     private void abort(String reason) {
         boolean active = stage != Stage.IDLE;
+        // A flick dropped before its own click was queued has sent no attack: give the player's click back. In the
+        // attacking stage the click has already been handled by the game, so there is nothing to give back.
+        if (active && tookPlayerClick && stage != Stage.ATTACKING && reason != null && target != null) {
+            giveBackTarget = target;
+        }
+        tookPlayerClick = false;
         PacketGate.release(this);
         InputLock.release(this);
         if (active && mc.player != null) {
@@ -480,6 +525,9 @@ public final class HitFlick extends Module {
     }
 
     private void reset() {
+        tookPlayerClick = false;
+        giveBackTarget = null;
+        passClick = false;
         PacketGate.release(this);
         InputLock.release(this);
         stage = Stage.IDLE;
@@ -513,7 +561,7 @@ public final class HitFlick extends Module {
         if (le instanceof Player p) {
             if (!players.get()) return false;
             if (Targets.named(friends.get(), p)) return false;
-            if (ignoreTeam.get() && mc.player.isAlliedTo(p)) return false;
+            if (ignoreTeam.get() && Teams.mate(p)) return false;
             if (ignoreCreative.get() && p.isCreative()) return false;
             if (ignoreBots.get() && mc.getConnection() != null && mc.getConnection().getPlayerInfo(p.getUUID()) == null) {
                 return false;

@@ -15,7 +15,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 /**
  * Passes the player's own knockback on to {@link AutoPCrit}, Jump Reset, Auto Clutch and Block Clutch, after the client
  * has applied it; explosions that pushed the player on to Auto Clutch and Block Clutch; and the player's damage on to
- * Block Clutch, which tells a hit's knockback from the motion the server also sends after fall damage.
+ * Auto Clutch and Block Clutch, which tell a hit's knockback from the motion the server also sends after fall damage.
  */
 @Mixin(ClientPacketListener.class)
 public abstract class KnockbackMixin {
@@ -37,6 +37,7 @@ public abstract class KnockbackMixin {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || mc.player == null || packet.entityId() != mc.player.getId()) return;
         dev.erebus.client.module.movement.BlockClutch.hurt(packet.getSource(mc.level));
+        dev.erebus.client.module.movement.AutoClutch.hurt(packet.getSource(mc.level));
     }
 
     @Inject(method = "handleExplosion", at = @At("RETURN"))

@@ -161,12 +161,17 @@ public final class InputSim {
         mc().options.keyShift.setDown(down);
     }
 
+    /**
+     * Whether the sneak key is down. False before the game has created its options: the config turns saved modules on
+     * during mod start-up, before that, and their {@code onEnable} may already ask.
+     */
     public static boolean sneakKeyDown() {
-        return mc().options.keyShift.isDown();
+        return mc().options != null && mc().options.keyShift.isDown();
     }
 
     /** Whether the player is physically holding the sneak key, whatever its binding state says. */
     public static boolean sneakHeldPhysically() {
+        if (mc().options == null || mc().getWindow() == null) return false;
         InputConstants.Key bound = KeyBindingHelper.getBoundKeyOf(mc().options.keyShift);
         if (bound == null || bound.getType() != InputConstants.Type.KEYSYM) return false;
         return InputConstants.isKeyDown(mc().getWindow(), bound.getValue());
@@ -174,6 +179,8 @@ public final class InputSim {
 
     /** Whether the player is physically holding a binding's key, whatever its simulated state says. */
     public static boolean heldPhysically(KeyMapping mapping) {
+        // No binding or no window yet (a module turned on by the config during start-up): nothing can be held.
+        if (mapping == null || mc().getWindow() == null) return false;
         InputConstants.Key key = KeyBindingHelper.getBoundKeyOf(mapping);
         if (key == null || key.equals(InputConstants.UNKNOWN)) return false;
         long window = mc().getWindow().handle();

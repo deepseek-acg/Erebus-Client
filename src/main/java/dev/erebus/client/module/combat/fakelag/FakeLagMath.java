@@ -17,6 +17,15 @@ public final class FakeLagMath {
     public static final double DELAY_RISE_MS_PER_TICK = 10.0;
     /** Most FakeLag's delay can fall in one client tick, in milliseconds. Avoids a burst of old packets. */
     public static final double DELAY_FALL_MS_PER_TICK = 25.0;
+    /**
+     * Most Dynamic's delay can rise in one client tick, in milliseconds. A rise only leaves a longer gap before the
+     * next packet (50 ms plus the rise), the way a lag spike does; it never bunches packets. Opponents close the last
+     * few blocks in well under a second, so the 10 ms rise of the other modes would barely have started by then:
+     * this reaches 400 ms in 8 ticks.
+     */
+    public static final double DYNAMIC_RISE_MS_PER_TICK = 50.0;
+    /** Speed away from the target, in blocks per tick, above which Dynamic stops adding delay. */
+    public static final double RETREAT_SPEED = 0.05;
 
     private FakeLagMath() {
     }
@@ -27,18 +36,52 @@ public final class FakeLagMath {
      * Both values are clamped to 0..{@link #MAX_DELAY_MS}; a NaN counts as zero.
      */
     public static double slewDelayMs(double currentMs, double targetMs) {
+        return slewDelayMs(currentMs, targetMs, DELAY_RISE_MS_PER_TICK);
+    }
+
+    /** Like {@link #slewDelayMs(double, double)}, rising by at most {@code riseMsPerTick} instead. */
+    public static double slewDelayMs(double currentMs, double targetMs, double riseMsPerTick) {
+        double rise = clamp(riseMsPerTick, 0, MAX_DELAY_MS);
         double current = clamp(currentMs, 0, MAX_DELAY_MS);
         double target = clamp(targetMs, 0, MAX_DELAY_MS);
         double diff = target - current;
-        if (diff > DELAY_RISE_MS_PER_TICK) diff = DELAY_RISE_MS_PER_TICK;
+        if (diff > rise) diff = rise;
         else if (diff < -DELAY_FALL_MS_PER_TICK) diff = -DELAY_FALL_MS_PER_TICK;
         return clamp(current + diff, 0, MAX_DELAY_MS);
     }
 
-    /** Dynamic holds packets only while a target is past reach and still inside combat range. */
-    public static boolean dynamicActive(double distance, double reach) {
-        if (!(distance > 0) || !(reach >= 0)) return false;
-        return distance <= COMBAT_RANGE && distance > reach + REACH_MARGIN;
+    /**
+     * Dynamic's delay target for one tick.
+     *
+     * <ul>
+     *   <li>No target in combat range: zero, so the delay drains slowly.</li>
+     *   <li>Target outside reach and you are not moving away from it: the full Delay. Lag only helps while you close
+     *       in: the opponent sees you where you were, farther away. Moving away, the old position is the closer one,
+     *       so lagging then would hand them the hit.</li>
+     *   <li>Target in reach: with {@code holdInReach} the delay stays where it is, so the opponent still sees you out
+     *       of reach until your attack releases the queue; without it the delay drains as before.</li>
+     * </ul>
+     *
+     * @param distance eye-to-box distance to the nearest target, or a negative value for none
+     * @param closingSpeed your speed toward the target in blocks per tick (negative while moving away)
+     */
+    public static double dynamicTargetMs(double distance, double reach, double closingSpeed, double currentMs,
+                                         double delayMs, boolean holdInReach) {
+        if (!(distance > 0) || distance > COMBAT_RANGE || !(reach >= 0)) return 0;
+        if (distance <= reach + REACH_MARGIN) return holdInReach ? clamp(currentMs, 0, MAX_DELAY_MS) : 0;
+        if (closingSpeed < -RETREAT_SPEED) return 0;
+        return clamp(delayMs, 0, MAX_DELAY_MS);
+    }
+
+    /**
+     * Your horizontal speed toward a target, in blocks per tick: the part of your velocity ({@code vx}, {@code vz})
+     * along the direction to it ({@code dx}, {@code dz}). Negative while you move away; zero when on top of it.
+     */
+    public static double closingSpeed(double dx, double dz, double vx, double vz) {
+        double length = Math.sqrt(dx * dx + dz * dz);
+        if (!(length > 1e-6)) return 0;
+        double speed = (vx * dx + vz * dz) / length;
+        return Double.isFinite(speed) ? speed : 0;
     }
 
     /**

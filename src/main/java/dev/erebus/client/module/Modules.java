@@ -52,7 +52,8 @@ public final class Modules {
         modules.register(new dev.erebus.client.module.combat.BlockHit()); // after Silent Aura: its end-of-tick shield lock follows Silent Aura's click; before Trigger Bot
         modules.register(new dev.erebus.client.module.combat.Backtrack()); // holds incoming target updates; no hands and no tick-order dependency
         modules.register(new dev.erebus.client.module.combat.FakeLag()); // delays outgoing gameplay packets; no hands
-        modules.register(new dev.erebus.client.module.combat.KnockbackDelay()); // holds incoming knockback packets; no hands
+        modules.register(new dev.erebus.client.module.combat.KnockbackDelay()); // holds the knockback your hits deal; no hands
+        modules.register(new dev.erebus.client.module.combat.Blink()); // chokes outgoing (and optionally incoming) packets; no hands
         modules.register(new dev.erebus.client.module.combat.TriggerBot());
         modules.register(new dev.erebus.client.module.combat.AimLock()); // after Trigger Bot: its click check sees the aim that landed, then this turns onto where they moved
         modules.register(new dev.erebus.client.module.combat.WTap());

@@ -32,7 +32,8 @@ class KnockbackDelayMathTest {
         assertEquals(200, KnockbackDelayMath.selectDelayMs(2, 200, 100), 1e-9);
         assertEquals(100, KnockbackDelayMath.selectDelayMs(3, 200, 100), 1e-9);
         assertEquals(0, KnockbackDelayMath.selectDelayMs(5, 200, -20), 1e-9);
-        assertEquals(1000, KnockbackDelayMath.selectDelayMs(5, 200, 5000), 1e-9);
+        assertEquals(2500, KnockbackDelayMath.selectDelayMs(5, 200, 2500), 1e-9);
+        assertEquals(3000, KnockbackDelayMath.selectDelayMs(5, 200, 5000), 1e-9);
     }
 
     @Test
@@ -58,6 +59,17 @@ class KnockbackDelayMathTest {
     }
 
     @Test
+    void attackWindowCoversOneSecondAfterAnUnusedAttack() {
+        long hit = 5_000_000_000L;
+        assertFalse(KnockbackDelayMath.withinAttackWindow(hit + 1, hit, false));
+        assertTrue(KnockbackDelayMath.withinAttackWindow(hit, hit, true));
+        assertTrue(KnockbackDelayMath.withinAttackWindow(hit + KnockbackDelayMath.ATTACK_WINDOW_NANOS, hit, true));
+        assertFalse(KnockbackDelayMath.withinAttackWindow(hit + KnockbackDelayMath.ATTACK_WINDOW_NANOS + 1, hit, true));
+        assertFalse(KnockbackDelayMath.withinAttackWindow(hit - 1, hit, true));
+        assertEquals(1_000_000_000L, KnockbackDelayMath.ATTACK_WINDOW_NANOS);
+    }
+
+    @Test
     void waterCheckBlocksOnlyWhenEnabledAndInLiquid() {
         assertTrue(KnockbackDelayMath.waterBlocked(true, true));
         assertFalse(KnockbackDelayMath.waterBlocked(false, true));
@@ -66,10 +78,12 @@ class KnockbackDelayMathTest {
     }
 
     @Test
-    void zeroMotionIsNotKnockback() {
-        assertFalse(KnockbackDelayMath.nonZeroMotion(0));
-        assertFalse(KnockbackDelayMath.nonZeroMotion(1e-8));
-        assertTrue(KnockbackDelayMath.nonZeroMotion(1e-7));
+    void onlyYourDamageOnTheAttackedTargetCounts() {
+        assertTrue(KnockbackDelayMath.isYourHit(42, 7, 42, 7));
+        assertFalse(KnockbackDelayMath.isYourHit(42, 9, 42, 7)); // someone else hit your target
+        assertFalse(KnockbackDelayMath.isYourHit(43, 7, 42, 7)); // you damaged a different entity
+        assertFalse(KnockbackDelayMath.isYourHit(42, -1, 42, 7)); // damage with no attacker
+        assertFalse(KnockbackDelayMath.isYourHit(7, 7, 7, 7)); // you damaged yourself
     }
 
     @Test
@@ -77,6 +91,68 @@ class KnockbackDelayMathTest {
         assertEquals(100_000_000L, KnockbackDelayMath.msToNanos(100));
         assertEquals(0, KnockbackDelayMath.msToNanos(-5));
         assertEquals(0, KnockbackDelayMath.msToNanos(Double.NaN));
-        assertEquals(1_000_000_000L, KnockbackDelayMath.msToNanos(2500));
+        assertEquals(2_500_000_000L, KnockbackDelayMath.msToNanos(2500));
+        assertEquals(3_000_000_000L, KnockbackDelayMath.msToNanos(9000));
+    }
+
+    @Test
+    void holdEndsWhenTheTargetCanBeHurtAgain() {
+        // 500 ms immunity less the round trip.
+        assertEquals(380, KnockbackDelayMath.hittableAfterMs(120), 1e-9);
+        assertEquals(400, KnockbackDelayMath.hittableAfterMs(-1), 1e-9, "unknown ping");
+        assertEquals(400, KnockbackDelayMath.hittableAfterMs(Double.NaN), 1e-9, "unknown ping");
+        assertEquals(0, KnockbackDelayMath.hittableAfterMs(650), 1e-9, "never negative");
+        // With the option on, a long delay is cut there; a short one is kept.
+        assertEquals(380, KnockbackDelayMath.effectiveDelayMs(1500, true, 120), 1e-9);
+        assertEquals(250, KnockbackDelayMath.effectiveDelayMs(250, true, 120), 1e-9);
+        assertEquals(1500, KnockbackDelayMath.effectiveDelayMs(1500, false, 120), 1e-9);
+        assertEquals(3000, KnockbackDelayMath.effectiveDelayMs(9000, false, 120), 1e-9, "slider cap");
+    }
+
+    @Test
+    void onlyNonZeroVelocityCountsAsYourKnockback() {
+        assertTrue(KnockbackDelayMath.nonZeroMotion(0.16));
+        assertFalse(KnockbackDelayMath.nonZeroMotion(0));
+        assertFalse(KnockbackDelayMath.nonZeroMotion(1e-9));
+    }
+
+    @Test
+    void aHitCountsOnlyOutsideTheTargetsHurtImmunity() {
+        long ms = 1_000_000L;
+        assertTrue(KnockbackDelayMath.hitCounts(100 * ms, 0, false), "no earlier hit known");
+        assertFalse(KnockbackDelayMath.hitCounts(1_300 * ms, 1_000 * ms, true), "300 ms after a counted hit");
+        assertFalse(KnockbackDelayMath.hitCounts(1_499 * ms, 1_000 * ms, true));
+        assertTrue(KnockbackDelayMath.hitCounts(1_500 * ms, 1_000 * ms, true), "the immunity is over");
+    }
+
+    @Test
+    void onlyAnotherEntityHurtingYouEndsAHold() {
+        assertTrue(KnockbackDelayMath.isHitOnYou(7, 12, 7), "an opponent hit you");
+        assertFalse(KnockbackDelayMath.isHitOnYou(7, -1, 7), "fall, fire or poison: no causing entity");
+        assertFalse(KnockbackDelayMath.isHitOnYou(7, 7, 7), "you hurt yourself");
+        assertFalse(KnockbackDelayMath.isHitOnYou(12, 7, 7), "your hit on someone else");
+    }
+
+    @Test
+    void theAnswerToAHitIsPendingForAboutOneRoundTrip() {
+        long ms = 1_000_000L;
+        assertTrue(KnockbackDelayMath.answerPending(1_100 * ms, 1_000 * ms, 120), "100 ms ago at 120 ms ping");
+        assertTrue(KnockbackDelayMath.answerPending(1_220 * ms, 1_000 * ms, 120), "ping plus slack");
+        assertFalse(KnockbackDelayMath.answerPending(1_221 * ms, 1_000 * ms, 120));
+        assertTrue(KnockbackDelayMath.answerPending(1_200 * ms, 1_000 * ms, Double.NaN), "unknown ping: 100 ms");
+        assertFalse(KnockbackDelayMath.answerPending(900 * ms, 1_000 * ms, 120), "not in the future");
+    }
+
+    @Test
+    void anAttackIsChargedElevenSwordTicksAfterASwing() {
+        float sword = 12.5f; // attack speed 1.6
+        assertEquals(550, KnockbackDelayMath.msUntilCharged(0f, sword), 1e-9, "just swung");
+        assertEquals(250, KnockbackDelayMath.msUntilCharged(6f / sword, sword), 1e-9, "6 ticks in: 5 to go");
+        assertEquals(50, KnockbackDelayMath.msUntilCharged(10f / sword, sword), 1e-9, "10.5 / 12.5 is not above 0.9");
+        assertEquals(0, KnockbackDelayMath.msUntilCharged(11f / sword, sword), 1e-9, "11.5 / 12.5 is");
+        assertEquals(0, KnockbackDelayMath.msUntilCharged(1f, sword), 1e-9, "full");
+        // A fist (attack speed 4, 5 ticks) needs 5 ticks: 4.5 / 5 is exactly 0.9, which is not above it.
+        assertEquals(250, KnockbackDelayMath.msUntilCharged(0f, 5f), 1e-9);
+        assertEquals(0, KnockbackDelayMath.msUntilCharged(0f, 0f), 1e-9, "no delay known");
     }
 }

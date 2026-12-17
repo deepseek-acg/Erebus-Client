@@ -61,6 +61,52 @@ public final class BridgeMath {
         int ticks(int x, int y, int z, int face);
     }
 
+    /**
+     * Ticks the simulated mouse takes to bring a turn of {@code angle} degrees within {@code tol} of its target, the
+     * way MouseSim.frameDelta moves it: each frame closes {@code 1 - e^(-ease*dt)} of the gap, at least {@code min} and
+     * at most {@code max} degrees per second. The frames of one tick compound to {@code 1 - e^(-ease/20)} of the gap
+     * per tick at any frame rate; the speed limits add up per tick the same way. The turn is counted until the
+     * crosshair is on the face, not on its middle: {@code tol} is how far off the middle that still is.
+     */
+    public static int turnTicks(double angle, double tol, double ease, double min, double max) {
+        if (angle <= tol) return 0;
+        double close = 1 - Math.exp(-ease / 20.0);
+        double gap = angle;
+        int ticks = 0;
+        while (gap > tol && ticks < 100) {
+            gap -= Math.min(gap, Math.min(Math.max(gap * close, min / 20.0), max / 20.0));
+            ticks++;
+        }
+        return ticks;
+    }
+
+    /** How far inside a face's edges {@link #nearestOnFace} keeps the aim, so a small miss is still on the face. */
+    public static final double FACE_INSET = 0.2;
+
+    /**
+     * The point of a block's face nearest where the view already points: where the view ray from {@code eye} along
+     * {@code dir} meets the face's plane, kept {@code inset} inside the face's edges. The middle of the face when the
+     * ray runs along the plane or away from it. A run's next face is the side of the block just placed, a block nearer
+     * than the last face; aimed at its middle, the camera has a long way to go across it and misses the tick it is due.
+     */
+    public static double[] nearestOnFace(double ex, double ey, double ez, double dx, double dy, double dz, int x, int y,
+                                         int z, int face, double inset) {
+        int[] n = FACES[face];
+        double[] e = {ex, ey, ez};
+        double[] d = {dx, dy, dz};
+        double[] lo = {x, y, z};
+        double[] mid = {x + 0.5 + n[0] * 0.5, y + 0.5 + n[1] * 0.5, z + 0.5 + n[2] * 0.5};
+        int axis = n[0] != 0 ? 0 : n[1] != 0 ? 1 : 2;
+        if (Math.abs(d[axis]) < 1e-6) return mid;
+        double t = (mid[axis] - e[axis]) / d[axis];
+        if (t <= 0) return mid;
+        double[] at = new double[3];
+        for (int i = 0; i < 3; i++) {
+            at[i] = i == axis ? mid[axis] : Math.max(lo[i] + inset, Math.min(lo[i] + 1 - inset, e[i] + d[i] * t));
+        }
+        return at;
+    }
+
     /** Where the player is and how they move. */
     public record Body(double x, double y, double z, double vx, double vy, double vz, double gravity, double halfWidth,
                        double height, double eye, double fallSoFar, boolean onGround, double groundDrag, double ax,
@@ -238,21 +284,11 @@ public final class BridgeMath {
     }
 
     /**
-     * The body a catch plans for: the real one while its movement keys are kept, else the one after letting go. A catch
-     * that holds the view lets the keys go, so its plan is the coast; a jump that would land back on the bridge after
-     * letting go starts nothing.
+     * The body a catch plans for: the coast when it lets the movement keys go (Let go of movement), else the real one,
+     * which goes on with the push of the keys held.
      */
-    public static Body catchBody(Body real, boolean letGo, boolean keepKeys) {
-        return keepKeys || !letGo ? real : coast(real);
-    }
-
-    /**
-     * Whether a catch with no plan falls back to the released arc: a held jump seen at take-off, or a catch that started
-     * at take-off with its keys kept for the jump tick (the pure rule; the module now lets the keys go when the view is
-     * held, so it does not reach that case).
-     */
-    public static boolean releasedFallback(boolean heldLeap, boolean active, boolean heldJump) {
-        return heldLeap || active && heldJump;
+    public static Body catchBody(Body real, boolean letGo) {
+        return letGo ? coast(real) : real;
     }
 
     /**
@@ -266,7 +302,7 @@ public final class BridgeMath {
         Flight now = fly(b, w, List.of(), maxTicks);
         Plan best = null;
         double bestScore = Double.MAX_VALUE;
-        Map<Long, Integer> turns = new HashMap<>();
+        Memo turns = new Memo();
         // a block whose top is already lower than a safe fall from where the player is cannot land them safely
         double lowestTop = b.y() + b.fallSoFar() - okFall;
         for (long cell : catchCells(b, w, now, horizon)) {
@@ -303,7 +339,7 @@ public final class BridgeMath {
             Step s = steps.get(i);
             run.add(new int[]{s.x(), s.y(), s.z(), s.sx(), s.sy(), s.sz(), s.face()});
         }
-        return time(b, w, turn, new HashMap<>(), run, reach, maxTicks, fly(b, w, List.of(), maxTicks));
+        return time(b, w, turn, new Memo(), run, reach, maxTicks, fly(b, w, List.of(), maxTicks));
     }
 
     /**
@@ -387,7 +423,7 @@ public final class BridgeMath {
      * of the run, or the bridge itself), timed like the rest, so it never goes into the hitbox or after it can be
      * reached.
      */
-    static Plan widen(Plan p, Body b, World w, Turn turn, Map<Long, Integer> turns, double okFall, double reach,
+    static Plan widen(Plan p, Body b, World w, Turn turn, Memo turns, double okFall, double reach,
                       int maxTicks, int maxBlocks) {
         Plan best = p;
         double have = margin(best.flight(), b, w, best.steps());
@@ -403,7 +439,7 @@ public final class BridgeMath {
     }
 
     /** One block more, if it leaves more room (see {@link #widen}). */
-    private static Plan widenOnce(Plan p, Body b, World w, Turn turn, Map<Long, Integer> turns, double okFall,
+    private static Plan widenOnce(Plan p, Body b, World w, Turn turn, Memo turns, double okFall,
                                   double reach, int maxTicks) {
         double have = margin(p.flight(), b, w, p.steps());
         if (have >= GOOD_MARGIN) return p;
@@ -451,7 +487,7 @@ public final class BridgeMath {
         Flight now = fly(b, w, List.of(), maxTicks);
         if (!holds(now, b, w, List.of())) return null;
         Plan p = new Plan(List.of(), now);
-        Plan q = widen(p, b, w, turn, new HashMap<>(), okFall, reach, maxTicks, maxBlocks);
+        Plan q = widen(p, b, w, turn, new Memo(), okFall, reach, maxTicks, maxBlocks);
         return q == p || raised(q, takeOffY) ? null : q;
     }
 
@@ -618,14 +654,14 @@ public final class BridgeMath {
      * outer face before the next one can go on it. Null if a block would go into the hitbox, would knock the player
      * sideways, or can't be down before the landing it is for.
      */
-    static Plan time(Body b, World w, Turn turn, Map<Long, Integer> turns, List<int[]> run, double reach, int maxTicks,
+    static Plan time(Body b, World w, Turn turn, Memo memo, List<int[]> run, double reach, int maxTicks,
                      Flight free) {
         int[] first = run.get(0);
         long key = pack(first[3], first[4], first[5]) * 6 + first[6];
-        Integer t0 = turns.get(key);
+        Integer t0 = memo.turns.get(key);
         if (t0 == null) {
             t0 = turn.ticks(first[3], first[4], first[5], first[6]);
-            turns.put(key, t0);
+            memo.turns.put(key, t0);
         }
         if (t0 < 0) return null;
         // Each block placed changes the flight from its tick on: it can hold the player up or stop a slide, so the
@@ -652,9 +688,9 @@ public final class BridgeMath {
             }
             if (s == null) return null;
             steps.add(s);
-            if (i + 1 < run.size()) sofar = fly(b, w, steps, maxTicks);
+            if (i + 1 < run.size()) sofar = memo.flight(b, w, steps, Math.min(maxTicks, STEP_TICKS), true);
         }
-        Flight f = fly(b, w, steps, maxTicks);
+        Flight f = memo.flight(b, w, steps, maxTicks, false);
         if (!holds(f, b, w, steps)) return null;
         for (int j = 0; j < steps.size(); j++) {
             Step s = steps.get(j);
@@ -674,6 +710,35 @@ public final class BridgeMath {
             }
         }
         return new Plan(List.copyOf(steps), f);
+    }
+
+    /**
+     * Ticks of flight a run's next block is looked for in: well past the planner's horizon, since a catch has to land
+     * within that, and a quarter of the full flight that decides where the player comes to rest.
+     */
+    static final int STEP_TICKS = 48;
+
+    /**
+     * What one planning pass works out once and asks again and again: the turn to each first face, and the flight with
+     * each run's first blocks down. Runs to different cells share their first blocks (the ones next to the bridge), so
+     * the same flights came up hundreds of times in one plan, each a hundred ticks of physics: on a lone block over the
+     * void a plan took a fifth of a second, and the camera, which turns between ticks, stood still for it.
+     */
+    static final class Memo {
+        final Map<Long, Integer> turns = new HashMap<>();
+        private final Map<List<Step>, Flight> partial = new HashMap<>();
+        private final Map<List<Step>, Flight> whole = new HashMap<>();
+
+        Flight flight(Body b, World w, List<Step> placed, int maxTicks, boolean part) {
+            Map<List<Step>, Flight> m = part ? partial : whole;
+            List<Step> key = List.copyOf(placed);
+            Flight f = m.get(key);
+            if (f == null) {
+                f = fly(b, w, key, maxTicks);
+                m.put(key, f);
+            }
+            return f;
+        }
     }
 
     /** Drag on the ground of most blocks (slipperiness 0.6 × 0.91): what the slide after landing on a new block takes. */

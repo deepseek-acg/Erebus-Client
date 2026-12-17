@@ -9,13 +9,46 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** Pure FakeLag timing rules for Dynamic, Repel and Transmission Offset. */
 class FakeLagMathTest {
     @Test
-    void dynamicHoldsOnlyBetweenReachMarginAndCombatRange() {
-        assertFalse(FakeLagMath.dynamicActive(3.25, 3.0), "exactly at the reach margin");
-        assertTrue(FakeLagMath.dynamicActive(3.26, 3.0));
-        assertTrue(FakeLagMath.dynamicActive(8.0, 3.0), "at the combat range edge");
-        assertFalse(FakeLagMath.dynamicActive(8.01, 3.0));
-        assertFalse(FakeLagMath.dynamicActive(2.5, 3.0));
-        assertFalse(FakeLagMath.dynamicActive(Double.NaN, 3.0));
+    void dynamicLagsOnlyWhileClosingInOutsideReach() {
+        // Outside reach, inside combat range, closing in or standing still: full Delay.
+        assertEquals(400, FakeLagMath.dynamicTargetMs(5.0, 3.0, 0.2, 0, 400, true), 1e-9);
+        assertEquals(400, FakeLagMath.dynamicTargetMs(3.26, 3.0, 0.0, 0, 400, true), 1e-9);
+        assertEquals(400, FakeLagMath.dynamicTargetMs(8.0, 3.0, 0.0, 0, 400, true), 1e-9, "combat range edge");
+        // Moving away: lagging would leave the server with the closer position, so no delay.
+        assertEquals(0, FakeLagMath.dynamicTargetMs(5.0, 3.0, -0.06, 300, 400, true), 1e-9);
+        assertEquals(400, FakeLagMath.dynamicTargetMs(5.0, 3.0, -0.04, 300, 400, true), 1e-9, "small drift");
+        // No target, too far, or bad input.
+        assertEquals(0, FakeLagMath.dynamicTargetMs(-1, 3.0, 0.2, 300, 400, true), 1e-9);
+        assertEquals(0, FakeLagMath.dynamicTargetMs(8.01, 3.0, 0.2, 300, 400, true), 1e-9);
+        assertEquals(0, FakeLagMath.dynamicTargetMs(Double.NaN, 3.0, 0.2, 300, 400, true), 1e-9);
+        assertEquals(1000, FakeLagMath.dynamicTargetMs(5.0, 3.0, 0.2, 0, 5000, true), 1e-9, "delay clamp");
+    }
+
+    @Test
+    void dynamicKeepsItsDelayInReachUntilReleasedWhenAsked() {
+        assertEquals(320, FakeLagMath.dynamicTargetMs(3.0, 3.0, 0.2, 320, 400, true), 1e-9);
+        assertEquals(320, FakeLagMath.dynamicTargetMs(3.25, 3.0, -0.3, 320, 400, true), 1e-9, "reach margin");
+        assertEquals(0, FakeLagMath.dynamicTargetMs(3.0, 3.0, 0.2, 320, 400, false), 1e-9);
+    }
+
+    @Test
+    void dynamicRisesFasterThanTheOtherModes() {
+        double rise = FakeLagMath.DYNAMIC_RISE_MS_PER_TICK;
+        assertEquals(50, FakeLagMath.slewDelayMs(0, 400, rise), 1e-9);
+        double delay = 0;
+        for (int tick = 0; tick < 8; tick++) delay = FakeLagMath.slewDelayMs(delay, 400, rise);
+        assertEquals(400, delay, 1e-9, "400 ms after 8 ticks");
+        assertEquals(375, FakeLagMath.slewDelayMs(400, 0, rise), 1e-9, "falls as before");
+        assertEquals(10, FakeLagMath.slewDelayMs(0, 400), 1e-9, "other modes unchanged");
+    }
+
+    @Test
+    void closingSpeedIsTheVelocityAlongTheDirectionToTheTarget() {
+        assertEquals(0.28, FakeLagMath.closingSpeed(4, 0, 0.28, 0), 1e-9);
+        assertEquals(-0.28, FakeLagMath.closingSpeed(4, 0, -0.28, 0), 1e-9);
+        assertEquals(0, FakeLagMath.closingSpeed(0, 4, 0.28, 0), 1e-9, "strafing");
+        assertEquals(0.2 * Math.sqrt(0.5) * 2, FakeLagMath.closingSpeed(3, 3, 0.2, 0.2), 1e-9);
+        assertEquals(0, FakeLagMath.closingSpeed(0, 0, 0.28, 0), 1e-9, "on top of it");
     }
 
     @Test
