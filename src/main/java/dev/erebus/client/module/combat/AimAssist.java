@@ -29,7 +29,6 @@ import net.minecraft.world.phys.Vec3;
 
 import java.util.Locale;
 import java.util.Set;
-import java.util.concurrent.ThreadLocalRandom;
 
 /**
  * Helps your aim along: while you aim near an opponent, the view is pulled towards them. It never takes the mouse
@@ -39,7 +38,8 @@ import java.util.concurrent.ThreadLocalRandom;
  * <p>How hard it pulls: a base speed, plus a variable part that grows with how far the target is from your
  * crosshair, never more than the cap, eased in over a moment when it picks someone, and softened once the crosshair
  * is on them. Two Gaussian processes keep it from looking mechanical: the speed wanders around its value (spread and
- * smoothness adjustable), and the point it aims at drifts around inside the hitbox.
+ * smoothness adjustable), and the point it aims at drifts around inside the hitbox. The pull itself is
+ * {@link AimPull}, which Silent Aura turns with too.
  */
 public final class AimAssist extends Module {
     private static AimAssist instance;
@@ -91,7 +91,6 @@ public final class AimAssist extends Module {
 
     /** The current target, picked each tick. */
     private LivingEntity target;
-    private long acquiredAt;
     private long switchedAt;
     /** After a flick away: this one isn't picked again until then. */
     private Entity released;
@@ -100,16 +99,9 @@ public final class AimAssist extends Module {
     private String why;
 
     // per frame
-    private long lastFrame;
-    private double carryX, carryY;
-    /** How fast the target crosses your view (degrees per second, smoothed), for Tracking. */
-    private LivingEntity trackFor;
-    private boolean havePrev;
-    private double prevYaw, prevPitch, angYaw, angPitch;
+    private final AimPull pull = new AimPull();
     private NumberSetting tracking;
     private double userSpeed; // the player's own mouse speed, degrees per second, smoothed
-    private double speedNoise; // Ornstein-Uhlenbeck around 0, stationary spread = 1
-    private double pointNoiseX, pointNoiseY;
     /** What the last frame aimed at, for the visuals. */
     private volatile Vec3 lastAim;
     private volatile boolean lastOnTarget;
@@ -192,8 +184,7 @@ public final class AimAssist extends Module {
     protected void onEnable() {
         target = null;
         why = null;
-        carryX = carryY = 0;
-        lastFrame = System.nanoTime();
+        pull.idle();
     }
 
     @Override
@@ -257,7 +248,7 @@ public final class AimAssist extends Module {
         if (best != target && (target == null || now - switchedAt >= switchRoll.ms(switchDelay.get(), switchedAt))) {
             target = best;
             switchedAt = now;
-            acquiredAt = System.nanoTime();
+            pull.restartRamp();
         }
         why = target != null ? null : inCone == 0 ? "nobody in the cone" : null;
     }
@@ -289,9 +280,8 @@ public final class AimAssist extends Module {
     }
 
     private double[] delta(double userDx, double userDy) {
-        long now = System.nanoTime();
-        double dt = Math.min(0.05, (now - lastFrame) / 1e9);
-        lastFrame = now;
+        AimPull.Tuning tuning = tuning();
+        double dt = pull.frame(tuning);
         if (dt <= 0) return null;
         double perCount = MouseSim.degreesPerCount();
         // the player's own movement, in degrees (the game flips inverted axes after this point)
@@ -299,22 +289,17 @@ public final class AimAssist extends Module {
         double uy = userDy * perCount * (mc.options.invertMouseY().get() ? -1 : 1);
         double frameUser = Math.hypot(ux, uy) / dt;
         userSpeed = frameUser > userSpeed ? frameUser : userSpeed + (frameUser - userSpeed) * (1 - Math.exp(-dt / 0.12));
-        // the Gaussian wanders (Ornstein-Uhlenbeck: smooth, spread 1, back towards 0 over its smoothness time)
-        speedNoise = ou(speedNoise, dt, speedSmooth.get() / 1000.0);
-        pointNoiseX = ou(pointNoiseX, dt, pointSmooth.get() / 1000.0);
-        pointNoiseY = ou(pointNoiseY, dt, pointSmooth.get() / 1000.0);
 
         LivingEntity t = target;
         if (t == null || !allowed()) {
             lastAim = null;
-            carryX = carryY = 0;
-            havePrev = false;
+            pull.idle();
             return null;
         }
         float pt = mc.getDeltaTracker().getGameTimeDeltaPartialTick(false);
         Vec3 eye = mc.player.getEyePosition(pt);
-        trackAngles(t, eye, pt, dt);
-        Vec3 aim = aimPoint(t, eye, pt);
+        pull.track(t, eye, pt, dt);
+        Vec3 aim = pull.point(t, eye, pt, aimAt.get(), pointSigma.get() / 100.0, prediction.get(), false);
         float[] rot = rotationTo(eye, aim, t);
         if (rot == null) {
             lastAim = null;
@@ -323,7 +308,7 @@ public final class AimAssist extends Module {
         double dYaw = Mth.wrapDegrees(rot[0] - mc.player.getYRot());
         double dPitch = rot[1] - mc.player.getXRot();
         double dist = Math.hypot(dYaw, dPitch);
-        boolean onIt = onTarget(t, eye, pt);
+        boolean onIt = AimPull.onTarget(t, eye, mc.player.getViewVector(pt), pt, projectileRange.get() + 10);
         lastOnTarget = onIt;
         if (dist > fov.get() * 0.75 || dist < 1e-4) return null;
         // a quick flick away from them: let go for a moment
@@ -335,34 +320,16 @@ public final class AimAssist extends Module {
             return null;
         }
         if (needMouse.get() && userSpeed < mouseThreshold.get()) return null;
-        // their own movement across your view, this frame: the part of the turn that keeps up with them
-        double share = tracking.get() / 100.0;
-        double fYaw = angYaw * dt * share, fPitch = angPitch * dt * share;
+        double[] turn = pull.turn(dYaw, dPitch, onIt, dt, tuning);
+        return turn == null ? null : pull.counts(turn[0], turn[1]);
+    }
 
-        double speed = Math.min(speedCap.get(), baseSpeed.get() + variableSpeed.get() * dist);
-        speed *= Math.max(0, 1 + speedNoise * speedSigma.get() / 100.0);
-        speed = Math.min(speed, speedCap.get());
-        double ramp = rampUp.get() <= 0 ? 1 : Math.min(1, (now - acquiredAt) / (rampUp.get() * 1e6));
-        double eased = ramp * ramp * (3 - 2 * ramp);
-        speed *= eased;
-        fYaw *= eased; // tracking eases in with the pull, so a new target never gets a sudden turn
-        fPitch *= eased;
-        if (onIt) speed *= onTarget.get() / 100.0;
-        double move = Math.min(speed * dt, dist);
-        double mx = (dYaw / dist * move + fYaw) * horizontal.get() / 100.0;
-        double my = (dPitch / dist * move + fPitch) * vertical.get() / 100.0;
-        double total = Math.hypot(mx, my), cap = speedCap.get() * dt;
-        if (total > cap) { // the cap holds for the pull and the tracking together
-            mx *= cap / total;
-            my *= cap / total;
-        }
-        double sx = mx / perCount + carryX, sy = my / perCount + carryY;
-        double cx = Math.rint(sx), cy = Math.rint(sy); // a mouse reports whole counts: keep the rest for the next frame
-        carryX = sx - cx;
-        carryY = sy - cy;
-        if (mc.options.invertMouseX().get()) cx = -cx;
-        if (mc.options.invertMouseY().get()) cy = -cy;
-        return new double[]{cx, cy};
+    /** This frame's pull settings. */
+    private AimPull.Tuning tuning() {
+        return new AimPull.Tuning(baseSpeed.get(), variableSpeed.get(), speedCap.get(), rampUp.get() / 1000.0,
+                tracking.get() / 100.0, onTarget.get() / 100.0, horizontal.get() / 100.0, vertical.get() / 100.0,
+                speedSigma.get() / 100.0, speedSmooth.get() / 1000.0, pointSigma.get() / 100.0,
+                pointSmooth.get() / 1000.0);
     }
 
     /** Whether helping is allowed right now (hands free, right item, no screen...). */
@@ -388,82 +355,6 @@ public final class AimAssist extends Module {
         return null;
     }
 
-    /** One step of an Ornstein-Uhlenbeck process with spread 1 and time constant {@code tau} seconds. */
-    private static double ou(double x, double dt, double tau) {
-        double a = Math.exp(-dt / tau);
-        return x * a + Math.sqrt(1 - a * a) * ThreadLocalRandom.current().nextGaussian();
-    }
-
-    /** Whether your crosshair is on the target's hitbox. */
-    private boolean onTarget(LivingEntity t, Vec3 eye, float pt) {
-        Vec3 look = mc.player.getViewVector(pt);
-        AABB box = lerpedBox(t, pt).inflate(t.getPickRadius());
-        return box.clip(eye, eye.add(look.scale(projectileRange.get() + 10))).isPresent();
-    }
-
-    private static AABB lerpedBox(Entity t, float pt) {
-        Vec3 d = t.getPosition(pt).subtract(t.position());
-        return t.getBoundingBox().move(d.x, d.y, d.z);
-    }
-
-    /** Where in the target's hitbox to aim, with the drift and the lead for its movement. */
-    private Vec3 aimPoint(LivingEntity t, Vec3 eye, float pt) {
-        AABB box = lerpedBox(t, pt);
-        double w = (box.maxX - box.minX) / 2, h = box.maxY - box.minY;
-        AABB inner = box.deflate(w * 0.15, h * 0.08, w * 0.15);
-        Vec3 look = mc.player.getViewVector(pt);
-        Vec3 p = switch (aimAt.get()) {
-            case "Head" -> new Vec3(inner.getCenter().x, box.minY + h * 0.88, inner.getCenter().z);
-            case "Chest" -> new Vec3(inner.getCenter().x, box.minY + h * 0.68, inner.getCenter().z);
-            case "Body" -> new Vec3(inner.getCenter().x, box.minY + h * 0.5, inner.getCenter().z);
-            case "Legs" -> new Vec3(inner.getCenter().x, box.minY + h * 0.25, inner.getCenter().z);
-            default -> { // the point of the hitbox nearest the line you're looking along
-                Vec3 c = inner.getCenter();
-                double along = Math.max(0, c.subtract(eye).dot(look));
-                Vec3 q = eye.add(look.scale(along));
-                yield new Vec3(Mth.clamp(q.x, inner.minX, inner.maxX), Mth.clamp(q.y, inner.minY, inner.maxY), Mth.clamp(q.z, inner.minZ, inner.maxZ));
-            }
-        };
-        // the Gaussian drift, across the view and up and down, kept inside the hitbox
-        double s = pointSigma.get() / 100.0;
-        if (s > 0) {
-            Vec3 right = look.cross(new Vec3(0, 1, 0));
-            right = right.lengthSqr() < 1e-6 ? new Vec3(1, 0, 0) : right.normalize();
-            p = p.add(right.scale(pointNoiseX * s * w)).add(0, pointNoiseY * s * h / 2, 0);
-            p = new Vec3(Mth.clamp(p.x, inner.minX, inner.maxX), Mth.clamp(p.y, inner.minY, inner.maxY), Mth.clamp(p.z, inner.minZ, inner.maxZ));
-        }
-        // lead a moving target (their movement over the last tick)
-        double ticks = prediction.get();
-        if (ticks > 0) {
-            // their movement relative to yours: that's what moves them across your view (you strafing with them cancels)
-            Vec3 rel = new Vec3((t.getX() - t.xo) - (mc.player.getX() - mc.player.xo), ((t.getY() - t.yo) - (mc.player.getY() - mc.player.yo)) * 0.5,
-                    (t.getZ() - t.zo) - (mc.player.getZ() - mc.player.zo));
-            p = p.add(rel.scale(ticks));
-        }
-        return p;
-    }
-
-    /**
-     * Follows how fast the target's centre moves across your view, in degrees per second, smoothed over ~80 ms. The
-     * centre, not the aim point: the aim point depends on where you look, so it would chase your own turn.
-     */
-    private void trackAngles(LivingEntity t, Vec3 eye, float pt, double dt) {
-        Vec3 d = lerpedBox(t, pt).getCenter().subtract(eye);
-        double yaw = Math.toDegrees(Math.atan2(d.z, d.x)) - 90.0;
-        double pitch = -Math.toDegrees(Math.atan2(d.y, Math.hypot(d.x, d.z)));
-        if (t != trackFor || !havePrev) {
-            trackFor = t;
-            angYaw = angPitch = 0;
-        } else {
-            double a = 1 - Math.exp(-dt / 0.08);
-            angYaw += (Mth.wrapDegrees(yaw - prevYaw) / dt - angYaw) * a;
-            angPitch += ((pitch - prevPitch) / dt - angPitch) * a;
-        }
-        prevYaw = yaw;
-        prevPitch = pitch;
-        havePrev = true;
-    }
-
     /**
      * Yaw and pitch from {@code eye} to {@code aim}; with a projectile ready, the pitch that lands it there (and the
      * aim moved on by the target's movement during the flight). Null if a projectile can't reach.
@@ -487,10 +378,7 @@ public final class AimAssist extends Module {
             return new float[]{yaw, (float) -sol[0]};
         }
         lastAim = aim;
-        Vec3 d = aim.subtract(eye);
-        float yaw = (float) Math.toDegrees(Math.atan2(d.z, d.x)) - 90f;
-        float pitch = (float) -Math.toDegrees(Math.atan2(d.y, Math.hypot(d.x, d.z)));
-        return new float[]{yaw, pitch};
+        return AimPull.rotation(eye, aim);
     }
 
     /** 1 for a drawn bow or loaded crossbow, 2 for a trident being thrown, 0 otherwise. */
@@ -569,7 +457,7 @@ public final class AimAssist extends Module {
         Vec3 aim = lastAim;
         if (!visuals() || t == null || aim == null) return;
         int c = lastOnTarget ? 0xFF4ADE80 : 0xFFF472B6;
-        AABB box = lerpedBox(t, ctx.partialTick());
+        AABB box = AimPull.lerpedBox(t, ctx.partialTick());
         Visuals.brackets(box.inflate(0.08), c, 2f);
         Gizmos.point(aim, c, 9f).setAlwaysOnTop();
         Visuals.ring(new Vec3(box.getCenter().x, box.minY + 0.02, box.getCenter().z), (box.maxX - box.minX) * 0.85

@@ -15,6 +15,7 @@ import dev.erebus.client.module.WorldRender;
 import dev.erebus.client.module.combat.clicker.ClickerMath;
 import dev.erebus.client.module.combat.silentaura.SilentAuraItems;
 import dev.erebus.client.module.combat.silentaura.SilentAuraMath;
+import dev.erebus.client.module.combat.silentaura.SilentAuraSettings;
 import dev.erebus.client.module.render.Freecam;
 import dev.erebus.client.render.Visuals;
 import dev.erebus.client.setting.BoolSetting;
@@ -48,8 +49,10 @@ import java.util.concurrent.ThreadLocalRandom;
  * Aims and clicks for you while your own view stays where you look: a 360 degree aim assist, a triggerbot and an
  * autoclicker in one, behind a held view.
  *
- * <p>The turn is real simulated mouse movement ({@link MouseSim}) and the camera is held with {@link HeldView}: the
- * server receives the same rotation packets any mouse turn would send, while your screen keeps the view you had. The
+ * <p>The aim is Aim Assist's pull ({@link AimPull}, the same code and the same settings), with a wider reach: a full
+ * circle around you and Extra swing distance past your attack reach instead of Aim Assist's cone in front. Its mouse
+ * counts turn your player while the camera is held with {@link HeldView}: the server receives the same rotation
+ * packets any mouse turn would send, while your screen keeps the view you had and your own mouse turns only that. The
  * click is the game's own attack key ({@link InputSim}), so its crosshair pick, reach, cooldown, crit and packets are
  * all the vanilla ones. Nothing here writes a rotation or sends a packet.
  *
@@ -58,9 +61,9 @@ import java.util.concurrent.ThreadLocalRandom;
  * as readily as one in front, and the search reaches Extra swing distance past your reach so that turn is done by the
  * time they step into it. A moving target is led by its movement relative to yours (Prediction), the lead kept on the
  * hitbox they have now, since that is what the attack raycast checks. The aura keeps a target while it stays valid,
- * with a small score bonus so two close candidates do not make it flicker. Aim speed is a smooth MouseSim profile; the
- * aim point drifts a little inside the hitbox so the turn is not mechanical, but never leaves it. A click waits until
- * the turn has settled and the game's own crosshair raycast is on the target.
+ * with a small score bonus so two close candidates do not make it flicker. The pull eases in on a new target, slows as
+ * the crosshair nears it and softens once it is on it, with Aim Assist's random speed and aim point drift. A click
+ * waits until the game's own crosshair raycast is on the target.
  *
  * <p>Click mode Auto is the triggerbot on the modern side and the autoclicker on the legacy side, where there is no
  * cooldown to wait for. CPS mode clicks on a jittered rhythm from the Attacks per second range and integrates with
@@ -82,9 +85,13 @@ public final class SilentAura extends Module {
     private static final int FIRST_HIT_WINDOW = 100;
     /** A CPS pause longer than this starts the rhythm fresh instead of making up a backlog. */
     private static final long CPS_PAUSE = 250_000_000L;
-    /** The aim is kept while the crosshair is on the target and the new point is this close: a strafe does not make
-     * the turn restart every tick, so it can settle and click. */
-    private static final double AIM_KEEP_DEGREES = 2.5;
+    /** Target miss chance only swings at air this close to the target: a miss in the middle of a turn looks odd. */
+    private static final double MISS_NEAR_DEGREES = 12;
+    /**
+     * How your player turns back onto your view once the aura lets go ({@link HeldView}'s catch-up takes its ease and
+     * curve from it): the smooth turn the aura itself used before it took Aim Assist's pull.
+     */
+    private static final MouseSim.Profile SYNC = new MouseSim.Profile(890f, 71f, 18f, 0.06f, 0f, 0f, 1e9f);
 
     private final BoolSetting players;
     private final BoolSetting mobs;
@@ -97,12 +104,24 @@ public final class SilentAura extends Module {
     private final BoolSetting ignoreCreative;
     private final BoolSetting ignoreBots;
 
-    private final NumberSetting aimSpeed;
     private final NumberSetting maxAngle;
     private final ModeSetting targetMode;
-    private final ModeSetting targetArea;
+    private final ModeSetting aimAt;
     private final NumberSetting extraSwingDistance;
     private final NumberSetting prediction;
+
+    private final NumberSetting baseSpeed;
+    private final NumberSetting variableSpeed;
+    private final NumberSetting speedCap;
+    private final NumberSetting rampUp;
+    private final NumberSetting tracking;
+    private final NumberSetting onTargetStrength;
+    private final NumberSetting horizontal;
+    private final NumberSetting vertical;
+    private final NumberSetting speedSpread;
+    private final NumberSetting speedSmooth;
+    private final NumberSetting pointSpread;
+    private final NumberSetting pointSmooth;
 
     private final ModeSetting clickMode;
     private final RangeSetting attacksPerSecond;
@@ -135,16 +154,9 @@ public final class SilentAura extends Module {
     private String why;
     private int ticks;
 
-    /** Whether this module owns the MouseSim turn, and the view it last asked for. */
-    private boolean turning;
-    private float lastYaw;
-    private float lastPitch;
-    private MouseSim.Profile profile;
-    private int profileLevel = -1;
-
-    /** A slow drift of the aim point inside the hitbox. */
-    private double driftX;
-    private double driftY;
+    /** Aim Assist's pull, and whether it may turn your player this frame (a target picked, the view held). */
+    private final AimPull pull = new AimPull();
+    private volatile boolean pulling;
 
     /** CPS rhythm. */
     private long nextClick;
@@ -196,22 +208,47 @@ public final class SilentAura extends Module {
         ignoreBots = add(new BoolSetting("Ignore bots", "Skip players not shown in the tab list, such as NPCs and bots.", true));
 
         group("Aim");
-        aimSpeed = add(new NumberSetting("Aim speed", "How fast the silent turn follows a target, from 1 (slow) to 10 "
-                + "(quick).", 7, 1, 10, 1));
         maxAngle = add(new NumberSetting("Max angle", "Full cone around your real crosshair view in which targets are "
                 + "considered. A target must be within half of it from the view. 360 covers every direction, behind "
                 + "you included.", 360, 1, 360, 1).unit("°"));
         targetMode = add(new ModeSetting("Target mode", "How to choose between several valid targets.",
                 "Distance", "Distance", "Yaw", "Armor", "Threat", "Health"));
-        targetArea = add(new ModeSetting("Target area", "Where on the target's hitbox to aim.",
-                "Center", "Center", "Closest"));
+        aimAt = add(new ModeSetting("Aim at", "Where on the target to aim. Nearest: the point of the hitbox nearest "
+                + "where your player already looks, the shortest turn.", "Nearest", "Nearest", "Head", "Chest", "Body",
+                "Legs"));
         extraSwingDistance = add(new NumberSetting("Extra swing distance", "Start tracking a target this far beyond "
                 + "your real attack reach, so a turn toward someone behind you is done by the time they are in reach. "
                 + "Clicks still only go out when the crosshair raycast is on them in reach.",
                 2.0, 0, 3, 0.1).unit(" blocks"));
         prediction = add(new NumberSetting("Prediction", "Lead a moving target by this many ticks of its movement "
-                + "relative to yours, so the aim stays on a strafing opponent instead of trailing behind.",
-                1.0, 0, 4, 0.5).unit(" ticks"));
+                + "relative to yours, so the aim stays on a strafing opponent instead of trailing behind. The lead "
+                + "stays on their hitbox, which is what the attack checks.", 1.0, 0, 4, 0.5).unit(" ticks"));
+
+        group("Speed");
+        baseSpeed = add(new NumberSetting("Base speed", "Turn speed when the crosshair is on the target, as in Aim "
+                + "Assist.", 30, 0, 300, 1).unit("°/s"));
+        variableSpeed = add(new NumberSetting("Variable speed", "Extra turn speed for each degree the target is away "
+                + "from where your player looks.", 3, 0, 30, 0.1).unit("°/s per °"));
+        speedCap = add(new NumberSetting("Speed cap", "Maximum turn speed. Higher than Aim Assist's by default: a "
+                + "target behind you is half a circle away.", SilentAuraSettings.DEFAULT_CAP, 5, 1500, 5).unit("°/s"));
+        rampUp = add(new NumberSetting("Ramp up", "Time to ease in the turn after picking a target.", 200, 0, 1500, 25)
+                .unit(" ms"));
+        tracking = add(new NumberSetting("Tracking", "How much the turn follows a target moving across the view. Still "
+                + "limited by Speed cap.", 50, 0, 100, 5).unit("%"));
+        onTargetStrength = add(new NumberSetting("On-target strength", "Portion of the pull kept while the crosshair "
+                + "is on the target.", 40, 0, 100, 5).unit("%"));
+        horizontal = add(new NumberSetting("Horizontal", "Strength of the horizontal turn.", 100, 0, 100, 5).unit("%"));
+        vertical = add(new NumberSetting("Vertical", "Strength of the vertical turn.", 50, 0, 100, 5).unit("%"));
+
+        group("Randomness");
+        speedSpread = add(new NumberSetting("Speed spread", "Random variation in turn speed, as a share of the speed. "
+                + "0 keeps it steady.", 25, 0, 100, 1).unit("%"));
+        speedSmooth = add(new NumberSetting("Speed smoothness", "How slowly the turn speed changes.", 180, 20, 2000, 10)
+                .unit(" ms"));
+        pointSpread = add(new NumberSetting("Point spread", "Random spread of the aim point across the hitbox. 0 "
+                + "always aims at the same spot.", 20, 0, 80, 1).unit("%"));
+        pointSmooth = add(new NumberSetting("Point smoothness", "How slowly the aim point moves.", 450, 50, 3000, 10)
+                .unit(" ms"));
 
         group("Clicking");
         clickMode = add(new ModeSetting("Click mode", "When to click while the crosshair is on the target. Trigger "
@@ -276,6 +313,11 @@ public final class SilentAura extends Module {
         instance = this;
     }
 
+    @Override
+    public void migrateSettings(com.google.gson.JsonObject saved) {
+        SilentAuraSettings.migrate(saved);
+    }
+
     // =====================================================================================================
     // Hooks the shared mixins call
     // =====================================================================================================
@@ -331,8 +373,7 @@ public final class SilentAura extends Module {
     private void resetState() {
         target = null;
         why = null;
-        turning = false;
-        lastYaw = lastPitch = 0;
+        pulling = false;
         nextClick = 0;
         lastClick = 0;
         readySince = 0;
@@ -346,7 +387,6 @@ public final class SilentAura extends Module {
         breakDelayNanos = 0;
         activationPending = false;
         activationTick = -1;
-        driftX = driftY = 0;
     }
 
     @Override
@@ -381,7 +421,7 @@ public final class SilentAura extends Module {
 
         // Hit Flick owns the turn and the click for a moment. Keep the held view renewed so its flick stays silent.
         if (HitFlick.busy()) {
-            if (HeldView.owner() == this) HeldView.hold(this, profile());
+            if (HeldView.owner() == this) HeldView.hold(this, SYNC);
             why = "hit flick";
             return;
         }
@@ -414,16 +454,9 @@ public final class SilentAura extends Module {
             yieldTo(InputLock.holderName() + " has the hands");
             return;
         }
-        // A held view of ours that is syncing back is not another module's turn: a target found again can take the
-        // view back before the sync finishes.
-        if (MouseSim.active() && !turning && !(HeldView.owner() == this && HeldView.syncing())) {
-            if (HeldView.owner() == this) yieldTo("camera busy");
-            else pause("camera busy");
-            return;
-        }
-        if (turning && !MouseSim.active()) turning = false;
-        if (turning && !MouseSim.aimingAt(lastYaw, lastPitch)) {
-            turning = false;
+        // the aura's own turn is not a MouseSim turn, so one running is another module's. A held view of ours that is
+        // syncing back is not: a target found again can take the view back before the sync finishes.
+        if (MouseSim.active() && !(HeldView.owner() == this && HeldView.syncing())) {
             if (HeldView.owner() == this) yieldTo("camera busy");
             else pause("camera busy");
             return;
@@ -444,6 +477,7 @@ public final class SilentAura extends Module {
         }
         if (t != target) {
             target = t;
+            pull.restartRamp();
             hoveredSince = 0;
             hoverDue = 0;
             readySince = 0;
@@ -459,14 +493,14 @@ public final class SilentAura extends Module {
             pause("view held");
             return;
         }
-        HeldView.hold(this, profile());
+        HeldView.hold(this, SYNC);
         if (HeldView.owner() != this) {
             pause("view unavailable");
             return;
         }
 
         HitResult look = look();
-        aimAt(t, aimPoint(t), look);
+        pulling = true; // the turn itself goes frame by frame, in frameDelta
         long now = System.nanoTime();
         boolean hovered = look instanceof EntityHitResult e && e.getEntity() == t;
         if (hovered) {
@@ -479,10 +513,6 @@ public final class SilentAura extends Module {
             hoverDue = 0;
         }
 
-        if (!MouseSim.settled()) {
-            why = "aiming";
-            return;
-        }
         if (activationTick == ticks) {
             // the manual activation click is this tick's click; do not send a second one
             why = "activation click";
@@ -505,7 +535,7 @@ public final class SilentAura extends Module {
                 return;
             }
             if (!canClick(t, false)) return;
-            if (HitFlick.tryStartFromAura(t, () -> aimPoint(t))) {
+            if (HitFlick.tryStartFromAura(t, () -> tickAimPoint(t))) {
                 why = "hit flick";
                 return;
             }
@@ -522,7 +552,7 @@ public final class SilentAura extends Module {
             }
             if (!triggerReady(t, now)) return;
             if (!canClick(t, true)) return;
-            if (HitFlick.tryStartFromAura(t, () -> aimPoint(t))) {
+            if (HitFlick.tryStartFromAura(t, () -> tickAimPoint(t))) {
                 why = "hit flick";
                 return;
             }
@@ -637,78 +667,56 @@ public final class SilentAura extends Module {
     // Aim
     // =====================================================================================================
 
-    private MouseSim.Profile profile() {
-        int level = aimSpeed.intValue();
-        if (profile == null || profileLevel != level) {
-            float max = SilentAuraMath.aimSpeed(level);
-            profile = new MouseSim.Profile(max, Math.max(18f, max * 0.08f), 18f, 0.06f, 0f, 0f, 1e9f);
-            profileLevel = level;
-        }
-        return profile;
+    /**
+     * Mouse counts to turn your player by this frame, after your own movement went to the held view; null when the aura
+     * is not aiming. Called by the mouse handler while a view is held and no simulated turn is running.
+     */
+    public static double[] frameDelta() {
+        SilentAura m = instance;
+        if (m == null || !m.isEnabled()) return null;
+        return m.pullFrame();
     }
 
-    private void aimAt(LivingEntity t, Vec3 point, HitResult look) {
-        float[] rot = rotationTo(point);
-        double error = SilentAuraMath.angleBetween(mc.player.getYRot(), mc.player.getXRot(), rot[0], rot[1]);
-        boolean onTarget = look instanceof EntityHitResult e && e.getEntity() == t;
-        // A target that strafes a little stays under the same settled view; retargeting every tick would leave the
-        // turn moving forever and no click would ever be ready.
-        if (turning && onTarget && error <= AIM_KEEP_DEGREES) {
-            MouseSim.aim(lastYaw, lastPitch, profile(), true);
-            return;
+    private double[] pullFrame() {
+        AimPull.Tuning tuning = tuning();
+        double dt = pull.frame(tuning);
+        LivingEntity t = target;
+        if (dt <= 0 || !pulling || t == null || mc.player == null || HeldView.owner() != this || HeldView.syncing()
+                || mc.screen != null || !mc.mouseHandler.isMouseGrabbed() || MouseSim.active()) {
+            pull.idle();
+            return null;
         }
-        lastYaw = rot[0];
-        lastPitch = rot[1];
-        MouseSim.aim(lastYaw, lastPitch, profile(), true);
-        turning = true;
+        float pt = mc.getDeltaTracker().getGameTimeDeltaPartialTick(false);
+        Vec3 eye = mc.player.getEyePosition(pt);
+        pull.track(t, eye, pt, dt);
+        Vec3 aim = pull.point(t, eye, pt, aimAt.get(), pointSpread.get() / 100.0, prediction.get(), true);
+        float[] rot = AimPull.rotation(eye, aim);
+        double dYaw = Mth.wrapDegrees(rot[0] - mc.player.getYRot());
+        double dPitch = Mth.clamp(rot[1], -90f, 90f) - mc.player.getXRot();
+        boolean onIt = AimPull.onTarget(t, eye, mc.player.getViewVector(pt), pt,
+                mc.player.entityInteractionRange() + extraSwingDistance.get());
+        double[] turn = pull.turn(dYaw, dPitch, onIt, dt, tuning);
+        return turn == null ? null : pull.counts(turn[0], turn[1]);
     }
 
-    private float[] rotationTo(Vec3 point) {
-        Vec3 eye = mc.player.getEyePosition(1f);
-        Vec3 to = point.subtract(eye);
-        float yaw = (float) Math.toDegrees(Math.atan2(-to.x, to.z));
-        float pitch = (float) Math.toDegrees(-Math.atan2(to.y, Math.hypot(to.x, to.z)));
-        return new float[]{yaw, Mth.clamp(pitch, -90f, 90f)};
+    /** This frame's pull settings, read the way Aim Assist reads its own. */
+    private AimPull.Tuning tuning() {
+        return new AimPull.Tuning(baseSpeed.get(), variableSpeed.get(), speedCap.get(), rampUp.get() / 1000.0,
+                tracking.get() / 100.0, onTargetStrength.get() / 100.0, horizontal.get() / 100.0,
+                vertical.get() / 100.0, speedSpread.get() / 100.0, speedSmooth.get() / 1000.0,
+                pointSpread.get() / 100.0, pointSmooth.get() / 1000.0);
     }
 
-    /** Where in the hitbox to aim, with the slow drift kept inside it. */
-    private Vec3 aimPoint(LivingEntity t) {
-        AABB box = t.getBoundingBox();
-        Vec3 eye = mc.player.getEyePosition(1f);
-        double halfWidth = (box.maxX - box.minX) / 2;
-        double height = box.maxY - box.minY;
-        AABB inner = box.deflate(halfWidth * 0.15, height * 0.08, halfWidth * 0.15);
-        Vec3 point;
-        if (targetArea.is("Closest")) {
-            point = new Vec3(Mth.clamp(eye.x, box.minX, box.maxX), Mth.clamp(eye.y, box.minY, box.maxY),
-                    Mth.clamp(eye.z, box.minZ, box.maxZ));
-        } else {
-            point = box.getCenter();
-        }
-        point = clamp(point, inner);
-        // a slow random drift across the hitbox, never outside the inner box
-        driftX = Mth.clamp(driftX * 0.82 + ThreadLocalRandom.current().nextGaussian() * 0.18, -1, 1);
-        driftY = Mth.clamp(driftY * 0.82 + ThreadLocalRandom.current().nextGaussian() * 0.18, -1, 1);
-        Vec3 look = mc.player.getViewVector(1f);
-        Vec3 right = look.cross(new Vec3(0, 1, 0));
-        right = right.lengthSqr() < 1e-6 ? new Vec3(1, 0, 0) : right.normalize();
-        point = point.add(right.scale(driftX * halfWidth * 0.18)).add(0, driftY * height * 0.10, 0);
-        point = clamp(point, inner);
-        double ticks = prediction.get();
-        if (ticks > 0) {
-            // lead by their movement relative to yours (strafing with them cancels out), but keep the point on the
-            // hitbox they have now: the attack raycast checks where they are, not where they are going
-            Vec3 rel = new Vec3((t.getX() - t.xo) - (mc.player.getX() - mc.player.xo),
-                    ((t.getY() - t.yo) - (mc.player.getY() - mc.player.yo)) * 0.5,
-                    (t.getZ() - t.zo) - (mc.player.getZ() - mc.player.zo));
-            point = clamp(point.add(rel.scale(ticks)), box.deflate(halfWidth * 0.05, height * 0.03, halfWidth * 0.05));
-        }
-        return point;
+    /** Where the pull aims at the end of this tick, for Hit Flick's flick. */
+    private Vec3 tickAimPoint(LivingEntity t) {
+        return pull.point(t, mc.player.getEyePosition(1f), 1f, aimAt.get(), pointSpread.get() / 100.0,
+                prediction.get(), true);
     }
 
-    private static Vec3 clamp(Vec3 p, AABB box) {
-        return new Vec3(Mth.clamp(p.x, box.minX, box.maxX), Mth.clamp(p.y, box.minY, box.maxY),
-                Mth.clamp(p.z, box.minZ, box.maxZ));
+    /** Degrees between where your player looks and the target's aim point. */
+    private double aimError(LivingEntity t) {
+        float[] rot = AimPull.rotation(mc.player.getEyePosition(1f), tickAimPoint(t));
+        return SilentAuraMath.angleBetween(mc.player.getYRot(), mc.player.getXRot(), rot[0], rot[1]);
     }
 
     /** What the game's own attack step will see this tick. */
@@ -806,6 +814,7 @@ public final class SilentAura extends Module {
     private boolean targetMiss(LivingEntity t, long now) {
         if (targetMissChance.get() <= 0 || maceSmash()) return false;
         if (((MinecraftAccess) mc).erebus$missTime() > 0) return false;
+        if (aimError(t) > MISS_NEAR_DEGREES) return false;
         if (!cooldownReady(now)) return false;
         if (airCritBlocked() || selectFirstBlocked(t) || shieldBlocked(t)) return false;
         HitResult hit = look();
@@ -1002,8 +1011,7 @@ public final class SilentAura extends Module {
 
     /** Gives the camera back: stops only this module's turn, then lets the held view sync back. */
     private void releaseAim() {
-        if (turning && MouseSim.active() && MouseSim.aimingAt(lastYaw, lastPitch)) MouseSim.stop();
-        turning = false;
+        pulling = false;
         if (HeldView.owner() == this) HeldView.release(this);
     }
 
@@ -1014,12 +1022,11 @@ public final class SilentAura extends Module {
      * every tick so HeldView does not let go on its own.
      */
     private void yieldTo(String reason) {
-        if (turning && MouseSim.active() && MouseSim.aimingAt(lastYaw, lastPitch)) MouseSim.stop();
-        turning = false;
+        pulling = false;
         why = reason;
         hoveredSince = 0;
         hoverDue = 0;
-        if (HeldView.owner() == this) HeldView.hold(this, profile());
+        if (HeldView.owner() == this) HeldView.hold(this, SYNC);
     }
 
     @Override

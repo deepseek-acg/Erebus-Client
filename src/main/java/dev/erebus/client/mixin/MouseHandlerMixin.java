@@ -10,9 +10,10 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Feeds {@link MouseSim}'s synthetic mouse counts (and Aim Assist's pull) into the game's own mouse handling, once per
- * frame, sends your own movement to a held view ({@link dev.erebus.client.input.HeldView}), holds the cursor still for a module that moved it in a screen ({@link CursorLock}), and keeps the player's
- * clicks off an inventory a module is working in ({@link dev.erebus.client.input.SlotGuard}). It is also where a module's
+ * Feeds {@link MouseSim}'s synthetic mouse counts (and the Aim Assist pull, Silent Aura's too) into the game's own
+ * mouse handling, once per frame, sends your own movement to a held view ({@link dev.erebus.client.input.HeldView}),
+ * holds the cursor still for a module that moved it in a screen ({@link CursorLock}), and keeps the player's clicks off
+ * an inventory a module is working in ({@link dev.erebus.client.input.SlotGuard}). It is also where a module's
  * inventory input waiting for its sub-tick moment goes out ({@link dev.erebus.client.input.Jitter}).
  */
 @Mixin(MouseHandler.class)
@@ -77,7 +78,15 @@ public abstract class MouseHandlerMixin {
                 accumulatedDX = 0;
                 accumulatedDY = 0;
             }
-            if (!MouseSim.active()) return;
+            if (!MouseSim.active()) {
+                // Silent Aura's turn is Aim Assist's pull, frame by frame: it turns your player behind the held view
+                double[] s = dev.erebus.client.module.combat.SilentAura.frameDelta();
+                if (s != null) {
+                    accumulatedDX += s[0];
+                    accumulatedDY += s[1];
+                }
+                return;
+            }
         } else if (!MouseSim.active()) { // nothing is turning the camera: Aim Assist may add its pull to the player's own movement
             double[] a = dev.erebus.client.module.combat.AimAssist.frameDelta(accumulatedDX, accumulatedDY);
             if (a != null) {
