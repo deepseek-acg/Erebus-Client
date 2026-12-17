@@ -2,7 +2,7 @@ Erebus for Minecraft **1.21.11** (Fabric).
 
 **Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11. Requires Fabric Loader 0.20+ and Java 21. Open the dashboard with Right Shift.
 
-### Next
+### New in 0.9.54
 - **KnockbackDelay: Release on hit** (new, on, Yours mode). A hold now ends at your next hit instead of after a fixed time. Your knockback is applied in the same tick, just before your attack, so it carries you away right after you hit, while your attack recharges. A charged sprint hit's vanilla slowdown takes 40% off it; a crit keeps the full knockback. A hold starts only if your attack will be charged before the delay runs out. Otherwise you take the knockback at once instead of standing in the opponent's reach with nothing to hit back with. Until your hit, the anticheat judges it by what you saw, so it lands on the opponent you see even if your last hit already knocked them away.
 - **KnockbackDelay: Air Delay and Ground Delay default to 500 ms** (were 250). With Release on hit the delay is only the longest a hold lasts, and 250 ms ended a hold before a sword recharges (550 ms after a swing). A config that still has 250 moves to 500.
 - Measured on a test server in 6-second fights against a bot that hits whenever its attack is charged and you're in reach. You were at about 100 ms ping, the bot at 0; both had Resistance IV, and the numbers are health points per fight, averaged over 3 to 12 fights:
