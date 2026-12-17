@@ -224,8 +224,9 @@ public final class PacketGate {
 
     /**
      * Holds only use and item action packets for {@code owner} until {@link #release(Object)} or {@code maxNanos},
-     * whichever comes first. Use item, use item on and player action packets wait; movement, attacks, swings, player
-     * commands, player input, tick end, protocol replies and all other packets keep flowing. Held action packets wait
+     * whichever comes first. Use item, use item on and player action packets wait, and so does a swing sent while one
+     * of them is waiting (it belongs to that use); movement, attacks, other swings, player commands, player input, tick
+     * end, protocol replies and all other packets keep flowing. Held action packets wait
      * in their own queue and join the main FIFO when the hold ends, so they never block FakeLag-delayed movement.
      * Calling it again refreshes the deadline. This is what Block Hit's Lag uses so a delayed block release never stops
      * movement.
@@ -388,7 +389,11 @@ public final class PacketGate {
 
             boolean attack = packet instanceof ServerboundInteractPacket;
             boolean heldByFull = !holds.isEmpty() && heldByAnyHold(packet);
-            boolean heldByAction = !heldByFull && !actionHolds.isEmpty() && actionPacket(packet);
+            // an arm swing waits behind a held use packet: the game sends the swing right after the use it belongs to,
+            // and a swing let through ahead of it reaches the server before the block it swung for; NoCheatPlus counts
+            // the swings between blocks and flags BLOCKPLACE_NOSWING (and cancels the block) when one comes without
+            boolean heldByAction = !heldByFull && !actionHolds.isEmpty() && (actionPacket(packet)
+                    || packet instanceof ServerboundSwingPacket && !actionQueue.isEmpty());
             boolean delayEligible = delayable(packet);
             long delayNanos = delayEligible && !delays.isEmpty() ? effectiveDelayNanos() : 0;
 

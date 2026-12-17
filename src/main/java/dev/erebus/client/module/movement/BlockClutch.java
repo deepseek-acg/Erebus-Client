@@ -7,6 +7,7 @@ import dev.erebus.client.input.HeldViewKeys;
 import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
 import dev.erebus.client.input.MouseSim;
+import dev.erebus.client.input.ViewHistory;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
 import dev.erebus.client.module.combat.AutoPearlCatch;
@@ -108,6 +109,13 @@ public final class BlockClutch extends Module {
     private static final int STALL_LIMIT = 4;
     /** How fast the turn closes the gap (MouseSim's ease): 30 closes about 78% of it each tick, as Pearl Catch does. */
     private static final float EASE = 30f;
+    /**
+     * Ticks after the last block's click before the slot and the view go back. NoCheatPlus's Scaffold check looks
+     * at the held slot and the yaw on the server tick after each block under you, and a slot changed or a turn of
+     * more than 90 degrees by then flags (ToolSwitch, Rotate) and silently cancels the next block placed within half
+     * a second: the next catch's first block, or a spare one, stayed on your screen only and you fell through it.
+     */
+    private static final int SETTLE = 3;
 
     private static BlockClutch instance;
 
@@ -178,6 +186,13 @@ public final class BlockClutch extends Module {
     private boolean guarding;
     /** Set by a knock (a hit's motion, an explosion), until you are down somewhere you stay. */
     private boolean knocked;
+    /**
+     * The knock has had the player off the ground. The motion comes in before the tick it moves them, while they still
+     * stand where they were hit: a landing is only a landing once the knock has lifted them.
+     */
+    private boolean knockFlew;
+    /** The tick the last knock came in. */
+    private int knockAt;
     /** The feet height on the last tick on the ground: no run above it is placed. */
     private double takeOffY = Double.NaN;
     /** The on-ground state last tick: the tick after it is a take-off. */
@@ -189,6 +204,29 @@ public final class BlockClutch extends Module {
     private int knocksHandled;
     /** The player's tick count when a wind charge of their own (or Auto Clutch's) was last on cooldown: -1 for none. */
     private int ownChargeAt = -1;
+    /** The tick of the last block's click, for {@link #SETTLE}. */
+    private int lastClickAt = Integer.MIN_VALUE / 2;
+    /**
+     * Blocks clicked lately, to see whether the server keeps them: the cell, the tick of the click, and whether it has
+     * been seen solid (the game places it on your screen at once). One gone again within {@link #WATCH} ticks was taken
+     * back by the server (an anticheat cancelled it), and the next {@link #STRICT} blocks wait for a view the server
+     * already has (see act).
+     */
+    private final long[] watchedCell = new long[8];
+    private final int[] watchedAt = new int[8];
+    private final boolean[] watchedSolid = new boolean[8];
+    private int watchedNext;
+    private int strictLeft;
+    private static final int WATCH = 40;
+    private static final int STRICT = 12;
+    /** The last answer to whether only a run above the take-off was left, and its tick (asked every 10 ticks). */
+    private boolean tooHigh;
+    private int tooHighAt = Integer.MIN_VALUE / 2;
+    /** A slot and a view to go back to once the last block has settled ({@link #SETTLE}); -1 / false when none. */
+    private int settleSlot = -1;
+    private int settleOurSlot = -1;
+    private boolean settleLook;
+    private float settleYaw, settlePitch;
     private static final ItemStack WIND_CHARGE = new ItemStack(Items.WIND_CHARGE);
     /** One line per catch start and first air tick, with {@code -Derebus.clutch.debug=true}, to see what it decided. */
     private static final boolean DEBUG = Boolean.getBoolean("erebus.clutch.debug");
@@ -275,10 +313,7 @@ public final class BlockClutch extends Module {
         BlockClutch m = instance;
         if (m == null || !m.isEnabled() || mc.player == null || m.hitAt < 0) return;
         int since = mc.player.tickCount - m.hitAt;
-        if (since >= 0 && since <= HIT_WINDOW) {
-            m.knocked = true;
-            m.knocks++;
-        }
+        if (since >= 0 && since <= HIT_WINDOW) m.knock();
     }
 
     /**
@@ -293,13 +328,33 @@ public final class BlockClutch extends Module {
         boolean windBurst = packet.explosionSound().value() == SoundEvents.WIND_CHARGE_BURST.value();
         boolean ownCharge = m.ownChargeAt >= 0 && now - m.ownChargeAt >= 0 && now - m.ownChargeAt <= 30;
         if (windBurst && ownCharge) return;
-        m.knocked = true;
-        m.knocks++;
+        m.knock();
+    }
+
+    /** A knock came in: its flight is not one of the player's own until they have been in the air and come down. */
+    private void knock() {
+        knocked = true;
+        knocks++;
+        knockFlew = false;
+        knockAt = mc.player.tickCount;
+    }
+
+    /**
+     * Whether a knock may be called over because the player is down: once it has lifted them, or a few ticks on when
+     * it never did (a ceiling, a knock with no lift). On its own tick they still stand where they were hit, and a
+     * knock ended there left the flight to the own-fall rules: a strafe key held through it carried them off the
+     * bridge, and the catch waited for the last moment, or never came with Own falls off.
+     */
+    private boolean knockSettled(LocalPlayer p) {
+        return knockFlew || p.tickCount - knockAt > 2;
     }
 
     @Override
     protected void onEnable() {
         reset();
+        clearSettle();
+        java.util.Arrays.fill(watchedAt, Integer.MIN_VALUE);
+        strictLeft = 0;
         takeOffY = Double.NaN;
         wasOnGround = false;
         knocked = false;
@@ -313,6 +368,10 @@ public final class BlockClutch extends Module {
     @Override
     protected void onDisable() {
         if (active) finish(true, false);
+        if (settleSlot >= 0 && mc.player != null && InputSim.selectedSlot() == settleOurSlot && mc.screen == null) {
+            InputSim.scrollTo(settleSlot);
+        }
+        clearSettle();
         restoreAttackKey();
         if (heldBack || pushBack) {
             heldBack = false;
@@ -333,6 +392,7 @@ public final class BlockClutch extends Module {
     public void onPreTick() {
         LocalPlayer p = mc.player;
         if (p == null || mc.level == null || mc.gameMode == null) {
+            clearSettle();
             if (active) finish(false, false);
             if (heldBack || pushBack) {
                 heldBack = false;
@@ -341,6 +401,8 @@ public final class BlockClutch extends Module {
             }
             return;
         }
+        settle(p);
+        checkWatched(p);
         if (active) {
             holdAttackBack();
             age++; // elapsed ticks count even while another module holds the hands for a few ticks
@@ -398,6 +460,7 @@ public final class BlockClutch extends Module {
         if (!active && (onGround || p.isInWater() || p.isInLava() || p.onClimbable())) takeOffY = p.getY();
         boolean leftGround = wasOnGround && !onGround;
         wasOnGround = onGround;
+        if (knocked && !onGround) knockFlew = true;
         if (!active) guardEdge(p);
         // the screen stays on your view while your player turns to place: renewed every tick of the catch
         else if (keepView.get() || viewKept) {
@@ -546,7 +609,17 @@ public final class BlockClutch extends Module {
                 finish(true, true);
                 guardEdge(p);
             }
-            if (p.onGround()) clearKnock(); // down where you stay: the knock is over
+            // a knock you come down from safely with the keys let go, but the keys you hold carry you off the edge (a
+            // strafe through a hit along a bridge): hold them up until you land, the way a catch would let go of them
+            // (from the knock's own tick: the keys push hardest on that last tick on the ground)
+            if (!active && knocked && letGo.get() && !(p.onGround() && knockSettled(p)) && saveEligible(p)
+                    && !safe(BridgeMath.fly(withHeldKeys(p, body), world, java.util.List.of(), FLIGHT), body, world,
+                    false)) {
+                if (DEBUG) LOG.info("Block Clutch: the held keys carry the knock off, keys up until landing");
+                startHeldBack();
+                return;
+            }
+            if (p.onGround() && knockSettled(p)) clearKnock(); // down where you stay: the knock is over
             why = null;
             return;
         }
@@ -599,10 +672,15 @@ public final class BlockClutch extends Module {
             }
             // lost on the way down: the view and slot stay where they got to, for another try or Auto Clutch, instead
             // of turning back up for nothing
-            // only a run above the take-off was left: say so, instead of looking like a plain failure
-            boolean tooHigh = !Double.isNaN(takeOffY) && BridgeMath.plan(planned, world, this::turnTicks,
-                    maxBlocks.get().intValue(), okFall, p.blockInteractionRange(), HORIZON, FLIGHT,
-                    spare.get() && spares == 0) != null;
+            // only a run above the take-off was left: say so, instead of looking like a plain failure. That takes a
+            // second whole plan, so it is asked only now and then: a long fall out of reach planned twice every tick,
+            // and the ticks it held up delayed the game's replies to the server's pings (a ping-spoof flag on Matrix)
+            if (p.tickCount - tooHighAt < 0 || p.tickCount - tooHighAt >= 10) {
+                tooHighAt = p.tickCount;
+                tooHigh = !Double.isNaN(takeOffY) && BridgeMath.plan(planned, world, this::turnTicks,
+                        maxBlocks.get().intValue(), okFall, p.blockInteractionRange(), HORIZON, FLIGHT,
+                        spare.get() && spares == 0) != null;
+            }
             why = slot < 0 ? "no blocks" : tooHigh ? "too high" : yours ? null : "out of reach";
             return;
         }
@@ -800,6 +878,11 @@ public final class BlockClutch extends Module {
         ourSlot = -1;
         startYaw = p.getYRot();
         startPitch = p.getXRot();
+        if (settleLook) { // the last catch's view never went back: that is still the one to return to
+            startYaw = settleYaw;
+            startPitch = settlePitch;
+        }
+        clearSettle(); // the slot to go back to is the player's own either way (originalSlot above)
         turned = false;
         handsLost = 0;
         viewKept = viewKept || keepView.get();
@@ -847,6 +930,18 @@ public final class BlockClutch extends Module {
         if (!hit || !free) return;
         // a break in progress makes Minecraft.startUseItem drop the click: wait for the attack key, now up, to stop it
         if (mc.gameMode.isDestroying()) return;
+        // the view the server already has (last tick's movement packet) must reach the block too, not only the one
+        // this click goes out with, for a catch's first block and for a while after the server took a block back.
+        // Grim checks a block against the view sent after it, but takes last tick's when that packet comes in more than
+        // 15 ms behind the click (network jitter); one miss there and it holds the next blocks to last tick's view at
+        // once (RotationPlace) and cancels any that misses: the first block of a catch, the camera still turning onto
+        // it, was cancelled, every block after it went against air (AirLiquidPlace), and you fell through blocks only
+        // your screen had. A first block waits a tick at most; a later one, whose last view was turned for the block
+        // before from a higher eye, would often wait too long while falling, so it only waits once one came back
+        if ((placed == 0 || strictLeft > 0) && !ViewHistory.settled(support, null, 1)) {
+            why = "aiming";
+            return;
+        }
         // pick the block's slot only on the tick of the click: a slot key queued on a tick with no click would compete
         // with a slot pick another module makes after this one; the number key is handled before the use key
         if (InputSim.selectedSlot() != slot) {
@@ -855,6 +950,9 @@ public final class BlockClutch extends Module {
         }
         if (InputSim.use()) {
             placed++;
+            lastClickAt = p.tickCount;
+            if (strictLeft > 0) strictLeft--;
+            watchBlock(cell, p.tickCount);
             ticks = 0; // the timeout is for a catch that makes no progress
             if (padding) spares++;
             why = "placing";
@@ -1337,16 +1435,23 @@ public final class BlockClutch extends Module {
             HeldView.release(this);
         }
         if (giveBack && mc.player != null) {
-            if (swapBack.get() && originalSlot >= 0 && ourSlot >= 0 && InputSim.selectedSlot() == ourSlot
-                    && originalSlot != ourSlot && mc.screen == null) {
+            boolean slotBack = swapBack.get() && originalSlot >= 0 && ourSlot >= 0 && InputSim.selectedSlot() == ourSlot
+                    && originalSlot != ourSlot && mc.screen == null;
+            boolean lookBackNow = turned && !heldView && lookBack.get();
+            if (mc.player.tickCount - lastClickAt < SETTLE && (slotBack || lookBackNow)) {
+                // the last block is too fresh: both go back once it has settled (see SETTLE), the camera holding still
+                settleSlot = slotBack ? originalSlot : -1;
+                settleOurSlot = ourSlot;
+                settleLook = lookBackNow;
+                settleYaw = startYaw;
+                settlePitch = startPitch;
+            } else {
                 // as the scroll wheel does: at once, so a module that acts later this tick reads the right slot and its
                 // own pick is not queued beside this one
-                InputSim.scrollTo(originalSlot);
+                if (slotBack) InputSim.scrollTo(originalSlot);
+                if (lookBackNow) MouseSim.returnTo(startYaw, startPitch, profile(), 0);
             }
-            if (turned && !heldView) {
-                if (lookBack.get()) MouseSim.returnTo(startYaw, startPitch, profile(), 0);
-                else if (MouseSim.aimingAt(aimYaw, aimPitch)) MouseSim.stop();
-            }
+            if (turned && !heldView && !lookBack.get() && MouseSim.aimingAt(aimYaw, aimPitch)) MouseSim.stop();
         } else if (turned && !heldView && MouseSim.aimingAt(aimYaw, aimPitch)) {
             MouseSim.stop();
         }
@@ -1358,6 +1463,58 @@ public final class BlockClutch extends Module {
             }
         }
         reset();
+    }
+
+    /**
+     * The slot and the view a finished catch left to go back once its last block has settled ({@link #SETTLE}). Not if
+     * the player has picked another slot meanwhile, nor while another module has the hands: it sees to them then.
+     */
+    private void settle(LocalPlayer p) {
+        if (settleSlot < 0 && !settleLook) return;
+        int since = p.tickCount - lastClickAt;
+        if (since >= 0 && since < SETTLE) return; // (a respawn restarts the tick count: nothing to wait for then)
+        if (InputLock.holder() == null) {
+            if (settleSlot >= 0 && InputSim.selectedSlot() == settleOurSlot && mc.screen == null) {
+                InputSim.scrollTo(settleSlot);
+            }
+            if (settleLook) MouseSim.returnTo(settleYaw, settlePitch, profile(), 0);
+        }
+        clearSettle();
+    }
+
+    private void watchBlock(BlockPos cell, int now) {
+        int i = watchedNext;
+        watchedNext = (watchedNext + 1) % watchedCell.length;
+        watchedCell[i] = cell.asLong();
+        watchedAt[i] = now;
+        watchedSolid[i] = false;
+    }
+
+    /** Checks the blocks clicked lately ({@link #watchedCell}): one the server took back makes the next ones strict. */
+    private void checkWatched(LocalPlayer p) {
+        for (int i = 0; i < watchedCell.length; i++) {
+            if (watchedAt[i] == Integer.MIN_VALUE) continue;
+            int age = p.tickCount - watchedAt[i];
+            if (age < 0 || age > WATCH) { // done watching (or a respawn restarted the tick count)
+                watchedAt[i] = Integer.MIN_VALUE;
+                continue;
+            }
+            boolean solid = !p.level().getBlockState(BlockPos.of(watchedCell[i])).canBeReplaced();
+            if (solid) {
+                watchedSolid[i] = true;
+            } else if (watchedSolid[i]) {
+                if (DEBUG) LOG.info("Block Clutch: a block was taken back by the server, strict views for {} blocks",
+                        STRICT);
+                strictLeft = STRICT;
+                watchedAt[i] = Integer.MIN_VALUE;
+            }
+        }
+    }
+
+    private void clearSettle() {
+        settleSlot = -1;
+        settleOurSlot = -1;
+        settleLook = false;
     }
 
     private void reset() {
