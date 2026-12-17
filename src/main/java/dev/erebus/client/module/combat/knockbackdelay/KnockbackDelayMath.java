@@ -34,6 +34,8 @@ public final class KnockbackDelayMath {
      * and takes damage (and knockback) again only once 10 of them are left, unless the new hit is stronger.
      */
     public static final double HURT_IMMUNITY_MS = 500.0;
+    /** Squared speed above which a velocity packet counts as knockback rather than a reset to zero. */
+    public static final double NON_ZERO_MOTION = 1e-8;
     /** Round trip assumed for {@link #hittableAfterMs} when no ping is known. */
     public static final double UNKNOWN_PING_MS = 100.0;
 
@@ -56,6 +58,11 @@ public final class KnockbackDelayMath {
     public static double selectDelayMs(int groundedTicks, double airDelayMs, double groundDelayMs) {
         double selected = groundDelay(groundedTicks) ? groundDelayMs : airDelayMs;
         return clamp(selected, 0, MAX_DELAY_MS);
+    }
+
+    /** Whether a velocity packet carries non-zero motion (squared length). */
+    public static boolean nonZeroMotion(double lengthSqr) {
+        return lengthSqr > NON_ZERO_MOTION;
     }
 
     /**

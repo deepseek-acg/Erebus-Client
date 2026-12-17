@@ -7,6 +7,7 @@ import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
 import dev.erebus.client.module.combat.knockbackdelay.KnockbackDelayMath;
 import dev.erebus.client.setting.BoolSetting;
+import dev.erebus.client.setting.ModeSetting;
 import dev.erebus.client.setting.NumberSetting;
 import dev.erebus.client.util.Ping;
 import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
@@ -16,6 +17,7 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientboundBundlePacket;
 import net.minecraft.network.protocol.game.ClientboundDamageEventPacket;
+import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.monster.Enemy;
@@ -27,10 +29,20 @@ import net.minecraft.world.phys.Vec3;
 import java.util.concurrent.ThreadLocalRandom;
 
 /**
- * Delays the knockback your hits deal to the opponent, so they stay where they were for a moment instead of flying
- * away at once. After you attack a valid target, the server's damage event for that target naming you as the attacker
- * ({@code ClientboundDamageEventPacket}) starts a hold of Air Delay or Ground Delay, if the target is still near your
- * crosshair, the cooldown has passed and the Chance check passes.
+ * Delays knockback, whose is picked by the Knockback setting.
+ *
+ * <p><b>Yours</b> is Vape's KnockbackDelay: your own non-zero velocity packet ({@code ClientboundSetEntityMotionPacket}
+ * for your id, alone or in a bundle) starts a hold of Air Delay or Ground Delay, picked by your own grounded ticks, if
+ * a visible valid target is in view, the cooldown has passed, you are not in a liquid (with Water Check) and the Chance
+ * check passes. Vanilla sends a hit player its knockback in that packet. While it waits you keep your place, and the
+ * server takes your position from your client, so you really are still in range and hits you make in that time land.
+ * Anticheats that match velocity to their latency probes see the probes wait too, so they do not expect the knockback
+ * yet. Explosion knockback travels inside the explosion packet and is not delayed.
+ *
+ * <p><b>Opponent's</b> delays the knockback your hits deal to the opponent, so they stay where they were for a moment
+ * instead of flying away at once. After you attack a valid target, the server's damage event for that target naming you
+ * as the attacker ({@code ClientboundDamageEventPacket}) starts a hold of Air Delay or Ground Delay, if the target is
+ * still near your crosshair, the cooldown has passed and the Chance check passes.
  *
  * <p>Why the damage event and not the target's velocity packet: when a player is hit, vanilla sends the knockback
  * velocity only to that player ({@code Player.causeExtraKnockback}) and resets its server-side velocity, so you never
@@ -75,6 +87,7 @@ public final class KnockbackDelay extends Module {
 
     private static KnockbackDelay instance;
 
+    private final ModeSetting knockback;
     private final NumberSetting chance;
     private final NumberSetting airDelay;
     private final NumberSetting groundDelay;
@@ -85,6 +98,8 @@ public final class KnockbackDelay extends Module {
     private LocalPlayer lastPlayer;
     /** Consecutive grounded client ticks of each living entity near you, by entity id. */
     private final Int2IntOpenHashMap groundedTicks = new Int2IntOpenHashMap();
+    /** Your own consecutive grounded client ticks, for Air / Ground Delay in Yours mode. */
+    private int ownGroundedTicks;
     private final IntOpenHashSet seen = new IntOpenHashSet();
     /** Entity id and send time of your last attack that has not yet started a hold. */
     private int attackedId;
@@ -97,27 +112,33 @@ public final class KnockbackDelay extends Module {
     private boolean hasDelayed;
 
     public KnockbackDelay() {
-        super("KnockbackDelay", "Delays the knockback your hits deal to the opponent, so they stay in place for a "
-                + "moment instead of flying away at once. Starts when the server confirms your hit on the target, the "
-                + "target is in view, the cooldown has passed and the chance check passes. The packets that arrive "
-                + "behind it wait too and are replayed in order, so the hold looks like a short lag spike. The "
-                + "opponent's knockback reaches you about their ping after the hit, so delays below that show little.",
+        super("KnockbackDelay", "Delays knockback. Opponent's: the knockback your hits deal, so the opponent stays in "
+                + "place on your screen for a moment. Yours: the knockback you take, so you stay in range and can hit "
+                + "back before it applies (Vape's KnockbackDelay). The packets that arrive behind it wait too and are "
+                + "replayed in order, so the hold looks like a short lag spike.",
                 Category.COMBAT);
         instance = this;
         hide();
         group("General");
+        knockback = add(new ModeSetting("Knockback", "Whose knockback is delayed. Opponent's: starts when the server "
+                + "confirms your hit on the target; the opponent looks frozen, but hits on that frozen copy count only "
+                + "while the real, knocked-back target is still in reach. Yours: starts when your own knockback "
+                + "arrives while a target is in view; you stay where you are until the delay ends, so hits you make "
+                + "in the meantime really land.", "Opponent's", "Opponent's", "Yours"));
         chance = add(new NumberSetting("Chance", "Percentage chance that the knockback of a hit is delayed.",
                 100, 0, 100, 1).unit(" %"));
-        airDelay = add(new NumberSetting("Air Delay", "How long to hold after your hit lands when the target had not "
-                + "been on the ground for 3 ticks. Everything you see waits this long.", 250, 0, 3000, 10).unit(" ms"));
-        groundDelay = add(new NumberSetting("Ground Delay", "How long to hold after your hit lands when the target "
-                + "had been on the ground for at least 3 ticks. Everything you see waits this long.", 250, 0, 3000, 10)
-                .unit(" ms"));
+        airDelay = add(new NumberSetting("Air Delay", "How long to hold when the one taking the knockback (the target, "
+                + "or you in Yours mode) had not been on the ground for 3 ticks. Everything you see waits this long.",
+                250, 0, 3000, 10).unit(" ms"));
+        groundDelay = add(new NumberSetting("Ground Delay", "How long to hold when the one taking the knockback (the "
+                + "target, or you in Yours mode) had been on the ground for at least 3 ticks. Everything you see waits "
+                + "this long.", 250, 0, 3000, 10).unit(" ms"));
         releaseWhenHittable = add(new BoolSetting("Release when hittable", "End the hold once the target can be hurt "
                 + "again (10 ticks after your hit, less your ping), so your next hit goes at where it really is. For "
                 + "those 10 ticks the target ignores hits anyway; after them it has been knocked away on the server, "
                 + "and a hit counts only if that real position is still in reach, which the frozen copy on your "
-                + "screen hides. Off: the full delay is used.", true));
+                + "screen hides. Off: the full delay is used.", true)
+                .visibleWhen(() -> knockback.is("Opponent's")));
         waterCheck = add(new BoolSetting("Water Check", "Do not delay knockback while you or the target are in water "
                 + "or another liquid. An active hold ends when you enter one.", true));
     }
@@ -126,6 +147,7 @@ public final class KnockbackDelay extends Module {
     public static void attacked(Player player, Entity target) {
         KnockbackDelay m = instance;
         if (m == null || !m.isEnabled() || player == null || player != mc.player || target == null) return;
+        if (!m.knockback.is("Opponent's")) return;
         if (!(target instanceof LivingEntity le) || !validTarget(le)) return;
         m.attackedId = target.getId();
         m.attackedAtNanos = System.nanoTime();
@@ -134,14 +156,15 @@ public final class KnockbackDelay extends Module {
 
     /**
      * Asked by {@link InboundGate} about an incoming task that nothing holds, on the client thread. Starts a hold and
-     * returns true when it is the server's damage event for your hit on the target you just attacked and every
-     * condition passes; the gate then queues it and everything behind it until the delay ends.
+     * returns true when every condition passes and the task is the trigger: the server's damage event for your hit
+     * on the target you just attacked (Opponent's), or your own non-zero velocity (Yours). The gate then queues it
+     * and everything behind it until the delay ends.
      */
     public static boolean startsHold(InboundPacketTask task, long now) {
         KnockbackDelay m = instance;
-        if (m == null || !m.isEnabled() || !m.hasAttack || task == null || mc.player == null || mc.level == null) {
-            return false;
-        }
+        if (m == null || !m.isEnabled() || task == null || mc.player == null || mc.level == null) return false;
+        if (m.knockback.is("Yours")) return m.startsOwnHold(task, now);
+        if (!m.hasAttack) return false;
         if (!KnockbackDelayMath.withinAttackWindow(now, m.attackedAtNanos, true)) {
             m.hasAttack = false;
             return false;
@@ -168,6 +191,28 @@ public final class KnockbackDelay extends Module {
         return true;
     }
 
+    /**
+     * Yours mode, as Vape describes it: your own knockback starts a hold when a valid target is in view, so you keep
+     * your place and can trade hits until the delay ends. The server takes your position from your client, so while
+     * the knockback waits you really are still in range, unlike the frozen opponent of Opponent's mode.
+     */
+    private boolean startsOwnHold(InboundPacketTask task, long now) {
+        Packet<?> packet = task.erebus$packet();
+        if (packet == null || !isOwnKnockback(packet, mc.player.getId())) return false;
+        if (!KnockbackDelayMath.cooldownElapsed(now, lastDelayedAtNanos, hasDelayed)) return false;
+        if (KnockbackDelayMath.waterBlocked(waterCheck.get(), mc.player.isInLiquid())) return false;
+        if (!targetInView()) return false;
+        if (!KnockbackDelayMath.chancePasses(chance.get(), ThreadLocalRandom.current().nextDouble())) return false;
+        lastDelayedAtNanos = now;
+        hasDelayed = true;
+        double delayMs = KnockbackDelayMath.selectDelayMs(ownGroundedTicks, airDelay.get(), groundDelay.get());
+        if (!(delayMs > 0)) return false;
+        InboundGate.hold(this, now + KnockbackDelayMath.msToNanos(delayMs));
+        if (!InboundGate.holding(this)) return false;
+        delayedHits++;
+        return true;
+    }
+
     @Override
     protected void onEnable() {
         InboundGate.release(this);
@@ -187,6 +232,7 @@ public final class KnockbackDelay extends Module {
 
     private void reset() {
         groundedTicks.clear();
+        ownGroundedTicks = 0;
         delayedHits = 0;
         hasAttack = false;
         hasDelayed = false;
@@ -231,6 +277,7 @@ public final class KnockbackDelay extends Module {
             groundedTicks.put(id, le.onGround() ? Math.min(groundedTicks.get(id) + 1, 1000) : 0);
         }
         groundedTicks.keySet().removeIf(id -> !seen.contains(id));
+        ownGroundedTicks = mc.player.onGround() ? Math.min(ownGroundedTicks + 1, 1000) : 0;
     }
 
     private boolean waterBlocked(LivingEntity target) {
@@ -246,6 +293,38 @@ public final class KnockbackDelay extends Module {
                 if (sub instanceof ClientboundDamageEventPacket damage && isYourHitOn(damage, targetId, yourId)) {
                     return true;
                 }
+            }
+        }
+        return false;
+    }
+
+    /** Whether the packet, or a packet inside a bundle, sets your own velocity to something non-zero. */
+    private static boolean isOwnKnockback(Packet<?> packet, int yourId) {
+        if (packet instanceof ClientboundSetEntityMotionPacket motion) return isOwnKnockback(motion, yourId);
+        if (packet instanceof ClientboundBundlePacket bundle) {
+            for (Packet<?> sub : bundle.subPackets()) {
+                if (sub instanceof ClientboundSetEntityMotionPacket motion && isOwnKnockback(motion, yourId)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean isOwnKnockback(ClientboundSetEntityMotionPacket motion, int yourId) {
+        return motion.getId() == yourId && KnockbackDelayMath.nonZeroMotion(motion.getMovement().lengthSqr());
+    }
+
+    /** Whether a visible valid target is under the crosshair, or inside the 90-degree field of view and 5 blocks. */
+    private static boolean targetInView() {
+        HitResult hit = Crosshair.current();
+        if (hit instanceof EntityHitResult entityHit && entityHit.getEntity() instanceof LivingEntity le
+                && validTarget(le) && nearCrosshair(le)) {
+            return true;
+        }
+        for (Entity entity : mc.level.entitiesForRendering()) {
+            if (entity instanceof LivingEntity le && validTarget(le) && nearCrosshair(le) && Targets.visible(le)) {
+                return true;
             }
         }
         return false;

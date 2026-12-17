@@ -108,4 +108,11 @@ class KnockbackDelayMathTest {
         assertEquals(1500, KnockbackDelayMath.effectiveDelayMs(1500, false, 120), 1e-9);
         assertEquals(3000, KnockbackDelayMath.effectiveDelayMs(9000, false, 120), 1e-9, "slider cap");
     }
+
+    @Test
+    void onlyNonZeroVelocityCountsAsYourKnockback() {
+        assertTrue(KnockbackDelayMath.nonZeroMotion(0.16));
+        assertFalse(KnockbackDelayMath.nonZeroMotion(0));
+        assertFalse(KnockbackDelayMath.nonZeroMotion(1e-9));
+    }
 }
