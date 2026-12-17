@@ -5,9 +5,12 @@ import dev.erebus.client.input.InboundGate;
 import dev.erebus.client.input.InboundPacketTask;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
+import dev.erebus.client.module.WorldRender;
 import dev.erebus.client.module.combat.knockbackdelay.KnockbackDelayMath;
 import dev.erebus.client.module.combat.knockbackdelay.KnockbackDelaySettings;
+import dev.erebus.client.render.Visuals;
 import dev.erebus.client.setting.BoolSetting;
+import dev.erebus.client.setting.ColorSetting;
 import dev.erebus.client.setting.ModeSetting;
 import dev.erebus.client.setting.NumberSetting;
 import dev.erebus.client.util.Ping;
@@ -17,17 +20,29 @@ import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.player.RemotePlayer;
+import net.minecraft.gizmos.GizmoStyle;
+import net.minecraft.gizmos.Gizmos;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientboundBundlePacket;
 import net.minecraft.network.protocol.game.ClientboundDamageEventPacket;
+import net.minecraft.network.protocol.game.ClientboundEntityEventPacket;
+import net.minecraft.network.protocol.game.ClientboundEntityPositionSyncPacket;
+import net.minecraft.network.protocol.game.ClientboundMoveEntityPacket;
+import net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
+import net.minecraft.network.protocol.game.ClientboundSetHealthPacket;
+import net.minecraft.network.protocol.game.ClientboundTeleportEntityPacket;
+import net.minecraft.network.protocol.game.VecDeltaCodec;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Relative;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.component.AttackRange;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
@@ -35,91 +50,64 @@ import net.minecraft.world.phys.Vec3;
 import java.util.concurrent.ThreadLocalRandom;
 
 /**
- * Delays knockback, whose is picked by the Knockback setting.
+ * Vape's KnockbackDelay: holds everything the server sends for a few seconds after your hit lands, so the opponent
+ * stays frozen on your screen where you hit them and you can crit them out while the server takes those hits on where
+ * they really are.
  *
- * <p><b>Yours</b> (the default) is Vape's KnockbackDelay: your own non-zero velocity packet
- * ({@code ClientboundSetEntityMotionPacket} for your id, alone or in a bundle) starts a hold of Air Delay or Ground
- * Delay, picked by your own grounded ticks, if a visible valid target is in view, the cooldown has passed, you are not
- * in a liquid (with Water Check) and the Chance check passes. Vanilla sends a hit player its knockback in that packet.
- * While it waits you keep your place, and the server takes your position from your client, so you really are still in
- * range and hits you make in that time land.
- * Anticheats that match velocity to their latency probes see the probes wait too, so they do not expect the knockback
- * yet. Explosion knockback travels inside the explosion packet and is not delayed. A knockback that is itself being
- * replayed (it waited behind Blink, or it ended a hold early) never starts a hold, so holds cannot chain.
+ * <p><b>Why the hits land.</b> The server checks an attack against the attacker's weapon range plus its hitbox margin
+ * plus 3 blocks ({@code ServerGamePacketListenerImpl.handleInteract}, {@code AttackRange.isInRange}), so a hit on the
+ * frozen copy counts while the real, knocked-back opponent is still within about 6 blocks of you. The hold freezes
+ * the latency probes too, so an anticheat that matches entity positions to them (Grim) judges your reach by the
+ * frozen positions you see. In 6-second crit fights on a Paper + Grim 2.3.75 test server, every crit made during the
+ * default 3-second holds landed and Grim flagged nothing; a hit lands only once the target's 10-tick hurt immunity is
+ * over, as always.
  *
- * <p>Why Yours wins trades: once a hit lands on you, the opponent cannot hurt you again for 10 ticks (your hurt
- * immunity, 500 ms), and their attack is recharging. Standing still in that window costs nothing, and being knocked
- * away during it only takes you out of your own reach. So with <b>Release on hit</b> (on by default) a hold starts
- * only if your attack will be charged before it must end, and it ends at your next hit on a valid target: the
- * knockback velocity is replayed at the head of the attack, in the same tick and just before it, and the rest of the
- * queue right after the attack has gone out. Vanilla's attack then slows you as it always does after a charged sprint
- * hit on a player (horizontal speed times 0.6), and the knockback you just took is part of that speed, as when a
- * knockback and your hit fall in the same tick by chance; a crit is not a sprint hit and keeps the full knockback.
- * Either way the knockback now carries you away right after your hit, while your attack recharges, instead of when
- * the opponent hit you, while you could still hit back. Until then the server's world stands still on your screen,
- * and the anticheat judges your hit by what you saw, because the latency probe behind the knockback is still
- * queued; so the hit lands on the opponent you see even if your earlier hit has already knocked them away. The
- * anticheat sees the velocity taken between the two latency probes that bracket it, as it would from a client that
- * lagged. A Yours hold is not cut at your hurt immunity: when you both swing at once, your attack recharges about
- * 450 ms after their knockback reaches you, so a hold that ended sooner would end before you could hit back.
+ * <p><b>Knockback</b> picks what starts a hold. <b>Opponent's</b> (the default): the server's damage event for your
+ * hit on the target you just attacked ({@code ClientboundDamageEventPacket} naming you as the attacker), if the target
+ * is still near your crosshair. It goes to everyone tracking the target on every hit that lands (not on a shield
+ * block, and not on a hit inside the immunity that deals no extra damage), ahead of the target's knockback movement,
+ * which then waits behind it. The damage event must arrive within 1000 ms of your attack. <b>Yours</b>: your own
+ * non-zero velocity ({@code ClientboundSetEntityMotionPacket} for your id, alone or in a bundle) while a visible valid
+ * target is in view; you keep your place, and with <b>Release on hit</b> (on by default) a hold starts only if your
+ * attack is charged before it must end, and it ends at your next hit: the knockback is replayed at the head of the
+ * attack, so vanilla's sprint-hit slowdown (horizontal speed times 0.6) applies to it, and the rest of the queue once
+ * the attack has gone out.
  *
- * <p><b>Opponent's</b> delays the knockback your hits deal to the opponent, so they stay where they were for a moment
- * instead of flying away at once. After you attack a valid target, the server's damage event for that target naming you
- * as the attacker ({@code ClientboundDamageEventPacket}) starts a hold of Air Delay or Ground Delay, if the target is
- * still near your crosshair, the cooldown has passed and the Chance check passes.
+ * <p>Either way the trigger and every packet behind it wait in {@link InboundGate} and are replayed in arrival order
+ * when the hold ends, so it looks like a lag spike. A hold lasts Air Delay or Ground Delay (up to 10 seconds), picked
+ * by whether the one taking the knockback had been on the ground for 3 ticks, and ends on the next client tick or
+ * incoming packet after that, so up to about one tick late. A task that waited in a hold never starts another when it
+ * is replayed, so the world always catches up between holds; a new hold starts on the next live trigger. Holds also
+ * need the Chance roll and 475 ms since the last one started; Water Check stops them in liquids.
  *
- * <p>Why the damage event and not the target's velocity packet: when a player is hit, vanilla sends the knockback
- * velocity only to that player ({@code Player.causeExtraKnockback}) and resets its server-side velocity, so you never
- * receive it; you get at most an incidental velocity update, and only when that value changed since the last one. What
- * moves the opponent on your screen is their position updates, which arrive after their own client has taken the
- * knockback. The damage event goes to everyone tracking the target on every hit that lands (not on a shield block, and
- * not on a hit inside the invulnerability ticks that deals no extra damage), and it arrives before those positions.
+ * <p><b>The release rules.</b> The opponent's hits still land on the server during a hold; only your view of them
+ * waits. So the hold goes on through them, which is what keeps the opponent frozen, but reads what is queued:
+ * <ul>
+ * <li><b>Release below health</b> (8 hp by default): the server's health for you ({@code ClientboundSetHealthPacket})
+ * at or below it ends the hold, and no hold starts there. Without it you could die without seeing it.</li>
+ * <li><b>Knockback limit</b> (5 by default): that many non-zero velocity packets for you queued ends the hold; on the
+ * test server each hit on you sent two. Some anticheats flag a client that leaves several unconfirmed ("is queueing up
+ * velocity packets (pending:6)").</li>
+ * <li><b>Release out of range</b> (on by default): the target's real position, followed through its queued movement
+ * updates from the last position the server sent, too far for the server to take your hits ends the hold, checked
+ * each tick from your eyes to its box, 0.5 blocks short of the server's limit because the updates trail it.</li>
+ * <li>The target dying (entity event 3) or being removed ends the hold.</li>
+ * </ul>
+ * <b>Show real position</b> draws that followed position during a hold, so you can see how close the real opponent
+ * is to reaching you.
  *
- * <p>Like Vape's KnockbackDelay, the trigger and every packet that arrives behind it wait, through {@link InboundGate},
- * and are replayed in their arrival order when the delay ends, so the hold looks like a short lag spike and the target's
- * knockback movement never lands before the hit. The hold counts from the damage event, and the knockback movement
- * reaches you about the opponent's own latency after it, so a delay shorter than that shows little. The cost is that,
- * for the delay, everything you see (your own knockback included) is that far behind the server, and the server judges
- * your hits against where the opponent really is. A hold ends at its deadline on the next client tick or the next
- * incoming packet, whichever comes first, so it can finish up to about one tick late.
- *
- * <p>Hits early in a hold cannot count: for 10 ticks after a hit the target ignores further hits unless they are
- * stronger. Once those ticks are over it has already flown off with the knockback on the server, which checks your
- * reach against that real position, so a hit counts only while that position is still in reach; the copy frozen on your
- * screen does not show where it is. Hits that do land during a hold show nothing until it ends, because their damage
- * events wait in the queue too. So with <b>Release when hittable</b> (on by default) a hold lasts at most until the
- * target can be hurt again: the immunity less your round trip, since the damage event was half a round trip old when it
- * arrived and your next attack takes another half to reach the server. Your next hit is then aimed at where the target
- * really is.
- *
- * <p>In both modes another hit on you ends a hold at once: a damage event caused by another entity, or your own
- * knockback, queued while the hold runs. The queue replays then, that hit included. Holding on would hide the damage
- * you take, and your health with it, until the hold ends (you could die with no warning), and leave a second
- * knockback waiting behind the first, which anticheats that count pending velocities (Grim) flag. Damage with no
- * causing entity, such as fire or a fall, does not end a hold.
- *
- * <p><b>Hit effects</b> (on by default): the server's answer to your hit (the attack sound, the target's hurt sound
- * and its damage event, the hurt flash) waits in the queue during a hold, so a hit then would show only the crit
- * particles the client draws itself, even when it lands. With it on, a hit during a hold is shown at once: when it
- * probably counts (the target's 500 ms hurt immunity from your last counted hit has passed, an estimate from your own
- * attack times), the hurt flash and sound and your crit, strong or weak attack sound; otherwise the no-damage sound.
- * A hit made just before a hold whose answer is in the queue is shown when the hold starts. The server's own effects
- * still play when the hold ends.
- *
- * <p>The damage event must arrive within 1000 ms of your attack, and each attack starts at most one hold. A hit within
- * 475 ms of the start of the previous delayed hit, or of a hold that another hit ended early, passes straight
- * through, which stops chained holds: the damage event that ends a hold early arrives just ahead of the knockback of
- * the same hit, which would otherwise start a new hold at once.
+ * <p><b>Hit effects</b> (on by default): the server's answer to your hit (attack and hurt sounds, the hurt flash)
+ * waits in the queue during a hold, so a hit would show only the crit particles the client draws itself. With it on,
+ * a hit during a hold is shown at once: when it probably counts (500 ms since your last counted hit on that target,
+ * estimated from your own attack times) the hurt flash and sound and your crit, strong or weak attack sound,
+ * otherwise the no-damage sound. A hit made just before a hold whose answer is in the queue is shown when it starts.
  *
  * <p>The Vape docs do not define the target geometry, the cooldown, the attack window, the grounded tick count or the
- * slider bounds. The 90-degree field of view (45-degree half-angle), 5-block range and 475 ms cooldown follow Vape's
- * reference behavior; the eye-to-box distance, the 1000 ms attack window, the 3 grounded ticks of the target before
- * Ground Delay applies, and the 0..3000 ms slider bounds are Erebus choices. Water Check stops new holds while you or
- * the target are in water or another liquid, and ends an active hold on the next client tick after you enter one.
+ * slider bounds. The 90-degree field of view, 5-block range and 475 ms cooldown follow Vape's reference behavior; the
+ * rest are Erebus choices.
  *
- * <p>KnockbackDelay is hidden until the hidden terminal command <code>unlock</code> unlocks hidden modules for the
- * current session. That command prints a responsibility notice and is not listed by <code>help</code> or Tab
- * completion.
+ * <p>KnockbackDelay is hidden until the hidden terminal command <code>unlock</code>, given the owner's passphrase,
+ * unlocks hidden modules for the current session.
  */
 public final class KnockbackDelay extends Module {
     /** Entities farther than this from you are not tracked for Air / Ground Delay: you cannot hit them anyway. */
@@ -132,7 +120,11 @@ public final class KnockbackDelay extends Module {
     private final NumberSetting airDelay;
     private final NumberSetting groundDelay;
     private final BoolSetting releaseOnHit;
-    private final BoolSetting releaseWhenHittable;
+    private final NumberSetting releaseBelowHealth;
+    private final NumberSetting knockbackLimit;
+    private final BoolSetting releaseOutOfRange;
+    private final BoolSetting showReal;
+    private final ColorSetting realColor;
     private final BoolSetting hitEffects;
     private final BoolSetting waterCheck;
 
@@ -169,44 +161,39 @@ public final class KnockbackDelay extends Module {
     private boolean hasUnanswered;
     private float unansweredCharge;
     private boolean unansweredCrit;
+    /**
+     * The target of the running hold (the one you hit in Opponent's mode, the one in view in Yours) and its real
+     * position, followed through the movement updates queued behind the hold, which the game has not applied yet.
+     */
+    private int holdTargetId;
+    private boolean hasHoldTarget;
+    private VecDeltaCodec holdTargetPosition;
+    /** Knockbacks on you queued in the running hold, the one that started a Yours hold included. */
+    private int queuedKnockbacks;
 
     public KnockbackDelay() {
-        super("KnockbackDelay", "Delays knockback. Yours: the knockback you take, so you stay in range and can hit "
-                + "back before it applies (Vape's KnockbackDelay). Opponent's: the knockback your hits deal, so the "
-                + "opponent stays in place on your screen for a moment. The packets that arrive behind it wait too and "
-                + "are replayed in order, so the hold looks like a short lag spike; another hit on you ends it.",
+        super("KnockbackDelay", "Freezes the opponent on your screen after your hit lands, so you can crit them "
+                + "out while the server takes your hits on where they really are, up to 3 blocks past your reach "
+                + "(Vape's KnockbackDelay). Opponent's: starts when your hit lands. Yours: starts when you are hit. "
+                + "Everything the server sends waits and is replayed in order when the hold ends, like a lag spike.",
                 Category.COMBAT);
         instance = this;
         hide();
         group("General");
-        knockback = add(new ModeSetting("Knockback", "Whose knockback is delayed. Yours: starts when your own "
-                + "knockback arrives while a target is in view; you stay where you are until the delay ends, so hits "
-                + "you make in the meantime really land. Opponent's: starts when the server confirms your hit on the "
-                + "target; the opponent looks frozen, but hits on that frozen copy count only while the real, "
-                + "knocked-back target is still in reach.", "Yours", "Yours", "Opponent's"));
+        knockback = add(new ModeSetting("Knockback", "What starts a hold. Opponent's: the server confirming your hit "
+                + "on the target, so the knockback you dealt waits and the opponent stays frozen where you hit them. "
+                + "Yours: your own knockback arriving while a target is in view, so you keep your place.",
+                "Opponent's", "Opponent's", "Yours"));
         chance = add(new NumberSetting("Chance", "Percentage chance that the knockback of a hit is delayed.",
                 100, 0, 100, 1).unit(" %"));
-        airDelay = add(new NumberSetting("Air Delay", "How long to hold when the one taking the knockback (the target, "
-                + "or you in Yours mode) had not been on the ground for 3 ticks; with Release on hit (Yours) or "
-                + "Release when hittable (Opponent's), the longest a hold lasts. Everything you see waits that long.",
-                KnockbackDelaySettings.DEFAULT_DELAY_MS, 0, 3000, 10).unit(" ms"));
-        groundDelay = add(new NumberSetting("Ground Delay", "How long to hold when the one taking the knockback (the "
-                + "target, or you in Yours mode) had been on the ground for at least 3 ticks; with Release on hit "
-                + "(Yours) or Release when hittable (Opponent's), the longest a hold lasts. Everything you see waits "
-                + "that long.",
-                KnockbackDelaySettings.DEFAULT_DELAY_MS, 0, 3000, 10).unit(" ms"));
-        releaseOnHit = add(new BoolSetting("Release on hit", "Hold only if your attack is charged in time to hit "
-                + "back, and end the hold at your next hit: your knockback lands in the same tick just before it, so a "
-                + "charged sprint hit's slowdown takes 40% off it, and it carries you away right after hitting, while "
-                + "your attack recharges, instead of while you could still hit back. Off: the hold lasts the full "
-                + "delay.", true)
-                .visibleWhen(() -> knockback.is("Yours")));
-        releaseWhenHittable = add(new BoolSetting("Release when hittable", "End the hold once the target can be hurt "
-                + "again (10 ticks after your hit, less your ping), so your next hit goes at where it really is. For "
-                + "those 10 ticks the target ignores hits anyway; after them it has been knocked away on the server, "
-                + "and a hit counts only if that real position is still in reach, which the frozen copy on your "
-                + "screen hides. Off: the full delay is used.", true)
-                .visibleWhen(() -> knockback.is("Opponent's")));
+        airDelay = add(new NumberSetting("Air Delay", "How long a hold lasts when the one taking the knockback (the "
+                + "target, or you in Yours mode) had not been on the ground for 3 ticks. Everything you see waits "
+                + "that long unless a release below ends it sooner.",
+                KnockbackDelaySettings.DEFAULT_DELAY_MS, 0, KnockbackDelayMath.MAX_DELAY_MS, 50).unit(" ms"));
+        groundDelay = add(new NumberSetting("Ground Delay", "How long a hold lasts when the one taking the knockback "
+                + "(the target, or you in Yours mode) had been on the ground for at least 3 ticks. Everything you see "
+                + "waits that long unless a release below ends it sooner.",
+                KnockbackDelaySettings.DEFAULT_DELAY_MS, 0, KnockbackDelayMath.MAX_DELAY_MS, 50).unit(" ms"));
         hitEffects = add(new BoolSetting("Hit effects", "Show your hits during a hold at once: the target's hurt flash "
                 + "and sound and your attack sound (crit, strong or weak) when the hit probably counts, the no-damage "
                 + "sound when it falls inside the target's half-second hurt immunity. The server's own effects wait "
@@ -214,6 +201,31 @@ public final class KnockbackDelay extends Module {
                 true));
         waterCheck = add(new BoolSetting("Water Check", "Do not delay knockback while you or the target are in water "
                 + "or another liquid. An active hold ends when you enter one.", true));
+        group("Release");
+        releaseOnHit = add(new BoolSetting("Release on hit", "Hold only if your attack is charged in time to hit "
+                + "back, and end the hold at your next hit: your knockback lands in the same tick just before it, so a "
+                + "charged sprint hit's slowdown takes 40% off it, and it carries you away right after hitting, while "
+                + "your attack recharges, instead of while you could still hit back. Off: the hold lasts the full "
+                + "delay.", true)
+                .visibleWhen(() -> knockback.is("Yours")));
+        releaseBelowHealth = add(new NumberSetting("Release below health", "End the hold once the server says your "
+                + "health is at or below this. The opponent's hits still land on the server during a hold, but your "
+                + "health bar waits with everything else, so without this you could die without seeing it. No hold "
+                + "starts at or below it. 0: off.", 8, 0, 20, 0.5).unit(" hp"));
+        knockbackLimit = add(new NumberSetting("Knockback limit", "End the hold once this many knockback packets "
+                + "for you are waiting in it; a hit on you usually sends two. Some anticheats flag a client that "
+                + "leaves several unconfirmed at once (\"is queueing up velocity packets (pending:6)\"), so the "
+                + "default stops at 5.", 5, 1, 12, 1));
+        releaseOutOfRange = add(new BoolSetting("Release out of range", "End the hold once the target's real "
+                + "position, read from the movement updates waiting in the hold, is too far for the server to take "
+                + "your hits (your reach plus about 2.5 blocks), so you see where they went instead of hitting a "
+                + "frozen copy for nothing.", true));
+        group("Display");
+        showReal = add(new BoolSetting("Show real position", "During a hold, draw a box where the target really "
+                + "is, from the movement updates waiting in the hold. The frozen copy is where your hits aim; the box "
+                + "shows how close the real opponent is to reaching you.", true));
+        realColor = add(new ColorSetting("Real position color", "Color of the real-position box.", 0xFF00E5FF)
+                .visibleWhen(showReal::get));
     }
 
     @Override
@@ -346,21 +358,106 @@ public final class KnockbackDelay extends Module {
     }
 
     /**
-     * Asked by {@link InboundGate} about a task queued into a hold of this module that was already running. When it
-     * is another hit on you (a damage event caused by another entity, or your own knockback), the hold ends now and
-     * the queue replays, this task included: holding on would hide the damage you take, and your health with it,
-     * until the hold ends, and leave a second knockback waiting, which anticheats that count pending velocities flag.
+     * Asked by {@link InboundGate} about a task queued into a hold of this module that was already running. The hold
+     * goes on through the opponent's hits on you, as the whole point is to keep them frozen while you hit them, but
+     * it ends now and the queue replays, this task included, when the task says your health reached Release below
+     * health, that the queue now holds Knockback limit knockbacks on you, or that the target died or is gone. Movement
+     * updates for the target move its real position, which {@link #onPreTick} checks against your reach.
      */
     public static void queuedDuringHold(InboundPacketTask task) {
         KnockbackDelay m = instance;
-        if (m == null || mc.player == null || task == null) return;
+        if (m == null || mc.player == null || task == null || !InboundGate.holding(m)) return;
         Packet<?> packet = task.erebus$packet();
-        if (packet == null || !isHitOnYou(packet, mc.player.getId())) return;
-        // The cooldown starts again now. The damage event arrives first and the knockback of the same hit right
-        // behind it, after the queue has drained: without this, that knockback would start a new hold at once.
-        m.lastDelayedAtNanos = System.nanoTime();
-        m.hasDelayed = true;
-        InboundGate.release(m);
+        if (packet != null && m.endsHold(packet, mc.player.getId())) {
+            InboundGate.release(m);
+        }
+    }
+
+    /** Reads one queued packet (each packet of a bundle in turn); returns whether it ends the running hold. */
+    private boolean endsHold(Packet<?> packet, int yourId) {
+        if (packet instanceof ClientboundBundlePacket bundle) {
+            boolean ends = false;
+            for (Packet<?> sub : bundle.subPackets()) ends |= endsHold(sub, yourId);
+            return ends;
+        }
+        if (packet instanceof ClientboundSetHealthPacket health) {
+            return KnockbackDelayMath.atHealthFloor(health.getHealth(), releaseBelowHealth.get());
+        }
+        if (packet instanceof ClientboundSetEntityMotionPacket motion && isOwnKnockback(motion, yourId)) {
+            queuedKnockbacks++;
+            return KnockbackDelayMath.atKnockbackLimit(queuedKnockbacks, knockbackLimit.get());
+        }
+        if (!hasHoldTarget) return false;
+        if (packet instanceof ClientboundRemoveEntitiesPacket removed) {
+            return removed.getEntityIds().contains(holdTargetId);
+        }
+        if (packet instanceof ClientboundEntityEventPacket event) {
+            // Event 3 is a living entity's death: the frozen copy is no longer worth hitting.
+            return event.getEventId() == 3 && event.getEntity(mc.level) instanceof LivingEntity le
+                    && le.getId() == holdTargetId;
+        }
+        followTarget(packet);
+        return false;
+    }
+
+    /** Moves the target's real position by a queued movement update, as the game will when it is replayed. */
+    private void followTarget(Packet<?> packet) {
+        if (holdTargetPosition == null) return;
+        if (packet instanceof ClientboundMoveEntityPacket move) {
+            if (!move.hasPosition() || mc.level == null) return;
+            Entity e = move.getEntity(mc.level);
+            if (e == null || e.getId() != holdTargetId) return;
+            holdTargetPosition.setBase(holdTargetPosition.decode(move.getXa(), move.getYa(), move.getZa()));
+        } else if (packet instanceof ClientboundEntityPositionSyncPacket sync) {
+            if (sync.id() == holdTargetId) holdTargetPosition.setBase(sync.values().position());
+        } else if (packet instanceof ClientboundTeleportEntityPacket teleport) {
+            if (teleport.id() != holdTargetId) return;
+            Vec3 base = holdTargetPosition.getBase();
+            Vec3 to = teleport.change().position();
+            var rel = teleport.relatives();
+            holdTargetPosition.setBase(new Vec3(rel.contains(Relative.X) ? base.x + to.x : to.x,
+                    rel.contains(Relative.Y) ? base.y + to.y : to.y, rel.contains(Relative.Z) ? base.z + to.z : to.z));
+        }
+    }
+
+    /** Starts following {@code target}'s real position from the last position the server sent for it. */
+    private void startFollowing(LivingEntity target) {
+        holdTargetId = target.getId();
+        hasHoldTarget = true;
+        Vec3 base = target.getPositionCodec().getBase();
+        // An entity that has had no position update yet has a zero base; it is where it is drawn.
+        if (base == null || base.lengthSqr() < 1e-12) base = target.position();
+        holdTargetPosition = new VecDeltaCodec();
+        holdTargetPosition.setBase(base);
+    }
+
+    @Override
+    public void onRenderWorld(WorldRender ctx) {
+        AABB box = realTargetBox();
+        if (box == null || !showReal.get()) return;
+        int color = realColor.get();
+        Gizmos.cuboid(box, GizmoStyle.strokeAndFill(color, 2f, Visuals.alpha(color, 0x30))).setAlwaysOnTop();
+    }
+
+    /** The target's hitbox at its real position followed through the queue, or null when no hold follows one. */
+    private AABB realTargetBox() {
+        if (!hasHoldTarget || holdTargetPosition == null || mc.level == null || !InboundGate.holding(this)) {
+            return null;
+        }
+        if (!(mc.level.getEntity(holdTargetId) instanceof LivingEntity target)) return null;
+        return target.getBoundingBox().move(holdTargetPosition.getBase().subtract(target.position()));
+    }
+
+    /**
+     * Whether the target's real position is too far for the server to take your hits: from your eyes, where your
+     * client says you are, to its box at the position followed through the queue.
+     */
+    private boolean targetOutOfServerReach() {
+        AABB box = realTargetBox();
+        if (box == null) return false;
+        double distance = Math.sqrt(box.distanceToSqr(mc.player.getEyePosition()));
+        AttackRange range = mc.player.entityAttackRange();
+        return KnockbackDelayMath.outOfServerReach(distance, range.effectiveMaxRange(mc.player), range.hitboxMargin());
     }
 
     /**
@@ -372,6 +469,10 @@ public final class KnockbackDelay extends Module {
     public static boolean startsHold(InboundPacketTask task, long now) {
         KnockbackDelay m = instance;
         if (m == null || !m.isEnabled() || task == null || mc.player == null || mc.level == null) return false;
+        // A task that waited in a hold runs when it is replayed: a hold it started would keep the rest of that queue
+        // waiting, so the world would never catch up between holds.
+        if (InboundGate.replaying()) return false;
+        if (KnockbackDelayMath.atHealthFloor(mc.player.getHealth(), m.releaseBelowHealth.get())) return false;
         if (m.knockback.is("Yours")) return m.startsOwnHold(task, now);
         if (!m.hasAttack) return false;
         if (!KnockbackDelayMath.withinAttackWindow(now, m.attackedAtNanos, true)) {
@@ -390,31 +491,31 @@ public final class KnockbackDelay extends Module {
         // Like Vape, the cooldown starts when a qualifying knockback arrives, even if the selected delay is zero.
         m.lastDelayedAtNanos = now;
         m.hasDelayed = true;
-        double delayMs = KnockbackDelayMath.effectiveDelayMs(KnockbackDelayMath.selectDelayMs(
-                m.groundedTicks.get(target.getId()), m.airDelay.get(), m.groundDelay.get()),
-                m.releaseWhenHittable.get(), Ping.ms());
+        double delayMs = KnockbackDelayMath.selectDelayMs(m.groundedTicks.get(target.getId()), m.airDelay.get(),
+                m.groundDelay.get());
         if (!(delayMs > 0)) return false;
         InboundGate.hold(m, now + KnockbackDelayMath.msToNanos(delayMs));
         if (!InboundGate.holding(m)) return false;
+        m.startFollowing(target);
+        m.queuedKnockbacks = 0;
         m.delayedHits++;
         m.showUnansweredHit(now, true); // the trigger is the answer to that hit
         return true;
     }
 
     /**
-     * Yours mode, as Vape describes it: your own knockback starts a hold when a valid target is in view, so you keep
-     * your place and can trade hits until the delay ends. The server takes your position from your client, so while
-     * the knockback waits you really are still in range, unlike the frozen opponent of Opponent's mode.
+     * Yours mode: your own knockback starts a hold when a valid target is in view, so you keep your place, and the
+     * opponent freezes on your screen as in Opponent's mode. The server takes your position from your client, so while
+     * the knockback waits you really are where you stand. The target followed for the release rules is the one in
+     * view.
      */
     private boolean startsOwnHold(InboundPacketTask task, long now) {
-        // A knockback that waited (behind Blink, or the one that ended a hold early) runs when it is replayed: holding
-        // it again would chain holds with velocities still waiting behind them.
-        if (InboundGate.replaying()) return false;
         Packet<?> packet = task.erebus$packet();
         if (packet == null || !isOwnKnockback(packet, mc.player.getId())) return false;
         if (!KnockbackDelayMath.cooldownElapsed(now, lastDelayedAtNanos, hasDelayed)) return false;
         if (KnockbackDelayMath.waterBlocked(waterCheck.get(), mc.player.isInLiquid())) return false;
-        if (!targetInView()) return false;
+        LivingEntity target = targetInView();
+        if (target == null) return false;
         if (!KnockbackDelayMath.chancePasses(chance.get(), ThreadLocalRandom.current().nextDouble())) return false;
         // Not cut at your hurt immunity: in a trade, where you both swing at once, your attack recharges about
         // 450 ms after their knockback reaches you, and a hold that ended sooner would end before you could hit back.
@@ -429,6 +530,8 @@ public final class KnockbackDelay extends Module {
         if (!(delayMs > 0)) return false;
         InboundGate.hold(this, now + KnockbackDelayMath.msToNanos(delayMs));
         if (!InboundGate.holding(this)) return false;
+        startFollowing(target);
+        queuedKnockbacks = 1; // the knockback that started it waits at the front of the queue
         delayedHits++;
         showUnansweredHit(now, false);
         return true;
@@ -461,6 +564,13 @@ public final class KnockbackDelay extends Module {
         lastCountedHit.clear();
         hasUnanswered = false;
         releaseAfterAttack = false;
+        forgetHoldTarget();
+    }
+
+    private void forgetHoldTarget() {
+        hasHoldTarget = false;
+        holdTargetPosition = null;
+        queuedKnockbacks = 0;
     }
 
     @Override
@@ -488,7 +598,15 @@ public final class KnockbackDelay extends Module {
         // An attack marked at its head that never reached its end (another mod cancelled it): its knockback has
         // already been applied, so the rest of the hold has nothing left to wait for.
         if (releaseAfterAttack) afterAttack();
-        if (InboundGate.holding(this) && waterCheck.get() && mc.player.isInLiquid()) InboundGate.release(this);
+        if (!InboundGate.holding(this)) {
+            forgetHoldTarget();
+            return;
+        }
+        if (waterCheck.get() && mc.player.isInLiquid()) {
+            InboundGate.release(this);
+        } else if (releaseOutOfRange.get() && targetOutOfServerReach()) {
+            InboundGate.release(this);
+        }
     }
 
     /** Counts each nearby living entity's grounded streak; entities that left range are forgotten. */
@@ -538,37 +656,32 @@ public final class KnockbackDelay extends Module {
         return false;
     }
 
-    /** Whether the packet, or a packet inside a bundle, is another entity hurting you or your own knockback. */
-    private static boolean isHitOnYou(Packet<?> packet, int yourId) {
-        if (packet instanceof ClientboundBundlePacket bundle) {
-            for (Packet<?> sub : bundle.subPackets()) {
-                if (isHitOnYou(sub, yourId)) return true;
-            }
-            return false;
-        }
-        if (packet instanceof ClientboundDamageEventPacket damage) {
-            return KnockbackDelayMath.isHitOnYou(damage.entityId(), damage.sourceCauseId(), yourId);
-        }
-        return packet instanceof ClientboundSetEntityMotionPacket motion && isOwnKnockback(motion, yourId);
-    }
-
     private static boolean isOwnKnockback(ClientboundSetEntityMotionPacket motion, int yourId) {
         return motion.getId() == yourId && KnockbackDelayMath.nonZeroMotion(motion.getMovement().lengthSqr());
     }
 
-    /** Whether a visible valid target is under the crosshair, or inside the 90-degree field of view and 5 blocks. */
-    private static boolean targetInView() {
+    /**
+     * A visible valid target under the crosshair, or else the one nearest the crosshair inside the 90-degree field of
+     * view and 5 blocks; null when there is none.
+     */
+    private static LivingEntity targetInView() {
         HitResult hit = Crosshair.current();
         if (hit instanceof EntityHitResult entityHit && entityHit.getEntity() instanceof LivingEntity le
                 && validTarget(le) && nearCrosshair(le)) {
-            return true;
+            return le;
         }
+        LivingEntity best = null;
+        double bestAngle = Double.MAX_VALUE;
         for (Entity entity : mc.level.entitiesForRendering()) {
             if (entity instanceof LivingEntity le && validTarget(le) && nearCrosshair(le) && Targets.visible(le)) {
-                return true;
+                double angle = Targets.angleTo(le);
+                if (angle < bestAngle) {
+                    bestAngle = angle;
+                    best = le;
+                }
             }
         }
-        return false;
+        return best;
     }
 
     private static boolean isYourHitOn(ClientboundDamageEventPacket damage, int targetId, int yourId) {

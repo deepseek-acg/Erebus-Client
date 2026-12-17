@@ -63,7 +63,8 @@ public final class InboundGate {
         if (queued) {
             queuedFor = conn;
             queuedPlayer = mc.player;
-            // Replays the queue at once, this task included, when it is another hit on you.
+            // Replays the queue at once, this task included, when it ends the hold (low health, the knockback limit,
+            // the target dying or leaving).
             if (knockbackHeld) KnockbackDelay.queuedDuringHold(task);
         }
         return queued;

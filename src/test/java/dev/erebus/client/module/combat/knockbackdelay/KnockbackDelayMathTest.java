@@ -33,7 +33,8 @@ class KnockbackDelayMathTest {
         assertEquals(100, KnockbackDelayMath.selectDelayMs(3, 200, 100), 1e-9);
         assertEquals(0, KnockbackDelayMath.selectDelayMs(5, 200, -20), 1e-9);
         assertEquals(2500, KnockbackDelayMath.selectDelayMs(5, 200, 2500), 1e-9);
-        assertEquals(3000, KnockbackDelayMath.selectDelayMs(5, 200, 5000), 1e-9);
+        assertEquals(5000, KnockbackDelayMath.selectDelayMs(5, 200, 5000), 1e-9);
+        assertEquals(10000, KnockbackDelayMath.selectDelayMs(5, 200, 15000), 1e-9, "slider cap");
     }
 
     @Test
@@ -92,21 +93,8 @@ class KnockbackDelayMathTest {
         assertEquals(0, KnockbackDelayMath.msToNanos(-5));
         assertEquals(0, KnockbackDelayMath.msToNanos(Double.NaN));
         assertEquals(2_500_000_000L, KnockbackDelayMath.msToNanos(2500));
-        assertEquals(3_000_000_000L, KnockbackDelayMath.msToNanos(9000));
-    }
-
-    @Test
-    void holdEndsWhenTheTargetCanBeHurtAgain() {
-        // 500 ms immunity less the round trip.
-        assertEquals(380, KnockbackDelayMath.hittableAfterMs(120), 1e-9);
-        assertEquals(400, KnockbackDelayMath.hittableAfterMs(-1), 1e-9, "unknown ping");
-        assertEquals(400, KnockbackDelayMath.hittableAfterMs(Double.NaN), 1e-9, "unknown ping");
-        assertEquals(0, KnockbackDelayMath.hittableAfterMs(650), 1e-9, "never negative");
-        // With the option on, a long delay is cut there; a short one is kept.
-        assertEquals(380, KnockbackDelayMath.effectiveDelayMs(1500, true, 120), 1e-9);
-        assertEquals(250, KnockbackDelayMath.effectiveDelayMs(250, true, 120), 1e-9);
-        assertEquals(1500, KnockbackDelayMath.effectiveDelayMs(1500, false, 120), 1e-9);
-        assertEquals(3000, KnockbackDelayMath.effectiveDelayMs(9000, false, 120), 1e-9, "slider cap");
+        assertEquals(9_000_000_000L, KnockbackDelayMath.msToNanos(9000));
+        assertEquals(10_000_000_000L, KnockbackDelayMath.msToNanos(20000));
     }
 
     @Test
@@ -126,11 +114,27 @@ class KnockbackDelayMathTest {
     }
 
     @Test
-    void onlyAnotherEntityHurtingYouEndsAHold() {
-        assertTrue(KnockbackDelayMath.isHitOnYou(7, 12, 7), "an opponent hit you");
-        assertFalse(KnockbackDelayMath.isHitOnYou(7, -1, 7), "fall, fire or poison: no causing entity");
-        assertFalse(KnockbackDelayMath.isHitOnYou(7, 7, 7), "you hurt yourself");
-        assertFalse(KnockbackDelayMath.isHitOnYou(12, 7, 7), "your hit on someone else");
+    void aHoldEndsAtTheHealthFloor() {
+        assertTrue(KnockbackDelayMath.atHealthFloor(8, 8), "at the floor");
+        assertTrue(KnockbackDelayMath.atHealthFloor(3.5, 8));
+        assertFalse(KnockbackDelayMath.atHealthFloor(8.5, 8));
+        assertFalse(KnockbackDelayMath.atHealthFloor(0, 0), "a floor of zero is off");
+    }
+
+    @Test
+    void aHoldEndsAtTheKnockbackLimit() {
+        assertFalse(KnockbackDelayMath.atKnockbackLimit(3, 4));
+        assertTrue(KnockbackDelayMath.atKnockbackLimit(4, 4));
+        assertTrue(KnockbackDelayMath.atKnockbackLimit(1, 0), "a limit below one counts as one");
+        assertFalse(KnockbackDelayMath.atKnockbackLimit(0, 0));
+    }
+
+    @Test
+    void theServerAcceptsHitsUpToThreeBlocksPastTheWeaponsRange() {
+        // A sword: 3 blocks of range, 0.3 hitbox margin; the server takes up to 6.3, the hold ends past 5.8.
+        assertFalse(KnockbackDelayMath.outOfServerReach(5.8, 3.0, 0.3));
+        assertTrue(KnockbackDelayMath.outOfServerReach(5.81, 3.0, 0.3));
+        assertFalse(KnockbackDelayMath.outOfServerReach(Double.NaN, 3.0, 0.3), "unknown is never too far");
     }
 
     @Test
