@@ -50,11 +50,11 @@ public final class RangeSlider extends Widget {
             lo = shownLow.update(ui.dt);
             hi = shownHigh.update(ui.dt);
         }
-        int ty = y + height / 2 - 2;
-        ui.round(x, ty, width, 4, 2, ui.theme.track());
+        int ty = y + (height - 3) / 2;
+        ui.round(x, ty, width, 3, 2, ui.theme.track());
         int x1 = x + Math.round(width * lo);
         int x2 = x + Math.round(width * hi);
-        if (x2 - x1 > 2) ui.round(x1, ty, x2 - x1, 4, 2, ui.theme.accent());
+        if (x2 - x1 > 2) ui.round(x1, ty, x2 - x1, 3, 2, ui.theme.accent());
         int knob = hot ? 10 : 8;
         knob(ui, x1, knob);
         knob(ui, x2, knob);

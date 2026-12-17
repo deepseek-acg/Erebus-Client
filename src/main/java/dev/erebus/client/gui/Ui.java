@@ -171,6 +171,31 @@ public final class Ui {
         text(s, cx - width(s) / 2, y, color);
     }
 
+    /** Width of {@code s} drawn with {@code extra} units of space after every character but the last. */
+    private int widthSpaced(String s, int extra) {
+        int w = 0;
+        for (int i = 0; i < s.length(); i++) {
+            w += Text.width(String.valueOf(s.charAt(i)), false);
+            if (i < s.length() - 1) w += extra;
+        }
+        return w;
+    }
+
+    /**
+     * Letterspaced text: every character advanced a little, for the small uppercase labels and the brand. Returns
+     * the drawn width.
+     */
+    public int textSpaced(String s, int x, int y, int color, int extra) {
+        if (invisible(color)) return widthSpaced(s, extra);
+        int cx = x;
+        for (int i = 0; i < s.length(); i++) {
+            String ch = String.valueOf(s.charAt(i));
+            Text.draw(g, ch, cx, y, fade(color), false, theme.textShadow);
+            cx += Text.width(ch, false) + extra;
+        }
+        return cx - x - (s.isEmpty() ? 0 : extra);
+    }
+
     /** Draws text with each character colored along a gradient; kerning is kept by measuring prefixes. */
     public int gradientText(String s, int x, int y, int from, int to, boolean bold) {
         int n = Math.max(1, s.length() - 1);
@@ -314,6 +339,14 @@ public final class Ui {
         Render2D.roundRectBorder(g, x, y, w, h, r, fade(color));
     }
 
+    /**
+     * A warning sign: a filled triangle with an exclamation cut out, 9 tall and about 10 wide from (x, y), drawn from
+     * the UI font's warning glyph so its edges are anti-aliased like the rest of the text.
+     */
+    public void warningSign(int x, int y, int color) {
+        icon(Icon.WARNING, x, y, 9f, color);
+    }
+
     // ---------------------------------------------------------------- animation state
 
     private final java.util.Map<String, dev.erebus.client.util.Spring> springs = new java.util.HashMap<>();
@@ -329,5 +362,10 @@ public final class Ui {
     /** Theme radius scaled for small elements (buttons, inputs). */
     public int smallRadius() {
         return Math.max(0, Math.round(theme.radius * 0.6f));
+    }
+
+    /** Corner radius of cards and tall list rows: the theme's own radius, capped so big cards don't turn into pills. */
+    public int rowRadius() {
+        return Math.max(0, Math.min(6, theme.radius));
     }
 }

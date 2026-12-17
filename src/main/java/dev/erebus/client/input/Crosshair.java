@@ -43,6 +43,15 @@ public final class Crosshair {
 
     /** What the game's crosshair raycast would hit with the player looking at (yaw, pitch). */
     public static HitResult predict(float yaw, float pitch) {
+        return predict(yaw, pitch, null, null);
+    }
+
+    /**
+     * Like {@link #predict(float, float)}, with {@code mover} taken at {@code moverAt} instead of where it is now: for a
+     * view used a few ticks from now, by when a knocked-up opponent has left the block they stood on. A null box leaves
+     * the mover out altogether.
+     */
+    public static HitResult predict(float yaw, float pitch, net.minecraft.world.entity.Entity mover, AABB moverAt) {
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer p = mc.player;
         double blockRange = p.blockInteractionRange();
@@ -59,7 +68,19 @@ public final class Crosshair {
         }
         Vec3 end = eye.add(view.scale(g));
         AABB box = p.getBoundingBox().expandTowards(view.scale(g)).inflate(1.0);
-        EntityHitResult entity = ProjectileUtil.getEntityHitResult(p, eye, end, box, EntitySelector.CAN_BE_PICKED, h);
+        EntityHitResult entity = ProjectileUtil.getEntityHitResult(p, eye, end, box,
+                mover == null ? EntitySelector.CAN_BE_PICKED : EntitySelector.CAN_BE_PICKED.and(e -> e != mover), h);
+        if (mover != null && moverAt != null && mover.isAlive() && mover.isPickable()) {
+            // the mover at its predicted place, picked the way the game picks it: a box the eye is inside of is hit at
+            // the eye (a clip has no entry point from inside), everything else where the ray meets the box
+            AABB boxAt = moverAt.inflate(mover.getPickRadius());
+            java.util.Optional<Vec3> at = boxAt.clip(eye, end);
+            if (boxAt.contains(eye)) {
+                entity = new EntityHitResult(mover, eye);
+            } else if (at.isPresent() && (entity == null || at.get().distanceToSqr(eye) < entity.getLocation().distanceToSqr(eye))) {
+                entity = new EntityHitResult(mover, at.get());
+            }
+        }
         if (entity != null && entity.getLocation().distanceToSqr(eye) < blockDist) {
             return entity.getLocation().closerThan(eye, entityRange) ? entity : BlockHitResult.miss(entity.getLocation(), Direction.UP, BlockPos.containing(entity.getLocation()));
         }
@@ -117,6 +138,12 @@ public final class Crosshair {
      * that is about to be placed can't take away the last view of the anchor it has to detonate.
      */
     public static Aim solve(BlockPos pos, Direction face, AimPoint mode, double margin, double lift, BlockPos extraSolid) {
+        return solve(pos, face, mode, margin, lift, extraSolid, null, null);
+    }
+
+    /** Like {@link #solve(BlockPos, Direction, AimPoint, double, double, BlockPos)}, with {@code mover} taken at {@code moverAt}. */
+    public static Aim solve(BlockPos pos, Direction face, AimPoint mode, double margin, double lift, BlockPos extraSolid,
+                            net.minecraft.world.entity.Entity mover, AABB moverAt) {
         margin = Math.max(0.02, Math.min(0.45, margin));
         java.util.List<Aim> valid = mode == AimPoint.RANDOM ? new java.util.ArrayList<>() : null;
         Minecraft mc = Minecraft.getInstance();
@@ -168,7 +195,7 @@ public final class Crosshair {
                         // pull the view onto the nearest whole-yaw step the camera can reach from here
                         float qYaw = curYaw + quantize(Mth.wrapDegrees(yaw - curYaw));
                         float qPitch = Mth.clamp(curPitch + quantize(pitch - curPitch), -90f, 90f);
-                        HitResult hit = predict(qYaw, qPitch);
+                        HitResult hit = predict(qYaw, qPitch, mover, moverAt);
                         if (!hits(hit, pos, face == null ? null : d)) continue;
                         // the view the click would actually be made from, up to where it lands: a block that only
                         // grazes the last view would still take that click
@@ -204,6 +231,16 @@ public final class Crosshair {
      */
     public static Aim solveSpot(BlockPos base, BlockPos pointsOn, BlockPos clickBlock, Direction clickFace,
                                 net.minecraft.world.entity.Entity standing, AimPoint mode, double margin, double lift) {
+        return solveSpot(base, pointsOn, clickBlock, clickFace, standing, mode, margin, lift, null, null);
+    }
+
+    /**
+     * Like {@link #solveSpot(BlockPos, BlockPos, BlockPos, Direction, net.minecraft.world.entity.Entity, AimPoint, double,
+     * double)}, with check (1) made with {@code mover} at {@code moverAt}: the opponent where they'll be at the click.
+     */
+    public static Aim solveSpot(BlockPos base, BlockPos pointsOn, BlockPos clickBlock, Direction clickFace,
+                                net.minecraft.world.entity.Entity standing, AimPoint mode, double margin, double lift,
+                                net.minecraft.world.entity.Entity mover, AABB moverAt) {
         margin = Math.max(0.02, Math.min(0.45, margin));
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer p = mc.player;
@@ -236,8 +273,8 @@ public final class Crosshair {
                 float qYaw = curYaw + quantize(Mth.wrapDegrees(yaw - curYaw));
                 float qPitch = Mth.clamp(curPitch + quantize(pitch - curPitch), -90f, 90f);
                 Vec3 dir = Vec3.directionFromRotation(qPitch, qYaw);
-                // (1) what the crosshair would click right now
-                HitResult hit = predict(qYaw, qPitch);
+                // (1) what the crosshair would click at the click (the mover where it will be by then)
+                HitResult hit = predict(qYaw, qPitch, mover, moverAt);
                 if (standing != null ? !hits(hit, standing) : !hits(hit, clickBlock, clickFace)) continue;
                 // (2) what it would click with no entity in the way: the next placement from this same view
                 if (standing != null) {
@@ -261,6 +298,31 @@ public final class Crosshair {
         }
         if (valid != null) return valid.isEmpty() ? null : valid.get(java.util.concurrent.ThreadLocalRandom.current().nextInt(valid.size()));
         return best;
+    }
+
+    /**
+     * Whether a view already solved for this spot still lands it from where the eye is now, by the same checks as
+     * {@link #solveSpot}: (1) the standing crystal, or the click block and face; (2) with the crystal out of the way, the
+     * click block again; (3) a crystal on the base is met within entity reach. Keeps a view steady while strafing:
+     * re-solving every quarter block picks another point on the face, and the camera turns with it.
+     */
+    public static boolean lands(Aim aim, BlockPos base, BlockPos clickBlock, Direction clickFace,
+                                net.minecraft.world.entity.Entity standing) {
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer p = mc.player;
+        if (p == null || aim == null) return false;
+        Vec3 eye = p.getEyePosition(1f);
+        Vec3 dir = Vec3.directionFromRotation(aim.pitch(), aim.yaw());
+        HitResult hit = predict(aim.yaw(), aim.pitch());
+        if (standing != null ? !hits(hit, standing) : !hits(hit, clickBlock, clickFace)) return false;
+        if (standing != null) {
+            HitResult blocks = p.level().clip(new ClipContext(eye, eye.add(dir.scale(p.blockInteractionRange())),
+                    ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, p));
+            if (!hits(blocks, clickBlock, clickFace)) return false;
+        }
+        AABB crystal = new AABB(base.getX() - 0.5, base.getY() + 1, base.getZ() - 0.5, base.getX() + 1.5, base.getY() + 3, base.getZ() + 1.5);
+        if (crystal.contains(eye)) return true;
+        return crystal.clip(eye, eye.add(dir.scale(p.entityInteractionRange() - 0.05))).isPresent();
     }
 
     /** True if this hit is on {@code entity}. */

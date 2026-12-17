@@ -71,11 +71,11 @@ public final class XRay extends Module {
     private Level lastLevel;
 
     public XRay() {
-        super("X-Ray", "Shows only ores, spawners, storage and the blocks you pick, through everything else. Marks ores that are probably "
-                + "fakes on servers with anti-xray, and shades caves through the rock. Ported from Nyx.", Category.RENDER);
+        super("X-Ray", "Shows only ores, spawners, storage and the blocks you choose. It also dims likely fake ores on "
+                + "anti-xray servers and shades caves and fluids so you can see their layout.", Category.RENDER);
         group("Ores");
-        ores = add(new ModeSetting("Ores", "Which ores show: the ones of the dimension you're in (from the toggles below), or only the "
-                + "Extra blocks list.", "This dimension", "This dimension", "Extra list only"));
+        ores = add(new ModeSetting("Ores", "Which ores to show: the ones for your dimension based on the toggles below, "
+                + "or only the Extra blocks list.", "This dimension", "This dimension", "Extra list only"));
         diamond = ore("Diamond", true);
         emerald = ore("Emerald", true);
         gold = ore("Gold", true);
@@ -87,32 +87,32 @@ public final class XRay extends Module {
         debris = ore("Ancient debris", true);
         quartz = ore("Nether quartz", false);
         group("Other blocks");
-        extra = add(new TextSetting("Extra blocks", "More blocks to show, by id, separated by commas (\"spawner, minecraft:obsidian\").",
+        extra = add(new TextSetting("Extra blocks", "Extra blocks to show, as IDs separated by commas, like \"spawner, minecraft:obsidian\".",
                 "spawner, end_portal_frame", 512));
-        storage = add(new BoolSetting("Storage", "Chests, barrels, shulkers, ender chests, hoppers, furnaces, droppers, dispensers, brewing "
-                + "stands.", true));
-        playerBlocks = add(new BoolSetting("Player blocks", "Blocks only players place (Player Blocks' list: concrete, beacons, beds...).",
-                true));
-        bedrock = add(new BoolSetting("Bedrock", "For your bearings near the bottom of the world.", false));
-        hideFluids = add(new BoolSetting("Hide water and lava", "Don't draw fluids either (use the shading below to see where they are).", true));
-        fullbright = add(new BoolSetting("Fullbright", "Light everything up while X-Ray is on (ores deep underground are pitch black).", true));
+        storage = add(new BoolSetting("Storage", "Chests, barrels, shulkers, ender chests, hoppers, furnaces, droppers, dispensers and "
+                + "brewing stands.", true));
+        playerBlocks = add(new BoolSetting("Player blocks", "Blocks only players place, using Player Blocks' list (concrete, beacons, "
+                + "beds and more).", true));
+        bedrock = add(new BoolSetting("Bedrock", "Show bedrock to help you orient near the bottom of the world.", false));
+        hideFluids = add(new BoolSetting("Hide water and lava", "Don't draw fluids. Use the shading options below to see where "
+                + "they are.", true));
+        fullbright = add(new BoolSetting("Fullbright", "Light up the world while X-Ray is on, since deep ores are otherwise dark.", true));
         group("Anti-xray");
-        buried = add(new ModeSetting("Buried ores", "Ores with no air, water or lava next to them. Servers with anti-xray put fake ores in "
-                + "buried stone and only send real ones where they touch air, so these are probably fake there. Dim: darken them. "
-                + "Show: leave them.", "Dim", "Dim", "Show"));
-        outlineExposed = add(new BoolSetting("Outline exposed ores", "Outline ores that touch air (real even with anti-xray, and reachable "
-                + "from a cave) in their color.", true));
+        buried = add(new ModeSetting("Buried ores", "Ores not touching air, water or lava. Anti-xray servers often fill buried stone "
+                + "with fake ores, so these are likely fake. Dim darkens them. Show leaves them normal.", "Dim", "Dim", "Show"));
+        outlineExposed = add(new BoolSetting("Outline exposed ores", "Outline ores touching air, which are real even on anti-xray "
+                + "servers, in their ore color.", true));
         oreRange = add(new NumberSetting("Ore range", "How far around you ores are checked and outlined.", 32, 8, 64, 4).unit(" blocks"));
         group("Empty areas");
-        empty = add(new BoolSetting("Shade caves", "Shade empty space underground (caves, tunnels, other people's tunnels) so its shape "
-                + "shows through the rock.", true));
-        fluids = add(new BoolSetting("Shade lava and water", "Shade underground lava (orange) and water (blue).", true));
+        empty = add(new BoolSetting("Shade caves", "Shade empty underground space, including caves and tunnels, so the layout shows "
+                + "through rock.", true));
+        fluids = add(new BoolSetting("Shade lava and water", "Shade underground lava orange and water blue.", true));
         range = add(new NumberSetting("Range", "How far around you empty areas are shaded.", 32, 8, 96, 4).unit(" blocks"));
-        maxY = add(new NumberSetting("Max height", "Nothing above this Y is shaded (Overworld), so overhangs and the undersides of "
-                + "trees don't count as caves.", 60, -64, 320, 1));
+        maxY = add(new NumberSetting("Max height", "Nothing above this height is shaded, so overhangs and tree undersides are not "
+                + "counted as caves.", 60, -64, 320, 1));
         opacity = add(new NumberSetting("Opacity", "How strongly empty areas are shaded.", 40, 5, 160, 5));
-        maxShapes = add(new NumberSetting("Max shapes", "Most shapes drawn at once, nearest first. Lower it if your frame rate drops.", 2500,
-                200, 10000, 100));
+        maxShapes = add(new NumberSetting("Max shapes", "Maximum shapes drawn at once, nearest first. Lower this if your frame rate "
+                + "drops.", 2500, 200, 10000, 100));
     }
 
     private BoolSetting ore(String name, boolean on) {
@@ -196,6 +196,7 @@ public final class XRay extends Module {
         XRayState.enabled = true;
         addedNightVision = false;
         sections.clear();
+        seen.clear();
         queue.clear();
         queueIndex = 0;
         reload();
@@ -237,6 +238,7 @@ public final class XRay extends Module {
             XRayState.shown = buildShown();
             XRayState.hideFluids = hideFluids.get();
             sections.clear();
+            seen.clear();
             queue.clear();
             reload();
         }
@@ -266,6 +268,8 @@ public final class XRay extends Module {
     }
 
     private final Map<Long, Section> sections = new HashMap<>();
+    /** What was around each section when it was last scanned: unchanged ones are skipped. */
+    private final dev.erebus.client.util.ChunkStamps.Seen seen = new dev.erebus.client.util.ChunkStamps.Seen();
     private final List<long[]> queue = new ArrayList<>();
     private int queueIndex;
     private int exposedCount, buriedCount;
@@ -286,6 +290,8 @@ public final class XRay extends Module {
             Set<Long> keep = new HashSet<>();
             for (long[] q : queue) keep.add(key((int) q[0], (int) q[1], (int) q[2]));
             sections.keySet().retainAll(keep);
+            seen.retain(keep::contains);
+            seen.settings(dev.erebus.client.util.ChunkStamps.settingsHash(this, mc.level.dimension()));
             int ex = 0, bu = 0;
             for (Section s : sections.values()) {
                 ex += s.exposed.size();
@@ -294,12 +300,18 @@ public final class XRay extends Module {
             exposedCount = ex;
             buriedCount = bu;
         }
-        for (int n = 0; n < 6 && queueIndex < queue.size(); n++) {
+        // up to 6 sections scanned a tick; the ones nothing changed around are skipped, so a round goes much faster
+        for (int n = 0, looked = 0; n < 6 && looked < 64 && queueIndex < queue.size(); looked++) {
             long[] q = queue.get(queueIndex++);
-            Section s = scan((int) q[0], (int) q[1], (int) q[2]);
             long k = key((int) q[0], (int) q[1], (int) q[2]);
+            // a section's exposure reads the blocks over its borders, in the chunks around it
+            long stamp = dev.erebus.client.util.ChunkStamps.around(net.minecraft.world.level.ChunkPos.asLong((int) q[0], (int) q[2]), 1);
+            if (!seen.due(k, stamp)) continue;
+            n++;
+            Section s = scan((int) q[0], (int) q[1], (int) q[2]);
             if (s == null) sections.remove(k);
             else sections.put(k, s);
+            seen.scanned(k, stamp);
         }
     }
 
@@ -423,31 +435,35 @@ public final class XRay extends Module {
         Vec3 me = mc.player.position();
         double r2 = range.get() * range.get() * 1.5, or2 = oreRange.get() * oreRange.get();
         boolean dim = buried.is("Dim");
+        // the budget counts the nearest shapes whether in view or not, so turning doesn't change which are shown; the
+        // ones out of view just aren't built
         for (long[] q : queue) { // nearest sections first
             Section s = sections.get(key((int) q[0], (int) q[1], (int) q[2]));
             if (s == null) continue;
             if (outlineExposed.get()) for (Ore o : s.exposed) {
                 if (budget-- <= 0) return;
-                if (o.box.getCenter().distanceToSqr(me) > or2) continue;
+                if (o.box.getCenter().distanceToSqr(me) > or2 || !dev.erebus.client.render.Projection.visible(o.box)) continue;
                 Gizmos.cuboid(o.box.inflate(0.01), GizmoStyle.strokeAndFill(o.color, 1.5f, (0x30 << 24) | (o.color & 0xFFFFFF))).setAlwaysOnTop();
             }
             if (dim) for (AABB b : s.buried) {
                 if (budget-- <= 0) return;
-                if (b.getCenter().distanceToSqr(me) > or2) continue;
+                if (b.getCenter().distanceToSqr(me) > or2 || !dev.erebus.client.render.Projection.visible(b)) continue;
                 Gizmos.cuboid(b.inflate(0.005), GizmoStyle.strokeAndFill(0xA0101010, 1f, 0xB0101010));
             }
             if (empty.get()) for (AABB b : s.air) {
                 if (budget-- <= 0) return;
-                if (b.getCenter().distanceToSqr(me) > r2) continue;
+                if (b.getCenter().distanceToSqr(me) > r2 || !dev.erebus.client.render.Projection.visible(b)) continue;
                 Gizmos.cuboid(b, GizmoStyle.strokeAndFill(0x60A0E8FF, 1f, (alpha << 24) | 0x7FC8FF));
             }
             if (fluids.get()) {
                 for (AABB b : s.lava) {
                     if (budget-- <= 0) return;
+                    if (!dev.erebus.client.render.Projection.visible(b)) continue;
                     Gizmos.cuboid(b, GizmoStyle.strokeAndFill(0xC0FF6A00, 1f, (Math.min(255, alpha * 2) << 24) | 0xFF6A00));
                 }
                 for (AABB b : s.water) {
                     if (budget-- <= 0) return;
+                    if (!dev.erebus.client.render.Projection.visible(b)) continue;
                     Gizmos.cuboid(b, GizmoStyle.strokeAndFill(0x803060FF, 1f, (alpha << 24) | 0x3060FF));
                 }
             }

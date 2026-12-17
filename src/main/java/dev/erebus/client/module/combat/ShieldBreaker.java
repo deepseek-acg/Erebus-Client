@@ -2,6 +2,7 @@ package dev.erebus.client.module.combat;
 
 import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
+import dev.erebus.client.input.Jitter;
 import dev.erebus.client.input.MouseSim;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
@@ -50,16 +51,14 @@ public final class ShieldBreaker extends Module {
     private String why;
 
     public ShieldBreaker() {
-        super("Shield Breaker", "When the player you're aiming at raises a shield towards you, swaps to the axe in your hotbar, "
-                + "hits once to disable the shield for 5 seconds, and swaps back. Real hotbar and attack key presses.",
-                Category.COMBAT);
-        reaction = add(new RangeSetting("Reaction", "Random time between seeing the shield go up and starting the swap.", 60, 140,
+        super("Shield Breaker", "Swaps to an axe when the player you are aiming at raises a shield, hits once to disable "
+                + "it, and swaps back.", Category.COMBAT);
+        reaction = add(new RangeSetting("Reaction", "Reaction time between seeing the shield and starting the swap.", 60, 140,
                 0, 400, 5).unit(" ms"));
-        swapBack = add(new BoolSetting("Swap back", "Go back to the slot you had after the hit.", true));
-        backDelay = add(new NumberSetting("Swap back after", "Ticks after the hit before swapping back.", 2, 1, 10, 1).unit(" ticks")
-                .visibleWhen(swapBack::get));
-        onlyFacing = add(new BoolSetting("Only facing you", "Only when the shield faces you: a shield only blocks hits from in front.",
-                true));
+        swapBack = add(new BoolSetting("Swap back", "Return to your previous slot after the hit.", true));
+        backDelay = add(new NumberSetting("Swap back after", "Ticks after the hit before returning to your slot.", 2, 1, 10, 1)
+                .unit(" ticks").visibleWhen(swapBack::get));
+        onlyFacing = add(new BoolSetting("Only facing you", "Only break shields facing you.", true));
         instance = this;
     }
 
@@ -67,6 +66,11 @@ public final class ShieldBreaker extends Module {
     public static boolean busyWith(net.minecraft.world.entity.Entity e) {
         ShieldBreaker m = instance;
         return m != null && m.isEnabled() && m.stage != Stage.IDLE && m.target == e;
+    }
+
+    @Override
+    public String modernOnly() {
+        return "Shields need 1.9 or newer, so there is nothing to break on a 1.8 server.";
     }
 
     @Override
@@ -133,7 +137,7 @@ public final class ShieldBreaker extends Module {
                 why = "broke " + target.getName().getString() + "'s shield";
                 cooldownUntil = ticks + 20;
                 stage = Stage.HIT;
-                wait = backDelay.intValue();
+                wait = Jitter.ticks(backDelay.intValue());
             }
             case HIT -> {
                 if (--wait > 0) return;
@@ -149,6 +153,7 @@ public final class ShieldBreaker extends Module {
         HitResult hit = crosshair();
         if (!(hit instanceof EntityHitResult e) || !(e.getEntity() instanceof Player p) || p == mc.player) return;
         if (!blocking(p) || TriggerBot.spared(p) || p.isCreative()) return;
+        if (AutoStunSlam.handles(p)) return; // a stun slam is coming: its own axe hit breaks the shield
         int slot = findAxe();
         if (slot < 0) {
             why = "no axe in hotbar";
@@ -158,7 +163,7 @@ public final class ShieldBreaker extends Module {
         target = p;
         axeSlot = slot;
         double lo = reaction.low(), hi = reaction.high();
-        dueAt = System.nanoTime() + (long) ((lo + ThreadLocalRandom.current().nextDouble() * (hi - lo)) * 1e6);
+        dueAt = System.nanoTime() + Jitter.nanos((long) ((lo + ThreadLocalRandom.current().nextDouble() * (hi - lo)) * 1e6));
         stage = Stage.REACTING;
     }
 

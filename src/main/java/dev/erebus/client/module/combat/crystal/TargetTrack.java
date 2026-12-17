@@ -41,10 +41,19 @@ public final class TargetTrack {
     // the ground flag before the latest move: vanilla picks the move's horizontal drag from it
     private boolean groundBeforeMove;
     private float hpTotal;
+    private boolean inHole;
     private Protection protection;
     private int victimRtt;
 
     // hurt window, and our recent provisional actions to attribute observed hurts to
+    /**
+     * Ticks added to the end of every hurt window. Packets reach the server anywhere inside a tick and the round trip
+     * jitters, so the computed end is right only to about a tick: a break clicked on it landed inside the window about
+     * half the time, for the excess alone (half its damage). A tick late costs a tick; a tick early costs half the blast.
+     */
+    private static final int WINDOW_MARGIN = 1;
+    /** Ticks a hit has to be inside the hurt window by before it is counted as having done nothing. */
+    private static final int LANDED_SLACK = 2;
     private HurtWindow window = HurtWindow.NONE;
     private int lastInvulnerable = -1;
     private record Action(int clickTick, float f) {
@@ -60,9 +69,18 @@ public final class TargetTrack {
     // our hit
     private int hitTick = NEVER;
     private Vec3 preHitFeet;
+    // the last server sample on the ground after our hit and before the lift, and the walking the victim may have
+    // done between it and the knock (two moves at its speed: a player's position comes every second tick)
+    private Vec3 knockFrom;
+    private double knockSlack;
+    // the push of the keys they were walking with then, carried on through the flight
+    private double inputX, inputZ;
     private Vec3 priorVelocity;
     private int hitVictimRtt;
+    /** Our round trip (ticks) at the hit, for when its lift can first be expected back. */
+    private int hitOurRtt;
     private boolean liftObserved;
+    private int liftSeenAt = NEVER;
     private boolean seenAirborne;
     private boolean landed;
 
@@ -104,6 +122,7 @@ public final class TargetTrack {
         }
         onGround = e.onGround();
         hpTotal = e.getHealth() + e.getAbsorptionAmount();
+        inHole = PlaceRules.inHole(e.level(), serverFeet);
         victimRtt = victimPing(e);
 
         // fresh hurt: the window ends 10 server ticks after the event, which is as of about now − down; a click at C
@@ -118,15 +137,19 @@ public final class TargetTrack {
                 double receipt = a.clickTick() + lat.answer();
                 if (receipt >= now - 2 && receipt <= now + 1) f = a.f();
             }
-            window = new HurtWindow(now + 10 - (int) Math.round(lat.rtt()), f);
+            window = new HurtWindow(now + 10 + WINDOW_MARGIN - (int) Math.round(lat.rtt()), f);
         }
 
         updateResistanceGuess(now);
         protection = Protection.of(e, resistanceGuess, false);
 
+        if (hitTick != NEVER && !liftObserved && onGround && serverFeetTick == now && now - hitTick <= 40) knockFrom(true);
         if (hitTick != NEVER) {
             if (!liftObserved && now - hitTick <= 40
-                    && (serverVel.y > 0.05 || serverFeet.y > preHitFeet.y + 0.1)) liftObserved = true;
+                    && (serverVel.y > 0.05 || serverFeet.y > preHitFeet.y + 0.1)) {
+                liftObserved = true;
+                liftSeenAt = now;
+            }
             if (!onGround) seenAirborne = true;
             else if (seenAirborne) landed = true;
         }
@@ -163,16 +186,21 @@ public final class TargetTrack {
      * beats lastHurt), the lift prior. A hit a raised shield takes whole still starts a window, with lastHurt 0
      * (f is 0 after the block, MC LivingEntity.java:1182-1184, 1207-1209).
      */
-    public void ourHit(int tick, KnockbackPrior.Hit hit, float swordF, Latency lat) {
+    public Landed ourHit(int tick, KnockbackPrior.Hit hit, float swordF, Latency lat) {
         Protection p = protection != null ? protection : Protection.of(e, resistanceGuess, false);
         boolean fresh = window.freshAt(tick);
         boolean beats = !Float.isNaN(window.lastHurt()) && swordF > window.lastHurt();
+        // inside the window even a couple of ticks later (the window carries a tick of margin the other way, for
+        // damage): a player isn't moved at all then, a mob only by a hit that beats the last
+        boolean surelyInside = !window.freshAt(tick + LANDED_SLACK) && (e instanceof Player || !beats);
         boolean blocked = p.shieldBlocks(new Vec3(hit.attackerX(), serverFeet.y, hit.attackerZ()), serverFeet);
         KnockbackPrior.Applies kb = KnockbackPrior.applies(e instanceof Player, fresh, beats, blocked);
         provisional(tick, blocked ? 0f : swordF);
         boolean newLift = hitTick == NEVER || landed || onGround;
         hitTick = tick;
         hitVictimRtt = victimRtt;
+        hitOurRtt = Math.max(0, (int) Math.round(lat.rtt()));
+        knockFrom(onGround);
         if (kb.any()) {
             preHitFeet = serverFeet;
             Vec3 v0 = onGround ? Vec3.ZERO : serverVel;
@@ -186,7 +214,15 @@ public final class TargetTrack {
             seenAirborne = !onGround;
             landed = false;
         }
+        return blocked ? Landed.BLOCKED : surelyInside ? Landed.HURT_TIME : Landed.YES;
     }
+
+    /**
+     * What one of our hits did on the server. A player's raised shield that takes it whole, or their hurt time, leaves
+     * them as they were: no knockback reaches them ({@link KnockbackPrior#applies}), and inside the hurt time no damage
+     * either unless it beats the last.
+     */
+    public enum Landed { YES, BLOCKED, HURT_TIME }
 
     /** Our crystal break, sent at client tick {@code clickTick}, with the blast's f: the same window rule as a hit. */
     public void ourBlast(int clickTick, float f, Latency lat) {
@@ -194,7 +230,7 @@ public final class TargetTrack {
     }
 
     private void provisional(int clickTick, float f) {
-        if (window.freshAt(clickTick)) window = new HurtWindow(clickTick + 10, f);
+        if (window.freshAt(clickTick)) window = new HurtWindow(clickTick + 10 + WINDOW_MARGIN, f);
         else if (f > window.lastHurt()) window = new HurtWindow(window.freeClickTick(), f);
         actions.addLast(new Action(clickTick, f));
         while (actions.size() > 8) actions.removeFirst();
@@ -223,6 +259,11 @@ public final class TargetTrack {
     /** The ground flag from the last move packet. */
     public boolean onGround() {
         return onGround;
+    }
+
+    /** Whether the server position stands in a 1×1 hole ({@link PlaceRules#inHole}), as of this tick. */
+    public boolean inHole() {
+        return inHole;
     }
 
     /** Health + absorption. */
@@ -255,6 +296,20 @@ public final class TargetTrack {
         return !onGround && serverVel.y > 0.05;
     }
 
+    /**
+     * Whether waiting for the target's own body to leave a cell or a crystal's column can pay at all: a lift is carrying
+     * it off. {@link #liftLive} stays true for the whole hit window even when the hit never lifted them (netherite's
+     * knockback resistance, a shielded hit), so once the knock has had time to reach the server and the lift's first
+     * position update to reach us (our ping, theirs, and the server's update interval: two ticks' grace) a target still
+     * on the ground and never seen rising is standing there, not clearing.
+     */
+    public boolean clearing(int now) {
+        if (!liftLive(now)) return false;
+        if (liftObserved || !onGround) return true;
+        if (hitTick == NEVER || priorVelocity == null) return false;
+        return now - hitTick <= hitVictimRtt + hitOurRtt + 2;
+    }
+
     /** Client tick of our last hit on this target, {@link #NEVER} if none. */
     public int hitTick() {
         return hitTick;
@@ -265,9 +320,43 @@ public final class TargetTrack {
         return priorVelocity;
     }
 
-    /** Server feet when we hit. */
-    Vec3 preHitFeet() {
-        return preHitFeet;
+    /** The latest server sample as the knock's start, with the walk it shows (none off the ground). */
+    private void knockFrom(boolean walking) {
+        knockFrom = serverFeet;
+        double h = walking ? Math.sqrt(serverVel.x * serverVel.x + serverVel.z * serverVel.z) : 0;
+        double scale = h > Predictor.WALK_CAP ? Predictor.WALK_CAP / h : 1;
+        knockSlack = 2 * h * scale;
+        inputX = walking ? serverVel.x * scale / FlightModel.WALK_MOVE_PER_INPUT : 0;
+        inputZ = walking ? serverVel.z * scale / FlightModel.WALK_MOVE_PER_INPUT : 0;
+    }
+
+    /**
+     * Where the knock starts from: the last server sample on the ground since our hit, before the lift (the feet at the
+     * hit if none came). The victim walks on until the knockback reaches them, a strafe's quarter block a move.
+     */
+    Vec3 knockFrom() {
+        return knockFrom != null ? knockFrom : preHitFeet;
+    }
+
+    /** How far the victim may have walked between {@link #knockFrom} and the knock: two moves at its speed then. */
+    double knockSlack() {
+        return knockSlack;
+    }
+
+    /**
+     * The push on ordinary ground of the keys the victim was walking with at {@link #knockFrom}, read off its speed: a
+     * steady walk moves {@link FlightModel#WALK_MOVE_PER_INPUT} pushes a tick. The knock replaces their velocity, not their
+     * keys: a strafing player strafes on through the flight (the take-off tick at the full push, the air at a fifth, about
+     * a tenth of a block a move), which is enough to carry them into the cell beside them, or turns back (A and D
+     * spammed). Which they do isn't known, so a placement counts all of them ({@link CrystalEngine#extraBoxes}).
+     */
+    double inputX() {
+        return inputX;
+    }
+
+    /** See {@link #inputX}. */
+    double inputZ() {
+        return inputZ;
     }
 
     /** Victim round trip at the time of our hit. */
@@ -278,6 +367,14 @@ public final class TargetTrack {
     /** A rise was seen on the server after our hit. */
     boolean liftObserved() {
         return liftObserved;
+    }
+
+    /**
+     * The tick the server first showed our hit's lift (its first move up after the hit), {@link #NEVER} if it hasn't.
+     * Until then a prediction of the knock-up is the hit's prior alone.
+     */
+    public int liftSeenAt() {
+        return liftSeenAt;
     }
 
     /** On the ground again after being seen airborne since our hit. */

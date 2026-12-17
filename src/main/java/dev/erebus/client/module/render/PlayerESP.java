@@ -60,33 +60,33 @@ public final class PlayerESP extends Module {
     private static final int FIXED = 0xFFB46CFF;
 
     public PlayerESP() {
-        super("Player ESP", "Boxes, tracers and name tags on other players through walls, with health, distance, ping, held item, "
-                + "armor and totem pops. Ported from Nyx.", Category.RENDER);
+        super("Player ESP", "Draws boxes, tracers and name tags on other players through walls. Tags can show health, "
+                + "distance, ping, held item, armor and totem pops.", Category.RENDER);
         group("Players");
         box = add(new ModeSetting("Box", "Full box, just the corners, or none.", "Box", "Box", "Corners", "None"));
-        fill = add(new NumberSetting("Fill", "How opaque the box's fill is (0 = outline only).", 40, 0, 160, 5).visibleWhen(() -> box.is("Box")));
-        tracers = add(new BoolSetting("Tracers", "A line from your crosshair to each player.", true));
+        fill = add(new NumberSetting("Fill", "Opacity of the box fill. 0 leaves only the outline.", 40, 0, 160, 5).visibleWhen(() -> box.is("Box")));
+        tracers = add(new BoolSetting("Tracers", "Draw a line from your crosshair to each player.", true));
         lineWidth = add(new NumberSetting("Line width", "Thickness of boxes and tracers.", 2, 0.5, 5, 0.5));
-        colorMode = add(new ModeSetting("Color by", "Distance: red close, through orange and yellow, to green far. Health: red low to green "
-                + "full. Team: their name color. Fixed: one color.", "Distance", "Distance", "Health", "Team", "Fixed"));
+        colorMode = add(new ModeSetting("Color by", "Distance: red up close to green far away. Health: red low to green full. "
+                + "Team: each player's name color. Fixed: one color.", "Distance", "Distance", "Health", "Team", "Fixed"));
         color = add(new ColorSetting("Color", FIXED).visibleWhen(() -> colorMode.is("Fixed")));
-        range = add(new NumberSetting("Range", "Farthest player shown (blocks).", 512, 16, 2048, 16).unit(" blocks"));
-        showInvisible = add(new BoolSetting("Show invisible", "Also show players with Invisibility (marked on their tag).", true));
-        ignoreBots = add(new BoolSetting("Ignore bots", "Skip players missing from the tab list (NPCs and fake players).", false));
-        friends = add(new TextSetting("Friends", "Names shown in the friend color, separated by commas.", "", 256));
+        range = add(new NumberSetting("Range", "Farthest distance at which players are shown.", 512, 16, 2048, 16).unit(" blocks"));
+        showInvisible = add(new BoolSetting("Show invisible", "Also show invisible players, marked on their tag.", true));
+        ignoreBots = add(new BoolSetting("Ignore bots", "Skip players missing from the tab list, such as NPCs and fake players.", false));
+        friends = add(new TextSetting("Friends", "Names to show in the friend color, separated by commas.", "", 256).personal());
         friendColor = add(new ColorSetting("Friend color", 0xFF4ADE80));
         group("Name tags");
-        tags = add(new BoolSetting("Name tags", "A tag above each player, readable through walls at any distance.", true));
-        tagHealth = add(new BoolSetting("Health", "Health including absorption.", true).visibleWhen(tags::get));
+        tags = add(new BoolSetting("Name tags", "Draw a tag above each player that is readable through walls at any distance.", true));
+        tagHealth = add(new BoolSetting("Health", "Show health, including absorption.", true).visibleWhen(tags::get));
         tagDistance = add(new BoolSetting("Distance", true).visibleWhen(tags::get));
-        tagPing = add(new BoolSetting("Ping", "Their ping from the tab list.", false).visibleWhen(tags::get));
-        tagItem = add(new BoolSetting("Held item", "What's in their main hand (and a totem in their offhand).", true).visibleWhen(tags::get));
-        tagArmor = add(new BoolSetting("Armor", "How many armor pieces they wear, and if any is about to break.", true).visibleWhen(tags::get));
-        tagPops = add(new BoolSetting("Totem pops", "Totems they've popped this life.", true).visibleWhen(tags::get));
+        tagPing = add(new BoolSetting("Ping", "Show ping from the tab list.", false).visibleWhen(tags::get));
+        tagItem = add(new BoolSetting("Held item", "Show their main-hand item and an off-hand totem.", true).visibleWhen(tags::get));
+        tagArmor = add(new BoolSetting("Armor", "Show how many armor pieces they wear and warn when one is about to break.", true).visibleWhen(tags::get));
+        tagPops = add(new BoolSetting("Totem pops", "Show totems they have popped this life.", true).visibleWhen(tags::get));
         tagCoords = add(new BoolSetting("Coordinates", false).visibleWhen(tags::get));
-        tagRange = add(new NumberSetting("Tag range", "Only tag players this close (blocks); the boxes go farther.", 256, 8, 2048, 8)
-                .unit(" blocks").visibleWhen(tags::get));
-        addVisuals("A ring under each player that shows their health, and a burst when someone pops a totem.");
+        tagRange = add(new NumberSetting("Tag range", "Only show tags for players within this distance. Boxes and tracers still "
+                + "reach up to Range.", 256, 8, 2048, 8).unit(" blocks").visibleWhen(tags::get));
+        addVisuals("A ring under each player shows their health. A burst appears when someone pops a totem.");
         addTagSize();
     }
 

@@ -63,7 +63,7 @@ public final class Expr {
                 Parser p = new Parser(t);
                 Node n = p.expression(0);
                 p.skip();
-                if (p.at < t.length()) throw new IllegalArgumentException("unexpected '" + t.charAt(p.at) + "'");
+                if (p.at < t.length()) throw new IllegalArgumentException("Unexpected '" + t.charAt(p.at) + "'.");
                 e = new Expr(n, null);
             } catch (IllegalArgumentException ex) {
                 e = new Expr(new Num(0), ex.getMessage());
@@ -177,7 +177,11 @@ public final class Expr {
                     yield m;
                 }
                 case "abs" -> Math.abs(arg(a, 0));
-                case "round" -> Math.rint(arg(a, 0));
+                case "round" -> {
+                    double v = arg(a, 0);
+                    // half away from zero: round(2.5) is 3 and round(-2.5) is -3, the way people read it
+                    yield Math.copySign(Math.floor(Math.abs(v) + 0.5), v);
+                }
                 case "floor" -> Math.floor(arg(a, 0));
                 case "ceil" -> Math.ceil(arg(a, 0));
                 case "sqrt" -> Math.sqrt(Math.max(0, arg(a, 0)));
@@ -218,7 +222,7 @@ public final class Expr {
         }
 
         Node expression(int minPrec) {
-            if (++depth > MAX_DEPTH) throw new IllegalArgumentException("nested too deep");
+            if (++depth > MAX_DEPTH) throw new IllegalArgumentException("Too many nested brackets.");
             Node left = unary();
             while (true) {
                 skip();
@@ -237,20 +241,21 @@ public final class Expr {
 
         Node unary() {
             skip();
+            // unary minus binds looser than ^, as in maths: -3^2 is -(3^2), while 2^-3 still parses through expression()
             if (at < s.length() && s.charAt(at) == '-') {
                 at++;
-                return new Neg(unary());
+                return new Bin('-', new Num(0), expression(3));
             }
             if (at < s.length() && s.charAt(at) == '+') {
                 at++;
-                return unary();
+                return expression(3);
             }
             return primary();
         }
 
         Node primary() {
             skip();
-            if (at >= s.length()) throw new IllegalArgumentException("a value is missing at the end");
+            if (at >= s.length()) throw new IllegalArgumentException("Missing value at the end.");
             char c = s.charAt(at);
             if (c == '(') {
                 at++;
@@ -264,7 +269,7 @@ public final class Expr {
                 try {
                     return new Num(Double.parseDouble(s.substring(start, at)));
                 } catch (NumberFormatException ex) {
-                    throw new IllegalArgumentException("'" + s.substring(start, at) + "' isn't a number");
+                    throw new IllegalArgumentException("'" + s.substring(start, at) + "' is not a number.");
                 }
             }
             if (Character.isLetter(c) || c == '_' || c == '$') {
@@ -272,7 +277,7 @@ public final class Expr {
                 if (c == '$') at++; // $name is the same variable as name, for readability
                 while (at < s.length() && (Character.isLetterOrDigit(s.charAt(at)) || s.charAt(at) == '_')) at++;
                 String name = s.substring(start, at).replace("$", "").toLowerCase(Locale.ROOT);
-                if (name.isEmpty()) throw new IllegalArgumentException("a name is missing after $");
+                if (name.isEmpty()) throw new IllegalArgumentException("Missing variable name after $.");
                 skip();
                 if (at < s.length() && s.charAt(at) == '(') {
                     at++;
@@ -280,7 +285,7 @@ public final class Expr {
                 }
                 return new Ref(name);
             }
-            throw new IllegalArgumentException("unexpected '" + c + "'");
+            throw new IllegalArgumentException("Unexpected '" + c + "'.");
         }
 
         Node call(String name) {
@@ -295,15 +300,15 @@ public final class Expr {
                 skip();
                 if (at < s.length() && s.charAt(at) == '"') { // a text argument: on("Crystal Aura")
                     int end = s.indexOf('"', at + 1);
-                    if (end < 0) throw new IllegalArgumentException("a \" is missing");
+                    if (end < 0) throw new IllegalArgumentException("Missing closing quote.");
                     if (texts == null) texts = new ArrayList<>();
                     texts.add(s.substring(at + 1, end));
                     at = end + 1;
                 } else {
-                    if (texts != null) throw new IllegalArgumentException(name + "() takes only text");
+                    if (texts != null) throw new IllegalArgumentException(name + "() only accepts text.");
                     args.add(expression(0));
                 }
-                if (args.size() + (texts == null ? 0 : texts.size()) > 8) throw new IllegalArgumentException("too many arguments");
+                if (args.size() + (texts == null ? 0 : texts.size()) > 8) throw new IllegalArgumentException("Too many arguments.");
                 skip();
                 if (at < s.length() && s.charAt(at) == ',') {
                     at++;
@@ -312,14 +317,14 @@ public final class Expr {
                 expect(')');
                 break;
             }
-            if (texts != null && !args.isEmpty()) throw new IllegalArgumentException(name + "() takes only text");
-            if (texts == null && !KNOWN.contains(name)) throw new IllegalArgumentException("no function " + name + "()");
+            if (texts != null && !args.isEmpty()) throw new IllegalArgumentException(name + "() only accepts text.");
+            if (texts == null && !KNOWN.contains(name)) throw new IllegalArgumentException("Unknown function " + name + "().");
             return new Call(name, args, texts);
         }
 
         void expect(char c) {
             skip();
-            if (at >= s.length() || s.charAt(at) != c) throw new IllegalArgumentException("'" + c + "' is missing");
+            if (at >= s.length() || s.charAt(at) != c) throw new IllegalArgumentException("Missing '" + c + "'.");
             at++;
         }
     }

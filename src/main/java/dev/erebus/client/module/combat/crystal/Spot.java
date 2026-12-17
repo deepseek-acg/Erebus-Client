@@ -12,16 +12,19 @@ package dev.erebus.client.module.combat.crystal;
  * @param dealt          damage to the target
  * @param taken          damage to us
  * @param breakClickTick absolute client tick the break should be clicked (hurt timing included)
+ * @param clickTick      absolute client tick of the spot's first click (the block, the crystal, or the break of one
+ *                       standing): the target is taken where it will be then, for its view
  * @param score          design §3.4, in health points
  */
 public record Spot(net.minecraft.core.BlockPos base, Kind kind, TargetTrack target,
                    @org.jetbrains.annotations.Nullable net.minecraft.world.entity.boss.enderdragon.EndCrystal standing,
                    net.minecraft.core.BlockPos clickBlock, @org.jetbrains.annotations.Nullable net.minecraft.core.Direction clickFace,
                    @org.jetbrains.annotations.Nullable dev.erebus.client.input.Crosshair.Aim view,
-                   float dealt, float taken, boolean lethal, boolean pops, boolean kills, int breakClickTick, double score) {
+                   float dealt, float taken, boolean lethal, boolean pops, boolean kills, int breakClickTick, int clickTick,
+                   double score) {
     /** The same spot with this view. */
     public Spot withView(dev.erebus.client.input.Crosshair.Aim v) {
-        return new Spot(base, kind, target, standing, clickBlock, clickFace, v, dealt, taken, lethal, pops, kills, breakClickTick, score);
+        return new Spot(base, kind, target, standing, clickBlock, clickFace, v, dealt, taken, lethal, pops, kills, breakClickTick, clickTick, score);
     }
 
     /** Same base, kind and target. */

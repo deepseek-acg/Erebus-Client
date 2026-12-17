@@ -1,6 +1,9 @@
 package dev.erebus.client.mixin;
 
+import dev.erebus.client.module.combat.AutoMace;
+import dev.erebus.client.module.combat.HitFlick;
 import dev.erebus.client.module.combat.HitSelect;
+import dev.erebus.client.module.combat.SilentAura;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
@@ -21,8 +24,20 @@ public abstract class HitSelectMixin {
 
     @Inject(method = "startAttack", at = @At("HEAD"), cancellable = true)
     private void erebus$hitSelect(CallbackInfoReturnable<Boolean> cir) {
+        // Hit Select holds the player's own clicks. Auto Mace chose its smash already and tagged it (one click only):
+        // holding that one here would drop a hit the module counted, and the target in front would go unhit. Trigger
+        // Bot and the other modules still ask Hit Select themselves.
+        if (AutoMace.takeAttackBypass()) return;
+        // Silent Aura's activation click is held back unless its target is already under the crosshair and ready
+        if (SilentAura.suppressesManualAttack(hitResult)) {
+            cir.setReturnValue(false);
+            return;
+        }
         if (hitResult instanceof EntityHitResult e && !HitSelect.allows(e.getEntity(), true)) {
             cir.setReturnValue(false);
+            return;
         }
+        // Hit Flick takes an allowed click on a valid target and sends its own after the flick
+        if (HitFlick.interceptClick(hitResult)) cir.setReturnValue(false);
     }
 }

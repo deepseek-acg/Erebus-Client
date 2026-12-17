@@ -20,9 +20,18 @@ public final class DamageCalc {
 
     /** Full exposure, a fresh hit, no shield, no rays: an upper bound on {@link #estimate}'s damage. */
     public float bound(Vec3 center, Vec3 feet, Protection p, float hpTotal) {
+        return bound(center, feet, p, hpTotal, HurtWindow.NONE, 0);
+    }
+
+    /**
+     * Full exposure, no shield, no rays, with the hurt window as it stands for a click at {@code clickTick}: an upper bound
+     * on {@link #estimate}'s damage for that click. The window matters most right after a weapon hit, when every early
+     * break gives up the sword's f; a bound that ignored it would rate every spot as if it landed fresh.
+     */
+    public float bound(Vec3 center, Vec3 feet, Protection p, float hpTotal, HurtWindow w, int clickTick) {
         if (p.immune()) return 0;
         float f = BlastMath.difficulty(BlastMath.raw(feet.distanceTo(center), 1.0, BlastMath.CRYSTAL_POWER), p.difficulty());
-        return reduce(f, p);
+        return reduce(w.applied(f, clickTick), p);
     }
 
     /**

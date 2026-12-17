@@ -2,19 +2,26 @@ package dev.erebus.client.module.combat;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.erebus.client.input.Crosshair;
+import dev.erebus.client.debug.Debuggable;
+import dev.erebus.client.input.HeldView;
+import dev.erebus.client.debug.Trace;
 import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
+import dev.erebus.client.input.Jitter;
 import dev.erebus.client.input.MouseSim;
 import dev.erebus.client.mixin.KeyMappingAccess;
 import dev.erebus.client.mixin.MinecraftAccess;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
 import dev.erebus.client.module.WorldRender;
+import dev.erebus.client.module.combat.crystal.AimSettle;
 import dev.erebus.client.module.combat.crystal.BreakTiming;
 import dev.erebus.client.module.combat.crystal.CrystalEngine;
 import dev.erebus.client.module.combat.crystal.GhostTracker;
 import dev.erebus.client.module.combat.crystal.Kind;
 import dev.erebus.client.module.combat.crystal.KnockbackPrior;
+import dev.erebus.client.module.combat.crystal.HitBlock;
+import dev.erebus.client.module.combat.crystal.PearlBack;
 import dev.erebus.client.module.combat.crystal.PlaceRules;
 import dev.erebus.client.module.combat.crystal.Rating;
 import dev.erebus.client.module.combat.crystal.Reject;
@@ -22,6 +29,7 @@ import dev.erebus.client.module.combat.crystal.Rules;
 import dev.erebus.client.module.combat.crystal.SearchContext;
 import dev.erebus.client.module.combat.crystal.SearchResult;
 import dev.erebus.client.module.combat.crystal.Spot;
+import dev.erebus.client.module.combat.crystal.SpotSearch;
 import dev.erebus.client.module.combat.crystal.TargetTrack;
 import dev.erebus.client.module.combat.crystal.TurnModel;
 import dev.erebus.client.module.combat.crystal.ViewSolver;
@@ -70,6 +78,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.IntPredicate;
 import java.util.function.Predicate;
 
 /**
@@ -88,8 +97,10 @@ import java.util.function.Predicate;
  * the opponent's hurt time to run out. This class is the hands: the spot's cycle (block, crystal, break), the one
  * click gate every click goes through, the camera, the hotbar, the input lock, and "Remove on hit", which takes a
  * crystal we have just hit out of our own world so the next one can be placed without waiting for the server.
+ * With **Keep view** on, your screen stays on your own view while your player is turned for a spot
+ * ({@link HeldView}), and your player turns back onto it when the spot is let go of.
  */
-public final class CrystalAura extends Module {
+public final class CrystalAura extends Module implements Debuggable {
     private static final Logger LOG = LoggerFactory.getLogger("Erebus");
     /** One log line per event with -Derebus.crystalDebug=true, for checking the model against a live server. */
     private static final boolean DEBUG = Boolean.getBoolean("erebus.crystalDebug");
@@ -122,6 +133,7 @@ public final class CrystalAura extends Module {
     private final BoolSetting targetCreative;
     // damage
     private final NumberSetting minDamage;
+    private final NumberSetting holeMinDamage;
     private final NumberSetting maxSelfDamage;
     private final BoolSetting antiSuicide;
     private final NumberSetting safetyMargin;
@@ -156,10 +168,18 @@ public final class CrystalAura extends Module {
     private final RangeSetting turnSpeed;
     private final ModeSetting aimPoint;
     private final NumberSetting pull;
+    private final BoolSetting keepView;
     private final BoolSetting lookBack;
     // items
     private final BoolSetting preferOffhand;
     private final BoolSetting swapBack;
+    /** After it stops, go to the pearl slot instead of the player's, so the pearl is ready again. */
+    private final BoolSetting pearlBack;
+    /** How far the opponent must have moved since the hit before the pearl is worth going back to. */
+    private final NumberSetting pearlBackRange;
+    /** The opponent the pearl-back measure follows: from where a hit-up lands them, not where it found them. */
+    private LivingEntity backWho;
+    private final PearlBack back = new PearlBack();
     // render
     private final BoolSetting showTarget;
     private final ColorSetting baseColor;
@@ -170,7 +190,11 @@ public final class CrystalAura extends Module {
     private static final double SPOT_LIFT = 0.08;
     private static final int RECHECK_EVERY = 10;
     private static final int RESTORE_AFTER = 10;
+    /** Ticks after which a new engagement records the opponent again, instead of keeping the last hit's spot. */
+    private static final int BACK_REFRESH = 60;
     private static final int STAND_DOWN_TICKS = 60;
+    /** Ticks a spot is held while another module has the hands before it is given up (a holder that never lets go). */
+    private static final int HANDS_PAUSE_TICKS = 60;
     private static final int YIELD_PAUSE = 6;
     private static final int HURT_HOLD_MAX = 12;
     private static final int OBSIDIAN_WINDOW = 200;
@@ -189,6 +213,18 @@ public final class CrystalAura extends Module {
     private enum Cycle { NEED_BLOCK, BLOCK_SENT, EMPTY, PLACE_SENT, ARMED, BREAK_SENT }
 
     private final CrystalEngine engine = new CrystalEngine();
+    /** The terminal's recording of this module's decisions (off until asked for), and its counters. */
+    private final Trace trace = new Trace();
+    private int statBlasts;
+    private int statWasted;
+    private double statPredSum;
+    private double statActualSum;
+    private int statAttacks;
+    private int statUses;
+    /** Ticks between the break clicks of two blasts in a row that both hurt the opponent, and how often each came. */
+    private final java.util.TreeMap<Integer, Integer> statGaps = new java.util.TreeMap<>();
+    private int statLastHurtingBlast = -1;
+    private final java.util.Map<String, Integer> statDrops = new java.util.HashMap<>();
     private final ViewSolver views;
     private int ticks;
     private Mode mode = Mode.IDLE;
@@ -210,6 +246,8 @@ public final class CrystalAura extends Module {
     private int lastClickTick;
     private int lastPlaceTick = -1000;
     private int blockedTicks;
+    /** The turn (ticks to the spot's click) when the current blocked streak began: the longest the spot is held. */
+    private int blockedTurn;
     private int holdTicks;
     private int holdLeft;
     private EndCrystal armed;
@@ -246,6 +284,8 @@ public final class CrystalAura extends Module {
     private int sentTick = -1;
     private boolean removedLocally;
     private boolean breakAnswered;
+    /** The tick the next crystal's place click went out together with the break ({@link #placeWithBreak}), or -1. */
+    private int samePlaceTick = -1;
 
     // ---- our last obsidian click, until the server's word on it. Kept apart from the spot so a block confirmed
     // after the spot was let go of is still counted (the hit's one free block, Obsidian limit) ----
@@ -282,15 +322,19 @@ public final class CrystalAura extends Module {
     private boolean lookPending;
     private float startYaw;
     private float startPitch;
-    private float lastYaw = Float.NaN;
-    private float lastPitch = Float.NaN;
-    private int stillTicks;
+    /** Ticks the camera has held the spot's view, for the settle before a click. */
+    private final AimSettle aimSettle = new AimSettle();
+    /** Settle time with the sub-tick jitter, rolled once per settle ({@link AimSettle#epoch}). */
+    private final Jitter.Held settleRoll = new Jitter.Held();
+    private int settleAtTick = -1;
 
     // ---- idle ----
     private int idleTicks;
     private int cooldown;
     private int yieldTicks;
     private int pausedTicks;
+    /** Ticks another module has held the hands for while a spot is engaged; the spot is kept, not thrown away. */
+    private int handsPaused;
     private int searchWait;
 
     // ---- status ----
@@ -312,120 +356,132 @@ public final class CrystalAura extends Module {
     private int blastTick = -1;
 
     public CrystalAura() {
-        super("Crystal Aura", "Places and breaks end crystals on nearby opponents from one view per spot, timing breaks for their hurt "
-                + "time. Simulated mouse and key input only.", Category.COMBAT);
+        super("Crystal Aura", "Places and breaks end crystals on nearby opponents, timing breaks for their hurt time and "
+                + "aiming from one view per spot.", Category.COMBAT);
         group("Activation");
-        activation = add(new ModeSetting("Activation", "After a hit: for a moment after you hit someone with a weapon, at that opponent. "
-                + "Always: whenever there's a good spot. Hold key: only while a key is held.", "After a hit", "After a hit", "Always", "Hold key"));
-        holdKey = add(new KeybindSetting("Hold key", "Key to hold for it to run.", KeybindSetting.NONE).visibleWhen(() -> activation.is("Hold key")));
-        hitWindow = add(new NumberSetting("Hit window", "How long after your weapon hit it works on that opponent. 15 covers a knock-up "
-                + "and a second crystal timed for their hurt time.", 15, 3, 60, 1));
-        requireWeapon = add(new BoolSetting("Require weapon", "Only run while you hold a sword, axe, spear, trident, mace, pickaxe, an end crystal, a totem or nothing, "
-                + "so it never fires while you build or eat.", true));
-        waitForHit = add(new BoolSetting("Wait for your hit", "When you switch to a sword, axe, spear, trident or mace yourself, stop at once and leave "
-                + "the camera and hotbar to you until you hit someone with it, so drawing your weapon for a hit isn't fought by the aura's "
-                + "turn or its crystal slot. Ends early if you put the weapon away.", true));
-        pauseOnUse = add(new BoolSetting("Pause on use key", "Pause while you hold the use key yourself (placing, eating, blocking).", true));
-        yieldToMouse = add(new BoolSetting("Yield to mouse", "If you flick the mouse away from the spot, let go and give the camera back for a "
-                + "moment. Not while your hit's first crystal is going out.", true));
-        yieldAmount = add(new NumberSetting("Yield above", "How far (degrees) you have to flick the mouse away from where it's aiming, within a "
-                + "moment, for it to yield. Following the opponent, or flicking towards the spot, doesn't count.", 15, 3, 90, 1)
+        activation = add(new ModeSetting("Activation", "After a hit: run briefly on the opponent you hit. Always: run "
+                + "whenever a good spot exists. Hold key: run while the key is held.", "After a hit", "After a hit", "Always", "Hold key"));
+        holdKey = add(new KeybindSetting("Hold key", "Key to hold to activate Crystal Aura.", KeybindSetting.NONE).visibleWhen(() -> activation.is("Hold key")));
+        hitWindow = add(new NumberSetting("Hit window", "Ticks after a weapon hit to keep working on that opponent.", 15, 3, 60, 1));
+        requireWeapon = add(new BoolSetting("Require weapon", "Only run with a weapon, pickaxe, crystal, totem, or empty "
+                + "hand.", true));
+        waitForHit = add(new BoolSetting("Wait for your hit", "Pause when you switch to a weapon yourself until you land a hit "
+                + "with it.", true));
+        pauseOnUse = add(new BoolSetting("Pause on use key", "Pause while you hold the use key.", true));
+        yieldToMouse = add(new BoolSetting("Yield to mouse", "A quick mouse flick away from the spot releases it and gives "
+                + "the camera back.", true));
+        yieldAmount = add(new NumberSetting("Yield above", "How far you must flick the mouse away, in degrees, to release "
+                + "the spot.", 15, 3, 90, 1)
                 .visibleWhen(yieldToMouse::get));
 
         group("Targeting");
-        targetRange = add(new NumberSetting("Target range", "How far away (blocks) an opponent can be.", 8, 2, 12, 0.5));
-        priority = add(new ModeSetting("Priority", "Which opponent to go for when there are several (someone you just hit always comes first).",
+        targetRange = add(new NumberSetting("Target range", "Maximum distance to target an opponent, in blocks.", 8, 2, 12, 0.5));
+        priority = add(new ModeSetting("Priority", "Target order when several opponents are in range. The opponent you just "
+                + "hit always comes first.",
                 "Closest", "Closest", "Lowest health", "Most damage"));
         ignoreNaked = add(new BoolSetting("Ignore naked", "Skip players wearing no armor.", false));
-        ignoreNames = add(new TextSetting("Ignore names", "Players never to target, separated by commas.", "", 256));
-        targetMobs = add(new BoolSetting("Target mobs", "Also go for hostile mobs. Handy for trying settings out on a dummy.", false));
-        targetCreative = add(new BoolSetting("Target creative", "Also go for players in creative mode. Explosions can't hurt them, so they're "
-                + "rated as if they could be: crystals are still placed and detonated at them.", false));
+        ignoreNames = add(new TextSetting("Ignore names", "Players to never target, separated by commas.", "", 256).personal());
+        targetMobs = add(new BoolSetting("Target mobs", "Also target hostile mobs.", false));
+        targetCreative = add(new BoolSetting("Target creative", "Also target creative players. They cannot be hurt, so damage "
+                + "is estimated as if they could.", false));
 
         group("Damage");
-        minDamage = add(new NumberSetting("Min damage", "Least damage (half hearts) a spot must do, counting their armor and hurt time. A spot "
-                + "already in use is kept down to two-thirds of this.", 6, 0, 36, 0.5));
-        maxSelfDamage = add(new NumberSetting("Max self damage", "Most damage (half hearts) a crystal may do to you. At sword range, about 10–14 "
-                + "is needed in netherite on Hard.", 10, 0, 36, 0.5));
-        antiSuicide = add(new BoolSetting("Anti suicide", "Never place or break a crystal that could kill you or knock you into the void, "
-                + "checked again right before every break.", true));
-        safetyMargin = add(new NumberSetting("Safety margin", "Health (half hearts) to keep above the estimated damage.", 2, 0, 10, 0.5).visibleWhen(antiSuicide::get));
-        lethalOverride = add(new BoolSetting("Lethal override", "Take a spot that would kill or pop the opponent even if it's under Min damage.", true));
+        minDamage = add(new NumberSetting("Min damage", "Minimum damage in half hearts for a spot, counting armor and hurt "
+                + "time.", 6, 0, 36, 0.5));
+        holeMinDamage = add(new NumberSetting("Hole min damage", "Lower minimum damage in half hearts against a surrounded "
+                + "opponent during your knock-up.", 2, 0, 36, 0.5));
+        maxSelfDamage = add(new NumberSetting("Max self damage", "Maximum damage in half hearts a crystal may deal to you.",
+                10, 0, 36, 0.5));
+        antiSuicide = add(new BoolSetting("Anti suicide", "Never place or break a crystal that could kill you or knock you "
+                + "into the void.", true));
+        safetyMargin = add(new NumberSetting("Safety margin", "Extra health to keep above the estimated damage, in half hearts.",
+                2, 0, 10, 0.5).visibleWhen(antiSuicide::get));
+        lethalOverride = add(new BoolSetting("Lethal override", "Use a spot that would kill or pop the opponent even below Min "
+                + "damage.", true));
 
         group("Spot");
-        switchGain = add(new NumberSetting("Switch if better by", "Move to another spot only when it's this much better (damage, minus self "
-                + "damage and time). Never during your hit's knock-up.", 5, 0, 20, 0.5));
-        maxTurn = add(new NumberSetting("Max turn", "Skip new spots that need the camera to turn more than this (degrees) from where you look.", 75, 15, 180, 5));
-        obsidianMode = add(new ModeSetting("Place obsidian", "Never: only existing obsidian and bedrock. After a hit: one block for the "
-                + "opponent you just hit, and a block whenever no existing obsidian or bedrock gives a usable spot. When needed: also "
-                + "when a new block would do clearly better than the existing ones.", "After a hit", "Never", "After a hit", "When needed"));
-        obsidianLimit = add(new NumberSetting("Obsidian limit", "Most obsidian blocks per 10 seconds when placing on its own (the no-spot "
-                + "fallback and When needed). A hit's one block isn't counted.", 3, 1, 10, 1).visibleWhen(() -> !obsidianMode.is("Never")));
+        switchGain = add(new NumberSetting("Switch if better by", "Minimum damage advantage needed to move to a new spot.",
+                5, 0, 20, 0.5));
+        maxTurn = add(new NumberSetting("Max turn", "Skip spots that require turning more than this many degrees.", 75, 15, 180, 5));
+        obsidianMode = add(new ModeSetting("Place obsidian", "When to place obsidian. Never uses existing blocks only. After "
+                + "a hit places for your target and as a fallback. When needed also places when a new block is clearly better.", "After a hit", "Never", "After a hit", "When needed"));
+        obsidianLimit = add(new NumberSetting("Obsidian limit", "Maximum obsidian blocks placed per 10 seconds by automatic "
+                + "placement.", 3, 1, 10, 1).visibleWhen(() -> !obsidianMode.is("Never")));
 
         group("Breaking");
-        breakMode = add(new ModeSetting("Break", "Own: only crystals it placed. Any: also crystals already standing near the opponent, "
-                + "if breaking them is worth it and safe.", "Any", "Own", "Any"));
-        antiWeakness = add(new BoolSetting("Anti weakness", "With Weakness, switch to an item that can still break crystals (worked out from its damage).", true));
-        breakAttempts = add(new NumberSetting("Break attempts", "How many hits on one crystal before giving up on the spot.", 3, 1, 6, 1));
-        removeOnHit = add(new BoolSetting("Remove on hit", "Take a crystal out of your world as soon as your hit on it is sent, so the next one "
-                + "can be placed without waiting for the server (like crystal optimizer mods). Your game only; if the server didn't break "
-                + "it, it's put back.", true));
+        breakMode = add(new ModeSetting("Break", "Own: only break crystals it placed. Any: also break crystals already "
+                + "near the opponent.", "Any", "Own", "Any"));
+        antiWeakness = add(new BoolSetting("Anti weakness", "With Weakness, switch to an item that can still break crystals.", true));
+        breakAttempts = add(new NumberSetting("Break attempts", "Maximum hits on one crystal before giving up.", 3, 1, 6, 1));
+        removeOnHit = add(new BoolSetting("Remove on hit", "Remove a crystal from your client as soon as your hit is sent, so "
+                + "the next one can be placed without waiting. If the server does not break it, it comes back.", true));
 
         group("Timing");
-        speed = add(new ModeSetting("Speed", "How fast it crystals, all in one: sets Break reaction, Settle time, Wait out hurt time and "
-                + "Turn speed together. Gentle: unhurried, easiest on strict anticheats. Normal: the defaults. Fast: no break wait and "
-                + "quicker turns. Max: also breaks every crystal at once instead of holding it for the opponent's hurt time (more "
-                + "crystals, a little less damage each). Changing one of those settings by hand shows Custom. Bind Speed up key and "
-                + "Speed down key to step it in a fight.",
+        speed = add(new ModeSetting("Speed", "Sets break timing, settle time, hurt-time waiting and turn speed together. "
+                + "Gentle is the safest preset and Max is the fastest.",
                 "Normal", speedModes())).onChange(this::applySpeed);
-        speedUpKey = add(new KeybindSetting("Speed up key", "Key that steps Speed one preset faster while Crystal Aura is on: Gentle, "
-                + "Normal, Fast, Max. A hand-tuned Custom is left alone. Unbound by default.", KeybindSetting.NONE));
-        speedDownKey = add(new KeybindSetting("Speed down key", "Key that steps Speed one preset slower while Crystal Aura is on. "
-                + "A hand-tuned Custom is left alone. Unbound by default.", KeybindSetting.NONE));
-        breakReaction = add(new RangeSetting("Break reaction", "Ticks after a crystal appears before it's broken, picked at random in this "
-                + "range each time.", 0, 1, 0, 10, 1).unit(" ticks").legacy("break_delay", "break_delay")).onChange(v -> speedEdited());
-        settleTicks = add(new NumberSetting("Settle time", "Ticks the camera must be still on the target before a click after turning. 0 clicks "
-                + "as soon as the crosshair is on it; 1 is gentler on strict anticheats (NoCheatPlus).", 0, 0, 5, 1)).onChange(v -> speedEdited());
-        waitOutHurt = add(new BoolSetting("Wait out hurt time", "Hold a crystal's break until the opponent's hurt time is over when breaking "
-                + "sooner would do much less (double pops). Off breaks every crystal at once.", true)).onChange(v -> speedEdited());
+        speedUpKey = add(new KeybindSetting("Speed up key", "Key to step Speed one preset faster. Unbound by default.", KeybindSetting.NONE));
+        speedDownKey = add(new KeybindSetting("Speed down key", "Key to step Speed one preset slower. Unbound by default.", KeybindSetting.NONE));
+        breakReaction = add(new RangeSetting("Break reaction", "Ticks after a crystal appears before breaking it, chosen from "
+                + "this range.", 0, 1, 0, 10, 1).unit(" ticks").legacy("break_delay", "break_delay")).onChange(v -> speedEdited());
+        settleTicks = add(new NumberSetting("Settle time", "Ticks the camera must settle on the spot before clicking. 0 clicks "
+                + "as soon as the crosshair is on it.", 0, 0, 5, 0))
+                .onChange(v -> speedEdited());
+        waitOutHurt = add(new BoolSetting("Wait out hurt time", "Hold a break until the opponent's hurt time ends when breaking "
+                + "sooner would do much less damage.", true)).onChange(v -> speedEdited());
 
         group("Camera");
-        turnSpeed = add(new RangeSetting("Turn speed", "How fast the camera turns, in degrees per second: it starts at the high end and "
-                + "eases down to the low end as it lines up, so the last degrees don't crawl.", 200, 1800, 5, 3000, 5)
+        turnSpeed = add(new RangeSetting("Turn speed", "Camera turn speed in degrees per second, from low to high end.",
+                200, 1800, 5, 3000, 5)
                 .unit("°/s").logScale().legacy("min_speed", "max_speed")).onChange(v -> speedEdited());
-        aimPoint = add(new ModeSetting("Aim point", "Where on the block or crystal to aim. Nearest: the smallest turn. Center: the middle. "
-                + "Random: anywhere that works.", "Nearest", "Nearest", "Center", "Random"));
-        pull = add(new NumberSetting("Pull", "How strongly the camera is pulled to the spot. Low is a weak pull you can steer "
-                + "through; 100 is a full-speed turn, essentially direct control. The settle before a click is held still "
-                + "so the click lands.", 100, 5, 100, 1).unit("%"));
-        lookBack = add(new BoolSetting("Look back", "Turn back to where you were looking half a second after it stops. Moving the mouse cancels it.", false));
+        aimPoint = add(new ModeSetting("Aim point", "Where to aim on the block or crystal: nearest point, center, or random.", "Nearest", "Nearest", "Center", "Random"));
+        pull = add(new NumberSetting("Pull", "Strength of the camera pull toward the spot, in percent.", 100, 5, 100, 1).unit("%"));
+        keepView = add(new BoolSetting("Keep view", "Keep your screen on your view while the aura turns your player, then "
+                + "ease back when it releases. Your keys follow your view.", false));
+        lookBack = add(new BoolSetting("Look back", "Turn back to where you looked half a second after stopping. Moving the "
+                + "mouse cancels it.", false)
+                .visibleWhen(() -> !keepView.get()));
 
         group("Items");
-        preferOffhand = add(new BoolSetting("Prefer offhand", "With crystals in your offhand, place them without switching away from your weapon.", true));
-        swapBack = add(new BoolSetting("Swap back", "Go back to your hotbar slot half a second after it stops.", true));
+        preferOffhand = add(new BoolSetting("Prefer offhand", "Place crystals from your offhand without switching away from your weapon.", true));
+        swapBack = add(new BoolSetting("Swap back", "Return to your hotbar slot half a second after stopping.", true));
+        pearlBack = add(new BoolSetting("Switch back to pearl", "After stopping, switch to your pearl slot if the opponent has "
+                + "moved far enough away from the blast and from you.", false));
+        pearlBackRange = add(new NumberSetting("Pearl back beyond", "Distance in blocks before switching back to your pearl slot. 0 "
+                + "always switches.", 5, 0, 16, 0.5)
+                .unit(" blocks").visibleWhen(pearlBack::get));
 
         group("Render");
-        showTarget = add(new BoolSetting("Show target", "Outline the spot it's working on.", true));
+        showTarget = add(new BoolSetting("Show target", "Outline the spot it is working on.", true));
         baseColor = add(new ColorSetting("Crystal color", 0xFFB46BFF).visibleWhen(showTarget::get));
         obsidianColor = add(new ColorSetting("Obsidian color", 0xFF6B8CFF).visibleWhen(showTarget::get));
-        addVisuals("Shows the crystal spot it's locked on (with the crystal's reach and blast radius), the obsidian it's placing, the "
-                + "opponent it's for and the damage the spot should do.");
+        addVisuals("Shows the active spot with its reach and blast radius, placed obsidian, the target, and expected damage.");
         addTagSize();
 
         // a block view is solved only for the few best candidates of a search, and only on the game thread
-        views = (base, click, face, standing) -> {
+        views = (base, click, face, standing, target, clickTick) -> {
             solves++;
             boolean onBase = standing != null || PlaceRules.isBase(mc.level.getBlockState(base));
-            Crosshair.Aim a = Crosshair.solveSpot(base, onBase ? base : click, click, face, standing, aimMode(), EDGE_MARGIN, SPOT_LIFT);
+            // the opponent is judged where they'll be at the click: standing on the spot now (the block under them, a
+            // hit crystal's best) doesn't hide it from a view used once the knock-up has carried them off it. A click
+            // going out now or next tick meets them where they really are.
+            boolean later = target != null && clickTick > ticks + 1;
+            Entity mover = later ? target.entity() : null;
+            AABB moverAt = later ? engine.predict(target, clickTick).box() : null;
+            Crosshair.Aim a = Crosshair.solveSpot(base, onBase ? base : click, click, face, standing, aimMode(), EDGE_MARGIN, SPOT_LIFT,
+                    mover, moverAt);
             if (a == null && !onBase && standing == null) {
                 // a new block on the floor at your feet: the view down to its support passes under where the crystal will
                 // sit, so no one view clicks both. The block gets its own view; the crystal's is solved once the block is
                 // there (toEmpty marks the view for a re-solve). Without this, obsidian was never offered on flat ground.
-                a = Crosshair.solve(click, face, aimMode(), EDGE_MARGIN);
+                a = Crosshair.solve(click, face, aimMode(), EDGE_MARGIN, 0, null, mover, moverAt);
             }
             return a;
         };
         instance = this;
+        if (DEBUG) SpotSearch.trace = line -> {
+            if (hitTarget != null && ticks - hitTick <= 15) LOG.info("[CA] t=" + ticks + " cand " + line);
+        };
         // there is one Crystal Aura: the mixins report to it through these
         CrystalEvents.sink = new CrystalEvents.Sink() {
             @Override
@@ -473,9 +529,18 @@ public final class CrystalAura extends Module {
     // =====================================================================================================
 
     @Override
+    public String modernOnly() {
+        return "A 1.8 server has no end crystals.";
+    }
+
+    @Override
     protected void onEnable() {
         Targets.singleplayerHint(this, targetMobs.get());
         reset();
+        // this world is the one the fresh state belongs to: a level left over from the last time it ran would make the
+        // first tick read a world change and reset again, throwing away a chained hit registered in between (Auto Hit
+        // Crystal and Auto Pearl switch it on and hit in the same tick, often after a pearl into another dimension)
+        seenLevel = mc.level;
     }
 
     // =====================================================================================================
@@ -498,6 +563,7 @@ public final class CrystalAura extends Module {
         if (!ca.haveCrystals()) return "no end crystals in your hotbar or offhand";
         if (!ca.isEnabled()) {
             ca.setEnabled(true, false);
+            if (!ca.isEnabled()) return "Crystal Aura is locked off"; // the legacy side keeps it off
             ca.borrowed = true;
         }
         ca.chainTarget = target;
@@ -533,12 +599,14 @@ public final class CrystalAura extends Module {
 
     /** Activation as it applies right now: a chained hit crystal runs as "After a hit". */
     private boolean act(String mode) {
-        return chainLive() ? "After a hit".equals(mode) : activation.is(mode);
+        // a borrowed aura (switched on for Auto Pearl's hit) runs as "After a hit" for the whole borrow, not just the
+        // chain window: otherwise a player whose Activation is Always keeps it controlling the fight afterwards
+        return chainLive() || borrowed ? "After a hit".equals(mode) : activation.is(mode);
     }
 
     @Override
-    public boolean savedEnabled() {
-        return isEnabled() && !borrowed;
+    protected boolean lent() {
+        return borrowed; // Auto Pearl's hit crystal: on for the hit window only, not the player's own on
     }
 
     /** Forget the fight: on enable, and when the world changes under it. */
@@ -557,8 +625,10 @@ public final class CrystalAura extends Module {
         obsidianTicks.clear();
         cooldown = 0;
         yieldTicks = 0;
+        searchWait = 0;
         idleTicks = 0;
         pausedTicks = 0;
+        handsPaused = 0;
         originalSlot = -1;
         ourSlot = -1;
         seenPicks = InputSim.pickCount();
@@ -568,8 +638,7 @@ public final class CrystalAura extends Module {
         standDownUntil = -1;
         standDownFrom = -1;
         lookPending = false;
-        lastYaw = Float.NaN;
-        stillTicks = 0;
+        aimSettle.reset();
         hitTarget = null;
         hitTick = -10_000;
         hitBreakSent = false;
@@ -583,6 +652,8 @@ public final class CrystalAura extends Module {
         ctx = null;
         ctxTick = -1;
         blastTick = -1;
+        backWho = null;
+        back.clear();
     }
 
     @Override
@@ -595,10 +666,14 @@ public final class CrystalAura extends Module {
             }
         }
         engine.ghosts.clear();
-        // the mouse goes back to the player even if another module took the hands over before this tick
-        if (MouseSim.active() && !MouseSim.returning() && (mode != Mode.IDLE || !InputLock.heldByOther(this))) MouseSim.stop();
+        // the mouse goes back to the player even if another module took the hands over before this tick, but a turn
+        // the holder is already making is theirs: an engaged spot can now be waiting out another module's hands
+        boolean ownTurn = view != null && MouseSim.aimingAt(view.yaw(), view.pitch());
+        if (MouseSim.active() && !MouseSim.returning() && (ownTurn || !InputLock.heldByOther(this))) MouseSim.stop();
+        releaseView(); // your player turns back onto your view
         if (mc.player != null && !InputLock.heldByOther(this)) {
-            if (swapBack.get() && originalSlot >= 0 && InputSim.selectedSlot() == ourSlot) InputSim.selectSlot(originalSlot);
+            int back = restoreTarget();
+            if (back >= 0) InputSim.selectSlot(back);
         }
         InputLock.release(this);
         mode = Mode.IDLE;
@@ -608,6 +683,12 @@ public final class CrystalAura extends Module {
         borrowed = false;
         chainTarget = null;
         chainUntil = -1;
+    }
+
+    /** Whether a hit with this puts a raised shield down for a while (an axe). */
+    private static boolean disablesShield(ItemStack s) {
+        net.minecraft.world.item.component.Weapon w = s.get(net.minecraft.core.component.DataComponents.WEAPON);
+        return w != null && w.disableBlockingForSeconds() > 0;
     }
 
     // =====================================================================================================
@@ -647,15 +728,27 @@ public final class CrystalAura extends Module {
                 if (spot.target().entity() == hitTarget && hitLive()) hitBreakSent = true;
                 LivingEntity who = spot.target().entity();
                 blastWho = who;
+                rememberOpponent(who); // the blast just went off: where it puts them down is the pearl's measure
                 blastPred = spot.dealt();
                 blastHpBefore = who.getHealth() + who.getAbsorptionAmount();
                 blastMaxDrop = 0;
                 blastTick = ticks;
             }
+            placeWithBreak(c);
             return;
         }
         if (pendingHit == null || target != pendingHitTarget || pendingHitTick != ticks) return;
         LivingEntity le = pendingHitTarget;
+        TargetTrack.Landed landed = engine.track(le).ourHit(ticks, pendingHit, pendingSwordF, engine.latency);
+        // A hit that left them as they were starts nothing: their shield took it whole, or it fell in their hurt time
+        // (a weak tap right after a blast, with the charge the break used up). No knockback reaches them either way, so
+        // there is no lift for a crystal to catch, only a crystal (and often obsidian) spent at someone standing there.
+        // An axe on a shield still counts: it puts the shield down, and the blast then lands.
+        if (landed == TargetTrack.Landed.HURT_TIME || landed == TargetTrack.Landed.BLOCKED && !disablesShield(handItem())) {
+            dbg("hit", "target", le.getName().getString(), "f", pendingSwordF, "ignored", landed);
+            pendingHit = null;
+            return;
+        }
         // another hit on the same lift is the same knock-up: it keeps the one free block it already had
         boolean sameLift = le == hitTarget && ticks - hitTick <= hitWindow.intValue() && !le.onGround();
         if (!sameLift) freeBlockUsed = false;
@@ -663,8 +756,8 @@ public final class CrystalAura extends Module {
         hitTarget = le;
         hitTick = ticks;
         hitBreakSent = false;
+        rememberOpponent(le); // where the knock-up puts them down is what the pearl back is measured from
         standDownUntil = -1; // your weapon hit: the crystal after it is the aura's again
-        engine.track(le).ourHit(ticks, pendingHit, pendingSwordF, engine.latency);
         dbg("hit", "target", le.getName().getString(), "sprint", pendingHit.sprintCharged(), "kb", pendingHit.knockbackLevel(),
                 "f", pendingSwordF);
         pendingHit = null;
@@ -709,6 +802,7 @@ public final class CrystalAura extends Module {
     public void onPreTick() {
         if (mc.player == null || mc.level == null || mc.gameMode == null) {
             if (mode != Mode.IDLE) MouseSim.stop(); // a turn left running would keep holding the camera on the next world
+            releaseView();
             mode = Mode.IDLE;
             spot = null;
             InputLock.release(this);
@@ -718,6 +812,7 @@ public final class CrystalAura extends Module {
         if (mc.level != seenLevel) { // another dimension or server: nothing from the old one applies (or is looked back to)
             if (seenLevel != null) {
                 if (mode != Mode.IDLE && !InputLock.heldByOther(this)) MouseSim.stop();
+                releaseView();
                 InputLock.release(this);
                 reset(); // the old world's entities are gone with it: nothing to put back
             }
@@ -726,23 +821,49 @@ public final class CrystalAura extends Module {
         pollSpeedKeys();
         long start = DEBUG ? System.nanoTime() : 0;
         engine.beginTick(++ticks);
+        observeSettle();
+        if (DEBUG && hitTarget != null && ticks - hitTick <= 15 && engine.existingTrack(hitTarget) != null) {
+            Vec3 f = engine.existingTrack(hitTarget).serverFeet();
+            dbg("pos", "server", String.format(Locale.ROOT, "%.2f,%.2f,%.2f", f.x, f.y, f.z), "ground", hitTarget.onGround());
+        }
         engine.latency.tpsFactor(20.0 / Math.max(1.0, engine.clock.tps()));
         watchWeaponDraw();
         ctx = null;
         ghostUpkeep();
         obsidianUpkeep();
         blastLog();
-        trackStillness();
+        watchLanding();
         if (ourSlot >= 0 && InputSim.selectedSlot() != ourSlot) {
             // the player picked another slot: the hand is theirs again, and what they had before the aura took it no
             // longer matters (Swap back would only undo their pick, Require weapon would judge the wrong item)
             ourSlot = -1;
             originalSlot = -1;
         }
-        if (mode != Mode.IDLE && InputLock.lost(this)) { // the player triggered something that took the hands over
-            dropLock();
+        if (mode != Mode.IDLE && !InputLock.tryClaim(this)) {
+            // another module has the hands for a moment (Auto Totem's swap, Anti D-Tap's totem, Auto Pot's heal):
+            // keep the spot and its clocks instead of throwing the engagement away with a cooldown. A hit's second
+            // crystal is due within a few ticks, and a fresh search after the wait is usually too late for it. Only
+            // a holder that never lets go costs the spot. The aura's own turn is stopped, but a turn the holder has
+            // retargeted is theirs.
+            if (view != null && MouseSim.aimingAt(view.yaw(), view.pitch())) MouseSim.stop();
+            releaseView(); // the screen is the holder's while it has the hands
+            info = "waiting: " + InputLock.holderName();
+            handsPaused++;
+            freezeClocks();
+            // a crystal of ours being seen through can't be broken while the hands are elsewhere: its budget waits too,
+            // so it isn't walked away from the tick the holder lets go
+            if (mode == Mode.FINISH) finishUntil++;
+            if (handsPaused > HANDS_PAUSE_TICKS) {
+                handsPaused = 0;
+                dropLock();
+                return;
+            }
+            updateLabel();
             return;
         }
+        handsPaused = 0;
+        // Keep view: the screen stays on the player's own view while the aura works the spot
+        if (mode != Mode.IDLE) holdView();
         if (mode == Mode.IDLE) {
             idle();
             // a spot found this tick is worked in this same tick: on a hit the turn is the whole race
@@ -778,6 +899,10 @@ public final class CrystalAura extends Module {
         if (!removeOnHitActive() || mc.player.isSpectator() || engine.clock.settling(ticks, engine.latency)) return;
         Entity e = mc.level.getEntity(pendingAttackId);
         if (!(e instanceof EndCrystal c) || c != armed || c.isRemoved()) return;
+        removeLocally(c);
+    }
+
+    private void removeLocally(EndCrystal c) {
         BlockPos base = c.blockPosition().below();
         engine.ghosts.removed(c.getId(), c.getUUID(), c.position(), base, ticks);
         // the reason the game's own remove packet uses
@@ -785,16 +910,37 @@ public final class CrystalAura extends Module {
         removedLocally = true;
     }
 
-    private boolean removeOnHitActive() {
-        return removeOnHit.get() && ticks >= removeOnHitSuspendedUntil;
+    /**
+     * The next crystal's place click, in the break's own tick. The game handles this tick's attack clicks before its
+     * use clicks, both against the crosshair it picked at the start of the tick: that pick lands on the crystal, so a
+     * place clicked in the same tick went to the crystal we had just broken, and the place had to wait a tick. That
+     * tick was the cycle's limit: a crystal every other tick at best (10 a second), and the break's answer on top of
+     * that with any ping. So, with Remove on hit, the crystal leaves our world the moment the attack has gone out, the
+     * crosshair is picked again (what the next frame would show anyway), and if it now lands on the base and the crystal
+     * fits there, use is clicked: the game handles it in this same key step. The server gets the break and then the
+     * place, in that order, and handles them in one go. Nothing is sent but the two clicks. Settle time 0 only: two
+     * clicks in one tick are what a gentler setting is meant to avoid.
+     */
+    private void placeWithBreak(EndCrystal c) {
+        samePlaceTick = -1;
+        if (spot == null || mode != Mode.ENGAGED || cycle != Cycle.BREAK_SENT || armed != c || c.isRemoved()) return;
+        if (settleTicks.intValue() > 0 || !removeOnHitActive() || mc.player.isSpectator() || engine.clock.settling(ticks, engine.latency)) return;
+        if (crystalSlot() != -1 || pending(mc.options.keyUse) || mc.gameMode.isDestroying()) return; // a swap would come a tick late
+        BlockPos base = spot.base();
+        if (!c.blockPosition().below().equals(base)) return;
+        removeLocally(c);
+        mc.gameRenderer.pick(1f);
+        if (!Crosshair.hits(mc.hitResult, base, null) || !PlaceRules.isBase(mc.level.getBlockState(base))
+                || !engine.crystalFitsNow(base, spot.target(), ticks)) return;
+        if (!InputSim.click(mc.options.keyUse)) return;
+        samePlaceTick = ticks;
+        lastPlaceTick = ticks;
+        statUses++;
+        dbg("click", "use", "cycle", "with break");
     }
 
-    private void trackStillness() {
-        float yaw = mc.player.getYRot(), pitch = mc.player.getXRot();
-        if (yaw == lastYaw && pitch == lastPitch) stillTicks++;
-        else stillTicks = 0;
-        lastYaw = yaw;
-        lastPitch = pitch;
+    private boolean removeOnHitActive() {
+        return removeOnHit.get() && ticks >= removeOnHitSuspendedUntil;
     }
 
     // =====================================================================================================
@@ -812,16 +958,21 @@ public final class CrystalAura extends Module {
         // no remove packet in time: the server kept it
         for (GhostTracker.Pending p : engine.ghosts.expired(ticks, engine.latency.timeout() + 2)) {
             if (mc.level.getEntity(p.id()) != null) continue; // standing again: the cycle breaks it again
-            if (!p.restoredOnce()) {
-                if (!restore(p)) abandon(p);
-            } else {
-                abandon(p); // the second time on one crystal: leave it hidden, and keep away from where it stands
+            switch (GhostTracker.expiry(p, crystalOn(p.base()) != null)) {
+                case ANSWERED -> { // a crystal stands there: the break landed. Not restored, not parked, no strike
+                    engine.ghosts.spawnedOn(p.base());
+                    dbg("ghost", "answered", p.id(), "base", p.base().toShortString());
+                }
+                case RESTORE -> {
+                    if (!restore(p)) abandon(p);
+                }
+                case ABANDON -> abandon(p); // the second time on one crystal: leave it hidden, and keep away from there
             }
         }
         if (removeOnHitActive() && engine.ghosts.strikes(ticks, 200) >= 3) {
             removeOnHitSuspendedUntil = ticks + 600;
             dbg("ghost", "suspend");
-            chat("Crystals kept coming back after breaking, so Remove on hit is paused for 30 s.");
+            chat("Crystals kept coming back after breaking. Remove on hit is paused for 30 seconds.");
         }
     }
 
@@ -880,10 +1031,12 @@ public final class CrystalAura extends Module {
         if (!InputLock.heldByOther(this)) {
             if (originalSlot >= 0 && idleTicks >= RESTORE_AFTER) {
                 boolean queued = false;
-                if (swapBack.get() && InputSim.selectedSlot() == ourSlot && InputLock.tryClaim(this)) {
-                    InputSim.selectSlot(originalSlot);
+                int back = restoreTarget();
+                if (back >= 0 && InputLock.tryClaim(this)) {
+                    // only a real press holds the search back a tick: the slot already in hand sends nothing
+                    queued = InputSim.selectedSlot() != back;
+                    InputSim.selectSlot(back);
                     InputLock.release(this);
-                    queued = true;
                 }
                 originalSlot = -1;
                 // the key is only handled later this tick: an engage now would read the old slot as the player's and
@@ -892,7 +1045,7 @@ public final class CrystalAura extends Module {
             }
             if (lookPending && idleTicks >= RESTORE_AFTER) {
                 lookPending = false;
-                if (lookBack.get()) {
+                if (!keepView.get() && lookBack.get()) {
                     MouseSim.returnTo(startYaw, startPitch, new MouseSim.Profile(turnSpeed.highFloat(), turnSpeed.lowFloat(), 30f, 0.05f, 0, 0, 1e9f));
                 }
             }
@@ -917,7 +1070,9 @@ public final class CrystalAura extends Module {
         if (dropWhy != null && ticks - dropTick < 20) info = "left the spot: " + dropWhy;
         if (removeOnHit.get() && ticks < removeOnHitSuspendedUntil) info = "remove on hit paused";
         if (--searchWait > 0) return;
-        searchWait = anyHitLive() ? 1 : 2;
+        // every tick: a spot can open the tick after a search found none, and on a hit the search is the whole race.
+        // The search itself is bounded (eight exact ratings, six view solves, a ray budget), so this doesn't run away.
+        searchWait = 1;
         if (!haveCrystals()) { // also when the offhand has some but no slot lets the use fall through to it
             info = "no crystals";
             return;
@@ -951,11 +1106,12 @@ public final class CrystalAura extends Module {
             String text = r.why() == null || r.why() == Reject.NONE ? "" : ": " + r.why().text;
             if (dropWhy != null && ticks - dropTick < 20) info = "left the spot: " + dropWhy;
             else info = (onHit ? "no spot on the hit" : "no good spot") + text;
+            if (onHit) dbg("nospot", "why", r.why(), "exact", r.exactRated());
             if (removeOnHit.get() && ticks < removeOnHitSuspendedUntil && !onHit) info = "remove on hit paused";
             return;
         }
         if (found.view() == null) found = found.withView(views.solve(found.base(), found.clickBlock(), found.clickFace(),
-                found.kind() == Kind.STANDING ? found.standing() : null));
+                found.kind() == Kind.STANDING ? found.standing() : null, found.target(), found.clickTick()));
         if (found.view() == null) {
             info = "no good spot: " + Reject.NO_VIEW.text;
             return;
@@ -980,10 +1136,19 @@ public final class CrystalAura extends Module {
 
     /** Takes a spot: the cycle starts where the spot's kind says. */
     private void engage(Spot s) {
+        // a new opponent (or a fight picked up again after a while): measure the pearl back from here unless a hit
+        // this past second already recorded where they stand (or come down)
+        LivingEntity who = s.target().entity();
+        if (backWho != who || !back.recent(ticks, BACK_REFRESH)) rememberOpponent(who);
         mode = Mode.ENGAGED;
+        holdView(); // from your view as it is now
         pausedTicks = 0;
+        handsPaused = 0;
         lastClickTick = ticks;
         lastSearch = ticks; // a spot just chosen isn't second-guessed until the next recheck
+        spotSince = ticks;
+        clickedForSpot = false;
+        lookedAgain = false;
         replan = false;
         setSpot(s);
         dbg("spot", "base", s.base().toShortString(), "kind", s.kind(), "dealt", s.dealt(), "taken", s.taken(),
@@ -993,6 +1158,7 @@ public final class CrystalAura extends Module {
     private void setSpot(Spot s) {
         spot = s;
         view = s.view();
+        aimSettle.reset();
         viewEye = mc.player.getEyePosition();
         viewDirty = false;
         offTargetSince = -1;
@@ -1000,6 +1166,7 @@ public final class CrystalAura extends Module {
         resolveFails = 0;
         blockFails = placeFails = breakTries = lostClicks = 0;
         blockedTicks = 0;
+        blockedTurn = 0;
         holdTicks = 0;
         holdLeft = 0;
         awaitingBlock = false;
@@ -1018,7 +1185,7 @@ public final class CrystalAura extends Module {
         armed = c;
         cycle = Cycle.ARMED;
         seenAt = ticks;
-        react = breakReaction.lowInt() + ThreadLocalRandom.current().nextInt(Math.max(0, breakReaction.highInt() - breakReaction.lowInt()) + 1);
+        react = Jitter.ticks(breakReaction.lowInt() + ThreadLocalRandom.current().nextInt(Math.max(0, breakReaction.highInt() - breakReaction.lowInt()) + 1));
         holdTicks = 0;
         breakTries = 0;
         lostClicks = 0;
@@ -1039,7 +1206,7 @@ public final class CrystalAura extends Module {
         if (s.kind() == k && s.standing() == standing) return s;
         BlockPos click = k == Kind.OBSIDIAN ? s.clickBlock() : s.base();
         return new Spot(s.base(), k, s.target(), k == Kind.STANDING ? standing : null, click, k == Kind.OBSIDIAN ? s.clickFace() : null,
-                s.view(), s.dealt(), s.taken(), s.lethal(), s.pops(), s.kills(), s.breakClickTick(), s.score());
+                s.view(), s.dealt(), s.taken(), s.lethal(), s.pops(), s.kills(), s.breakClickTick(), s.clickTick(), s.score());
     }
 
     // =====================================================================================================
@@ -1063,8 +1230,9 @@ public final class CrystalAura extends Module {
             release("opponent gone", 0);
             return;
         }
-        // not while a hit is live: following the opponent up is the player's aim, not a flick away from the spot
-        if (!finishing && yieldToMouse.get() && !MouseSim.returning() && !hitLive() && flickedAway(view != null ? view : Crosshair.viewTo(topOf(spot.base())))) {
+        // not while a hit's crystals are still going out: following the opponent up is the player's aim, not a flick
+        // away from the spot, and the follow-up crystal is due within a few ticks
+        if (!finishing && yieldToMouse.get() && !MouseSim.returning() && !hitWindowOpen() && flickedAway(view != null ? view : Crosshair.viewTo(topOf(spot.base())))) {
             yieldTicks = YIELD_PAUSE;
             info = "yielding to your mouse";
             release(null, 0);
@@ -1090,7 +1258,13 @@ public final class CrystalAura extends Module {
             if (r.ok()) {
                 Spot fresh = r.spot();
                 spot = new Spot(spot.base(), spot.kind(), spot.target(), spot.standing(), spot.clickBlock(), spot.clickFace(), view,
-                        fresh.dealt(), fresh.taken(), fresh.lethal(), fresh.pops(), fresh.kills(), fresh.breakClickTick(), fresh.score());
+                        fresh.dealt(), fresh.taken(), fresh.lethal(), fresh.pops(), fresh.kills(), fresh.breakClickTick(), fresh.clickTick(),
+                        fresh.score());
+            } else if (r.reject() == Reject.BLOCKED && blockedTicks > 0 && hitLive()) {
+                // waiting for the opponent to leave the cell or column, and their flight no longer clears it in time
+                // (a W-tap, a strafe back): let go now and look again, rather than wait out the whole hit window
+                release(Reject.BLOCKED.text, 10);
+                return;
             } else if (r.reject() != Reject.BLOCKED && r.reject() != Reject.NONE) { // a full column is the cycle's to wait out (EMPTY) or drop (NEED_BLOCK)
                 Reject j = r.reject();
                 boolean self = j == Reject.SELF_DAMAGE || j == Reject.COULD_KILL_YOU || j == Reject.VOID;
@@ -1098,13 +1272,24 @@ public final class CrystalAura extends Module {
                 return;
             }
         }
-        // now and then: a much better spot, but only between crystals and never in the hit's knock-up
-        if (!finishing && (cycle == Cycle.NEED_BLOCK || cycle == Cycle.EMPTY) && !awaitingBlock
-                && (replan || (!hitLive() && ticks - lastSearch >= RECHECK_EVERY))) {
+        // the server's first look at the knock-up: the spot was picked from the hit's prior, which a strafe, a W-tap or
+        // knockback resistance throws off. Once, before anything has been clicked for it, a clearly better spot may
+        // still be taken (the same Switch if better by rule).
+        boolean firstLook = !finishing && hitLive() && !clickedForSpot && !lookedAgain
+                && spot.target().liftSeenAt() != TargetTrack.NEVER && spot.target().liftSeenAt() > spotSince;
+        // now and then: a much better spot, but only between crystals and never in the hit's knock-up. Not while
+        // paused: a switch under an eat/use would keep resetting the pause release, and the first look must stay
+        // available for when the player can actually click again.
+        if (!finishing && !paused && (cycle == Cycle.NEED_BLOCK || cycle == Cycle.EMPTY) && !awaitingBlock
+                && (replan || firstLook || (!hitLive() && ticks - lastSearch >= RECHECK_EVERY))) {
+            if (firstLook) lookedAgain = true;
             if (trySwitch()) return;
         }
-        if (!finishing && !paused) {
-            // no click has gone out for a long while: the spot can't be worked, so drop it instead of turning at it forever
+        if (!finishing && !paused && offTargetSince < 0 && !awaitingBlock
+                && cycle != Cycle.BLOCK_SENT && cycle != Cycle.PLACE_SENT && cycle != Cycle.BREAK_SENT) {
+            // no click has gone out for a long while: the spot can't be worked, so drop it instead of turning at it
+            // forever. While the camera is still turning to it that clock doesn't run: a wide turn can take longer
+            // than the hit window at a low pull, and dropping the spot mid-turn is exactly the unresponsive case.
             int budget = hitLive() ? hitWindow.intValue() : Math.max(40, 6 * engine.latency.timeout());
             if (ticks - lastClickTick > budget) {
                 release("nothing to click", 20);
@@ -1114,10 +1299,10 @@ public final class CrystalAura extends Module {
         // not in BREAK_SENT: the crystal the view was solved on may already be out of our world (Remove on hit), and
         // the state it moves to re-solves next tick if it still needs to
         if (!paused && cycle != Cycle.BREAK_SENT
-                && (viewDirty || (viewEye != null && viewEye.distanceTo(mc.player.getEyePosition()) > 0.25))) {
+                && (viewDirty || (viewEye != null && viewEye.distanceTo(mc.player.getEyePosition()) > 0.25 && !viewLands()))) {
             Crosshair.Aim fresh = solveView();
             if (fresh != null) {
-                view = fresh;
+                takeView(fresh);
                 resolveFails = 0;
             } else if (++resolveFails >= 5) {
                 // five ticks in a row with no view from where we now stand: give up, but never on a crystal of ours
@@ -1129,7 +1314,29 @@ public final class CrystalAura extends Module {
         step(paused, mode == Mode.FINISH);
     }
 
+    /**
+     * Whether the spot's current view still lands its click from where the eye is now. A strafe moves the ray's start,
+     * and re-solving on every quarter block picks another point on the face (Nearest), turning the camera with it; a
+     * view that still lands is kept, so the yaw a D-strafe is measured from stays put. False without a view.
+     */
+    private boolean viewLands() {
+        if (view == null || spot == null) return false;
+        // the click the cycle will make next, exactly as solveView works it out
+        boolean block = cycle == Cycle.NEED_BLOCK || cycle == Cycle.BLOCK_SENT;
+        EndCrystal standing = null;
+        if (!block) {
+            standing = armed != null && !armed.isRemoved() && mc.level.getEntity(armed.getId()) == armed ? armed : crystalOn(spot.base());
+        }
+        BlockPos click = block ? spot.clickBlock() : spot.base();
+        net.minecraft.core.Direction face = block ? spot.clickFace() : null;
+        return Crosshair.lands(view, spot.base(), click, face, standing);
+    }
+
     private int lastSearch;
+    /** When the spot was taken, whether a click has gone out for it, and whether its one first-look recheck was made. */
+    private int spotSince;
+    private boolean clickedForSpot;
+    private boolean lookedAgain;
 
     /** A better spot, worth moving to. Also the new opponent's spot after a hit on someone else. */
     private boolean trySwitch() {
@@ -1152,7 +1359,7 @@ public final class CrystalAura extends Module {
             if (!better && !wasReplan) return false;
         }
         if (best.view() == null) best = best.withView(views.solve(best.base(), best.clickBlock(), best.clickFace(),
-                best.kind() == Kind.STANDING ? best.standing() : null));
+                best.kind() == Kind.STANDING ? best.standing() : null, best.target(), best.clickTick()));
         if (best.view() == null) return false;
         engage(best);
         return true;
@@ -1173,7 +1380,10 @@ public final class CrystalAura extends Module {
         verifiedState = null;
         if (st == null) {
             // some refusals come with no block update at all, only the prediction's rollback: stop waiting
-            if (ticks - obsT0 > 2 * engine.latency.timeout()) obsOpen = false;
+            if (ticks - obsT0 > 2 * engine.latency.timeout()) {
+                obsOpen = false;
+                if (!awaitingBlock) obsFree = false; // no crystal proof can follow; the next block starts clean
+            }
             return;
         }
         obsOpen = false;
@@ -1181,23 +1391,33 @@ public final class CrystalAura extends Module {
         if (st.is(Blocks.OBSIDIAN)) {
             engine.latency.sample(verifiedAt - obsT0);
             dbg("answer", "kind", "block", "ticks", verifiedAt - obsT0);
-            // a block is counted once the server has it: a refused click can't use up the hit's one block
-            if (obsFree) freeBlockUsed = true;
-            else obsidianTicks.addLast(ticks);
+            countBlock(); // a block is counted once the server has it: a refused click can't use up the hit's one block
             if (onSpot) {
                 awaitingBlock = false;
                 if (cycle == Cycle.BLOCK_SENT) toEmpty();
             }
             return;
         }
+        obsFree = false; // the server did not take this block, so it cannot be the hit's free block
         if (!onSpot) return;
         boolean early = awaitingBlock && cycle != Cycle.BLOCK_SENT;
         awaitingBlock = false;
-        if (early) { // we went ahead on the client's prediction and the server said no
-            release("server refused", lift() ? 10 : 40);
+        boolean serverBase = PlaceRules.isBase(st);
+        if (early) {
+            // The server did not take our obsidian, but its block is a base: the base was already there (a late update,
+            // bedrock, or a crystal standing on it). Use what the server has instead of dropping a working spot; the
+            // refused block must not be counted.
+            if (serverBase) {
+                if (cycle == Cycle.NEED_BLOCK) toEmpty(); // there is a base now: go on to the crystal
+                return;
+            }
+            release("server refused", lift() ? 10 : 40); // the server's block is not a base: a real refusal
             return;
         }
-        if (cycle == Cycle.BLOCK_SENT) blockRefused();
+        if (cycle == Cycle.BLOCK_SENT) {
+            if (serverBase) toEmpty(); // our block click was redundant; the server's base is usable
+            else blockRefused();
+        }
     }
 
     private boolean blockRefused() {
@@ -1207,6 +1427,55 @@ public final class CrystalAura extends Module {
         }
         cycle = Cycle.NEED_BLOCK;
         return false;
+    }
+
+    /** Counts a block the server has: once, for the hit's one free block, or for the rolling limit. */
+    private void countBlock() {
+        if (obsFree) freeBlockUsed = true;
+        else obsidianTicks.addLast(ticks);
+        obsFree = false;
+    }
+
+    /**
+     * A crystal standing on the spot's base is proof the server has the base, even when the block update we were waiting
+     * for was lost or late. Count the block as used (a refused click must not use up the hit's one free block, but this
+     * one clearly landed) and stop the wait, so a working spot is never let go of on the block timeout. The wait is
+     * cleared even when the block update was already given up on, or the crystal would still be released by the timeout.
+     */
+    private void blockProven() {
+        if (spot == null || obsPos == null || !obsPos.equals(spot.base())) return;
+        boolean waiting = awaitingBlock;
+        awaitingBlock = false;
+        if (!obsOpen) {
+            // the update was already given up on; the crystal proves the block landed, so count it conservatively
+            if (waiting) countBlock();
+            return;
+        }
+        obsOpen = false;
+        verifiedState = null;
+        countBlock();
+    }
+
+    /**
+     * A blocked cell, column or crystal box: whether to keep aiming at the spot while the opponent's own body fills it,
+     * or let it go. Only a click on one of the next few ticks that fits is worth holding for (see
+     * {@link SpotSearch#clearHorizon}): a lift carrying them off, or their own walk out of it by the tick the spot's
+     * click is due. A body standing there never fits, so the spot is let go of at once and another one worked instead,
+     * where a click will land. False when the spot was let go of.
+     */
+    private boolean holdBlocked(TargetTrack track, IntPredicate fitsAt) {
+        // the turn left when the streak began, captured once: a rating that succeeds meanwhile (a walking target the
+        // camera is still short of) moves the spot's click tick out with it, and would stretch the hold to the cap
+        if (blockedTicks == 0) blockedTurn = Math.max(0, spot.clickTick() - ticks);
+        int horizon = SpotSearch.clearHorizon(track.clearing(ticks), blockedTurn, engine.lagTicks(track));
+        boolean clears = SpotSearch.clearsWithin(horizon, fitsAt);
+        dbg("blocked", "n", blockedTicks + 1, "clears", clears, "horizon", horizon);
+        if (!clears || ++blockedTicks > horizon) {
+            release(Reject.BLOCKED.text, 20);
+            return false;
+        }
+        freezeClocks(); // a click is waiting on the body to clear; the horizon, not the no-click budget, ends it
+        return true;
     }
 
     /** One tick of the cycle: at most one click. */
@@ -1233,20 +1502,29 @@ public final class CrystalAura extends Module {
                     release("no obsidian", 0);
                     return;
                 }
-                if (PlaceRules.obsidianPlan(mc.level, spot.base()) == PlaceRules.BlockPlan.NONE
-                        || !engine.obsidianFitsNow(spot.base(), track, ticks, false)) {
+                if (PlaceRules.obsidianPlan(mc.level, spot.base()) == PlaceRules.BlockPlan.NONE) {
                     release(Reject.BLOCKED.text, 20);
                     return;
                 }
+                if (!engine.obsidianFitsNow(spot.base(), track, ticks, false)) {
+                    // the opponent's own body still in the cell (usually the spot under them): hold it only while a
+                    // lift or their own walk carries it out, already turned to it; anything else in it, or a body that
+                    // stays, is let go of at once
+                    if (!holdBlocked(track, k -> engine.obsidianFitsNow(spot.base(), track, ticks + k, false))) return;
+                    if (!paused) preAim();
+                    return;
+                }
+                blockedTicks = 0;
                 BlockPos click = spot.clickBlock();
                 net.minecraft.core.Direction face = spot.clickFace();
                 if (gate(mc.options.keyUse, hit -> Crosshair.hits(hit, click, face), slot == InputSim.selectedSlot() ? -1 : slot, paused)) {
                     blockT0 = ticks;
                     obsPos = spot.base();
                     obsT0 = ticks;
+                    boolean inFlight = obsOpen && obsFree; // a still-unanswered block, before this one opens
                     obsOpen = true;
                     verifiedState = null;
-                    obsFree = hitLive() && track.entity() == hitTarget && !freeBlockUsed;
+                    obsFree = HitBlock.free(hitWindowOpen(), track.entity() == hitTarget, freeBlockUsed, inFlight);
                     confident = engine.obsidianFitsNow(spot.base(), track, ticks, true);
                     cycle = Cycle.BLOCK_SENT;
                     t0 = ticks;
@@ -1267,12 +1545,14 @@ public final class CrystalAura extends Module {
                 }
             }
             case EMPTY -> {
+                EndCrystal c = crystalOn(spot.base());
+                // a crystal here is the server's word that the base exists: check it before the block timeout
+                if (c != null) blockProven();
                 if (awaitingBlock && ticks - blockT0 > timeout) { // no word on the block in time: as good as a refusal
                     awaitingBlock = false;
                     release("server refused", lift() ? 10 : 40);
                     return;
                 }
-                EndCrystal c = crystalOn(spot.base());
                 if (c != null) {
                     // one appearing soon after our own place click is ours, whatever the cycle thought of the click
                     if (ticks - lastPlaceTick <= 2 * timeout) own(c);
@@ -1293,11 +1573,13 @@ public final class CrystalAura extends Module {
                     return;
                 }
                 if (!engine.crystalFitsNow(spot.base(), track, ticks)) {
-                    // a knock-up carries the opponent out of the column within a few ticks, so when their body is the
-                    // only thing in it the wait is short; anything else in it gets the longer one
-                    boolean onlyThem = track.liftLive(ticks) && PlaceRules.crystalFits(mc.level, spot.base(), engine.entities(),
-                            track.entity(), engine.ghosts.phantoms(ticks));
-                    if (++blockedTicks > (onlyThem ? 5 : 10)) release(Reject.BLOCKED.text, 20);
+                    // the click goes out the tick the crystal's space is clear (its box, not only the block column): a
+                    // lift carries the opponent out in a few ticks, and their own walk only if it is going somewhere.
+                    // A body standing on the base never clears it, so the spot is let go of at once and another
+                    // obsidian worked instead.
+                    if (!holdBlocked(track, k -> engine.crystalFitsNow(spot.base(), track, ticks + k))) return;
+                    // turned to it while it waits, so the click goes out the tick the crystal's space is clear
+                    if (!paused) preAim();
                     return;
                 }
                 blockedTicks = 0;
@@ -1315,6 +1597,7 @@ public final class CrystalAura extends Module {
             }
             case PLACE_SENT -> {
                 EndCrystal c = crystalOn(spot.base());
+                if (c != null) blockProven(); // the crystal proves the base even if the block update never came back
                 if (c != null && restoredIds.contains(c.getId())) {
                     // one we put back ourselves (its ghost expired while we waited): the place got no answer yet
                     arm(c);
@@ -1363,6 +1646,13 @@ public final class CrystalAura extends Module {
                     return;
                 }
                 if (removedLocally) {
+                    if (samePlaceTick == t0 && !finishing) {
+                        // the next crystal's click went out with the break: wait for it like any place click
+                        samePlaceTick = -1;
+                        cycle = Cycle.PLACE_SENT;
+                        step(paused, false);
+                        return;
+                    }
                     afterBreak(paused, finishing);
                     return;
                 }
@@ -1402,9 +1692,15 @@ public final class CrystalAura extends Module {
             else toEmpty();
             return;
         }
-        if (ticks < seenAt + react) return;
+        if (ticks < seenAt + react) {
+            freezeClocks(); // the break is pending; the no-click budget must not take the spot meanwhile
+            return;
+        }
         Rules rules = context().rules();
-        if (!finishing) {
+        // A crystal being finished keeps the hurt-time hold too. The hit window usually closes while the second crystal
+        // of a hit is armed, and breaking it then put its blast inside the first one's hurt time, where it did nothing:
+        // the double pop was lost every time. An opponent who is gone has no hurt time worth waiting for.
+        if (!finishing || !targetGone(spot.target().entity())) {
             BreakTiming bt = engine.breakTiming(spot, context());
             pendingAttackF = bt.blast().f();
             if (bt.clickTick() > ticks && holdTicks < HURT_HOLD_MAX) {
@@ -1416,6 +1712,7 @@ public final class CrystalAura extends Module {
                 holdTicks++;
                 holdLeft = bt.clickTick() - ticks;
                 freezeClocks();
+                if (finishing) finishUntil++; // the hold is part of finishing it, not time running out on it
                 return;
             }
         }
@@ -1465,14 +1762,25 @@ public final class CrystalAura extends Module {
         boolean attack = key == mc.options.keyAttack;
         HitResult now = Crosshair.current(); // the same raycast as this tick's pick, which runs right after us
         if (!onTarget.test(now) || MouseSim.overshooting()) {
+            double off = view == null ? 0 : Math.hypot(Mth.wrapDegrees(view.yaw() - mc.player.getYRot()), view.pitch() - mc.player.getXRot());
+            if ((DEBUG || trace.on()) && view != null) dbg("aimwait", "off", String.format(Locale.ROOT, "%.1f", off), "over", MouseSim.overshooting());
+            if (view != null && off <= 1 && !MouseSim.overshooting()) {
+                // on the view, yet something else takes the click (the opponent landing in front of it, another
+                // crystal): another view of the spot from here, at once, instead of waiting out the turn budget
+                Crosshair.Aim fresh = solveView();
+                if (fresh != null) takeView(fresh);
+            }
             aim();
             return false;
         }
         offTargetSince = -1;
         resolvedOnce = false;
-        if (settleTicks.intValue() > 0 && stillTicks < settleTicks.intValue()) {
-            // just arrived: held here until it has been still long enough
-            MouseSim.aim(mc.player.getYRot(), mc.player.getXRot(), profile(), true, pull.get() / 100.0);
+        if (!aimSettle.ready(settleRoll.ticks(settleTicks.intValue(), aimSettle.epoch()))) {
+            // just arrived: hold the spot's own view (not wherever the camera happens to be) until it has settled
+            if (view != null) {
+                MouseSim.aim(view.yaw(), view.pitch(), profile(), true, pull.get() / 100.0);
+                freezeClocks(); // the click is pending on the settle, not missing
+            }
             return false;
         }
         if (actedTick == ticks) {
@@ -1485,7 +1793,10 @@ public final class CrystalAura extends Module {
             return false;
         }
         if (attack) {
-            if (((MinecraftAccess) mc).erebus$missTime() > 0) return false;
+            if (((MinecraftAccess) mc).erebus$missTime() > 0) {
+                freezeClocks(); // the break is waiting on the vanilla miss cooldown, not missing
+                return false;
+            }
             ItemStack hand = slot >= 0 ? mc.player.getInventory().getItem(slot) : mc.player.getMainHandItem();
             if (WeaponMath.spear(hand) || !WeaponMath.breaksCrystal(hand, mc.player)) return false;
         } else if (mc.gameMode.isDestroying()) {
@@ -1502,7 +1813,10 @@ public final class CrystalAura extends Module {
         }
         actedTick = ticks;
         lastClickTick = ticks;
+        clickedForSpot = true;
         if (MouseSim.active() && !MouseSim.returning()) MouseSim.stop(); // the mouse is the player's again
+        if (attack) statAttacks++;
+        else statUses++;
         dbg("click", attack ? "attack" : "use", "cycle", cycle);
         return true;
     }
@@ -1525,10 +1839,39 @@ public final class CrystalAura extends Module {
         return ((KeyMappingAccess) k).erebus$clickCount() != 0;
     }
 
+    /**
+     * Turns to the spot's view while the click waits for the opponent to leave the cell or column. Their body can stand
+     * between the crosshair and the block meanwhile, so being there is judged by the camera, not by what it hits; once
+     * there, the turn budget starts afresh for the gate.
+     */
+    private void preAim() {
+        if (view == null) return;
+        double off = Math.hypot(Mth.wrapDegrees(view.yaw() - mc.player.getYRot()), view.pitch() - mc.player.getXRot());
+        if (off > 1 || MouseSim.overshooting()) {
+            aim();
+        } else {
+            offTargetSince = -1;
+            resolvedOnce = false;
+        }
+    }
+
+    /**
+     * One look at the camera per client tick, whether or not this tick reaches the click gate. A break waiting on its
+     * reaction, a body clearing out of the spot, a block answer or a settle hold is still a tick with the camera at the
+     * view: the settle count must not restart when the gate finally runs.
+     */
+    private void observeSettle() {
+        if (settleAtTick == ticks || mode == Mode.IDLE) return;
+        boolean atView = view != null && !MouseSim.overshooting() && offView() <= AimSettle.TOLERANCE;
+        aimSettle.tick(atView);
+        settleAtTick = ticks;
+    }
+
     /** Turns towards the spot's view; a view that won't land within its turn budget is solved once more, then dropped. */
     private void aim() {
         if (view == null) return;
-        double turn = Math.hypot(Mth.wrapDegrees(view.yaw() - mc.player.getYRot()), view.pitch() - mc.player.getXRot());
+        double turn = offView();
+        if (turn > 1 || MouseSim.overshooting()) aimSettle.reset();
         if (offTargetSince < 0) {
             offTargetSince = ticks;
             turnBudget = TurnModel.ticks(turn, 4, turnSpeed.high(), turnSpeed.low(), 30, pull.get() / 100.0) + 6;
@@ -1541,7 +1884,7 @@ public final class CrystalAura extends Module {
                 if (mode == Mode.IDLE) return;
                 fresh = view;
             }
-            view = fresh;
+            takeView(fresh); // a view solved after a long turn is a new settle, unless it is the same view
             offTargetSince = ticks;
             turn = Math.hypot(Mth.wrapDegrees(view.yaw() - mc.player.getYRot()), view.pitch() - mc.player.getXRot());
             turnBudget = TurnModel.ticks(turn, 4, turnSpeed.high(), turnSpeed.low(), 30, pull.get() / 100.0) + 6;
@@ -1571,7 +1914,8 @@ public final class CrystalAura extends Module {
         }
         BlockPos click = block ? s.clickBlock() : s.base();
         net.minecraft.core.Direction face = block ? s.clickFace() : null;
-        Crosshair.Aim a = views.solve(s.base(), click, face, standing);
+        // the opponent where they'll be at this spot's next click (they may still stand on it now)
+        Crosshair.Aim a = views.solve(s.base(), click, face, standing, s.target(), Math.max(ticks, s.clickTick()));
         if (a != null) {
             spot = s.withView(a);
             // only a success settles it: a failed solve is tried again next tick from wherever the eye is then
@@ -1587,6 +1931,7 @@ public final class CrystalAura extends Module {
      * opponent, or by us. Otherwise the spot is let go of and parked.
      */
     private void noView() {
+        aimSettle.reset(); // there is no new view; never carry the old one's settle into a finish or a release
         EndCrystal c = crystalOn(spot.base());
         boolean ours = cycle == Cycle.PLACE_SENT || cycle == Cycle.ARMED || cycle == Cycle.BREAK_SENT
                 || (c != null && ownIds.contains(c.getId()));
@@ -1609,8 +1954,37 @@ public final class CrystalAura extends Module {
         resolvedOnce = false;
     }
 
+    /**
+     * Takes a freshly solved view of the spot. The settle count starts over only when the view really moved: the block
+     * going down re-solves the crystal's view from the same eye, usually onto the same angles, and a camera that hasn't
+     * moved has nothing to settle again.
+     */
+    private void takeView(Crosshair.Aim fresh) {
+        if (view == null || !AimSettle.sameView(view.yaw(), view.pitch(), fresh.yaw(), fresh.pitch())) aimSettle.reset();
+        view = fresh;
+    }
+
+    /** Degrees between the camera and the spot's solved view (a wide angle when there is none). */
+    private double offView() {
+        if (view == null) return Double.MAX_VALUE;
+        return Math.hypot(Mth.wrapDegrees(view.yaw() - mc.player.getYRot()), view.pitch() - mc.player.getXRot());
+    }
+
     private MouseSim.Profile profile() {
         return new MouseSim.Profile((float) (turnSpeed.high() * j1), turnSpeed.lowFloat(), (float) (30 * j2), 0.05f, 0f, 1.5f, 10f);
+    }
+
+    /**
+     * Keep view: hold the screen where it is while the aura works the spot. Called every tick of the engagement, so a
+     * hurt-time wait or a pause keeps the same screen instead of starting a sync that the next aim would undo.
+     */
+    private void holdView() {
+        if (keepView.get()) HeldView.hold(this, profile());
+    }
+
+    /** Give the held view back, if it is ours: your player turns back onto it at the catch-up's own pace. */
+    private void releaseView() {
+        if (HeldView.owner() == this) HeldView.release(this);
     }
 
     private Crosshair.AimPoint aimMode() {
@@ -1638,13 +2012,16 @@ public final class CrystalAura extends Module {
     /** Lets go of the spot. {@code why} is shown for a moment; {@code park} > 0 keeps the base out of the search that long. */
     private void release(String why, int park) {
         fallbackSpot = false;
+        aimSettle.reset();
         if (spot != null && park > 0) parked.put(spot.base(), ticks + park);
         if (why != null) {
             dropWhy = why;
             dropTick = ticks;
+            statDrops.merge(why, 1, Integer::sum);
             dbg("drop", "why", why);
         }
         if (MouseSim.active() && !MouseSim.returning() && !InputLock.heldByOther(this)) MouseSim.stop();
+        releaseView(); // your player turns back onto your view
         InputLock.release(this);
         mode = Mode.IDLE;
         spot = null;
@@ -1653,6 +2030,7 @@ public final class CrystalAura extends Module {
         aimTarget = null;
         awaitingBlock = false;
         idleTicks = 0;
+        handsPaused = 0;
         if (parked.size() > 64) parked.values().removeIf(until -> ticks >= until);
     }
 
@@ -1660,6 +2038,7 @@ public final class CrystalAura extends Module {
     private void dropLock() {
         // a held camera would stay held with nobody driving it; one the new holder is already turning is theirs
         if (MouseSim.active() && !MouseSim.returning() && !InputLock.heldByOther(this)) MouseSim.stop();
+        releaseView();
         mode = Mode.IDLE;
         spot = null;
         armed = null;
@@ -1667,7 +2046,9 @@ public final class CrystalAura extends Module {
         awaitingBlock = false;
         originalSlot = -1;
         lookPending = false;
+        aimSettle.reset();
         idleTicks = 0;
+        handsPaused = 0;
         cooldown = 10;
     }
 
@@ -1707,13 +2088,14 @@ public final class CrystalAura extends Module {
         return key >= 0 && InputConstants.isKeyDown(mc.getWindow(), key);
     }
 
-    /** The hit opponent's crystal hasn't gone out yet: until then the player's aim is following the knock-up. */
-    private boolean hitLive() {
-        return hitTarget != null && hitTarget.isAlive() && !hitTarget.isRemoved() && ticks - hitTick <= hitWindow.intValue() && !hitBreakSent;
+    /** The hit opponent is still inside the hit window, whatever the first crystal is doing. */
+    private boolean hitWindowOpen() {
+        return hitTarget != null && hitTarget.isAlive() && !hitTarget.isRemoved() && ticks - hitTick <= hitWindow.intValue();
     }
 
-    private boolean anyHitLive() {
-        return hitLive();
+    /** The hit opponent's crystal hasn't gone out yet: until then the player's aim is following the knock-up. */
+    private boolean hitLive() {
+        return hitWindowOpen() && !hitBreakSent;
     }
 
     /** The hit opponent is in the air (or about to be): short parks, short waits. */
@@ -1727,6 +2109,10 @@ public final class CrystalAura extends Module {
      */
     private boolean flickedAway(Crosshair.Aim v) {
         double amount = yieldAmount.get();
+        if (HeldView.engaged() && v != null) {
+            // your hand moves the held view, not your player: "away" is measured from what you see
+            return MouseSim.userMovedAway(amount, 150, v.yaw(), v.pitch(), HeldView.yaw(), HeldView.pitch());
+        }
         if (MouseSim.active()) return MouseSim.userMovedAway(amount, 150);
         return v != null && MouseSim.userMovedAway(amount, 150, v.yaw(), v.pitch());
     }
@@ -1830,7 +2216,8 @@ public final class CrystalAura extends Module {
         if (ctx != null && ctxTick == ticks) return ctx;
         Rules rules = new Rules(minDamage.floatValue(), maxSelfDamage.floatValue(), antiSuicide.get(), safetyMargin.floatValue(),
                 lethalOverride.get(), switchGain.floatValue(), maxTurn.get(), breakMode.is("Any"), waitOutHurt.get(),
-                breakReaction.lowInt(), turnSpeed.high(), turnSpeed.low(), pull.get() / 100.0, targetCreative.get());
+                breakReaction.lowInt(), turnSpeed.high(), turnSpeed.low(), pull.get() / 100.0, targetCreative.get(),
+                holeMinDamage.floatValue());
         List<TargetTrack> tracks = new ArrayList<>();
         for (LivingEntity e : targets()) tracks.add(engine.track(e));
         ctx = new SearchContext(ticks, tracks, rules,
@@ -1900,12 +2287,14 @@ public final class CrystalAura extends Module {
     }
 
     /**
-     * Never: none. After a hit: the hit opponent's one free block while the hit is live. When needed: that block, or
+     * Never: none. After a hit: the hit opponent's one free block through the hit window. When needed: that block, or
      * up to Obsidian limit blocks per 10 seconds.
      */
     private boolean obsidianAllowed(TargetTrack t) {
         if (obsidianMode.is("Never") && !chainLive()) return false;
-        if (hitLive() && t.entity() == hitTarget && !freeBlockUsed) return true;
+        // the free block lasts the whole hit window, not only until the first crystal: a second base for the
+        // follow-up crystal is part of the same hit. One whose click is still on its way is not offered twice.
+        if (HitBlock.free(hitWindowOpen(), t.entity() == hitTarget, freeBlockUsed, obsOpen && obsFree)) return true;
         if (chainLive() && obsidianMode.is("Never")) return false; // a chain's hit gets its one block, nothing more
         // After a hit also places a block when no existing base gives a usable spot (the fallback pass), within the limit
         if (obsidianMode.is("After a hit") && !fallbackPass) return false;
@@ -2062,6 +2451,63 @@ public final class CrystalAura extends Module {
         return -1;
     }
 
+    /**
+     * The slot a stop should go back to, or -1 to leave the player's pick alone. The aura's own slot when it pressed
+     * one, otherwise the recorded player slot while it is still selected; then, with Switch back to pearl on, the
+     * pearl once the opponent has got further than **Pearl back beyond** from where they landed after the hit (and the
+     * player's own slot while they're still closer, still on the way down, or with no pearl in the hotbar); otherwise
+     * the recorded slot when Swap back is on.
+     */
+    private int restoreTarget() {
+        if (mc.player == null || originalSlot < 0) return -1;
+        boolean untouched = ourSlot >= 0
+                ? InputSim.selectedSlot() == ourSlot
+                : InputSim.selectedSlot() == originalSlot;
+        if (!untouched) return -1;
+        if (pearlBack.get()) {
+            // the pearl is the answer once they're out of reach; while they're still close, the slot the player had is
+            int pearl = opponentMovedAway() ? findSlot(Items.ENDER_PEARL) : -1;
+            return pearl >= 0 ? pearl : originalSlot;
+        }
+        return swapBack.get() ? originalSlot : -1;
+    }
+
+    /**
+     * Remembers the hit on the opponent, so how far they've got since can be measured: from where they come down once
+     * a knock-up is over (see {@link PearlBack}), or from where they stand for a hit that never lifts them.
+     */
+    private void rememberOpponent(LivingEntity le) {
+        if (le == null) return;
+        backWho = le;
+        back.hit(le.position(), le.onGround(), ticks);
+    }
+
+    /** One tick of our hit's lift: where the opponent touches down again is where the pearl back is counted from. */
+    private void watchLanding() {
+        LivingEntity who = backWho;
+        if (who == null) return;
+        if (who.level() != mc.level) { // a new world: nothing from the old one applies
+            backWho = null;
+            back.clear();
+            return;
+        }
+        // gone (killed, logged out): the measure stays as it is, and a gone opponent is no pearl (see opponentMovedAway)
+        if (!who.isRemoved()) back.tick(who.position(), who.onGround(), ticks);
+    }
+
+    /**
+     * Whether the pearl is the slot to go back to: the opponent has got further than **Pearl back beyond** from where
+     * they landed after the hit, and are that far from you (see {@link PearlBack}, which counts nothing while the
+     * knock-up is still in the air). With nothing recorded to measure, the pearl is used; with an opponent who is gone,
+     * it isn't needed.
+     */
+    private boolean opponentMovedAway() {
+        LivingEntity who = backWho;
+        if (who == null || mc.player == null) return true;
+        if (!who.isAlive() || who.isRemoved() || who.level() != mc.level) return false;
+        return back.moved(who.position(), mc.player.position(), pearlBackRange.get(), ticks);
+    }
+
     /** The first hotbar slot whose item still breaks a crystal, worked out from its damage and our effects. */
     private int breakerSlot() {
         for (int i = 0; i < 9; i++) {
@@ -2110,23 +2556,129 @@ public final class CrystalAura extends Module {
         visualLabel = b.toString();
     }
 
+    /**
+     * One measured blast for the terminal's stats: what the break was expected to do against the health they lost. A
+     * blast that took under half a heart landed in their hurt time (or missed them); the gaps are counted between the
+     * break clicks of blasts that hurt, which is what a d-tap lives on: the next one landing on the tick the hurt time
+     * lets it.
+     */
+    private void countBlast() {
+        statBlasts++;
+        statPredSum += blastPred;
+        statActualSum += blastMaxDrop;
+        if (blastMaxDrop < 0.5f) {
+            statWasted++;
+            return;
+        }
+        if (statLastHurtingBlast >= 0 && blastTick - statLastHurtingBlast <= 40) statGaps.merge(blastTick - statLastHurtingBlast, 1, Integer::sum);
+        statLastHurtingBlast = blastTick;
+    }
+
+    @Override
+    public Trace trace() {
+        return trace;
+    }
+
+    @Override
+    public String traceWhat() {
+        return "spots picked and dropped (with why), every click, the server's answers, hurt-time holds, and each blast's "
+                + "predicted against actual damage";
+    }
+
+    @Override
+    public void debugState(Rows out) {
+        out.row("State", (isEnabled() ? "on" : "off") + " · Activation " + activation.get() + " · Speed " + speed.get());
+        out.row("Doing", mode.name().toLowerCase(Locale.ROOT) + (mode == Mode.IDLE ? "" : ", " + cycle.name().toLowerCase(Locale.ROOT).replace('_', ' ')));
+        if (info() != null && !info().isEmpty()) out.row("Info", info());
+        if (dropWhy != null) out.row("Last drop", dropWhy + " (" + (ticks - dropTick) + " ticks ago)");
+        if (spot == null) {
+            out.row("Spot", "none");
+        } else {
+            TargetTrack t = spot.target();
+            LivingEntity e = t.entity();
+            out.row("Target", e.getName().getString() + " · " + String.format(Locale.ROOT, "%.1f", mc.player.distanceTo(e)) + " m · "
+                    + String.format(Locale.ROOT, "%.1f", e.getHealth() + e.getAbsorptionAmount()) + " hp");
+            out.row("Spot", spot.base().toShortString() + " · " + spot.kind().name().toLowerCase(Locale.ROOT) + " · "
+                    + String.format(Locale.ROOT, "%.1f to them, %.1f to you", spot.dealt(), spot.taken())
+                    + (spot.kills() ? " · kills" : spot.pops() ? " · pops" : ""));
+            int free = t.hurtWindow().freeClickTick() - ticks;
+            float lastHurt = t.hurtWindow().lastHurt();
+            // lastHurt is the hit's damage before armor, what the server compares the next hit against
+            out.row("Their hurt time", free <= 0 ? "over: a blast lands in full"
+                    : "a blast lands in full in " + free + " ticks" + (Float.isNaN(lastHurt) ? ""
+                    : String.format(Locale.ROOT, "; until then it only adds what it has over %.1f (the last hit, before armor)", lastHurt)));
+            Vec3 v = t.serverVelocity();
+            out.row("Their movement", String.format(Locale.ROOT, "%.2f blocks a tick across the ground; crystal space margin %.2f",
+                    Math.hypot(v.x, v.z), engine.bodyMargin(t)) + (t.clearing(ticks) ? " (knocked up)" : ""));
+            out.row("View", view == null ? "none solved" : String.format(Locale.ROOT, "%.1f° off", offView()));
+            if (holdLeft > 0) out.row("Break held", holdLeft + " ticks more, for their hurt time");
+        }
+        out.row("Server answer", String.format(Locale.ROOT, "%.1f ticks", engine.latency.answer()));
+        String holder = InputLock.holderName();
+        out.row("Hands", holder == null ? "free" : holder);
+    }
+
+    @Override
+    public void debugStats(Rows out) {
+        out.row("Clicks", statUses + " use (obsidian, crystals) · " + statAttacks + " attack (breaks)");
+        if (statBlasts == 0) {
+            out.row("Blasts", "none measured yet");
+        } else {
+            out.row("Blasts", statBlasts + " measured · " + statWasted + " did no damage (their hurt time)");
+            out.row("Damage", String.format(Locale.ROOT, "%.1f expected, %.1f taken on average", statPredSum / statBlasts,
+                    statActualSum / statBlasts));
+        }
+        if (!statGaps.isEmpty()) {
+            StringBuilder b = new StringBuilder();
+            int n = 0, sum = 0;
+            for (var e : statGaps.entrySet()) {
+                if (b.length() > 0) b.append(", ");
+                b.append(e.getKey()).append("t ×").append(e.getValue());
+                n += e.getValue();
+                sum += e.getKey() * e.getValue();
+            }
+            out.row("Between hurting blasts", b + String.format(Locale.ROOT, " (average %.1f; 10 is the soonest a full hit lands again)", (double) sum / n));
+        }
+        if (!statDrops.isEmpty()) {
+            List<java.util.Map.Entry<String, Integer>> drops = new ArrayList<>(statDrops.entrySet());
+            drops.sort((a, b) -> b.getValue() - a.getValue());
+            StringBuilder b = new StringBuilder();
+            for (int i = 0; i < Math.min(4, drops.size()); i++) {
+                if (i > 0) b.append(" · ");
+                b.append(drops.get(i).getKey()).append(" ×").append(drops.get(i).getValue());
+            }
+            out.row("Spots dropped", b.toString());
+        }
+    }
+
+    @Override
+    public void resetStats() {
+        statBlasts = statWasted = statAttacks = statUses = 0;
+        statPredSum = statActualSum = 0;
+        statGaps.clear();
+        statDrops.clear();
+        statLastHurtingBlast = -1;
+    }
+
     /** The debug line comparing a break's predicted damage with the health the opponent actually lost. */
     private void blastLog() {
         if (blastTick < 0 || blastWho == null) return;
         float hp = blastWho.getHealth() + blastWho.getAbsorptionAmount();
         blastMaxDrop = Math.max(blastMaxDrop, blastHpBefore - hp);
         if (ticks - blastTick > Math.ceil(engine.latency.answer()) + 2) {
-            dbg("blast", "pred", blastPred, "actual", blastMaxDrop);
+            countBlast();
+            dbg("blast", "pred", String.format(Locale.ROOT, "%.1f", blastPred), "actual", String.format(Locale.ROOT, "%.1f", blastMaxDrop));
             blastTick = -1;
         }
     }
 
     private void dbg(String event, Object... kv) {
-        if (!DEBUG) return;
-        StringBuilder b = new StringBuilder("[CA] t=").append(ticks).append(' ').append(event);
+        if (!DEBUG && !trace.on()) return;
+        StringBuilder b = new StringBuilder(event);
         for (int i = 0; i + 1 < kv.length; i += 2) b.append(' ').append(kv[i]).append('=').append(kv[i + 1]);
         if (kv.length % 2 == 1) b.append(' ').append(kv[kv.length - 1]);
-        LOG.info(b.toString());
+        if (DEBUG) LOG.info("[CA] t=" + ticks + " " + b);
+        trace.add(b.toString());
     }
 
     // =====================================================================================================

@@ -67,16 +67,21 @@ public final class MouseSim {
      * mouse can steer against. The settle hold ({@code hold}) is a separate, brief freeze before a click.
      */
     public static void aim(float yaw, float pitch, Profile p, boolean hold, double pull) {
+        // the shape of the turn: the module's own, or the one recorded from the player's hand when that style is on.
+        // The module's two speed ends are kept; only ease, bow and overshoot come from the recording.
+        p = CameraStyle.shaped(p);
         pitch = Mth.clamp(pitch, -90f, 90f);
         lastAimAt = System.nanoTime();
         MouseSim.pull = Mth.clamp((float) pull, 0.01f, 1f);
         holdCamera = hold;
         returning = false;
+        returner = null; // a new turn is not a look back: the old one is gone
         profile = p;
         float goalYaw = overshooting ? finalYaw : targetYaw;
         float goalPitch = overshooting ? finalPitch : targetPitch;
-        boolean newTurn = !active || Math.abs(Mth.wrapDegrees(yaw - goalYaw)) > 0.75f || Math.abs(pitch - goalPitch) > 0.75f;
-        if (!active) {
+        boolean firstAim = !active;
+        boolean newTurn = firstAim || Math.abs(Mth.wrapDegrees(yaw - goalYaw)) > 0.75f || Math.abs(pitch - goalPitch) > 0.75f;
+        if (firstAim) {
             lastFrame = System.nanoTime();
             carryX = carryY = 0;
         }
@@ -90,12 +95,22 @@ public final class MouseSim {
         }
         LocalPlayer pl = Minecraft.getInstance().player;
         double dist = pl == null ? 0 : Math.hypot(Mth.wrapDegrees(yaw - pl.getYRot()), pitch - pl.getXRot());
-        turnStart = Math.max(dist, 1e-3);
-        bendSign = ThreadLocalRandom.current().nextBoolean() ? 1f : -1f;
+        if (firstAim) {
+            // the shape of a turn is chosen once, from rest
+            turnStart = Math.max(dist, 1e-3);
+            bendSign = ThreadLocalRandom.current().nextBoolean() ? 1f : -1f;
+        } else {
+            // a target that keeps moving while the same turn runs (a flight's heading drifting, an opponent
+            // strafing) keeps the bow it started with: choosing a new random bow on every retarget turned each small
+            // step of a tracking turn into a wobble around the line. A farther aim still gets a full bow.
+            turnStart = Math.max(turnStart, Math.min(dist, 180));
+        }
         finalYaw = yaw;
         finalPitch = pitch;
-        overshooting = pl != null && dist >= p.overshootMin() && p.overshootChance() > 0
-                && ThreadLocalRandom.current().nextFloat() < p.overshootChance();
+        if (firstAim) {
+            overshooting = pl != null && dist >= p.overshootMin() && p.overshootChance() > 0
+                    && ThreadLocalRandom.current().nextFloat() < p.overshootChance();
+        }
         if (overshooting) {
             double dy = Mth.wrapDegrees(yaw - pl.getYRot()) / dist, dp = (pitch - pl.getXRot()) / dist;
             double extra = p.overshootDeg() * (0.6 + 0.8 * ThreadLocalRandom.current().nextDouble());
@@ -107,23 +122,27 @@ public final class MouseSim {
         }
     }
 
-    public static void aim(float yaw, float pitch, float degreesPerSecond, boolean hold) {
-        Profile d = Profile.DEFAULT;
-        aim(yaw, pitch, new Profile(degreesPerSecond, d.minSpeed(), d.ease(), d.curve(), 0f, d.overshootDeg(), d.overshootMin()), hold);
-    }
-
     /** Turns back to a view, then stops by itself. Moving the mouse cancels it. */
     public static void returnTo(float yaw, float pitch, Profile p) {
-        returnTo(yaw, pitch, p, 0);
+        returnTo(yaw, pitch, p, 0, null);
     }
 
     /** Like {@link #returnTo(float, float, Profile)}, starting after {@code delaySeconds}. */
     public static void returnTo(float yaw, float pitch, Profile p, double delaySeconds) {
+        returnTo(yaw, pitch, p, delaySeconds, null);
+    }
+
+    /** Like {@link #returnTo(float, float, Profile, double)}, recording who asked, so only that caller can stop it. */
+    public static void returnTo(float yaw, float pitch, Profile p, double delaySeconds, Object who) {
         overshooting = false;
         aim(yaw, pitch, new Profile(p.maxSpeed(), p.minSpeed(), p.ease(), p.curve(), 0f, 0f, 1e9f), false);
         returning = true;
         returnAt = System.nanoTime() + (long) (delaySeconds * 1e9);
+        returner = who;
     }
+
+    /** The caller a look back was started for: another module's turn is not stopped by mistake. */
+    private static Object returner;
 
     private static long returnAt;
 
@@ -137,13 +156,18 @@ public final class MouseSim {
 
     /** Called by the mouse handler with the player's own movement this frame (raw mouse counts). */
     public static void noteUserMovement(double dx, double dy) {
-        if (dx == 0 && dy == 0) return;
         Minecraft mc = Minecraft.getInstance();
         double per = degreesPerCount();
+        double dYaw = dx * per * (mc.options.invertMouseX().get() ? -1 : 1);
+        double dPitch = dy * per * (mc.options.invertMouseY().get() ? -1 : 1);
+        // the player's own hand, at the one point before anything synthetic is added. Recorded only while a
+        // recording is armed; with none armed this is a boolean check and the movement below runs exactly as before.
+        CameraRecorder.record(System.nanoTime(), (float) dYaw, (float) dPitch, (float) per, scoping());
+        if (dx == 0 && dy == 0) return;
         moveHead = (moveHead + 1) % SAMPLES;
         moveAt[moveHead] = System.nanoTime();
-        moveYaw[moveHead] = dx * per * (mc.options.invertMouseX().get() ? -1 : 1);
-        movePitch[moveHead] = dy * per * (mc.options.invertMouseY().get() ? -1 : 1);
+        moveYaw[moveHead] = dYaw;
+        movePitch[moveHead] = dPitch;
     }
 
     /** The player's own net turn over the last {@code millis} milliseconds: {yaw, pitch} degrees. */
@@ -184,12 +208,22 @@ public final class MouseSim {
      * a flick away.
      */
     public static boolean userMovedAway(double degrees, long millis, float viewYaw, float viewPitch) {
+        LocalPlayer p = Minecraft.getInstance().player;
+        if (p == null) return true;
+        return userMovedAway(degrees, millis, viewYaw, viewPitch, p.getYRot(), p.getXRot());
+    }
+
+    /**
+     * Like {@link #userMovedAway(double, long, float, float)}, measured from an explicit view rather than your player:
+     * while a held view is where you look, your hand turns that view, not your player, so a flick has to be judged
+     * against the view you see.
+     */
+    public static boolean userMovedAway(double degrees, long millis, float viewYaw, float viewPitch,
+                                        float fromYaw, float fromPitch) {
         double[] n = userNet(millis);
         double len = Math.hypot(n[0], n[1]);
         if (len <= degrees) return false;
-        LocalPlayer p = Minecraft.getInstance().player;
-        if (p == null) return true;
-        double ty = Mth.wrapDegrees(viewYaw - p.getYRot()), tp = viewPitch - p.getXRot();
+        double ty = Mth.wrapDegrees(viewYaw - fromYaw), tp = viewPitch - fromPitch;
         double tl = Math.hypot(ty, tp);
         if (tl < 1e-3) return true; // already there: any big move is leaving it
         return (n[0] * ty + n[1] * tp) / (len * tl) < 0.5; // not mostly towards it
@@ -203,11 +237,22 @@ public final class MouseSim {
         return active && returning;
     }
 
+    /** Stops the look back only when it is the one {@code who} began; another module's turn is left alone. */
+    public static void stopReturn(Object who) {
+        if (returning && returner == who) stop();
+    }
+
+    /** Whether the look back running now was begun by {@code who} (and is still turning). */
+    public static boolean returningFor(Object who) {
+        return returning && returner == who;
+    }
+
     /** Stops turning and gives the mouse back to the player. */
     public static void stop() {
         active = false;
         holdCamera = false;
         returning = false;
+        returner = null;
         overshooting = false;
         pull = 1;
         carryX = carryY = 0;
@@ -228,7 +273,7 @@ public final class MouseSim {
         if (p == null) return false;
         double dYaw = Mth.wrapDegrees(targetYaw - p.getYRot());
         double dPitch = targetPitch - p.getXRot();
-        return Math.hypot(dYaw, dPitch) <= degreesPerCount() / 2;
+        return MouseCounts.arrived(dYaw, dPitch, degreesPerCount());
     }
 
     /** Whether the current turn is going to exactly the view {@code yaw, pitch}, so a module can tell its turn from another's. */
@@ -237,17 +282,29 @@ public final class MouseSim {
         return Math.abs(Mth.wrapDegrees(yaw - targetYaw)) < 0.01f && Math.abs(pitch - targetPitch) < 0.01f;
     }
 
+    /**
+     * Whether the turn now running ends at this view, even while it is on the way past it: an overshoot keeps the same
+     * goal, so the module that asked for the turn can stop its own overshoot. {@link #aimingAt} cannot see that, because
+     * the turn is then aimed past the view on purpose.
+     */
+    public static boolean turningTo(float yaw, float pitch) {
+        if (!active) return false;
+        return Math.abs(Mth.wrapDegrees(yaw - finalYaw)) < 1f && Math.abs(pitch - finalPitch) < 1f;
+    }
+
     public static boolean holdingCamera() {
         return active && holdCamera;
     }
 
+    /** Whether a spyglass is being looked through, which divides the turn per mouse count by eight. */
+    public static boolean scoping() {
+        Minecraft mc = Minecraft.getInstance();
+        return mc.player != null && mc.options.getCameraType().isFirstPerson() && mc.player.isScoping();
+    }
+
     /** Degrees the camera turns for one mouse count, given the current sensitivity (and spyglass). */
     public static double degreesPerCount() {
-        Minecraft mc = Minecraft.getInstance();
-        double s = mc.options.sensitivity().get() * 0.6 + 0.2;
-        double f = s * s * s;
-        boolean scoping = mc.player != null && mc.options.getCameraType().isFirstPerson() && mc.player.isScoping();
-        return (scoping ? f : f * 8.0) * 0.15;
+        return MouseCounts.degreesPerCount(Minecraft.getInstance().options.sensitivity().get(), scoping());
     }
 
     /**
@@ -277,7 +334,9 @@ public final class MouseSim {
         double dYaw = Mth.wrapDegrees(targetYaw - p.getYRot());
         double dPitch = targetPitch - p.getXRot();
         double dist = Math.hypot(dYaw, dPitch);
-        if (dist <= perCount / 2) {
+        // whole mouse counts put the view on a grid perCount apart in each axis: arrived is the nearest point of it,
+        // the same rule settled() reports (see MouseCounts.arrived)
+        if (MouseCounts.arrived(dYaw, dPitch, perCount)) {
             if (overshooting) { // reached the overshoot point: now come back to the real target
                 overshooting = false;
                 targetYaw = finalYaw;
@@ -302,22 +361,11 @@ public final class MouseSim {
         vy /= vl;
         double sx = vx * move / perCount + carryX;
         double sy = vy * move / perCount + carryY;
-        // a mouse reports whole counts: keep the remainder for the next frame
-        double cx = Math.abs(dYaw) <= perCount / 2 ? 0 : Math.rint(sx);
-        double cy = Math.abs(dPitch) <= perCount / 2 ? 0 : Math.rint(sy);
-        boolean forcedX = false, forcedY = false;
-        if (cx == 0 && Math.abs(dYaw) > perCount / 2 && Math.abs(dYaw) < perCount * 3) {
-            cx = Math.signum(dYaw);
-            forcedX = true;
-        }
-        if (cy == 0 && Math.abs(dPitch) > perCount / 2 && Math.abs(dPitch) < perCount * 3) {
-            cy = Math.signum(dPitch);
-            forcedY = true;
-        }
-        // a forced last count already overshoots the fraction it stood for: carrying the rest would step back the
-        // other way next frame and the camera would wobble a count either side before landing
-        carryX = forcedX ? 0 : sx - cx;
-        carryY = forcedY ? 0 : sy - cy;
+        // a mouse reports whole counts: the fraction is kept for the next frame (see MouseCounts)
+        MouseCounts.Step whole = MouseCounts.step(sx, sy, dYaw, dPitch, perCount);
+        carryX = whole.carryX();
+        carryY = whole.carryY();
+        int cx = whole.x(), cy = whole.y();
         if (mc.options.invertMouseX().get()) cx = -cx;
         if (mc.options.invertMouseY().get()) cy = -cy;
         return new double[]{cx, cy};

@@ -133,6 +133,8 @@ public final class LightFinder extends Module {
     private final NumberSetting range;
 
     private final Map<Long, ChunkLight> chunks = new HashMap<>();
+    /** Each chunk's stamp when it was last scanned: unchanged ones are skipped. */
+    private final dev.erebus.client.util.ChunkStamps.Seen seen = new dev.erebus.client.util.ChunkStamps.Seen();
     private final Set<Long> queue = new LinkedHashSet<>();
     private final Set<Long> dirty = new HashSet<>();
     private final Map<Long, Integer> illagers = new HashMap<>();
@@ -144,43 +146,43 @@ public final class LightFinder extends Module {
     private static LightFinder instance;
 
     public LightFinder() {
-        super("Light Finder", "Finds light nature doesn't explain: player-placed lights and lit space underground or indoors, ignoring "
-                + "lava, glow lichen, Nether glowstone and the lights of natural structures. Flags lit furnaces, beacons, portals and "
-                + "lights above the Nether roof, and catches lights being placed nearby.", Category.BASEFINDING);
+        super("Light Finder", "Finds player-made lights and lit areas underground or indoors while ignoring natural light and "
+                + "structures. Flags lit furnaces, beacons, portals and lights above the Nether roof, and alerts you when new "
+                + "lights appear nearby.", Category.BASEFINDING);
         group("Light");
-        minLight = add(new NumberSetting("Min light", "Block light (0-15) a spot needs to count as lit. A torch gives 14 on itself and "
-                + "loses one per block.", 10, 1, 15, 1));
-        outdoors = add(new BoolSetting("Count outdoors", "Also count lit space open to the sky (off: only underground or under a roof, "
-                + "where light is a far stronger sign).", false));
-        minSources = add(new NumberSetting("Min lights per chunk", "Player-made lights a chunk needs to be marked (beacons, lit furnaces "
-                + "and portals count for several).", 3, 1, 50, 1));
-        minLit = add(new NumberSetting("Min lit blocks per chunk", "Unexplained lit blocks a chunk needs to be marked, however few lights "
-                + "there are.", 60, 5, 2000, 5));
+        minLight = add(new NumberSetting("Min light", "Block light level (0 to 15) needed to count as lit. A torch emits 14, dropping "
+                + "by one per block.", 10, 1, 15, 1));
+        outdoors = add(new BoolSetting("Count outdoors", "Also count lit areas open to the sky. Off: only underground or under a roof, "
+                + "where light is a stronger sign of a base.", false));
+        minSources = add(new NumberSetting("Min lights per chunk", "Player-made lights needed to mark a chunk. Beacons, lit furnaces "
+                + "and portals count as several.", 3, 1, 50, 1));
+        minLit = add(new NumberSetting("Min lit blocks per chunk", "Unexplained lit blocks needed to mark a chunk, even when few lights "
+                + "are present.", 60, 5, 2000, 5));
         group("Kinds");
         for (Kind k : Kind.values()) kindOn.put(k, add(new BoolSetting(k.title, true)));
         group("Filters");
-        structures = add(new BoolSetting("Ignore structures", "Torches, lanterns, campfires, candles, copper bulbs and sea lanterns near "
-                + "villages, strongholds, trial chambers, ancient cities, bastions, End cities, monuments, outposts and mansions don't count.",
+        structures = add(new BoolSetting("Ignore structures", "Ignore torches, lanterns, campfires, candles, copper bulbs and sea lanterns "
+                + "near natural structures such as villages, strongholds, trial chambers, ancient cities, bastions and End cities.",
                 true));
-        spawnRadius = add(new NumberSetting("Ignore near spawn", "Skip everything within this many blocks of 0, 0 (every block there is "
-                + "player-made on an old server). 0 = off.", 0, 0, 20000, 100).unit(" blocks"));
-        highways = add(new BoolSetting("Ignore highways", "Skip the axes and diagonals, where travellers light the way.", false));
-        highwayWidth = add(new NumberSetting("Highway width", "How far either side of a highway to skip.", 8, 1, 64, 1).unit(" blocks")
+        spawnRadius = add(new NumberSetting("Ignore near spawn", "Skip everything within this many blocks of 0, 0. Set to 0 to turn off.",
+                0, 0, 20000, 100).unit(" blocks"));
+        highways = add(new BoolSetting("Ignore highways", "Skip the axes and diagonals where travelers light the way.", false));
+        highwayWidth = add(new NumberSetting("Highway width", "How far on either side of a highway to skip.", 8, 1, 64, 1).unit(" blocks")
                 .visibleWhen(highways::get));
         group("Alerts");
-        alerts = add(new BoolSetting("Alerts", "Alert when an area looks lived in: many lights, a big unexplained lit volume, a lit "
-                + "furnace, or lights above the Nether roof. Marked on the map.", true));
-        alertLights = add(new NumberSetting("Alert lights", "Player-made lights an area needs for an alert.", 12, 2, 200, 1)
+        alerts = add(new BoolSetting("Alerts", "Alert when an area looks lived in: many lights, a large lit area, a lit furnace or "
+                + "lights above the Nether roof. Marked on the map.", true));
+        alertLights = add(new NumberSetting("Alert lights", "Player-made lights needed for an area alert.", 12, 2, 200, 1)
                 .visibleWhen(alerts::get));
-        alertLit = add(new NumberSetting("Alert lit blocks", "Or unexplained lit blocks.", 400, 20, 20000, 20).visibleWhen(alerts::get));
-        freshAlerts = add(new BoolSetting("New light alerts", "Alert when a light is placed (or a furnace lit) within loaded chunks and not "
-                + "by you: someone is there right now.", true));
+        alertLit = add(new NumberSetting("Alert lit blocks", "Unexplained lit blocks needed for an area alert.", 400, 20, 20000, 20).visibleWhen(alerts::get));
+        freshAlerts = add(new BoolSetting("New light alerts", "Alert when a light is placed or a furnace is lit in a loaded chunk, "
+                + "unless it is close to you.", true));
         logFinds = add(new BoolSetting("Log to file", "Write alerts to .minecraft/erebus/finds.txt.", true));
         group("Show");
-        showSources = add(new BoolSetting("Show lights", "Outline player-made lights in marked chunks, in their kind's color.", true));
-        showLit = add(new BoolSetting("Show lit space", "Shade the unexplained lit space in marked chunks.", true));
+        showSources = add(new BoolSetting("Show lights", "Outline player-made lights in marked chunks, colored by kind.", true));
+        showLit = add(new BoolSetting("Show lit space", "Shade unexplained lit areas in marked chunks.", true));
         range = add(new NumberSetting("Range", "How far away things are drawn.", 160, 32, 512, 16).unit(" blocks"));
-        addVisuals("Lights glow with a soft halo, marked areas get a beam and a label with what was found, and new lights pulse.");
+        addVisuals("Lights glow with a soft halo, marked areas get a beam and a find label, and new lights pulse.");
         addTagSize();
         instance = this;
         ClientChunkEvents.CHUNK_LOAD.register((level, chunk) -> {
@@ -210,6 +212,7 @@ public final class LightFinder extends Module {
 
     private void reset() {
         chunks.clear();
+        seen.clear();
         queue.clear();
         dirty.clear();
         illagers.clear();
@@ -320,17 +323,25 @@ public final class LightFinder extends Module {
             queueLoaded();
         }
         ticks++;
-        if (ticks % 200 == 0) queueLoaded(); // pick up changes (and light that settled) now and then
+        if (ticks % 20 == 0) {
+            // look over everything loaded now and then: only chunks whose blocks or light changed since are scanned
+            seen.settings(dev.erebus.client.util.ChunkStamps.settingsHash(this, dim));
+            queueLoaded();
+        }
         if (ticks % 20 == 0) {
             illagers.clear();
             for (Entity e : mc.level.entitiesForRendering()) {
                 if (e instanceof AbstractIllager) illagers.merge(ChunkPos.asLong(e.blockPosition()), 4, Math::max); // outposts, mansions
             }
         }
-        for (int n = 0; n < 4 && !queue.isEmpty(); n++) {
+        for (int n = 0, looked = 0; n < 4 && looked < 64 && !queue.isEmpty(); looked++) {
             long k = queue.iterator().next();
             queue.remove(k);
+            long stamp = dev.erebus.client.util.ChunkStamps.stamp(k);
+            if (!seen.due(k, stamp)) continue;
+            n++;
             scan(ChunkPos.getX(k), ChunkPos.getZ(k));
+            seen.scanned(k, stamp);
         }
         if (ticks % 5 == 0 && !dirty.isEmpty()) {
             // a bounded number per pass, nearest first, so a burst of loaded chunks doesn't stall a frame
@@ -607,7 +618,7 @@ public final class LightFinder extends Module {
             a.counts.forEach((k, n) -> kinds.add(n + " " + (n == 1 ? k.one : k.title.toLowerCase(Locale.ROOT))));
             parts.add(lights + " lights (" + String.join(", ", kinds) + ")");
         }
-        if (a.lit > 0) parts.add(a.lit + " lit blocks nothing natural explains");
+        if (a.lit > 0) parts.add(a.lit + " lit blocks with no natural source");
         parts.add("down to y " + (int) a.box.minY);
         return String.join(", ", parts);
     }
@@ -642,7 +653,7 @@ public final class LightFinder extends Module {
         if (last != null && now - last < 30_000) return;
         freshNotified.put(area, now);
         int dist = (int) Math.sqrt(mc.player.blockPosition().distSqr(pos));
-        alert(what + " at " + pos.getX() + " " + pos.getY() + " " + pos.getZ() + " (" + dist + "m away): someone is there now.",
+        alert(what + " at " + pos.getX() + " " + pos.getY() + " " + pos.getZ() + " (" + dist + "m away). Someone is there now.",
                 Chat.coords(pos.getX(), pos.getY(), pos.getZ()));
     }
 
@@ -666,13 +677,14 @@ public final class LightFinder extends Module {
             if (!c.flagged) continue;
             double ccx = (ChunkPos.getX(e.getKey()) << 4) + 8, ccz = (ChunkPos.getZ(e.getKey()) << 4) + 8;
             if ((ccx - me.x) * (ccx - me.x) + (ccz - me.z) * (ccz - me.z) > r2) continue;
-            if (showLit.get() && c.litBox != null) {
+            if (showLit.get() && c.litBox != null && dev.erebus.client.render.Projection.visible(c.litBox)) {
                 Gizmos.cuboid(c.litBox, GizmoStyle.strokeAndFill(0x66FFE27A, 1f, 0x1EFFE27A));
             }
             if (showSources.get()) {
                 for (Source s : c.sources) {
-                    if (!c.counts.containsKey(s.kind) || budget-- <= 0) continue;
+                    if (!c.counts.containsKey(s.kind)) continue;
                     AABB b = new AABB(s.pos).deflate(0.2);
+                    if (budget-- <= 0 || !dev.erebus.client.render.Projection.visible(b)) continue;
                     Gizmos.cuboid(b, GizmoStyle.strokeAndFill(s.kind.color, 1.5f, (0x40 << 24) | (s.kind.color & 0xFFFFFF))).setAlwaysOnTop();
                     if (vis) Visuals.ring(Vec3.atCenterOf(s.pos), 0.45 + 0.1 * Visuals.pulse(1.8), Visuals.fade(s.kind.color, 0.7f), 1.2f, 16);
                 }

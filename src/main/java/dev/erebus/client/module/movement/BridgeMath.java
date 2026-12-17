@@ -1,0 +1,816 @@
+package dev.erebus.client.module.movement;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * The geometry of a block clutch: where a player knocked off a bridge goes, which empty cells under that path would
+ * catch them, and the shortest run of blocks from something solid out to one of those cells, placed one per tick
+ * before the player gets there. Pure, so it can be tested without a game.
+ *
+ * <p>The flight is vanilla's ({@code LivingEntity.travelInAir}): each tick the input pushes the motion along, the player
+ * moves, then gravity comes off the vertical motion and it is scaled by 0.98, and the horizontal motion is scaled by
+ * 0.91 in the air, or by the block's slipperiness times 0.91 on the tick that starts on the ground (0.546 on most
+ * blocks: the tick a hit lands, the player is still standing).
+ *
+ * <p>A block can go into a cell only from a face of a block next to it ({@code BlockItem.place} places it on the clicked
+ * face), and only while it doesn't overlap the player's hitbox ({@code CollisionGetter.isUnobstructed}). The click is
+ * handled before the player's move in a tick ({@code Minecraft.tick}: {@code handleKeybinds} before
+ * {@code tickEntities}), so a block placed on tick {@code t} must not overlap the hitbox at {@code path[t]}, and it can
+ * already stop the move that takes the player from {@code path[t]} to {@code path[t + 1]}.
+ */
+public final class BridgeMath {
+    private BridgeMath() {
+    }
+
+    /** Hitbox height of a standing player. */
+    public static final double HEIGHT = 1.8;
+    /** Vertical drag ({@code travelInAir}, 0.98F). */
+    public static final double DRAG = 0.98;
+    /** Horizontal drag in the air (0.91F). */
+    public static final double AIR_DRAG = 0.91;
+    /** The faces of a cube, in the order of the game's {@code Direction}: down, up, north, south, west, east. */
+    public static final int[][] FACES = {{0, -1, 0}, {0, 1, 0}, {0, 0, -1}, {0, 0, 1}, {-1, 0, 0}, {1, 0, 0}};
+
+    /** The world as the planner needs it. */
+    public interface World {
+        /** Whether a block can be placed in this cell: nothing there, or something a placement replaces (grass, snow). */
+        boolean empty(int x, int y, int z);
+
+        /** Whether a click on a face of this block places a block next to it: a full block that doesn't open or react. */
+        boolean support(int x, int y, int z);
+
+        /**
+         * The highest top of anything that stops a fall in the columns under this footprint, at most {@code fromY},
+         * searching down past {@code toY}; negative infinity for none (see {@link ClutchMath.Floor}).
+         */
+        double floor(double minX, double minZ, double maxX, double maxZ, double fromY, double toY);
+    }
+
+    /**
+     * How far the camera is from clicking a face: the ticks the turn to it takes, or -1 to leave the face out. Only
+     * asked about the first block of a run; the turns between the blocks of a run are short and counted by
+     * {@link #time}.
+     */
+    public interface Turn {
+        int ticks(int x, int y, int z, int face);
+    }
+
+    /** Where the player is and how they move. */
+    public record Body(double x, double y, double z, double vx, double vy, double vz, double gravity, double halfWidth,
+                       double height, double eye, double fallSoFar, boolean onGround, double groundDrag, double ax,
+                       double az) {
+    }
+
+    /**
+     * A flight: the feet at each tick, the tick the player stands still on (-1: not in time), the longest fall of any of
+     * its landings (each is counted on its own; with no landing, what is fallen so far), and the first tick that touches
+     * down (-1: none).
+     */
+    public record Flight(double[][] path, int land, double fall, int touch) {
+        public boolean lands() {
+            return land >= 0;
+        }
+
+        public double[] at(int tick) {
+            return path[Math.min(tick, path.length - 1)];
+        }
+    }
+
+    /** One block of a run: the cell it goes in, the block it is placed on, the face of that block, and the tick. */
+    public record Step(int x, int y, int z, int sx, int sy, int sz, int face, int tick) {
+    }
+
+    /** A run of blocks to place, first one first, and the flight that ends on it. */
+    public record Plan(List<Step> steps, Flight flight) {
+        public Step first() {
+            return steps.get(0);
+        }
+    }
+
+    /**
+     * Follows the player for up to {@code maxTicks}: through the air, onto the world's floor or any of {@code placed}
+     * that is there by then, and along the ground after (a knock off a bridge often lands still moving outwards, or
+     * starts as a slide along the bridge), until the player stops or is in the air again over nothing.
+     *
+     * <p>As {@code Entity.collide} does, the vertical part of each move is taken first with the hitbox where it was, so
+     * a player sliding off an edge stays up on the tick they move off it and drops from the next. The body's input
+     * ({@code ax, az}) pushes while in the air, until the first landing.
+     */
+    public static Flight fly(Body b, World w, List<Step> placed, int maxTicks) {
+        return fly(b, w, placed, maxTicks, 0, 0, 0, 0);
+    }
+
+    /**
+     * The flight if the player steered back the way they came from now on: pushing against their sideways motion until
+     * it has turned round, with the air's push ({@code air}) while in the air and the ground's ({@code ground}, much
+     * more) while on it. Nothing else they could press does better against a fall off an edge, so while this lands
+     * safely the fall is still theirs to stop. The body's own input is left out: they would be pressing this instead.
+     */
+    public static Flight steerBack(Body b, World w, int maxTicks, double air, double ground) {
+        double h = Math.sqrt(b.vx() * b.vx() + b.vz() * b.vz());
+        Body coast = new Body(b.x(), b.y(), b.z(), b.vx(), b.vy(), b.vz(), b.gravity(), b.halfWidth(), b.height(), b.eye(),
+                b.fallSoFar(), b.onGround(), b.groundDrag(), 0, 0);
+        if (h < 1.0E-4) return fly(coast, w, List.of(), maxTicks);
+        return fly(coast, w, List.of(), maxTicks, -b.vx() / h, -b.vz() / h, air, ground);
+    }
+
+    private static Flight fly(Body b, World w, List<Step> placed, int maxTicks, double ux, double uz, double air,
+                              double ground0) {
+        double[][] path = new double[maxTicks + 1][];
+        double x = b.x(), y = b.y(), z = b.z(), vx = b.vx(), vy = b.vy(), vz = b.vz();
+        path[0] = new double[]{x, y, z};
+        double fall = b.fallSoFar(), worst = 0;
+        double hw = b.halfWidth();
+        boolean ground = b.onGround();
+        int touch = -1;
+        for (int i = 1; i <= maxTicks; i++) {
+            // the ticks that start on the ground take its slipperiness: the block's under the player now, the usual
+            // 0.6 elsewhere (travelInAir); the air's 0.91 otherwise
+            double drag = ground ? (i == 1 ? b.groundDrag() : GROUND_DRAG) : AIR_DRAG;
+            if (!ground) { // the keys held now push while in the air: once down, nobody holds them on forever
+                vx += b.ax();
+                vz += b.az();
+            }
+            if (vx * ux + vz * uz < 0) { // still moving the way the steering pushes against
+                double push = ground ? ground0 : air;
+                vx += ux * push;
+                vz += uz * push;
+            }
+            double ny = y + vy;
+            boolean down = false;
+            if (vy < 0) {
+                double top = w.floor(x - hw, z - hw, x + hw, z + hw, y, ny);
+                // the move of tick i - 1 already stops on a block placed on that tick
+                top = Math.max(top, placedTop(placed, i - 1, x - hw, z - hw, x + hw, z + hw, y, ny));
+                if (top != Double.NEGATIVE_INFINITY && top >= ny) {
+                    fall += y - top;
+                    worst = Math.max(worst, fall);
+                    fall = 0;
+                    ny = top;
+                    vy = 0;
+                    down = true;
+                    if (touch < 0) touch = i;
+                } else {
+                    fall += y - ny; // only the way down counts (Entity.checkFallDamage)
+                }
+            }
+            x += vx;
+            y = ny;
+            z += vz;
+            path[i] = new double[]{x, y, z};
+            vx *= drag;
+            vz *= drag;
+            vy = (vy - b.gravity()) * DRAG;
+            ground = down;
+            // standing still: the game zeroes motion this small (LivingEntity.aiStep)
+            if (ground && Math.abs(vx) < 0.003 && Math.abs(vz) < 0.003) {
+                double[][] used = new double[i + 1][];
+                System.arraycopy(path, 0, used, 0, i + 1);
+                return new Flight(used, i, worst, touch);
+            }
+        }
+        return new Flight(path, -1, Math.max(worst, fall), touch);
+    }
+
+    private static double placedTop(List<Step> placed, int byTick, double minX, double minZ, double maxX, double maxZ,
+                                    double fromY, double toY) {
+        double best = Double.NEGATIVE_INFINITY;
+        for (Step s : placed) {
+            if (s.tick() > byTick) continue;
+            double top = s.y() + 1;
+            if (top > fromY + 1.0E-6 || top < toY - 1) continue;
+            if (maxX <= s.x() + 1.0E-7 || minX >= s.x() + 1 || maxZ <= s.z() + 1.0E-7 || minZ >= s.z() + 1) continue;
+            best = Math.max(best, top);
+        }
+        return best;
+    }
+
+    /**
+     * The best run of at most {@code maxBlocks} that catches the player with a fall under {@code okFall}. A run that
+     * leaves {@link #GOOD_MARGIN} to spare beats any run that doesn't, however many blocks it takes, since a landing
+     * short of that is one the player can step or slide off; of those, the fewest blocks, then the shortest fall, then
+     * the earliest landing. With none that good, the one that leaves the most room. Null if no run lands.
+     *
+     * @param horizon how many ticks of the flight to look for cells under
+     * @param reach   block reach from the eye, to the nearest point of the face each block is clicked on
+     */
+    public static Plan plan(Body b, World w, Turn turn, int maxBlocks, double okFall, double reach, int horizon, int maxTicks) {
+        return plan(b, w, turn, maxBlocks, okFall, reach, horizon, maxTicks, false, Double.NaN);
+    }
+
+    /**
+     * {@link #plan(Body, World, Turn, int, double, double, int, int)}, and with {@code spare} up to {@link #MAX_SPARES}
+     * blocks more where the best run leaves less than {@link #GOOD_MARGIN} to spare (see {@link #widen}).
+     */
+    public static Plan plan(Body b, World w, Turn turn, int maxBlocks, double okFall, double reach, int horizon, int maxTicks,
+                            boolean spare) {
+        return plan(b, w, turn, maxBlocks, okFall, reach, horizon, maxTicks, spare, Double.NaN);
+    }
+
+    /**
+     * How far above the take-off a step may be and still count as the same level: a little over a block boundary for
+     * floating-point noise from the step itself. A take-off on a slab is at 64.5, so a block top at 65 is still above it.
+     */
+    public static final double REST_EPS = 0.05;
+
+    /**
+     * Whether this tick is the first one off the ground after standing on it, going up: a jump (the game's own, a
+     * buffered one, or a wind charge jump) whose key press may have been missed. A landing is the other way round, a
+     * knock is caught as a knock, and water, lava, a ladder and a vehicle are not a jump off an edge. The velocity is
+     * the one the game left at the end of the tick that started on the ground: 0.3332 up after a plain jump.
+     */
+    static boolean tookOff(boolean leftGround, double vy, boolean knocked, boolean inWater, boolean inLava,
+                           boolean onClimbable, boolean passenger) {
+        return leftGround && !knocked && vy > 0.02 && !inWater && !inLava && !onClimbable && !passenger;
+    }
+
+    /** The body with nothing pressed: the flight once the movement keys are let go. */
+    public static Body coast(Body b) {
+        if (b.ax() == 0 && b.az() == 0) return b;
+        return new Body(b.x(), b.y(), b.z(), b.vx(), b.vy(), b.vz(), b.gravity(), b.halfWidth(), b.height(),
+                b.eye(), b.fallSoFar(), b.onGround(), b.groundDrag(), 0, 0);
+    }
+
+    /**
+     * The body a catch plans for: the real one while its movement keys are kept, else the one after letting go. A catch
+     * that holds the view lets the keys go, so its plan is the coast; a jump that would land back on the bridge after
+     * letting go starts nothing.
+     */
+    public static Body catchBody(Body real, boolean letGo, boolean keepKeys) {
+        return keepKeys || !letGo ? real : coast(real);
+    }
+
+    /**
+     * Whether a catch with no plan falls back to the released arc: a held jump seen at take-off, or a catch that started
+     * at take-off with its keys kept for the jump tick (the pure rule; the module now lets the keys go when the view is
+     * held, so it does not reach that case).
+     */
+    public static boolean releasedFallback(boolean heldLeap, boolean active, boolean heldJump) {
+        return heldLeap || active && heldJump;
+    }
+
+    /**
+     * {@link #plan(Body, World, Turn, int, double, double, int, int, boolean)}, with no run whose blocks or landing are
+     * above {@code takeOffY} (the feet height the player left the ground at). A run above it is often already below the
+     * player by the time its first block can go in, so it is too high to land on; if no run at or below it can be timed
+     * the plan is null. {@code NaN} for no such height.
+     */
+    public static Plan plan(Body b, World w, Turn turn, int maxBlocks, double okFall, double reach, int horizon, int maxTicks,
+                            boolean spare, double takeOffY) {
+        Flight now = fly(b, w, List.of(), maxTicks);
+        Plan best = null;
+        double bestScore = Double.MAX_VALUE;
+        Map<Long, Integer> turns = new HashMap<>();
+        // a block whose top is already lower than a safe fall from where the player is cannot land them safely
+        double lowestTop = b.y() + b.fallSoFar() - okFall;
+        for (long cell : catchCells(b, w, now, horizon)) {
+            int cx = unpackX(cell), cy = unpackY(cell), cz = unpackZ(cell);
+            if (cy + 1 <= lowestTop) continue;
+            for (List<int[]> run : runs(w, cx, cy, cz, maxBlocks)) {
+                Plan p = time(b, w, turn, turns, run, reach, maxTicks, now);
+                if (p == null || p.flight().fall() >= okFall) continue;
+                // a run above the take-off is often below the player by the time its first block can go in, so it is
+                // too high to land on: leave it out, and let Auto Clutch have the fall instead
+                if (raised(p, takeOffY)) continue;
+                double score = score(p, b, w);
+                if (score < bestScore) {
+                    bestScore = score;
+                    best = p;
+                }
+            }
+        }
+        if (spare && best != null && best.steps().size() < maxBlocks) {
+            best = widen(best, b, w, turn, turns, okFall, reach, maxTicks, maxBlocks);
+        }
+        return best;
+    }
+
+    /**
+     * Times the rest of an existing run from {@code from} on, from the body where the player is now. Used when the
+     * planned time for a block has gone: a fresh plan may be shorter or gone, while the rest of the first run can still
+     * catch once its clicks are timed afresh.
+     */
+    static Plan retime(Body b, World w, Turn turn, List<Step> steps, int from, double reach, int maxTicks) {
+        if (from < 0 || from >= steps.size()) return null;
+        List<int[]> run = new ArrayList<>(steps.size() - from);
+        for (int i = from; i < steps.size(); i++) {
+            Step s = steps.get(i);
+            run.add(new int[]{s.x(), s.y(), s.z(), s.sx(), s.sy(), s.sz(), s.face()});
+        }
+        return time(b, w, turn, new HashMap<>(), run, reach, maxTicks, fly(b, w, List.of(), maxTicks));
+    }
+
+    /**
+     * How good a run is: lower is better. Any run that leaves {@link #GOOD_MARGIN} beats any that doesn't, however many
+     * blocks it takes; among those, the fewest blocks, then the shortest fall, then the earliest landing. A run without
+     * that much room is rated by the room it does leave, then by its blocks.
+     */
+    private static double score(Plan p, Body b, World w) {
+        double m = margin(p.flight(), b, w, p.steps());
+        double fall = p.flight().fall(), land = p.flight().land();
+        if (m >= GOOD_MARGIN) return p.steps().size() * 1000 + fall * 10 + land;
+        return 1_000_000 - m * 1000 + p.steps().size() + fall * 0.01;
+    }
+
+    /**
+     * Whether a run has a block whose top, or a landing, is above the height the player left the ground at. The block a
+     * step places has its top at {@code y + 1}; the feet land at that top (or on the ground below). A take-off on a slab
+     * is measured from the feet, so a full block in the cell above it is still above.
+     */
+    static boolean raised(Plan p, double takeOffY) {
+        if (Double.isNaN(takeOffY)) return false;
+        for (Step s : p.steps()) {
+            if (s.y() + 1 > takeOffY + REST_EPS) return true;
+        }
+        return p.flight().lands() && p.flight().at(p.flight().land())[1] > takeOffY + REST_EPS;
+    }
+
+    /**
+     * The room a landing should leave to spare: how much further the player could still go the way they were going and
+     * stop on blocks. Less than this is a landing on the edge, where a key pressed a moment later, a slide the forecast
+     * missed or a small nudge drops them into the void.
+     */
+    public static final double GOOD_MARGIN = 0.45;
+    /** Ticks after touching down a spare block may still go in. */
+    public static final int SPARE_TICKS = 3;
+    /** Blocks the spare step may add, one at a time, while each leaves more room. */
+    public static final int MAX_SPARES = 2;
+    /** The least a spare block must add to the room to be worth placing. */
+    private static final double SPARE_GAIN = 0.05;
+
+    /**
+     * How far past where it comes to rest the player could still end up, the way they were going, and stop on what they
+     * land on all the same ({@link #HOLD} in from the sides): up to {@link #GOOD_MARGIN}, in steps of 0.05. 0 for a
+     * flight that doesn't land, {@link #GOOD_MARGIN} for one that comes straight down.
+     */
+    public static double margin(Flight f, Body b, World w, List<Step> placed) {
+        if (!f.lands()) return 0;
+        double[] dir = travel(f);
+        if (dir == null) return GOOD_MARGIN;
+        double[] c = f.path()[f.land()];
+        double m = 0;
+        for (int i = 1; i <= Math.round(GOOD_MARGIN / 0.05); i++) {
+            double d = i * 0.05;
+            if (!holdsAt(c[0] + dir[0] * d, c[1], c[2] + dir[1] * d, b, w, placed)) return m;
+            m = d;
+        }
+        return GOOD_MARGIN;
+    }
+
+    /**
+     * The way the flight was going when it came down, flat and of length 1: its last move before touching down, or from
+     * where it started to where it stops. Null if it hardly moved sideways.
+     */
+    static double[] travel(Flight f) {
+        double[][] path = f.path();
+        int t = f.touch() > 0 ? f.touch() : f.land();
+        double dx = path[t][0] - path[Math.max(0, t - 1)][0], dz = path[t][2] - path[Math.max(0, t - 1)][2];
+        double len = Math.hypot(dx, dz);
+        if (len < 0.02) {
+            dx = path[f.land()][0] - path[0][0];
+            dz = path[f.land()][2] - path[0][2];
+            len = Math.hypot(dx, dz);
+            if (len < 0.05) return null;
+        }
+        return new double[]{dx / len, dz / len};
+    }
+
+    /**
+     * The best run with up to {@link #MAX_SPARES} blocks more, each past the block the flight comes to rest on, the way
+     * it was going, while it leaves more room and Max blocks allows it. Each block goes on the side of that block (one
+     * of the run, or the bridge itself), timed like the rest, so it never goes into the hitbox or after it can be
+     * reached.
+     */
+    static Plan widen(Plan p, Body b, World w, Turn turn, Map<Long, Integer> turns, double okFall, double reach,
+                      int maxTicks, int maxBlocks) {
+        Plan best = p;
+        double have = margin(best.flight(), b, w, best.steps());
+        for (int i = 0; i < MAX_SPARES && best.steps().size() < maxBlocks && have < GOOD_MARGIN; i++) {
+            Plan q = widenOnce(best, b, w, turn, turns, okFall, reach, maxTicks);
+            if (q == best) break;
+            double m = margin(q.flight(), b, w, q.steps());
+            if (m < have + SPARE_GAIN) break;
+            best = q;
+            have = m;
+        }
+        return best;
+    }
+
+    /** One block more, if it leaves more room (see {@link #widen}). */
+    private static Plan widenOnce(Plan p, Body b, World w, Turn turn, Map<Long, Integer> turns, double okFall,
+                                  double reach, int maxTicks) {
+        double have = margin(p.flight(), b, w, p.steps());
+        if (have >= GOOD_MARGIN) return p;
+        double[] dir = travel(p.flight());
+        int[] on = restingOn(p.flight(), b, w, p.steps(), dir);
+        if (dir == null || on == null) return p;
+        List<int[]> run = new ArrayList<>();
+        for (Step s : p.steps()) run.add(new int[]{s.x(), s.y(), s.z(), s.sx(), s.sy(), s.sz(), s.face()});
+        Plan best = p;
+        double bestMargin = have + SPARE_GAIN; // worth a block only if it gains something
+        for (int[] extra : beyond(w, on, dir, p.steps())) {
+            List<int[]> more = new ArrayList<>(run);
+            more.add(extra);
+            // timed along the flight with the run down: the same as the free one until it lands, then the slide on it
+            Plan q = time(b, w, turn, turns, more, reach, maxTicks, p.flight());
+            if (q == null || q.flight().fall() >= okFall) continue;
+            // during the first ticks of the slide at the latest: the eye only gets past the last block's outer face as
+            // the player slides out over its edge, and Block Clutch hands everything back soon after touching down
+            if (q.steps().get(q.steps().size() - 1).tick() > Math.max(0, q.flight().touch()) + SPARE_TICKS) continue;
+            double m = margin(q.flight(), b, w, q.steps());
+            if (m >= bestMargin) {
+                bestMargin = m;
+                best = q;
+            }
+        }
+        return best;
+    }
+
+    /**
+     * Blocks more for a run that is already down: past the block the player will come to rest on, if the landing leaves
+     * less than {@link #GOOD_MARGIN} to spare and each block leaves more. Null if it needn't or can't.
+     *
+     * @param maxBlocks how many blocks the catch may still place
+     */
+    public static Plan pad(Body b, World w, Turn turn, double okFall, double reach, int maxTicks, int maxBlocks) {
+        return pad(b, w, turn, okFall, reach, maxTicks, maxBlocks, Double.NaN);
+    }
+
+    /**
+     * {@link #pad(Body, World, Turn, double, double, int, int)}, with no spare whose block or landing is above
+     * {@code takeOffY} (see {@link #plan(Body, World, Turn, int, double, double, int, int, boolean, double)}).
+     */
+    public static Plan pad(Body b, World w, Turn turn, double okFall, double reach, int maxTicks, int maxBlocks,
+                           double takeOffY) {
+        Flight now = fly(b, w, List.of(), maxTicks);
+        if (!holds(now, b, w, List.of())) return null;
+        Plan p = new Plan(List.of(), now);
+        Plan q = widen(p, b, w, turn, new HashMap<>(), okFall, reach, maxTicks, maxBlocks);
+        return q == p || raised(q, takeOffY) ? null : q;
+    }
+
+    /**
+     * The block under the hitbox where the flight comes to rest that is furthest along the way it was going: the edge it
+     * would go over. Null if none is under it.
+     */
+    static int[] restingOn(Flight f, Body b, World w, List<Step> placed, double[] dir) {
+        if (dir == null) return null;
+        double[] c = f.path()[f.land()];
+        double hw = b.halfWidth();
+        int y = floor(c[1] - 0.5);
+        int[] best = null;
+        double far = Double.NEGATIVE_INFINITY;
+        for (int x = floor(c[0] - hw); x <= floor(c[0] + hw - 1.0E-7); x++) {
+            for (int z = floor(c[2] - hw); z <= floor(c[2] + hw - 1.0E-7); z++) {
+                if (!w.support(x, y, z) && !isStep(placed, x, y, z)) continue;
+                double along = (x + 0.5) * dir[0] + (z + 0.5) * dir[1];
+                if (along > far) {
+                    far = along;
+                    best = new int[]{x, y, z};
+                }
+            }
+        }
+        return best;
+    }
+
+    /**
+     * The cells next to {@code on} the way the flight was going, along each flat axis it moved along at all: a block in
+     * one, placed on {@code on}'s side (cell, support, face, as {@link #runs} gives them).
+     */
+    static List<int[]> beyond(World w, int[] on, double[] dir, List<Step> placed) {
+        List<int[]> out = new ArrayList<>();
+        int[][] steps = {{(int) Math.signum(dir[0]), 0}, {0, (int) Math.signum(dir[1])}};
+        double[] amount = {Math.abs(dir[0]), Math.abs(dir[1])};
+        // the axis it moved along most first
+        int first = amount[0] >= amount[1] ? 0 : 1;
+        for (int k : new int[]{first, 1 - first}) {
+            if (amount[k] < 0.3) continue;
+            int x = on[0] + steps[k][0], y = on[1], z = on[2] + steps[k][1];
+            if (!w.empty(x, y, z) || isStep(placed, x, y, z)) continue;
+            out.add(new int[]{x, y, z, on[0], on[1], on[2], faceTowards(x - on[0], 0, z - on[2])});
+        }
+        return out;
+    }
+
+    private static boolean isStep(List<Step> placed, int x, int y, int z) {
+        for (Step s : placed) if (s.x() == x && s.y() == y && s.z() == z) return true;
+        return false;
+    }
+
+    /**
+     * The empty cells whose top the feet pass down through, under the hitbox, in the first {@code horizon} ticks of the
+     * flight (up to where it lands).
+     */
+    static Set<Long> catchCells(Body b, World w, Flight f, int horizon) {
+        Set<Long> cells = new LinkedHashSet<>();
+        int last = Math.min(f.lands() ? f.land() : f.path().length - 1, horizon);
+        double hw = b.halfWidth();
+        for (int i = 1; i <= last; i++) {
+            double[] a = f.path()[i - 1], c = f.path()[i];
+            if (c[1] >= a[1]) continue;
+            int x0 = floor(Math.min(a[0], c[0]) - hw), x1 = floor(Math.max(a[0], c[0]) + hw - 1.0E-7);
+            int z0 = floor(Math.min(a[2], c[2]) - hw), z1 = floor(Math.max(a[2], c[2]) + hw - 1.0E-7);
+            // a cell whose top is between the two heights (the lower one included: landing exactly on it)
+            for (int top = (int) Math.ceil(c[1] - 1.0E-9); top <= floor(a[1] + 1.0E-9); top++) {
+                for (int x = x0; x <= x1; x++) {
+                    for (int z = z0; z <= z1; z++) {
+                        if (w.empty(x, top - 1, z)) cells.add(pack(x, top - 1, z));
+                    }
+                }
+            }
+        }
+        return cells;
+    }
+
+    /**
+     * The shortest runs of empty cells from one next to a support out to {@code (cx, cy, cz)}, at most {@code maxBlocks}
+     * long, the cell next to the support first. All the runs of the shortest length that reach the cell (up to a cap),
+     * so the timing can pick between them; sideways first, then down, then up.
+     */
+    static List<List<int[]>> runs(World w, int cx, int cy, int cz, int maxBlocks) {
+        List<List<int[]>> out = new ArrayList<>();
+        // breadth first from the target cell back towards something to place on; a cell keeps every parent at the
+        // previous depth, so every shortest run that reaches the target can be timed
+        final int cap = 64;
+        Map<Long, List<Long>> from = new HashMap<>();
+        Map<Long, Integer> depth = new HashMap<>();
+        ArrayDeque<Long> queue = new ArrayDeque<>();
+        long start = pack(cx, cy, cz);
+        from.put(start, List.of());
+        depth.put(start, 1);
+        queue.add(start);
+        int found = Integer.MAX_VALUE;
+        int[] order = {2, 3, 4, 5, 0, 1}; // sideways, down, up
+        while (!queue.isEmpty() && out.size() < cap) {
+            long cur = queue.poll();
+            int d = depth.get(cur);
+            if (d > found) break;
+            int x = unpackX(cur), y = unpackY(cur), z = unpackZ(cur);
+            for (int f : order) {
+                int[] o = FACES[f];
+                int sx = x + o[0], sy = y + o[1], sz = z + o[2];
+                if (w.support(sx, sy, sz)) {
+                    found = d;
+                    // the block goes on the face of the support turned towards this cell
+                    int face = opposite(f);
+                    List<Long> chain = new ArrayList<>();
+                    chain.add(cur);
+                    addRuns(out, start, cur, chain, from, new int[]{x, y, z, sx, sy, sz, face}, cap);
+                }
+            }
+            if (d >= maxBlocks || found != Integer.MAX_VALUE) continue;
+            for (int f : order) {
+                int[] o = FACES[f];
+                int nx = x + o[0], ny = y + o[1], nz = z + o[2];
+                long n = pack(nx, ny, nz);
+                Integer nd = depth.get(n);
+                if (nd != null) {
+                    if (nd == d + 1 && from.get(n).size() < cap) from.get(n).add(cur);
+                    continue;
+                }
+                if (!w.empty(nx, ny, nz)) continue;
+                depth.put(n, d + 1);
+                List<Long> parents = new ArrayList<>();
+                parents.add(cur);
+                from.put(n, parents);
+                queue.add(n);
+            }
+        }
+        return out;
+    }
+
+    /** Builds one run for each shortest chain from {@code cur} back to {@code start}, with the first cell on its support. */
+    private static void addRuns(List<List<int[]>> out, long start, long cur, List<Long> chain, Map<Long, List<Long>> from,
+                                int[] first, int cap) {
+        if (out.size() >= cap) return;
+        if (cur == start) {
+            List<int[]> run = new ArrayList<>(chain.size());
+            long at = chain.get(0);
+            run.add(new int[]{unpackX(at), unpackY(at), unpackZ(at), first[3], first[4], first[5], first[6]});
+            for (int i = 1; i < chain.size(); i++) {
+                long next = chain.get(i);
+                int ax = unpackX(at), ay = unpackY(at), az = unpackZ(at);
+                int nx = unpackX(next), ny = unpackY(next), nz = unpackZ(next);
+                run.add(new int[]{nx, ny, nz, ax, ay, az, faceTowards(nx - ax, ny - ay, nz - az)});
+                at = next;
+            }
+            out.add(run);
+            return;
+        }
+        for (long parent : from.get(cur)) {
+            chain.add(parent);
+            addRuns(out, start, parent, chain, from, first, cap);
+            chain.remove(chain.size() - 1);
+            if (out.size() >= cap) return;
+        }
+    }
+
+    /**
+     * Puts ticks on a run. The first block goes once the camera is there; each next one a tick after the one before
+     * (two where the run turns, as the view moves further), and no block before the eye is on the outer side of the
+     * face it is clicked on and within reach of it: knocked off a bridge, the player has to fly out past each block's
+     * outer face before the next one can go on it. Null if a block would go into the hitbox, would knock the player
+     * sideways, or can't be down before the landing it is for.
+     */
+    static Plan time(Body b, World w, Turn turn, Map<Long, Integer> turns, List<int[]> run, double reach, int maxTicks,
+                     Flight free) {
+        int[] first = run.get(0);
+        long key = pack(first[3], first[4], first[5]) * 6 + first[6];
+        Integer t0 = turns.get(key);
+        if (t0 == null) {
+            t0 = turn.ticks(first[3], first[4], first[5], first[6]);
+            turns.put(key, t0);
+        }
+        if (t0 < 0) return null;
+        // Each block placed changes the flight from its tick on: it can hold the player up or stop a slide, so the
+        // next block is timed against the flight with the blocks before it already there, not the empty flight.
+        Flight sofar = free;
+        List<Step> steps = new ArrayList<>();
+        int t = t0;
+        int lastFace = -1;
+        for (int i = 0; i < run.size(); i++) {
+            int[] c = run.get(i);
+            if (lastFace >= 0) t += c[6] == lastFace ? 1 : 2;
+            lastFace = c[6];
+            int end = sofar.path().length - 1;
+            Step s = null;
+            for (; t <= end; t++) {
+                Step at = new Step(c[0], c[1], c[2], c[3], c[4], c[5], c[6], t);
+                double[] feet = sofar.path()[t];
+                // now the hitbox is where it is; later it can be a little off the forecast
+                if (t > 0 ? overlaps(feet, b, c[0], c[1], c[2]) : inside(feet, b, at)) continue;
+                if (reaches(feet, b, at, reach)) {
+                    s = at;
+                    break;
+                }
+            }
+            if (s == null) return null;
+            steps.add(s);
+            if (i + 1 < run.size()) sofar = fly(b, w, steps, maxTicks);
+        }
+        Flight f = fly(b, w, steps, maxTicks);
+        if (!holds(f, b, w, steps)) return null;
+        for (int j = 0; j < steps.size(); j++) {
+            Step s = steps.get(j);
+            // where the player really is then, the blocks before this one taken into account
+            double[] feet = f.at(s.tick());
+            if (s.tick() > 0 && overlaps(feet, b, s.x(), s.y(), s.z()) || inside(feet, b, s) || !reaches(feet, b, s, reach)) {
+                return null;
+            }
+        }
+        // nothing placed may be run into from the side on the way (standing on a top is fine)
+        for (int i = 0; i < f.path().length - 1; i++) {
+            for (Step s : steps) {
+                if (s.tick() > i) continue;
+                if (inside(f.path()[i], b, s) || inside(f.path()[i + 1], b, s)) {
+                    return null;
+                }
+            }
+        }
+        return new Plan(List.copyOf(steps), f);
+    }
+
+    /** Drag on the ground of most blocks (slipperiness 0.6 × 0.91): what the slide after landing on a new block takes. */
+    public static final double GROUND_DRAG = 0.6 * 0.91;
+    /** How far onto what it stops on the hitbox must be, at least (see {@link #holds}). */
+    static final double HOLD = 0.15;
+
+    /**
+     * Whether the player stops well on what they land on: {@link #HOLD} in from each side of the hitbox, where the flight
+     * comes to rest, there is still something under it. Resting on the last few hundredths of a block, a forecast a
+     * little off is a fall after all.
+     */
+    public static boolean holds(Flight f, Body b, World w, List<Step> placed) {
+        if (!f.lands()) return false;
+        double[] c = f.path()[f.land()];
+        return holdsAt(c[0], c[1], c[2], b, w, placed);
+    }
+
+    /** Whether, resting with the feet at (x, y, z), something is under the hitbox {@link #HOLD} in from each side. */
+    static boolean holdsAt(double x, double y, double z, Body b, World w, List<Step> placed) {
+        double hw = b.halfWidth() - HOLD;
+        double top = Math.max(w.floor(x - hw, z - hw, x + hw, z + hw, y + 1.0E-6, y - 1.0E-6),
+                placedTop(placed, Integer.MAX_VALUE, x - hw, z - hw, x + hw, z + hw, y + 1.0E-6, y - 1.0E-6));
+        return top >= y - 1.0E-6;
+    }
+
+    /**
+     * How close to a block the hitbox may be planned to come while it is placed: the forecast a few ticks ahead can be a
+     * little off (a frame late, a key the player pressed), and a block that would go into the hitbox is refused.
+     */
+    static final double CLEARANCE = 0.05;
+
+    /** Whether the hitbox with its feet at {@code at} comes within {@link #CLEARANCE} of the cell. */
+    static boolean overlaps(double[] at, Body b, int x, int y, int z) {
+        double hw = b.halfWidth() + CLEARANCE;
+        // feet down on the cell's top (landed on that level): nothing can drop them into it, and the game allows a block
+        // that only touches the hitbox
+        double below = Math.abs(at[1] - (y + 1)) < 1.0E-9 ? 0 : CLEARANCE;
+        return at[0] - hw < x + 1 && at[0] + hw > x
+                && at[1] - below < y + 1 && at[1] + b.height() + CLEARANCE > y
+                && at[2] - hw < z + 1 && at[2] + hw > z;
+    }
+
+    /** Whether the hitbox with its feet at {@code at} is inside the block (touching isn't). */
+    static boolean inside(double[] at, Body b, Step s) {
+        double hw = b.halfWidth();
+        return at[0] - hw < s.x() + 1 - 1.0E-7 && at[0] + hw > s.x() + 1.0E-7
+                && at[1] < s.y() + 1 - 1.0E-7 && at[1] + b.height() > s.y() + 1.0E-7
+                && at[2] - hw < s.z() + 1 - 1.0E-7 && at[2] + hw > s.z() + 1.0E-7;
+    }
+
+    /**
+     * The body at the take-off of a jump from the ground: the game's jump power up, this tick's input push at the
+     * ground's speed and a sprint's boost along the view folded into the motion, and the air's push to come while a key
+     * is held. The jump tick still moves with the ground's friction (the player leaves on it), so the body is marked on
+     * the ground: {@link #fly} then takes that friction for the first tick and the air's drag after it. Kept to plain
+     * arithmetic: this class carries no game state.
+     *
+     * <p>The push is taken as if the keys stay held: a forecast a little further out than the jump really goes is one a
+     * catch leaves more room on, never one that comes up short.
+     */
+    public static Body jump(Body b, float forward, float strafe, float yaw, boolean sprinting, double groundSpeed,
+                            double airSpeed, double jumpPower) {
+        // KeyboardInput normalises the key vector, so a diagonal is no faster than a straight line (see Edges.push)
+        double len = Math.sqrt(forward * forward + strafe * strafe);
+        double vx = b.vx(), vz = b.vz();
+        if (len >= 1.0E-4) {
+            double sx = strafe / len * groundSpeed, sz = forward / len * groundSpeed;
+            double rad = Math.toRadians(yaw), sin = Math.sin(rad), cos = Math.cos(rad);
+            vx += sx * cos - sz * sin;
+            vz += sz * cos + sx * sin;
+        }
+        if (sprinting) { // LivingEntity.jumpFromGround: the boost goes along the view
+            double rad = Math.toRadians(yaw);
+            vx -= Math.sin(rad) * 0.2;
+            vz += Math.cos(rad) * 0.2;
+        }
+        double ax = 0, az = 0;
+        if (len >= 1.0E-4) {
+            double sx = strafe / len * airSpeed, sz = forward / len * airSpeed;
+            double rad = Math.toRadians(yaw), sin = Math.sin(rad), cos = Math.cos(rad);
+            ax = sx * cos - sz * sin;
+            az = sz * cos + sx * sin;
+        }
+        return new Body(b.x(), b.y(), b.z(), vx, jumpPower, vz, b.gravity(), b.halfWidth(), b.height(), b.eye(),
+                b.fallSoFar(), true, b.groundDrag(), ax, az);
+    }
+
+    /** Whether the eye with the feet at {@code at} faces the support's face and is within reach of it. */
+    static boolean reaches(double[] at, Body b, Step s, double reach) {
+        double ex = at[0], ey = at[1] + b.eye(), ez = at[2];
+        int[] o = FACES[s.face()];
+        // the plane of the face, and the eye on its outer side
+        double px = s.sx() + (o[0] > 0 ? 1 : 0), py = s.sy() + (o[1] > 0 ? 1 : 0), pz = s.sz() + (o[2] > 0 ? 1 : 0);
+        double side = o[0] != 0 ? (ex - px) * o[0] : o[1] != 0 ? (ey - py) * o[1] : (ez - pz) * o[2];
+        if (side <= 0) return false;
+        // the nearest point of the face
+        double nx = o[0] != 0 ? px : clamp(ex, s.sx(), s.sx() + 1);
+        double ny = o[1] != 0 ? py : clamp(ey, s.sy(), s.sy() + 1);
+        double nz = o[2] != 0 ? pz : clamp(ez, s.sz(), s.sz() + 1);
+        double dx = ex - nx, dy = ey - ny, dz = ez - nz;
+        return dx * dx + dy * dy + dz * dz <= reach * reach;
+    }
+
+    static int opposite(int face) {
+        return face ^ 1;
+    }
+
+    /** The face index whose offset is (dx, dy, dz). */
+    static int faceTowards(int dx, int dy, int dz) {
+        for (int f = 0; f < 6; f++) {
+            if (FACES[f][0] == dx && FACES[f][1] == dy && FACES[f][2] == dz) return f;
+        }
+        throw new IllegalArgumentException("not a neighbour");
+    }
+
+    private static double clamp(double v, double lo, double hi) {
+        return Math.max(lo, Math.min(hi, v));
+    }
+
+    private static int floor(double v) {
+        return (int) Math.floor(v);
+    }
+
+    static long pack(int x, int y, int z) {
+        return ((long) (x & 0x3FFFFFF) << 38) | ((long) (z & 0x3FFFFFF) << 12) | (y & 0xFFF);
+    }
+
+    static int unpackX(long p) {
+        return (int) (p >> 38);
+    }
+
+    static int unpackY(long p) {
+        return (int) (p << 52 >> 52);
+    }
+
+    static int unpackZ(long p) {
+        return (int) (p << 26 >> 38);
+    }
+}

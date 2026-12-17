@@ -10,22 +10,22 @@ import java.util.List;
  */
 public final class Step {
     public enum Kind {
-        ATTACK("Attack", "Click attack once, as if you left-clicked."),
-        USE("Use item", "Click use once, as if you right-clicked."),
-        JUMP("Jump", "Press jump for one tick, so the game jumps the way it does for you."),
-        SNEAK("Sneak", "Toggle crouch. Release lets go of it at the end."),
-        RELEASE("Release", "Let go of sneak and jump (keys the macro held)."),
-        SLOT("Hotbar slot", "Pick a hotbar slot by pressing its number key."),
-        WAIT("Wait", "Do nothing for a few ticks, plus a random extra (even or Gaussian) to vary the rhythm."),
-        IF("If", "Run the steps inside it when its conditions hold; otherwise carry on after it."),
-        LOOP("Repeat", "Run the steps inside it a number of times, or as long as its conditions hold."),
-        WAIT_UNTIL("Wait until", "Wait until its conditions hold, or give up after a timeout."),
-        SET("Set variable", "Give a variable a value: a number or a sum like hits + 1 or gauss(4, 1)."),
-        MODULE("Module", "Turn a module on, off, or the other way round."),
-        SETTING("Module setting", "Change a module's number or on/off setting to a value."),
-        CALL("Run macro", "Run another macro's steps here, then carry on."),
-        NOTIFY("Show message", "Show a toast; {name} puts a variable's value in it."),
-        STOP("Stop", "End this macro here.");
+        ATTACK("Attack", "Presses attack once, like a normal left-click."),
+        USE("Use item", "Clicks use once, like a normal right-click."),
+        JUMP("Jump", "Presses jump for one tick."),
+        SNEAK("Sneak", "Toggles crouch. Release lets go at the end."),
+        RELEASE("Release", "Lets go of sneak and jump held by the macro."),
+        SLOT("Hotbar slot", "Selects a hotbar slot with its number key."),
+        WAIT("Wait", "Pauses for a few ticks, with an optional random extra."),
+        IF("If", "Runs its steps when the conditions are true."),
+        LOOP("Repeat", "Runs its steps a set number of times or while the conditions are true."),
+        WAIT_UNTIL("Wait until", "Waits for the conditions, with an optional timeout."),
+        SET("Set variable", "Stores a number or expression in a variable."),
+        MODULE("Module", "Turns a module on, off, or toggles it."),
+        SETTING("Module setting", "Sets a module's number or on/off setting."),
+        CALL("Run macro", "Runs another macro's steps here, then continues."),
+        NOTIFY("Show message", "Shows a notification. {name} inserts a variable's value."),
+        STOP("Stop", "Ends the macro.");
 
         /** Shown in the step list and its picker. */
         public final String label;

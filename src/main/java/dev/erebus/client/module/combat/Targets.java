@@ -125,13 +125,13 @@ final class Targets {
     /** Why this one isn't a target. Only called for the one nearest candidate that wasn't one. */
     private static String describe(LivingEntity le, double dist, double range, boolean creative, boolean ignoreNaked, Set<String> ignored) {
         String name = le.getName().getString();
-        if (le.isSpectator()) return name + " is spectating";
+        if (le.isSpectator()) return name + " is in spectator mode";
         if (le instanceof Player p) {
-            if (p.isCreative() && !creative) return name + " is in creative (explosions can't hurt them)";
-            if (ignored.contains(p.getGameProfile().name().toLowerCase(Locale.ROOT))) return name + " is on Ignore names";
+            if (p.isCreative() && !creative) return name + " is in creative mode, so explosions can't hurt them";
+            if (ignored.contains(p.getGameProfile().name().toLowerCase(Locale.ROOT))) return name + " is on your ignore list";
         }
-        if (ignoreNaked && naked(le)) return name + " has no armor (Ignore naked is on)";
-        if (dist > range) return String.format(Locale.ROOT, "%s is %.1f blocks away (range %.1f)", name, dist, range);
+        if (ignoreNaked && naked(le)) return name + " has no armor and Ignore naked is on";
+        if (dist > range) return String.format(Locale.ROOT, "%s is %.1f blocks away, past the %.1f block range", name, dist, range);
         return null;
     }
 
@@ -148,15 +148,15 @@ final class Targets {
      */
     private static String nobody(boolean mobs) {
         Minecraft mc = Minecraft.getInstance();
-        if (!mobs && mc.getSingleplayerServer() != null && mc.level.players().size() <= 1) return "no players: turn on Target mobs";
-        return mobs ? "no player or hostile mob nearby" : "no player nearby";
+        if (!mobs && mc.getSingleplayerServer() != null && mc.level.players().size() <= 1) return "No players here. Turn on Target mobs.";
+        return mobs ? "No player or hostile mob nearby." : "No player nearby.";
     }
 
     /** A one-time hint when an aura is turned on where it can't find anyone (singleplayer, players only). */
     static void singleplayerHint(dev.erebus.client.module.Module m, boolean mobs) {
         Minecraft mc = Minecraft.getInstance();
         if (mobs || mc.getSingleplayerServer() == null || mc.level == null || mc.level.players().size() > 1) return;
-        dev.erebus.client.util.Chat.info(m.name, "Only goes for other players, and there are none in singleplayer. Turn on Target mobs in its "
-                + "settings to try it on hostile mobs (a zombie works well as a dummy).");
+        dev.erebus.client.util.Chat.info(m.name, "Only targets other players, and there are none in singleplayer. Turn on Target mobs "
+                + "to try it on hostile mobs. A zombie works well as a dummy.");
     }
 }

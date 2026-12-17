@@ -151,37 +151,36 @@ public final class ActivityRadar extends Module {
     private static ActivityRadar instance;
 
     public ActivityRadar() {
-        super("Activity Radar", "Shows what's happening where you can't see: machines running, chests opening, blocks broken or "
-                + "placed, levers flipped, minecarts rolling, all with exact positions through rock, plus bearings to withers and "
-                + "dragons across the dimension. Alerts when someone is at work nearby.", Category.BASEFINDING);
+        super("Activity Radar", "Reveals nearby activity through blocks, from running machines and opening chests to blocks broken or "
+                + "placed. Also gives bearings to withers, dragon deaths and End portals across the dimension, and alerts you when "
+                + "someone is working nearby.", Category.BASEFINDING);
         group("Listen for");
-        machines = add(new BoolSetting("Machines", "Dispensers and droppers firing, pistons, crafters, spawners spawning, note blocks "
-                + "(within 64 blocks).", true));
-        redstone = add(new BoolSetting("Redstone", "Redstone switching anywhere you have loaded: powered rails, repeaters, comparators, "
-                + "lamps, observers, hoppers, dropper triggers, redstone wire.", true));
-        people = add(new BoolSetting("People", "Chests, shulkers and barrels opening, doors, trapdoors and gates, levers and buttons, "
-                + "anvils, grindstones and smithing tables, blocks being broken.", true));
-        building = add(new BoolSetting("Building", "Blocks placed that the world doesn't place on its own (player blocks, planks, "
-                + "glass, obsidian, building stone).", true));
-        minecarts = add(new BoolSetting("Minecarts", "Minecarts moving with nobody in them.", true));
-        globals = add(new BoolSetting("Global events", "Withers spawning, the dragon dying and End portals opening anywhere in the "
-                + "dimension, as a direction; a repeating one (a wither farm) is located where the directions cross.", true));
-        ignoreNear = add(new NumberSetting("Ignore near you", "Leave out what happens this close to you (your own doings).", 6, 0, 32, 1)
+        machines = add(new BoolSetting("Machines", "Dispensers, droppers, pistons, crafters, spawners and note blocks within 64 blocks.", true));
+        redstone = add(new BoolSetting("Redstone", "Any redstone change in loaded chunks, including rails, repeaters, comparators, "
+                + "lamps, observers, hoppers and redstone wire.", true));
+        people = add(new BoolSetting("People", "Chests, barrels and shulkers opening, doors, trapdoors and gates, levers, buttons "
+                + "and workstations, and blocks being broken.", true));
+        building = add(new BoolSetting("Building", "Player-placed blocks that do not generate naturally, such as planks, glass, "
+                + "obsidian and building stone.", true));
+        minecarts = add(new BoolSetting("Minecarts", "Empty minecarts that start moving.", true));
+        globals = add(new BoolSetting("Global events", "Withers, dragon deaths and End portals anywhere in the dimension. A repeated "
+                + "event, such as a wither farm, is located where its bearings cross.", true));
+        ignoreNear = add(new NumberSetting("Ignore near you", "Skip your own activity within this many blocks.", 6, 0, 32, 1)
                 .unit(" blocks"));
-        memory = add(new NumberSetting("Remember", "How long activity stays shown.", 90, 10, 600, 10).unit(" s"));
+        memory = add(new NumberSetting("Remember", "How long activity stays visible.", 90, 10, 600, 10).unit(" s"));
         group("Alerts");
-        personAlerts = add(new BoolSetting("Someone at work", "Alert when a chest is opened, a block broken or placed, a lever flipped or a "
-                + "workstation used near you: someone is there right now.", true));
-        machineAlerts = add(new BoolSetting("Busy machines", "Alert when a spot runs at least the rate below: a farm, a sorter or a "
-                + "clock.", true));
-        machineRate = add(new NumberSetting("Machine rate", "Events per second over the last 10 seconds for a machine alert.", 1, 0.2, 10,
+        personAlerts = add(new BoolSetting("Someone at work", "Alert when someone opens storage, breaks or places a block, "
+                + "flips a lever or uses a workstation nearby.", true));
+        machineAlerts = add(new BoolSetting("Busy machines", "Alert when a spot runs at or above the rate below, like a farm, a "
+                + "sorter or a clock.", true));
+        machineRate = add(new NumberSetting("Machine rate", "Events per second over the last 10 seconds needed for a machine alert.", 1, 0.2, 10,
                 0.1).unit("/s").visibleWhen(machineAlerts::get));
         group("Show");
-        showMarkers = add(new BoolSetting("Markers", "A mark where each event happened, fading out.", true));
-        showLabels = add(new BoolSetting("Labels", "A label on each spot with what's going on, how busy and how deep.", true));
-        tracers = add(new BoolSetting("Tracers", "A line to spots where someone is at work.", true));
-        range = add(new NumberSetting("Range", "How far away spots are labelled.", 256, 32, 1024, 16).unit(" blocks"));
-        addVisuals("Events ripple out as they happen, busy machines pulse, and bearings to global events are drawn as long rays.");
+        showMarkers = add(new BoolSetting("Markers", "Show a fading marker where each event happened.", true));
+        showLabels = add(new BoolSetting("Labels", "Label each spot with what is happening, how busy it is and how deep it goes.", true));
+        tracers = add(new BoolSetting("Tracers", "Draw a line to spots where someone is working.", true));
+        range = add(new NumberSetting("Range", "How far away spots are labeled.", 256, 32, 1024, 16).unit(" blocks"));
+        addVisuals("Events ripple out as they happen, busy machines pulse, and global bearings are drawn as long rays.");
         addTagSize();
         instance = this;
         ActivityEvents.onLevel((type, pos, data, global) -> {
@@ -515,15 +514,14 @@ public final class ActivityRadar extends Module {
             Vec3 old = fixes.put(type, fix);
             if (old == null || old.distanceTo(fix) > 64) {
                 int dist = (int) Math.round(Math.hypot(fix.x - me.x, fix.z - me.z));
-                alert(towards + " Its direction from here and from earlier cross near " + (int) fix.x + " " + (int) fix.z
+                alert(towards + " Bearings from here and earlier cross near " + (int) fix.x + " " + (int) fix.z
                         + " (" + dist + " blocks away). Marked on the map.", Chat.copy("Copy coordinates", (int) fix.x + " ~ " + (int) fix.z));
                 if (MapStore.ready()) MapStore.addAlert(new MapStore.Mark((int) fix.x, 64, (int) fix.z, "base", what + " (triangulated)", 0));
             } else {
-                alert(towards + " Same place as before, near " + (int) fix.x + " " + (int) fix.z + ".");
+                alert(towards + " Same spot as before, near " + (int) fix.x + " " + (int) fix.z + ".");
             }
         } else {
-            alert(towards + " If it happens again (a wither farm), move a few hundred blocks sideways first and the two directions "
-                    + "will place it.");
+            alert(towards + " Move a few hundred blocks sideways and trigger it again to locate it.");
         }
     }
 
@@ -759,7 +757,7 @@ public final class ActivityRadar extends Module {
             default -> "Activity";
         };
         String where = e.pos.getX() + " " + e.pos.getY() + " " + e.pos.getZ();
-        alert(what + " at " + where + " (" + dist + "m away): someone is there now.", Chat.coords(e.pos.getX(), e.pos.getY(), e.pos.getZ()));
+        alert(what + " at " + where + " (" + dist + "m away). Someone is there now.", Chat.coords(e.pos.getX(), e.pos.getY(), e.pos.getZ()));
     }
 
     // =====================================================================================================
@@ -780,6 +778,7 @@ public final class ActivityRadar extends Module {
                 if (age > 1) continue;
                 float f = (float) (1 - age);
                 AABB b = new AABB(e.pos).deflate(0.25);
+                if (!dev.erebus.client.render.Projection.visible(b)) continue;
                 Gizmos.cuboid(b, GizmoStyle.strokeAndFill(Visuals.fade(e.kind.color, f), 1.5f, Visuals.alpha(e.kind.color, (int) (0x50 * f))))
                         .setAlwaysOnTop();
                 if (vis && now - e.at < 1200) { // just happened: a ripple

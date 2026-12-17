@@ -20,6 +20,11 @@ public abstract class Setting<T> {
     private BooleanSupplier visible = () -> true;
     /** Section the setting is listed under in the dashboard; null = the default section. */
     public String group;
+    /**
+     * Whether it holds something about the player rather than how a module works (a friends list): settings shared with
+     * someone else leave it out unless asked to.
+     */
+    public boolean personal;
 
     protected Setting(String name, String description, T defaultValue) {
         this.id = name.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "_").replaceAll("^_|_$", "");
@@ -61,6 +66,13 @@ public abstract class Setting<T> {
     @SuppressWarnings("unchecked")
     public <S extends Setting<T>> S visibleWhen(BooleanSupplier condition) {
         this.visible = condition;
+        return (S) this;
+    }
+
+    /** Marks it as {@link #personal}. */
+    @SuppressWarnings("unchecked")
+    public <S extends Setting<T>> S personal() {
+        this.personal = true;
         return (S) this;
     }
 

@@ -6,7 +6,7 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 
 /**
  * The game's cooldown between uses while the use key is held. Held, the game uses the item again whenever it reaches
- * zero; XP Optimizer keeps it from doing that while it does the clicking itself.
+ * zero; Auto Mend keeps it from doing that while it does the clicking itself.
  */
 @Mixin(Minecraft.class)
 public interface MinecraftAccess {

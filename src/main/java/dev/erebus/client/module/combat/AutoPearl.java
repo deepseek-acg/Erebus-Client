@@ -1,8 +1,10 @@
 package dev.erebus.client.module.combat;
 
+import dev.erebus.client.LegacyMode;
 import dev.erebus.client.input.Crosshair;
 import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
+import dev.erebus.client.input.Jitter;
 import dev.erebus.client.input.MouseSim;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
@@ -27,22 +29,22 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * One press: pearl to the best spot near the opponent, hit them as you arrive, and hand the hit to Crystal Aura for
- * the hit crystal.
+ * One press: pearl to the best spot near the opponent and hit them as you arrive. On the modern side the hit can be
+ * handed to Crystal Aura for the hit crystal; on the legacy (1.8) side it is a plain hit, with no crystal chain.
  *
  * <ol>
  * <li><b>Plan.</b> {@link PearlPlanner} flies every throw worth considering through the world and rates where each
- * puts you (reach, the low ground, cover from their crystals, a crystal spot, line of sight, safety, flight time, the
- * throw's spread) against
+ * puts you (reach, the low ground, terrain cover, line of sight, safety, flight time, the throw's spread, and a
+ * crystal spot on the modern side) against
  * staying where you are. If you're already in reach and nothing beats it, there's no pearl: straight to the hit.</li>
  * <li><b>Aim and throw.</b> Pearl slot by its number key, the camera turned by synthetic mouse movement, and right
  * before the use click the throw is flown again from the exact view the camera landed on and from where you stand by
  * then. If it no longer lands well it falls back to the next best throw, or plans again.</li>
  * <li><b>Fly.</b> Your weapon goes in hand as the pearl leaves (so it charges in flight) and the camera turns to
  * where the opponent will be from where you'll land.</li>
- * <li><b>Hit and chain.</b> Once the teleport lands: aim at them, wait for the charge, and attack with the game's own
- * click. Crystal Aura is told the hit is coming in the same tick and runs its "After a hit" hit crystal on them with
- * its own settings (even if it's off, or set to another activation).</li>
+ * <li><b>Hit and chain.</b> Once the teleport lands: aim at them, wait for the charge (already full on the 1.8 side),
+ * and attack with the game's own click. On the modern side Crystal Aura is told the hit is coming in the same tick and runs its "After a hit" hit
+ * crystal on them with its own settings (even if it's off, or set to another activation); the legacy side stops here.</li>
  * </ol>
  *
  * <p>Simulated input only. Press the key again to cancel. Another module taking the controls (Auto Totem) stops it.
@@ -88,8 +90,13 @@ public final class AutoPearl extends Module {
     private int ticks;
     private int stageTick;
     private int settled;
+    private final Jitter.Held settleRoll = new Jitter.Held();
     private int replans;
     private int originalSlot = -1;
+    /** The slot this module picked last, so a swap back never undoes the player's own pick. */
+    private int ourSlot = -1;
+    /** Pearls already in the air when the click went out: none of them is this throw. */
+    private java.util.Set<Integer> olderPearls = java.util.Set.of();
     private boolean offhandPearl;
     private int throwTick = -1;
     private int throwTries;
@@ -109,47 +116,41 @@ public final class AutoPearl extends Module {
     }
 
     public AutoPearl() {
-        super("Auto Pearl", "One press: pearls to the best spot near the opponent (in reach but not on top of them, on the low "
-                + "ground or in cover, next to a crystal spot Crystal Aura can aim at), hits them as you land and chains into Crystal "
-                + "Aura's hit crystal. Every throw is simulated through the world first, unsafe landings are refused, and if staying "
-                + "put is as good it skips the pearl and just hits. Bind it to a key; press again to cancel.", Category.COMBAT);
+        super("Auto Pearl", "Throws an ender pearl to a strong landing spot near the opponent, then hits them on landing. Unsafe landings are rejected, and it skips the pearl when staying put is just as good. On modern servers the hit can chain into Crystal Aura's hit crystal.", Category.COMBAT);
         group("Pearl");
-        goal = add(new ModeSetting("Goal", "What the landing is for. Engage: inside weapon reach for an immediate hit. Cover: where "
-                + "their crystals can't reach you (a hole, about a block under them, walled in), close enough to fight from. "
-                + "Auto: weighs reach, low ground, cover and crystal spots together.",
+        goal = add(new ModeSetting("Goal", "What the landing should give you. Engage: within weapon reach for an immediate hit. Cover: terrain between you and them, close enough to fight from. Auto: balances reach, low ground, cover, and crystal spots on modern servers.",
                 "Auto", "Auto", "Engage", "Cover"));
-        range = add(new NumberSetting("Target range", "How far away (blocks) the opponent can be.", 16, 4, 32, 0.5).unit(" blocks"));
-        skipInReach = add(new BoolSetting("Skip if in reach", "If they're already in reach, only pearl for a clearly better spot "
-                + "(twice Min gain); otherwise hit from where you are.", true));
-        minGain = add(new NumberSetting("Min gain", "How much better (rating points) the landing has to be than staying where "
-                + "you are. Higher pearls only for a clear advantage.", 10, 0, 40, 1));
-        maxFlight = add(new NumberSetting("Max flight", "Longest flight considered, in ticks. Long flights give them time to move.",
+        range = add(new NumberSetting("Target range", "How far away an opponent can be, in blocks.", 16, 4, 32, 0.5).unit(" blocks"));
+        skipInReach = add(new BoolSetting("Skip if in reach", "When the opponent is already in reach, only throw for a clearly better spot (twice Min gain). Otherwise hit from where you stand.", true));
+        minGain = add(new NumberSetting("Min gain", "How much better the landing's rating must be than staying put. Higher values throw only for a clear advantage.", 10, 0, 40, 1));
+        maxFlight = add(new NumberSetting("Max flight", "Longest pearl flight to consider, in ticks. Longer flights give the opponent time to move.",
                 40, 10, 80, 1).unit(" ticks"));
-        minHealth = add(new NumberSetting("Min health after", "Health (half hearts) you must still have after the pearl's 5 damage "
-                + "and any fall after the landing.", 6, 0, 20, 0.5));
-        avoidCrystals = add(new BoolSetting("Avoid crystals", "Refuse landings where a crystal already standing could kill you.", true));
-        targetMobs = add(new BoolSetting("Target mobs", "Also go for hostile mobs. Handy for trying it on a dummy.", false));
+        minHealth = add(new NumberSetting("Min health after", "Health (half hearts) you must have left after the pearl's 5 damage and any fall on landing.", 6, 0, 20, 0.5));
+        avoidCrystals = add(new BoolSetting("Avoid crystals", "Reject landings where an existing crystal could kill you. Hidden on the 1.8 side.", true).visibleWhen(() -> !LegacyMode.active()));
+        targetMobs = add(new BoolSetting("Target mobs", "Also target hostile mobs.", false));
 
-        group("Hit crystal");
-        chain = add(new BoolSetting("Chain hit crystal", "After your hit, run Crystal Aura's hit crystal on them (its obsidian, "
-                + "crystal and timed break), using Crystal Aura's settings even while it's off.", true));
-        weapon = add(new ModeSetting("Weapon", "What to hit with: swapped in as the pearl leaves, so it charges in flight. Falls "
-                + "back to any melee weapon. Keep: don't swap.", "Sword", "Sword", "Axe", "Any", "Keep"));
-        waitCharge = add(new BoolSetting("Wait for charge", "Only hit with the weapon charged (a full hit, and a crit while falling).", true));
-        reachWait = add(new NumberSetting("Reach wait", "After landing, how long (ticks) to wait for them to be in reach before giving up.",
+        group("Hit");
+        chain = add(new BoolSetting("Chain hit crystal", "After your hit, run Crystal Aura's hit crystal sequence using Crystal Aura's settings, even if Crystal Aura is off. Hidden on the 1.8 side.", true).visibleWhen(() -> !LegacyMode.active()));
+        weapon = add(new ModeSetting("Weapon", "Weapon to draw for the hit. It is selected as the pearl leaves so it charges in flight, falling back to any melee weapon. Keep: do not swap.", "Sword", "Sword", "Axe", "Any", "Keep"));
+        waitCharge = add(new BoolSetting("Wait for charge", "Only hit with a charged weapon, for full damage and a crit while falling. Hidden on the 1.8 side.", true).visibleWhen(() -> !LegacyMode.active()));
+        reachWait = add(new NumberSetting("Reach wait", "Ticks to wait for the opponent to come into reach after landing.",
                 20, 5, 60, 1).unit(" ticks"));
 
         group("Camera");
-        turnSpeed = add(new RangeSetting("Turn speed", "How fast the camera turns, in degrees per second: it starts at the high end "
-                + "and eases down to the low end as it lines up.", 400, 2000, 50, 3000, 10).unit("°/s").logScale());
-        settleTicks = add(new NumberSetting("Settle time", "Ticks the camera holds still on the throw before the pearl goes out.",
+        turnSpeed = add(new RangeSetting("Turn speed", "Camera turn speed in degrees per second. Starts at the high end and eases to the low end as it lines up.", 400, 2000, 50, 3000, 10).unit("°/s").logScale());
+        settleTicks = add(new NumberSetting("Settle time", "Ticks the camera must hold steady on the throw before the pearl is released.",
                 1, 0, 5, 1));
-        swapBack = add(new BoolSetting("Swap back", "If it stops before the throw, go back to the slot you had.", true));
+        swapBack = add(new BoolSetting("Swap back", "Return to your previous slot if the throw is cancelled.", true));
 
         group("Render");
-        showPath = add(new BoolSetting("Show path", "Draw the planned pearl path and landing.", true));
+        showPath = add(new BoolSetting("Show path", "Draw the planned pearl path and landing spot.", true));
         pathColor = add(new ColorSetting("Path color", 0xFF7DD3FC).visibleWhen(showPath::get));
-        addVisuals("Labels the landing with what it gives you (reach, height, crystal spot).");
+        addVisuals("Labels the landing with its reach, height, cover, and on modern servers its crystal spot.");
+    }
+
+    @Override
+    public String warning() {
+        return DEVELOPMENT_NOTE;
     }
 
     @Override
@@ -173,6 +174,8 @@ public final class AutoPearl extends Module {
         throwTick = -1;
         throwTries = 0;
         throwConfirmed = false;
+        ourSlot = -1;
+        olderPearls = java.util.Set.of();
         landedTick = -1;
         pearlId = -1;
         pearlGoneTick = -1;
@@ -216,7 +219,7 @@ public final class AutoPearl extends Module {
         // already in reach with the weapon charged: the hit can go out now, and a pearl would only cost it (the pearl
         // slot resets the charge, and the throw takes the best part of a second)
         if (inReach && skipInReach.get() && weaponOk(mc.player.getMainHandItem())
-                && (!waitCharge.get() || mc.player.getAttackStrengthScale(0.5f) > CHARGED)) {
+                && (!waitCharge.get() || LegacyMode.charge(mc.player) > CHARGED)) {
             engage();
             return;
         }
@@ -228,12 +231,16 @@ public final class AutoPearl extends Module {
 
     @Override
     protected void onDisable() {
-        boolean ours = !InputLock.heldByOther(this);
+        // only stop a turn this module started: with no stage it never aimed, and the camera may be AimLock's
+        boolean ours = stage != null && !InputLock.heldByOther(this);
+        // a throw that never went out leaves the pearl in hand: put the player's slot back, unless they picked one
+        boolean neverThrew = stage == Stage.PLAN || stage == Stage.AIM || (stage == Stage.FLY && !throwConfirmed);
         if (ours && MouseSim.active() && !MouseSim.returning()) MouseSim.stop();
-        if (ours && mc.player != null && swapBack.get() && (stage == Stage.PLAN || stage == Stage.AIM) && throwTick < 0
-                && originalSlot >= 0 && InputSim.selectedSlot() != originalSlot) {
+        if (ours && neverThrew && mc.player != null && swapBack.get() && ourSlot >= 0
+                && InputSim.selectedSlot() == ourSlot && originalSlot >= 0 && InputSim.selectedSlot() != originalSlot) {
             InputSim.selectSlot(originalSlot);
         }
+        ourSlot = -1;
         InputLock.release(this);
         stage = null;
         planner = null;
@@ -260,10 +267,12 @@ public final class AutoPearl extends Module {
             case "Cover" -> PearlPlanner.Goal.COVER;
             default -> PearlPlanner.Goal.AUTO;
         };
-        float[] limits = CrystalAura.chainLimits(); // the chained hit crystal is held to the aura's own limits
+        boolean chainable = chain.get() && !LegacyMode.active() && hasItem(Items.END_CRYSTAL); // no crystals in 1.8
+        float[] limits = chainable ? CrystalAura.chainLimits() : null; // the chained hit crystal is held to the aura's own limits
         float minCrystal = limits != null ? limits[0] : 4, maxSelf = limits != null ? limits[1] : 20;
-        return new PearlPlanner.Options(g, maxFlight.intValue(), minHealth.floatValue(), avoidCrystals.get(),
-                chain.get() && hasItem(Items.END_CRYSTAL), hotbarSlot(Items.OBSIDIAN) >= 0, minCrystal, maxSelf);
+        boolean avoid = avoidCrystals.get() && !LegacyMode.active(); // no crystals in 1.8
+        return new PearlPlanner.Options(g, maxFlight.intValue(), minHealth.floatValue(), avoid,
+                chainable, hotbarSlot(Items.OBSIDIAN) >= 0, minCrystal, maxSelf);
     }
 
     // =====================================================================================================
@@ -286,7 +295,7 @@ public final class AutoPearl extends Module {
             return;
         }
         if (InputLock.lost(this)) {
-            if (stage == Stage.PLAN || stage == Stage.AIM) chat("stopped: " + holder() + " took the controls");
+            if (stage == Stage.PLAN || stage == Stage.AIM) chat("stopped: " + holder() + " is using your hands");
             setEnabled(false, false);
             return;
         }
@@ -387,20 +396,11 @@ public final class AutoPearl extends Module {
             if (ticks - stageTick > 40) fallback("the camera couldn't line up the throw");
             return;
         }
-        if (++settled <= settleTicks.intValue()) return;
+        // Settle time with the sub-tick jitter, rolled once per still streak (the tick it began keys it)
+        if (++settled <= settleRoll.ticks(settleTicks.intValue(), ticks - settled)) return;
         if (mc.player.getCooldowns().isOnCooldown(pearl)) return;
         if (mc.player.isUsingItem()) {
             info = "using an item";
-            return;
-        }
-        // the throw as the server will fly it: the exact view the camera is on, from where you stand now
-        float yaw = mc.player.getYRot(), pitch = mc.player.getXRot();
-        PearlPlanner.Plan now = planner.recheck(yaw, pitch);
-        double stay = planner.stay().score();
-        boolean good = now != null && now.landing().ok() && now.landing().score() >= plan.landing().score() - DEGRADED
-                && now.landing().score() >= stay + minGain.get() * 0.5;
-        if (!good) {
-            fallback(now == null ? "it no longer lands" : now.landing().ok() ? "the landing got worse" : now.landing().why());
             return;
         }
         // the use click goes to whatever the crosshair is on first: a chest, a door or an entity would take it
@@ -419,7 +419,19 @@ public final class AutoPearl extends Module {
             }
             return;
         }
+        // only now fly the throw again: with something in the way, re-checking it every tick was wasted work
+        // the throw as the server will fly it: the exact view the camera is on, from where you stand now
+        float yaw = mc.player.getYRot(), pitch = mc.player.getXRot();
+        PearlPlanner.Plan now = planner.recheck(yaw, pitch);
+        double stay = planner.stay().score();
+        boolean good = now != null && now.landing().ok() && now.landing().score() >= plan.landing().score() - DEGRADED
+                && now.landing().score() >= stay + minGain.get() * 0.5;
+        if (!good) {
+            fallback(now == null ? "it no longer lands" : now.landing().ok() ? "the landing got worse" : now.landing().why());
+            return;
+        }
         pearlsBefore = countPearls();
+        olderPearls = ownPearlIds(); // a pearl thrown by hand a moment ago is not this throw
         if (!InputSim.use()) {
             fail("the use key has no bind");
             return;
@@ -444,6 +456,8 @@ public final class AutoPearl extends Module {
         }
         if (replans++ < 2) {
             planner = new PearlPlanner(target, options());
+            finalist = 0; // the new plan's first finalist, not the old list's second entry
+            throwTries = 0;
             setStage(Stage.PLAN);
             return;
         }
@@ -545,7 +559,7 @@ public final class AutoPearl extends Module {
             fail("couldn't get a clean hit on " + target.getName().getString());
             return;
         }
-        if (waitCharge.get() && mc.player.getAttackStrengthScale(0.5f) <= CHARGED) {
+        if (waitCharge.get() && LegacyMode.charge(mc.player) <= CHARGED) {
             info = "charging";
             return;
         }
@@ -554,7 +568,11 @@ public final class AutoPearl extends Module {
             info = "lining up";
             return;
         }
-        if (chain.get()) {
+        if (mc.options.keyAttack.isUnbound()) {
+            fail("the attack key has no bind"); // don't arm the aura for a hit that can't go out
+            return;
+        }
+        if (chain.get() && !LegacyMode.active()) { // nowhere to chain a crystal to on a 1.8 server
             String why = CrystalAura.chain(target); // before the click: it has to be listening when the attack goes out
             if (why != null) chat("hit without the crystal: " + why);
         }
@@ -650,6 +668,7 @@ public final class AutoPearl extends Module {
         int slot = hotbarSlot(Items.ENDER_PEARL);
         if (slot >= 0) {
             InputSim.selectSlot(slot);
+            ourSlot = slot;
             offhandPearl = false;
             return true;
         }
@@ -658,6 +677,7 @@ public final class AutoPearl extends Module {
             for (int i = 0; i < 9; i++) {
                 if (passive(mc.player.getInventory().getItem(i))) {
                     InputSim.selectSlot(i);
+                    ourSlot = i;
                     offhandPearl = true;
                     return true;
                 }
@@ -670,7 +690,10 @@ public final class AutoPearl extends Module {
     private void selectWeapon() {
         if (!weapon.is("Keep") && weaponOk(mc.player.getMainHandItem())) return;
         int slot = weaponSlot();
-        if (slot >= 0) InputSim.selectSlot(slot);
+        if (slot >= 0) {
+            InputSim.selectSlot(slot);
+            ourSlot = slot;
+        }
     }
 
     /** The hotbar slot of the weapon to hit with, or −1 to keep what's in hand. */
@@ -708,15 +731,29 @@ public final class AutoPearl extends Module {
         return hotbarSlot(item) >= 0 || mc.player.getOffhandItem().is(item);
     }
 
-    /** A pearl of ours, just thrown (the newest), near where it was thrown from, or null. */
-    private static net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownEnderpearl ownPearl() {
+    /**
+     * This throw's pearl near where it was thrown from, or null. The oldest one still flying: one thrown by hand
+     * after the click is younger, and must never stand in for it.
+     */
+    private net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownEnderpearl ownPearl() {
         AABB around = mc.player.getBoundingBox().inflate(24);
-        net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownEnderpearl newest = null;
+        net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownEnderpearl oldest = null;
         for (var e : mc.level.getEntitiesOfClass(net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownEnderpearl.class,
                 around)) {
-            if (e.getOwner() == mc.player && e.tickCount < 30 && (newest == null || e.tickCount < newest.tickCount)) newest = e;
+            if (e.getOwner() == mc.player && e.tickCount < 30 && !olderPearls.contains(e.getId())
+                    && (oldest == null || e.tickCount > oldest.tickCount)) oldest = e;
         }
-        return newest;
+        return oldest;
+    }
+
+    /** Every pearl of ours in the air right now, for the throw about to go out to be told apart from them. */
+    private java.util.Set<Integer> ownPearlIds() {
+        java.util.Set<Integer> ids = new java.util.HashSet<>();
+        for (var e : mc.level.getEntitiesOfClass(net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownEnderpearl.class,
+                mc.player.getBoundingBox().inflate(24))) {
+            if (e.getOwner() == mc.player) ids.add(e.getId());
+        }
+        return ids;
     }
 
     private static int countPearls() {

@@ -51,6 +51,14 @@ public abstract class UiScreen extends net.minecraft.client.gui.screens.Screen {
     protected void renderOverlay(Ui ui, int mx, int my) {
     }
 
+    /**
+     * A theme this screen draws with instead of the client's own, or null for the client's. Applied every frame, so
+     * clicks between frames see the same colors the widgets were drawn with.
+     */
+    protected dev.erebus.client.theme.Theme screenTheme() {
+        return null;
+    }
+
     /** True for screens whose design space is the whole window at GUI scale (no fitting). */
     protected boolean fullWindow() {
         return false;
@@ -139,6 +147,8 @@ public abstract class UiScreen extends net.minecraft.client.gui.screens.Screen {
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float delta) {
         ui.begin(g);
+        dev.erebus.client.theme.Theme own = screenTheme();
+        if (own != null) ui.theme = own;
         updateOrigin();
         int mx = (int) Math.floor(toLocalX(mouseX));
         int my = (int) Math.floor(toLocalY(mouseY));

@@ -1,11 +1,18 @@
 package dev.erebus.client.module.combat;
 
+import dev.erebus.client.LegacyMode;
+import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
+import dev.erebus.client.input.Jitter;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
+import dev.erebus.client.module.combat.legacy.LegacyCombat;
+import dev.erebus.client.module.combat.legacy.LegacyHitMemory;
+import dev.erebus.client.module.movement.BlockClutch;
 import dev.erebus.client.module.render.Freecam;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.NumberSetting;
+import dev.erebus.client.util.Ping;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -19,9 +26,15 @@ import java.util.concurrent.ThreadLocalRandom;
  *
  * <p>A tap moves the module through one {@link Phase} at a time: a hit queues it, W goes up after the delay, down
  * again after the hold, and the sprint is put back for a couple of ticks. A tap already on its way is not postponed
- * by more hits. The timing is real input, adjusted with Gaussian jitter: the delay after the hit and the time W is
- * held up are each given one standard deviation of noise, and the tap only takes effect on game ticks. If you let go
- * of W while it taps, it doesn't press it back; turning it off puts W back if you're still holding it.
+ * by more hits, and the next one only rolls once it has finished. On the modern side Tap chance decides whether a hit
+ * taps at all: a person doesn't reset their sprint on every click, and each tap costs a moment of movement. On the
+ * legacy (1.8) side every grounded sprint hit that can land taps: a 1.8 sprint hit stops your sprint, and a missed reset costs
+ * the next hit's knockback. A normal hit into a hurt window that is still running when the click arrives is ignored and
+ * does not reset the sprint, so that hit is skipped; a window from fire or someone else still taps. A crit there is
+ * stronger and taps, unless your last hit in the window was also a crit. The timing is real input, adjusted with Gaussian
+ * jitter: the delay after the hit and the time W is held up are each given one standard deviation of noise, and the
+ * tap only takes effect on game ticks. If you let go of W while it taps, it doesn't press it back; turning it off puts
+ * W back if you're still holding it.
  *
  * <p>With S tap on, a tap can press S as well as lifting W: you step back for a moment instead of only slowing, which
  * resets the sprint the same way and opens a gap after the hit, so their reply has to close it first. S taps go to
@@ -30,6 +43,7 @@ import java.util.concurrent.ThreadLocalRandom;
 public final class WTap extends Module {
     private static WTap instance;
 
+    private final NumberSetting tapChance;
     private final NumberSetting tapDelay;
     private final NumberSetting tapHold;
     private final NumberSetting jitter;
@@ -60,39 +74,31 @@ public final class WTap extends Module {
     }
 
     private Phase phase = Phase.IDLE;
-    /**
-     * When the current step's next action is due, in {@link System#nanoTime()} terms. While {@link Phase#RESTORING}
-     * it holds the lift time of a tap that a hit queued meanwhile, or 0 if no tap is queued; it is always 0 when the
-     * restore starts.
-     */
+    /** When the current step's next action is due, in {@link System#nanoTime()} terms; 0 while nothing is queued. */
     private long dueAt;
     /** Pre-ticks left to put the sprint back after the tap. */
     private int restoreTicks;
 
     public WTap() {
-        super("W Tap", "Taps W after your hit to reset your sprint, the way you would by lifting and pressing W again, so "
-                + "your next hit has a sprinting hit's knockback. It restarts the sprint after the tap. Optional S tap steps "
-                + "back instead for close hits. Adjustable timing with Gaussian jitter; only while sprinting, holding forward "
-                + "and on the ground.", Category.COMBAT);
+        super("W Tap", "Taps W after your hit to reset sprint, so your next hit gets sprint knockback. On 1.8, every "
+                + "grounded sprint hit taps.", Category.COMBAT);
         group("Timing");
-        tapDelay = add(new NumberSetting("Tap delay", "How long after your hit before W is released. Timings take effect on game "
-                + "ticks, so they are rounded up to the next 50 ms.", 100, 0, 500, 5).unit(" ms"));
-        tapHold = add(new NumberSetting("Tap hold", "How long W is held up, which resets your sprint. Rounded up to the next "
-                + "game tick.", 50, 10, 200, 5).unit(" ms"));
-        jitter = add(new NumberSetting("Jitter", "Gaussian timing noise: one standard deviation is added to the delay and the "
-                + "hold, so taps don't all land on the same tick.", 15, 0, 100, 1).unit(" ms"));
+        tapChance = add(new NumberSetting("Tap chance", "Chance to tap on a hit. In 1.8 every grounded sprint hit taps.",
+                60, 0, 100, 5).unit("%").visibleWhen(() -> !LegacyMode.active()));
+        tapDelay = add(new NumberSetting("Tap delay", "Delay after the hit before releasing W.", 100, 0, 500, 5).unit(" ms"));
+        tapHold = add(new NumberSetting("Tap hold", "How long W stays released, which resets sprint.", 50, 10, 200, 5).unit(" ms"));
+        jitter = add(new NumberSetting("Jitter", "Random timing variation added to the delay and hold.", 15, 0, 100, 1)
+                .unit(" ms"));
         group("S tap");
-        sTap = add(new BoolSetting("S tap", "Press S as well as lifting W for the tap: you step back for a moment instead of only "
-                + "slowing, which resets the sprint the same way and opens a gap their reply has to close.", false));
-        sHold = add(new NumberSetting("S hold", "How long S is held for an S tap (W stays up for as long). Rounded up to the next game "
-                + "tick; longer steps back further.", 70, 20, 300, 5).unit(" ms").visibleWhen(sTap::get));
-        sChance = add(new NumberSetting("S tap chance", "Chance a tap is an S tap; the rest are W taps.", 100, 0, 100, 5).unit("%")
+        sTap = add(new BoolSetting("S tap", "Also press S during the tap to step back instead of just slowing down.", false));
+        sHold = add(new NumberSetting("S hold", "How long S is held for an S tap.", 70, 20, 300, 5).unit(" ms")
                 .visibleWhen(sTap::get));
-        sRange = add(new NumberSetting("S tap within", "Only S tap a hit on someone at most this far away (from your eyes to their "
-                + "hitbox): up close a step back gives you room, further out it would only take you out of reach.", 2.6, 0.5, 6, 0.1)
+        sChance = add(new NumberSetting("S tap chance", "Chance that a tap is an S tap.", 100, 0, 100, 5).unit("%")
+                .visibleWhen(sTap::get));
+        sRange = add(new NumberSetting("S tap within", "Only S tap hits on targets within this distance.", 2.6, 0.5, 6, 0.1)
                 .unit(" blocks").visibleWhen(sTap::get));
-        sTrades = add(new BoolSetting("Only in trades", "Only S tap when they've hit you in the last second: in a trade a step back "
-                + "makes their next swing whiff, while you're comboing them a W tap keeps you on them.", true).visibleWhen(sTap::get));
+        sTrades = add(new BoolSetting("Only in trades", "Only S tap when the opponent has hit you in the last second.", true)
+                .visibleWhen(sTap::get));
         instance = this;
     }
 
@@ -103,22 +109,29 @@ public final class WTap extends Module {
     public static void attacked(Player player, Entity target) {
         WTap m = instance;
         if (m == null || !m.isEnabled() || player != mc.player || !(target instanceof LivingEntity)) return;
+        // another module has the hands or Block Clutch is steering the keys: no tap to put in its way
+        if (InputLock.heldByOther(m) || BlockClutch.holdsMovementKeys()) return;
         // only a grounded sprint hit with W held (this runs before the hit, while the sprint is still on)
         if (!m.ready() || !m.canLift() || !mc.player.isSprinting()) return;
         // only a full hit's knockback is what a tap resets for: Auto Clicker's spam clicks would otherwise tap W
-        // every few ticks and just slow you down (this runs before the hit resets the charge)
-        if (player.getAttackStrengthScale(0.5f) <= 0.9f) return;
-        double d = Math.sqrt(target.getBoundingBox().distanceToSqr(player.getEyePosition()));
-        switch (m.phase) {
-            case PENDING, TAPPING -> {
-                return; // a tap is already on its way: more hits must not postpone it
-            }
-            case RESTORING -> {
-                if (m.dueAt != 0) return; // a tap is already queued behind the restore
-            }
-            case IDLE -> m.phase = Phase.PENDING;
+        // every few ticks and just slow you down (this runs before the hit resets the charge). A 1.8 server has no
+        // charge at all, so this always passes there; the hurt-window check below decides whether the hit lands.
+        if (LegacyMode.charge(player) <= 0.9f) return;
+        // one tap at a time: a tap on its way is never postponed, and the next roll only happens once it has finished,
+        // so the chance sets the real tap rate and not just how many clicks start one
+        if (m.phase != Phase.IDLE) return;
+        if (LegacyMode.active()) {
+            LivingEntity le = (LivingEntity) target;
+            LegacyHitMemory.Last own = LegacyHitMemory.ownWindow(le);
+            // 1.8: only a hit that lands resets the sprint; a hit into your own equal window is ignored
+            if (!LegacyCombat.tapsAfterHit(true, le.hurtTime, LegacyCombat.pingTicks(Ping.lowMs()), HitSelect.critNow(),
+                    own != null, own != null && own.crit())) return;
+        } else if (m.tapChance.get() < 100 && ThreadLocalRandom.current().nextDouble() * 100 >= m.tapChance.get()) {
+            // not every hit taps: no hand resets a sprint on every click, and each tap costs a moment of movement
+            return;
         }
-        m.hitDistance = d;
+        m.phase = Phase.PENDING;
+        m.hitDistance = Math.sqrt(target.getBoundingBox().distanceToSqr(player.getEyePosition()));
         m.tapTarget = (LivingEntity) target;
         m.dueAt = System.nanoTime() + m.roll(m.tapDelay.get(), 0);
     }
@@ -139,7 +152,7 @@ public final class WTap extends Module {
             case IDLE -> null;
             case PENDING -> "queued";
             case TAPPING -> sActive ? "s tap" : "tap";
-            case RESTORING -> dueAt == 0 ? null : "queued"; // a hit has queued the next tap already
+            case RESTORING -> null; // the next tap only rolls once the sprint is back
         };
     }
 
@@ -147,6 +160,12 @@ public final class WTap extends Module {
     public void onPreTick() {
         if (mc.player == null || mc.level == null || !ready()) {
             cancel(); // a screen or Freecam: don't leave W up
+            return;
+        }
+        if (InputLock.heldByOther(this) || BlockClutch.holdsMovementKeys()) {
+            // Block Clutch hands the keys back itself; another module's hands: give W and S back as held
+            if (BlockClutch.holdsMovementKeys()) standDown();
+            else cancel();
             return;
         }
         ownTicks++;
@@ -158,7 +177,7 @@ public final class WTap extends Module {
             }
             case PENDING -> pending(now);
             case TAPPING -> tapping(now);
-            case RESTORING -> restoring(now);
+            case RESTORING -> restoring();
         }
     }
 
@@ -178,7 +197,6 @@ public final class WTap extends Module {
         sActive = sTap.get() && distanceNow() <= sRange.get() && (!sTrades.get() || ownTicks - lastHurtByPlayer <= 20)
                 && ThreadLocalRandom.current().nextDouble() * 100 < sChance.get();
         dueAt = now + roll(sActive ? sHold.get() : tapHold.get(), 10);
-        restoreTicks = 0; // the lift ends any restore: a sprint can't be put back while W is up
         releaseSprint();
         mc.options.keyUp.setDown(false);
         if (sActive) mc.options.keyDown.setDown(true); // the step back
@@ -211,17 +229,16 @@ public final class WTap extends Module {
         if (now < dueAt) return;
         releaseS();
         mc.options.keyUp.setDown(true);
-        dueAt = 0; // the press deadline is done: no tap is queued until a hit sets one during the restore
+        dueAt = 0; // the press deadline is done: the next tap starts after the restore, from idle
         phase = Phase.RESTORING;
         restoreTicks = 2;
     }
 
     /**
      * Puts the sprint back for a couple of pre-ticks after W is pressed again: this also covers a double-tap
-     * sprint with no sprint key held. A tap that a hit queued meanwhile goes up at its own delay; if the restore
-     * finishes first, it carries on as {@link Phase#PENDING}.
+     * sprint with no sprint key held. When it's done the module is idle again and the next attack can roll a tap.
      */
-    private void restoring(long now) {
+    private void restoring() {
         if (mc.player.onGround() && InputSim.heldPhysically(mc.options.keyUp) && canResumeSprint()
                 && !mc.options.toggleSprint().get()) {
             // the sprint key, not the sprint flag: the game starts the sprint itself, with its own checks (a wall in
@@ -232,16 +249,10 @@ public final class WTap extends Module {
         } else {
             restoreTicks = 0;
         }
-        if (restoreTicks <= 0) releaseSprint();
-        if (dueAt != 0) {
-            if (!canLift()) {
-                dueAt = 0; // the queued tap no longer makes sense; a restore still under way carries on
-            } else if (now >= dueAt) {
-                lift(now);
-                return;
-            }
+        if (restoreTicks <= 0) {
+            releaseSprint();
+            phase = Phase.IDLE;
         }
-        if (restoreTicks <= 0) phase = dueAt == 0 ? Phase.IDLE : Phase.PENDING;
     }
 
     /**
@@ -280,6 +291,13 @@ public final class WTap extends Module {
         mc.options.keySprint.setDown(InputSim.heldPhysically(mc.options.keySprint));
     }
 
+    /** Drops the tap without touching W or S: Block Clutch owns the movement keys now and gives them back. */
+    private void standDown() {
+        sActive = false;
+        releaseSprint();
+        reset();
+    }
+
     /** Back to doing nothing, without touching W. */
     private void reset() {
         tapTarget = null;
@@ -302,7 +320,8 @@ public final class WTap extends Module {
 
     /** A timing in nanoseconds: the setting plus one standard deviation of Gaussian jitter, or at least {@code min} ms. */
     private long roll(double base, double min) {
-        double ms = base + ThreadLocalRandom.current().nextGaussian() * jitter.get();
+        // the client-wide sub-tick jitter on the set time, then this module's own on top
+        double ms = Jitter.ms(base) + ThreadLocalRandom.current().nextGaussian() * jitter.get();
         ms = Math.max(min, Math.min(1_000, ms));
         return (long) (ms * 1_000_000L);
     }

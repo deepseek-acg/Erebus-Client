@@ -8,6 +8,7 @@ import com.google.gson.JsonParser;
 import dev.erebus.client.Erebus;
 import dev.erebus.client.hud.HudElement;
 import dev.erebus.client.hud.elements.NotificationsElement;
+import dev.erebus.client.input.CameraStyle;
 import dev.erebus.client.setting.RangeSetting;
 import dev.erebus.client.setting.Setting;
 import dev.erebus.client.theme.Theme;
@@ -30,18 +31,30 @@ public final class ConfigManager {
     private static final Logger LOG = LoggerFactory.getLogger("Erebus");
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
-    private final Path dir = FabricLoader.getInstance().getConfigDir().resolve("erebus");
+    final Path dir = FabricLoader.getInstance().getConfigDir().resolve("erebus");
 
     public void load() {
         read("theme.json", this::loadTheme);
         read("hud.json", this::loadHud);
-        read("client.json", json -> loadSettings(Erebus.client().all(), json));
+        // the side is a client setting, and it has to be known before the modules load: a saved on for a combat module the
+        // legacy side rules out is kept for the modern side rather than turned on against a server with nothing for it
+        boolean[] sideStored = {false};
+        read("client.json", json -> {
+            sideStored[0] = json.has(Erebus.client().legacyMode.id);
+            loadSettings(Erebus.client().all(), json);
+        });
         read("macros.json", dev.erebus.client.macro.Macros::load);
+        read("camera.json", CameraStyle::load);
         java.util.Set<String> loaded = new java.util.HashSet<>();
-        read("modules.json", json -> loadModules(json, loaded));
-        for (dev.erebus.client.module.Module m : Erebus.modules().all()) {
-            if (!loaded.contains(m.name)) m.setEnabled(m.defaultEnabled(), false);
+        read("modules.json", json -> {
+            if (!sideStored[0]) dev.erebus.client.LegacyMode.migrate(json); // an Auto Clicker 1.8 switch from before the side
+            loadModules(json, loaded);
+        });
+        for (dev.erebus.client.module.Module m : Erebus.modules().registered()) {
+            if (!loaded.contains(m.name)) m.loadEnabled(m.defaultEnabled());
         }
+        // after the modules: a set's module names are checked against them
+        read("sets.json", dev.erebus.client.sets.ModuleSets::load);
         if (Erebus.hud().get("notifications") instanceof NotificationsElement n) n.syncDuration();
     }
 
@@ -51,13 +64,32 @@ public final class ConfigManager {
         write("client.json", saveSettings(Erebus.client().all()));
         write("macros.json", dev.erebus.client.macro.Macros.save());
         write("modules.json", saveModules());
+        write("sets.json", dev.erebus.client.sets.ModuleSets.save());
+        saveCamera();
+    }
+
+    /**
+     * Writes the learned camera style, or removes camera.json when there is none left: a recording of the player's hand
+     * is personal data, so deleting it leaves no file behind.
+     */
+    public void saveCamera() {
+        JsonObject camera = CameraStyle.toJson();
+        if (camera != null) {
+            write("camera.json", camera);
+            return;
+        }
+        try {
+            Files.deleteIfExists(dir.resolve("camera.json"));
+        } catch (IOException e) {
+            LOG.warn("Could not delete camera.json", e);
+        }
     }
 
     // ------------------------------------------------------------------ modules
 
-    private JsonObject saveModules() {
+    JsonObject saveModules() {
         JsonObject o = new JsonObject();
-        for (dev.erebus.client.module.Module m : Erebus.modules().all()) {
+        for (dev.erebus.client.module.Module m : Erebus.modules().registered()) {
             JsonObject j = new JsonObject();
             j.addProperty("enabled", m.savedEnabled());
             j.add("keybind", m.keybind.toJson());
@@ -67,8 +99,11 @@ public final class ConfigManager {
         return o;
     }
 
-    private void loadModules(JsonObject o, java.util.Set<String> loaded) {
-        for (dev.erebus.client.module.Module m : Erebus.modules().all()) {
+    void loadModules(JsonObject o, java.util.Set<String> loaded) {
+        // settings first for every module, so a saved on/off meets the side it was saved with whichever order the two
+        // happen to be stored in (the side decides which combat modules may run)
+        java.util.Map<dev.erebus.client.module.Module, Boolean> saved = new java.util.LinkedHashMap<>();
+        for (dev.erebus.client.module.Module m : Erebus.modules().registered()) {
             String key = m.name;
             for (String former : m.formerNames()) {
                 if (o.has(key) && o.get(key).isJsonObject()) break;
@@ -76,16 +111,23 @@ public final class ConfigManager {
             }
             if (!o.has(key) || !o.get(key).isJsonObject()) continue;
             JsonObject j = o.getAsJsonObject(key);
-            if (j.has("settings") && j.get("settings").isJsonObject()) loadSettings(m.settings(), j.getAsJsonObject("settings"));
+            if (j.has("settings") && j.get("settings").isJsonObject()) {
+                JsonObject settings = j.getAsJsonObject("settings");
+                m.migrateSettings(settings); // an older version's defaults or names, before they are read
+                loadSettings(m.settings(), settings);
+            }
             if (j.has("keybind")) m.keybind.fromJson(j.get("keybind"));
-            m.setEnabled(bool(j, "enabled", m.defaultEnabled()), false);
+            saved.put(m, bool(j, "enabled", m.defaultEnabled()));
             loaded.add(m.name);
         }
+        for (var e : saved.entrySet()) e.getKey().loadEnabled(e.getValue());
+        // an import that opened the modern side puts back what the legacy side had switched off, too
+        dev.erebus.client.LegacyMode.apply(false);
     }
 
     // ------------------------------------------------------------------ theme
 
-    private JsonObject saveTheme() {
+    JsonObject saveTheme() {
         Theme t = Erebus.theme();
         JsonObject o = new JsonObject();
         o.addProperty("base", t.base().id);
@@ -105,7 +147,7 @@ public final class ConfigManager {
         return o;
     }
 
-    private void loadTheme(JsonObject o) {
+    void loadTheme(JsonObject o) {
         Theme t = Erebus.theme();
         t.apply(ThemePreset.byId(str(o, "base", "void")));
         if (o.has("colors") && o.get("colors").isJsonObject()) {
@@ -129,7 +171,7 @@ public final class ConfigManager {
 
     // ------------------------------------------------------------------ hud
 
-    private JsonObject saveHud() {
+    JsonObject saveHud() {
         JsonObject o = new JsonObject();
         if (Erebus.hud().preset() != null) o.addProperty("preset", Erebus.hud().preset());
         JsonObject els = new JsonObject();
@@ -147,7 +189,7 @@ public final class ConfigManager {
         return o;
     }
 
-    private void loadHud(JsonObject o) {
+    void loadHud(JsonObject o) {
         Erebus.hud().setPreset(o.has("preset") ? str(o, "preset", null) : null);
         if (!o.has("elements") || !o.get("elements").isJsonObject()) return;
         JsonObject els = o.getAsJsonObject("elements");
@@ -161,21 +203,22 @@ public final class ConfigManager {
             } catch (IllegalArgumentException ignored) {
                 e.resetPosition();
             }
-            e.offX = num(j, "x", e.offX);
-            e.offY = num(j, "y", e.offY);
+            // a shared or hand-edited file can park an element far off-screen: keep it recoverable
+            e.offX = Math.max(-4096, Math.min(4096, Math.round(num(j, "x", e.offX))));
+            e.offY = Math.max(-4096, Math.min(4096, Math.round(num(j, "y", e.offY))));
             if (j.has("settings") && j.get("settings").isJsonObject()) loadSettings(e.settings(), j.getAsJsonObject("settings"));
         }
     }
 
     // ------------------------------------------------------------------ settings
 
-    private static JsonObject saveSettings(List<? extends Setting<?>> settings) {
+    static JsonObject saveSettings(List<? extends Setting<?>> settings) {
         JsonObject o = new JsonObject();
         for (Setting<?> s : settings) o.add(s.id, s.toJson());
         return o;
     }
 
-    private static void loadSettings(List<? extends Setting<?>> settings, JsonObject o) {
+    static void loadSettings(List<? extends Setting<?>> settings, JsonObject o) {
         for (Setting<?> s : settings) {
             if (o.has(s.id)) {
                 s.fromJson(o.get(s.id));

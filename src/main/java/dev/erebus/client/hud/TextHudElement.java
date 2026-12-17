@@ -9,7 +9,8 @@ import java.util.List;
 /** HUD element made of text lines built from colored segments. */
 public abstract class TextHudElement extends HudElement {
     protected static final int LINE_H = 10;
-    protected static final int PAD = 4;
+    /** The same padding as the stat cards, so a text card lines up with the rest of the HUD. */
+    protected static final int PAD = HudStyle.PAD;
 
     protected final BoolSetting background;
     private final List<Line> lines = new ArrayList<>();
@@ -36,7 +37,7 @@ public abstract class TextHudElement extends HudElement {
     @Override
     protected void draw(Ui ui, int x, int y, boolean preview) {
         int pad = background.get() ? PAD : 1;
-        if (background.get()) ui.round(x, y, width, height, ui.smallRadius(), ui.theme.hudBackground());
+        if (background.get()) HudStyle.panel(ui, x, y, width, height);
         int ly = y + pad;
         for (Line l : lines) {
             int lx = alignRight() ? x + width - pad - l.width(ui) : x + pad;
@@ -50,24 +51,30 @@ public abstract class TextHudElement extends HudElement {
         private final List<Seg> segs = new ArrayList<>();
 
         public Line add(String text, int color) {
-            segs.add(new Seg(text, color, false, false));
+            segs.add(new Seg(text, color, false, false, false));
             return this;
         }
 
         public Line bold(String text, int color) {
-            segs.add(new Seg(text, color, true, false));
+            segs.add(new Seg(text, color, true, false, false));
+            return this;
+        }
+
+        /** A small label in wide tracking (the key of the line: the HUD's own lettering). */
+        public Line label(String text, int color) {
+            segs.add(new Seg(text, color, false, false, true));
             return this;
         }
 
         /** Text colored along the theme gradient. */
         public Line gradient(String text, boolean bold) {
-            segs.add(new Seg(text, 0, bold, true));
+            segs.add(new Seg(text, 0, bold, true, false));
             return this;
         }
 
         public int width(Ui ui) {
             int w = 0;
-            for (Seg s : segs) w += s.bold ? ui.widthBold(s.text) : ui.width(s.text);
+            for (Seg s : segs) w += s.spaced ? HudStyle.spacedWidth(ui, s.text) : s.bold ? ui.widthBold(s.text) : ui.width(s.text);
             return w;
         }
 
@@ -75,11 +82,12 @@ public abstract class TextHudElement extends HudElement {
             int cx = x;
             for (Seg s : segs) {
                 if (s.gradient) cx += ui.gradientText(s.text, cx, y, ui.theme.accent(), ui.theme.accent2(), s.bold);
+                else if (s.spaced) cx += ui.textSpaced(s.text, cx, y, s.color, HudStyle.TRACK);
                 else cx += s.bold ? ui.textBold(s.text, cx, y, s.color) : ui.text(s.text, cx, y, s.color);
             }
         }
 
-        private record Seg(String text, int color, boolean bold, boolean gradient) {
+        private record Seg(String text, int color, boolean bold, boolean gradient, boolean spaced) {
         }
     }
 }

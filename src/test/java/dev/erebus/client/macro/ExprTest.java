@@ -89,6 +89,22 @@ class ExprTest {
     }
 
     @Test
+    void roundingIsHalfAwayFromZero() {
+        assertEquals(3, eval("round(2.5)"));
+        assertEquals(-3, eval("round(-2.5)"));
+        assertEquals(2, eval("round(2.4)"));
+    }
+
+    @Test
+    void unaryMinusBindsLooserThanPower() {
+        assertEquals(-9, eval("-3 ^ 2"));
+        assertEquals(0.25, eval("2 ^ -2"));
+        assertEquals(4, eval("--2 ^ 2"));
+        assertEquals(-4, eval("-2 * 2"));
+        assertEquals(-1, eval("-7 % 3"));
+    }
+
+    @Test
     void errorsAreReportedNotThrown() {
         for (String bad : new String[]{"2 +", "(1 + 2", "nope(1)", "1 $", "on(\"a\", 2)", "\"x\""}) {
             Expr e = Expr.of(bad);

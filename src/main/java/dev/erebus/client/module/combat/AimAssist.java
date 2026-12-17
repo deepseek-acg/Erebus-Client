@@ -1,6 +1,7 @@
 package dev.erebus.client.module.combat;
 
 import dev.erebus.client.input.InputLock;
+import dev.erebus.client.input.Jitter;
 import dev.erebus.client.input.MouseSim;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
@@ -56,6 +57,8 @@ public final class AimAssist extends Module {
     private final BoolSetting throughWalls;
     private final BoolSetting sticky;
     private final NumberSetting switchDelay;
+    /** Switch delay with the sub-tick jitter, rolled once per switch. */
+    private final Jitter.Held switchRoll = new Jitter.Held();
     // aim
     private final ModeSetting aimAt;
     private final NumberSetting prediction;
@@ -112,78 +115,73 @@ public final class AimAssist extends Module {
     private volatile int lastFlight;
 
     public AimAssist() {
-        super("Aim Assist", "Pulls your view towards the opponent you're aiming near, on top of your own mouse movement, with adjustable "
-                + "speed, a speed cap and Gaussian randomness. Never takes the mouse over: flick away and it lets go. Done with simulated "
-                + "mouse movement only.", Category.COMBAT);
+        super("Aim Assist", "Pulls your aim toward nearby opponents without taking over the mouse. Speed, smoothing and "
+                + "randomness are adjustable.", Category.COMBAT);
         group("Targets");
-        range = add(new NumberSetting("Range", "Farthest an opponent can be, in blocks (melee).", 5.0, 1, 12, 0.1).unit(" blocks"));
-        fov = add(new NumberSetting("FOV", "Only opponents within this cone around your crosshair are helped towards (full angle).",
+        range = add(new NumberSetting("Range", "Maximum targeting distance for melee, in blocks.", 5.0, 1, 12, 0.1).unit(" blocks"));
+        fov = add(new NumberSetting("FOV", "Only help with opponents inside this cone around your crosshair.",
                 70, 5, 180, 1).unit("°"));
-        priority = add(new ModeSetting("Priority", "Who to pick when several are in the cone: the one closest to your crosshair, the "
-                + "nearest, or the one with the least health.", "Crosshair", "Crosshair", "Distance", "Health"));
-        mobs = add(new BoolSetting("Target mobs", "Hostile mobs count too (players always do).", false));
-        friends = add(new TextSetting("Friends", "Names never targeted, separated by commas.", "", 256));
-        ignoreTeam = add(new BoolSetting("Ignore teammates", "Skip players on your scoreboard team. Name colour isn't used: most servers "
-                + "colour names by rank, which would make everyone of your rank a teammate.", true));
-        ignoreInvisible = add(new BoolSetting("Ignore invisible", "Skip players you can't see (invisibility).", false));
-        ignoreBots = add(new BoolSetting("Ignore bots", "Skip players missing from the tab list: NPCs and the fake players some "
-                + "anticheats spawn around you to catch aim helpers.", true));
-        ignoreCreative = add(new BoolSetting("Ignore creative", "Skip players in creative mode (they can't be hurt).", true));
-        ignoreNaked = add(new BoolSetting("Ignore naked", "Skip players with no armor.", false));
-        throughWalls = add(new BoolSetting("Through walls", "Also pull towards opponents behind blocks.", false));
-        sticky = add(new BoolSetting("Sticky target", "Keep the same opponent while they stay in range and a little beyond the cone, "
-                + "instead of switching to whoever is closest to the crosshair.", true));
-        switchDelay = add(new NumberSetting("Switch delay", "Shortest time between switching targets.", 250, 0, 2000, 25).unit(" ms"));
+        priority = add(new ModeSetting("Priority", "Target choice when several opponents are in range.",
+                "Crosshair", "Crosshair", "Distance", "Health"));
+        mobs = add(new BoolSetting("Target mobs", "Also target hostile mobs.", false));
+        friends = add(new TextSetting("Friends", "Player names to ignore, separated by commas.", "", 256).personal());
+        ignoreTeam = add(new BoolSetting("Ignore teammates", "Skip players on your scoreboard team. Name colors are ignored "
+                + "because servers often color names by rank.", true));
+        ignoreInvisible = add(new BoolSetting("Ignore invisible", "Skip invisible players.", false));
+        ignoreBots = add(new BoolSetting("Ignore bots", "Skip players not shown in the tab list, such as NPCs and bots.", true));
+        ignoreCreative = add(new BoolSetting("Ignore creative", "Skip players in creative mode.", true));
+        ignoreNaked = add(new BoolSetting("Ignore naked", "Skip players wearing no armor.", false));
+        throughWalls = add(new BoolSetting("Through walls", "Also pull toward opponents behind blocks.", false));
+        sticky = add(new BoolSetting("Sticky target", "Keep the same target while they stay in or just outside the cone, instead of "
+                + "switching with your crosshair.", true));
+        switchDelay = add(new NumberSetting("Switch delay", "Minimum time between target switches.", 250, 0, 2000, 25).unit(" ms"));
         group("Aim");
-        aimAt = add(new ModeSetting("Aim at", "Which part of the hitbox: the point nearest your crosshair (the most natural), or a fixed "
-                + "height.", "Nearest", "Nearest", "Head", "Chest", "Body", "Legs"));
-        prediction = add(new NumberSetting("Prediction", "Lead a moving opponent by this many ticks of their movement (helps with ping).",
+        aimAt = add(new ModeSetting("Aim at", "Where on the target to aim.",
+                "Nearest", "Nearest", "Head", "Chest", "Body", "Legs"));
+        prediction = add(new NumberSetting("Prediction", "Lead moving targets by this many ticks.",
                 1, 0, 6, 0.5).unit(" ticks"));
-        projectiles = add(new BoolSetting("Projectile aim", "With a bow being drawn, a charged crossbow or a trident being thrown: aim "
-                + "where the shot will land, allowing for drop and the flight time.", true));
-        projectileRange = add(new NumberSetting("Projectile range", "Farthest an opponent can be for projectile aim.", 40, 5, 100, 1)
+        projectiles = add(new BoolSetting("Projectile aim", "Aim bows, charged crossbows and thrown tridents to account for drop "
+                + "and flight time.", true));
+        projectileRange = add(new NumberSetting("Projectile range", "Maximum distance for projectile aim, in blocks.", 40, 5, 100, 1)
                 .unit(" blocks").visibleWhen(projectiles::get));
         group("Speed");
-        baseSpeed = add(new NumberSetting("Base speed", "How fast it pulls when the target is right next to your crosshair.", 30, 0, 300, 1)
+        baseSpeed = add(new NumberSetting("Base speed", "Pull speed when your crosshair is on the target.", 30, 0, 300, 1)
                 .unit("°/s"));
-        variableSpeed = add(new NumberSetting("Variable speed", "How much faster it pulls for each degree the target is away from your "
-                + "crosshair: far off pulls harder, close in eases off.", 3, 0, 30, 0.1).unit("°/s per °"));
-        speedCap = add(new NumberSetting("Speed cap", "Never pulls faster than this.", 160, 5, 1000, 5).unit("°/s"));
-        rampUp = add(new NumberSetting("Ramp up", "Eases the pull in over this long after picking a target, so it never snaps.", 200, 0,
+        variableSpeed = add(new NumberSetting("Variable speed", "Extra pull speed for each degree the target is away from your "
+                + "crosshair.", 3, 0, 30, 0.1).unit("°/s per °"));
+        speedCap = add(new NumberSetting("Speed cap", "Maximum pull speed.", 160, 5, 1000, 5).unit("°/s"));
+        rampUp = add(new NumberSetting("Ramp up", "Time to ease in the pull after picking a target.", 200, 0,
                 1500, 25).unit(" ms"));
-        tracking = add(new NumberSetting("Tracking", "Also turn with the opponent as they cross your view (a strafe, a knockback), this "
-                + "share of their own movement across your screen. Without it the pull always trails a moving target; it still never "
-                + "goes over the Speed cap.", 50, 0, 100, 5).unit("%"));
-        onTarget = add(new NumberSetting("On-target strength", "How much of the pull is left while your crosshair is already on them.",
+        tracking = add(new NumberSetting("Tracking", "How much the pull follows a target moving across your screen. Still limited "
+                + "by Speed cap.", 50, 0, 100, 5).unit("%"));
+        onTarget = add(new NumberSetting("On-target strength", "Portion of the pull kept while your crosshair is on the target.",
                 40, 0, 100, 5).unit("%"));
-        horizontal = add(new NumberSetting("Horizontal", "Strength of the sideways pull.", 100, 0, 100, 5).unit("%"));
-        vertical = add(new NumberSetting("Vertical", "Strength of the up-and-down pull.", 50, 0, 100, 5).unit("%"));
-        group("Gaussian");
-        speedSigma = add(new NumberSetting("Speed spread", "Standard deviation of the speed's Gaussian wander, as a share of the speed. "
-                + "0 is perfectly steady.", 25, 0, 100, 1).unit("%"));
-        speedSmooth = add(new NumberSetting("Speed smoothness", "How slowly the speed wanders: the time it takes to drift to a new value.",
+        horizontal = add(new NumberSetting("Horizontal", "Strength of horizontal pull.", 100, 0, 100, 5).unit("%"));
+        vertical = add(new NumberSetting("Vertical", "Strength of vertical pull.", 50, 0, 100, 5).unit("%"));
+        group("Randomness");
+        speedSigma = add(new NumberSetting("Speed spread", "Random variation in pull speed, as a share of the speed. 0 keeps it "
+                + "steady.", 25, 0, 100, 1).unit("%"));
+        speedSmooth = add(new NumberSetting("Speed smoothness", "How slowly the pull speed changes.",
                 180, 20, 2000, 10).unit(" ms"));
-        pointSigma = add(new NumberSetting("Point spread", "Standard deviation of where in the hitbox it aims, as a share of half the "
-                + "hitbox. 0 always aims at the same spot.", 20, 0, 80, 1).unit("%"));
-        pointSmooth = add(new NumberSetting("Point smoothness", "How slowly the aim point drifts around the hitbox.", 450, 50, 3000, 10)
+        pointSigma = add(new NumberSetting("Point spread", "Random spread of the aim point across the hitbox. 0 always aims at the "
+                + "same spot.", 20, 0, 80, 1).unit("%"));
+        pointSmooth = add(new NumberSetting("Point smoothness", "How slowly the aim point moves.", 450, 50, 3000, 10)
                 .unit(" ms"));
         group("Activation");
-        weaponsOnly = add(new BoolSetting("Weapons only", "Only with a sword, axe, spear, mace or trident in hand (or a bow or crossbow, "
-                + "with projectile aim).", true));
-        attackHeld = add(new BoolSetting("Only while attacking", "Only while the attack button is held.", false));
-        needMouse = add(new BoolSetting("Only while aiming", "Only while you're moving the mouse yourself: it helps your aim rather "
-                + "than aiming for you.", true));
-        mouseThreshold = add(new NumberSetting("Mouse threshold", "How fast you have to be moving the mouse for it to help.", 4, 0, 60, 1)
+        weaponsOnly = add(new BoolSetting("Weapons only", "Only work while holding a melee weapon, or a bow or crossbow with "
+                + "projectile aim on.", true));
+        attackHeld = add(new BoolSetting("Only while attacking", "Only work while you hold attack.", false));
+        needMouse = add(new BoolSetting("Only while aiming", "Only work while you move the mouse yourself.", true));
+        mouseThreshold = add(new NumberSetting("Mouse threshold", "Minimum mouse speed for help to start.", 4, 0, 60, 1)
                 .unit("°/s").visibleWhen(needMouse::get));
-        flickRelease = add(new BoolSetting("Flick to release", "Moving the mouse quickly away from the target lets go of them for a "
-                + "moment.", true));
-        flickSpeed = add(new NumberSetting("Flick speed", "How fast a flick away has to be.", 300, 60, 1500, 10).unit("°/s")
+        flickRelease = add(new BoolSetting("Flick to release", "A fast flick away from the target briefly releases it.", true));
+        flickSpeed = add(new NumberSetting("Flick speed", "Minimum mouse speed for a flick to count.", 300, 60, 1500, 10).unit("°/s")
                 .visibleWhen(flickRelease::get));
-        pauseEating = add(new BoolSetting("Pause while eating", "No pull while eating, drinking or blocking.", true));
+        pauseEating = add(new BoolSetting("Pause while eating", "Pause while eating, drinking or blocking.", true));
         group("Render");
-        showFov = add(new BoolSetting("Show FOV", "Draw the cone as a circle around your crosshair.", false));
-        addVisuals("Brackets around the target with the point it's aiming at, a guide line from your crosshair, and a label with their "
-                + "name, health and distance; green when your crosshair is on them.");
+        showFov = add(new BoolSetting("Show FOV", "Draw the FOV cone around your crosshair.", false));
+        addVisuals("Draws brackets around the target, the aim point, a line from your crosshair, and a label with name, health and "
+                + "distance. Turns green when your crosshair is on the target.");
         addTagSize();
         instance = this;
     }
@@ -254,7 +252,7 @@ public final class AimAssist extends Module {
                 best = le;
             }
         }
-        if (best != target && (target == null || now - switchedAt >= switchDelay.get())) {
+        if (best != target && (target == null || now - switchedAt >= switchRoll.ms(switchDelay.get(), switchedAt))) {
             target = best;
             switchedAt = now;
             acquiredAt = System.nanoTime();
