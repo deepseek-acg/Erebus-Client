@@ -2,7 +2,7 @@ Erebus for Minecraft **1.21.11** (Fabric).
 
 **Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11. Requires Fabric Loader 0.20+ and Java 21. Open the dashboard with Right Shift.
 
-### Next
+### New in 0.9.53
 - **KnockbackDelay: Yours is the default.** A config saved by 0.9.52 that still has Opponent's (the default then) moves to Yours; pick Opponent's again if you want it.
 - **KnockbackDelay: another hit on you ends the hold.** Before, a hold hid everything the server sent, including the opponent's next hits and your health, so a long hold could end with you suddenly dead. Now a hit on you during a hold (from any attacker, in either mode) ends it at once and replays the queue with that hit in it. Fire, falls and other damage with no attacker don't end it.
 - **KnockbackDelay: fixes Grim's "is queueing up velocity packets" flag.** The damage event of a second hit arrives just ahead of its knockback, and a knockback could start a new hold as soon as the last one ended, so holds chained and several knockbacks waited unanswered at once. Now a hold that another hit ended starts the 475 ms cooldown again, and a knockback that is being replayed never starts a hold, so at most one knockback waits. Checked in game with a 1500 ms hold and a second hit 650 ms in: the hold ended when that hit arrived, both knockbacks applied in order, your health updated at once, and no new hold started. Before the fix, that second knockback started a fresh 1500 ms hold.
