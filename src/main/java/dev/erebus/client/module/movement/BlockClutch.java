@@ -7,7 +7,6 @@ import dev.erebus.client.input.HeldViewKeys;
 import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
 import dev.erebus.client.input.MouseSim;
-import dev.erebus.client.input.ViewHistory;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
 import dev.erebus.client.module.combat.AutoPearlCatch;
@@ -206,19 +205,6 @@ public final class BlockClutch extends Module {
     private int ownChargeAt = -1;
     /** The tick of the last block's click, for {@link #SETTLE}. */
     private int lastClickAt = Integer.MIN_VALUE / 2;
-    /**
-     * Blocks clicked lately, to see whether the server keeps them: the cell, the tick of the click, and whether it has
-     * been seen solid (the game places it on your screen at once). One gone again within {@link #WATCH} ticks was taken
-     * back by the server (an anticheat cancelled it), and the next {@link #STRICT} blocks wait for a view the server
-     * already has (see act).
-     */
-    private final long[] watchedCell = new long[8];
-    private final int[] watchedAt = new int[8];
-    private final boolean[] watchedSolid = new boolean[8];
-    private int watchedNext;
-    private int strictLeft;
-    private static final int WATCH = 40;
-    private static final int STRICT = 12;
     /** The last answer to whether only a run above the take-off was left, and its tick (asked every 10 ticks). */
     private boolean tooHigh;
     private int tooHighAt = Integer.MIN_VALUE / 2;
@@ -355,8 +341,6 @@ public final class BlockClutch extends Module {
     protected void onEnable() {
         reset();
         clearSettle();
-        java.util.Arrays.fill(watchedAt, Integer.MIN_VALUE);
-        strictLeft = 0;
         takeOffY = Double.NaN;
         wasOnGround = false;
         knocked = false;
@@ -406,7 +390,6 @@ public final class BlockClutch extends Module {
             return;
         }
         settle(p);
-        checkWatched(p);
         if (active) {
             holdAttackBack();
             age++; // elapsed ticks count even while another module holds the hands for a few ticks
@@ -934,18 +917,6 @@ public final class BlockClutch extends Module {
         if (!hit || !free) return;
         // a break in progress makes Minecraft.startUseItem drop the click: wait for the attack key, now up, to stop it
         if (mc.gameMode.isDestroying()) return;
-        // the view the server already has (last tick's movement packet) must reach the block too, not only the one
-        // this click goes out with, for a catch's first block and for a while after the server took a block back.
-        // Grim checks a block against the view sent after it, but takes last tick's when that packet comes in more than
-        // 15 ms behind the click (network jitter); one miss there and it holds the next blocks to last tick's view at
-        // once (RotationPlace) and cancels any that misses: the first block of a catch, the camera still turning onto
-        // it, was cancelled, every block after it went against air (AirLiquidPlace), and you fell through blocks only
-        // your screen had. A first block waits a tick at most; a later one, whose last view was turned for the block
-        // before from a higher eye, would often wait too long while falling, so it only waits once one came back
-        if ((placed == 0 || strictLeft > 0) && !ViewHistory.settled(support, null, 1)) {
-            why = "aiming";
-            return;
-        }
         // pick the block's slot only on the tick of the click: a slot key queued on a tick with no click would compete
         // with a slot pick another module makes after this one; the number key is handled before the use key
         if (InputSim.selectedSlot() != slot) {
@@ -955,8 +926,6 @@ public final class BlockClutch extends Module {
         if (InputSim.use()) {
             placed++;
             lastClickAt = p.tickCount;
-            if (strictLeft > 0) strictLeft--;
-            watchBlock(cell, p.tickCount);
             ticks = 0; // the timeout is for a catch that makes no progress
             if (padding) spares++;
             why = "placing";
@@ -1484,35 +1453,6 @@ public final class BlockClutch extends Module {
             if (settleLook) MouseSim.returnTo(settleYaw, settlePitch, profile(), 0);
         }
         clearSettle();
-    }
-
-    private void watchBlock(BlockPos cell, int now) {
-        int i = watchedNext;
-        watchedNext = (watchedNext + 1) % watchedCell.length;
-        watchedCell[i] = cell.asLong();
-        watchedAt[i] = now;
-        watchedSolid[i] = false;
-    }
-
-    /** Checks the blocks clicked lately ({@link #watchedCell}): one the server took back makes the next ones strict. */
-    private void checkWatched(LocalPlayer p) {
-        for (int i = 0; i < watchedCell.length; i++) {
-            if (watchedAt[i] == Integer.MIN_VALUE) continue;
-            int age = p.tickCount - watchedAt[i];
-            if (age < 0 || age > WATCH) { // done watching (or a respawn restarted the tick count)
-                watchedAt[i] = Integer.MIN_VALUE;
-                continue;
-            }
-            boolean solid = !p.level().getBlockState(BlockPos.of(watchedCell[i])).canBeReplaced();
-            if (solid) {
-                watchedSolid[i] = true;
-            } else if (watchedSolid[i]) {
-                if (DEBUG) LOG.info("Block Clutch: a block was taken back by the server, strict views for {} blocks",
-                        STRICT);
-                strictLeft = STRICT;
-                watchedAt[i] = Integer.MIN_VALUE;
-            }
-        }
     }
 
     private void clearSettle() {
