@@ -34,10 +34,16 @@ public final class KnockbackDelayMath {
      * and takes damage (and knockback) again only once 10 of them are left, unless the new hit is stronger.
      */
     public static final double HURT_IMMUNITY_MS = 500.0;
+    /** {@link #HURT_IMMUNITY_MS} in nanoseconds. */
+    public static final long HURT_IMMUNITY_NANOS = 500_000_000L;
+    /** Attack charge ({@code getAttackStrengthScale(0.5)}) above which vanilla counts a hit as fully charged. */
+    public static final float FULL_CHARGE = 0.9f;
     /** Squared speed above which a velocity packet counts as knockback rather than a reset to zero. */
     public static final double NON_ZERO_MOTION = 1e-8;
     /** Round trip assumed for {@link #hittableAfterMs} when no ping is known. */
     public static final double UNKNOWN_PING_MS = 100.0;
+    /** Slack on top of the ping for {@link #answerPending}: the answer waits for a server tick, and pings jitter. */
+    public static final double ANSWER_SLACK_MS = 100.0;
 
     private KnockbackDelayMath() {
     }
@@ -111,6 +117,35 @@ public final class KnockbackDelayMath {
         return age >= 0 && age <= ATTACK_WINDOW_NANOS;
     }
 
+    /**
+     * Whether a hit made now probably counts on the server: the target ignores hits for {@link #HURT_IMMUNITY_MS}
+     * after one that counted (unless the new one is stronger), so a hit counts when no earlier counted hit is known or
+     * the last one was at least that long ago. An estimate from your own attack times; the server's own clock decides.
+     */
+    public static boolean hitCounts(long nowNanos, long lastCountedNanos, boolean hasCounted) {
+        if (!hasCounted) return true;
+        return nowNanos - lastCountedNanos >= HURT_IMMUNITY_NANOS;
+    }
+
+    /**
+     * Whether the server's answer to a hit sent {@code hitAtNanos} may still be on its way: it comes back about one
+     * round trip later, so within the ping plus 100 ms of slack. A negative or NaN ping counts as
+     * {@link #UNKNOWN_PING_MS}.
+     */
+    public static boolean answerPending(long nowNanos, long hitAtNanos, double pingMs) {
+        double ping = Double.isNaN(pingMs) || pingMs < 0 ? UNKNOWN_PING_MS : pingMs;
+        long age = nowNanos - hitAtNanos;
+        return age >= 0 && age <= msToNanosUnclamped(ping + ANSWER_SLACK_MS);
+    }
+
+    /**
+     * Whether a damage event is another entity hurting you: the damaged entity is you and something other than you
+     * caused it. Damage with no causing entity (fall, fire, poison) does not count, so a burn does not end a hold.
+     */
+    public static boolean isHitOnYou(int damagedId, int causeId, int yourId) {
+        return damagedId == yourId && causeId >= 0 && causeId != yourId;
+    }
+
     /** Water Check suppresses the module in water or any other liquid. */
     public static boolean waterBlocked(boolean waterCheck, boolean inLiquid) {
         return waterCheck && inLiquid;
@@ -129,6 +164,10 @@ public final class KnockbackDelayMath {
     public static long msToNanos(double ms) {
         if (!(ms > 0)) return 0;
         return Math.round(clamp(ms, 0, MAX_DELAY_MS) * 1_000_000.0);
+    }
+
+    private static long msToNanosUnclamped(double ms) {
+        return ms > 0 ? Math.round(ms * 1_000_000.0) : 0;
     }
 
     private static double clamp(double value, double low, double high) {

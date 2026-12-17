@@ -132,4 +132,19 @@ class InboundHoldsTest {
         assertTrue(ran.isEmpty());
         assertFalse(holds.holding());
     }
+
+    @Test
+    void releasingRightAfterATaskIsQueuedReplaysItInOrderOnce() {
+        // What KnockbackDelay does when a second hit on you arrives during its hold: the task is queued, then the
+        // hold ends and the queue drains at once, so the hit runs behind what came before it, and only once.
+        holds.hold(kb, Long.MAX_VALUE);
+        arrive("a", 0);
+        assertTrue(holds.offer("hit", 0, t -> false, replay));
+        holds.release(kb);
+        holds.drain(replay);
+        assertEquals(List.of("a", "hit"), ran);
+        assertEquals(0, holds.size());
+        arrive("b", 0);
+        assertEquals(List.of("a", "hit", "b"), ran);
+    }
 }

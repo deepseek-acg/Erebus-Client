@@ -115,4 +115,31 @@ class KnockbackDelayMathTest {
         assertFalse(KnockbackDelayMath.nonZeroMotion(0));
         assertFalse(KnockbackDelayMath.nonZeroMotion(1e-9));
     }
+
+    @Test
+    void aHitCountsOnlyOutsideTheTargetsHurtImmunity() {
+        long ms = 1_000_000L;
+        assertTrue(KnockbackDelayMath.hitCounts(100 * ms, 0, false), "no earlier hit known");
+        assertFalse(KnockbackDelayMath.hitCounts(1_300 * ms, 1_000 * ms, true), "300 ms after a counted hit");
+        assertFalse(KnockbackDelayMath.hitCounts(1_499 * ms, 1_000 * ms, true));
+        assertTrue(KnockbackDelayMath.hitCounts(1_500 * ms, 1_000 * ms, true), "the immunity is over");
+    }
+
+    @Test
+    void onlyAnotherEntityHurtingYouEndsAHold() {
+        assertTrue(KnockbackDelayMath.isHitOnYou(7, 12, 7), "an opponent hit you");
+        assertFalse(KnockbackDelayMath.isHitOnYou(7, -1, 7), "fall, fire or poison: no causing entity");
+        assertFalse(KnockbackDelayMath.isHitOnYou(7, 7, 7), "you hurt yourself");
+        assertFalse(KnockbackDelayMath.isHitOnYou(12, 7, 7), "your hit on someone else");
+    }
+
+    @Test
+    void theAnswerToAHitIsPendingForAboutOneRoundTrip() {
+        long ms = 1_000_000L;
+        assertTrue(KnockbackDelayMath.answerPending(1_100 * ms, 1_000 * ms, 120), "100 ms ago at 120 ms ping");
+        assertTrue(KnockbackDelayMath.answerPending(1_220 * ms, 1_000 * ms, 120), "ping plus slack");
+        assertFalse(KnockbackDelayMath.answerPending(1_221 * ms, 1_000 * ms, 120));
+        assertTrue(KnockbackDelayMath.answerPending(1_200 * ms, 1_000 * ms, Double.NaN), "unknown ping: 100 ms");
+        assertFalse(KnockbackDelayMath.answerPending(900 * ms, 1_000 * ms, 120), "not in the future");
+    }
 }

@@ -56,10 +56,15 @@ public final class InboundGate {
             }
         }
         long now = System.nanoTime();
+        // Read before the offer: a task queued into a hold that was already running can end it early, but the task
+        // that starts a hold must not end that same hold.
+        boolean knockbackHeld = !holds.replaying() && KnockbackDelay.holdsBefore(now);
         boolean queued = holds.offer(task, now, t -> KnockbackDelay.startsHold(t, now), InboundGate::replay);
         if (queued) {
             queuedFor = conn;
             queuedPlayer = mc.player;
+            // Replays the queue at once, this task included, when it is another hit on you.
+            if (knockbackHeld) KnockbackDelay.queuedDuringHold(task);
         }
         return queued;
     }
@@ -77,6 +82,16 @@ public final class InboundGate {
     /** Whether {@code owner} holds. */
     public static boolean holding(Object owner) {
         return holds.holding(owner);
+    }
+
+    /** Whether {@code owner} holds and its deadline is still ahead of {@code nowNanos}. */
+    public static boolean holdingUntilAfter(Object owner, long nowNanos) {
+        return holds.holding(owner) && holds.deadline(owner) - nowNanos > 0;
+    }
+
+    /** Whether the queue is being replayed right now: the task being handled is a held one running late. */
+    public static boolean replaying() {
+        return holds.replaying();
     }
 
     /** Whether anything holds. */

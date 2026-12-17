@@ -12,9 +12,9 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Passes every entity attack on to FakeLag (which may release its queue), {@link WTap}, Hit Select, Crystal Aura and
- * {@link AnchorAura} before the game sends its attack packet, and to Crystal Aura, Auto Stun Slam, Auto Pot, Block Hit,
- * Hit Flick and Backtrack on the way out.
+ * Passes every entity attack on to FakeLag (which may release its queue), KnockbackDelay (which notes the charge and
+ * crit), {@link WTap}, Hit Select, Crystal Aura and {@link AnchorAura} before the game sends its attack packet, and to
+ * Crystal Aura, Auto Stun Slam, Auto Pot, Block Hit, Hit Flick, Backtrack and KnockbackDelay on the way out.
  * Backtrack runs first: when a held hit is no longer safe for the server's hit check, it releases the hold and this
  * cancels the attack before anything is sent, and {@link LocalPlayerSwingMixin} drops the arm swing that follows, so
  * none of the other callbacks run and no swing packet goes out alone. The way out is reached only once
@@ -32,6 +32,7 @@ public abstract class AttackMixin {
         }
         // Before the attack packet: Dynamic FakeLag sends its queue first so the hit isn't delayed behind it.
         dev.erebus.client.module.combat.FakeLag.beforeAttack(player);
+        dev.erebus.client.module.combat.KnockbackDelay.beforeAttack(player, target);
         WTap.attacked(player, target);
         if (player == net.minecraft.client.Minecraft.getInstance().player) dev.erebus.client.module.combat.HitSelect.attacked(target);
         AnchorAura.playerAttacked(player, target);
