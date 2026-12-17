@@ -9,7 +9,6 @@ import dev.erebus.client.module.Module;
 import dev.erebus.client.module.render.Freecam;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.NumberSetting;
-import dev.erebus.client.setting.RangeSetting;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -20,8 +19,8 @@ import java.util.Locale;
 
 /**
  * Turns your view onto the opponent nearest your crosshair, so Trigger Bot never waits for your own mouse: the
- * weapon is already on them when a click is due (every hit is full on the 1.8 side), which is what lands the first
- * hit of a fight and every hit of a combo. Once the camera has arrived it only holds the view ({@link MouseSim#settled()}), so Trigger Bot may
+ * weapon is already on them when a charged click is due, which is what lands the first hit of a fight and every hit
+ * of a combo. Once the camera has arrived it only holds the view ({@link MouseSim#settled()}), so Trigger Bot may
  * click; when they move out from under the crosshair it turns again, and when nobody is left it lets go.
  *
  * <p>Simulated mouse movement only ({@link MouseSim}): the turn goes through your sensitivity, in whole mouse
@@ -33,7 +32,7 @@ import java.util.Locale;
 public final class AimLock extends Module {
     private final NumberSetting range;
     private final NumberSetting fov;
-    private final RangeSetting turnSpeed;
+    private final NumberSetting turnSpeed;
     private final BoolSetting holdMouse;
     private final BoolSetting withTrigger;
     private final BoolSetting weaponsOnly;
@@ -48,26 +47,30 @@ public final class AimLock extends Module {
     private float lastYaw;
     private float lastPitch;
     private MouseSim.Profile profile;
-    private float profileHigh;
-    private float profileLow;
+    private float profileSpeed;
 
     public AimLock() {
-        super("Aim Lock", "Locks your aim onto the opponent nearest your crosshair so Trigger Bot's clicks land. Turns again " +
-                "when they move off and never targets through walls.", Category.COMBAT);
+        super("Aim Lock", "Turns your view onto the opponent nearest your crosshair, so Trigger Bot's clicks land without your " +
+                "mouse: the first hit and every hit of a combo. It stops turning once the view is on them and turns again when " +
+                "they move off it. Simulated mouse movement only; it picks the same opponents Trigger Bot may click and never " +
+                "sees through walls.", Category.COMBAT);
         group("Targets");
-        range = add(new NumberSetting("Range", "Maximum target distance, in blocks.", 6, 1, 12, 0.1)
+        range = add(new NumberSetting("Range", "Farthest an opponent can be, in blocks (feet to feet).", 6, 1, 12, 0.1)
                 .unit(" blocks"));
-        fov = add(new NumberSetting("FOV", "Only target opponents within this cone around your crosshair.",
+        fov = add(new NumberSetting("FOV", "Only opponents within this cone around your crosshair are turned to (full angle).",
                 60, 10, 180, 1).unit("°"));
-        mobs = add(new BoolSetting("Target mobs", "Also target hostile mobs. Requires Target mobs in Trigger Bot to be on.", false));
+        mobs = add(new BoolSetting("Target mobs", "Hostile mobs count too (players always do). Also needs Trigger Bot's "
+                + "Target mobs, so this never aims at a mob it wouldn't click.", false));
         group("Aim");
-        turnSpeed = add(new RangeSetting("Turn speed", "Turn speed range in degrees per second. Starts fast and eases down as it " +
-                "lines up.", 25, 900, 5, 3000, 5).unit("°/s").logScale().legacyNumber());
-        holdMouse = add(new BoolSetting("Hold mouse", "Ignore your mouse movement while aiming. Off lets your movement add to "
-                + "the turn.", true));
+        turnSpeed = add(new NumberSetting("Turn speed", "Fastest the turn moves, in degrees per second. The last few degrees " +
+                "slow down a little; the path bows slightly sideways so it doesn't look mechanical.", 900, 180, 2400, 30)
+                .unit("°/s"));
+        holdMouse = add(new BoolSetting("Hold mouse", "Ignore your own mouse movement while it holds the view, so a flick can't "
+                + "fight the lock. Off: your movement is added to the turn. Either way the mouse is yours once nobody is left.", true));
         group("Activation");
-        withTrigger = add(new BoolSetting("Only with Trigger Bot", "Only aim while Trigger Bot is enabled.", true));
-        weaponsOnly = add(new BoolSetting("Weapon only", "Only aim while holding a sword, axe, spear, mace or trident.", true));
+        withTrigger = add(new BoolSetting("Only with Trigger Bot", "Only turn while Trigger Bot is on, so this is its aim and " +
+                "your view isn't taken outside a fight.", true));
+        weaponsOnly = add(new BoolSetting("Weapon only", "Only turn with a sword, axe, spear, mace or trident in hand.", true));
     }
 
     @Override
@@ -166,13 +169,12 @@ public final class AimLock extends Module {
         return true;
     }
 
-    /** The turn profile, rebuilt only when either end of Turn speed changes. */
+    /** The turn profile, rebuilt only when Turn speed changes. */
     private MouseSim.Profile profile() {
-        float high = turnSpeed.highFloat(), low = turnSpeed.lowFloat();
-        if (profile == null || profileHigh != high || profileLow != low) {
-            profileHigh = high;
-            profileLow = low;
-            profile = new MouseSim.Profile(high, low, 14f, 0.15f, 0f, 1.5f, 1e9f);
+        float speed = turnSpeed.floatValue();
+        if (profile == null || profileSpeed != speed) {
+            profileSpeed = speed;
+            profile = new MouseSim.Profile(speed, 25f, 14f, 0.15f, 0f, 1.5f, 1e9f);
         }
         return profile;
     }

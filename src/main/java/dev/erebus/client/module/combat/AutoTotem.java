@@ -3,8 +3,6 @@ package dev.erebus.client.module.combat;
 import dev.erebus.client.input.CursorLock;
 import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
-import dev.erebus.client.input.Jitter;
-import dev.erebus.client.input.SlotGuard;
 import dev.erebus.client.mixin.ContainerScreenAccess;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
@@ -44,10 +42,8 @@ import java.util.concurrent.ThreadLocalRandom;
  * game hasn't shown. While it works in the inventory the cursor is held where the module put it (until the swap and,
  * for an inventory it opened itself, until it closes it), so a twitch of your own mouse can't drag the hover onto
  * another slot and have the swap land on the wrong item; if it was your own inventory that was already open, the
- * cursor goes back where you had it. Your own number keys, swap-hands, drop and clicks are kept off that inventory
- * meanwhile ({@link SlotGuard}): pressing 3 for your sword would otherwise swap the sword into the hovered slot. A
- * number key pressed then is picked once the inventory closes. The slot is checked again before the press, and if
- * anything is on the cursor by then it backs out and closes what it opened instead of swapping the wrong item.
+ * cursor goes back where you had it. The slot is checked again before the press, and if anything is on the cursor by
+ * then it backs out and closes what it opened instead of swapping the wrong item.
  *
  * <p>Smart mode only swaps a totem in when it's needed, and "needed" is more than low health: an end crystal, a charged
  * respawn anchor or a bed (where it explodes) close enough to take most of your health, a fall that would, or someone
@@ -95,49 +91,41 @@ public final class AutoTotem extends Module {
     private String why;
 
     public AutoTotem() {
-        super("Auto Totem", "Keeps a totem in your offhand. Smart mode swaps one in when your offhand is empty, health is "
-                + "low, or a crystal, anchor, bed, fall or mace could hurt you.", Category.COMBAT);
+        super("Auto Totem", "Keeps a totem in your offhand with a random, ping-adjusted delay, by real key presses and cursor moves. "
+                + "Smart mode watches for crystals, anchors, beds, falls and maces, not just low health. Ported from Nyx.", Category.COMBAT);
         group("When");
-        mode = add(new ModeSetting("Mode", "Strict: always keep a totem in your offhand. Smart: only when your offhand is "
-                + "empty, health is low, or a threat could take most of it.", "Strict", "Strict", "Smart"));
-        smartHealth = add(new NumberSetting("Smart health", "Smart mode: swap in a totem at or below this health, in half hearts, "
-                + "including absorption.",
+        mode = add(new ModeSetting("Mode", "Strict: always keep a totem in your offhand. Smart: only when your offhand is empty, your health "
+                + "is low, or something nearby could take most of it (lets you hold crystals or a shield otherwise).", "Strict", "Strict", "Smart"));
+        smartHealth = add(new NumberSetting("Smart health", "Smart: swap a totem in at or below this health (half hearts, with absorption).",
                 14, 1, 36, 1).visibleWhen(() -> mode.is("Smart")));
-        dangerChecks = add(new BoolSetting("Danger checks", "Smart mode: also swap for nearby crystals, charged anchors, "
-                + "exploding beds, lethal falls, and mace divers.",
+        dangerChecks = add(new BoolSetting("Danger checks", "Smart: also swap one in for an end crystal, charged respawn anchor or bed "
+                + "(where it explodes) that could take most of your health, a fall that could, or a player coming down at you with a mace.",
                 true).visibleWhen(() -> mode.is("Smart")));
-        dangerMargin = add(new NumberSetting("Danger margin", "Health buffer for Smart mode danger checks, in half hearts.",
+        dangerMargin = add(new NumberSetting("Danger margin", "How close a threat has to come to your health to count (half hearts).",
                 4, 0, 20, 1).visibleWhen(() -> mode.is("Smart") && dangerChecks.get()));
         group("Where from");
-        source = add(new ModeSetting("Take from", "Inventory first: keeps hotbar totems for emergencies. Hotbar first: "
-                + "always swaps from the hotbar.", "Inventory first", "Inventory first", "Hotbar first"));
+        source = add(new ModeSetting("Take from", "Inventory first: keep hotbar totems for emergencies (the fastest way, used whenever it's "
+                + "urgent). Hotbar first: always the fastest way.", "Inventory first", "Inventory first", "Hotbar first"));
         swapBack = add(new BoolSetting("Swap back", "After using a hotbar totem, go back to the slot you had.", true));
-        keepSlot = add(new NumberSetting("Keep hotbar slot", "Keep a spare totem in this hotbar slot (1-9) when it is empty. "
-                + "0 is off.", 0, 0, 9, 1));
-        refillOnlySafe = add(new BoolSetting("Refill only when safe", "Only refill that slot when no one is within 12 blocks "
-                + "and you are standing still.", true).visibleWhen(() -> keepSlot.intValue() > 0));
+        keepSlot = add(new NumberSetting("Keep hotbar slot", "Keep a spare totem in this hotbar slot (1-9) while it's empty, refilled from "
+                + "your inventory, so the fast way is ready. A slot holding anything else is left alone. 0 = off.", 0, 0, 9, 1));
+        refillOnlySafe = add(new BoolSetting("Refill only when safe", "Only refill that slot when nobody is within 12 blocks and you're "
+                + "standing still, even if your inventory is already open.", true).visibleWhen(() -> keepSlot.intValue() > 0));
         group("Timing");
-        delay = add(new RangeSetting("Delay", "Reaction time in milliseconds before refilling, chosen from this range.",
-                60, 160, 0, 1000, 5).unit(" ms").legacy("min_delay", "max_delay"));
-        afterPop = add(new RangeSetting("After a pop", "Reaction time in milliseconds after a totem pops, chosen from this range.",
-                30, 90, 0, 500, 5).unit(" ms").legacy("after_a_pop_min", "after_a_pop_max"));
-        pingComp = add(new NumberSetting("Ping compensation", "How much of your ping to subtract from the delay, in percent.",
-                50, 0, 100, 5).unit("%"));
-        instantHealth = add(new NumberSetting("Instant below", "Skip the delay at or below this health in half hearts. 0 is never.",
-                6, 0, 36, 1));
+        delay = add(new RangeSetting("Delay", "Reaction time before a refill: a random time between the two ends, picked for every "
+                + "refill.", 60, 160, 0, 1000, 5).unit(" ms").legacy("min_delay", "max_delay"));
+        afterPop = add(new RangeSetting("After a pop", "Reaction time right after a totem pops (the next hit can kill): a random time "
+                + "between the two ends.", 30, 90, 0, 500, 5).unit(" ms").legacy("after_a_pop_min", "after_a_pop_max"));
+        pingComp = add(new NumberSetting("Ping compensation", "How much of your ping is taken off the delay: your key press reaches the "
+                + "server that much later anyway.", 50, 0, 100, 5).unit("%"));
+        instantHealth = add(new NumberSetting("Instant below", "At or below this health (half hearts), skip the delay. 0 = never.", 6, 0, 36, 1));
         group("Inventory");
-        openPause = add(new RangeSetting("Open pause", "Delay after opening the inventory before moving the cursor, in milliseconds.",
-                30, 90, 0, 500, 5).unit(" ms").legacy("open_pause_min", "open_pause_max"));
-        cursorTime = add(new NumberSetting("Cursor time", "Time for the cursor to reach the totem, in milliseconds.",
-                80, 0, 400, 10).unit(" ms"));
-        closePause = add(new RangeSetting("Close pause", "Delay before closing the inventory after the swap, in milliseconds.",
-                40, 110, 0, 500, 5).unit(" ms").legacy("close_pause_min", "close_pause_max"));
-        notify = add(new BoolSetting("Pop alerts", "Show a notification when a totem pops, with the number left.", true));
-    }
-
-    @Override
-    public String modernOnly() {
-        return "A 1.8 server has no totems of undying.";
+        openPause = add(new RangeSetting("Open pause", "Pause after the inventory opens before the cursor moves: a random time between "
+                + "the two ends.", 30, 90, 0, 500, 5).unit(" ms").legacy("open_pause_min", "open_pause_max"));
+        cursorTime = add(new NumberSetting("Cursor time", "How long the cursor takes to reach the totem.", 80, 0, 400, 10).unit(" ms"));
+        closePause = add(new RangeSetting("Close pause", "Pause after the swap before the inventory closes: a random time between the "
+                + "two ends.", 40, 110, 0, 500, 5).unit(" ms").legacy("close_pause_min", "close_pause_max"));
+        notify = add(new BoolSetting("Pop alerts", "A notification when you pop a totem, with how many are left.", true));
     }
 
     @Override
@@ -197,7 +185,7 @@ public final class AutoTotem extends Module {
             if (notify.get()) {
                 // the server's inventory update comes after the pop: the used totem may still show in the offhand
                 int left = count() - (mc.player.getOffhandItem().is(Items.TOTEM_OF_UNDYING) ? 1 : 0);
-                Notifications.push(name, "Totem popped. " + (left == 0 ? "No totems left." : left + " left."),
+                Notifications.push(name, "Popped a totem: " + (left == 0 ? "none left!" : left + " left"),
                         left <= 1 ? Notifications.Kind.WARNING : Notifications.Kind.INFO);
             }
         }
@@ -214,7 +202,7 @@ public final class AutoTotem extends Module {
                     return;
                 }
                 if (!InputSim.click(mc.options.keySwapOffhand)) {
-                    why = "swap hands key unbound";
+                    why = "bind swap hands";
                     finish();
                     return;
                 }
@@ -309,7 +297,7 @@ public final class AutoTotem extends Module {
         }
         int hot = findTotem(0, 9), inv = findTotem(9, 36);
         if (hot < 0 && inv < 0) {
-            why = "no totems left";
+            why = "no totems";
             pending = false;
             return;
         }
@@ -321,10 +309,10 @@ public final class AutoTotem extends Module {
         }
         if (urgent) wait = 0;
         if (wait-- > 0) return;
-        // the module that had the hands runs its tick before this one and may already have queued a use, attack or slot
-        // press: a slot or hand change now is handled first and would change what that press uses. Take the hands now,
-        // so the module sees them lost on its next tick, and act one tick later.
-        if (clickQueued()) {
+        // the module that had the hands runs its tick before this one and may already have queued its use or attack:
+        // a slot or hand change now is handled first and would change what that click uses. Take the hands now, so it
+        // sees them lost on its next tick, and act one tick later.
+        if (InputLock.heldByOther(this) && clickQueued()) {
             InputLock.take(this);
             deferred = true;
             wait = 0;
@@ -339,7 +327,7 @@ public final class AutoTotem extends Module {
             hotbarUsed = hot;
             if (InputSim.selectedSlot() == hot) { // already holding it: swap straight away
                 if (!InputSim.click(mc.options.keySwapOffhand)) {
-                    why = "swap hands key unbound";
+                    why = "bind swap hands";
                     finish();
                     return;
                 }
@@ -357,9 +345,10 @@ public final class AutoTotem extends Module {
     /** The hands were taken a tick ahead of acting (see {@link #clickQueued()}). */
     private boolean deferred;
 
-    /** Whether a use, attack or hotbar-slot press is queued for this tick and not handled yet. */
+    /** Whether a use or attack press is queued for this tick and not handled yet. */
     private static boolean clickQueued() {
-        return InputSim.clickOrSlotQueued();
+        return ((dev.erebus.client.mixin.KeyMappingAccess) mc.options.keyUse).erebus$clickCount() != 0
+                || ((dev.erebus.client.mixin.KeyMappingAccess) mc.options.keyAttack).erebus$clickCount() != 0;
     }
 
     /** Keeps a spare totem in the chosen hotbar slot, while it's empty and it's safe. */
@@ -385,7 +374,6 @@ public final class AutoTotem extends Module {
         invIndex = index;
         goal = g;
         pressTries = 0;
-        SlotGuard.take(this); // from the moment it opens, the hovered slot is one you didn't pick
         if (mc.screen instanceof InventoryScreen) { // already open (the player's): just move it, and leave it open
             openedByUs = false;
             cursorBack = InputSim.cursorGui(); // their inventory, their cursor: put it back where they had it
@@ -393,7 +381,7 @@ public final class AutoTotem extends Module {
             return;
         }
         if (!InputSim.click(mc.options.keyInventory)) {
-            why = "inventory key unbound";
+            why = "bind inventory";
             finish();
             return;
         }
@@ -413,7 +401,7 @@ public final class AutoTotem extends Module {
         from = InputSim.cursorGui();
         // somewhere on the slot, not always its exact centre
         to = new double[]{at[0] + clamp(gauss() * 2.5, 5), at[1] + clamp(gauss() * 2.5, 5)};
-        steps = Math.max(1, (int) Math.round(Jitter.ms(cursorTime.get()) / 50.0));
+        steps = Math.max(1, (int) Math.round(cursorTime.get() / 50.0));
         step = 0;
         phase = Phase.MOVING;
     }
@@ -446,7 +434,7 @@ public final class AutoTotem extends Module {
             }
         }
         KeyMapping key = goal == Goal.HOTBAR ? mc.options.keyHotbarSlots[keepSlot.intValue() - 1] : mc.options.keySwapOffhand;
-        if (!InputSim.pressInScreen(key)) why = goal == Goal.HOTBAR ? "hotbar keys unbound" : "swap hands key unbound";
+        if (!InputSim.pressInScreen(key)) why = goal == Goal.HOTBAR ? "bind hotbar keys" : "bind swap hands";
         phase = Phase.CLOSING;
         float hp = mc.player.getHealth() + mc.player.getAbsorptionAmount();
         boolean urgent = instantHealth.get() > 0 && hp <= instantHealth.floatValue();
@@ -454,7 +442,7 @@ public final class AutoTotem extends Module {
     }
 
     private void close() {
-        InputSim.closeScreen();
+        if (!InputSim.pressInScreen(mc.options.keyInventory) && mc.screen != null) mc.screen.onClose();
         KeyMapping.setAll(); // pick up the keys you're still holding (a screen lets go of them all)
         releaseCursor();
     }
@@ -463,10 +451,6 @@ public final class AutoTotem extends Module {
     private void releaseCursor() {
         cursorBack = null;
         CursorLock.release(this);
-        int pick = SlotGuard.release(this);
-        // a number key pressed while the inventory was held: the slot the player wanted, now that it's closed (in
-        // their own inventory, still open, it would have swapped the hovered item, so it's dropped)
-        if (pick >= 0 && mc.player != null && mc.screen == null) InputSim.selectSlot(pick);
     }
 
     /**
@@ -572,7 +556,6 @@ public final class AutoTotem extends Module {
             var info = mc.getConnection().getPlayerInfo(mc.player.getUUID());
             if (info != null) ms = Math.max(0, ms - info.getLatency() * pingPercent / 100.0);
         }
-        ms = Jitter.ms(ms); // the client-wide sub-tick jitter on the drawn time
         lastRollMs = (int) Math.round(ms);
         double t = ms / 50.0;
         int ticks = (int) Math.floor(t);

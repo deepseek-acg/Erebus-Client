@@ -260,12 +260,6 @@ def icon_target(p):
     disc(p, C, M, 60)
 
 
-def icon_warning(p):
-    polygon(p, [(380, 690), (745, 10), (15, 10)])
-    polygon(p, [(330, 280), (430, 280), (430, 540), (330, 540)], clockwise=False)  # exclamation stem
-    ellipse(p, 380, 150, 65, 65, clockwise=False)  # exclamation dot
-
-
 ICONS = [
     (0xE000, "search", icon_search),
     (0xE001, "close", icon_close),
@@ -293,7 +287,6 @@ ICONS = [
     (0xE017, "trash", icon_trash),
     (0xE018, "copy", icon_copy),
     (0xE019, "target", icon_target),
-    (0xE01A, "warning", icon_warning),
 ]
 
 

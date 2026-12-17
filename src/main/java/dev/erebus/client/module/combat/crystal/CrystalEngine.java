@@ -49,8 +49,6 @@ public final class CrystalEngine {
     // extraBoxes per (target, click tick), for this tick and this phantom list: a search asks for the same few lists
     // hundreds of times
     private final Map<TargetTrack, Map<Integer, List<AABB>>> extraCache = new IdentityHashMap<>();
-    // the target's own boxes alone (no ghosts), likewise; the crystal-box check asks for them too
-    private final Map<TargetTrack, Map<Integer, List<AABB>>> bodyCache = new IdentityHashMap<>();
     private List<AABB> phantomsCache;
     private int phantomsVersion;
 
@@ -208,38 +206,11 @@ public final class CrystalEngine {
 
     /**
      * Whether a crystal placed by a click at {@code clickTick} fits on {@code base}: this tick's snapshot (with {@code t}
-     * replaced by the boxes it may hold on the server at the click's arrival, {@link #extraBoxes}), and the phantom boxes
-     * of abandoned ghosts. The target's body must also be out of the crystal's whole 2×2×2 box, not just the column:
-     * a crystal is never placed into the opponent, even when only its wider hitbox would reach them.
+     * replaced by its predicted body at the click's arrival), and the phantom boxes of abandoned ghosts.
      */
     public boolean crystalFitsNow(BlockPos base, @Nullable TargetTrack t, int clickTick) {
         if (mc.level == null) return false;
-        if (!PlaceRules.crystalFits(mc.level, base, entities(), t == null ? null : t.entity(), null, extraBoxes(t, clickTick), false)) {
-            return false;
-        }
-        return t == null || targetClears(base, t, clickTick);
-    }
-
-    /**
-     * Whether the opponent's own body is out of the crystal's space when a click at {@code clickTick} arrives: every box
-     * it may hold either side of the arrival counts ({@link #targetBoxes}), so a spot the search picks and the cycle's
-     * click gate both judge the same bodies. The space is the block column the game checks, widened by how fast they
-     * move ({@link PlaceRules#bodyMargin}): the whole 2×2×2 box for a walk or a knock, the column itself for someone
-     * standing still, so the block beside a standing opponent's feet can take the crystal.
-     */
-    public boolean targetClears(BlockPos base, TargetTrack t, int clickTick) {
-        return PlaceRules.crystalSpaceClear(base, targetBoxes(t, clickTick), bodyMargin(t));
-    }
-
-    /**
-     * {@link PlaceRules#bodyMargin} for t's latest server velocity across the ground. A body our hit is carrying off
-     * keeps the whole box whatever the velocity seen so far: the knock reaches the server before its first position
-     * reaches us.
-     */
-    public double bodyMargin(TargetTrack t) {
-        if (t.clearing(now)) return PlaceRules.MAX_BODY_MARGIN;
-        Vec3 v = t.serverVelocity();
-        return PlaceRules.bodyMargin(Math.hypot(v.x, v.z));
+        return PlaceRules.crystalFits(mc.level, base, entities(), t == null ? null : t.entity(), null, extraBoxes(t, clickTick), false);
     }
 
     /** Whether obsidian clicked at {@code clickTick} goes into {@code cell}; with requireMargin every box is inflated by 0.25. */
@@ -250,60 +221,14 @@ public final class CrystalEngine {
 
     /** {@link Predictor#atArrival} with this engine's latency and floor, memoised for the tick. */
     public Body predict(TargetTrack t, int clickTick) {
-        return predict(t, clickTick, 0);
-    }
-
-    /** {@link #predict} with the victim's keys after our hit's knock held (1), let go (0) or turned back (−1). */
-    Body predict(TargetTrack t, int clickTick, int keys) {
         t.update(now, latency);
-        // keyed by tick and keys together: 4 bits are plenty for −1..1
         return predictions.computeIfAbsent(t, k -> new HashMap<>())
-                .computeIfAbsent(clickTick * 4 + keys + 1, c -> Predictor.atArrival(t, clickTick, now, latency, floor(), keys));
+                .computeIfAbsent(clickTick, c -> Predictor.atArrival(t, c, now, latency, floor()));
     }
 
     /**
-     * How many ticks either side of a click's arrival t's predicted body also counts as there, at most
-     * {@link #MAX_LAG_TICKS}: one when t has a ping of a tick or more, and one for each whole tick of jitter in our own
-     * round trip. The server sees the victim where their own last move put it, and a click timed for the first tick the
-     * body is predicted out of a block is refused whenever the server is a tick behind the prediction. A victim's ping
-     * comes from the tab list, smoothed and up to half a minute old, so their moves can reach the server a tick later
-     * than reckoned (seen in testing at 120 ms: a knock-up the prediction followed to a hundredth of a block, clicked a
-     * tick early, refused), and jitter of ours can land the click a tick early. Either can be off the other way too, and
-     * then a body flying into the spot is there a tick sooner. None of it applies to a mob or a player on the same
-     * machine, and each tick of it can delay a spot by a tick, so it is spent only where it does.
-     */
-    public int lagTicks(TargetTrack t) {
-        int victim = t.victimRttTicks() >= 1 ? 1 : 0;
-        return Math.min(MAX_LAG_TICKS, victim + (int) Math.floor(latency.dev() + 1e-9));
-    }
-
-    static final int MAX_LAG_TICKS = 3;
-
-    /**
-     * The boxes t's own body may hold on the server when a click at {@code clickTick} arrives: its predicted body from
-     * {@link #lagTicks} ticks before the arrival to as many after, each with its keys after our hit's knock held, let go
-     * or turned back (a strafing player strafes on through the flight, or spams the other way: about a tenth of a block a
-     * move either way, {@link TargetTrack#inputX}). Memoised for the tick (the predictions are too); the list returned
-     * is shared and must not be modified.
-     */
-    List<AABB> targetBoxes(TargetTrack t, int clickTick) {
-        t.update(now, latency);
-        return bodyCache.computeIfAbsent(t, k -> new HashMap<>()).computeIfAbsent(clickTick, c -> {
-            int lag = lagTicks(t);
-            List<AABB> out = new ArrayList<>(3 * (2 * lag + 1));
-            for (int k = c - lag; k <= c + lag; k++) {
-                for (int keys = -1; keys <= 1; keys++) {
-                    AABB b = predict(t, k, keys).box();
-                    if (!out.contains(b)) out.add(b);
-                }
-            }
-            return List.copyOf(out);
-        });
-    }
-
-    /**
-     * {@link #targetBoxes} plus the phantoms of abandoned ghosts: every box a placement's column must stay out of.
-     * Memoised for the tick and dropped when the phantom list changes; the list is shared and must not be modified.
+     * The predicted body box of t at the click's arrival, plus the phantoms. Memoised for the tick (the prediction is too)
+     * and dropped when the phantom list changes; the list returned is shared and must not be modified.
      */
     List<AABB> extraBoxes(@Nullable TargetTrack t, int clickTick) {
         if (phantomsCache == null || phantomsVersion != ghosts.version()) {
@@ -313,9 +238,8 @@ public final class CrystalEngine {
         }
         if (t == null) return phantomsCache;
         return extraCache.computeIfAbsent(t, k -> new HashMap<>()).computeIfAbsent(clickTick, c -> {
-            List<AABB> body = targetBoxes(t, c);
-            List<AABB> out = new ArrayList<>(body.size() + phantomsCache.size());
-            out.addAll(body);
+            List<AABB> out = new ArrayList<>(phantomsCache.size() + 1);
+            out.add(predict(t, c).box());
             out.addAll(phantomsCache);
             return List.copyOf(out);
         });
@@ -323,7 +247,6 @@ public final class CrystalEngine {
 
     private void clearExtraCache() {
         extraCache.clear();
-        bodyCache.clear();
         phantomsCache = null;
     }
 

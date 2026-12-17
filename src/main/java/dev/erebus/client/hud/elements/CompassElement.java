@@ -2,7 +2,6 @@ package dev.erebus.client.hud.elements;
 
 import dev.erebus.client.gui.Ui;
 import dev.erebus.client.hud.HudElement;
-import dev.erebus.client.hud.HudStyle;
 import dev.erebus.client.map.MapStore;
 import dev.erebus.client.map.Waypoints;
 import dev.erebus.client.setting.BoolSetting;
@@ -21,15 +20,16 @@ public final class CompassElement extends HudElement {
     private static final String[] NAMES = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
     private static final int H = 22;
 
-    private final NumberSetting tapeWidth = add(new NumberSetting("Width", "Width of the heading tape.", 220, 120, 400, 10).unit("px"));
-    private final NumberSetting span = add(new NumberSetting("Field", "Degrees of the compass shown across the tape.", 150, 60, 240, 10)
+    private final NumberSetting tapeWidth = add(new NumberSetting("Width", "How wide the tape is.", 220, 120, 400, 10).unit("px"));
+    private final NumberSetting span = add(new NumberSetting("Field", "How many degrees the tape shows from edge to edge.", 150, 60, 240, 10)
             .unit("°"));
-    private final BoolSetting waypoints = add(new BoolSetting("Waypoints", "Show your waypoints on the tape.", true));
-    private final BoolSetting finds = add(new BoolSetting("Bases and stashes", "Show found bases and stashes on the tape.", true));
+    private final BoolSetting waypoints = add(new BoolSetting("Waypoints", "Mark your waypoints on the tape.", true));
+    private final BoolSetting finds = add(new BoolSetting("Bases and stashes", "Mark the bases and stashes found so far.", true));
     private final BoolSetting background = add(new BoolSetting("Background", true));
 
     public CompassElement() {
-        super("compass", "Compass", "A heading tape that scrolls as you turn, with directions, degrees, waypoints and finds.", false, HAnchor.CENTER, VAnchor.TOP, 0, 4);
+        super("compass", "Compass", "A heading tape: directions and degrees sliding past as you turn, with waypoints and finds "
+                + "marked where they lie.", false, HAnchor.CENTER, VAnchor.TOP, 0, 4);
     }
 
     @Override
@@ -50,7 +50,7 @@ public final class CompassElement extends HudElement {
         int w = width, cx = x + w / 2;
         float half = span.floatValue() / 2f;
         float ppd = (w / 2f) / half;
-        if (background.get()) HudStyle.panel(ui, x, y, w, H);
+        if (background.get()) ui.round(x, y, w, H, ui.smallRadius(), ui.theme.hudBackground());
         float before = ui.alpha;
         int lineY = y + H - 4;
         for (int deg = (int) Math.floor((heading - half) / 5) * 5; deg <= heading + half; deg += 5) {

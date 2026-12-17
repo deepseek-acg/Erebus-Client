@@ -16,7 +16,7 @@ public final class Condition {
         PLAYER_IN_REACH("Player within reach", 3, 0.5, 8, false),
         PLAYER_UNDER_CROSSHAIR("Player under crosshair", 0, 0, 0, false),
         MOB_IN_REACH("Mob within reach", 4, 0.5, 8, false),
-        HEALTH_BELOW("Health below", 10, 1, 20, true),
+        HEALTH_BELOW("Your health below", 10, 1, 20, true),
         RANDOM("Random chance", 50, 1, 100, true),
         COMPARE("Compare values", 0, 0, 0, false),
         MODULE_ON("Module is on", 0, 0, 0, false);

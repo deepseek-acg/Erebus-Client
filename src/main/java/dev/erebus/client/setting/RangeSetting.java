@@ -22,12 +22,6 @@ public final class RangeSetting extends Setting<RangeSetting.Range> {
     private String legacyHigh = "";
     /** The slider spreads values by ratio instead of evenly, for ranges spanning orders of magnitude. */
     private boolean log;
-    /** This setting was saved as one number before it became a range, so a config may still hold that number. */
-    private boolean legacyNumber;
-    /** A saved single number is both ends, for a range that only splits a value that was one number (a delay). */
-    private boolean legacyExact;
-    /** The range this setting started at before its default changed, or null. */
-    private Range formerDefault;
     private Range formattedFor;
     private String formatted;
 
@@ -39,39 +33,10 @@ public final class RangeSetting extends Setting<RangeSetting.Range> {
         this.step = step;
     }
 
-    /**
-     * Loads the single value this setting was saved as before it became a range, as the top speed, leaving the floor
-     * it starts with. Only the settings that were one slider ask for this: a range that never had a single form
-     * ignores a bare number, as it always has.
-     */
-    public RangeSetting legacyNumber() {
-        this.legacyNumber = true;
-        return this;
-    }
-
     /** The two sliders this range replaced, so a config written before it still loads its values. */
     public RangeSetting legacy(String lowId, String highId) {
         this.legacyLow = lowId;
         this.legacyHigh = highId;
-        return this;
-    }
-
-    /**
-     * Loads the single value this setting was saved as before it became a range as both ends: a delay that was one
-     * number stays exactly that number until the player changes it, instead of turning into a spread. The one value
-     * that was the old default takes the new range, since nobody chose it.
-     */
-    public RangeSetting legacyExact() {
-        this.legacyExact = true;
-        return this;
-    }
-
-    /**
-     * The default this setting had before it changed. Every setting is saved, chosen or not, so a config would keep
-     * the old default forever; a saved range that is exactly the old default was never picked, and loads as the new.
-     */
-    public RangeSetting formerDefault(double low, double high) {
-        this.formerDefault = new Range(low, high);
         return this;
     }
 
@@ -173,31 +138,10 @@ public final class RangeSetting extends Setting<RangeSetting.Range> {
 
     @Override
     public void fromJson(JsonElement json) {
-        if (json == null) return;
-        // a config from before this setting was a range holds the one value it used to be: keep that as the top speed
-        // and leave the gentle floor the range starts with, rather than dropping the player's number
-        if (legacyNumber && json.isJsonPrimitive() && json.getAsJsonPrimitive().isNumber()) {
-            double v = json.getAsDouble();
-            set(new Range(Math.min(defaultValue.low(), v), v));
-            return;
-        }
-        if (legacyExact && json.isJsonPrimitive() && json.getAsJsonPrimitive().isNumber()) {
-            double v = snap(json.getAsDouble());
-            // the value the old single slider started at is not a choice: it takes the new range. Anything else is
-            // the number the player picked, and stays exactly that number.
-            set(Math.abs(v - snap(defaultValue.low())) < 1e-9 ? defaultValue : new Range(v, v));
-            return;
-        }
-        if (!json.isJsonArray()) return;
+        if (json == null || !json.isJsonArray()) return;
         JsonArray a = json.getAsJsonArray();
         if (a.size() < 2 || !isNumber(a.get(0)) || !isNumber(a.get(1))) return;
-        Range saved = new Range(a.get(0).getAsDouble(), a.get(1).getAsDouble());
-        if (formerDefault != null && Math.abs(saved.low() - formerDefault.low()) < 1e-9
-                && Math.abs(saved.high() - formerDefault.high()) < 1e-9) {
-            set(defaultValue);
-            return;
-        }
-        set(saved);
+        set(new Range(a.get(0).getAsDouble(), a.get(1).getAsDouble()));
     }
 
     /** Loads the values of the two sliders this range replaced, when the config still has them. */

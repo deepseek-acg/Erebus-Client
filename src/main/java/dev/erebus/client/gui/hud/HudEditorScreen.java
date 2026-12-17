@@ -1,7 +1,6 @@
 package dev.erebus.client.gui.hud;
 
 import com.mojang.blaze3d.platform.InputConstants;
-import com.mojang.blaze3d.platform.cursor.CursorType;
 import com.mojang.blaze3d.platform.cursor.CursorTypes;
 import dev.erebus.client.Erebus;
 import dev.erebus.client.gui.Ui;
@@ -24,25 +23,15 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Drag HUD elements into place and resize them. Positions snap to a grid (hold Alt to move freely) and are stored
- * relative to the nearest screen edge. Dragging one of an element's corners resizes it with the opposite corner kept
- * in place, in 5% steps (Alt: freely); scrolling over an element, or + and - for the selected one, resizes it by 10%.
+ * Drag HUD elements into place. Positions snap to a grid (hold Alt to move freely) and are stored
+ * relative to the nearest screen edge.
  */
 public final class HudEditorScreen extends UiScreen {
     private static final int GRID = 4;
     private static final int EDGE_MARGIN = 2;
-    /** How close to a corner (GUI pixels) a click grabs it for resizing. */
-    private static final int HANDLE_REACH = 4;
-    private static final double SCALE_SNAP = 0.05;
-    private static final double SCALE_STEP = 0.1;
-    private static CursorType diagonalDown, diagonalUp;
 
     private final Screen parent;
     private HudElement dragging;
-    /** The element being resized by a corner, the corner held (right? bottom?) and the opposite corner, which stays put. */
-    private HudElement resizing;
-    private boolean gripRight, gripBottom;
-    private int fixX, fixY;
     private HudElement selected;
     private int grabX;
     private int grabY;
@@ -77,18 +66,16 @@ public final class HudEditorScreen extends UiScreen {
         int bh = 16;
         int gap = 3;
         int margin = 6;
-        // measured through Text, not font: the toolbar is drawn in Erebus Sans when the theme's font is on
-        int titleW = dev.erebus.client.render.font.Text.width("HUD editor", true) + 16 <= width - 24
-                ? dev.erebus.client.render.font.Text.width("HUD editor", true) + 16 : 0;
-        int resetW = dev.erebus.client.render.font.Text.width("Reset") + 14;
-        int doneW = dev.erebus.client.render.font.Text.width("Done") + 18;
+        int titleW = font.width("HUD editor") + 16 <= width - 24 ? font.width("HUD editor") + 16 : 0;
+        int resetW = font.width("Reset") + 14;
+        int doneW = font.width("Done") + 18;
         int maxRight = width - margin;
         // presets, reset and done wrap onto another row instead of running off a narrow window
         int count = presets.size() + 2;
         int[] widths = new int[count];
         int[] xs = new int[count];
         int[] ys = new int[count];
-        for (int i = 0; i < presets.size(); i++) widths[i] = dev.erebus.client.render.font.Text.width(presets.get(i)) + 14;
+        for (int i = 0; i < presets.size(); i++) widths[i] = font.width(presets.get(i)) + 14;
         widths[count - 2] = resetW;
         widths[count - 1] = doneW;
         int row = 0;
@@ -133,20 +120,20 @@ public final class HudEditorScreen extends UiScreen {
         }
         toolbar.add(root.add(new Button(xs[count - 2], ys[count - 2], widths[count - 2], bh, "Reset", Button.Style.GHOST, () -> {
             hud.resetLayout();
-            Notifications.info("HUD", "Layout reset");
+            Notifications.info("HUD", "layout reset");
         })));
         toolbar.add(root.add(new Button(xs[count - 1], ys[count - 1], widths[count - 1], bh, "Done", Button.Style.PRIMARY, this::onClose)));
         toolbarBottom = barY + barH;
 
         toolbar.add(root.add(new Drawable(0, toolbarBottom + 4, width, 10, (ui, self, mx, my) ->
-                ui.textCentered(ui.ellipsize("Drag to move · Scroll or corners to resize · Alt for free movement · Arrows nudge · Right-click hides · H toggles toolbar",
+                ui.textCentered(ui.ellipsize("Drag to move · Alt: free move · Arrows: nudge · Right-click: hide · H: toolbar",
                         width - 16), width / 2, self.y, Colors.mulAlpha(ui.theme.text(), 0.85f)))));
     }
 
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float delta) {
         // get the toolbar out of the way while dragging, so elements can be placed under it
-        for (dev.erebus.client.gui.widget.Widget w : toolbar) w.visible = !toolbarHidden && dragging == null && resizing == null;
+        for (dev.erebus.client.gui.widget.Widget w : toolbar) w.visible = !toolbarHidden && dragging == null;
         super.render(g, mouseX, mouseY, delta);
     }
 
@@ -167,24 +154,18 @@ public final class HudEditorScreen extends UiScreen {
     @Override
     protected void renderFrame(Ui ui, int mx, int my) {
         Theme t = ui.theme;
-        Grip grip = resizing == null && dragging == null ? gripAt(mx, my) : null;
-        HudElement hovered = dragging != null ? dragging : resizing != null ? resizing : grip != null ? grip.e : elementAt(mx, my);
-        if (resizing != null) ui.cursor(diagonal(gripRight == gripBottom));
-        else if (grip != null) ui.cursor(diagonal(grip.right == grip.bottom));
-        else if (hovered != null) ui.cursor(dragging != null ? CursorTypes.RESIZE_ALL : CursorTypes.POINTING_HAND);
+        HudElement hovered = dragging != null ? dragging : elementAt(mx, my);
+        if (hovered != null) ui.cursor(dragging != null ? CursorTypes.RESIZE_ALL : CursorTypes.POINTING_HAND);
         for (HudElement e : Erebus.hud().all()) {
-            if (!e.isEnabled() || e.isBroken()) continue; // a failed element has no frame to drag
-            if (e != dragging && e != resizing) e.layout(ui, width, height, true);
+            if (!e.isEnabled()) continue;
+            if (e != dragging) e.layout(ui, width, height, true);
             ui.rect(e.x - 2, e.y - 2, e.width + 4, e.height + 4, e == hovered || e == selected ? 0x1EFFFFFF : 0x0CFFFFFF);
             e.render(ui, true);
             boolean hot = e == hovered || e == selected;
             int outline = hot ? t.accent() : Colors.withAlpha(t.accent(), 0x90);
             Render2D.dashedOutline(ui.g, e.x - 2, e.y - 2, e.width + 4, e.height + 4, outline, 3);
-            if (hot && dragging == null) handles(ui, e);
-            if (e == dragging || e == resizing) {
-                String text = e == resizing ? "size " + Math.round(e.scale.get() * 100) + "%"
-                        : "anchored " + e.anchorLabel() + " · " + e.offX + ", " + e.offY;
-                String info = ui.ellipsize(text, Math.max(24, width - 8));
+            if (e == dragging) {
+                String info = ui.ellipsize("anchored " + e.anchorLabel() + " · " + e.offX + ", " + e.offY, Math.max(24, width - 8));
                 int iw = Math.min(width, ui.width(info) + 8);
                 int iy = e.y + e.height + 4 + 11 <= height ? e.y + e.height + 4 : e.y - 30;
                 iy = Math.max(0, Math.min(height - 11, iy));
@@ -204,82 +185,11 @@ public final class HudEditorScreen extends UiScreen {
         }
     }
 
-    /** Small squares on the four corners of the outline: grab one to resize. */
-    private static void handles(Ui ui, HudElement e) {
-        // the same size rule as gripAt: a tiny element is dragged, not resized by a corner, so it shows no handles
-        if (e.width < HANDLE_REACH * 3 || e.height < HANDLE_REACH * 3) return;
-        int x0 = e.x - 2, y0 = e.y - 2, x1 = e.x + e.width + 1, y1 = e.y + e.height + 1;
-        int fill = ui.theme.accent();
-        for (int[] c : new int[][]{{x0, y0}, {x1, y0}, {x0, y1}, {x1, y1}}) {
-            ui.rect(c[0] - 2, c[1] - 2, 5, 5, 0xE0000000);
-            ui.rect(c[0] - 1, c[1] - 1, 3, 3, fill);
-        }
-    }
-
-    /** The diagonal resize cursor: top-left to bottom-right ({@code down}) or bottom-left to top-right. */
-    private static CursorType diagonal(boolean down) {
-        if (diagonalDown == null) {
-            diagonalDown = CursorType.createStandardCursor(GLFW.GLFW_RESIZE_NWSE_CURSOR, "resize_nwse", CursorTypes.RESIZE_ALL);
-            diagonalUp = CursorType.createStandardCursor(GLFW.GLFW_RESIZE_NESW_CURSOR, "resize_nesw", CursorTypes.RESIZE_ALL);
-        }
-        return down ? diagonalDown : diagonalUp;
-    }
-
-    private record Grip(HudElement e, boolean right, boolean bottom) {
-    }
-
-    /** The element corner under the cursor, topmost element first, or null. */
-    private Grip gripAt(double mx, double my) {
-        List<HudElement> all = Erebus.hud().all();
-        for (int i = all.size() - 1; i >= 0; i--) {
-            HudElement e = all.get(i);
-            if (!e.isEnabled() || e.width <= 0 || e.height <= 0) continue;
-            // too small to grab a corner without covering the whole element: drag it instead, or scroll / + and -
-            if (e.width < HANDLE_REACH * 3 || e.height < HANDLE_REACH * 3) continue;
-            int x0 = e.x - 2, y0 = e.y - 2, x1 = e.x + e.width + 1, y1 = e.y + e.height + 1;
-            boolean nearL = Math.abs(mx - x0) <= HANDLE_REACH, nearR = Math.abs(mx - x1) <= HANDLE_REACH;
-            boolean nearT = Math.abs(my - y0) <= HANDLE_REACH, nearB = Math.abs(my - y1) <= HANDLE_REACH;
-            if ((nearL || nearR) && (nearT || nearB)) {
-                // a small element's corners are close together: take the nearer one on each axis
-                boolean right = nearR && (!nearL || Math.abs(mx - x1) < Math.abs(mx - x0));
-                boolean bottom = nearB && (!nearT || Math.abs(my - y1) < Math.abs(my - y0));
-                return new Grip(e, right, bottom);
-            }
-        }
-        return null;
-    }
-
-    /**
-     * Resizes to follow a corner dragged to (mx, my), with the opposite corner kept where it is. The new scale is the
-     * one whose box best matches the dragged rectangle (least squares over width and height), so dragging along
-     * either edge works and neither axis jumps.
-     */
-    private void resizeTo(double mx, double my, boolean free) {
-        HudElement e = resizing;
-        double cw = Math.max(1, e.contentWidth()), ch = Math.max(1, e.contentHeight());
-        double w = Math.max(1, gripRight ? mx - fixX : fixX - mx), h = Math.max(1, gripBottom ? my - fixY : fixY - my);
-        double s = (w * cw + h * ch) / (cw * cw + ch * ch);
-        if (!free) s = Math.round(s / SCALE_SNAP) * SCALE_SNAP;
-        s = Math.min(s, Math.min(width / cw, height / ch)); // never bigger than the screen
-        e.setScale(Math.max(HudElement.MIN_SCALE, Math.min(HudElement.MAX_SCALE, s)));
-        int nx = gripRight ? fixX : fixX - e.width, ny = gripBottom ? fixY : fixY - e.height;
-        nx = Math.max(0, Math.min(width - e.width, nx));
-        ny = Math.max(0, Math.min(height - e.height, ny));
-        e.moveTo(nx, ny, width, height);
-    }
-
-    /** Resizes by {@code steps} of 10%, keeping the element's place relative to its anchor. */
-    private void stepScale(HudElement e, double steps) {
-        double s = Math.round((e.scale.get() + steps * SCALE_STEP) / SCALE_SNAP) * SCALE_SNAP;
-        e.setScale(Math.max(HudElement.MIN_SCALE, Math.min(HudElement.MAX_SCALE, s)));
-    }
-
     private HudElement elementAt(double mx, double my) {
         List<HudElement> all = Erebus.hud().all();
         for (int i = all.size() - 1; i >= 0; i--) {
             HudElement e = all.get(i);
-            if (e.isEnabled() && !e.isBroken() && mx >= e.x - 2 && mx < e.x + e.width + 2 && my >= e.y - 2
-                    && my < e.y + e.height + 2) return e;
+            if (e.isEnabled() && mx >= e.x - 2 && mx < e.x + e.width + 2 && my >= e.y - 2 && my < e.y + e.height + 2) return e;
         }
         return null;
     }
@@ -289,16 +199,6 @@ public final class HudEditorScreen extends UiScreen {
         if (super.mouseClicked(event, doubleClick)) return true;
         double mx = event.x();
         double my = event.y();
-        Grip grip = event.button() == 0 ? gripAt(mx, my) : null;
-        if (grip != null) {
-            resizing = grip.e;
-            selected = grip.e;
-            gripRight = grip.right;
-            gripBottom = grip.bottom;
-            fixX = gripRight ? grip.e.x : grip.e.x + grip.e.width;
-            fixY = gripBottom ? grip.e.y : grip.e.y + grip.e.height;
-            return true;
-        }
         HudElement e = elementAt(mx, my);
         if (e == null) {
             selected = null;
@@ -307,7 +207,7 @@ public final class HudEditorScreen extends UiScreen {
         if (event.button() == 1) {
             Erebus.hud().setEnabled(e, false);
             if (selected == e) selected = null;
-            Notifications.info(e.name, "Hidden. Turn it back on from the HUD page.");
+            Notifications.info(e.name, "hidden · turn it back on from the HUD page");
             return true;
         }
         if (event.button() == 0) {
@@ -322,16 +222,9 @@ public final class HudEditorScreen extends UiScreen {
 
     @Override
     public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
-        // a failed element is not on screen, so it can't be dragged or resized while it's off
-        if (dragging != null && dragging.isBroken()) dragging = null;
-        if (resizing != null && resizing.isBroken()) resizing = null;
+        if (dragging == null) return super.mouseDragged(event, dx, dy);
         boolean free = InputConstants.isKeyDown(minecraft.getWindow(), GLFW.GLFW_KEY_LEFT_ALT)
                 || InputConstants.isKeyDown(minecraft.getWindow(), GLFW.GLFW_KEY_RIGHT_ALT);
-        if (resizing != null) {
-            resizeTo(event.x(), event.y(), free);
-            return true;
-        }
-        if (dragging == null) return super.mouseDragged(event, dx, dy);
         int nx = (int) Math.round(event.x()) - grabX;
         int ny = (int) Math.round(event.y()) - grabY;
         if (!free) {
@@ -352,31 +245,11 @@ public final class HudEditorScreen extends UiScreen {
 
     @Override
     public boolean mouseReleased(MouseButtonEvent event) {
-        if (dragging != null || resizing != null) {
+        if (dragging != null) {
             dragging = null;
-            resizing = null;
             return true;
         }
         return super.mouseReleased(event);
-    }
-
-    @Override
-    public boolean mouseScrolled(double x, double y, double scrollX, double scrollY) {
-        if (dragging == null && resizing == null && scrollY != 0) {
-            // the toolbar floats over the elements: scrolling on it shouldn't resize what's underneath
-            if (!toolbarHidden && !toolbar.isEmpty()) {
-                var bar = toolbar.get(0);
-                if (x >= bar.x && x < bar.x + bar.width && y >= bar.y && y < bar.y + bar.height) return false;
-            }
-            Grip grip = gripAt(x, y);
-            HudElement e = grip != null ? grip.e : elementAt(x, y);
-            if (e != null) {
-                stepScale(e, Math.signum(scrollY));
-                selected = e;
-                return true;
-            }
-        }
-        return super.mouseScrolled(x, y, scrollX, scrollY);
     }
 
     @Override
@@ -385,10 +258,7 @@ public final class HudEditorScreen extends UiScreen {
             toolbarHidden = !toolbarHidden;
             return true;
         }
-        if (selected == null || selected.isBroken()) {
-            selected = null; // a failed element has nothing on screen to nudge, scale or hide
-            return false;
-        }
+        if (selected == null) return false;
         int step = (modifiers & GLFW.GLFW_MOD_SHIFT) != 0 ? GRID * 2 : 1;
         int dx = 0;
         int dy = 0;
@@ -397,17 +267,9 @@ public final class HudEditorScreen extends UiScreen {
             case GLFW.GLFW_KEY_RIGHT -> dx = step;
             case GLFW.GLFW_KEY_UP -> dy = -step;
             case GLFW.GLFW_KEY_DOWN -> dy = step;
-            case GLFW.GLFW_KEY_EQUAL, GLFW.GLFW_KEY_KP_ADD -> {
-                stepScale(selected, 1);
-                return true;
-            }
-            case GLFW.GLFW_KEY_MINUS, GLFW.GLFW_KEY_KP_SUBTRACT -> {
-                stepScale(selected, -1);
-                return true;
-            }
             case GLFW.GLFW_KEY_DELETE, GLFW.GLFW_KEY_BACKSPACE -> {
                 Erebus.hud().setEnabled(selected, false);
-                Notifications.info(selected.name, "Hidden");
+                Notifications.info(selected.name, "hidden");
                 selected = null;
                 return true;
             }

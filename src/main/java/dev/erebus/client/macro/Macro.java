@@ -38,16 +38,16 @@ public final class Macro {
 
     /** What starts a macro. */
     public enum Trigger {
-        KEY("Its key", "Runs when you press its key."),
-        ATTACK("You hit something", "Runs when you hit a player or mob."),
-        HURT("You take damage", "Runs each time you take damage."),
+        KEY("Its key", "Press its key."),
+        ATTACK("You hit something", "Runs when you hit an entity (any attack the game sends)."),
+        HURT("You take damage", "Runs each time you're hurt."),
         POP("You pop a totem", "Runs when your totem pops."),
-        ENEMY_POP("Someone else pops", "Runs when a nearby player pops a totem."),
-        JOIN("You join a world", "Runs when you join a world or change dimension."),
-        MODULE_ON("A module turns on", "Runs when the chosen module turns on."),
-        MODULE_OFF("A module turns off", "Runs when the chosen module turns off."),
-        INTERVAL("Every few ticks", "Runs every set number of ticks in a world."),
-        HEALTH_BELOW("Health drops below", "Runs when your health drops below the set value, once per drop.");
+        ENEMY_POP("Someone else pops", "Runs when another player near you pops a totem."),
+        JOIN("You join a world", "Runs when you join a server or world, or change dimension."),
+        MODULE_ON("A module turns on", "Runs when the named module turns on."),
+        MODULE_OFF("A module turns off", "Runs when the named module turns off."),
+        INTERVAL("Every few ticks", "Runs every so many ticks while you're in a world."),
+        HEALTH_BELOW("Health drops below", "Runs when your health drops below the value (once per drop).");
 
         public final String label;
         public final String hint;
@@ -91,8 +91,8 @@ public final class Macro {
             case KEY -> null;
             case ATTACK -> "on hit";
             case HURT -> "when hurt";
-            case POP -> "on totem pop";
-            case ENEMY_POP -> "on nearby pop";
+            case POP -> "on your pop";
+            case ENEMY_POP -> "on enemy pop";
             case JOIN -> "on join";
             case MODULE_ON -> "when " + mod + " turns on";
             case MODULE_OFF -> "when " + mod + " turns off";

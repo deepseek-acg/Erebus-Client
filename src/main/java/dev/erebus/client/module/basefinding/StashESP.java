@@ -106,42 +106,41 @@ public final class StashESP extends Module {
     private final Map<Target, Integer> counts = new EnumMap<>(Target.class);
 
     public StashESP() {
-        super("Stash ESP", "Outlines storage, villagers, item frames and other base signs through walls, with alerts when an "
-                + "area looks like a base or a stash.", Category.BASEFINDING);
+        super("Stash ESP", "Outlines and tracers to chests, shulkers, furnaces, villagers, item frames and other signs of a base, "
+                + "with alerts when an area looks like a base or a stash.", Category.BASEFINDING);
         group("Find");
         for (Target t : Target.values()) {
             enabled.put(t, add(new BoolSetting(t.title, t == Target.Spawners
-                    ? "Mob and trial spawners in dungeons, mineshafts and trial chambers. Shown, but not counted toward alerts because they generate naturally."
+                    ? "Mob and trial spawners (dungeons, mineshafts, trial chambers). Shown, but never counted towards alerts since they're natural."
                     : "Find " + t.title.toLowerCase() + ".", true)));
         }
         group("Render");
-        outlines = add(new BoolSetting("Outlines", "Draw a box around each find, visible through walls.", true));
-        tracers = add(new BoolSetting("Tracers", "Draw a line from your crosshair to each find.", true));
-        fill = add(new NumberSetting("Fill opacity", "Box fill opacity. 0 draws outlines only.", 40, 0, 160, 5));
-        lineWidth = add(new NumberSetting("Line width", "Thickness of outlines and tracers.", 2, 0.5, 5, 0.5));
-        maxShown = add(new NumberSetting("Max shown", "Draw this many finds individually, closest first. The rest are grouped into "
-                + "one box per chunk so distant stashes stay visible.", 500, 20, 1000, 10));
-        dimLone = add(new BoolSetting("Dim lone blocks", "Draw isolated blocks fainter than grouped ones, so real bases stand out.", false));
+        outlines = add(new BoolSetting("Outlines", "Draw a box around each one, visible through walls.", true));
+        tracers = add(new BoolSetting("Tracers", "Draw a line from your crosshair to each one.", true));
+        fill = add(new NumberSetting("Fill opacity", "How see-through the box fill is (0 = outline only).", 40, 0, 160, 5));
+        lineWidth = add(new NumberSetting("Line width", "Thickness of the outlines and tracers.", 2, 0.5, 5, 0.5));
+        maxShown = add(new NumberSetting("Max shown", "Draw this many one by one (the closest). Anything further is still shown, "
+                + "grouped into one box per chunk, so distant stashes never disappear.", 500, 20, 1000, 10));
+        dimLone = add(new BoolSetting("Dim lone blocks", "Draw single isolated blocks fainter than ones in groups, so real bases stand out.", false));
         group("Alerts");
-        notify = add(new BoolSetting("Alerts", "Alert when an area looks like a base or a large stash. Base alerts also need "
-                + "Player Blocks enabled.", true));
-        alertArea = add(new NumberSetting("Area size", "Chunks counted around each spot: 1 covers 3x3 chunks, 2 covers 5x5.", 1, 0, 3, 1)
+        notify = add(new BoolSetting("Alerts", "Alert when an area looks like a base (player-placed blocks and storage together) or a big stash "
+                + "(lots of storage). Bases need Player Blocks turned on too.", true));
+        alertArea = add(new NumberSetting("Area size", "Chunks around each spot counted together (1 = 3x3 chunks, 2 = 5x5).", 1, 0, 3, 1)
                 .visibleWhen(notify::get));
-        baseMinPlaced = add(new NumberSetting("Base: player blocks", "Player-placed blocks needed in an area to call it a base, from "
-                + "Player Blocks.", 40, 5, 300, 5).visibleWhen(notify::get));
-        baseMinStorage = add(new NumberSetting("Base: storage", "Storage blocks needed in the same area to call it a base.", 6, 1, 60, 1)
+        baseMinPlaced = add(new NumberSetting("Base: player blocks", "A base needs at least this many player-placed blocks (from Player Blocks)...",
+                40, 5, 300, 5).visibleWhen(notify::get));
+        baseMinStorage = add(new NumberSetting("Base: storage", "...and at least this many storage blocks in the same area.", 6, 1, 60, 1)
                 .visibleWhen(notify::get));
-        stashMinStorage = add(new NumberSetting("Stash: storage", "Storage blocks in one area needed to call it a stash on its own.",
+        stashMinStorage = add(new NumberSetting("Stash: storage", "This many storage blocks in one area counts as a stash on its own.",
                 30, 5, 200, 5).visibleWhen(notify::get));
-        clusterAlerts = add(new BoolSetting("Cluster alerts", "Also alert on tight clusters of stash blocks, even when they span only a "
-                + "few chunks.", true).visibleWhen(notify::get));
-        clusterRadius = add(new NumberSetting("Cluster radius", "Blocks within this distance of each other belong to the same cluster.", 6, 2, 16, 1)
+        clusterAlerts = add(new BoolSetting("Cluster alerts", "Also alert on tight clumps of stash blocks, however few chunks they span. "
+                + "Catches compact stashes the area counts miss.", true).visibleWhen(notify::get));
+        clusterRadius = add(new NumberSetting("Cluster radius", "Blocks closer than this to each other are in the same clump.", 6, 2, 16, 1)
                 .visibleWhen(() -> notify.get() && clusterAlerts.get()));
-        clusterMin = add(new NumberSetting("Cluster size", "Stash blocks a cluster needs for an alert.", 10, 3, 60, 1)
+        clusterMin = add(new NumberSetting("Cluster size", "How many stash blocks one clump needs for an alert.", 10, 3, 60, 1)
                 .visibleWhen(() -> notify.get() && clusterAlerts.get()));
         logFinds = add(new BoolSetting("Log to file", "Write every alert to .minecraft/erebus/finds.txt with time, dimension, coordinates and counts.", true));
-        addVisuals("Draw a shape for each kind of find, such as rings over chests or halos over villagers, and a labeled beam "
-                + "over each alerted base and stash.");
+        addVisuals("A shape for each kind of find (rings over chests, halos over villagers, a spinning cage around spawners, orbits around ender chests...), and a beam with a label over each base and stash it alerted about.");
         addTagSize();
     }
 
@@ -161,13 +160,9 @@ public final class StashESP extends Module {
     @Override
     protected void onEnable() {
         byChunk.clear();
-        seen.clear();
         queue.clear();
         queueIndex = 0;
     }
-
-    /** What each chunk looked like when it was last scanned: unchanged ones are skipped. */
-    private final dev.erebus.client.util.ChunkStamps.Seen seen = new dev.erebus.client.util.ChunkStamps.Seen();
 
     @Override
     public void onTick() {
@@ -183,18 +178,10 @@ public final class StashESP extends Module {
             }
             Set<Long> inRange = new HashSet<>(queue);
             byChunk.keySet().removeIf(k -> !inRange.contains(k));
-            seen.retain(inRange::contains);
-            seen.settings(dev.erebus.client.util.ChunkStamps.settingsHash(this, mc.level.dimension()));
             recount();
             if (notify.get()) checkAlerts();
         }
-        for (int n = 0; n < 40 && queueIndex < queue.size(); n++) {
-            long k = queue.get(queueIndex++);
-            long stamp = dev.erebus.client.util.ChunkStamps.stamp(k);
-            if (!seen.due(k, stamp)) continue; // nothing in it changed since the last pass
-            scanChunk(k);
-            seen.scanned(k, stamp);
-        }
+        for (int n = 0; n < 40 && queueIndex < queue.size(); n++) scanChunk(queue.get(queueIndex++));
     }
 
     private void recount() {
@@ -429,10 +416,8 @@ public final class StashESP extends Module {
             for (var e : rest.entrySet()) {
                 int color = restType.get(e.getKey()).color;
                 AABB box = e.getValue();
-                if (dev.erebus.client.render.Projection.visible(box)) {
-                    Gizmos.cuboid(box, alpha > 0 ? GizmoStyle.strokeAndFill(color, width, (alpha << 24) | (color & 0xFFFFFF))
-                            : GizmoStyle.stroke(color, width)).setAlwaysOnTop();
-                }
+                Gizmos.cuboid(box, alpha > 0 ? GizmoStyle.strokeAndFill(color, width, (alpha << 24) | (color & 0xFFFFFF))
+                        : GizmoStyle.stroke(color, width)).setAlwaysOnTop();
                 if (tracers.get()) Gizmos.line(start, box.getCenter(), color, width).setAlwaysOnTop();
             }
         }
@@ -456,7 +441,7 @@ public final class StashESP extends Module {
             }
             int lineColor = ((int) (255 * strength) << 24) | (b.type.color & 0xFFFFFF);
             int fillA = Math.round(alpha * strength);
-            if (outlines.get() && dev.erebus.client.render.Projection.visible(b.box)) {
+            if (outlines.get()) {
                 Gizmos.cuboid(b.box, fillA > 0 ? GizmoStyle.strokeAndFill(lineColor, width, (fillA << 24) | (b.type.color & 0xFFFFFF))
                         : GizmoStyle.stroke(lineColor, width)).setAlwaysOnTop();
             }

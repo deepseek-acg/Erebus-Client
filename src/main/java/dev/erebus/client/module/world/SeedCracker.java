@@ -60,52 +60,53 @@ public final class SeedCracker extends Module {
     private int attemptedWith = -1;
 
     public SeedCracker() {
-        super("Seed Cracker", "Works out the world seed from structures you find, including desert pyramids, jungle temples, "
-                + "swamp huts, igloos, villages, pillager outposts, mineshafts, buried treasure and End pillars. Also supports "
-                + "Spigot and Paper servers with custom structure salts.", Category.WORLD);
+        super("Seed Cracker", "Works out the world seed from desert pyramids, jungle temples, swamp huts, igloos, villages, pillager "
+                + "outposts, mineshafts, buried treasure and the End's pillars you come across, also on Spigot and Paper servers that set their "
+                + "own structure salts. Needs terrain from Minecraft's own world generator.", Category.WORLD);
         group("Collect");
         pyramids = add(new BoolSetting("Desert pyramids", "Record desert pyramids.", true));
         jungleTemples = add(new BoolSetting("Jungle temples", "Record jungle temples.", true));
         swampHuts = add(new BoolSetting("Swamp huts", "Record swamp huts.", true));
-        igloos = add(new BoolSetting("Igloos", "Record igloos by matching their layout against the game's igloo template at the "
-                + "start chunk position.", true));
-        villages = add(new BoolSetting("Villages", "Record villages from their meeting point (bell, well or fountain) using the game's "
-                + "village templates. Each one gives less than a temple, but villages are common.", true));
-        outposts = add(new BoolSetting("Pillager outposts", "Record pillager outposts from their watchtower using the game's outpost "
-                + "template. Worth about as much as a temple, plus a small bonus from the extra 1-in-5 roll.", true));
-        mineshafts = add(new BoolSetting("Mineshafts", "Record mineshafts from their start room, whose corner sits 2 blocks into the "
-                + "start chunk. Read from chunks the server sends, so you don't need to go underground. They are common and follow "
-                + "the same rule since 1.12.", true));
-        endPillars = add(new BoolSetting("End pillars", "Read the obsidian pillars around the main island in the End, using the "
-                + "bedrock on top or the pillar width under the island. Together they are worth about two temples.", true));
-        treasure = add(new BoolSetting("Buried treasure", "Record buried treasure chests under sand, which speeds up cracking. Any "
-                + "that turn out to be player chests are ignored automatically.", true));
-        group("Cracking");
-        autoCrack = add(new BoolSetting("Crack automatically", "Start cracking as soon as enough structures are recorded.", true));
-        announce = add(new BoolSetting("Chat messages", "Notify when a structure is recorded and when the seed is found.", true));
-        tolerate = add(new BoolSetting("Allow misreads", "If no seed fits every structure, accept one that fits all but up to 3 "
-                + "structures (checked against the server's hashed seed) and ignore the rest. Needs a few more structures than an "
-                + "exact fit.", true));
-        customSalts = add(new BoolSetting("Custom structure salts", "If no seed fits with vanilla structure salts, try again with a "
-                + "separate salt for each structure type (Spigot/Paper seed-village, seed-desert and similar settings). Needs End "
-                + "pillars plus mineshafts, villages, igloos or outposts. Works out each salt too, so predicted structures stay accurate.",
+        igloos = add(new BoolSetting("Igloos", "Record igloos (matched against the game's igloo template, at the spot its start chunk puts it).", true));
+        villages = add(new BoolSetting("Villages", "Record villages, from their meeting point (bell, well or fountain), matched against the "
+                + "game's templates at the spot its start chunk puts it. Each says less than a temple, so it takes more of them, but "
+                + "they're common.", true));
+        outposts = add(new BoolSetting("Pillager outposts", "Record pillager outposts, from their watchtower, matched against the game's "
+                + "template at the spot its start chunk puts it. Says as much as a temple, plus a little from the outpost's extra 1-in-5 roll.",
                 true));
-        knownSeed = add(new dev.erebus.client.setting.TextSetting("Known seed", "Enter a known server seed to use it for map "
-                + "predictions instead of cracking. Leave blank to crack it.", "", 24));
+        mineshafts = add(new BoolSetting("Mineshafts", "Record mineshafts, from their start room: the game puts its corner exactly 2 "
+                + "blocks into the start chunk. Read from the chunks the server sends, so you don't need to go underground. Each one is "
+                + "worth about as much as a village, and they're everywhere (and follow the same rule in chunks from 1.12 on).", true));
+        endPillars = add(new BoolSetting("End pillars", "In the End, read the obsidian pillars around the main island: the game shuffles their "
+                + "heights with a number from the seed. Uses the bedrock each one was topped with (it stays even when the obsidian is "
+                + "mined) or, failing that, its width under the island. Together they're worth about two temples.", true));
+        treasure = add(new BoolSetting("Buried treasure", "Record buried treasure chests (a chest at the same spot in a chunk, under sand). "
+                + "Speeds up cracking; ignored automatically if one turns out to be a player's chest.", true));
+        group("Cracking");
+        autoCrack = add(new BoolSetting("Crack automatically", "Start cracking as soon as there are enough structures.", true));
+        announce = add(new BoolSetting("Chat messages", "Say in chat when a structure is recorded and when the seed is found.", true));
+        tolerate = add(new BoolSetting("Allow misreads", "If no seed fits every structure, look for one that fits all but up to 3 of them, "
+                + "checked against the server's hashed seed, and ignore the ones that don't fit. Needs a few more structures than "
+                + "an exact fit.", true));
+        customSalts = add(new BoolSetting("Custom structure salts", "If no seed fits with the game's own structure settings, try "
+                + "again assuming the server gave each kind of structure its own salt (Spigot's and Paper's seed-village, seed-desert... "
+                + "settings, a common way to protect a seed). That needs the End pillars, plus mineshafts, villages, igloos or outposts, "
+                + "which are checked against the seed itself. Each kind's salt is worked out too, so predicted structures stay right.", true));
+        knownSeed = add(new dev.erebus.client.setting.TextSetting("Known seed", "If you already know this server's seed, enter it here: "
+                + "it's used for predicted structures on the map instead of cracking. Leave empty to crack it.", "", 24));
         instance = this;
         ClientChunkEvents.CHUNK_LOAD.register((level, chunk) -> {
             SeedCracker m = instance;
             if (m != null && m.isEnabled() && level.dimension() == Level.OVERWORLD) m.queue.add(chunk.getPos());
         });
-        addVisuals("Outlines the start chunk of each recorded structure nearby with its name, and labels each End pillar with "
-                + "what it read.");
+        addVisuals("Outlines the start chunk of each structure it recorded nearby, with what it is, and labels each End pillar with what it read.");
         addTagSize();
     }
 
     @Override
     public String warning() {
-        return "Cracking scans chunks and solves the seed, which can sharply lower FPS, especially on weaker systems. "
-                + "Leave it off when you don't need it.";
+        return "Cracking is heavy: while it scans chunks and solves the seed it can severely tank FPS, especially on "
+                + "weaker systems. Leave it off when you don't need it.";
     }
 
     /**
@@ -403,8 +404,7 @@ public final class SeedCracker extends Module {
             else if (v >= 10) wide++;
         }
         String what = exact + " by the bedrock on top" + (wide > 0 ? ", " + wide + " only by width" : "");
-        if (keys.length == 0) chat("End pillars (" + what + ") don't match any natural layout, so they were ignored. Maybe they "
-                + "were rebuilt by players.");
+        if (keys.length == 0) chat("End pillars (" + what + ") don't match any arrangement the game makes, so they're ignored. Rebuilt by players?");
         else if (announce.get()) chat(String.format(java.util.Locale.ROOT, "Read the End pillars (%s): %.1f bits about the seed.", what,
                 16 - Math.log(keys.length) / Math.log(2)));
     }
@@ -459,8 +459,8 @@ public final class SeedCracker extends Module {
         data.structures.add(entry.withRejected(misfit));
         data.save();
         if (misfit) {
-            if (announce.get()) chat(f.kind().label + " at " + m.getX() + ", " + m.getZ() + " doesn't fit the seed found, so it was "
-                    + "likely misread and ignored.");
+            if (announce.get()) chat(f.kind().label + " at " + m.getX() + ", " + m.getZ() + " doesn't fit the seed found, so it was probably "
+                    + "misread; ignored.");
             return;
         }
         if (data.worldSeed != null && data.salted() && f.kind().spread() && (data.salts == null || !data.salts.containsKey(f.kind().name()))) {
@@ -575,7 +575,7 @@ public final class SeedCracker extends Module {
                             break;
                         }
                         if (found.size() >= MAX_CANDIDATES) {
-                            message = "Too many possible seeds remain. Find a few more structures.";
+                            message = "Too many possible seeds still; find a few more structures.";
                             break;
                         }
                         SeedSolver.Candidate w = SeedSolver.firstWorldSeed(found, hashed, BiomeManager::obfuscateSeed);
@@ -602,8 +602,8 @@ public final class SeedCracker extends Module {
                 if (saltWhy == null) {
                     progress.set(0);
                     if (!saltsOnly) mc.execute(() -> {
-                        if (announce.get() || byHand) chat("No seed fits with vanilla structure salts. Trying each structure type "
-                                + "with its own salt...");
+                        if (announce.get() || byHand) chat("No seed fits with the game's own structure settings; trying each kind of structure "
+                                + "on its own salt (as Spigot's seed-village, seed-desert... settings do)...");
                     });
                     SaltSolver.Outcome o;
                     try {
@@ -651,13 +651,13 @@ public final class SeedCracker extends Module {
                 d.save();
                 seedMessage(world, (int) d.counted(), usedPillars);
                 if (!ignored.isEmpty()) chat("Ignored " + (ignored.size() == 1 ? "1 structure that doesn't" : ignored.size() + " structures that don't")
-                        + " fit the seed, likely misread: " + String.join(", ", ignored) + ".");
+                        + " fit the seed (probably misread): " + String.join("; ", ignored) + ".");
                 if (message != null) chat(message);
                 return;
             }
             for (int i = 0; i < d.structures.size(); i++) d.structures.set(i, d.structures.get(i).withRejected(false));
         }
-        if (world != null) message = "Found " + world + " but it doesn't reproduce every structure. Ignoring it.";
+        if (world != null) message = "Found " + world + " but it doesn't reproduce every structure; ignoring it.";
         d.save();
         if (message != null && (announce.get() || byHand)) chat(message);
     }
@@ -683,7 +683,7 @@ public final class SeedCracker extends Module {
             d.salts = wasSalts;
             d.shaftSalted = wasShaft;
             d.save();
-            chat("Found " + world + " but it doesn't reproduce every structure. Ignoring it.");
+            chat("Found " + world + " but it doesn't reproduce every structure; ignoring it.");
             return;
         }
         if (world != null) {
@@ -705,11 +705,11 @@ public final class SeedCracker extends Module {
             else if (s.custom()) custom.add(k.label + " " + s.salt() + " (" + s.setting() + ")");
             else standard.add(k.label.toLowerCase(java.util.Locale.ROOT) + (s.note() != null ? " (" + s.note() + ")" : ""));
         }
-        StringBuilder b = new StringBuilder("This server uses custom structure salts. ");
-        if (!custom.isEmpty()) b.append("Custom: ").append(String.join(", ", custom)).append(". ");
-        if (!standard.isEmpty()) b.append("Vanilla: ").append(String.join(", ", standard)).append(". ");
+        StringBuilder b = new StringBuilder("This server uses its own structure salts. ");
+        if (!custom.isEmpty()) b.append("Custom: ").append(String.join("; ", custom)).append(". ");
+        if (!standard.isEmpty()) b.append("The game's own: ").append(String.join(", ", standard)).append(". ");
         if (!unknown.isEmpty()) b.append("Not known yet: ").append(String.join(", ", unknown))
-                .append(" (worked out as more are found). ");
+                .append("; worked out as more are found. ");
         if (!o.shaftRolls()) b.append("Mineshafts have their own salt too (seed-mineshaft), so only their room sizes count. ");
         b.append("Predicted structures on the map only show kinds whose salt is known (and strongholds).");
         return b.toString();
@@ -740,8 +740,8 @@ public final class SeedCracker extends Module {
                 d.salts.put(kind.name(), found);
                 d.save();
                 cachedKey = null;
-                chat("Found the " + kind.label.toLowerCase(java.util.Locale.ROOT) + " salt: " + found
-                        + (found == kind.salt ? " (vanilla)" : " (" + kind.spigotSetting + ")") + ". Predicted "
+                chat("Worked out the " + kind.label.toLowerCase(java.util.Locale.ROOT) + " salt: " + found
+                        + (found == kind.salt ? " (the game's own)" : " (" + kind.spigotSetting + ")") + ". Predicted "
                         + kind.label.toLowerCase(java.util.Locale.ROOT) + "s now show on the map.");
             });
         }, "Erebus salt finder");
@@ -808,7 +808,7 @@ public final class SeedCracker extends Module {
 
     private void seedMessage(long seed, int count, boolean pillars) {
         Chat.success(name, "Seed found: " + seed + ", from " + count + " structures" + (pillars ? ", the End pillars" : "")
-                + " and the server's hashed seed. Copy it from the Messages page or the Copy seed button.", Chat.copy("Copy seed", String.valueOf(seed)));
+                + " and the server's hashed seed. Copy it from the Messages page or with Copy seed here.", Chat.copy("Copy seed", String.valueOf(seed)));
     }
 
     private void copySeed() {
@@ -834,6 +834,6 @@ public final class SeedCracker extends Module {
         cachedKey = null;
         attemptedWith = -1;
         data.save();
-        chat("Cleared all recorded structures for " + data.key() + ".");
+        chat("Forgot everything recorded for " + data.key() + ".");
     }
 }

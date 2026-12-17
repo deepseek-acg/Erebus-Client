@@ -16,12 +16,12 @@ public final class NotificationsElement extends HudElement {
     private static final int LINE_H = 10;
     private static final int GAP = 3;
 
-    private final NumberSetting duration = add(new NumberSetting("Duration", "How long each toast stays on screen. Longer messages linger a little.",
-            2.5, 1, 8, 0.5).unit("s").onChange(v -> Notifications.setDuration(Math.round(v * 1000))));
-    private final NumberSetting maxWidth = add(new NumberSetting("Message width", "Maximum message width before it wraps onto another line.",
-            240, 140, 400, 10).unit("px"));
-    private final NumberSetting maxLines = add(new NumberSetting("Message lines", "Maximum lines shown for a long message. The full text stays on the Messages page.",
-            4, 1, 10, 1));
+    private final NumberSetting duration = add(new NumberSetting("Duration", "How long each toast stays. Longer messages stay a "
+            + "little longer.", 2.5, 1, 8, 0.5).unit("s").onChange(v -> Notifications.setDuration(Math.round(v * 1000))));
+    private final NumberSetting maxWidth = add(new NumberSetting("Message width", "How wide a message can get before it wraps onto "
+            + "more lines.", 240, 140, 400, 10).unit("px"));
+    private final NumberSetting maxLines = add(new NumberSetting("Message lines", "How many lines of a long message are shown; the "
+            + "whole message is on the dashboard's Messages page.", 4, 1, 10, 1));
 
     private final List<Notifications.Entry> entries = new ArrayList<>();
     private final List<Layout> layouts = new ArrayList<>();
@@ -32,7 +32,8 @@ public final class NotificationsElement extends HudElement {
     }
 
     public NotificationsElement() {
-        super("notifications", "Notifications", "Module toggle toasts and client messages such as finds, alerts and seeds. All messages are kept on the Messages page.", true, HAnchor.RIGHT, VAnchor.BOTTOM, 4, 84);
+        super("notifications", "Notifications", "Toasts when modules toggle, and every message the client has for you: finds, "
+                + "alerts, seeds. They're also kept on the dashboard's Messages page.", true, HAnchor.RIGHT, VAnchor.BOTTOM, 4, 84);
     }
 
     public void syncDuration() {

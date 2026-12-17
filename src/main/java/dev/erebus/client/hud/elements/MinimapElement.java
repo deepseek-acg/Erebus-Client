@@ -33,30 +33,32 @@ import java.util.Locale;
 public final class MinimapElement extends HudElement {
     private static final double[] ZOOMS = {0.125, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8};
 
-    private final NumberSetting size = add(new NumberSetting("Size", "Minimap size on screen, in pixels.", 112, 56, 256, 4));
-    private final NumberSetting zoom = add(new NumberSetting("Zoom", "Pixels per block. Lower shows more area, higher shows more detail.",
-            1, 0.125, 8, 0.125).unit("x"));
+    private final NumberSetting size = add(new NumberSetting("Size", "How big the minimap is.", 112, 56, 256, 4));
+    private final NumberSetting zoom = add(new NumberSetting("Zoom", "Screen pixels per block: lower shows a bigger area, higher shows more "
+            + "detail. The zoom keys step through the same range.", 1, 0.125, 8, 0.125).unit("x"));
     private final KeybindSetting zoomIn = add(new KeybindSetting("Zoom in key", "Key that zooms the minimap in.", KeybindSetting.NONE));
     private final KeybindSetting zoomOut = add(new KeybindSetting("Zoom out key", "Key that zooms the minimap out.", KeybindSetting.NONE));
-    private final BoolSetting rotate = add(new BoolSetting("Rotate with you", "Keep your facing direction at the top. Off: north stays up.", false));
-    private final ModeSetting frame = add(new ModeSetting("Frame", "Classic: thin light frame. Accent: theme accent with rounded corners. None: no frame.",
-            "Classic", "Classic", "Accent", "None"));
-    private final BoolSetting compass = add(new BoolSetting("Compass letters", "Show N, E, S and W on the map edge.", true));
-    private final BoolSetting mobs = add(new BoolSetting("Mob dots", "Show nearby mobs as dots: red for hostile, green for passive.", true));
-    private final BoolSetting names = add(new BoolSetting("Player names", "Show names next to other players.", true));
-    private final BoolSetting edgeWaypoints = add(new BoolSetting("Waypoints on edge", "Pin off-map waypoints to the edge in their direction.", true));
-    private final BoolSetting grid = add(new BoolSetting("Chunk grid", "Show faint chunk borders when zoomed in.", false));
-    private final BoolSetting coords = add(new BoolSetting("Coordinates", "Show your coordinates under the minimap.", true));
-    private final BoolSetting biome = add(new BoolSetting("Biome", "Show your biome under the minimap.", true));
-    private final BoolSetting facing = add(new BoolSetting("Facing", "Show your facing direction under the minimap.", false));
-    private final BoolSetting otherDim = add(new BoolSetting("Nether / Overworld", "Show your matching coordinates in the other dimension.", false));
+    private final BoolSetting rotate = add(new BoolSetting("Rotate with you", "Turn the map so straight ahead is always up. Off: north is up.", false));
+    private final ModeSetting frame = add(new ModeSetting("Frame", "Classic: a thin light frame with a dark edge. Accent: your theme's accent "
+            + "colour with rounded corners. None: just the map.", "Classic", "Classic", "Accent", "None"));
+    private final BoolSetting compass = add(new BoolSetting("Compass letters", "N, E, S and W on the edge of the map.", true));
+    private final BoolSetting mobs = add(new BoolSetting("Mob dots", "Nearby mobs as dots: red for hostile, green for others.", true));
+    private final BoolSetting names = add(new BoolSetting("Player names", "Names next to other players' dots.", true));
+    private final BoolSetting edgeWaypoints = add(new BoolSetting("Waypoints on edge", "Waypoints that are off the map are pinned to its edge, "
+            + "in the direction they're in.", true));
+    private final BoolSetting grid = add(new BoolSetting("Chunk grid", "Faint chunk borders when zoomed in.", false));
+    private final BoolSetting coords = add(new BoolSetting("Coordinates", "Your coordinates under the minimap.", true));
+    private final BoolSetting biome = add(new BoolSetting("Biome", "The biome you're in, under the minimap.", true));
+    private final BoolSetting facing = add(new BoolSetting("Facing", "The direction you're facing, under the minimap.", false));
+    private final BoolSetting otherDim = add(new BoolSetting("Nether / Overworld", "Your matching coordinates in the other dimension.", false));
 
     private boolean inHeld;
     private boolean outHeld;
     private long zoomShownUntil;
 
     public MinimapElement() {
-        super("minimap", "Minimap", "Loaded map with bases, stashes, structures and waypoints. Requires the Map module.", true, HAnchor.LEFT, VAnchor.TOP, 4, 18);
+        super("minimap", "Minimap", "The map of everything you've loaded, with bases, stashes, structures and waypoints. "
+                + "Needs the Map module.", true, HAnchor.LEFT, VAnchor.TOP, 4, 18);
     }
 
     private List<String> infoLines(Ui ui, boolean preview) {
@@ -153,16 +155,9 @@ public final class MinimapElement extends HudElement {
             MapRenderer.Layers layers = m.layers();
             layers.chunkGrid = grid.get();
             MapRenderer.draw(ui.g, mx0, my0, ms, ms, ui.mc.player.getX(), ui.mc.player.getZ(), scale, rot, layers, null);
-            // the editor can draw the element scaled around its corner: the scissor is in screen space, so it has
-            // to follow the pose, or the radar would be clipped at the top-left of the screen
-            float rs = renderScale();
-            ui.g.enableScissor(Math.round(renderX() + mx0 * rs), Math.round(renderY() + my0 * rs),
-                    Math.round(renderX() + (mx0 + ms) * rs), Math.round(renderY() + (my0 + ms) * rs));
-            try {
-                if (mobs.get() || names.get()) radar(ui, mx0, my0, ms, scale, rot);
-            } finally {
-                ui.g.disableScissor(); // never leave the scissor on for the rest of the frame
-            }
+            ui.g.enableScissor(mx0, my0, mx0 + ms, my0 + ms);
+            if (mobs.get() || names.get()) radar(ui, mx0, my0, ms, scale, rot);
+            ui.g.disableScissor();
             if (edgeWaypoints.get() && layers.waypoints) edgeWaypoints(ui, mx0, my0, ms, scale, rot);
         } else {
             ui.rect(mx0, my0, ms, ms, MapRenderer.BACKGROUND);

@@ -1,14 +1,10 @@
 package dev.erebus.client.module.combat;
 
 import com.mojang.blaze3d.platform.InputConstants;
-import dev.erebus.client.debug.Debuggable;
-import dev.erebus.client.debug.Trace;
 import dev.erebus.client.input.Crosshair;
 import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
-import dev.erebus.client.input.Jitter;
 import dev.erebus.client.input.MouseSim;
-import dev.erebus.client.input.ViewHistory;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
 import dev.erebus.client.module.WorldRender;
@@ -25,6 +21,7 @@ import net.minecraft.gizmos.GizmoStyle;
 import net.minecraft.gizmos.Gizmos;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -43,7 +40,6 @@ import net.minecraft.world.level.block.CaveVinesPlantBlock;
 import net.minecraft.world.level.block.ComposterBlock;
 import net.minecraft.world.level.block.CraftingTableBlock;
 import net.minecraft.world.level.block.DoorBlock;
-import net.minecraft.world.level.block.DragonEggBlock;
 import net.minecraft.world.level.block.EntityBlock;
 import net.minecraft.world.level.block.FallingBlock;
 import net.minecraft.world.level.block.FenceGateBlock;
@@ -74,17 +70,17 @@ import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
 
 /**
- * The respawn anchor sequence shared by Safe Anchor and Anchor Aura: place an anchor, charge it with
+ * The respawn anchor sequence shared by Auto Safe Anchor and Anchor Aura: place an anchor, charge it with
  * glowstone, wall the blast off with a shield block, detonate, check it went off. Ported from Mist, stage for stage.
  *
  * <p>Everything is simulated input, never hand-built interactions or packets: the hotbar slot is picked with its
  * number key, the camera turns through synthetic mouse movement ({@link MouseSim}), crouching is the sneak key,
  * and every click is the use key on whatever the game's own crosshair hits. Before each click the crosshair is
  * predicted with the game's raycast ({@link Crosshair}), so snow layers, plants, berry bushes or entities in the
- * way are aimed around rather than clicked, and a click only goes out once the crosshair has stayed on the target
- * long enough that the server already has the view.
+ * way are aimed around rather than clicked, and a click only goes out once the camera has been still long enough
+ * that the server already has the view.
  */
-public abstract class AnchorSequence extends Module implements Debuggable {
+public abstract class AnchorSequence extends Module {
     // timing
     protected NumberSetting startDelay;
     protected NumberSetting placeDelay;
@@ -96,7 +92,6 @@ public abstract class AnchorSequence extends Module implements Debuggable {
     protected NumberSetting sneakDelay;
     protected NumberSetting standDelay;
     protected NumberSetting randomExtra;
-    protected NumberSetting randomExtraChance;
     protected ModeSetting randomMode;
     protected NumberSetting verifyDelay;
     protected NumberSetting chargeRetries;
@@ -111,14 +106,9 @@ public abstract class AnchorSequence extends Module implements Debuggable {
     protected ModeSetting aimPoint;
     protected NumberSetting edgeMargin;
     protected NumberSetting pull;
-    /**
-     * The player flicked away from a spot in this sequence (or this held streak): the look back is theirs to skip, so
-     * the camera isn't dragged back to where they were before it.
-     */
-    private boolean lookBackForfeited;
     protected BoolSetting lookBack;
     protected NumberSetting lookBackDelay;
-    protected RangeSetting lookBackSpeed;
+    protected NumberSetting lookBackSpeed;
     // shield
     protected ModeSetting shieldMode;
     protected NumberSetting shieldThreshold;
@@ -131,10 +121,6 @@ public abstract class AnchorSequence extends Module implements Debuggable {
     protected ModeSetting detonateWith;
     protected NumberSetting detonateSlot;
     protected BoolSetting swapBack;
-    /** After a sequence, go to the pearl slot instead of the player's, so the pearl is ready again. */
-    protected BoolSetting pearlBack;
-    /** How far the opponent must have moved since the blast before the pearl is worth going back to. */
-    protected NumberSetting pearlBackRange;
     // safety
     protected BoolSetting antiSuicide;
     protected NumberSetting safetyMargin;
@@ -172,11 +158,6 @@ public abstract class AnchorSequence extends Module implements Debuggable {
     private int chargeAttempts;
     private int detonateAttempts;
     private int detonateTick;
-    /** The sub-tick jitter on the times checked every tick, each rolled once per swap, crouch, stand, detonate or target. */
-    private final Jitter.Held settleRoll = new Jitter.Held(), swapRoll = new Jitter.Held(), sneakRoll = new Jitter.Held(),
-            standRoll = new Jitter.Held(), verifyRoll = new Jitter.Held();
-    /** The anchor's charges when the last detonate click went out, to tell a click that charged it from a dropped one. */
-    private int detonateCharges;
     private int placeChecks;
     private boolean chargeClicked;
     private BlockPos chargeFacePos;
@@ -187,43 +168,17 @@ public abstract class AnchorSequence extends Module implements Debuggable {
     private int shieldCheckWaits;
     private final Set<BlockPos> failedShields = new HashSet<>();
 
-    // ---- the terminal's recording and counters ----
-    private final Trace trace = new Trace();
-    private int statStarted;
-    private int statCompleted;
-    private int statTicksSum;
-    private int statTicksMin = Integer.MAX_VALUE;
-    private int statTicksMax;
-    /** Per stage, the clicks made and the sum of the sequence tick each was made on. */
-    private final java.util.EnumMap<Stage, int[]> statClicks = new java.util.EnumMap<>(Stage.class);
-    private final java.util.Map<String, Integer> statAborts = new java.util.HashMap<>();
-    // reasons a press couldn't start one, counted per tick refused (a held key is refused every tick)
-    private final java.util.Map<String, Integer> statRefusals = new java.util.HashMap<>();
-
     // ---- input state ----
     private int originalSlot = -1;
     private boolean restorePending;
-    /** The opponent the anchor was for, and where they were when it went off. */
-    private LivingEntity backWho;
-    private Vec3 backWhere;
     private float startYaw;
     private float startPitch;
+    private float lastYaw = Float.NaN;
+    private float lastPitch = Float.NaN;
+    private int stillTicks;
     private Crosshair.Aim aim;
     private BlockPos aimBlock;
     private Direction aimFace;
-    /**
-     * Times in a row the view for the same target had to be solved again because the last one stopped landing, with
-     * the crosshair never reaching the target in between. A target the crosshair lands on and slips off again (circling
-     * a block close by) is still being reached and keeps its chase.
-     */
-    private int chaseTicks;
-    /**
-     * How many times in a row a target may slip out from under its view, without the crosshair reaching it, before it
-     * is given up. Moving (a strafe circles you round a block at your feet at ~12° a tick) could keep a target running
-     * ahead of the camera; this stops such a chase from holding the camera until the sequence times out four seconds
-     * later.
-     */
-    static final int CHASE_LIMIT = 10;
 
     protected AnchorSequence(String name, String description, Category category) {
         super(name, description, category);
@@ -232,87 +187,89 @@ public abstract class AnchorSequence extends Module implements Debuggable {
     /** Adds the sequence's settings. Subclasses call this where they want them listed. */
     protected final void addSequenceSettings() {
         group("Timing");
-        startDelay = add(new NumberSetting("Start delay", "Ticks to wait before starting.", 0, 0, 20, 1));
+        startDelay = add(new NumberSetting("Start delay", "Ticks to wait before the first action.", 0, 0, 20, 1));
         placeDelay = add(new NumberSetting("Place delay", "Ticks to wait after placing the anchor.", 0, 0, 20, 1));
-        chargeDelay = add(new NumberSetting("Charge delay", "Ticks to wait after charging the anchor.", 0, 0, 20, 1));
-        shieldDelay = add(new NumberSetting("Shield delay", "Ticks to wait after the shield is placed before detonating.", 0, 0, 20, 1));
+        chargeDelay = add(new NumberSetting("Charge delay", "Ticks to wait after charging it.", 0, 0, 20, 1));
+        shieldDelay = add(new NumberSetting("Shield delay", "Ticks to wait after the shield is down, before detonating.", 0, 0, 20, 1));
         noShieldDelay = add(new NumberSetting("No-shield delay", "Ticks to wait before detonating when no shield is placed.", 0, 0, 20, 1));
-        swapDelay = add(new NumberSetting("Swap delay", "Ticks between switching hotbar slots and clicking. 0 clicks in the same tick.", 0, 0, 10, 1));
-        settleTicks = add(new NumberSetting("Settle time", "Ticks the crosshair must stay on target before clicking so the server receives the view first. Moving within the target does not reset it. 1 is the safe minimum.", 1, 1, 10, 1));
+        swapDelay = add(new NumberSetting("Swap delay", "Ticks between switching hotbar slot and clicking. 0 clicks in the same tick as the switch.", 0, 0, 10, 1));
+        settleTicks = add(new NumberSetting("Settle time", "Ticks the camera must be still before a click, so the server already has the view. "
+                + "1 is the minimum that guarantees it.", 1, 1, 10, 1));
         sneakDelay = add(new NumberSetting("Crouch delay", "Ticks crouched before a crouch-place click.", 1, 1, 10, 1));
-        standDelay = add(new NumberSetting("Stand delay", "Ticks standing before charging or detonating. A crouched click uses the anchor instead.", 1, 1, 10, 1));
-        randomExtra = add(new NumberSetting("Random extra", "Maximum extra ticks added to each delay, rolled separately for each delay.",
-                0, 0, 10, 1));
-        randomExtraChance = add(new NumberSetting("Random extra chance", "Chance that a delay gets its random extra. Otherwise it uses the exact delay set. Only applies when Random extra is above 0.", 100, 0, 100, 5).unit("%"));
-        randomMode = add(new ModeSetting("Random spread", "Uniform: any extra up to the maximum is equally likely. Gaussian: usually around half the maximum.",
+        standDelay = add(new NumberSetting("Stand delay", "Ticks standing up before charging or detonating (a crouched click wouldn't use the anchor).", 1, 1, 10, 1));
+        randomExtra = add(new NumberSetting("Random extra", "Up to this many extra ticks on each delay.", 0, 0, 10, 1));
+        randomMode = add(new ModeSetting("Random spread", "Uniform: any amount up to the maximum equally. Gaussian: usually about half, sometimes more or less.",
                 "Uniform", "Uniform", "Gaussian").visibleWhen(() -> randomExtra.intValue() > 0));
-        verifyDelay = add(new NumberSetting("Detonate retry", "Ticks to wait for the blast after a detonate click before trying again. Ends immediately when the anchor disappears.", 5, 2, 20, 1));
-        chargeRetries = add(new NumberSetting("Charge attempts", "Maximum attempts to charge the anchor.", 3, 1, 6, 1));
-        detonateRetries = add(new NumberSetting("Detonate attempts", "Maximum detonate clicks before giving up.", 3, 1, 6, 1));
-        timeout = add(new NumberSetting("Timeout", "Give up after this many ticks. Extra time spent turning with a low Pull value is added automatically.", 80, 20, 200, 5));
+        verifyDelay = add(new NumberSetting("Detonate retry", "Ticks to wait for the blast after a detonate click before clicking again. "
+                + "The sequence ends as soon as the anchor is gone.", 5, 2, 20, 1));
+        chargeRetries = add(new NumberSetting("Charge attempts", "How many times to try charging before giving up.", 3, 1, 6, 1));
+        detonateRetries = add(new NumberSetting("Detonate attempts", "How many detonate clicks before giving up.", 3, 1, 6, 1));
+        timeout = add(new NumberSetting("Timeout", "Give up if a sequence takes longer than this many ticks. The extra time a weak "
+                + "Pull spends turning is added to this, so a slow pull isn't cut off mid-turn.", 80, 20, 200, 5));
 
         group("Camera");
-        turnSpeed = add(new RangeSetting("Turn speed", "Camera turn speed in degrees per second. Starts at the high end and eases to the low end as it lines up.", 150, 1500, 5, 3000, 5)
+        turnSpeed = add(new RangeSetting("Turn speed", "How fast the camera turns, in degrees per second: it starts at the high end and "
+                + "eases down to the low end as it lines up, so the last few degrees don't crawl.", 150, 1500, 5, 3000, 5)
                 .unit("°/s").logScale().legacy("min_speed", "max_speed"));
-        easing = add(new NumberSetting("Easing", "How sharply the turn settles. Higher values snap faster. Lower values glide.", 26, 2, 50, 1));
-        curve = add(new NumberSetting("Curve", "How much the turn path bows to the side, like a hand moving a mouse.", 0.08, 0, 0.6, 0.05));
-        overshootChance = add(new NumberSetting("Overshoot chance", "Chance for a larger turn to go slightly past the target and come back.", 0, 0, 1, 0.05));
+        easing = add(new NumberSetting("Easing", "How quickly a turn closes in. Higher snaps, lower glides.", 26, 2, 50, 1));
+        curve = add(new NumberSetting("Curve", "How much the path bows sideways instead of a straight line, like a hand moving a mouse.", 0.08, 0, 0.6, 0.05));
+        overshootChance = add(new NumberSetting("Overshoot chance", "Chance a larger turn goes a little past the target and comes back.", 0, 0, 1, 0.05));
         overshootAmount = add(new NumberSetting("Overshoot amount", "How far past the target an overshoot goes, in degrees.", 1.5, 0.5, 8, 0.5)
                 .visibleWhen(() -> overshootChance.get() > 0));
-        aimPoint = add(new ModeSetting("Aim point", "Where to aim on a block face. Nearest: smallest turn. Center: middle of the face. Random: any valid point.", "Nearest", "Nearest", "Center", "Random"));
-        edgeMargin = add(new NumberSetting("Edge margin", "Distance the aim point keeps from the face edges, as a fraction of the face.", 0.12, 0.05, 0.45, 0.01));
-        pull = add(new NumberSetting("Pull", "How strongly the camera pulls toward the target. Low values let you steer against it. 100 is direct control. The settle check still requires the crosshair on target.", 100, 5, 100, 1).unit("%"));
-        lookBack = add(new BoolSetting("Look back", "Turn back to your original view when finished. Moving the mouse cancels it.", true));
+        aimPoint = add(new ModeSetting("Aim point", "Where on a block face to aim. Nearest: the smallest turn. Center: the middle of the face. "
+                + "Random: anywhere that works.", "Nearest", "Nearest", "Center", "Random"));
+        edgeMargin = add(new NumberSetting("Edge margin", "How far from a face's edges the aim point stays, as a fraction of the face.", 0.12, 0.05, 0.45, 0.01));
+        pull = add(new NumberSetting("Pull", "How strongly the camera is pulled to the target. Low is a weak pull you can steer "
+                + "through; 100 is a full-speed turn, essentially direct control. The settle before a click is held still "
+                + "so the click lands.", 100, 5, 100, 1).unit("%"));
+        lookBack = add(new BoolSetting("Look back", "Turn back to where you were looking when it's done. Moving the mouse cancels it.", true));
         lookBackDelay = add(new NumberSetting("Look back delay", "Ticks to wait before turning back.", 0, 0, 40, 1).visibleWhen(lookBack::get));
-        lookBackSpeed = add(new RangeSetting("Look back speed", "Turn-back speed in degrees per second. Starts at the high end and eases to the low end on arrival.", 150, 600, 5, 3000, 5)
-                .unit("°/s").logScale().legacyNumber().visibleWhen(lookBack::get));
+        lookBackSpeed = add(new NumberSetting("Look back speed", "Fastest the turn back goes, in degrees per second.", 600, 120, 2400, 30).visibleWhen(lookBack::get));
 
         group("Shield");
-        shieldMode = add(new ModeSetting("Shield", "Always: try to block the blast. When exposed: only if the blast would damage you. Never: detonate right after charging.", "Always", "Always", "When exposed", "Never"));
-        shieldThreshold = add(new NumberSetting("Exposed above", "With Shield set to When exposed, raise a shield only if the blast would deal more than this damage to you.",
+        shieldMode = add(new ModeSetting("Shield", "Always: always try to wall off the blast. When exposed: only when the blast would reach you. "
+                + "Never: detonate straight after charging.", "Always", "Always", "When exposed", "Never"));
+        shieldThreshold = add(new NumberSetting("Exposed above", "With Shield on When exposed, shield only if the blast would do more than this much damage to you.",
                 0.5, 0, 20, 0.5).visibleWhen(() -> shieldMode.is("When exposed")));
-        shieldBlock = add(new ModeSetting("Shield block", "Block used for the shield. Obsidian survives the blast, glowstone does not. Any solid uses the first full block in your hotbar.", "Glowstone", "Glowstone", "Obsidian", "Any solid")
+        shieldBlock = add(new ModeSetting("Shield block", "What to shield with. Obsidian stays after the blast; glowstone doesn't. "
+                + "Any solid uses the first full block in your hotbar.", "Glowstone", "Glowstone", "Obsidian", "Any solid")
                 .visibleWhen(() -> !shieldMode.is("Never")));
-        crouchPlace = add(new BoolSetting("Crouch place", "Crouch when placing the shield against the anchor itself, so the click places a block instead of using the anchor.", true).visibleWhen(() -> !shieldMode.is("Never")));
-        shieldRange = add(new NumberSetting("Shield search", "How far from the anchor, in blocks, to search for a shield spot between it and you.", 3, 1.5, 4.5, 0.5)
+        crouchPlace = add(new BoolSetting("Crouch place", "If the anchor is the only thing to place the shield against, crouch so the click places "
+                + "the block instead of using the anchor.", true).visibleWhen(() -> !shieldMode.is("Never")));
+        shieldRange = add(new NumberSetting("Shield search", "How far from the anchor (blocks) to look for a shield spot between it and you.", 3, 1.5, 4.5, 0.5)
                 .visibleWhen(() -> !shieldMode.is("Never")));
-        shieldRetries = add(new NumberSetting("Shield retries", "Extra shield spots to try if a placement fails.", 2, 0, 5, 1)
+        shieldRetries = add(new NumberSetting("Shield retries", "How many more shield spots to try if a placement doesn't land.", 2, 0, 5, 1)
                 .visibleWhen(() -> !shieldMode.is("Never")));
-        detonateUnshielded = add(new BoolSetting("Detonate if shield fails", "Detonate anyway if the shield block could not be placed. Off: cancel instead of taking the blast.", false).visibleWhen(() -> !shieldMode.is("Never")));
+        detonateUnshielded = add(new BoolSetting("Detonate if shield fails", "If a shield spot existed but the block never went down, detonate anyway. "
+                + "Off: cancel rather than take the blast.", false).visibleWhen(() -> !shieldMode.is("Never")));
 
         group("Items");
-        detonateWith = add(new ModeSetting("Detonate with", "Item to hold when detonating. Empty slot: an empty hotbar slot, or a safe item if none. Safe item: an item that will not place or activate. Slot: a chosen hotbar slot.", "Empty slot", "Empty slot", "Safe item", "Slot"));
-        detonateSlot = add(new NumberSetting("Detonate slot", "Hotbar slot (1-9) to hold when detonating.", 9, 1, 9, 1).visibleWhen(() -> detonateWith.is("Slot")));
-        swapBack = add(new BoolSetting("Swap back", "Return to your previous hotbar slot.", true));
-        pearlBack = add(new BoolSetting("Switch back to pearl", "After the blast, switch to your ender pearl slot if the opponent is beyond Pearl back beyond from both the blast and you. Safe Anchor uses it whenever you have a pearl. Off: Swap back decides.", false));
-        pearlBackRange = add(new NumberSetting("Pearl back beyond", "With Switch back to pearl on, how far the opponent must move from the blast and stay from you before the pearl slot is used. 0 always uses the pearl slot.", 5, 0, 16, 0.5)
-                .unit(" blocks").visibleWhen(() -> pearlBack.get() && targetsOpponent()));
+        detonateWith = add(new ModeSetting("Detonate with", "Empty slot: an empty hotbar slot, or a safe item if there's none. Safe item: an item "
+                + "that won't place or be used. Slot: a hotbar slot you choose.", "Empty slot", "Empty slot", "Safe item", "Slot"));
+        detonateSlot = add(new NumberSetting("Detonate slot", "Hotbar slot (1-9) to detonate with.", 9, 1, 9, 1).visibleWhen(() -> detonateWith.is("Slot")));
+        swapBack = add(new BoolSetting("Swap back", "Go back to the hotbar slot you had before.", true));
 
         group("Safety");
         antiSuicide = add(new BoolSetting("Anti suicide", "Cancel before detonating if the blast could kill you.", true));
         safetyMargin = add(new NumberSetting("Safety margin", "Health (half hearts) to keep above the estimated blast damage.", 2, 0, 10, 0.5)
                 .visibleWhen(antiSuicide::get));
-        usingItem = add(new ModeSetting("While using an item", "Wait for you to stop eating, drinking, or blocking, or cancel the sequence.",
+        usingItem = add(new ModeSetting("While using an item", "What to do if you're eating, drinking or blocking: wait until you stop, or cancel.",
                 "Wait", "Wait", "Cancel"));
-        onlyOnGround = add(new BoolSetting("Only on ground", "Do not start while airborne.", false));
-        warnings = add(new BoolSetting("Warnings", "Show a notification when a sequence cannot start or is cancelled, with the reason.", true));
+        onlyOnGround = add(new BoolSetting("Only on ground", "Don't start while you're in the air.", false));
+        warnings = add(new BoolSetting("Warnings", "Show a notification when a sequence can't start or gets cancelled, and why.", true));
 
         group("Render");
-        showTarget = add(new BoolSetting("Show target", "Outline the anchor and shield spots while the sequence runs.", true));
+        showTarget = add(new BoolSetting("Show target", "Outline the anchor and shield spots while a sequence runs.", true));
         anchorColor = add(new ColorSetting("Anchor color", 0xFFFF6B35).visibleWhen(showTarget::get));
         shieldColor = add(new ColorSetting("Shield color", 0xFFFFD24A).visibleWhen(showTarget::get));
-        addVisuals("Shows each step at the anchor, the planned shield, the blast radius, the aim point, and the target.");
+        addVisuals("Shows each step at the anchor (placing, charging with its charges lit, shielding, detonating), the shield block "
+                + "to come, the blast radius, where it's aiming and who it's for.");
         addTagSize();
     }
 
     /** The opponent this sequence is for, for the visuals (Anchor Aura has one). */
     protected net.minecraft.world.entity.LivingEntity visualTarget() {
         return null;
-    }
-
-    /** Whether this module works a sequence on an opponent, so the pearl back distance has something to measure. */
-    protected boolean targetsOpponent() {
-        return false;
     }
 
     /** A line about the spot for the visuals, e.g. the damage it should do. */
@@ -346,6 +303,11 @@ public abstract class AnchorSequence extends Module implements Debuggable {
         return true;
     }
 
+    /** True to hold the sequence at the shield decision for now (it asks again next tick); subclasses may wait for input. */
+    protected boolean holdShieldDecision() {
+        return false;
+    }
+
     /** True to run this sequence with no shield and no Anti suicide check (asked once the shield decision is due). */
     protected boolean reckless() {
         return false;
@@ -356,13 +318,10 @@ public abstract class AnchorSequence extends Module implements Debuggable {
     // =====================================================================================================
 
     @Override
-    public String modernOnly() {
-        return "1.8 servers have no respawn anchors to charge.";
-    }
-
-    @Override
     protected void onEnable() {
         restorePending = false;
+        stillTicks = 0;
+        lastYaw = Float.NaN;
         stage = null;
     }
 
@@ -396,15 +355,6 @@ public abstract class AnchorSequence extends Module implements Debuggable {
         shieldCheckWaits = 0;
         failedShields.clear();
         aim = null;
-        chaseTicks = 0;
-    }
-
-    /**
-     * A tick with no world (the title screen, a disconnect, the loading screen between worlds). A one-shot sequence
-     * ends with it; a module meant to stay on overrides this to drop only what belonged to the old world.
-     */
-    protected void withoutWorld() {
-        setEnabled(false, false);
     }
 
     public final boolean sequenceActive() {
@@ -415,9 +365,10 @@ public abstract class AnchorSequence extends Module implements Debuggable {
     public void onPreTick() {
         if (mc.player == null || mc.level == null) {
             if (sequenceActive()) endSequence(false);
-            withoutWorld();
+            setEnabled(false, false);
             return;
         }
+        trackStillness();
         if (sequenceActive() && InputLock.lost(this)) { // something the player triggered took the hands over
             dropSequence();
             return;
@@ -427,30 +378,18 @@ public abstract class AnchorSequence extends Module implements Debuggable {
             return;
         }
         if (!sequenceActive()) {
-            if (InputLock.heldByOther(this)) return;
-            idleTick();
-            // a sequence started from idle with no start delay acts in this same tick: a held streak's next anchor goes
-            // down the tick after the last blast is seen, not a tick later
-            if (!sequenceActive() || wait > 0) return;
+            if (!InputLock.heldByOther(this)) idleTick();
+            return;
         }
         // a weak pull turns for longer: credit back the extra time each turning tick takes, so lowering Pull can't
         // make the sequence give up halfway through a turn (Pull 100 adds nothing)
-        // only while actually turning: a settle (the crosshair on the target, the mouse back to the player) isn't a turn
+        // only while actually turning: the settle hold (camera held still) isn't a slow turn and earns no extra time
         if (MouseSim.active() && !MouseSim.returning() && !MouseSim.holdingCamera()) turnCredit += (100.0 - pull.get()) / 100.0;
         if (++ticksRunning > timeout.intValue() + (int) turnCredit) {
             abort("timed out");
             return;
         }
-        if (flickedAway()) {
-            // the player has turned away from the spot: give it up where it is, and don't pull them back to it
-            lookBackForfeited = true;
-            trace.add("let go: you looked away (at " + stage.name().toLowerCase(java.util.Locale.ROOT).replace('_', ' ')
-                    + ", tick " + ticksRunning + ")");
-            endSequence(false);
-            return;
-        }
-        // a dead player or an open screen can't click: hold the sequence rather than spend it (ViewHistory breaks its
-        // run of views there too, so the first click after the screen can't ride on views from before it)
+        // a dead player or an open screen can't click: hold the sequence rather than spend it
         if (mc.player.isDeadOrDying() || mc.screen != null) return;
         if (wait > 0) {
             wait--;
@@ -463,6 +402,14 @@ public abstract class AnchorSequence extends Module implements Debuggable {
     protected final boolean keyHeld() {
         int key = keybind.get();
         return key >= 0 && InputConstants.isKeyDown(mc.getWindow(), key);
+    }
+
+    private void trackStillness() {
+        float yaw = mc.player.getYRot(), pitch = mc.player.getXRot();
+        if (yaw == lastYaw && pitch == lastPitch) stillTicks++;
+        else stillTicks = 0;
+        lastYaw = yaw;
+        lastPitch = pitch;
     }
 
     // =====================================================================================================
@@ -497,15 +444,11 @@ public abstract class AnchorSequence extends Module implements Debuggable {
             return false;
         }
         if (!restorePending) { // in a streak of sequences, keep what the player had before the first one
-            lookBackForfeited = false;
             originalSlot = InputSim.selectedSlot();
             startYaw = mc.player.getYRot();
             startPitch = mc.player.getXRot();
         }
         restorePending = false;
-        statStarted++;
-        trace.add("start at " + anchor.toShortString() + (look == null ? "" : ", looking at " + look.getBlockPos().toShortString()));
-        rememberBack(visualTarget()); // from here on, how far they've moved is measured against where they started
         anchorPos = anchor;
         lookHit = look;
         if (startedByPlayer()) InputLock.take(this);
@@ -567,17 +510,14 @@ public abstract class AnchorSequence extends Module implements Debuggable {
                         case CLICKED -> {
                             chargeAttempts++;
                             stage = Stage.SHIELD;
-                            // the result is checked from the next tick on (this tick's click ends the pass): the game
-                            // predicts the charge, or the glowstone placed instead, as it sends the click
-                            // (MC MultiPlayerGameMode.java:345, RespawnAnchorBlock.java:82), so no extra tick is needed
-                            wait = delay(chargeDelay);
+                            wait = Math.max(1, delay(chargeDelay)); // the result is checked on a later tick
                         }
                     }
                 }
                 case SHIELD -> {
                     if (chargeClicked) {
                         if (!mc.level.getBlockState(anchorPos).is(Blocks.RESPAWN_ANCHOR)) {
-                            abort("the anchor is gone");
+                            abort("the anchor isn't there any more");
                             return;
                         }
                         // glowstone on the clicked face means the click placed a block instead of charging
@@ -593,8 +533,8 @@ public abstract class AnchorSequence extends Module implements Debuggable {
                             return;
                         }
                     }
+                    if (holdShieldDecision()) return; // asked again next tick
                     if (reckless() || !shieldHelps() || !needsShield()) {
-                        trace.add("no shield: " + (reckless() ? "spamming (key held)" : !shieldHelps() ? "anchor above your feet" : "the blast wouldn't reach you"));
                         stage = Stage.DETONATE;
                         wait = delay(noShieldDelay);
                         continue;
@@ -602,7 +542,7 @@ public abstract class AnchorSequence extends Module implements Debuggable {
                     ShieldPlan plan = findShieldSlot() != -1 ? planShield() : null;
                     if (plan == null) {
                         if (shieldAttempts > 0 && !detonateUnshielded.get()) {
-                            abort("couldn't place the shield, sequence cancelled");
+                            abort("couldn't place the shield; cancelled so you don't take the blast");
                             return;
                         }
                         stage = Stage.DETONATE; // no room for a shield: detonate straight away
@@ -611,29 +551,23 @@ public abstract class AnchorSequence extends Module implements Debuggable {
                         stage = Stage.DETONATE; // a full block already sits between the blast and you
                         wait = delay(shieldDelay);
                     } else if (!plan.needsSneak()) {
-                        Action a = placeShield(plan);
-                        if (a == Action.AIMING) return;
-                        if (a == Action.CLICKED) aimAhead(anchorPos, plan.pos());
+                        if (placeShield(plan) == Action.AIMING) return;
                         stage = Stage.SHIELD_CHECK;
                         wait = 0;
                     } else {
-                        // crouch first: the server only sees it after this tick's input, so the click comes later. The
-                        // turn to the shield spot starts in this same pass (the click itself waits for the crouch)
+                        // crouch first: the server only sees it after this tick's input, so the click comes later
                         pressSneak();
                         pendingShield = plan;
                         stage = Stage.SNEAK_PLACE;
                         wait = 0;
+                        return;
                     }
                 }
                 case SNEAK_PLACE -> {
-                    Action a = placeShield(pendingShield);
-                    if (a == Action.AIMING) return;
-                    if (a == Action.CLICKED) aimAhead(anchorPos, pendingShield.pos());
+                    if (placeShield(pendingShield) == Action.AIMING) return;
                     pendingShield = null;
-                    // stay crouched until the click has been sent: the game sends it in this tick's input step, before
-                    // the crouch state of this tick, so letting go next tick reaches the server after the click
-                    stage = Stage.UNSNEAK;
-                    wait = 0;
+                    stage = Stage.UNSNEAK; // stay crouched until the click has been handled
+                    wait = 1;
                 }
                 case UNSNEAK -> {
                     releaseSneak();
@@ -656,7 +590,7 @@ public abstract class AnchorSequence extends Module implements Debuggable {
                         if (shieldTarget != null) failedShields.add(shieldTarget);
                         if (shieldAttempts > shieldRetries.intValue()) {
                             if (!detonateUnshielded.get()) {
-                                abort("couldn't place the shield, sequence cancelled");
+                                abort("couldn't place the shield; cancelled so you don't take the blast");
                                 return;
                             }
                             stage = Stage.DETONATE;
@@ -679,22 +613,15 @@ public abstract class AnchorSequence extends Module implements Debuggable {
                             return;
                         }
                     }
-                    BlockState before = mc.level.getBlockState(anchorPos);
-                    boolean fillsInstead = offhandCharges(before);
                     switch (detonate()) {
                         case REFUSED, AIMING -> {
                             return;
                         }
                         case CLICKED -> {
-                            // with glowstone in the offhand and room for more charge, the click charges the anchor
-                            // instead of setting it off (MC RespawnAnchorBlock.java:86-89: the main hand passes, then the
-                            // offhand's glowstone is used on it): that isn't a failed detonate
-                            if (!fillsInstead) detonateAttempts++;
-                            detonateCharges = before.getValue(BlockStateProperties.RESPAWN_ANCHOR_CHARGES);
-                            rememberBack(visualTarget()); // the blast is going out: this is where the move starts
+                            detonateAttempts++;
                             stage = Stage.VERIFY; // the anchor only disappears once the explosion reaches us
                             detonateTick = ticksRunning;
-                            wait = 0; // checked from the next tick on
+                            wait = 1;
                         }
                     }
                 }
@@ -704,24 +631,18 @@ public abstract class AnchorSequence extends Module implements Debuggable {
                         finish();
                         return;
                     }
-                    // that click charged it (offhand glowstone): click again at once, the last fill included, so the click
-                    // on the full anchor that sets it off doesn't wait out Detonate retry
-                    if (mc.player.getOffhandItem().is(Items.GLOWSTONE)
-                            && state.getValue(BlockStateProperties.RESPAWN_ANCHOR_CHARGES) > detonateCharges) {
-                        stage = Stage.DETONATE; // in this same pass: no click has gone out this tick
-                        break;
-                    }
-                    if (ticksRunning - detonateTick < verifyRoll.ticks(verifyDelay.intValue(), detonateTick)) { // checked every tick, retried only after a while
+                    if (ticksRunning - detonateTick < verifyDelay.intValue()) { // checked every tick, retried only after a while
+                        wait = 1;
                         return;
                     }
                     if (detonateAttempts >= detonateRetries.intValue()) {
-                        abort("it didn't detonate after " + detonateAttempts + " clicks");
+                        abort("it didn't go off after " + detonateAttempts + " clicks");
                         return;
                     }
                     if (state.getValue(BlockStateProperties.RESPAWN_ANCHOR_CHARGES) == 0) {
                         // the server never registered the charge (lag): charge again, then detonate
                         if (chargeAttempts >= chargeRetries.intValue()) {
-                            abort("it didn't detonate and couldn't be charged");
+                            abort("it didn't go off, and wouldn't charge");
                             return;
                         }
                         if (!readyStanding()) return;
@@ -736,7 +657,7 @@ public abstract class AnchorSequence extends Module implements Debuggable {
                             case CLICKED -> {
                                 chargeAttempts++;
                                 stage = Stage.DETONATE;
-                                wait = delay(chargeDelay);
+                                wait = Math.max(1, delay(chargeDelay));
                                 return;
                             }
                         }
@@ -775,7 +696,7 @@ public abstract class AnchorSequence extends Module implements Debuggable {
 
     /**
      * Selects {@code slot}, turns the camera so the crosshair lands on {@code face} of {@code block} (any face when
-     * null) and presses use, once the crosshair has stayed on it long enough, the slot and crouch state have been seen
+     * null) and presses use, once the camera has been still long enough, the slot and crouch state have been seen
      * by the server, and the game's crosshair raycast agrees.
      */
     private Action useOn(int slot, BlockPos block, Direction face, boolean sneaking) {
@@ -793,43 +714,23 @@ public abstract class AnchorSequence extends Module implements Debuggable {
             swapTick = ticksRunning;
         }
         boolean onIt = Crosshair.hits(Crosshair.current(), block, face);
-        if (onIt) chaseTicks = 0;
         if (!onIt || MouseSim.overshooting()) {
             boolean sameTarget = block.equals(aimBlock) && face == aimFace;
             if (aim == null || !sameTarget || !Crosshair.hits(aim.yaw(), aim.pitch(), block, face)) {
-                // the same target whose view stopped landing: the player moved. The nearest point is on the edge
-                // closest to the view, so the next tick of movement takes it off the face again and the camera chases
-                // the edge round; the middle of the face survives that tick
-                boolean chasing = sameTarget && aim != null;
-                chaseTicks = chasing ? chaseTicks + 1 : 0;
-                if (chaseTicks > CHASE_LIMIT) {
-                    chaseTicks = 0;
-                    aim = null;
-                    if (MouseSim.active() && !MouseSim.returning()) MouseSim.stop();
-                    trace.add("gave up " + stage.name().toLowerCase(java.util.Locale.ROOT).replace('_', ' ')
-                            + ": it kept slipping out from under the crosshair (tick " + ticksRunning + ")");
-                    return Action.REFUSED;
-                }
-                aim = Crosshair.solve(block, face, chasing ? Crosshair.AimPoint.CENTER : aimMode(), edgeMargin.get());
+                aim = Crosshair.solve(block, face, aimMode(), edgeMargin.get());
                 aimBlock = block;
                 aimFace = face;
             }
             if (aim == null) return onIt ? Action.AIMING : Action.REFUSED;
-            // a pull, not a takeover: the player's own movement adds to the turn, and the click waits until the
-            // crosshair has stayed on the target so the server has the view it is made from
+            // a pull, not a takeover: the player's own movement adds to the turn, and the settle below is the only
+            // moment the camera is held (so the server has the view the click is made from)
             MouseSim.aim(aim.yaw(), aim.pitch(), profile(), false, pull.get() / 100.0);
             return Action.AIMING;
         }
-        // on target: the mouse is the player's again. The settle asks whether the views the server already has were on
-        // this target too, not whether the camera held perfectly still (tracking with small movements is still aiming
-        // at the same face), and not since when this block has been the target: the anchor placed a tick ago is
-        // charged at once when the camera that placed it hasn't moved
-        if (MouseSim.active() && !MouseSim.returning()) MouseSim.stop();
-        // each wait below is rolled once (Jitter.Held) per target, swap, crouch or stand, then held while it lasts
-        long aimKey = aimKey(block, face, stage.ordinal());
-        if (!ViewHistory.settled(block, face, settleRoll.ticks(settleTicks.intValue(), aimKey))) return Action.AIMING;
-        if (swapDelay.intValue() > 0 && (InputSim.selectedSlot() != slot
-                || ticksRunning - swapTick < swapRoll.ticks(swapDelay.intValue(), swapTick))) return Action.AIMING;
+        // on target: stop turning, then wait until the server has this view, the slot and the crouch state
+        MouseSim.aim(mc.player.getYRot(), mc.player.getXRot(), profile(), true, pull.get() / 100.0);
+        if (stillTicks < settleTicks.intValue()) return Action.AIMING;
+        if (swapDelay.intValue() > 0 && (InputSim.selectedSlot() != slot || ticksRunning - swapTick < swapDelay.intValue())) return Action.AIMING;
         if (sneaking) {
             // the crouch has to still be there: a screen opening (which lets go of every key) or the player letting go
             // of Shift would turn this click into a standing one, which sets the charged anchor off without its shield
@@ -839,37 +740,15 @@ public abstract class AnchorSequence extends Module implements Debuggable {
             }
             if (!mc.player.isShiftKeyDown()) return Action.AIMING; // pressed, not crouching yet
         }
-        if (sneaking ? ticksRunning - sneakTick < sneakRoll.ticks(sneakDelay.intValue(), sneakTick)
-                : ticksRunning - standTick < standRoll.ticks(standDelay.intValue(), standTick)) return Action.AIMING;
+        if (sneaking ? ticksRunning - sneakTick < sneakDelay.intValue() : ticksRunning - standTick < standDelay.intValue()) return Action.AIMING;
         if (!InputSim.use()) {
             abort("the use key isn't bound");
             return Action.REFUSED;
         }
         if (MouseSim.active() && !MouseSim.returning()) MouseSim.stop(); // the turn is over: the mouse is the player's until the next stage turns it
         actedThisTick = true;
-        statClicks.computeIfAbsent(stage, k -> new int[2])[0]++;
-        statClicks.get(stage)[1] += ticksRunning;
-        trace.add("click " + stage.name().toLowerCase(java.util.Locale.ROOT).replace('_', ' ') + " on tick " + ticksRunning
-                + (sneaking ? ", crouched" : ""));
         aim = null;
-        chaseTicks = 0;
         return Action.CLICKED;
-    }
-
-    /**
-     * Starts the turn to the next click's view as soon as this tick's click is queued, instead of on the next tick. The
-     * click goes out in this tick's key step with the view the camera has now (the camera only turns in the frames
-     * after the tick), so turning straight away costs it nothing and the next click is a tick or two sooner. The view
-     * is solved with {@code shield} counted as solid: that block goes down with this click, and a view through it
-     * would have to be turned again.
-     */
-    private void aimAhead(BlockPos block, BlockPos shield) {
-        Crosshair.Aim next = Crosshair.solve(block, null, aimMode(), edgeMargin.get(), 0, shield);
-        if (next == null) return; // the next stage solves (and reports) it the usual way
-        aim = next;
-        aimBlock = block;
-        aimFace = null;
-        MouseSim.aim(next.yaw(), next.pitch(), profile(), false, pull.get() / 100.0);
     }
 
     private Action placeAnchor() {
@@ -893,14 +772,6 @@ public abstract class AnchorSequence extends Module implements Debuggable {
             if (a != Action.REFUSED) return a;
         }
         return Action.REFUSED;
-    }
-
-    /**
-     * The key a click's settle wait is rolled under: one roll per block, face and stage. {@code face} is null when any
-     * face of the block will do (charging the anchor, the glowstone in front of it).
-     */
-    static long aimKey(BlockPos block, Direction face, int stage) {
-        return block.asLong() * 31 + (face == null ? 6 : face.ordinal()) * 7L + stage;
     }
 
     private Action charge() {
@@ -1041,37 +912,13 @@ public abstract class AnchorSequence extends Module implements Debuggable {
         standTick = ticksRunning;
     }
 
-    /**
-     * Stands up if crouched and says whether the stand has lasted Stand delay ticks. Asked again every tick: the
-     * crouch state is sent in the tick it changes, before the next tick's click, so Stand delay 1 is one tick.
-     */
     private boolean readyStanding() {
         if (InputSim.sneakKeyDown() || mc.player.isShiftKeyDown()) standUp();
-        return ticksRunning - standTick >= standRoll.ticks(standDelay.intValue(), standTick);
-    }
-
-    /**
-     * Whether a detonate click on this anchor (never with glowstone in the main hand) would charge it instead of
-     * setting it off: glowstone in the offhand while it has room for more charge.
-     */
-    private boolean offhandCharges(BlockState state) {
-        return state.is(Blocks.RESPAWN_ANCHOR) && AnchorUse.of(false, mc.player.getOffhandItem().is(Items.GLOWSTONE),
-                state.getValue(BlockStateProperties.RESPAWN_ANCHOR_CHARGES)) == AnchorUse.CHARGE;
-    }
-
-    /**
-     * What a standing use click on a respawn anchor outside the Nether does, by the game's rule (MC
-     * RespawnAnchorBlock.java:81-101, 126-128): glowstone charges it while it has fewer than 4 charges, from the main
-     * hand, or from the offhand when the main hand holds anything else (the main hand passes the click on to it). Any
-     * other click sets a charged anchor off and does nothing to an empty one. Pure, for the tests.
-     */
-    enum AnchorUse {
-        CHARGE, EXPLODE, NOTHING;
-
-        static AnchorUse of(boolean mainHandGlowstone, boolean offhandGlowstone, int charges) {
-            if (charges < 4 && (mainHandGlowstone || offhandGlowstone)) return CHARGE;
-            return charges > 0 ? EXPLODE : NOTHING;
+        if (ticksRunning - standTick < standDelay.intValue()) {
+            wait = 1;
+            return false;
         }
+        return true;
     }
 
     private void releaseSneak() {
@@ -1084,92 +931,13 @@ public abstract class AnchorSequence extends Module implements Debuggable {
     // End
     // =====================================================================================================
 
-    @Override
-    public Trace trace() {
-        return trace;
-    }
-
-    @Override
-    public String traceWhat() {
-        return "anchor starts, clicks, shield decisions, and how each sequence ended";
-    }
-
-    @Override
-    public void debugState(Rows out) {
-        out.row("State", isEnabled() ? "on" : "off");
-        if (!sequenceActive()) {
-            out.row("Sequence", "none running" + (restorePending ? " (look back still owed)" : ""));
-        } else {
-            out.row("Sequence", stage.name().toLowerCase(java.util.Locale.ROOT).replace('_', ' ') + ", tick " + ticksRunning
-                    + (wait > 0 ? ", waiting " + wait + " more" : ""));
-            out.row("Anchor", anchorPos.toShortString() + " · " + mc.level.getBlockState(anchorPos).getBlock().getName().getString());
-            out.row("Attempts", "charge " + chargeAttempts + " · shield " + shieldAttempts + " · detonate " + detonateAttempts);
-            if (anchorPos != null) out.row("Settled views", ViewHistory.ticksOn(anchorPos, null, 11) + " ticks on the anchor (Settle time "
-                    + settleTicks.intValue() + " needs " + (settleTicks.intValue() + 1) + ")");
-        }
-        out.row("Timing", "settle " + settleTicks.intValue() + " · stand " + standDelay.intValue() + " · crouch " + sneakDelay.intValue()
-                + " · random extra " + randomExtra.intValue() + " (" + randomExtraChance.intValue() + "%) · detonate retry " + verifyDelay.intValue());
-        String holder = InputLock.holderName();
-        out.row("Hands", holder == null ? "free" : holder);
-    }
-
-    @Override
-    public void debugStats(Rows out) {
-        out.row("Anchors", statStarted + " started · " + statCompleted + " went off");
-        if (statCompleted > 0) {
-            out.row("Ticks each", String.format(java.util.Locale.ROOT, "%.1f on average (fastest %d, slowest %d), start to blast seen",
-                    (double) statTicksSum / statCompleted, statTicksMin, statTicksMax));
-        }
-        if (!statClicks.isEmpty()) {
-            StringBuilder b = new StringBuilder();
-            for (var e : statClicks.entrySet()) {
-                if (b.length() > 0) b.append(" · ");
-                b.append(e.getKey().name().toLowerCase(java.util.Locale.ROOT).replace('_', ' ')).append(' ').append(e.getValue()[0])
-                        .append(String.format(java.util.Locale.ROOT, " (tick %.1f)", (double) e.getValue()[1] / e.getValue()[0]));
-            }
-            out.row("Clicks", b.toString());
-        }
-        if (!statAborts.isEmpty()) out.row("Cancelled", reasons(statAborts));
-        if (!statRefusals.isEmpty()) out.row("Couldn't start", reasons(statRefusals) + " (ticks refused)");
-    }
-
-    private static String reasons(java.util.Map<String, Integer> counts) {
-        StringBuilder b = new StringBuilder();
-        for (var e : counts.entrySet()) {
-            if (b.length() > 0) b.append(" · ");
-            b.append(e.getKey()).append(" ×").append(e.getValue());
-        }
-        return b.toString();
-    }
-
-    @Override
-    public void resetStats() {
-        statStarted = statCompleted = statTicksSum = statTicksMax = 0;
-        statTicksMin = Integer.MAX_VALUE;
-        statClicks.clear();
-        statAborts.clear();
-        statRefusals.clear();
-    }
-
     private void finish() {
-        statCompleted++;
-        statTicksSum += ticksRunning;
-        statTicksMin = Math.min(statTicksMin, ticksRunning);
-        statTicksMax = Math.max(statTicksMax, ticksRunning);
-        trace.add("done: the anchor went off, " + ticksRunning + " ticks from the start");
         endSequence(true);
     }
 
     /** Ends the sequence with a reason shown to the player (when warnings are on). */
     protected final void abort(String reason) {
-        if (stage == Stage.DONE) { // already ended this tick (or a repeat that couldn't start)
-            trace.add("not started: " + reason);
-            return;
-        }
-        (sequenceActive() ? statAborts : statRefusals).merge(reason, 1, Integer::sum);
-        trace.add(sequenceActive()
-                ? "cancelled: " + reason + " (at " + stage.name().toLowerCase(java.util.Locale.ROOT).replace('_', ' ') + ", tick " + ticksRunning + ")"
-                : "not started: " + reason);
+        if (stage == Stage.DONE) return; // already ended this tick
         if (warnings.get() && shouldWarn(reason)) Notifications.push(name, reason, Notifications.Kind.WARNING);
         if (sequenceActive()) endSequence(false);
         else onSequenceEnd(false);
@@ -1193,46 +961,14 @@ public abstract class AnchorSequence extends Module implements Debuggable {
         if (!restorePending || mc.player == null) return;
         if (InputLock.heldByOther(this)) return; // keep it owed: idleTick retries once the hands are free
         restorePending = false;
-        // Switch back to pearl answers "where do I end up": the pearl once they've been knocked past **Pearl back
-        // beyond**, the player's own slot while they're still in reach (or there is no pearl). Swap back alone governs
-        // the rest.
-        int back;
-        if (pearlBack.get() && originalSlot >= 0) {
-            int pearl = opponentMovedAway() ? findItemSlot(Items.ENDER_PEARL) : -1;
-            back = pearl >= 0 ? pearl : originalSlot;
-        } else {
-            back = swapBack.get() && originalSlot >= 0 ? originalSlot : -1;
-        }
-        if (back >= 0) InputSim.selectSlot(back);
-        backWho = null; // measured once: the next sequence starts its own
-        backWhere = null;
-        if (lookBack.get() && !lookBackForfeited) {
+        if (swapBack.get() && originalSlot >= 0) InputSim.selectSlot(originalSlot);
+        if (lookBack.get()) {
             MouseSim.Profile p = profile();
-            MouseSim.returnTo(startYaw, startPitch, new MouseSim.Profile(lookBackSpeed.highFloat(), lookBackSpeed.lowFloat(),
-                            p.ease(), p.curve(), 0, 0, 1e9f),
-                    Jitter.ticks(lookBackDelay.intValue()) / 20.0, this);
+            MouseSim.returnTo(startYaw, startPitch, new MouseSim.Profile(lookBackSpeed.floatValue(), p.minSpeed(), p.ease(), p.curve(), 0, 0, 1e9f),
+                    lookBackDelay.intValue() / 20.0);
         } else {
             MouseSim.stop();
         }
-    }
-
-    /**
-     * How far (degrees, net over 150 ms) the player has to flick the mouse away from the spot for the sequence to let
-     * go of it, or 0 to never let go. Off here; Safe Anchor turns it on.
-     */
-    protected double yieldAbove() {
-        return 0;
-    }
-
-    /**
-     * Whether the player has flicked the camera away from the spot. Turning towards it (helping a weak Pull) doesn't
-     * count. With no turn running the crosshair is on the spot (settling or just clicked), so any big move leaves it.
-     */
-    private boolean flickedAway() {
-        double deg = yieldAbove();
-        if (deg <= 0 || mc.player == null) return false;
-        if (aim != null) return MouseSim.userMovedAway(deg, 150, aim.yaw(), aim.pitch());
-        return MouseSim.userMoved(deg, 150);
     }
 
     /** Whether sequences are started by the player (and may take the input over from an automatic module). */
@@ -1274,73 +1010,6 @@ public abstract class AnchorSequence extends Module implements Debuggable {
         aim = null;
         stage = Stage.DONE;
         onSequenceEnd(completed);
-    }
-
-    /**
-     * Ends a running sequence at once and gives the camera, hotbar and keys back to the player, without swapping back
-     * or looking back: the player has taken over (drawing a weapon, or Safe Anchor's held spam). Does nothing when
-     * no sequence is running.
-     */
-    protected final void yieldSequence() {
-        if (!sequenceActive()) return;
-        // another module may already have taken the hands; its turn and crouch are not ours to stop
-        Object holder = InputLock.holder();
-        boolean ours = holder == this || holder == null;
-        InputLock.release(this);
-        if (ours) {
-            MouseSim.stop();
-            releaseSneak();
-            if (forcedStand && mc.player != null && InputSim.sneakHeldPhysically()) InputSim.sneak(true);
-        }
-        pressedSneak = false;
-        forcedStand = false;
-        pendingShield = null;
-        aim = null;
-        restorePending = false;
-        originalSlot = -1;
-        stage = Stage.DONE;
-        onSequenceEnd(false);
-    }
-
-    /**
-     * Drops a swap back / look back still owed from a finished sequence (the player has taken the hands), so neither
-     * undoes their slot pick or pulls the camera back from their aim. Another module's turn is left alone.
-     */
-    protected final void cancelRestore() {
-        restorePending = false;
-        originalSlot = -1;
-        backWho = null;
-        backWhere = null;
-        MouseSim.stopReturn(this); // only this sequence's look back; another module's turn is left alone
-    }
-
-    /** Remembers the opponent and where they were, so how far they've moved since can be measured. */
-    private void rememberBack(LivingEntity le) {
-        backWho = le;
-        backWhere = le == null ? null : le.position();
-    }
-
-    /**
-     * Whether the opponent has been knocked or has walked far enough from where the blast went out for the pearl to be
-     * worth going back to. They have to have covered that much ground since the blast and be that far from you now:
-     * running at you covers ground without getting further away. Closer than **Pearl back beyond** they're still in
-     * reach, so the player's own slot is the better place to be. Measured across the ground: an anchor's own knock-up
-     * is mostly straight up. With no opponent to measure (Safe Anchor is for you, not them), the pearl is used;
-     * with an opponent who is gone, it isn't needed.
-     */
-    private boolean opponentMovedAway() {
-        double beyond = pearlBackRange.get();
-        if (beyond <= 0) return true; // 0: always the pearl
-        LivingEntity who = backWho;
-        Vec3 from = backWhere;
-        if (who == null || from == null || mc.player == null) return true;
-        if (!who.isAlive() || who.isRemoved() || who.level() != mc.level) return false;
-        double dx = who.getX() - from.x;
-        double dz = who.getZ() - from.z;
-        if (Math.sqrt(dx * dx + dz * dz) <= beyond) return false;
-        double px = who.getX() - mc.player.getX();
-        double pz = who.getZ() - mc.player.getZ();
-        return Math.sqrt(px * px + pz * pz) > beyond;
     }
 
     // =====================================================================================================
@@ -1471,16 +1140,11 @@ public abstract class AnchorSequence extends Module implements Debuggable {
         return state.isAir() || (state.canBeReplaced() && state.getFluidState().isEmpty());
     }
 
-    /**
-     * Any entity whose hitbox overlaps this block in a way that stops a block going there, by the game's own rule
-     * (MC CollisionGetter.java:31-33, EntityGetter.java:33-41): every non-spectator entity that blocks building and
-     * isn't removed. That is living entities (a dying one too, until it's removed), end crystals, boats, minecarts,
-     * primed TNT and falling blocks, but not a marker armor stand, items or arrows.
-     */
+    /** Any living entity or crystal whose hitbox overlaps this block (a block can't be placed there). */
     protected final boolean blockedByEntity(BlockPos pos) {
         AABB box = new AABB(pos);
         for (Entity e : mc.level.getEntities((Entity) null, box.inflate(1.0),
-                entity -> !entity.isRemoved() && entity.blocksBuilding && !entity.isSpectator())) {
+                entity -> entity.isAlive() && !entity.isSpectator() && (entity instanceof LivingEntity || entity instanceof EndCrystal))) {
             if (e.getBoundingBox().intersects(box)) return true;
         }
         return false;
@@ -1507,7 +1171,7 @@ public abstract class AnchorSequence extends Module implements Debuggable {
     /**
      * Blocks whose right-click does something other than letting you place against them: containers, doors, levers,
      * crafting stations, beds, cake, berry bushes and glow berries (which get harvested), toggling redstone parts,
-     * anchors, and the dragon egg (which teleports away, MC DragonEggBlock.java:38-40).
+     * and anchors.
      */
     public static boolean isClickable(BlockState state) {
         Block b = state.getBlock();
@@ -1517,7 +1181,7 @@ public abstract class AnchorSequence extends Module implements Debuggable {
                 || b instanceof CakeBlock || b instanceof CraftingTableBlock || b instanceof AnvilBlock || b instanceof GrindstoneBlock
                 || b instanceof StonecutterBlock || b instanceof LoomBlock || b instanceof CartographyTableBlock || b instanceof BedBlock
                 || b instanceof NoteBlock || b instanceof RepeaterBlock || b instanceof FlowerPotBlock || b instanceof ComposterBlock
-                || b instanceof RedStoneWireBlock || b instanceof DragonEggBlock;
+                || b instanceof RedStoneWireBlock;
     }
 
     private int findDetonateSlot() {
@@ -1548,21 +1212,10 @@ public abstract class AnchorSequence extends Module implements Debuggable {
                 && stack.getUseAnimation() == ItemUseAnimation.NONE;
     }
 
-    /**
-     * A configured delay plus, when its chance passes, the random extra: spread uniformly or around half of it.
-     * The chance is rolled again for every delay, so lowering it thins the extra out instead of making it smaller.
-     * The client-wide sub-tick jitter ({@link Jitter#ticks(int)}) goes on top.
-     */
+    /** A configured delay plus the random extra, spread uniformly or around half of it. */
     protected final int delay(NumberSetting base) {
-        return Jitter.ticks(delayWithExtra(base)); // the client-wide sub-tick jitter on top of this module's own extra
-    }
-
-    /** A delay setting plus its Random extra, before the sub-tick jitter. */
-    private int delayWithExtra(NumberSetting base) {
         int extra = randomExtra.intValue();
         if (extra <= 0) return base.intValue();
-        int chance = randomExtraChance.intValue();
-        if (chance <= 0 || (chance < 100 && ThreadLocalRandom.current().nextInt(100) >= chance)) return base.intValue();
         int add;
         if (randomMode.is("Gaussian")) {
             add = (int) Math.round(Math.max(0, Math.min(extra, extra / 2.0 + ThreadLocalRandom.current().nextGaussian() * extra / 4.0)));

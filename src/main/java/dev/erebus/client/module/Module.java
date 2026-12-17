@@ -1,7 +1,5 @@
 package dev.erebus.client.module;
 
-import dev.erebus.client.CombatRules;
-import dev.erebus.client.LegacyMode;
 import dev.erebus.client.notify.Notifications;
 import dev.erebus.client.setting.KeybindSetting;
 import dev.erebus.client.setting.ModeSetting;
@@ -23,18 +21,11 @@ public abstract class Module {
     public final String name;
     public final String description;
     public final Category category;
-    public final KeybindSetting keybind = new KeybindSetting("Keybind", "Key that turns this module on and off.", KeybindSetting.NONE);
+    public final KeybindSetting keybind = new KeybindSetting("Keybind", "Key that toggles this module.", KeybindSetting.NONE);
 
     private final List<Setting<?>> settings = new ArrayList<>();
     private final boolean defaultEnabled;
     private boolean enabled;
-    /** Whether legacy mode's 1.8 side switched it off, so the config keeps it as the player left it. */
-    private boolean suspended;
-    /** Whether this module's own onEnable or onDisable is running, so a switch made from inside it isn't reported twice. */
-    private boolean switching;
-    /** Whether this module stays hidden until unlocked for the current session. */
-    private boolean hidden;
-    private boolean unlocked;
     private String currentGroup;
     /** Shown in the dashboard and module list when non-null, e.g. how many things a finder has found. */
     protected String info;
@@ -64,7 +55,7 @@ public abstract class Module {
     protected void addVisuals(String what) {
         group("Visuals");
         visualsSetting = add(new dev.erebus.client.setting.BoolSetting("Better visuals", what
-                + " Cosmetic only. Also needs Better visuals on the Client page.", true));
+                + " Purely cosmetic. Also needs Better visuals on in the dashboard's Client page.", true));
     }
 
     /** Whether the cosmetic extras should be drawn: this module's switch and the client-wide one are both on. */
@@ -77,8 +68,8 @@ public abstract class Module {
     /** Adds a Tag size for the labels this module floats in the world (on top of the client-wide one). */
     protected void addTagSize() {
         group("Tags");
-        tagSizeSetting = add(new dev.erebus.client.setting.NumberSetting("Tag size", "Size of this module's world labels, "
-                + "on top of the Tag size on the Client page.", 1.0, 0.4, 2.0, 0.05)
+        tagSizeSetting = add(new dev.erebus.client.setting.NumberSetting("Tag size", "How big this module's labels in the world are, "
+                + "on top of the Tag size on the Client page (which also has opacity, fading and when to show details).", 1.0, 0.4, 2.0, 0.05)
                 .unit("x"));
     }
 
@@ -110,67 +101,12 @@ public abstract class Module {
         return enabled;
     }
 
-    /** Marks this module hidden until the hidden terminal command unlocks it for the current session. */
-    protected void hide() {
-        hidden = true;
-    }
-
-    /** Whether this module is listed and can be used. Hidden modules stay out until unlocked. */
-    public boolean isAvailable() {
-        return !hidden || unlocked;
-    }
-
-    /** Called by the hidden terminal command to make hidden modules available. Normal modules ignore this. */
-    public void unlock() {
-        if (hidden) unlocked = true;
-    }
-
     /**
-     * Whether the config saves this module as on: the state the player left it in. A combat module the legacy side
-     * switched off keeps the on it had, and one another module only borrowed for a moment (Crystal Aura run by Auto
-     * Pearl's hit crystal) doesn't become the player's on. Final, so a module can't drop the side's saved state on the
-     * way to the config.
+     * Whether the config saves this module as on. Normally {@link #isEnabled()}; a module another one has switched on
+     * only for a moment (Crystal Aura run by Auto Pearl's hit crystal) is saved as the player left it.
      */
-    public final boolean savedEnabled() {
-        return CombatRules.savedOn(enabled, suspended, lent());
-    }
-
-    /** Whether another module switched this one on for a moment, so it isn't saved as the player's own on. */
-    protected boolean lent() {
-        return false;
-    }
-
-    /** Whether the legacy side switched this module off, so the config keeps it on for when the side is left. */
-    public boolean suspended() {
-        return suspended;
-    }
-
-    /** Marks it as switched off by a side, not by the player (legacy mode does this). */
-    public void suspend(boolean suspended) {
-        this.suspended = suspended;
-    }
-
-    /**
-     * Rewrites this module's settings as an older version saved them, before they are read: a default that changed, or
-     * a setting that was replaced. Called only when the config has a saved object for the module.
-     */
-    public void migrateSettings(com.google.gson.JsonObject saved) {
-    }
-
-    /**
-     * Applies an on/off state from a saved config (or a default): a combat module the legacy side rules out is kept for
-     * when the modern side is back instead of being turned on against a server that has nothing for it.
-     */
-    public void loadEnabled(boolean on) {
-        // only combat modules are ever held off by the side: a movement module can't carry a mark from an older config
-        if (category != Category.COMBAT) suspend(false);
-        if (CombatRules.keepOff(LegacyMode.active(), on, category == Category.COMBAT, modernOnly() != null)) {
-            suspend(true);
-            setEnabled(false, false); // it may have been left on by the state before this load
-            return;
-        }
-        if (!on) suspend(false);
-        setEnabled(on, false);
+    public boolean savedEnabled() {
+        return enabled;
     }
 
     public void setEnabled(boolean on) {
@@ -179,35 +115,16 @@ public abstract class Module {
 
     /** Turns the module on or off; {@code announce} = show a toast. Config loading turns modules on silently. */
     public void setEnabled(boolean on, boolean announce) {
-        if (on && !isAvailable()) return;
         if (on == enabled) return;
-        // the legacy side rules it out: a config marks it suspended (loadEnabled), a person is told why
-        String blocked = on ? LegacyMode.blocked(this) : null;
-        if (blocked != null) {
-            if (announce) alert(blocked + LEGACY_NOTE);
-            return;
-        }
-        boolean was = enabled; // a module can turn itself off inside onEnable (Auto Pearl with no pearls)
-        boolean outer = !switching;
-        switching = true;
         enabled = on;
         try {
             if (on) onEnable();
             else onDisable();
         } catch (Throwable t) {
             org.slf4j.LoggerFactory.getLogger("Erebus").warn("{} failed to {}", name, on ? "enable" : "disable", t);
-        } finally {
-            if (outer) switching = false;
         }
-        // the switch made from inside this module's own onEnable (Elytra Fly with no elytra) is reported by the call
-        // around it, which sees where it ended: reporting it here too would announce an "off" that was never an "on"
-        if (!outer) return;
-        // report the state it really ended in, once: a module that turned itself back off never turned on, so neither
-        // the toast nor a macro watching its on/off should hear about it
-        boolean now = isEnabled();
-        if (now == was) return;
-        if (announce && announcesToggle()) Notifications.moduleToggled(name, now);
-        dev.erebus.client.macro.Macros.moduleToggled(this, now); // macros triggered by this module turning on or off
+        if (announce && announcesToggle()) Notifications.moduleToggled(name, on);
+        dev.erebus.client.macro.Macros.moduleToggled(this, on); // macros triggered by this module turning on or off
     }
 
     public void toggle() {
@@ -236,37 +153,9 @@ public abstract class Module {
         return info;
     }
 
-    /**
-     * Shown on the features that are still in development or testing: they may not be fully functional, and using them
-     * is at your own risk. Modules return it from {@link #warning()}; the dashboard's pages show it the same way.
-     */
-    public static final String DEVELOPMENT_NOTE =
-            "This feature is still in development and may not work as intended. Use it at your own risk.";
-
-    /** What a module ruled out by legacy mode says when someone tries to turn it on. */
-    private static final String LEGACY_NOTE = " Turn off Legacy mode under Client to use it.";
-
-    /**
-     * A short warning shown under this module's description (a cost users should know about, or a development note), or
-     * null. Also marks the module's row in the module list.
-     */
+    /** A short warning shown under this module's description (for costs users should know about), or null. */
     public String warning() {
         return null;
-    }
-
-    /**
-     * Why this combat module needs something a 1.8 server doesn't have, or null. Legacy mode keeps these off and out of
-     * its module list while it is on: there would be nothing for them to work on. Only combat modules ever return one:
-     * the rest of the client is the same on both sides.
-     */
-    public String modernOnly() {
-        return null;
-    }
-
-    /** What a module's page shows as a warning: the legacy side ruling it out first, then the module's own warning. */
-    public String shownWarning() {
-        String blocked = LegacyMode.blocked(this);
-        return blocked == null ? warning() : blocked + LEGACY_NOTE;
     }
 
     /** A message from this module: a toast, and kept on the dashboard's Messages page. */
@@ -283,14 +172,6 @@ public abstract class Module {
     }
 
     protected void onDisable() {
-    }
-
-    /**
-     * Whether this module runs once when turned on and then turns itself off (Safe Anchor, Auto Pearl): turning it
-     * on is using it, so a module set can't hold it.
-     */
-    public final boolean oneShot() {
-        return !announcesToggle();
     }
 
     /** Whether turning this module on or off shows a toast (one-shot modules report their own outcome instead). */

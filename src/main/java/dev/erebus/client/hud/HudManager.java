@@ -28,13 +28,11 @@ public final class HudManager {
     public static final Map<String, Set<String>> PRESETS = new LinkedHashMap<>();
 
     static {
-        PRESETS.put("PvP", Set.of("watermark", "modules", "nearby", "supplies", "armor", "inventory", "inputs", "info",
-                "notifications", "target", "effects", "hunger"));
+        PRESETS.put("PvP", Set.of("watermark", "modules", "nearby", "supplies", "armor", "info", "notifications", "target", "effects", "hunger"));
         PRESETS.put("Travel", Set.of("watermark", "modules", "coordinates", "info", "notifications", "minimap", "compass", "rotation", "speedgraph"));
         PRESETS.put("Base", Set.of("watermark", "modules", "coordinates", "nearby", "notifications", "minimap", "legend", "compass", "worldinfo"));
-        PRESETS.put("All", Set.of("watermark", "modules", "coordinates", "info", "nearby", "supplies", "armor", "inventory", "inputs",
-                "notifications", "minimap", "legend", "compass", "rotation", "hunger", "effects", "target", "speedgraph",
-                "worldinfo"));
+        PRESETS.put("All", Set.of("watermark", "modules", "coordinates", "info", "nearby", "supplies", "armor", "notifications", "minimap", "legend",
+                "compass", "rotation", "hunger", "effects", "target", "speedgraph", "worldinfo"));
     }
 
     private final List<HudElement> elements = new ArrayList<>();
@@ -62,9 +60,6 @@ public final class HudManager {
         register(new dev.erebus.client.hud.elements.TargetElement());
         register(new dev.erebus.client.hud.elements.SpeedGraphElement());
         register(new dev.erebus.client.hud.elements.WorldInfoElement());
-        // after the elements that have always been here, so a default layout keeps its places and these slide instead
-        register(new dev.erebus.client.hud.elements.InventoryElement());
-        register(new dev.erebus.client.hud.elements.InputsElement());
         register(new NotificationsElement()); // last, so toasts are drawn over the other elements
     }
 
@@ -195,27 +190,15 @@ public final class HudManager {
         }
     }
 
-    /** Every element back to its default place and size. */
     public void resetLayout() {
-        for (HudElement e : elements) {
-            e.resetPosition();
-            e.scale.reset();
-        }
+        for (HudElement e : elements) e.resetPosition();
     }
 
     public double speedKmh() {
         return speedKmh;
     }
 
-    /** Client ticks so far: elements that only change on a tick rebuild what they show once per tick, not per frame. */
-    public long ticks() {
-        return ticks;
-    }
-
-    private long ticks;
-
     public void tick(Minecraft mc) {
-        ticks++;
         LocalPlayer p = mc.player;
         if (p == null) {
             hasLast = false;

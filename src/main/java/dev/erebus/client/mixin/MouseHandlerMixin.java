@@ -11,9 +11,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
  * Feeds {@link MouseSim}'s synthetic mouse counts (and Aim Assist's pull) into the game's own mouse handling, once per
- * frame, sends your own movement to a held view ({@link dev.erebus.client.input.HeldView}), holds the cursor still for a module that moved it in a screen ({@link CursorLock}), and keeps the player's
- * clicks off an inventory a module is working in ({@link dev.erebus.client.input.SlotGuard}). It is also where a module's
- * inventory input waiting for its sub-tick moment goes out ({@link dev.erebus.client.input.Jitter}).
+ * frame, and holds the cursor still for a module that moved it in a screen ({@link CursorLock}).
  */
 @Mixin(MouseHandler.class)
 public abstract class MouseHandlerMixin {
@@ -24,38 +22,6 @@ public abstract class MouseHandlerMixin {
         if (CursorLock.hold(window, x, y)) ci.cancel();
     }
 
-    @Inject(method = "onButton", at = @At("HEAD"), cancellable = true)
-    private void erebus$guardSlots(long window, net.minecraft.client.input.MouseButtonInfo button, int action, CallbackInfo ci) {
-        if (dev.erebus.client.input.SlotGuard.blocksButton(window, button.button(), action)) ci.cancel();
-    }
-
-    @Inject(method = "onButton", at = @At("HEAD"))
-    private void erebus$countClicks(long window, net.minecraft.client.input.MouseButtonInfo button, int action, CallbackInfo ci) {
-        // the player's own presses, for the Inputs HUD; MouseClicks leaves out a module's own and clicks in a screen
-        if (action == org.lwjgl.glfw.GLFW.GLFW_PRESS) {
-            dev.erebus.client.input.MouseClicks.press(button.button());
-            // the player's own hit, with attack on a mouse button, in game
-            net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
-            var attack = net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper.getBoundKeyOf(mc.options.keyAttack);
-            if (mc.screen == null && mc.player != null && mc.mouseHandler.isMouseGrabbed() && attack != null
-                    && attack.getType() == com.mojang.blaze3d.platform.InputConstants.Type.MOUSE
-                    && attack.getValue() == button.button()) {
-                dev.erebus.client.input.PlayerActs.noteAttack();
-                dev.erebus.client.module.combat.BlockHit.manualAttackPressed();
-            }
-        }
-    }
-
-    @Inject(method = "onScroll", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/world/entity/player/Inventory;setSelectedSlot(I)V", shift = At.Shift.AFTER))
-    private void erebus$playerScrolledSlot(long window, double dx, double dy, CallbackInfo ci) {
-        // the wheel moving the hotbar selection in game: the player switching slots by hand
-        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
-        if (mc.player != null) {
-            dev.erebus.client.input.PlayerActs.noteSlot(mc.player.getInventory().getSelectedSlot());
-        }
-    }
-
     @Shadow
     private double accumulatedDX;
     @Shadow
@@ -63,22 +29,11 @@ public abstract class MouseHandlerMixin {
 
     @Inject(method = "handleAccumulatedMovement", at = @At("HEAD"))
     private void erebus$syntheticMouse(CallbackInfo ci) {
-        // once a frame, screen or not: a module's inventory input whose sub-tick moment has come goes out now
-        dev.erebus.client.input.Jitter.frame();
         // only camera movement counts as the player's aim: in a screen these are cursor pixels (some of them a
         // module's own cursor moves), and reading them as flicks made Crystal Aura give up its spot around an inventory
         net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
-        boolean inGame = mc.screen == null && mc.mouseHandler.isMouseGrabbed();
-        if (inGame) MouseSim.noteUserMovement(accumulatedDX, accumulatedDY);
-        if (dev.erebus.client.input.HeldView.engaged()) {
-            // a module holds your view: your movement turns the view (and, during the catch-up, your player too), and
-            // Aim Assist stays out of it
-            if (dev.erebus.client.input.HeldView.frame(accumulatedDX, accumulatedDY, inGame)) {
-                accumulatedDX = 0;
-                accumulatedDY = 0;
-            }
-            if (!MouseSim.active()) return;
-        } else if (!MouseSim.active()) { // nothing is turning the camera: Aim Assist may add its pull to the player's own movement
+        if (mc.screen == null && mc.mouseHandler.isMouseGrabbed()) MouseSim.noteUserMovement(accumulatedDX, accumulatedDY);
+        if (!MouseSim.active()) { // nothing is turning the camera: Aim Assist may add its pull to the player's own movement
             double[] a = dev.erebus.client.module.combat.AimAssist.frameDelta(accumulatedDX, accumulatedDY);
             if (a != null) {
                 accumulatedDX += a[0];

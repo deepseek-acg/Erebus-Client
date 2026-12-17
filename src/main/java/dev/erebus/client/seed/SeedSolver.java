@@ -324,10 +324,10 @@ public final class SeedSolver {
     public static String notEnough(List<Clue> clues) {
         int spreads = 0;
         for (Clue c : clues) if (c instanceof Spread s && s.valid()) spreads++;
-        if (spreads < 1) return "Need at least one temple, hut, igloo, village or outpost.";
+        if (spreads < 1) return "need at least one temple, hut, igloo, village or outpost";
         double info = information(clues);
-        if (info < 34) return "Need more structures. Have about " + (int) info + " of the 34 bits needed.";
-        if (searchSize(clues) > (1L << 31)) return "Need another temple, hut, igloo or outpost. They pin down the low bits.";
+        if (info < 34) return "need more structures (have about " + (int) info + " of the 34 bits needed)";
+        if (searchSize(clues) > (1L << 31)) return "need another temple, hut, igloo or outpost (they pin down the low bits)";
         return null;
     }
 

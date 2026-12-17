@@ -1,7 +1,7 @@
 package dev.erebus.client.module.combat.guard;
 
 /**
- * The geometry of Anti Crystal's shield, with no game state, so it can be tested on its own.
+ * The geometry of Crystal Guard's shield, with no game state, so it can be tested on its own.
  *
  * <p>A raised shield (1.21.11 {@code LivingEntity.applyItemBlocking}, {@code BlocksAttacks.DamageReduction}) takes
  * the whole of an explosion when the angle between the holder's horizontal view (from the head yaw, pitch ignored)

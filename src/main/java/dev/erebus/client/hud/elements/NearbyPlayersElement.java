@@ -14,7 +14,7 @@ import java.util.List;
 import java.util.Locale;
 
 public final class NearbyPlayersElement extends TextHudElement {
-    private final NumberSetting max = add(new NumberSetting("Max players", "How many nearby players to show.", 5, 1, 12, 1));
+    private final NumberSetting max = add(new NumberSetting("Max players", "How many players to list.", 5, 1, 12, 1));
     private final BoolSetting health = add(new BoolSetting("Health", true));
     private final BoolSetting distance = add(new BoolSetting("Distance", true));
 
@@ -48,7 +48,7 @@ public final class NearbyPlayersElement extends TextHudElement {
         int limit = Math.min(entries.size(), max.intValue());
         int nameW = 0;
         for (int i = 0; i < limit; i++) nameW = Math.max(nameW, ui.width(entries.get(i).name));
-        out.add(new Line().label("NEARBY · " + entries.size(), ui.theme.dim()));
+        out.add(new Line().add("NEARBY · " + entries.size(), ui.theme.dim()));
         for (int i = 0; i < limit; i++) {
             Entry e = entries.get(i);
             Line line = new Line().add(e.name, ui.theme.text());

@@ -98,12 +98,11 @@ public final class SettingsBuilder {
         });
     }
 
-    /** Uppercase, letterspaced section label with a hairline divider underneath. */
+    /** Uppercase section label with a divider line underneath. */
     public static int section(Container into, String title, int x, int y, int w) {
         into.add(new Drawable(x, y, w, 14, (ui, self, mx, my) -> {
-            ui.textSpaced(title.toUpperCase(java.util.Locale.ROOT), self.x, self.y + 1,
-                    dev.erebus.client.util.Colors.mulAlpha(ui.theme.dim(), 0.85f), 1);
-            ui.rect(self.x, self.y + 12, self.width, 1, dev.erebus.client.util.Colors.mulAlpha(ui.theme.divider(), 0.6f));
+            ui.text(title.toUpperCase(java.util.Locale.ROOT), self.x, self.y + 1, ui.theme.dim());
+            ui.rect(self.x, self.y + 12, self.width, 1, ui.theme.divider());
         }));
         return y + 18;
     }

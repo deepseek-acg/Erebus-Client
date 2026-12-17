@@ -29,6 +29,11 @@ public final class ModulesPage extends Page {
     }
 
     @Override
+    public dev.erebus.client.render.font.Icon icon() {
+        return category == null ? dev.erebus.client.render.font.Icon.SEARCH : category.icon;
+    }
+
+    @Override
     public String label() {
         return category == null ? "Search" : category.label;
     }
@@ -36,8 +41,7 @@ public final class ModulesPage extends Page {
     @Override
     public String badge() {
         if (category == null) return null;
-        // the badge counts the side's own list: the legacy Combat page does not list the modern-only combat modules
-        List<Module> mods = Erebus.modules().byCategory(category, screen.legacy());
+        List<Module> mods = Erebus.modules().byCategory(category);
         if (mods.isEmpty()) return null;
         int on = 0;
         for (Module m : mods) if (m.isEnabled()) on++;
@@ -46,18 +50,16 @@ public final class ModulesPage extends Page {
 
     @Override
     public void build(Container root, int x, int y, int w, int h) {
-        boolean legacy = screen.legacy();
         List<Module> mods = category == null
-                ? Erebus.modules().search(screen.search(), legacy)
-                : Erebus.modules().byCategory(category, legacy);
+                ? Erebus.modules().search(screen.search())
+                : Erebus.modules().byCategory(category);
         if (mods.isEmpty()) {
-            emptyContent(true); // no list means no divider either: the empty state gets the whole content area
             if (category == null) {
                 screen.emptyState(root, x, y, w, h, dev.erebus.client.render.font.Icon.SEARCH, "No results",
-                        "Nothing matches “" + screen.search().trim() + "”" + (legacy ? " on the 1.8 side." : ". Try a module or category name."));
+                        "Nothing matches “" + screen.search().trim() + "”. Try part of a module or category name.");
             } else {
-                screen.emptyState(root, x, y, w, h, category.icon, "No " + category.label + " modules",
-                        "No modules in this category on this side of the client.");
+                screen.emptyState(root, x, y, w, h, category.icon, "No " + category.label + " modules yet",
+                        "Modules you add to this category will be listed here, with their settings on the right.");
             }
             return;
         }
@@ -68,30 +70,21 @@ public final class ModulesPage extends Page {
         if (selected == null || !mods.contains(selected)) selected = mods.get(0);
         if (category != null) DashboardScreen.PICKED.put(id(), selected.name);
 
-        int lx = DashboardScreen.cardX(x);
-        int rowW = DashboardScreen.cardWidth();
-        ScrollPanel list = screen.cardList(root, x, y + 8, h - 14, "modules-list:" + id());
-        int ry = y + 8;
-        // the legacy side lists modules the way the old clients did: a compact line with a dot, no cards or icon tiles
-        int rowH = legacy ? 20 : ListRow.CARD_HEIGHT;
-        int pitch = legacy ? 21 : ListRow.CARD_PITCH;
+        int lx = x + 6;
+        int lw = DashboardScreen.LIST - 12;
+        ScrollPanel list = screen.listPanel(root, lx, y + 6, lw, h - 12).key("modules-list:" + id());
+        int ry = y + 6;
+        dev.erebus.client.gui.widget.Glide glide = list.add(new dev.erebus.client.gui.widget.Glide("list:" + id(), lx, ry, lw, 20));
         for (Module m : mods) {
-            list.add(new ListRow(lx, ry, rowW, rowH, m.name, () -> m == selected, m::isEnabled,
+            if (m == selected) glide.at(ry);
+            list.add(new ListRow(lx, ry, lw, 20, m.name, () -> m == selected, m::isEnabled,
                     () -> {
                         selected = m;
                         screen.rebuild();
-                    }, m::toggle)
-                    .icon(m.category.icon)
-                    .detail(() -> {
-                        // the live status when it has one, otherwise the module's first mode: the settings summary the
-                        // row is meant to show
-                        String summary = m.suffix();
-                        if (summary == null && category == null) summary = m.category.label;
-                        return summary;
-                    })
-                    .warning(m::warning)
+                    }, m::toggle).glided()
+                    .trailing(() -> category == null ? m.category.label : m.keybind.isBound() ? m.keybind.keyName() : m.info())
                     .tooltip(m.description));
-            ry += pitch;
+            ry += 21;
         }
 
         Module m = selected;
@@ -104,16 +97,9 @@ public final class ModulesPage extends Page {
         int px = paneX + 12;
         int pw = pane.width - 24;
         int py = y + 12;
-        py = screen.paneHeader(pane, px, py, pw, m.name,
-                () -> legacy && m.category == Category.COMBAT ? "1.8 combat" : m.category.label, m::isEnabled, m::setEnabled);
+        py = screen.paneHeader(pane, px, py, pw, m.name, () -> m.category.label, m::isEnabled, m::setEnabled);
         py = screen.paragraph(pane, px, py, pw, m.description);
-        if (legacy && category == Category.COMBAT) {
-            // said once on the side's Combat page, above whichever module is picked, so the missing ones are explained
-            py = screen.paragraph(pane, px, py, pw, "Legacy combat: 1.8 servers have no attack cooldown, so every click is "
-                    + "a full hit. Modules that need shields, crystals, anchors or totems are not on this side. Movement, render "
-                    + "and the rest work the same as on the modern side.");
-        }
-        if (m.shownWarning() != null) py = screen.warning(pane, px, py, pw, m.shownWarning());
+        if (m.warning() != null) py = screen.warning(pane, px, py, pw, m.warning());
         if (!m.actions().isEmpty()) {
             int bx = px;
             for (Module.Action a : m.actions()) {
@@ -125,7 +111,7 @@ public final class ModulesPage extends Page {
                 pane.add(new dev.erebus.client.gui.widget.Button(bx, py, bw, 18, a.label(), dev.erebus.client.gui.widget.Button.Style.PRIMARY, () -> {
                     screen.onClose();
                     a.run().run();
-                }));
+                }).icon(dev.erebus.client.render.font.Icon.MAP));
                 bx += bw + 6;
             }
             py += 28;
@@ -136,8 +122,6 @@ public final class ModulesPage extends Page {
         }
         py = SettingsBuilder.section(pane, "Controls", px, py, pw);
         py = SettingsBuilder.row(pane, m.keybind, px, py, pw, DashboardScreen.W, DashboardScreen.H, screen::rebuild) + 8;
-        screen.paragraph(pane, px, py, pw, legacy
-                ? "Tip: right-click a module in the list to turn it on or off. Its settings are here."
-                : "Tip: use a module's switch or right-click its row to turn it on or off.");
+        screen.paragraph(pane, px, py, pw, "Tip: right-click a module in the list to turn it on or off.");
     }
 }

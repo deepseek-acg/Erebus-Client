@@ -1,7 +1,6 @@
 package dev.erebus.client.input;
 
 import com.mojang.blaze3d.platform.InputConstants;
-import dev.erebus.client.mixin.KeyMappingAccess;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -26,36 +25,7 @@ public final class InputSim {
         InputConstants.Key key = KeyBindingHelper.getBoundKeyOf(mapping);
         if (key == null || key.equals(InputConstants.UNKNOWN)) return false;
         KeyMapping.click(key);
-        if (mapping == mc().options.keyAttack) {
-            simulatedAttacks++;
-            attackClicks++;
-        }
         return true;
-    }
-
-    /** Attack clicks simulated input has queued since the client tick began (see {@link #beginTick}). */
-    private static int simulatedAttacks;
-
-    /**
-     * Attack clicks simulated input has queued in all. The per-tick count above is only right for a module that ticks
-     * after the one that clicked; a module that ticks before it reads this and compares with the count it saw last tick.
-     */
-    private static int attackClicks;
-
-    /** How many attack clicks simulated input has queued in all, from any module or macro. */
-    public static int attackCount() {
-        return attackClicks;
-    }
-
-    /** Starts a client tick: attack clicks simulated from here on are counted, so a module can tell them from the player's own. */
-    public static void beginTick() {
-        simulatedAttacks = 0;
-        notePlayerSlot();
-    }
-
-    /** How many attack clicks a macro or a module has queued since the client tick began. */
-    public static int simulatedAttacks() {
-        return simulatedAttacks;
     }
 
     /** Right mouse button: use the held item on whatever the crosshair is on. */
@@ -63,39 +33,10 @@ public final class InputSim {
         return click(mc().options.keyUse);
     }
 
-    /** Whether a use, attack or hotbar-slot press is queued for this tick and not handled yet. */
-    public static boolean clickOrSlotQueued() {
-        var o = mc().options;
-        if (((KeyMappingAccess) o.keyUse).erebus$clickCount() != 0
-                || ((KeyMappingAccess) o.keyAttack).erebus$clickCount() != 0) return true;
-        for (KeyMapping k : o.keyHotbarSlots) {
-            if (((KeyMappingAccess) k).erebus$clickCount() != 0) return true;
-        }
-        return false;
-    }
-
     /** The slot the simulated input picked last, and how many picks it has made: a module's own swap-back is not the
      * player switching slots. */
     private static int pickedSlot = -1;
     private static int pickCount;
-    /** The last slot the player had herself, not one a module picked for a click or a throw. */
-    private static int playerSlot = -1;
-
-    /** Notes the player's own slot when the current one did not come from a simulated pick. */
-    private static void notePlayerSlot() {
-        int sel = selectedSlot();
-        if (sel >= 0 && sel != pickedSlot) playerSlot = sel;
-    }
-
-    /**
-     * The last hotbar slot the player had herself: what a catch that takes over from another module's picked slot (a
-     * potion or an obsidian pick, say) puts back when it is done.
-     */
-    public static int playerSlot() {
-        notePlayerSlot();
-        int sel = selectedSlot();
-        return playerSlot >= 0 ? playerSlot : sel;
-    }
 
     /**
      * Picks a hotbar slot by pressing its number key. If that key is unbound, selects the slot the way the scroll
@@ -108,38 +49,11 @@ public final class InputSim {
      */
     public static void selectSlot(int slot) {
         if (mc().player == null || mc().screen != null || mc().player.getInventory().getSelectedSlot() == slot) return;
-        notePlayerSlot();
         if (mc().player.hasInfiniteMaterials() || !click(mc().options.keyHotbarSlots[slot])) {
             mc().player.getInventory().setSelectedSlot(slot);
         }
         pickedSlot = slot;
         pickCount++;
-    }
-
-    /**
-     * Turns the hotbar selection to a slot the way the scroll wheel does: at once, between ticks, rather than in the
-     * game's input step the way a number key is. {@code MouseHandler.onScroll} sets the selected slot the moment the
-     * wheel turns, and the game sends the slot itself the next time it checks ({@code ensureHasSentCarriedItem}).
-     *
-     * <p>That timing is the point: a slot picked this way is already in hand for this tick's crosshair pick, which
-     * the game makes before it handles the number keys. Spear Swap uses it to have a spear's reach picked with, then
-     * the weapon's number key in the same input step. Not in a screen, where the wheel scrolls the screen instead.
-     */
-    public static boolean scrollTo(int slot) {
-        if (mc().player == null || mc().screen != null || slot < 0 || slot > 8) return false;
-        if (mc().player.getInventory().getSelectedSlot() == slot) return true;
-        notePlayerSlot();
-        mc().player.getInventory().setSelectedSlot(slot);
-        pickedSlot = slot;
-        pickCount++;
-        return true;
-    }
-
-    /** Whether a hotbar slot's number key is bound, so {@link #selectSlot} presses it rather than scrolling. */
-    public static boolean slotKeyBound(int slot) {
-        if (slot < 0 || slot > 8) return false;
-        InputConstants.Key key = KeyBindingHelper.getBoundKeyOf(mc().options.keyHotbarSlots[slot]);
-        return key != null && !key.equals(InputConstants.UNKNOWN);
     }
 
     /** How many hotbar picks the simulated input has made (see {@link #selectSlot}). */
@@ -201,54 +115,10 @@ public final class InputSim {
      * Presses and lets go of a binding's key through the game's own key or mouse-button handler, so an open screen
      * gets it exactly as if it came from the keyboard or mouse (the inventory's swap-to-offhand and number keys work
      * on the hovered slot). False if the binding has no key.
-     *
-     * <p>The press goes out a sub-tick moment later ({@link Jitter#screen}), after any of this tick's earlier cursor
-     * moves and presses and before the next tick.
      */
     public static boolean pressInScreen(KeyMapping mapping) {
         InputConstants.Key key = KeyBindingHelper.getBoundKeyOf(mapping);
         if (key == null || key.equals(InputConstants.UNKNOWN)) return false;
-        Jitter.screen(() -> {
-            simulating++; // the module's own press: SlotGuard holds back only the player's
-            try {
-                pressNow(key);
-            } finally {
-                simulating--; // a nested press (one that synchronously causes another) must not clear the outer one
-            }
-        });
-        return true;
-    }
-
-    /**
-     * Closes the open screen the way the player would, with the inventory key, or directly when that key is unbound.
-     * The module's screen input still waiting for its sub-tick moment goes out first ({@link Jitter#flush}), so the
-     * screen never closes under a press meant for it, and the screen is shut by the time this returns, so what the
-     * module does next (the slot back, the keys still held) sees it closed.
-     */
-    public static void closeScreen() {
-        Jitter.flush();
-        if (mc().screen == null) return;
-        InputConstants.Key key = KeyBindingHelper.getBoundKeyOf(mc().options.keyInventory);
-        if (key == null || key.equals(InputConstants.UNKNOWN)) {
-            mc().screen.onClose();
-            return;
-        }
-        simulating++;
-        try {
-            pressNow(key);
-        } finally {
-            simulating--;
-        }
-    }
-
-    /** Depth of {@link #pressInScreen}}'s presses being handled right now. */
-    private static int simulating;
-
-    static boolean simulating() {
-        return simulating > 0;
-    }
-
-    private static boolean pressNow(InputConstants.Key key) {
         long window = mc().getWindow().handle();
         if (key.getType() == InputConstants.Type.MOUSE) {
             var mouse = (dev.erebus.client.mixin.MouseHandlerAccess) mc().mouseHandler;
@@ -275,15 +145,9 @@ public final class InputSim {
 
     /**
      * Moves the mouse cursor to a point in GUI coordinates: the real cursor is moved, and the game is told the way a
-     * mouse movement tells it (so the screen sees the new position at once). With a screen open, the move waits for
-     * its sub-tick moment like a key press does.
+     * mouse movement tells it (so the screen sees the new position at once).
      */
     public static void moveCursorGui(double gx, double gy) {
-        // in step with the module's presses: a move given after a press goes out after it, both a sub-tick moment later
-        Jitter.screen(() -> moveCursorNow(gx, gy));
-    }
-
-    private static void moveCursorNow(double gx, double gy) {
         var w = mc().getWindow();
         double x = gx * w.getScreenWidth() / w.getGuiScaledWidth(), y = gy * w.getScreenHeight() / w.getGuiScaledHeight();
         CursorLock.moved(x, y); // a locked cursor follows the module that put it there, not the player

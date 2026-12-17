@@ -15,7 +15,7 @@ public final class WatermarkElement extends TextHudElement {
     private final BoolSetting server = add(new BoolSetting("Server", "Show the server address.", true));
 
     public WatermarkElement() {
-        super("watermark", "Watermark", "Client name, version and server address.", true,
+        super("watermark", "Watermark", "Client name with version and server.", true,
                 HAnchor.LEFT, VAnchor.TOP, 4, 4, false);
     }
 

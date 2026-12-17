@@ -2,7 +2,6 @@ package dev.erebus.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.erebus.client.gui.dashboard.DashboardScreen;
-import dev.erebus.client.input.InputSim;
 import dev.erebus.client.module.Modules;
 import dev.erebus.client.module.world.MapModule;
 import dev.erebus.client.module.PreviewModules;
@@ -21,8 +20,6 @@ public final class ErebusClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         Erebus.hud().registerDefaults();
-        // its chunk listeners go before the modules' own, so a chunk's stamp is already new when they look at a load
-        dev.erebus.client.util.ChunkStamps.init();
         Modules.registerAll(Erebus.modules());
         if (Boolean.getBoolean("erebus.previewModules")) PreviewModules.register(Erebus.modules());
         Erebus.config().load();
@@ -45,28 +42,9 @@ public final class ErebusClient implements ClientModInitializer {
         });
 
         ClientTickEvents.START_CLIENT_TICK.register(mc -> {
-            // a module's inventory input still waiting for its sub-tick moment goes out before anything reads the
-            // inventory again, however few frames there were since the last tick
-            dev.erebus.client.input.Jitter.flush();
-            // from here on, an attack click a macro or a module queues is counted as simulated, not the player's own
-            InputSim.beginTick();
-            // held packets go out on their own if a hold ran out or the world was left
-            dev.erebus.client.input.PacketGate.tick();
-            // a disabled FakeLag steps any delay still in the queue down to zero before it lets go
-            dev.erebus.client.module.combat.FakeLag.tickRetiring();
-            // the tick the terminal's module recordings (crystal rec, anchor rec, ...) stamp their lines with
-            dev.erebus.client.debug.Trace.tick();
-            // the view this tick's movement packet will carry, before any module clicks: the anchor modules' settle reads it
-            dev.erebus.client.input.ViewHistory.record();
-            // a view held for a module that stopped renewing it is let go of here, and one that can't go on is ended
-            dev.erebus.client.input.HeldView.tick();
-            // a restore that couldn't finish when the modern side was opened gets another try on join
-            LegacyMode.settle();
             // the player's own macros first: the modules then see the keys a macro pressed or let go and may
             // override them, instead of a module's key press being undone by a macro later in the tick
             dev.erebus.client.macro.Macros.tick();
-            // auto detect's set switch goes before the modules' tick, so a module turned on runs from this tick
-            dev.erebus.client.sets.ModuleSets.tick();
             Erebus.modules().preTick();
         });
 

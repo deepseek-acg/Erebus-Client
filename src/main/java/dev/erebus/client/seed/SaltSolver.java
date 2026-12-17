@@ -212,11 +212,11 @@ public final class SaltSolver {
         if (pillars && bestU != Double.MAX_VALUE) logN = 32 - a.pillarBits() + bestU;
         else if (pillars) logN = 48 - a.pillarBits();
         else if (bestU != Double.MAX_VALUE) logN = 32 + bestU;
-        else return "Read the End pillars. With each structure type on its own salt, they link the structures to the seed.";
-        if (logN > 33) return "Too many seeds to check. Read the End pillars, or find more of one structure type.";
+        else return "read the End pillars: with each kind of structure on its own salt, they're what ties the structures to the seed";
+        if (logN > 33) return "too many seeds to check: read the End pillars, or find more of one kind of structure";
         double left = logN - a.bits();
-        if (left > 12) return "Find a few more mineshafts, villages, igloos or outposts. They are checked against the seed itself. "
-                + "About " + (int) Math.ceil(left - 12) + " more bits are needed. A mineshaft with its room size gives 13, and an igloo or village gives 2 to 4.";
+        if (left > 12) return "find a few more mineshafts, villages, igloos or outposts (they're checked against the seed itself; about "
+                + (int) Math.ceil(left - 12) + " more bits needed, a mineshaft with its room size gives 13, an igloo or village 2 to 4)";
         return null;
     }
 
@@ -253,7 +253,7 @@ public final class SaltSolver {
             List<Long> left = listed.left();
             if (left == null || left.isEmpty()) continue;
             if (left.size() > MAX_LEFT) return new Outcome(null, null, List.of(), rolls,
-                    left.size() + "+ seeds still fit. Find a few more mineshafts, villages, igloos or outposts.", left.size());
+                    left.size() + "+ seeds still fit; find a few more mineshafts, villages, igloos or outposts.", left.size());
             Long world = null, structure = null;
             if (hashedSeed != 0) {
                 List<SeedSolver.Candidate> cands = new ArrayList<>();
@@ -267,15 +267,15 @@ public final class SaltSolver {
             String msg = null;
             if (structure == null) {
                 if (left.size() == 1) structure = left.get(0);
-                msg = (hashedSeed == 0 ? "The server does not send a hashed seed"
-                        : "None of the " + left.size() + " matching seeds match the server's hashed seed. The server may send a fake one.")
-                        + (left.size() == 1 ? " Only the structure seed (low 48 bits) is known." : " Find a few more structures.");
+                msg = (hashedSeed == 0 ? "The server doesn't send a hashed seed"
+                        : "None of the " + left.size() + " seeds that fit matches the server's hashed seed (it may send a fake one)")
+                        + (left.size() == 1 ? ", so only the structure seed (low 48 bits) is known." : "; find a few more structures.");
             }
             List<Salt> salts = structure == null ? List.of() : salts(structure, groups, cracked);
             return new Outcome(world, structure, salts, rolls, msg, left.size());
         }
         return new Outcome(null, null, List.of(), true, why != null ? why : "No seed fits, even with every structure type on its own salt. "
-                + "Some structures may be wrong, or this server's world generation is not vanilla.", 0);
+                + "Some structures may have been misread, or this server's world generation isn't vanilla.", 0);
     }
 
     private record Listed(List<Long> left, String why) {
@@ -295,14 +295,14 @@ public final class SaltSolver {
         if (pillarLows != null && base != null) n = (long) pillarLows.size() * base.values().length;
         else if (pillarLows != null) n = (long) pillarLows.size() << 16;
         else if (base != null) n = (long) base.values().length << 32;
-        else return new Listed(null, "Not enough yet. Read the End pillars. With each structure type on its own salt, they link the "
+        else return new Listed(null, "Not enough yet: read the End pillars. With each kind of structure on its own salt, they're what ties the "
                 + "structures to the seed.");
-        if (n > MAX_LIST) return new Listed(null, "Not enough yet. Too many seeds to check (2^" + (int) Math.round(Math.log(n) / Math.log(2))
-                + "). Read the End pillars, or find more of one structure type.");
+        if (n > MAX_LIST) return new Listed(null, "Not enough yet: too many seeds to check (2^" + (int) Math.round(Math.log(n) / Math.log(2))
+                + "). Read the End pillars, or find more of one kind of structure.");
         // expected survivors, roughly: not worth listing billions of seeds to be left with thousands
         double bits = a.bits() + others.size() * 16;
-        if (Math.log(n) / Math.log(2) - bits > 14) return new Listed(null, "Not enough yet. Find a few more mineshafts, villages, igloos or "
-                + "outposts. They are checked against the seed itself.");
+        if (Math.log(n) / Math.log(2) - bits > 14) return new Listed(null, "Not enough yet: find a few more mineshafts, villages, igloos or "
+                + "outposts (they're checked against the seed itself).");
 
         List<Long> left = Collections.synchronizedList(new ArrayList<>());
         AtomicLong done = new AtomicLong();
@@ -383,7 +383,7 @@ public final class SaltSolver {
             String note = null;
             Integer salt = null;
             if (found.size() == 1) salt = found.get(0);
-            else if (found.isEmpty()) note = "its finds do not fit any salt with this seed (probably misread)";
+            else if (found.isEmpty()) note = "its finds don't fit any salt with this seed (probably misread)";
             else if (vanillaFits) {
                 salt = g.vanillaSalt(); // with few finds many salts fit; the default is by far the likeliest of them
                 note = "probably the default (only " + c.size() + " found)";

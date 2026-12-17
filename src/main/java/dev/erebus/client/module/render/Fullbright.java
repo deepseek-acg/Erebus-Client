@@ -15,7 +15,7 @@ public final class Fullbright extends Module {
     private static final int MARK = 42;
 
     public Fullbright() {
-        super("Fullbright", "Makes caves, nights and the Nether fully bright with a client-side Night Vision effect.", Category.RENDER);
+        super("Fullbright", "See clearly in the dark: caves, nights and the Nether look fully lit. Client-side only.", Category.RENDER);
     }
 
     @Override

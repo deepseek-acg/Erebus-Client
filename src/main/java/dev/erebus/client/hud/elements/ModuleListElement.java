@@ -17,18 +17,14 @@ import java.util.Map;
 public final class ModuleListElement extends HudElement {
     private static final int LINE_H = 11;
 
-    private final ModeSetting color = add(new ModeSetting("Color", "How the module names are colored.", "Gradient", "Gradient", "Accent", "Rainbow"));
+    private final ModeSetting color = add(new ModeSetting("Color", "How lines are colored.", "Gradient", "Gradient", "Accent", "Rainbow"));
     private final ModeSetting sort = add(ModeSetting.of("Sort", "Width", "Width", "Alphabetical"));
-    private final BoolSetting suffixes = add(new BoolSetting("Suffixes", "Show each module's current mode next to its name.", true));
+    private final BoolSetting suffixes = add(new BoolSetting("Suffixes", "Show each module's mode next to its name.", true));
     private final BoolSetting background = add(new BoolSetting("Background", true));
     private final BoolSetting sideBar = add(new BoolSetting("Side bar", "Colored bar on the outer edge of each line.", true));
     private final BoolSetting animate = add(new BoolSetting("Animate", "Move the gradient over time.", true));
 
-    /** One module's line: its name, its suffix (null for none) and the width of both, measured once. */
-    private record Entry(String name, String suffix, int textWidth) {
-        Entry(Ui ui, String name, String suffix) {
-            this(name, suffix, ui.width(name) + (suffix != null ? ui.width(" " + suffix) : 0));
-        }
+    private record Entry(String name, String suffix) {
     }
 
     /** One line as it's drawn: sliding in from the edge when a module turns on, out when it turns off, gliding up or down when the order changes. */
@@ -45,26 +41,28 @@ public final class ModuleListElement extends HudElement {
     }
 
     private final List<Entry> entries = new ArrayList<>();
-    /** The tick the entries were built on and what they were built with: suffixes only change on a tick. */
-    private long builtTick = -1;
-    private int builtWith;
     private final java.util.Map<String, Line> lines = new java.util.LinkedHashMap<>();
 
     public ModuleListElement() {
-        super("modules", "Module list", "Enabled modules, sorted for a clean edge. Lines slide in and out as modules toggle.", true, HAnchor.RIGHT, VAnchor.TOP, 2, 2);
+        super("modules", "Module list", "Enabled modules, sorted so the list forms a clean edge. They slide in and out as you "
+                + "turn them on and off.", true, HAnchor.RIGHT, VAnchor.TOP, 2, 2);
     }
 
     @Override
     protected int[] measure(Ui ui, boolean preview) {
-        // the modules' suffixes, the sort and the widths only change on a tick (or with these settings): built once
-        // per tick, not every frame
-        int with = java.util.Objects.hash(suffixes.get(), sort.get(), growUp(), preview);
-        long tick = Erebus.hud().ticks();
-        if (tick != builtTick || with != builtWith || preview) {
-            builtTick = tick;
-            builtWith = with;
-            buildEntries(ui, preview);
+        entries.clear();
+        for (Module m : Erebus.modules().enabled()) entries.add(new Entry(m.name, suffixes.get() ? m.suffix() : null));
+        if (entries.isEmpty() && preview) {
+            entries.add(new Entry("Crystal Aura", suffixes.get() ? "Damage" : null));
+            entries.add(new Entry("AutoTotem", null));
+            entries.add(new Entry("Surround", suffixes.get() ? "Teleport" : null));
+            entries.add(new Entry("ElytraFly", suffixes.get() ? "Control" : null));
+            entries.add(new Entry("ESP", suffixes.get() ? "Box" : null));
+            entries.add(new Entry("Sprint", null));
         }
+        if (sort.is("Width")) entries.sort(Comparator.comparingInt((Entry e) -> textWidth(ui, e)).reversed());
+        else entries.sort(Comparator.comparing(Entry::name, String.CASE_INSENSITIVE_ORDER));
+        if (growUp()) java.util.Collections.reverse(entries);
         java.util.Set<String> now = new java.util.HashSet<>();
         int w = 0;
         for (int i = 0; i < entries.size(); i++) {
@@ -74,7 +72,7 @@ public final class ModuleListElement extends HudElement {
             Line l = lines.computeIfAbsent(e.name, k -> new Line(fi * LINE_H));
             l.entry = e;
             l.order = i;
-            l.width = e.textWidth + 6 + (sideBar.get() ? 2 : 0);
+            l.width = textWidth(ui, e) + 6 + (sideBar.get() ? 2 : 0);
             l.in.target(1f);
             l.y.target(i * LINE_H);
             w = Math.max(w, l.width);
@@ -91,20 +89,8 @@ public final class ModuleListElement extends HudElement {
         return new int[]{w, Math.max(1, entries.size()) * LINE_H};
     }
 
-    private void buildEntries(Ui ui, boolean preview) {
-        entries.clear();
-        for (Module m : Erebus.modules().enabled()) entries.add(new Entry(ui, m.name, suffixes.get() ? m.suffix() : null));
-        if (entries.isEmpty() && preview) {
-            entries.add(new Entry(ui, "Crystal Aura", suffixes.get() ? "Damage" : null));
-            entries.add(new Entry(ui, "Auto Totem", null));
-            entries.add(new Entry(ui, "Anti Crystal", null));
-            entries.add(new Entry(ui, "Elytra Fly", suffixes.get() ? "Control" : null));
-            entries.add(new Entry(ui, "Player ESP", suffixes.get() ? "Box" : null));
-            entries.add(new Entry(ui, "Auto Sprint", null));
-        }
-        if (sort.is("Width")) entries.sort(Comparator.comparingInt(Entry::textWidth).reversed());
-        else entries.sort(Comparator.comparing(Entry::name, String.CASE_INSENSITIVE_ORDER));
-        if (growUp()) java.util.Collections.reverse(entries);
+    private int textWidth(Ui ui, Entry e) {
+        return ui.width(e.name) + (e.suffix != null ? ui.width(" " + e.suffix) : 0);
     }
 
     private int lineColor(Ui ui, int index) {
@@ -135,9 +121,9 @@ public final class ModuleListElement extends HudElement {
             int yy = y + Math.round(ly);
             ui.alpha = before * Math.max(0f, Math.min(1f, in));
             int c = lineColor(ui, l.order);
-            if (background.get()) ui.round(lx, yy, lw, LINE_H, 3, ui.theme.hudBackground());
+            if (background.get()) ui.rect(lx, yy, lw, LINE_H, ui.theme.hudBackground());
             int bar = sideBar.get() ? 2 : 0;
-            if (bar > 0) ui.round(right ? lx + lw - bar - 1 : lx + 1, yy + 1, bar, LINE_H - 2, 1, c);
+            if (bar > 0) ui.rect(right ? lx + lw - bar : lx, yy, bar, LINE_H, c);
             int tx = right ? lx + 3 : lx + bar + 3;
             tx += ui.text(e.name, tx, yy + 2, c);
             if (e.suffix != null) ui.text(" " + e.suffix, tx, yy + 2, ui.theme.dim());

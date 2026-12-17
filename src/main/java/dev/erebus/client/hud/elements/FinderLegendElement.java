@@ -3,7 +3,6 @@ package dev.erebus.client.hud.elements;
 import dev.erebus.client.Erebus;
 import dev.erebus.client.gui.Ui;
 import dev.erebus.client.hud.HudElement;
-import dev.erebus.client.hud.HudStyle;
 import dev.erebus.client.module.basefinding.PlayerBlocks;
 import dev.erebus.client.module.basefinding.StashESP;
 import dev.erebus.client.setting.BoolSetting;
@@ -17,13 +16,13 @@ public final class FinderLegendElement extends HudElement {
     private record Row(String label, int color, int count) {
     }
 
-    private final BoolSetting onlyFound = add(new BoolSetting("Only what's found", "Only list find types that are nearby right now.", true));
+    private final BoolSetting onlyFound = add(new BoolSetting("Only what's found", "List only the types that are around right now.", true));
     private final BoolSetting background = add(new BoolSetting("Background", true));
     private final List<Row> rows = new ArrayList<>();
     private static final int LINE = 11;
 
     public FinderLegendElement() {
-        super("legend", "Finder legend", "Color key for Stash ESP and Player Blocks, with current counts.", true,
+        super("legend", "Finder legend", "Colour key for Stash ESP and Player Blocks, with counts.", true,
                 HAnchor.RIGHT, VAnchor.CENTER, 4, 0);
     }
 
@@ -54,7 +53,7 @@ public final class FinderLegendElement extends HudElement {
             rows.add(new Row("Player-placed", PlayerBlocks.PLACED_COLOR, 186));
         }
         if (rows.isEmpty()) rows.add(new Row("Nothing nearby", 0x00000000, -1));
-        int w = HudStyle.labelWidth(ui, "Finder");
+        int w = ui.width("FINDER");
         for (Row r : rows) w = Math.max(w, 12 + ui.width(r.label) + 12 + (r.count >= 0 ? ui.width(String.valueOf(r.count)) : 0));
         int pad = background.get() ? 5 : 1;
         return new int[]{w + pad * 2, (rows.size() + 1) * LINE + pad * 2 - 1};
@@ -63,9 +62,9 @@ public final class FinderLegendElement extends HudElement {
     @Override
     protected void draw(Ui ui, int x, int y, boolean preview) {
         int pad = background.get() ? 5 : 1;
-        if (background.get()) HudStyle.panel(ui, x, y, width, height);
+        if (background.get()) ui.round(x, y, width, height, ui.smallRadius(), ui.theme.hudBackground());
         int ly = y + pad;
-        HudStyle.label(ui, "Finder", x + pad, ly);
+        ui.textShadowed("FINDER", x + pad, ly, ui.theme.dim(), false);
         ly += LINE;
         for (Row r : rows) {
             if (r.count >= 0) ui.round(x + pad, ly + 2, 6, 6, 2, r.color);

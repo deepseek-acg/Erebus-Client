@@ -78,30 +78,27 @@ public final class MapModule extends Module {
     private int orderAt, orderCx = Integer.MIN_VALUE, orderCz, orderR;
 
     public MapModule() {
-        super("Map", "Records every chunk you load on each server and marks structures, bases and stashes. Open the full "
-                + "map with M, or use the Minimap HUD element.", Category.WORLD, true);
+        super("Map", "Records a map of everything you load on each server, with structures, bases and stashes marked. "
+                + "Open it with M; the Minimap HUD element shows it in a corner.", Category.WORLD, true);
         group("Recording");
-        scanSpeed = add(new NumberSetting("Chunks per tick", "Loaded chunks mapped per tick. Higher fills the map faster.",
+        scanSpeed = add(new NumberSetting("Chunks per tick", "How many loaded chunks get (re)mapped each tick. Higher fills the map faster.",
                 6, 1, 30, 1));
 
         group("On the map");
-        showBases = add(new BoolSetting("Bases", "Show bases found by the basefinding modules as gold rings.", true));
-        showStashes = add(new BoolSetting("Stashes", "Show stashes found by the basefinding modules as pink rings.", true));
-        showStorage = add(new BoolSetting("Storage blocks", "Show every chest, shulker, barrel and other container Stash ESP has seen "
-                + "as small dots when zoomed in.", true));
-        showSpawners = add(new BoolSetting("Spawners", "Show mob and trial spawners, such as dungeons, mineshafts and trial "
-                + "chambers, as red diamonds.", true));
-        showStructures = add(new BoolSetting("Structures", "Show structures recognized from their blocks. See the Structures "
-                + "section below.", true));
-        showPlayers = add(new BoolSetting("Players", "Show other players you can see as red dots.", true));
-        showWaypoints = add(new BoolSetting("Waypoints", "Show your waypoints as flags. Add them from the full map.", true));
-        autoExplore = add(new BoolSetting("Auto mark explored", "After a few seconds at a stash, base or structure, mark it explored "
-                + "so it turns gray and stops alerting you.", true));
-        hideExplored = add(new BoolSetting("Hide explored", "Hide explored stashes, bases and structures instead of turning them gray.", false));
+        showBases = add(new BoolSetting("Bases", "Bases the basefinding modules found (gold rings).", true));
+        showStashes = add(new BoolSetting("Stashes", "Stashes the basefinding modules found (pink rings).", true));
+        showStorage = add(new BoolSetting("Storage blocks", "Every chest, shulker, barrel... Stash ESP has seen (small dots, up close).", true));
+        showSpawners = add(new BoolSetting("Spawners", "Mob and trial spawners: dungeons, mineshafts, trial chambers (red diamonds).", true));
+        showStructures = add(new BoolSetting("Structures", "Structures recognised from their blocks (see Structures below).", true));
+        showPlayers = add(new BoolSetting("Players", "Other players you can see (red dots).", true));
+        showWaypoints = add(new BoolSetting("Waypoints", "Your waypoints (flags). Add them from the full map.", true));
+        autoExplore = add(new BoolSetting("Auto mark explored", "After a few seconds at a stash, base or structure, mark it explored: it turns grey "
+                + "on the map and you won't be alerted about it again.", true));
+        hideExplored = add(new BoolSetting("Hide explored", "Hide explored stashes, bases and structures instead of greying them out.", false));
 
         group("Waypoints in the world");
         worldWaypoints = add(new BoolSetting("Show in world", "Show your waypoints in the world with their name and distance.", true));
-        waypointBeams = add(new BoolSetting("Beams", "Draw a vertical beam of light from each waypoint, visible from far away.", true)
+        waypointBeams = add(new BoolSetting("Beams", "A beam of light up from each waypoint, visible from far away.", true)
                 .visibleWhen(() -> this.worldWaypoints.get()));
 
         group("Structures");
@@ -110,28 +107,29 @@ public final class MapModule extends Module {
                 case TrialChamber -> "vaults and trial spawners among 40+ tuff bricks";
                 case AncientCity -> "12+ reinforced deepslate below y=0, 60+ deepslate tiles or bricks, and sculk shriekers, sensors or soul lanterns";
                 case Stronghold -> "the portal room's full ring of 12 end portal frames";
-                case OceanMonument -> "dark prismarine and sea lanterns at y 39-61 within its 58-block square, under water";
-                case DesertPyramid -> "the blue terracotta in the center of its floor, at the exact spot in its chunk";
-                case JungleTemple -> "the lever puzzle's sticky pistons, at the exact spot in its chunk";
-                case SwampHut -> "its cauldron next to the crafting table, at the exact spot in its chunk";
-                case RuinedPortal -> "a match with a ruined portal template (obsidian, bricks and netherrack in place) and no "
-                        + "lit portal";
+                case OceanMonument -> "dark prismarine and sea lanterns only at the monument's height (y 39-61) and within its 58-block "
+                        + "square, under water";
+                case DesertPyramid -> "the blue terracotta in the middle of its floor, at the exact spot in its chunk the game puts it";
+                case JungleTemple -> "the lever puzzle's sticky pistons, at the exact spot in its chunk the game puts them";
+                case SwampHut -> "its cauldron next to the crafting table, at the exact spot in its chunk the game puts them";
+                case RuinedPortal -> "a match with one of the game's ruined portal templates (obsidian, bricks and netherrack in place), "
+                        + "and no lit portal";
                 case Geode -> "budding amethyst with 20+ amethyst, 30+ calcite and 30+ smooth basalt";
                 case Archaeology -> "3+ suspicious sand or gravel close together";
                 case NetherFortress -> "its blaze spawner, or a stretch of its standard bridge (5-wide double deck with walls on both edges)";
-                case Bastion -> "a match with a bastion template";
-                case EndCity -> "a match with an end city template";
+                case Bastion -> "a match with one of the game's bastion templates";
+                case EndCity -> "a match with one of the game's end city templates";
                 case EndGateway -> "the gateway block held in bedrock";
             };
             findStruct.put(st, add(new BoolSetting(st.title, "Find " + st.title.toLowerCase(Locale.ROOT) + "s. Needs " + how
                     + ".", st != Structure.Geode && st != Structure.Archaeology && st != Structure.EndGateway)));
         }
-        announce = add(new BoolSetting("Announce in chat", "Notify when a new structure is found.", true));
+        announce = add(new BoolSetting("Announce in chat", "Say in chat when a new structure is found.", true));
 
         group("Predicted structures");
-        showPredicted = add(new BoolSetting("Show predicted", "Show where structures generate based on the world seed, using the "
-                + "game's generation code, as outlined markers. Needs the seed from singleplayer, Seed Cracker or Known seed. "
-                + "Only accurate for vanilla world generation.", false));
+        showPredicted = add(new BoolSetting("Show predicted", "Show where structures generate, worked out from the world seed with the game's "
+                + "own world generation code (outlined markers). Needs the seed: known in singleplayer, or from Seed Cracker (found, or "
+                + "entered as Known seed). Only right for servers with vanilla world generation settings.", false));
         for (var k : dev.erebus.client.seed.StructurePredictor.Kind.values()) {
             boolean on = switch (k) {
                 case RUINED_PORTAL, SHIPWRECK, OCEAN_RUIN, TRAIL_RUINS, IGLOO -> false;
@@ -140,7 +138,7 @@ public final class MapModule extends Module {
             predictKinds.put(k, add(new BoolSetting(k.label + "s", "Show predicted " + k.label.toLowerCase(Locale.ROOT) + "s.", on)
                     .visibleWhen(showPredicted::get)));
         }
-        addVisuals("Draws a beam and label over each structure found nearby.");
+        addVisuals("A beam and a label over each structure it found nearby.");
         addTagSize();
     }
 
@@ -178,12 +176,12 @@ public final class MapModule extends Module {
                 new Action("Open map", MapModule::openFullMap),
                 new Action("Rescan structures", () -> {
                     rescanStructures();
-                    chat("Scanning loaded chunks for structures again.");
+                    chat("Looking for structures in loaded chunks again.");
                 }),
                 new Action("Forget structures", () -> {
                     int n = MapStore.clearStructures();
                     rescanStructures();
-                    chat("Cleared " + n + " structure markers. Loaded chunks will be scanned again.");
+                    chat("Forgot " + n + " structure markers on this map; loaded chunks are checked again.");
                 }));
     }
 
@@ -633,43 +631,11 @@ public final class MapModule extends Module {
         if (!MapStore.addStructure(mark, st.radius)) return;
         if (announce.get()) {
             double dist = Math.sqrt(mc.player.distanceToSqr(x, mc.player.getY(), z));
-                        chat("Found " + (st.title.matches("^[AEIOU].*") ? "an " : "a ") + st.title + " at " + x + " " + y + " " + z
-                    + " (" + (int) dist + "m away). Marked on your map (M).");
+            chat("Found " + (st.title.matches("^[AEIOU].*") ? "an " : "a ") + st.title + " at " + x + " " + y + " " + z
+                + " (" + (int) dist + "m). It's on your map (M).");
         }
     }
 
-
-    /**
-     * The y a player would stand at on this column: under a roof (the Nether) the first floor below the open space
-     * under it, otherwise the block you'd see from above (looking through glass and the like). Returns
-     * {@link Integer#MIN_VALUE} where the chunk isn't loaded, so a caller can fall back to something sensible.
-     */
-    public static int surfaceY(int x, int z) {
-        if (mc.level == null || !mc.level.hasChunk(x >> 4, z >> 4)) return Integer.MIN_VALUE;
-        int minY = mc.level.getMinY();
-        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
-        if (mc.level.dimensionType().hasCeiling()) {
-            int top = Math.min(minY + mc.level.getHeight() - 1, 126);
-            boolean open = false;
-            for (int y = top; y > minY; y--) {
-                pos.set(x, y, z);
-                if (mc.level.getBlockState(pos).isAir()) {
-                    open = true;
-                } else if (open) {
-                    return y + 1;
-                }
-            }
-            return minY + 1;
-        }
-        int y = mc.level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z) - 1;
-        for (int i = 0; i < 6 && y > minY; i++) {
-            pos.set(x, y, z);
-            BlockState state = mc.level.getBlockState(pos);
-            if (!state.isAir() && (state.getMapColor(mc.level, pos) != MapColor.NONE || !state.getFluidState().isEmpty())) break;
-            y--;
-        }
-        return y + 1;
-    }
 
     private int exploreTick;
     private final Map<MapStore.Mark, Long> nearSince = new HashMap<>();
@@ -690,7 +656,7 @@ public final class MapModule extends Module {
                 MapStore.setExplored(m, true);
                 near.remove(m);
                 String what = st ? m.label() : m.kind().equals("base") ? "this base" : "this stash";
-                chat("Marked " + what + " (" + m.x() + " " + m.z() + ") as explored. It now shows gray on the map.");
+                chat("Marked " + what + " (" + m.x() + " " + m.z() + ") as explored. It's grey on the map now.");
             }
         }
         nearSince.keySet().retainAll(near);
