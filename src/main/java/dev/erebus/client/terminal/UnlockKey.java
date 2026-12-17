@@ -20,7 +20,7 @@ import java.util.Base64;
  */
 final class UnlockKey {
     /** The owner's passphrase hash from {@code tools/UnlockHash.java}. Empty: the hidden modules can't be unlocked. */
-    static final String HASH = "";
+    static final String HASH = "pbkdf2-sha256$600000$QMT0HVoaJgN/CAOf5+A/xg==$6K78p2iyRGe4UV19sQdXquTI4c9daSrsrmAuF3atDxc=";
 
     private static final String SCHEME = "pbkdf2-sha256";
 
