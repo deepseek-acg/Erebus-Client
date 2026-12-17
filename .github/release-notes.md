@@ -2,7 +2,7 @@ Erebus for Minecraft **1.21.11** (Fabric).
 
 **Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11. Requires Fabric Loader 0.20+ and Java 21. Open the dashboard with Right Shift.
 
-### Next
+### New in 0.9.58
 - **Hidden modules need a passphrase.** Block Hit, Hit Flick, FakeLag, KnockbackDelay, Blink and Backtrack no longer open for anyone who types `unlock`: the command now takes the owner's passphrase, and the jar holds only a slow, salted hash of it, so neither reading the source nor trying the command gives them away. A wrong or missing passphrase is answered exactly like a command that doesn't exist, and the passphrase is masked in the terminal and never kept in its history. The owner makes the hash once with `java tools/UnlockHash.java`; until a hash is set, the hidden modules can't be unlocked at all.
 
 ### New in 0.9.57
