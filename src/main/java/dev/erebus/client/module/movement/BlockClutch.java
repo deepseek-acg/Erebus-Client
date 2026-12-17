@@ -343,10 +343,12 @@ public final class BlockClutch extends Module {
      * Whether a knock may be called over because the player is down: once it has lifted them, or a few ticks on when
      * it never did (a ceiling, a knock with no lift). On its own tick they still stand where they were hit, and a
      * knock ended there left the flight to the own-fall rules: a strafe key held through it carried them off the
-     * bridge, and the catch waited for the last moment, or never came with Own falls off.
+     * bridge, and the catch waited for the last moment, or never came with Own falls off. A knock from before a respawn
+     * (which restarts the tick count) is long over.
      */
     private boolean knockSettled(LocalPlayer p) {
-        return knockFlew || p.tickCount - knockAt > 2;
+        int since = p.tickCount - knockAt;
+        return knockFlew || since < 0 || since > 2;
     }
 
     @Override
@@ -371,6 +373,8 @@ public final class BlockClutch extends Module {
         if (settleSlot >= 0 && mc.player != null && InputSim.selectedSlot() == settleOurSlot && mc.screen == null) {
             InputSim.scrollTo(settleSlot);
         }
+        // a view still waiting to settle goes back now too, as Look back always did when the module was turned off
+        if (settleLook && mc.player != null) MouseSim.returnTo(settleYaw, settlePitch, profile(), 0);
         clearSettle();
         restoreAttackKey();
         if (heldBack || pushBack) {
