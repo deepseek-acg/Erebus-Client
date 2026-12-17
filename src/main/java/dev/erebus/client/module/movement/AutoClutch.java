@@ -90,10 +90,12 @@ import java.util.concurrent.ThreadLocalRandom;
  * (visible, as it must be), and a use click when the crosshair is on the block. Afterwards it picks the water back up,
  * goes back to your slot and turns the view back.
  *
- * <p>A fall you are still fighting is left to you ({@link DiveHold}): with Leave attacks on, a mace or a spear in the
- * hotbar, with an opponent close in front of the crosshair, holds the clutch off, and so does an attack click with
- * someone under it. A swing that hits nothing is a miss and hands the fall back at once, so a missed
- * dive still gets saved; a plan that has already begun is given back to your aim.
+ * <p>A dive is left to you ({@link DiveHold}): with Leave attacks on and a mace or a spear in the hotbar, an opponent
+ * close in front of the crosshair holds the clutch off, and so does an attack click with someone under it. A swing
+ * that hits nothing is a miss and hands the fall back at once, so a missed dive still gets saved; a plan that has
+ * already begun is given back to your aim. Without a mace or a spear no hit can save the fall, so a sword or axe
+ * fight never holds it off, and a fall a hit knocked you into is not a dive either: it is saved unless the mace is in
+ * your hand.
  *
  * <p>Two things change the fall the server counts without the client hearing of it, and both are followed here:
  * <ul>
@@ -183,6 +185,12 @@ public final class AutoClutch extends Module {
     /** The attack clicks seen so far: the player's own, and those a module made for them. */
     private int seenAttacks;
     private int seenClicks;
+    /** The player's tick count at the last damage from something (an attacker, a shot, a blast): -1 for none. */
+    private int hitAt = -1;
+    /** This fall was started or changed by a hit's knockback: it is not a dive, so Leave attacks does not hold it. */
+    private boolean knockedFall;
+    /** Ticks after a hit's damage that the motion the server sends counts as its knockback. */
+    private static final int HIT_WINDOW = 15;
 
     private final NumberSetting minDamage;
     private final BoolSetting lethal;
@@ -241,9 +249,10 @@ public final class AutoClutch extends Module {
         maceDives = add(new BoolSetting("Leave mace dives", "Skip falls while a mace smash is still possible: a mace in hand "
                 + "over another player, or Auto Mace ready to hit from your hotbar. The clutch returns once the chance is gone "
                 + "and there is still time.", true));
-        leaveAttacks = add(new BoolSetting("Leave attacks", "Skip falls while you are going for a hit: a mace or spear aimed "
-                + "at someone, attack held on them, or a click with them under your crosshair. A missed swing hands the fall "
-                + "back to the clutch.", true));
+        leaveAttacks = add(new BoolSetting("Leave attacks", "Skip falls while you are diving for a hit with a mace or "
+                + "spear in your hotbar: aimed at someone, attack held on them, or a click with them under your "
+                + "crosshair. A missed swing hands the fall back to the clutch. Sword and axe fights are never "
+                + "skipped, and neither is a fall a hit knocked you into, unless the mace is in your hand.", true));
 
         group("Resources");
         water = add(new BoolSetting("Water bucket", "Place water where you land, except where water evaporates, like the "
@@ -275,6 +284,8 @@ public final class AutoClutch extends Module {
     @Override
     protected void onEnable() {
         reset();
+        hitAt = -1;
+        knockedFall = false;
         fallOffset = 0;
         impactY = Double.NaN;
         diveHold = DiveHold.Hold.NONE;
@@ -307,8 +318,22 @@ public final class AutoClutch extends Module {
         AutoClutch m = instance;
         LocalPlayer p = mc.player;
         if (m == null || !m.isEnabled() || p == null) return;
+        int since = p.tickCount - m.hitAt;
+        if (m.hitAt >= 0 && since >= 0 && since <= HIT_WINDOW) m.knockedFall = true;
         if (Math.abs(movement.y - 0.01) < 0.004 && p.getMainHandItem().is(Items.MACE) && p.fallDistance > 1.5) {
             m.fallOffset = p.fallDistance;
+        }
+    }
+
+    /**
+     * The player took damage. Only damage from something (an attacker, an arrow, a blast) makes the motion the server
+     * sends after it a knock: it sends one after fall damage too.
+     */
+    public static void hurt(net.minecraft.world.damagesource.DamageSource source) {
+        AutoClutch m = instance;
+        if (m == null || !m.isEnabled() || mc.player == null || source == null) return;
+        if (source.getEntity() != null || source.getDirectEntity() != null || source.getSourcePosition() != null) {
+            m.hitAt = mc.player.tickCount;
         }
     }
 
@@ -320,6 +345,9 @@ public final class AutoClutch extends Module {
     public static void exploded(ClientboundExplodePacket packet) {
         AutoClutch m = instance;
         if (m == null || !m.isEnabled() || mc.player == null || packet.playerKnockback().isEmpty()) return;
+        // a blast that hurt you (a crystal, an anchor) sends its damage first: its push is a knock, not a dive
+        int since = mc.player.tickCount - m.hitAt;
+        if (m.hitAt >= 0 && since >= 0 && since <= HIT_WINDOW) m.knockedFall = true;
         if (packet.explosionSound().value() != SoundEvents.WIND_CHARGE_BURST.value()) return;
         double y = mc.player.getY();
         int back = Math.min(m.recentY.length, m.pingTicks() + 2);
@@ -667,8 +695,14 @@ public final class AutoClutch extends Module {
         // so a click just before take-off is not counted again in the air
         boolean inView = !down && opponentAhead(p);
         boolean hit = inView || clicked && !down && aimed(p);
-        diveHold = DiveHold.next(diveHold, !down, inView, clicked, hit, !down && armedForAFight(p));
-        attacking = leaveAttacks.get() && !down
+        boolean armed = armedForAFight(p);
+        diveHold = DiveHold.next(diveHold, !down, inView, clicked, hit, !down && armed);
+        if (down) knockedFall = false;
+        // Only a dive is left alone: a mace or a spear in the hotbar is the only way a hit saves the fall the clutch
+        // would. A fight with a sword or an axe kept the attack key down and the crosshair on the opponent, and a
+        // knock off a ledge in that fight was never saved. A knock also ends the hold, unless the mace is in hand: the
+        // hit threw you off, it is not a dive you chose
+        attacking = leaveAttacks.get() && !down && armed && (!knockedFall || p.getMainHandItem().is(Items.MACE))
                 && DiveHold.attacking(diveHold, mc.options.keyAttack.isDown(), inView);
     }
 

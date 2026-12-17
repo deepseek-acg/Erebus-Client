@@ -43,6 +43,9 @@ public final class SilentAuraMath {
     /** Whether an angle is inside a full cone of {@code maxAngle} degrees (half of it each side of the view). */
     public static boolean inCone(double angle, double maxAngle) {
         double cone = Math.max(1, Math.min(360, maxAngle));
+        // a full circle takes everyone: a target straight behind is 180 degrees away give or take float rounding, and
+        // 180.0001 must not fall outside a 360 degree cone
+        if (cone >= 360) return true;
         return angle <= cone / 2.0;
     }
 

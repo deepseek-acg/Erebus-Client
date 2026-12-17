@@ -32,7 +32,8 @@ class SilentAuraMathTest {
         assertTrue(SilentAuraMath.inCone(60, 120));
         assertFalse(SilentAuraMath.inCone(61, 120));
         assertTrue(SilentAuraMath.inCone(180, 360));
-        assertFalse(SilentAuraMath.inCone(181, 360));
+        assertTrue(SilentAuraMath.inCone(180.0001, 360)); // straight behind, after float rounding
+        assertFalse(SilentAuraMath.inCone(121, 240));
     }
 
     @Test

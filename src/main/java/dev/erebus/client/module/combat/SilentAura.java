@@ -1,5 +1,6 @@
 package dev.erebus.client.module.combat;
 
+import dev.erebus.client.module.combat.teams.Teams;
 import dev.erebus.client.Erebus;
 import dev.erebus.client.LegacyMode;
 import dev.erebus.client.input.HeldView;
@@ -44,29 +45,35 @@ import java.util.Locale;
 import java.util.concurrent.ThreadLocalRandom;
 
 /**
- * Aims and clicks for you while your own view stays where you look.
+ * Aims and clicks for you while your own view stays where you look: a 360 degree aim assist, a triggerbot and an
+ * autoclicker in one, behind a held view.
  *
  * <p>The turn is real simulated mouse movement ({@link MouseSim}) and the camera is held with {@link HeldView}: the
  * server receives the same rotation packets any mouse turn would send, while your screen keeps the view you had. The
  * click is the game's own attack key ({@link InputSim}), so its crosshair pick, reach, cooldown, crit and packets are
  * all the vanilla ones. Nothing here writes a rotation or sends a packet.
  *
- * <p>Targets are picked inside a cone around the view you actually see (the held view when it is engaged), filtered
- * by the Target settings and the item list. The aura keeps a target while it stays valid, with a small score bonus so
- * two close candidates do not make it flicker. Aim speed is a smooth MouseSim profile; the aim point drifts a little
- * inside the hitbox so the turn is not mechanical, but never leaves it. A click waits until the turn has settled and
- * the game's own crosshair raycast is on the target.
+ * <p>Targets are picked inside a cone around the view you actually see (the held view when it is engaged), filtered by
+ * the Target settings and the item list. The cone is a full circle by default, so an opponent behind you is turned to
+ * as readily as one in front, and the search reaches Extra swing distance past your reach so that turn is done by the
+ * time they step into it. A moving target is led by its movement relative to yours (Prediction), the lead kept on the
+ * hitbox they have now, since that is what the attack raycast checks. The aura keeps a target while it stays valid,
+ * with a small score bonus so two close candidates do not make it flicker. Aim speed is a smooth MouseSim profile; the
+ * aim point drifts a little inside the hitbox so the turn is not mechanical, but never leaves it. A click waits until
+ * the turn has settled and the game's own crosshair raycast is on the target.
  *
- * <p>CPS mode clicks on a jittered rhythm from the Attacks per second range and integrates with Block Hit: its chance
- * is rolled before the click. Trigger mode waits for the attack bar and Extra delay, Mouse over delay, Select first
- * hit, Air crits and Shield check, and can roll a deliberate miss or an early hit. A valid mace smash bypasses the
- * cooldown and Extra delay. In both modes, when the target is under the crosshair and a click is due, Hit Flick gets
- * the first chance to take the click; while it flicks, the held view is kept so the flick stays silent.
+ * <p>Click mode Auto is the triggerbot on the modern side and the autoclicker on the legacy side, where there is no
+ * cooldown to wait for. CPS mode clicks on a jittered rhythm from the Attacks per second range and integrates with
+ * Block Hit: its chance is rolled before the click. Trigger mode waits for the attack bar and Extra delay, Mouse over
+ * delay, Select first hit, Air crits and Shield check, and can roll a deliberate miss or an early hit. A valid mace
+ * smash bypasses the cooldown and Extra delay. In both modes, when the target is under the crosshair and a click is
+ * due, Hit Flick gets the first chance to take the click; while it flicks, the held view is kept so the flick stays
+ * silent.
  *
  * <p>Hands are claimed only for the tick a click is queued, then released at the end of the tick: defensive modules
  * that run earlier (Shield Breaker, Auto Shield, Auto Mace) keep their priority, and the click modules that run later
  * see the lock and do not send a second swing. While only aiming, another module's lock or camera turn makes the aura
- * pause and give the view back. No in-game test rig was available for this module.
+ * pause and give the view back.
  */
 public final class SilentAura extends Module {
     private static SilentAura instance;
@@ -95,6 +102,7 @@ public final class SilentAura extends Module {
     private final ModeSetting targetMode;
     private final ModeSetting targetArea;
     private final NumberSetting extraSwingDistance;
+    private final NumberSetting prediction;
 
     private final ModeSetting clickMode;
     private final RangeSetting attacksPerSecond;
@@ -169,8 +177,9 @@ public final class SilentAura extends Module {
     private long breakDelayNanos;
 
     public SilentAura() {
-        super("Silent Aura", "Aims and clicks for you without moving your view. Silent aim, CPS or trigger clicks, "
-                + "target filters and optional Block Hit and Hit Flick integration.", Category.COMBAT);
+        super("Silent Aura", "A 360 degree aim assist, triggerbot and autoclicker that never moves your view: it turns "
+                + "to opponents on any side, clicks when the crosshair is on them, and leaves your screen where you "
+                + "look. Optional Block Hit and Hit Flick integration.", Category.COMBAT);
 
         group("Targets");
         players = add(new BoolSetting("Players", "Target other players.", true));
@@ -180,7 +189,9 @@ public final class SilentAura extends Module {
         ignoreNaked = add(new BoolSetting("Ignore naked", "Skip players wearing no armor.", false));
         ignoreWalls = add(new BoolSetting("Ignore behind walls", "Only target opponents you can see.", true));
         friends = add(new TextSetting("Friends", "Player names to never target, separated by commas.", "", 256).personal());
-        ignoreTeam = add(new BoolSetting("Ignore teammates", "Skip players on your scoreboard team.", true));
+        ignoreTeam = add(new BoolSetting("Ignore teammates", "Skip teammates, as recognized under "
+                + "Teams on the Client page: a shared leather dye, a matching trimmed set or a scoreboard team.",
+                true));
         ignoreCreative = add(new BoolSetting("Ignore creative", "Skip players in creative mode.", true));
         ignoreBots = add(new BoolSetting("Ignore bots", "Skip players not shown in the tab list, such as NPCs and bots.", true));
 
@@ -188,44 +199,51 @@ public final class SilentAura extends Module {
         aimSpeed = add(new NumberSetting("Aim speed", "How fast the silent turn follows a target, from 1 (slow) to 10 "
                 + "(quick).", 7, 1, 10, 1));
         maxAngle = add(new NumberSetting("Max angle", "Full cone around your real crosshair view in which targets are "
-                + "considered. A target must be within half of it from the view.", 120, 1, 360, 1).unit("°"));
+                + "considered. A target must be within half of it from the view. 360 covers every direction, behind "
+                + "you included.", 360, 1, 360, 1).unit("°"));
         targetMode = add(new ModeSetting("Target mode", "How to choose between several valid targets.",
                 "Distance", "Distance", "Yaw", "Armor", "Threat", "Health"));
         targetArea = add(new ModeSetting("Target area", "Where on the target's hitbox to aim.",
                 "Center", "Center", "Closest"));
         extraSwingDistance = add(new NumberSetting("Extra swing distance", "Start tracking a target this far beyond "
-                + "your real attack reach. Clicks still only go out when the crosshair raycast is on them in reach.",
-                1.0, 0, 3, 0.1).unit(" blocks"));
+                + "your real attack reach, so a turn toward someone behind you is done by the time they are in reach. "
+                + "Clicks still only go out when the crosshair raycast is on them in reach.",
+                2.0, 0, 3, 0.1).unit(" blocks"));
+        prediction = add(new NumberSetting("Prediction", "Lead a moving target by this many ticks of its movement "
+                + "relative to yours, so the aim stays on a strafing opponent instead of trailing behind.",
+                1.0, 0, 4, 0.5).unit(" ticks"));
 
         group("Clicking");
-        clickMode = add(new ModeSetting("Click mode", "CPS clicks on a rhythm; Trigger waits for the attack cooldown "
-                + "and the Trigger settings.", "CPS", "CPS", "Trigger"));
-        attacksPerSecond = add(new RangeSetting("Attacks per second", "CPS mode's click speed range.",
-                8, 12, 1, 20, 0.5).unit(" APS").visibleWhen(() -> clickMode.is("CPS")));
+        clickMode = add(new ModeSetting("Click mode", "When to click while the crosshair is on the target. Trigger "
+                + "(a triggerbot) waits for the attack cooldown and the Trigger settings; CPS (an autoclicker) clicks "
+                + "on a rhythm from Attacks per second. Auto uses Trigger on the modern side and CPS on the legacy "
+                + "(1.8) side, where there is no cooldown to wait for.", "Auto", "Auto", "Trigger", "CPS"));
+        attacksPerSecond = add(new RangeSetting("Attacks per second", "CPS clicking's speed range: CPS mode, and Auto "
+                + "on the legacy side.", 8, 12, 1, 20, 0.5).unit(" APS").visibleWhen(() -> !clickMode.is("Trigger")));
 
         // Created before the Trigger group so Ignore activation click can point at it; added under Activation below.
         requireMouseDown = new BoolSetting("Require mouse down", "Only work while you physically hold attack.", false);
 
         group("Trigger");
         extraDelay = add(new NumberSetting("Extra delay", "Wait after the attack bar is full. Negative values click "
-                + "before it is full.", 0, -200, 500, 10).unit(" ms").visibleWhen(() -> clickMode.is("Trigger")));
+                + "before it is full.", 0, -200, 500, 10).unit(" ms").visibleWhen(() -> !clickMode.is("CPS")));
         mouseOverDelay = add(new NumberSetting("Mouse over delay", "How long the crosshair must stay on the target "
-                + "before Trigger clicks.", 0, 0, 1000, 10).unit(" ms").visibleWhen(() -> clickMode.is("Trigger")));
+                + "before Trigger clicks.", 0, 0, 1000, 10).unit(" ms").visibleWhen(() -> !clickMode.is("CPS")));
         selectFirstHit = add(new BoolSetting("Select first hit", "Wait until the target has hit you before attacking "
-                + "them.", false).visibleWhen(() -> clickMode.is("Trigger")));
+                + "them.", false).visibleWhen(() -> !clickMode.is("CPS")));
         ignoreActivationClick = add(new BoolSetting("Ignore activation click", "Hold back the first manual click that "
                 + "activates the aura, unless the target is already under the crosshair and the attack is ready.",
-                false).visibleWhen(() -> clickMode.is("Trigger") && requireMouseDown.get()));
+                false).visibleWhen(() -> !clickMode.is("CPS") && requireMouseDown.get()));
         airCrits = add(new BoolSetting("Air crits", "While airborne, only click when the hit would be a critical hit.",
-                false).visibleWhen(() -> clickMode.is("Trigger")));
+                false).visibleWhen(() -> !clickMode.is("CPS")));
         shieldCheck = add(new BoolSetting("Shield check", "Do not attack players who are actively shielding, unless "
                 + "Shield Breaker or a stun slam can take the shield down first.", false)
-                .visibleWhen(() -> clickMode.is("Trigger")));
+                .visibleWhen(() -> !clickMode.is("CPS")));
         targetMissChance = add(new NumberSetting("Target miss chance", "Chance to swing at air while the cooldown is "
                 + "ready but the target is not under the crosshair.", 0, 0, 100, 1).unit("%")
-                .visibleWhen(() -> clickMode.is("Trigger")));
+                .visibleWhen(() -> !clickMode.is("CPS")));
         earlyHitChance = add(new NumberSetting("Early hit chance", "Chance to click before the attack bar is full.",
-                0, 0, 100, 1).unit("%").visibleWhen(() -> clickMode.is("Trigger")));
+                0, 0, 100, 1).unit("%").visibleWhen(() -> !clickMode.is("CPS")));
 
         group("Blocks");
         breakBlocks = add(new BoolSetting("Break blocks", "Pause the aura while you break a block, so the silent turn "
@@ -268,7 +286,7 @@ public final class SilentAura extends Module {
      */
     public static boolean suppressesManualAttack(HitResult hit) {
         SilentAura m = instance;
-        if (m == null || !m.isEnabled() || !m.clickMode.is("Trigger") || !m.requireMouseDown.get()
+        if (m == null || !m.isEnabled() || m.cps() || !m.requireMouseDown.get()
                 || !m.ignoreActivationClick.get()) return false;
         if (!m.activationPending) return false;
         m.activationPending = false;
@@ -477,7 +495,7 @@ public final class SilentAura extends Module {
             return;
         }
 
-        if (clickMode.is("CPS")) {
+        if (cps()) {
             if (!hovered) {
                 why = "off target";
                 return;
@@ -548,7 +566,7 @@ public final class SilentAura extends Module {
         if (le instanceof Player p) {
             if (!players.get()) return false;
             if (Targets.named(friends.get(), p)) return false;
-            if (ignoreTeam.get() && mc.player.isAlliedTo(p)) return false;
+            if (ignoreTeam.get() && Teams.mate(p)) return false;
             if (ignoreCreative.get() && p.isCreative()) return false;
             if (ignoreBots.get() && mc.getConnection() != null && mc.getConnection().getPlayerInfo(p.getUUID()) == null) return false;
         } else if (le instanceof Enemy) {
@@ -675,7 +693,17 @@ public final class SilentAura extends Module {
         Vec3 right = look.cross(new Vec3(0, 1, 0));
         right = right.lengthSqr() < 1e-6 ? new Vec3(1, 0, 0) : right.normalize();
         point = point.add(right.scale(driftX * halfWidth * 0.18)).add(0, driftY * height * 0.10, 0);
-        return clamp(point, inner);
+        point = clamp(point, inner);
+        double ticks = prediction.get();
+        if (ticks > 0) {
+            // lead by their movement relative to yours (strafing with them cancels out), but keep the point on the
+            // hitbox they have now: the attack raycast checks where they are, not where they are going
+            Vec3 rel = new Vec3((t.getX() - t.xo) - (mc.player.getX() - mc.player.xo),
+                    ((t.getY() - t.yo) - (mc.player.getY() - mc.player.yo)) * 0.5,
+                    (t.getZ() - t.zo) - (mc.player.getZ() - mc.player.zo));
+            point = clamp(point.add(rel.scale(ticks)), box.deflate(halfWidth * 0.05, height * 0.03, halfWidth * 0.05));
+        }
+        return point;
     }
 
     private static Vec3 clamp(Vec3 p, AABB box) {
@@ -692,6 +720,14 @@ public final class SilentAura extends Module {
     // =====================================================================================================
     // Clicking
     // =====================================================================================================
+
+    /**
+     * Whether clicks follow the CPS rhythm (autoclicker) rather than the attack cooldown (triggerbot). Auto picks CPS
+     * on the legacy side only, where the cooldown does not exist and a held swing rhythm is how hits land.
+     */
+    private boolean cps() {
+        return clickMode.is("CPS") || clickMode.is("Auto") && LegacyMode.active();
+    }
 
     private boolean cpsDue(long now) {
         if (nextClick == 0) return true;
@@ -905,7 +941,7 @@ public final class SilentAura extends Module {
         boolean down = InputSim.heldPhysically(mc.options.keyAttack);
         boolean pressed = down && !attackWasDown;
         attackWasDown = down;
-        if (pressed && clickMode.is("Trigger") && requireMouseDown.get() && ignoreActivationClick.get()) {
+        if (pressed && !cps() && requireMouseDown.get() && ignoreActivationClick.get()) {
             activationPending = true;
             activationTick = ticks;
         }

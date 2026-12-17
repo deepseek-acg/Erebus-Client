@@ -1,5 +1,6 @@
 package dev.erebus.client.module.combat;
 
+import dev.erebus.client.module.combat.teams.Teams;
 import dev.erebus.client.input.Crosshair;
 import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
@@ -141,7 +142,9 @@ public final class HitFlick extends Module {
         ignoreNaked = add(new BoolSetting("Ignore naked", "Skip targets wearing no armor.", false));
         ignoreWalls = add(new BoolSetting("Ignore behind walls", "Skip targets you cannot see.", true));
         friends = add(new TextSetting("Friends", "Player names to never flick for, separated by commas.", "", 256).personal());
-        ignoreTeam = add(new BoolSetting("Ignore teammates", "Skip players on your scoreboard team.", true));
+        ignoreTeam = add(new BoolSetting("Ignore teammates", "Skip teammates, as recognized under "
+                + "Teams on the Client page: a shared leather dye, a matching trimmed set or a scoreboard team.",
+                true));
         ignoreCreative = add(new BoolSetting("Ignore creative", "Skip players in creative mode.", true));
         ignoreBots = add(new BoolSetting("Ignore bots", "Skip players not shown in the tab list, such as NPCs and bots.", true));
 
@@ -558,7 +561,7 @@ public final class HitFlick extends Module {
         if (le instanceof Player p) {
             if (!players.get()) return false;
             if (Targets.named(friends.get(), p)) return false;
-            if (ignoreTeam.get() && mc.player.isAlliedTo(p)) return false;
+            if (ignoreTeam.get() && Teams.mate(p)) return false;
             if (ignoreCreative.get() && p.isCreative()) return false;
             if (ignoreBots.get() && mc.getConnection() != null && mc.getConnection().getPlayerInfo(p.getUUID()) == null) {
                 return false;

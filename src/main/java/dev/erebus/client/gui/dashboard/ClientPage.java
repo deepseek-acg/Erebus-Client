@@ -98,6 +98,14 @@ public final class ClientPage extends Page {
         py = screen.paragraph(pane, px, py + 2, pw, "Module messages appear as notifications and stay on the Messages page, "
                 + "with buttons to copy coordinates or a seed.");
 
+        py = SettingsBuilder.section(pane, "Teams", px, py, pw);
+        py = SettingsBuilder.build(pane, Erebus.client().teamSettings(), px, py, pw, DashboardScreen.W,
+                DashboardScreen.H, screen::rebuild);
+        py = screen.paragraph(pane, px, py + 2, pw, "Who Ignore teammates skips in the combat modules, and who "
+                + "Auto P-Crit and Auto Mace never hit. Leather color comes first: a shared dye on any leather piece "
+                + "makes a teammate, and a different dye an opponent. Armor trims are asked only when one of you "
+                + "wears no dyed leather, and need the whole set trimmed alike.");
+
         py = SettingsBuilder.section(pane, "World tags", px, py, pw);
         py = SettingsBuilder.build(pane, Erebus.client().tagSettings(), px, py, pw, DashboardScreen.W, DashboardScreen.H, screen::rebuild);
         py = screen.paragraph(pane, px, py + 2, pw, "Labels over finds, lit areas, activity, players and waypoints. Modules "

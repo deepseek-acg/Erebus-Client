@@ -1,5 +1,7 @@
 package dev.erebus.client.module.combat;
 
+import dev.erebus.client.module.combat.teams.TeamMath;
+import dev.erebus.client.module.combat.teams.Teams;
 import dev.erebus.client.LegacyMode;
 import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
@@ -153,8 +155,9 @@ public final class TriggerBot extends Module {
         group("Targets");
         mobs = add(new BoolSetting("Target mobs", "Also target hostile mobs.", false));
         friends = add(new TextSetting("Friends", "Player names to never click for, separated by commas.", "", 256).personal());
-        ignoreTeam = add(new BoolSetting("Ignore teammates", "Skip players on your scoreboard team. Name colors are ignored "
-                + "because servers often color names by rank.", true));
+        ignoreTeam = add(new BoolSetting("Ignore teammates", "Skip teammates, as recognized under Teams on "
+                + "the Client page: a shared leather dye, a matching trimmed set or a scoreboard team. Name colors are "
+                + "ignored because servers often color names by rank.", true));
         ignoreInvisible = add(new BoolSetting("Ignore invisible", "Skip invisible players.", false));
         ignoreBots = add(new BoolSetting("Ignore bots", "Skip players not shown in the tab list, such as NPCs and bots.", true));
         ignoreCreative = add(new BoolSetting("Ignore creative", "Skip players in creative mode.", true));
@@ -453,7 +456,7 @@ public final class TriggerBot extends Module {
     public static boolean spared(Player p) {
         TriggerBot bot = instance;
         if (mc.player == null) return false;
-        if (mc.player.isAlliedTo(p)) return true;
+        if (Teams.mate(p)) return true;
         if (bot == null) return false;
         if (Targets.named(bot.friends.get(), p)) return true;
         return false;
@@ -470,7 +473,7 @@ public final class TriggerBot extends Module {
             if (Targets.named(bot.friends.get(), p)) return true;
             if (bot.ignoreCreative.get() && p.isCreative()) return true;
             if (bot.ignoreBots.get() && mc.getConnection() != null && mc.getConnection().getPlayerInfo(p.getUUID()) == null) return true;
-            if (bot.ignoreTeam.get() && mc.player.isAlliedTo(p)) return true;
+            if (bot.ignoreTeam.get() && Teams.mate(p)) return true;
         }
         return bot.ignoreInvisible.get() && le.isInvisibleTo(mc.player);
     }
@@ -614,7 +617,10 @@ public final class TriggerBot extends Module {
         if (Targets.named(friends.get(), p)) return "friend";
         if (ignoreCreative.get() && p.isCreative()) return "creative";
         if (ignoreBots.get() && mc.getConnection() != null && mc.getConnection().getPlayerInfo(p.getUUID()) == null) return "not in tab (bot?)";
-        if (ignoreTeam.get() && mc.player.isAlliedTo(p)) return "teammate";
+        if (ignoreTeam.get()) {
+            TeamMath.Reason team = Teams.reason(p);
+            if (team != TeamMath.Reason.NONE) return "teammate (" + team.text + ")";
+        }
         if (ignoreInvisible.get() && le.isInvisibleTo(mc.player)) return "invisible";
         return "crosshair busy";
     }

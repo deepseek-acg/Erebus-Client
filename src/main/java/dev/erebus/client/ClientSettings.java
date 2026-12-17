@@ -61,6 +61,16 @@ public final class ClientSettings {
             "The second part of a tag, such as distance, counts or time. Near crosshair: only for tags you look at.",
             "Always", "Always", "Near crosshair", "Never");
 
+    // ---- Teams: who Ignore teammates skips in every combat module (see module.combat.teams.Teams)
+    public final BoolSetting teamLeather = new BoolSetting("Leather color",
+            "A player wearing leather armor in a dye color you also wear, on any piece, is a teammate. Checked first: "
+            + "when you both wear dyed leather, a different color means an opponent, whatever their trims.", true);
+    public final BoolSetting teamTrims = new BoolSetting("Armor trims",
+            "A player whose whole armor set has the same trim pattern and trim material as your whole set is a "
+            + "teammate. Used when one of you wears no dyed leather.", true);
+    public final BoolSetting teamScoreboard = new BoolSetting("Scoreboard teams",
+            "A player on your scoreboard team is a teammate, on servers that use teams.", true);
+
     public final BoolSetting messagesInChat = new BoolSetting("Also in chat",
             "Also show client messages in Minecraft chat, visible only to you.", false);
 
@@ -121,6 +131,11 @@ public final class ClientSettings {
         return List.of(timingJitter, jitterSpread);
     }
 
+    /** How teammates are recognized, for every combat module's Ignore teammates. */
+    public List<Setting<?>> teamSettings() {
+        return List.of(teamLeather, teamTrims, teamScoreboard);
+    }
+
     public List<Setting<?>> tagSettings() {
         return List.of(tagSize, tagOpacity, tagShrink, tagCrosshairFade, tagDetails);
     }
@@ -134,6 +149,7 @@ public final class ClientSettings {
         l.addAll(macroSettings());
         l.addAll(shareSettings());
         l.addAll(tagSettings());
+        l.addAll(teamSettings());
         l.add(legacyMode); // which side the client is on, not an interface row: the sidebar's Legacy mode button switches it
         return l;
     }
