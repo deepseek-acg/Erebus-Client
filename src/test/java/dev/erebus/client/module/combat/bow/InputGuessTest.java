@@ -92,4 +92,54 @@ class InputGuessTest {
         assertEquals(0, k.forward());
         assertFalse(k.jump());
     }
+
+    @Test
+    void smallKickWithHurtTimeIsNotKeys() {
+        State s = new State(0, 0, 0, 0, 0, 0, true);
+        Sample a = sample(0, s, false, false, 0);
+        s = FlightModel.step(s, FLAT);
+        Sample b = sample(1, s, false, false, 0);
+        // a +0.1 push alone would read as the A key; only the hurt flag marks it as a knock
+        s = FlightModel.step(s, FLAT, 0.1, 0);
+        Keys k = InputGuess.infer(a, b, sample(2, s, false, false, 10));
+        assertTrue(k.pushed());
+        assertEquals(0, k.strafe());
+    }
+
+    @Test
+    void yawRotatesTheKeys() {
+        // yaw 90 faces -x, so A (left) pushes +z
+        Sample a = new Sample(0, 0, 0, 0, true, 90f, false, false, 0);
+        Sample b = new Sample(1, 0, 0, 0, true, 90f, false, false, 0);
+        Sample c = new Sample(2, 0, 0, 0.1, true, 90f, false, false, 0);
+        Keys k = InputGuess.infer(a, b, c);
+        assertEquals(1, k.strafe());
+        assertEquals(0, k.forward());
+    }
+
+    @Test
+    void sprintJumpIsInferred() {
+        Sample a = sample(0, new State(0, 0, 0, 0, 0, 0, true), true, false, 0);
+        Sample b = sample(1, new State(0, 0, 0, 0, 0, 0, true), true, false, 0);
+        // sprint push 0.13 plus the 0.2 jump boost along the facing
+        Sample c = sample(2, new State(0, 0.42, 0.33, 0, 0.33, 0, false), true, false, 0);
+        Keys k = InputGuess.infer(a, b, c);
+        assertEquals(1, k.forward());
+        assertEquals(0, k.strafe());
+        assertTrue(k.jump());
+        assertFalse(k.pushed());
+    }
+
+    @Test
+    void airborneTickIsInferred() {
+        State s = new State(0, 5, 0, 0, 0, 0, false);
+        Sample a = sample(0, s, false, false, 0);
+        s = FlightModel.step(s, FLAT);
+        Sample b = sample(1, s, false, false, 0);
+        s = FlightModel.step(s, FLAT, 0.1, 0);
+        Keys k = InputGuess.infer(a, b, sample(2, s, false, false, 0));
+        assertEquals(1, k.strafe());
+        assertEquals(0, k.forward());
+        assertFalse(k.pushed());
+    }
 }

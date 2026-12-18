@@ -23,8 +23,8 @@ public final class InputGuess {
     }
 
     /**
-     * The keys held; {@code forward} +1 W / −1 S, {@code strafe} +1 A / −1 D; {@code pushed} when the change is a knock
-     * or a wall, then no direction or jump is reported.
+     * The keys held; {@code forward} +1 W / −1 S, {@code strafe} +1 A / −1 D; {@code pushed} when the change is a
+     * knock or a wall, then no direction or jump is reported.
      */
     public record Keys(int forward, int strafe, boolean jump, boolean sprint, boolean sneak, boolean pushed) {
     }
