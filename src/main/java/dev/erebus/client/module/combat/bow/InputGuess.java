@@ -48,6 +48,7 @@ public final class InputGuess {
         double yaw = Math.toRadians(c.yaw());
         double fx = -Math.sin(yaw), fz = Math.cos(yaw);
 
+        // MotionTrack stores arrivals at rising ticks, so these guards only keep impossible input from dividing by 0
         int nPrev = Math.max(1, b.tick() - a.tick());
         int n = Math.max(1, c.tick() - b.tick());
         // the drag after the a->b move was chosen by where that move started, as FlightModel.step does

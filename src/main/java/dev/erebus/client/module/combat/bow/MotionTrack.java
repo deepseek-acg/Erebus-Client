@@ -27,15 +27,19 @@ public final class MotionTrack {
     private record Arrival(int rawTick, Sample sample) {
     }
 
+    /** A raw gap between arrivals, and how many update intervals it was taken to span. */
+    private record Gap(int ticks, int intervals) {
+    }
+
     private final ArrayDeque<Sample> samples = new ArrayDeque<>();
     /** The last {@link #ARRIVALS} arrivals, newest first. */
     private final ArrayDeque<Arrival> arrivals = new ArrayDeque<>();
     /**
-     * Raw gaps before the last moved arrivals, newest first, as many as an {@link #ARRIVALS} window has. A still
-     * target's samples come {@code BowAim}'s still period apart, not one update interval, and would teach that
-     * period; so only arrivals whose position changed count.
+     * The raw gaps (1 to {@link #MAX_INTERVAL_GAP} ticks) before the last moved arrivals, newest first, as many as an
+     * {@link #ARRIVALS} window has. A still target's samples come {@code BowAim}'s still period apart, not one update
+     * interval, and would teach that period; so only arrivals whose position changed count.
      */
-    private final ArrayDeque<Integer> movedGaps = new ArrayDeque<>();
+    private final ArrayDeque<Gap> movedGaps = new ArrayDeque<>();
 
     /** Records a tick, forgetting the oldest beyond the last 60. */
     private void add(Sample s) {
@@ -77,7 +81,8 @@ public final class MotionTrack {
         int rawGap = s.tick() - prev.rawTick();
         Sample p = prev.sample();
         boolean moved = s.x() != p.x() || s.y() != p.y() || s.z() != p.z();
-        int interval = interval(moved ? rawGap : -1);
+        Gap taught = moved && rawGap >= 1 && rawGap <= MAX_INTERVAL_GAP ? spanned(rawGap) : null;
+        int interval = interval(taught);
         int step = Math.abs(gap - interval) <= 1 ? interval : gap;
         if (step > MAX_FILL) {
             samples.clear();
@@ -97,38 +102,48 @@ public final class MotionTrack {
         }
         add(stored);
         addArrival(s.tick(), stored);
-        if (moved) {
-            movedGaps.addFirst(rawGap);
+        if (taught != null) {
+            movedGaps.addFirst(taught);
             if (movedGaps.size() >= ARRIVALS) movedGaps.removeLast();
         }
         return step;
     }
 
     /**
-     * The update interval in ticks, learned from the raw gaps before the last moved arrivals and {@code newGap} (that
-     * of the arrival being added, -1 when it did not move): the rounded mean of those of at most
-     * {@link #MAX_INTERVAL_GAP} ticks, 2 (vanilla's for players) with none. A mean and not a median, because jitter
-     * alternates: gaps of 3, 1, 3 have the median 3 while the interval is 2, and a late arrival's long gap is always
-     * paid back by the next one's short gap, so the mean over the window stays within a fraction of a tick of the
-     * interval. Longer gaps are pauses, not the interval.
+     * {@code ticks} as a number of update intervals of the interval learned so far, at least one. Two packets landing
+     * in one client tick leave only the second, so a gap of two intervals comes without the short gap that would pay
+     * it back, and counted as one it would stretch the interval. A half-interval tie (3 ticks at 2) is one: a packet
+     * a tick late is jitter, and the next gap pays it back.
      */
-    private int interval(int newGap) {
-        int sum = 0;
-        int count = 0;
-        if (newGap >= 0 && newGap <= MAX_INTERVAL_GAP) {
-            sum += newGap;
-            count++;
+    private Gap spanned(int ticks) {
+        int interval = interval(null);
+        return new Gap(ticks, Math.max(1, (int) Math.ceil((double) ticks / interval - 0.5)));
+    }
+
+    /**
+     * The update interval in ticks, learned from the raw gaps before the last moved arrivals and {@code newGap} (that
+     * of the arrival being added, null when it teaches nothing): their ticks over the intervals they span, rounded,
+     * 2 (vanilla's for players) with none. A sum over the window and not a median, because jitter alternates: gaps
+     * of 3, 1, 3 have the median 3 while the interval is 2, and a late arrival's long gap is always paid back by the
+     * next one's short gap, so the window's ratio stays within a fraction of a tick of the interval. Gaps over
+     * {@link #MAX_INTERVAL_GAP} ticks are pauses, not the interval, and are never stored.
+     */
+    private int interval(Gap newGap) {
+        int ticks = 0;
+        int intervals = 0;
+        int left = ARRIVALS - 1;
+        if (newGap != null) {
+            ticks += newGap.ticks();
+            intervals += newGap.intervals();
+            left--;
         }
-        int seen = 0;
-        for (int gap : movedGaps) {
-            // the window holds ARRIVALS - 1 gaps, and the new one takes a place in it
-            if (newGap >= 0 && ++seen >= ARRIVALS - 1) break;
-            if (gap <= MAX_INTERVAL_GAP) {
-                sum += gap;
-                count++;
-            }
+        for (Gap gap : movedGaps) {
+            if (left-- <= 0) break;
+            ticks += gap.ticks();
+            intervals += gap.intervals();
         }
-        return count == 0 ? DEFAULT_INTERVAL : (int) Math.round((double) sum / count);
+        if (intervals == 0) return DEFAULT_INTERVAL;
+        return Math.max(1, (int) Math.round((double) ticks / intervals));
     }
 
     /** How many arrivals are held, at most {@link #ARRIVALS}. */

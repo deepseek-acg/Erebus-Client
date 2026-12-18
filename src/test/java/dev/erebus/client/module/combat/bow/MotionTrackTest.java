@@ -132,4 +132,16 @@ class MotionTrackTest {
             assertEquals(0.2, m.get(back).x() - m.get(back + 1).x(), 1e-9, "step to " + m.get(back).tick());
         }
     }
+
+    @Test
+    void coalescedPacketDoesNotStretchTheInterval() {
+        // two packets landing in one client tick leave only the second: the raw gaps 4 (true 6 and 8 at tick 8, true
+        // 12 and 14 at tick 14) come without the 0 that would pay them back; 17 is the true 16 arriving late
+        int[] raw = {0, 2, 4, 8, 10, 14, 17, 18, 20, 22};
+        int[] real = {0, 2, 4, 8, 10, 14, 16, 18, 20, 22};
+        MotionTrack m = walk(raw, real);
+        for (int back = 0; back < 5; back++) assertEquals(real[raw.length - 1 - back], m.arrival(back).tick());
+        assertEquals(23, m.size());
+        assertEvenSteps(m);
+    }
 }
