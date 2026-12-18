@@ -1081,8 +1081,14 @@ It never holds the camera, and it steps aside while another module is turning it
   | Strafing A/D (4-12 ticks each way) | 23/80 (29%) | 47/120 (39%) |
   | Stop and go (walk 10-20 ticks, stand 5-15) | 24/80 (30%) | 51/120 (43%) |
   | Hopstrafe (strafing with jump held) | 43/80 (54%) | 43/80 (54%) |
+  | Sneak-bridging sideways over the void | 39/40 (98%) | 39/40 (98%) |
 
-  Hopstrafe is a tie: no worse, not better yet. Results swing by about 5 hits per 40 shots between runs.
+  Results swing by about 5 hits per 40 shots between runs, so the strafing gain is within that noise; stop and
+  go is likely a real gain but not proven, and hopstrafe is a tie. A player standing on a block with blocks in
+  hand is taken to keep bridging level rather than walk off into the void, and a sneaking one stops at the edge
+  as the game makes them. Habits are learned for the 8 nearest players whatever you hold, so swapping from a
+  sword to the bow right before drawing keeps them: bridging still hit 39/40, strafing 13/40 and stop and go
+  14/40 with that swap.
 - **Targets.** Players (and hostile mobs with **Target mobs**) within **Range**, picked by
   crosshair angle, distance or health, kept with **Sticky target** and switched no faster than
   **Switch delay**. Skips **Friends** (a name list), teammates (see [Teams](#teams); name colour isn't
