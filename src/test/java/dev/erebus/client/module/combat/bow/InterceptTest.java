@@ -2,6 +2,7 @@ package dev.erebus.client.module.combat.bow;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -203,5 +204,39 @@ class InterceptTest {
             double[] closed = Intercept.flightPoint(vx, vy, vz, n, Math.pow(ArrowFlight.DRAG, n));
             for (int axis = 0; axis < 3; axis++) assertEquals(stepped[axis], closed[axis], 1e-9, "tick " + n);
         }
+    }
+
+    @Test
+    void lightPathSeedsNothingButStillCounts() {
+        Path main = path("keep", 0.99, 0, 0, 20);
+        // half a block over: inside the inflated box of any shot at the main body, so it is hit along with it
+        Path light = path("switch@3", 0.01, 0.5, 0, 20);
+        List<Path> paths = List.of(main, light);
+        // every candidate but the light path's own aim points is blocked: with no seed of its own, nothing is left
+        Intercept.Blocked onlyLight = (from, to) -> Math.abs(to[0] - 0.5) > 1e-6;
+        assertNull(solve(paths, 0, onlyLight));
+        Result r = solve(paths, 0, OPEN);
+        assertNotNull(r);
+        assertEquals(1.0, r.chance(), 1e-9);
+        assertSame(main, r.best());
+    }
+
+    @Test
+    void lightestPathsStillSeedTheHeaviest() {
+        Path heaviest = path("a", 0.02, -3, 0, 20);
+        List<Path> paths = List.of(heaviest, path("b", 0.01, 0, 0, 20), path("c", 0.01, 3, 0, 20));
+        // only the heaviest path's own aim points are open, and it is under SEED_WEIGHT
+        Result r = solve(paths, 0, (from, to) -> Math.abs(to[0] + 3) > 1e-6);
+        assertNotNull(r);
+        assertSame(heaviest, r.best());
+    }
+
+    @Test
+    void tinyPathsAreNotScored() {
+        Path main = path("keep", 0.996, 0, 0, 20);
+        Result r = solve(List.of(main, path("jump", 0.004, 0.5, 0, 20)), 0, OPEN);
+        assertNotNull(r);
+        // the tiny path is hit too, but under SCORE_WEIGHT it is not scored
+        assertEquals(0.996, r.chance(), 1e-9);
     }
 }

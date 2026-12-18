@@ -6,8 +6,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Picks the aim that hits the most predicted futures. Candidates are the middle and the lower third of each path's
- * body (each found by fixed point on the arrival tick, since the flight time depends on where we aim) plus the
+ * Picks the aim that hits the most predicted futures. Candidates are the middle and the lower third of each likely
+ * path's body (each found by fixed point on the arrival tick, since the flight time depends on where we aim) plus the
  * weight-averaged middle of all paths; a path counts as hit when the simulated arrow's move segments cross its
  * hitbox, inflated by 0.3 as the game does for arrows.
  *
@@ -22,6 +22,10 @@ import java.util.List;
  * to the larger nominal weight (what {@link Result#chance} reports, the weight the unperturbed shot hits), then to
  * the spot nearest the likeliest body.
  * Candidates behind a block are skipped, so a future the arrow cannot reach never decides the aim.
+ *
+ * <p>The work grows with candidates times scored paths, so only paths that matter seed candidates
+ * ({@link #SEED_WEIGHT}) or are scored ({@link #SCORE_WEIGHT}); an unlikely path still counts towards every candidate
+ * that happens to hit it, as long as it is above the scoring floor.
  */
 public final class Intercept {
     private static final double INFLATE = 0.3;
@@ -63,6 +67,18 @@ public final class Intercept {
      */
     private static final int CROSSING_SLACK = 3;
     private static final double EPS = 1e-9;
+    /**
+     * Least weight of a path whose own middle and lower third become candidates. Aiming at a path this unlikely can
+     * gain at most its weight over a candidate that misses it, and the weighted-mean candidate already leans towards
+     * it; the heaviest path always seeds, so a solve never runs out of candidates.
+     */
+    static final double SEED_WEIGHT = 0.03;
+    /**
+     * Least weight of a path that is scored against the candidates. Each skipped path changes a candidate's score
+     * by at most its weight, which only matters between candidates already that close; the heaviest path is always
+     * scored, so a result always has a path to report.
+     */
+    static final double SCORE_WEIGHT = 0.005;
 
     /** True when a block stops the arrow between the two absolute points. */
     public interface Blocked {
@@ -97,6 +113,7 @@ public final class Intercept {
         List<Candidate> candidates = new ArrayList<>();
         double[] spawn = {ex, ey, ez};
         for (Path p : paths) {
+            if (p.weight() < SEED_WEIGHT && p != heaviest) continue;
             for (double fraction : new double[]{0.5, 1.0 / 3}) {
                 Candidate c = fixedPoint(p, fraction, spawn, speed, sx, sy, sz, leadTicks, null);
                 if (c != null) candidates.add(c);
@@ -116,6 +133,7 @@ public final class Intercept {
             int last = lastSegment(c.shot());
             double[][] nominal = flight(velocity(c.shot(), launch), last + 1);
             for (Path p : paths) {
+                if (p.weight() < SCORE_WEIGHT && p != heaviest) continue;
                 if (hits(p, nominal, launch)) {
                     score += p.weight();
                     if (top == null || p.weight() > top.weight()) top = p;
