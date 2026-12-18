@@ -8,19 +8,19 @@ package dev.erebus.client.module.combat.crystal;
  */
 public final class FlightModel {
     /** {@code LivingEntity.DEFAULT_BASE_GRAVITY} (MC LivingEntity.java:169). */
-    static final double GRAVITY = 0.08;
+    public static final double GRAVITY = 0.08;
     /** Vertical drag in the air. */
-    static final double AIR_DRAG_Y = 0.98;
+    public static final double AIR_DRAG_Y = 0.98;
     /** Horizontal drag in the air (friction 1.0 × 0.91). */
-    static final double AIR_DRAG_H = 0.91;
+    public static final double AIR_DRAG_H = 0.91;
     /** Horizontal drag on ordinary ground (block friction 0.6 × 0.91). */
-    static final double GROUND_DRAG_H = 0.6 * 0.91;
+    public static final double GROUND_DRAG_H = 0.6 * 0.91;
     /**
      * The keys' push in the air over the push on ordinary ground: a player's flying speed, 0.02 (0.026 sprinting,
      * MC Player.java:1956), over its speed times {@code 0.216 / friction³}, which is the speed itself on friction 0.6
      * (0.1, 0.13 sprinting; MC LivingEntity.java:2581-2583). A fifth either way.
      */
-    static final double AIR_INPUT = 0.2;
+    public static final double AIR_INPUT = 0.2;
     /**
      * A steady walk's move over its push: with ground drag 0.546 the velocity settles at {@code 0.546/0.454 ≈ 1.2} pushes,
      * and each move is that plus the push.
