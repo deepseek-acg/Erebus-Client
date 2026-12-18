@@ -6,7 +6,8 @@ Date: 2026-12-18. Erebus, Fabric client mod for Minecraft 1.21.11 (package `dev.
 
 The owner and friends are starting their own anarchy Bedwars server: Hypixel Bedwars rules (beds, iron/gold/diamond/
 emerald generators, item and upgrade shops, teams of up to 4, final kills once a bed is gone) with no rules against
-clients. A friend who worked on Spartan is writing the server's anticheat; it will only stop **movement and reach**
+clients. It runs **BedWars1058** (with small changes that alter neither maps nor gameplay) on a **modern server with a
+1.8-combat plugin**: modern movement and projectile physics, 1.8-style combat (no attack cooldown). A friend who worked on Spartan is writing the server's anticheat; it will only stop **movement and reach**
 exploits. The owner wants Erebus to win those games: land bow shots on players who strafe, jump and bridge; never die
 to a fireball or the void when it could be prevented; and know at a glance what every team has and what to do next.
 
@@ -51,6 +52,11 @@ Four pieces, built in this order, each shippable on its own:
 - Existing building blocks to reuse: `AimAssist` + `AimPull` (pull, tuning, visuals), `Trajectory`/`ProjectilePath`
   (projectile flight), `Teams`/`TeamMath` (team by leather armour colour), `PlayerESP`, `BlockClutch`/`AutoClutch`
   (falls, pearls, `InputLock` for the hands), `MouseSim`/`InputSim`, `HeldView`.
+- The server is modern, so modern physics apply (the facts below), with 1.8 combat layered on by a plugin: no
+  attack cooldown, and knockback and hurt windows as the plugin sets them. Players join on modern clients, so a
+  sneaking player's hitbox is 1.5 tall. BedWars1058's own behaviour (its fireball speed, knockback and deflection, the
+  void kill height, scoreboard, chat and generator text) comes from its source, default config and English language
+  file, and is checked on the test server with the public BedWars1058 build.
 - Vanilla facts the design relies on (checked in the 1.21.11 sources):
   - Arrows, pearls and other thrown projectiles add the thrower's known movement (`Projectile.shootFromRotation`:
     x and z always, y only when airborne).
@@ -130,7 +136,8 @@ vertical, no shooter motion).
 ### 2. Fireball Deflect (Combat)
 
 - Watches fireballs (any `AbstractHurtingProjectile` a player can hit) whose path would hit you or land close enough
-  to knock you off.
+  to knock you off. Their flight is modelled as BedWars1058 launches them (its speed and acceleration), not only as
+  vanilla does; if BedWars1058 changes how a hit fireball is deflected, the aim follows its rule.
 - When one will be inside your reach (vanilla entity interaction range, no more) on a coming tick, turns the camera to
   it and clicks to hit it, through `MouseSim` and a real attack click, holding the hands with `InputLock` meanwhile.
 - The look direction at the hit becomes the fireball's new direction, so the turn ends on a line from the fireball
@@ -147,8 +154,8 @@ vertical, no shooter motion).
   eye with your current motion added, vanilla physics, path clear of blocks.
 - Picks the earliest landing; among near-ties prefers your own team's island and ground away from enemy players.
 - Throw: number key to the pearl, camera turn, use click; real input; `InputLock` held during it. Switches back after.
-- **Void kill height:** a setting, with a sensible default and auto-detection where the server makes it visible (left
-  to the builder).
+- **Void kill height:** BedWars1058's (from its arena settings and source) by default, as a setting; auto-detection
+  where the server makes it visible is left to the builder.
 
 ### 4. Bedwars Intel and the analysis sheet
 
@@ -156,8 +163,8 @@ vertical, no shooter motion).
 
 - **Teams and players:** team from the tab list and name colours, and leather armour colour (`Teams`); alive, dead,
   respawning, finally killed.
-- **Beds:** bed state per team from the sidebar scoreboard (Hypixel style: tick when alive, the number of players left
-  once broken, a cross when out) and from chat ("BED DESTRUCTION", "FINAL KILL"); bed positions found by scanning for
+- **Beds:** bed state per team from the sidebar scoreboard (BedWars1058's default English format: a tick when alive,
+  the number of players left once broken, a cross when out) and from its chat messages (bed destruction, final kill); bed positions found by scanning for
   bed blocks in loaded chunks; who broke which bed and when.
 - **Bed defence:** blocks around each known bed, layer by layer outward (wool, wood, end stone, glass, obsidian...),
   with gaps; rescanned when seen and when blocks change.
@@ -171,6 +178,12 @@ vertical, no shooter motion).
 
 **The sheet (in-game screen, opened by a keybind):**
 
+- A normal Minecraft screen (owner's choice): the mouse is free for scrolling and clicking, and movement and combat
+  input stop while it is open, as with the inventory. That lets the information be grouped freely instead of fitting
+  a layout usable mid-fight.
+- Because Fireball Deflect and Anti Void can't turn the camera with a screen open, the sheet closes itself when one of
+  them needs to act (a fireball on its way to you, a fall into the void) so they can (builder's proposal, confirmed in
+  review).
 - Full screen over the game, laid out like a document: your team first, then each team as a section.
 - Per team: colour and name, bed (alive/broken, by whom, when), bed defence as a layer diagram, players (status, armour,
   sword, tools, items, health, last seen and how long ago), upgrades seen, threat level (bar and number), notes.
@@ -187,15 +200,17 @@ vertical, no shooter motion).
 ## Decided by the owner
 
 - Build order: bow aim, fireball deflect, anti void, analysis sheet.
-- Sheet form: in-game full-screen document.
-- Server: Hypixel Bedwars rules, anarchy; custom anticheat for movement and reach only.
+- Sheet form: in-game full-screen document, as a normal screen (input pauses while it is open).
+- Server: BedWars1058 with minor non-gameplay changes, Hypixel Bedwars rules, anarchy; a modern server with a 1.8-combat
+  plugin; custom anticheat for movement and reach only.
 
 ## Left to the builder
 
 - Exact settings names, defaults and dashboard groups; module categories (a Bedwars category is fine).
 - The keybind for the sheet and its visual style (within the client's existing UI look).
 - How many future scenarios and aim candidates the bow aim evaluates per frame, within the frame budget.
-- How the sidebar, tab list and chat formats are parsed (Hypixel formats as the default; tolerant of colour codes).
-- Void kill height default and detection.
-- Test setups on the existing Paper rig: bots that strafe, jump, bridge and throw fireballs; void falls off islands; a
-  mock Bedwars scoreboard and chat for the sheet.
+- How the sidebar, tab list and chat formats are parsed (BedWars1058's default English language file as the default;
+  tolerant of colour codes and small wording changes).
+- Which 1.8-combat plugin stands in for theirs on the test server (e.g. OldCombatMechanics), since they didn't name one.
+- Test setups on the existing Paper rig with the public BedWars1058 build and an arena: bots that strafe, jump, bridge
+  and throw fireballs; void falls off islands; a real game for the sheet.
