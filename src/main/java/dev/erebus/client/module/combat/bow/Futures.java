@@ -9,9 +9,9 @@ import java.util.List;
 /**
  * A handful of weighted guesses of where an opponent's feet will be over the next ticks, each a vanilla roll-out
  * ({@link FlightModel}) of one plausible key story: keep what they hold, reverse the strafe at a likely tick, let go
- * of every key, or jump. The weights come from the learned {@link Habits}, so a target seen for the first time is
- * mostly "keeps going" and a rhythmic strafer is mostly "switches about now". The intercept solver then picks the aim
- * that hits the most weight.
+ * of every key, or jump; stop and jump act at their mean tick over the horizon, not at tick 0. The weights come from
+ * the learned {@link Habits}, so a target seen for the first time is mostly "keeps going" and a rhythmic strafer is
+ * mostly "switches about now". The intercept solver then picks the aim that hits the most weight.
  */
 public final class Futures {
     private static final double WALK = 0.1;
@@ -51,20 +51,20 @@ public final class Futures {
         if (keys.strafe() != 0) {
             for (int k : switchTicks(h, stay, ticks)) {
                 double mass = bucketMass(h, stay, ticks, k);
-                out.add(simulate("switch@" + k, now, yaw, keys, k, false, floor, ticks));
+                out.add(simulate("switch@" + k, now, yaw, keys, k, -1, -1, floor, ticks));
                 raw.add(mass);
             }
         }
 
         double stopW = moving ? keepShare * (1 - Math.pow(1 - h.stopChance(), ticks)) : 0;
-        Path jump = simulate("jump", now, yaw, keys, -1, true, floor, ticks);
+        int jumpAt = meanTick(h.jumpChance(), ticks);
+        Path jump = simulate("jump", now, yaw, keys, -1, jumpAt, -1, floor, ticks);
         double jumpW = jump == null ? 0 : keepShare * (1 - Math.pow(1 - h.jumpChance(), ticks));
         // stop and jump are carved out of what "keep" would have had, so the three stay one story each
-        out.add(simulate("keep", now, yaw, keys, -1, false, floor, ticks));
+        out.add(simulate("keep", now, yaw, keys, -1, -1, -1, floor, ticks));
         raw.add(Math.max(keepShare - stopW - jumpW, 0));
         if (moving) {
-            out.add(simulate("stop", now, yaw, new Keys(0, 0, false, false, keys.sneak(), false), -1, false, floor,
-                    ticks));
+            out.add(simulate("stop", now, yaw, keys, -1, -1, meanTick(h.stopChance(), ticks), floor, ticks));
             raw.add(stopW);
         }
         if (jump != null) {
@@ -121,11 +121,27 @@ public final class Futures {
     }
 
     /**
-     * One roll-out. The strafe is reversed from tick {@code switchAt} (none when negative); with {@code jump} the
-     * first grounded tick takes off, and the result is null when the body never stands in the horizon.
+     * The mean tick of an event with per-tick chance {@code p} that happens somewhere in the horizon: the weight of
+     * the stop and jump paths covers the whole horizon, so they act at its mass-weighted mean tick
+     * (sum k p (1-p)^k / sum p (1-p)^k over k = 0..ticks-1, rounded), not at tick 0.
      */
-    private static Path simulate(String kind, State now, float yaw, Keys keys, int switchAt, boolean jump,
-            FlightModel.Floor floor, int ticks) {
+    private static int meanTick(double p, int ticks) {
+        double sum = 0, weighted = 0;
+        for (int k = 0; k < ticks; k++) {
+            double m = p * Math.pow(1 - p, k);
+            sum += m;
+            weighted += k * m;
+        }
+        return sum > 0 ? (int) Math.round(weighted / sum) : 0;
+    }
+
+    /**
+     * One roll-out. The strafe is reversed from tick {@code switchAt} and every key is let go from tick
+     * {@code stopAt} (none when negative); with {@code jumpAt >= 0} the first grounded tick at or after it takes
+     * off, and the result is null when the body never stands then in the horizon.
+     */
+    private static Path simulate(String kind, State now, float yaw, Keys keys, int switchAt, int jumpAt,
+            int stopAt, FlightModel.Floor floor, int ticks) {
         double[] xs = new double[ticks + 1], ys = new double[ticks + 1], zs = new double[ticks + 1];
         State s = now;
         xs[0] = s.x();
@@ -134,9 +150,11 @@ public final class Futures {
         double rad = Math.toRadians(yaw);
         boolean jumped = false;
         for (int t = 0; t < ticks; t++) {
-            int strafe = switchAt >= 0 && t >= switchAt ? -keys.strafe() : keys.strafe();
-            double[] push = push(keys, strafe, rad);
-            if (jump && !jumped && s.onGround()) {
+            boolean stopped = stopAt >= 0 && t >= stopAt;
+            Keys held = stopped ? new Keys(0, 0, false, false, keys.sneak(), false) : keys;
+            int strafe = switchAt >= 0 && t >= switchAt ? -keys.strafe() : held.strafe();
+            double[] push = push(held, strafe, rad);
+            if (jumpAt >= 0 && t >= jumpAt && !jumped && s.onGround()) {
                 jumped = true;
                 // the take-off tick keeps onGround so it gets ground drag, as in the game
                 double bx = keys.sprint() ? -Math.sin(rad) * SPRINT_JUMP_BOOST : 0;
@@ -148,7 +166,7 @@ public final class Futures {
             ys[t + 1] = s.y();
             zs[t + 1] = s.z();
         }
-        if (jump && !jumped) return null;
+        if (jumpAt >= 0 && !jumped) return null;
         return new Path(kind, 0, xs, ys, zs, keys.sneak());
     }
 

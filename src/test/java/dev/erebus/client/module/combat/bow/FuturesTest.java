@@ -82,10 +82,10 @@ class FuturesTest {
         Path jump = of(paths, "jump"), keep = of(paths, "keep");
         assertNotNull(jump, "jump path");
         double peak = 0;
-        for (int t = 0; t <= 6; t++) peak = Math.max(peak, jump.y()[t]);
+        for (int t = 0; t <= 12; t++) peak = Math.max(peak, jump.y()[t]);
         assertEquals(1.25, peak, 0.1);
         // yaw 0 faces +z; the sprint jump adds 0.2 along it
-        assertTrue(jump.z()[3] > keep.z()[3]);
+        assertTrue(jump.z()[12] > keep.z()[12]);
 
         Floor none = (x, y, z) -> Double.NEGATIVE_INFINITY;
         State air = new State(0, 60, 0, 0, 0, 0, false);
@@ -106,6 +106,16 @@ class FuturesTest {
         double stopMove = stop.x()[ticks] - stop.x()[ticks - 1];
         double keepMove = keep.x()[ticks] - keep.x()[ticks - 1];
         assertTrue(stopMove < keepMove);
+    }
+
+    @Test
+    void stopPathKeepsGoingFirst() {
+        Habits h = new Habits(1);
+        for (int i = 0; i < 5; i++) h.add(strafe(1), true);
+        State walking = new State(0, 0, 0, 0.1, 0, 0, true);
+        List<Path> paths = Futures.roll(walking, 0, h, FLAT, 14);
+        Path stop = of(paths, "stop"), keep = of(paths, "keep");
+        assertEquals(keep.x()[3], stop.x()[3], 1e-9);
     }
 
     @Test
