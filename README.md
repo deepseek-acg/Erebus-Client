@@ -420,7 +420,7 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 | Safe Anchor | Combat | One press places a respawn anchor where you look, charges it, shields the blast and detonates it. Hold the key to spam anchors without a shield. Ported from Mist. |
 | Crystal Aura | Combat | Places and breaks end crystals on nearby opponents from one view per spot, predicting where the server will have them when each click lands and timing breaks around their hurt time (double pops). Remove on hit places the next crystal without waiting for the server. |
 | Anti Crystal | Combat | Defends you from nearby enemy crystals. Places obsidian where it blocks the most blast damage, or raises a shield toward the blast when blocks cannot keep you safe. Inspired by Nyx's Ledge Guard. |
-| Aim Assist | Combat | Pulls your view towards the opponent you're aiming near, on top of your own mouse movement: variable speed with a cap, Gaussian speed and aim-point randomness, friend/team/bot filters, prediction and projectile drop compensation. |
+| Aim Assist | Combat | Pulls your view towards the opponent you're aiming near, on top of your own mouse movement: variable speed with a cap, Gaussian speed and aim-point randomness, friend/team/bot filters, prediction and projectile drop compensation, and projectile aim that predicts the opponent's next moves from their learned habits. |
 | Aim Lock | Combat | Turns your view onto the opponent nearest your crosshair so Trigger Bot's clicks land (on the 1.8 side every click is a full hit): the first hit of a fight and every hit of a combo. It uses Trigger Bot's target filters and starts the turn within its own longer Range, preferring someone Trigger Bot can click; it stops turning once the crosshair is on them, turns again when they move off it, and never sees through walls; simulated mouse movement only. |
 | Auto Pearl | Combat | One key press: pearls to the best spot near the opponent (in reach, on the low ground or in cover), hits them as you land. On the modern side the hit can chain into Crystal Aura's hit crystal; on the 1.8 side it is a plain hit. Every throw is simulated through the world first; unsafe landings are refused; if staying put is as good, it skips the pearl and just hits. |
 | Pearl Catch | Combat | One press throws an ender pearl straight up, then a wind charge into it to teleport you to the catch. Each throw is scored for a sure catch, and the module holds back when no catch exists. |
@@ -1062,9 +1062,27 @@ It never holds the camera, and it steps aside while another module is turning it
   legs. **Prediction** leads a moving target by a few ticks of their movement relative to yours (you strafing
   alongside them cancels out), to cover ping.
 - **Projectile aim.** With a bow being drawn, a charged crossbow or a trident being thrown, it aims
-  where the shot will land: the arrow's drag and gravity are simulated to find the pitch, and the
-  target's movement during the flight is led too. (In testing, a husk 22 blocks away was hit with a
-  plain draw and release.)
+  where the shot will land: the arrow's drag and gravity are simulated to find the pitch. It doesn't assume
+  the opponent keeps their current speed. It learns each opponent's habits: how long they hold a strafe before
+  reversing, how long they walk before stopping and stand before walking off, whether they jump, and whether
+  they bunny-hop. From that it rolls out their likely futures (keep going, reverse, stop, start, jump), each
+  with a chance, and aims at the point with the best chance of a hit across them, counting the arrow's spread
+  and flight time, your ping and the tick the shot actually leaves. It holds its aim rather than flicking
+  between two guesses, and learns nothing from knockback or teleports. It's still only mouse movement through
+  the same pull: no packets. **Habit trust** (70% by default) sets how much learned habits outweigh a neutral
+  guess, and **Show predicted paths** (on by default) draws them. Measured on a Paper test server with Grim
+  2.3.75 and NoCheatPlus at about 190 ms ping (a bot walking a pattern, shot at 15 and 25 blocks with a
+  1.1 s draw; no alerts):
+
+  | Bot movement | Old aim | New aim |
+  |---|---|---|
+  | Standing still | 38/40 (95%) | 80/80 (100%) |
+  | Walking straight | 4/40 (10%) | 73/80 (91%) |
+  | Strafing A/D (4-12 ticks each way) | 23/80 (29%) | 47/120 (39%) |
+  | Stop and go (walk 10-20 ticks, stand 5-15) | 24/80 (30%) | 51/120 (43%) |
+  | Hopstrafe (strafing with jump held) | 43/80 (54%) | 43/80 (54%) |
+
+  Hopstrafe is a tie: no worse, not better yet. Results swing by about 5 hits per 40 shots between runs.
 - **Targets.** Players (and hostile mobs with **Target mobs**) within **Range**, picked by
   crosshair angle, distance or health, kept with **Sticky target** and switched no faster than
   **Switch delay**. Skips **Friends** (a name list), teammates (see [Teams](#teams); name colour isn't
@@ -1078,7 +1096,8 @@ It never holds the camera, and it steps aside while another module is turning it
 - **Showing it.** **Show FOV** draws the cone around your crosshair. With Better visuals: brackets
   around the target, the point it's aiming at, a guide line from your crosshair, and a label with
   their name, health, distance (and flight time for projectiles), pink while tracking and green
-  once your crosshair is on them.
+  once your crosshair is on them. **Show predicted paths** also draws the opponent's likely movements
+  during a shot, fainter the less likely.
 
 ### Damage estimates
 
@@ -1304,7 +1323,7 @@ group). Both are on by default.
 | Crystal Aura | Brackets on the locked spot, the crystal with points circling it, the blast radius, the obsidian it's placing, and the opponent with the damage to them and to you ("kill" or "pop" when it would, and "in Nt" while a break waits out their hurt time). |
 | Stash ESP | A shape for each kind of find: brackets and a ring over the lid of chests and other storage, a spinning cage around spawners, sparks circling ender chests and enchanting tables, a pulsing ring on shulkers, halos over villagers, rising embers over furnaces. Beams and labels over each base or stash it marked. |
 | Player Blocks | The closest placed blocks glow softly instead of a flat fill. |
-| Aim Assist | Brackets around the target, the point it's aiming at, a guide line from your crosshair and a label with name, health and distance (and a projectile's flight time); pink while tracking, green on target. |
+| Aim Assist | Brackets around the target, the point it's aiming at, a guide line from your crosshair and a label with name, health and distance (and a projectile's flight time), and the opponent's likely movements during a shot (Show predicted paths); pink while tracking, green on target. |
 | Old Chunks | Posts at the corners of nearby old chunks, with a slow sweep across them. |
 | Logout Spots | A ghost of the player where they logged out, with a halo. |
 | Light Finder | Lights glow with a soft halo, marked areas get a beam and a label with what was found, and new lights pulse. |
