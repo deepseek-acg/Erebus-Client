@@ -240,4 +240,43 @@ class BowAimTest {
         // fewer in range than the cap: only those in range
         assertEquals(List.of(3.0, 6.0), BowAim.nearest(far, d -> d * d, 7));
     }
+
+    /** A sprint-jumper's real states, one per tick from the take-off, holding a sprint push along x. */
+    private static List<State> sprintJump() {
+        List<State> states = new java.util.ArrayList<>();
+        State s = new State(0, 0, 0, 0.3, 0.42, 0, true);
+        states.add(s);
+        for (int t = 0; t < 14; t++) {
+            s = FlightModel.step(s, FLAT, 0.13, 0);
+            states.add(s);
+        }
+        return states;
+    }
+
+    @Test
+    void aLandingSpanCarriesTheAirDrag() {
+        // positions every second tick, the landing tick among them: the span's moves all began in the air, so the
+        // carried velocity is the move times air drag, not ground drag (a hopper read about 40% too slow)
+        List<State> real = sprintJump();
+        int landing = 1;
+        while (!real.get(landing).onGround()) landing++;
+        State prev = real.get(landing - 2), c = real.get(landing);
+        assertFalse(prev.onGround());
+        State guessed = BowAim.state(sample(landing - 2, prev), sample(landing, c));
+        assertEquals(c.vx(), guessed.vx(), 0.02 * c.vx(), "vx");
+        assertEquals(0, guessed.vy(), 1e-12);
+        assertTrue(guessed.onGround());
+    }
+
+    @Test
+    void aTakeOffSpanCarriesTheArc() {
+        // the arrival before the jump is on the ground, the next one two ticks later in the air: the last tick of
+        // the span began in the air, and its rise is the last move of the arc, not the span's mean
+        List<State> real = sprintJump();
+        Sample ground = sample(0, real.get(0)), up = sample(2, real.get(2));
+        State guessed = BowAim.state(ground, up);
+        assertEquals(real.get(2).vy(), guessed.vy(), 1e-9, "vy");
+        assertEquals(real.get(2).vx(), guessed.vx(), 0.1 * real.get(2).vx(), "vx");
+        assertFalse(guessed.onGround());
+    }
 }

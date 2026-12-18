@@ -164,7 +164,7 @@ public final class BowAim {
         Tracked tr = tracked.get(t.getId());
         if (tr == null || tr.track.entity() != t || tr.motion.size() < MIN_SAMPLES) return null;
         if (tr.solvedAt == now && tr.solvedSpeed == speed && tr.solvedDelay == launchDelay) return tr.result;
-        Sample c = tr.motion.get(0), b = tr.motion.get(1);
+        Sample c = tr.motion.arrival(0), prev = tr.motion.arrival(1);
         // the newest sample may be a tick old while the next position is on its way: it is where the paths start, so
         // that tick is lead like the round trip
         int lead = lead((int) Math.round(latency.rtt()), now - c.tick(), launchDelay);
@@ -175,7 +175,7 @@ public final class BowAim {
         Level lv = t.level();
         if (floor == null) floor = PlaceRules.floor(lv);
         FlightModel.Floor ground = rollFloor(floor, c, bridgingBlock(t.getMainHandItem()));
-        List<Futures.Path> paths = Futures.roll(state(b, c), c.yaw(), tr.habits, ground, horizon);
+        List<Futures.Path> paths = Futures.roll(state(prev, c), c.yaw(), tr.habits, ground, horizon);
         Intercept.Result r = Intercept.solve(paths, sx, sy, sz, speed, shooterMotion.x, shooterMotion.y,
                 shooterMotion.z, lead, (from, to) -> blocked(lv, from, to),
                 heldAim(tr.lastAim, tr.lastAimAt, now));
@@ -253,14 +253,55 @@ public final class BowAim {
     }
 
     /**
-     * The state after the newest sample: the move b → c was its velocity before drag, and the drag is picked from the
-     * ground state before that move, as {@link FlightModel#step} does; the keys' push is left to the roll-out.
+     * The state after the newest arrival {@code c}, built from the span since the arrival before it, {@code prev},
+     * as {@link InputGuess} reads spans: the filled ticks between them are a straight line taking {@code c}'s flags,
+     * so they say nothing of their own. The velocity is the span's last move times the drag {@link FlightModel#step}
+     * picks from the ground state before that move; the keys' push is left to the roll-out.
+     * <ul>
+     * <li>A one-tick span is that move, with {@code prev}'s ground state.</li>
+     * <li>A longer span that starts in the air (a landing one too: a hopper stands for one tick, the landing one) had
+     * every move begin in the air: its mean move times air drag.</li>
+     * <li>One on the ground at both ends: its mean move times ground drag.</li>
+     * <li>A take-off span (ground, then air) holds the take-off move, with the jump boost and the full ground push,
+     * which the span's mean would carry into the air: the take-off leaves on its first tick, its move {@code m0}
+     * loses ground drag {@code g}, and the air moves after it hold about level (air push and air drag balance at
+     * walking and sprinting speeds), so the last move is {@code m0 g} of a span summing to {@code m0 (1 + (n-1) g)};
+     * then air drag.</li>
+     * </ul>
+     * The air's rise is the last move of the arc through the span ({@code m_k = (m_(k-1) - 0.08) * 0.98}), not its
+     * mean, which runs about 0.04 a tick high on a jump.
      */
-    static FlightModel.State state(Sample b, Sample c) {
-        double h = b.onGround() ? FlightModel.GROUND_DRAG_H : FlightModel.AIR_DRAG_H;
-        double vy = c.onGround() ? 0 : (c.y() - b.y() - FlightModel.GRAVITY) * FlightModel.AIR_DRAG_Y;
-        return new FlightModel.State(c.x(), c.y(), c.z(), (c.x() - b.x()) * h, vy, (c.z() - b.z()) * h,
-                c.onGround());
+    static FlightModel.State state(Sample prev, Sample c) {
+        int n = Math.max(1, c.tick() - prev.tick());
+        double dx = c.x() - prev.x(), dz = c.z() - prev.z();
+        double share; // the last move's share of the span's whole move
+        double h;
+        if (n == 1 || !prev.onGround() || c.onGround()) {
+            share = 1.0 / n;
+            h = prev.onGround() ? FlightModel.GROUND_DRAG_H : FlightModel.AIR_DRAG_H;
+        } else {
+            share = FlightModel.GROUND_DRAG_H / (1 + (n - 1) * FlightModel.GROUND_DRAG_H);
+            h = FlightModel.AIR_DRAG_H;
+        }
+        double vy = c.onGround() ? 0 : (lastRise((c.y() - prev.y()) / n, n) - FlightModel.GRAVITY)
+                * FlightModel.AIR_DRAG_Y;
+        return new FlightModel.State(c.x(), c.y(), c.z(), dx * share * h, vy, dz * share * h, c.onGround());
+    }
+
+    /**
+     * The last of {@code n} airborne vertical moves whose mean is {@code mean}. Each move is {@code (m - g) * d} of
+     * the one before, so {@code m_k - C = (m_0 - C) * d^k} around the fall speed {@code C = -g d / (1 - d)}; the
+     * mean pins {@code m_0}, and the last move follows.
+     */
+    private static double lastRise(double mean, int n) {
+        double d = FlightModel.AIR_DRAG_Y;
+        double terminal = -FlightModel.GRAVITY * d / (1 - d);
+        double sum = 0, pow = 1;
+        for (int k = 0; k < n; k++) {
+            sum += pow;
+            pow *= d;
+        }
+        return terminal + (mean - terminal) * n * (pow / d) / sum;
     }
 
     /**
