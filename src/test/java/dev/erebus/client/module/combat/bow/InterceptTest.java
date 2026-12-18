@@ -272,6 +272,7 @@ class InterceptTest {
         assertEquals(0.05, free.chance() - 0.475, 0.01);
         Result held = solveHeld(twoModes(0.05), new double[]{-2, 0.9, 20});
         assertNotNull(held);
+        assertEquals(0.05, free.expected() - held.expected(), 0.01); // inside 0.02..0.08, best near 0.5
         assertTrue(Math.abs(held.aimX() + 2) <= Intercept.HOLD_RADIUS, "stays on A, aim x " + held.aimX());
     }
 
@@ -304,5 +305,29 @@ class InterceptTest {
         assertSame(aim, BowAim.heldAim(aim, 10, 10 + BowAim.HOLD_TICKS));
         assertNull(BowAim.heldAim(aim, 10, 10 + BowAim.HOLD_TICKS + 1));
         assertNull(BowAim.heldAim(null, 10, 10));
+    }
+
+    @Test
+    void staleHoldInALowChanceSceneIsNotKept() {
+        // one 0.08 path: best expected is about 0.08, the stale point 6 blocks off scores 0; gap < 0.10 but
+        // more than half of best, so the jump is taken
+        List<Path> paths = List.of(path("a", 0.08, 0, 0, 20));
+        Result r = solveHeld(paths, new double[]{-6, 0.9, 20});
+        assertNotNull(r);
+        assertTrue(r.expected() > 0.05 && r.expected() < 0.10, "best expected " + r.expected());
+        assertEquals(0, r.aimX(), 0.5);
+    }
+
+    @Test
+    void holdRadiusIsPinnedFromBelow() {
+        // prevAim 0.5 off mode A's centre: inside HOLD_RADIUS, its own candidate scores clearly below A's path
+        // candidate, which is the near one (best within the radius)
+        Result held = solveHeld(twoModes(0.05), new double[]{-1.5, 0.9, 20});
+        assertNotNull(held);
+        assertEquals(-2, held.aimX(), 0.05); // A's own point, not prevAim's
+        Result own = solveHeld(List.of(path("a", 0.475, -2, 0, 20)), new double[]{-1.5, 0.9, 20});
+        assertTrue(own.expected() > 0.4);
+        // and without the hold B wins by the 0.05 gap, so reaching A means the radius reached 0.5
+        assertTrue(solveHeld(twoModes(0.05), null).aimX() > 1);
     }
 }

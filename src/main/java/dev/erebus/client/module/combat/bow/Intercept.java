@@ -87,6 +87,8 @@ public final class Intercept {
     /**
      * A jump away from the previous aim must buy at least this much expected hit chance: the camera cannot follow a
      * big jump within a tick or two, so one that may not finish before the release has to be worth a tenth of a hit.
+     * It is capped at half the best chance (a jump that doubles the chance is taken), so a low-chance scene never
+     * freezes on a stale point whose own chance is about 0.
      */
     static final double HOP_MARGIN = 0.10;
 
@@ -95,9 +97,12 @@ public final class Intercept {
         boolean between(double[] from, double[] to);
     }
 
-    /** The chosen shot: look angles, aim point, flight ticks (without lead), chance to hit, likeliest path hit. */
+    /**
+     * The chosen shot: look angles, aim point, flight ticks (without lead), chance to hit, likeliest path hit, and
+     * the expected chance under the arrow's scatter that candidates are ranked by.
+     */
     public record Result(double yaw, double pitch, double aimX, double aimY, double aimZ, double ticks,
-                         double chance, Path best) {
+                         double chance, Path best, double expected) {
     }
 
     private record Candidate(Shot shot, double[] point) {
@@ -130,7 +135,8 @@ public final class Intercept {
      *
      * <p>{@code prevAim} (world x, y, z; null for none) is the aim chosen at the previous solve. It is added as a
      * candidate, and the best candidate within {@link #HOLD_RADIUS} of it wins over a better one farther away unless
-     * that one is ahead by {@link #HOP_MARGIN} of expected chance, so the aim does not flip between near-equal modes.
+     * that one is ahead by {@link #HOP_MARGIN} of expected chance or by half of its own, so the aim does not
+     * flip between near-equal modes.
      */
     public static Result solve(List<Path> paths, double ex, double ey, double ez, double speed, double sx,
                                double sy, double sz, int leadTicks, Blocked blocked, double[] prevAim) {
@@ -178,14 +184,14 @@ public final class Intercept {
             }
             double[] centre = centre(heaviest, leadTicks + (int) Math.round(c.shot().ticks()), 0.5);
             Scored scored = new Scored(new Result(c.shot().yaw(), c.shot().pitch(), c.point()[0], c.point()[1],
-                    c.point()[2], c.shot().ticks(), score, top != null ? top : heaviest), expected,
+                    c.point()[2], c.shot().ticks(), score, top != null ? top : heaviest, expected), expected,
                     dist(centre, c.point()));
             if (scored.beats(best)) best = scored;
             if (prevAim != null && dist(prevAim, c.point()) <= HOLD_RADIUS && scored.beats(near)) near = scored;
         }
         if (best == null) return null;
         if (prevAim != null && near != null && dist(prevAim, aimOf(best.result())) > HOLD_RADIUS
-                && best.expected() < near.expected() + HOP_MARGIN) {
+                && best.expected() - near.expected() < Math.min(HOP_MARGIN, best.expected() / 2)) {
             return near.result();
         }
         return best.result();
