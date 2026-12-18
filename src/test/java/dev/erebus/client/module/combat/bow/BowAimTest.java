@@ -105,6 +105,28 @@ class BowAimTest {
     }
 
     @Test
+    void walkerWhoseFirstGapIsOneTickLearnsNoStops() {
+        // packets every 2 ticks of game time reach the client 1, 3, 1, 3 ticks apart; the first moved gap of 1 used to
+        // lock the update interval at 1, so every 3-tick span read as a slowdown and counted as a stop
+        State s = new State(0, 0, 0, 0, 0, 0, true);
+        for (int i = 0; i < 30; i++) s = FlightModel.step(s, FLAT, 0.1, 0);
+        MotionTrack m = new MotionTrack();
+        Habits h = new Habits(1);
+        int learned = 0;
+        for (int real = 0; real <= 40; real++) {
+            if (real % 2 == 0) {
+                int client = real % 4 == 2 ? real - 1 : real;
+                learned += BowAim.learn(m, h, sample(client, s));
+            }
+            s = FlightModel.step(s, FLAT, 0.1, 0);
+        }
+        assertTrue(learned >= 30, "learned " + learned);
+        assertEquals(1, h.current().strafe());
+        int moving = learned - 1;
+        assertEquals(0.02 * (1 - (double) moving / (moving + 15)), h.stopChance(), 1e-12);
+    }
+
+    @Test
     void oneJumpCountsOnceOverItsSpan() {
         MotionTrack m = new MotionTrack();
         Habits h = new Habits(1);

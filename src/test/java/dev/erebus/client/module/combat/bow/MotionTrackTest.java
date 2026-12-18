@@ -91,8 +91,9 @@ class MotionTrackTest {
         int[] real = {0, 3, 6, 9, 12, 15, 18, 21, 24, 27, 30};
         int[] raw = {0, 3, 6, 9, 13, 14, 18, 22, 23, 27, 31};
         MotionTrack m = walk(raw, real);
-        assertEvenSteps(m);
-        for (int back = 0; back < m.arrivals() - 1; back++) {
+        // fewer than three gaps cannot tell an interval from jitter, so the first arrivals still snap to 2 (as the
+        // old code's single gap of 3 did not); from the third gap on the interval is 3 and the arrivals are even
+        for (int back = 0; back < m.arrivals() - 3; back++) {
             assertEquals(3, m.arrival(back).tick() - m.arrival(back + 1).tick());
         }
         assertEquals(30, m.arrival(0).tick());
@@ -143,5 +144,58 @@ class MotionTrackTest {
         for (int back = 0; back < 5; back++) assertEquals(real[raw.length - 1 - back], m.arrival(back).tick());
         assertEquals(23, m.size());
         assertEvenSteps(m);
+    }
+
+    private static void assertInterval(int expected, int... gaps) {
+        assertEquals(expected, MotionTrack.chooseInterval(gaps), java.util.Arrays.toString(gaps));
+    }
+
+    @Test
+    void jitterOnAnIntervalOfTwoReadsAsTwo() {
+        assertInterval(2, 1);
+        assertInterval(2, 1, 3);
+        assertInterval(2, 1, 3, 1);
+        assertInterval(2, 3, 1, 3);
+        assertInterval(2, 3, 1, 3, 1);
+        assertInterval(2, 1, 3, 1, 3);
+    }
+
+    @Test
+    void coalescedPacketsReadAsTwo() {
+        assertInterval(2, 2, 2, 4, 2);
+        assertInterval(2, 2, 4, 4, 2, 4);
+    }
+
+    @Test
+    void mixedAndSteadyGapsReadAsTwo() {
+        assertInterval(2, 3, 1, 3, 1, 2, 2);
+        assertInterval(2, 2, 2, 2);
+    }
+
+    @Test
+    void trueIntervalOfOneReadsAsOne() {
+        assertInterval(1, 1, 1, 1);
+        assertInterval(1, 1, 1, 1, 2);
+    }
+
+    @Test
+    void trueIntervalOfThreeReadsAsThree() {
+        assertInterval(3, 3, 3, 2, 4, 3);
+        assertInterval(3, 3, 3, 3);
+    }
+
+    @Test
+    void firstMovedGapOfOneDoesNotLockTheInterval() {
+        // the rig: the first moved gap is 1 tick, then 3, 1, 3, 1 ...; the old estimate locked at 1 and kept the raw
+        // gaps, the interval now comes from the raw gaps alone and every arrival from the second on snaps to 2
+        MotionTrack m = new MotionTrack();
+        m.arrive(at(0, 0));
+        m.arrive(at(1, 0.2));
+        int tick = 1;
+        for (int i = 0; i < 24; i++) {
+            tick += i % 2 == 0 ? 3 : 1;
+            m.arrive(at(tick, 0.2 * tick));
+            if (i >= 3) assertEquals(2, m.arrival(0).tick() - m.arrival(1).tick(), "arrival " + i);
+        }
     }
 }

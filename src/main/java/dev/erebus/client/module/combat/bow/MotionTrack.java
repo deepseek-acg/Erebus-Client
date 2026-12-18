@@ -1,6 +1,7 @@
 package dev.erebus.client.module.combat.bow;
 
 import java.util.ArrayDeque;
+import java.util.Arrays;
 import java.util.Iterator;
 
 /** The last few ticks of one opponent's server-side motion, newest first, for guessing the keys they hold. */
@@ -17,6 +18,12 @@ public final class MotionTrack {
     private static final int MAX_INTERVAL_GAP = 4;
     /** The update interval before any gap is seen: the server sends a player's position every second tick. */
     private static final int DEFAULT_INTERVAL = 2;
+    /** How much a gap's distance from the candidate's grid costs, against a lost packet or a drift tick at 1. */
+    private static final double SCATTER_WEIGHT = 0.5;
+    /** The cost of any candidate but {@link #DEFAULT_INTERVAL}, so that thin evidence keeps the vanilla value. */
+    private static final double OFF_DEFAULT_COST = 0.5;
+    /** Fewer teaching gaps than this cannot tell jitter from a real interval: the default stands. */
+    private static final int MIN_TEACHING_GAPS = 3;
 
     /** What the server showed of the opponent on one tick; the position is their feet. */
     public record Sample(int tick, double x, double y, double z, boolean onGround, float yaw, boolean sprinting,
@@ -27,10 +34,6 @@ public final class MotionTrack {
     private record Arrival(int rawTick, Sample sample) {
     }
 
-    /** A raw gap between arrivals, and how many update intervals it was taken to span. */
-    private record Gap(int ticks, int intervals) {
-    }
-
     private final ArrayDeque<Sample> samples = new ArrayDeque<>();
     /** The last {@link #ARRIVALS} arrivals, newest first. */
     private final ArrayDeque<Arrival> arrivals = new ArrayDeque<>();
@@ -39,7 +42,7 @@ public final class MotionTrack {
      * {@link #ARRIVALS} window has. A still target's samples come {@code BowAim}'s still period apart, not one update
      * interval, and would teach that period; so only arrivals whose position changed count.
      */
-    private final ArrayDeque<Gap> movedGaps = new ArrayDeque<>();
+    private final ArrayDeque<Integer> movedGaps = new ArrayDeque<>();
 
     /** Records a tick, forgetting the oldest beyond the last 60. */
     private void add(Sample s) {
@@ -81,7 +84,7 @@ public final class MotionTrack {
         int rawGap = s.tick() - prev.rawTick();
         Sample p = prev.sample();
         boolean moved = s.x() != p.x() || s.y() != p.y() || s.z() != p.z();
-        Gap taught = moved && rawGap >= 1 && rawGap <= MAX_INTERVAL_GAP ? spanned(rawGap) : null;
+        Integer taught = moved && rawGap >= 1 && rawGap <= MAX_INTERVAL_GAP ? rawGap : null;
         int interval = interval(taught);
         int step = Math.abs(gap - interval) <= 1 ? interval : gap;
         if (step > MAX_FILL) {
@@ -110,40 +113,64 @@ public final class MotionTrack {
     }
 
     /**
-     * {@code ticks} as a number of update intervals of the interval learned so far, at least one. Two packets landing
-     * in one client tick leave only the second, so a gap of two intervals comes without the short gap that would pay
-     * it back, and counted as one it would stretch the interval. A half-interval tie (3 ticks at 2) is one: a packet
-     * a tick late is jitter, and the next gap pays it back.
+     * The update interval in ticks, chosen from the raw gaps before the last moved arrivals and {@code newGap} (that
+     * of the arrival being added, null when it teaches nothing), without looking at the previous estimate. An earlier
+     * version counted each gap as a number of intervals <em>of the current estimate</em> and took the ratio of the
+     * sums; that is self-referential, and 1 was a fixed point: at 1 every gap spans exactly itself, the ratio is 1
+     * for ever, and a single jittered 1-tick gap at the start locked the interval there, so every 3-tick span of a
+     * steady walker read as a slowdown. Now every candidate is scored against the raw gaps, see {@link #cost}.
      */
-    private Gap spanned(int ticks) {
-        int interval = interval(null);
-        return new Gap(ticks, Math.max(1, (int) Math.ceil((double) ticks / interval - 0.5)));
+    private int interval(Integer newGap) {
+        int[] gaps = new int[ARRIVALS];
+        int n = 0;
+        if (newGap != null) gaps[n++] = newGap;
+        for (int gap : movedGaps) {
+            if (n == gaps.length) break;
+            gaps[n++] = gap;
+        }
+        return chooseInterval(Arrays.copyOf(gaps, n));
     }
 
     /**
-     * The update interval in ticks, learned from the raw gaps before the last moved arrivals and {@code newGap} (that
-     * of the arrival being added, null when it teaches nothing): their ticks over the intervals they span, rounded,
-     * 2 (vanilla's for players) with none. A sum over the window and not a median, because jitter alternates: gaps
-     * of 3, 1, 3 have the median 3 while the interval is 2, and a late arrival's long gap is always paid back by the
-     * next one's short gap, so the window's ratio stays within a fraction of a tick of the interval. Gaps over
-     * {@link #MAX_INTERVAL_GAP} ticks are pauses, not the interval, and are never stored.
+     * The candidate interval in 1 to {@link #MAX_INTERVAL_GAP} with the lowest {@link #cost} for {@code gaps}, the
+     * default with fewer than {@link #MIN_TEACHING_GAPS} of them. Ties go to the default if it is among them, else
+     * to the smaller candidate.
      */
-    private int interval(Gap newGap) {
+    static int chooseInterval(int[] gaps) {
+        if (gaps.length < MIN_TEACHING_GAPS) return DEFAULT_INTERVAL;
+        int best = DEFAULT_INTERVAL;
+        double bestCost = cost(DEFAULT_INTERVAL, gaps);
+        for (int candidate = 1; candidate <= MAX_INTERVAL_GAP; candidate++) {
+            double c = cost(candidate, gaps);
+            if (c < bestCost) {
+                best = candidate;
+                bestCost = c;
+            }
+        }
+        return best;
+    }
+
+    /**
+     * What {@code interval} costs as the explanation of {@code gaps}. A gap of g ticks spans k = max(1, ceil(g / I -
+     * 0.5)) intervals: a half-interval tie is one, a packet a tick late is jitter and the next gap pays it back; a
+     * gap of two intervals comes from two packets landing in one client tick, which leaves only the second. The cost
+     * adds the packets that would have been lost (the sum of k less the gaps), the drift of the gaps' sum from the
+     * grid (jitter pays itself back, so the sum must fit), half the distance of single gaps from the grid, and a
+     * little for being not the default.
+     */
+    private static double cost(int interval, int[] gaps) {
         int ticks = 0;
-        int intervals = 0;
-        int left = ARRIVALS - 1;
-        if (newGap != null) {
-            ticks += newGap.ticks();
-            intervals += newGap.intervals();
-            left--;
+        int spanned = 0;
+        int scatter = 0;
+        for (int g : gaps) {
+            int k = Math.max(1, (int) Math.ceil((double) g / interval - 0.5));
+            ticks += g;
+            spanned += k;
+            scatter += Math.abs(g - k * interval);
         }
-        for (Gap gap : movedGaps) {
-            if (left-- <= 0) break;
-            ticks += gap.ticks();
-            intervals += gap.intervals();
-        }
-        if (intervals == 0) return DEFAULT_INTERVAL;
-        return Math.max(1, (int) Math.round((double) ticks / intervals));
+        int missing = spanned - gaps.length;
+        int drift = Math.abs(ticks - interval * spanned);
+        return missing + drift + SCATTER_WEIGHT * scatter + (interval != DEFAULT_INTERVAL ? OFF_DEFAULT_COST : 0);
     }
 
     /** How many arrivals are held, at most {@link #ARRIVALS}. */
