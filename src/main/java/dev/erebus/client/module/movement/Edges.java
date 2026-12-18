@@ -91,6 +91,14 @@ final class Edges {
         AABB b = p.getBoundingBox();
         double top = AutoClutch.floor(AutoClutch::topOf, b.minX + 1.0E-7 + dx, b.minZ + 1.0E-7 + dz,
                 b.maxX - 1.0E-7 + dx, b.maxZ - 1.0E-7 + dz, b.minY, b.minY - depth);
-        return top < b.minY - depth - 1.0E-6;
+        return drops(top, b.minY, depth);
+    }
+
+    /**
+     * Whether a floor with its top at {@code top} (none: negative infinity) is more than {@code depth} below feet at
+     * {@code feet}. A floor at exactly the depth stops the fall, as in vanilla, where shapes that touch collide.
+     */
+    static boolean drops(double top, double feet, double depth) {
+        return top < feet - depth - 1.0E-6;
     }
 }

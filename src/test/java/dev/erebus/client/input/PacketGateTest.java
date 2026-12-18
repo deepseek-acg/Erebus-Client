@@ -369,15 +369,33 @@ class PacketGateTest {
         Object owner = new Object();
         Packet<?> action = action();
         PacketGate.holdActionOnly(owner, 1_000_000_000L);
+        Packet<?> swing = swing(InteractionHand.MAIN_HAND);
+        assertFalse(PacketGate.submit(swing, null, sender)); // no use waiting: a swing on its own passes
         assertTrue(PacketGate.submit(action, null, sender));
         assertFalse(PacketGate.submit(movement(), null, sender));
-        assertFalse(PacketGate.submit(swing(InteractionHand.MAIN_HAND), null, sender));
         assertFalse(PacketGate.submit(ServerboundClientTickEndPacket.INSTANCE, null, sender));
         assertFalse(PacketGate.submit(new ServerboundKeepAlivePacket(1L), null, sender));
         assertEquals(1, PacketGate.pending());
         assertEquals(0, sent.size());
         PacketGate.release(owner);
         assertEquals(List.of(action), sent);
+        assertEquals(0, PacketGate.pending());
+    }
+
+    @Test
+    void swingWaitsBehindTheUseItBelongsTo() {
+        // the game sends a block's use and then its swing; NoCheatPlus counts swings between blocks, so a swing let
+        // through ahead of its held use flags BLOCKPLACE_NOSWING
+        Object owner = new Object();
+        Packet<?> use = action();
+        Packet<?> swing = swing(InteractionHand.MAIN_HAND);
+        PacketGate.holdActionOnly(owner, 1_000_000_000L);
+        assertTrue(PacketGate.submit(use, null, sender));
+        assertTrue(PacketGate.submit(swing, null, sender));
+        assertFalse(PacketGate.submit(movement(), null, sender));
+        assertEquals(2, PacketGate.pending());
+        PacketGate.release(owner);
+        assertEquals(List.of(use, swing), sent);
         assertEquals(0, PacketGate.pending());
     }
 

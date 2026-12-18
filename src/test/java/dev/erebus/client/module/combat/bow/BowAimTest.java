@@ -1,0 +1,187 @@
+package dev.erebus.client.module.combat.bow;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dev.erebus.client.module.combat.bow.MotionTrack.Sample;
+import dev.erebus.client.module.combat.crystal.FlightModel;
+import dev.erebus.client.module.combat.crystal.FlightModel.Floor;
+import dev.erebus.client.module.combat.crystal.FlightModel.State;
+import org.junit.jupiter.api.Test;
+
+class BowAimTest {
+    private static final Floor FLAT = (x, y, z) -> 0.0;
+
+    private static Sample sample(int tick, State s) {
+        return new Sample(tick, s.x(), s.y(), s.z(), s.onGround(), 0f, false, false, 0);
+    }
+
+    /** The state rebuilt from two samples steps to the same place as the real body, on the ground and in the air. */
+    private static void assertContinues(State start, double ix, double iz, int before) {
+        State s = start;
+        for (int i = 0; i < before; i++) s = FlightModel.step(s, FLAT, ix, iz);
+        Sample b = sample(0, s);
+        s = FlightModel.step(s, FLAT, ix, iz);
+        Sample c = sample(1, s);
+        State real = FlightModel.step(s, FLAT, ix, iz);
+        State guessed = FlightModel.step(BowAim.state(b, c), FLAT, ix, iz);
+        assertEquals(real.x(), guessed.x(), 1e-9);
+        assertEquals(real.y(), guessed.y(), 1e-9);
+        assertEquals(real.z(), guessed.z(), 1e-9);
+    }
+
+    private static Sample hurt(int tick, State s, int hurtTime) {
+        return new Sample(tick, s.x(), s.y(), s.z(), s.onGround(), 0f, false, false, hurtTime);
+    }
+
+    @Test
+    void knockArcTeachesNothing() {
+        // a standing target hit on tick 3: knocked 0.4 back and 0.4 up, hurt time 10 on the tick after, down by one a
+        // tick; positions arrive every second tick
+        MotionTrack m = new MotionTrack();
+        Habits h = new Habits(1);
+        State still = new State(0, 0, 0, 0, 0, 0, true);
+        int learned = BowAim.learn(m, h, hurt(0, still, 0)) + BowAim.learn(m, h, hurt(2, still, 0));
+        State s = new State(0, 0, 0, 0.4, 0.4, 0, true);
+        for (int tick = 4; tick <= 14; tick++) {
+            s = FlightModel.step(s, FLAT);
+            if (tick % 2 == 0) learned += BowAim.learn(m, h, hurt(tick, s, 14 - tick));
+        }
+        assertEquals(0, learned);
+        assertEquals(0, h.heldFor()); // no tick reached the habits, so none counted as moving
+        assertEquals(0, h.walkedFor());
+        assertEquals(0.02, h.stopChance(0), 1e-12);
+        assertEquals(0.03, h.jumpChance(), 1e-12);
+    }
+
+    @Test
+    void spanAfterATeleportTeachesNothing() {
+        MotionTrack m = new MotionTrack();
+        Habits h = new Habits(1);
+        State here = new State(0, 0, 0, 0, 0, 0, true);
+        State there = new State(10, 0, 0, 0, 0, 0, true);
+        for (int tick = 0; tick <= 6; tick += 2) BowAim.learn(m, h, hurt(tick, here, 0));
+        BowAim.learn(m, h, hurt(8, there, 0));
+        int held = h.heldFor();
+        // the span 8 -> 10 carries the teleport 6 -> 8 in as its move
+        assertEquals(0, BowAim.learn(m, h, hurt(10, there, 0)));
+        assertEquals(held, h.heldFor());
+        // the span 8 -> 10 reads as pushed for carrying the teleport, so the one after it is skipped too; then the
+        // standing target is learned again
+        assertEquals(0, BowAim.learn(m, h, hurt(12, there, 0)));
+        assertEquals(2, BowAim.learn(m, h, hurt(14, there, 0)));
+        assertEquals(0, h.current().strafe());
+        assertEquals(0, h.current().forward());
+    }
+
+    @Test
+    void walkingStateContinuesTheWalk() {
+        assertContinues(new State(0, 0, 0, 0, 0, 0, true), 0.1, 0.05, 6);
+    }
+
+    @Test
+    void airborneStateContinuesTheArc() {
+        assertContinues(new State(0, 0, 0, 0.2, 0.42, 0, true), 0.02, 0, 2);
+    }
+
+    @Test
+    void jitteredWalkerReadsAsOneHeldKey() {
+        // a steady A walker whose positions, two server ticks apart, arrive 3, 1, 3, 1 client ticks apart
+        State s = new State(0, 0, 0, 0, 0, 0, true);
+        for (int i = 0; i < 30; i++) s = FlightModel.step(s, FLAT, 0.1, 0);
+        MotionTrack m = new MotionTrack();
+        Habits h = new Habits(1);
+        int learned = 0;
+        for (int real = 0; real <= 40; real++) {
+            if (real % 2 == 0) learned += BowAim.learn(m, h, sample(real + (real % 4 == 2 ? 1 : 0), s));
+            s = FlightModel.step(s, FLAT, 0.1, 0);
+        }
+        assertTrue(learned >= 30, "learned " + learned);
+        assertEquals(learned, h.heldFor()); // a stop, a reversal or a skipped push would break the hold
+        assertEquals(1, h.current().strafe());
+        assertEquals(0, h.current().forward());
+        // one unbroken walk and no stop: the prior answers at its length
+        assertEquals(learned, h.walkedFor());
+        assertEquals(1.0 / (50 + learned), h.stopChance(learned), 1e-12);
+        assertEquals(1.0 / (10 + 6), h.switchChance(6), 1e-12);
+    }
+
+    @Test
+    void walkerWhoseFirstGapIsOneTickLearnsNoStops() {
+        // packets every 2 ticks of game time reach the client 1, 3, 1, 3 ticks apart; the first moved gap of 1 used to
+        // lock the update interval at 1, so every 3-tick span read as a slowdown and counted as a stop
+        State s = new State(0, 0, 0, 0, 0, 0, true);
+        for (int i = 0; i < 30; i++) s = FlightModel.step(s, FLAT, 0.1, 0);
+        MotionTrack m = new MotionTrack();
+        Habits h = new Habits(1);
+        int learned = 0;
+        for (int real = 0; real <= 40; real++) {
+            if (real % 2 == 0) {
+                int client = real % 4 == 2 ? real - 1 : real;
+                learned += BowAim.learn(m, h, sample(client, s));
+            }
+            s = FlightModel.step(s, FLAT, 0.1, 0);
+        }
+        assertTrue(learned >= 30, "learned " + learned);
+        assertEquals(1, h.current().strafe());
+        // one unbroken walk and no stop: the prior answers at its length
+        assertEquals(learned, h.walkedFor());
+        assertEquals(1.0 / (50 + learned), h.stopChance(learned), 1e-12);
+    }
+
+    @Test
+    void oneJumpCountsOnceOverItsSpan() {
+        MotionTrack m = new MotionTrack();
+        Habits h = new Habits(1);
+        BowAim.learn(m, h, new Sample(0, 0, 0, 0, true, 0f, false, false, 0));
+        BowAim.learn(m, h, new Sample(2, 0, 0, 0, true, 0f, false, false, 0));
+        assertEquals(2, BowAim.learn(m, h, new Sample(4, 0, 0.75, 0, false, 0f, false, false, 0)));
+        // one jump in two ground ticks, against the 0.03 prior
+        assertEquals(0.03 * (1 - 2.0 / 17) + 0.5 * (2.0 / 17), h.jumpChance(), 1e-12);
+    }
+
+    @Test
+    void launchDelayLeadsAsLongAsTheRoundTrip() {
+        assertEquals(BowAim.lead(4, 1, 0) + 2, BowAim.lead(4, 1, 2));
+        assertEquals(7, BowAim.lead(4, 1, 2));
+    }
+
+    /** Real jump arc heights (y after each tick of a jump from the ground), 0 once back down. */
+    private static final double[] ARC = {0.42, 0.7532, 1.0013, 1.1661, 1.2492, 1.2492, 1.1661, 1.0013, 0.7532, 0.42, 0};
+
+    private static Sample at(int tick, double y, boolean ground) {
+        return new Sample(tick, 0, y, 0, ground, 0f, false, false, 0);
+    }
+
+    @Test
+    void aHopperArrivingAndRisingTwiceIsHopping() {
+        MotionTrack m = new MotionTrack();
+        Habits h = new Habits(1);
+        int tick = 0;
+        BowAim.learn(m, h, at(tick, 0, true));
+        BowAim.learn(m, h, at(tick += 2, 0, true));
+        // a ground arrival, then a rise over 0.3 on the next arrival, twice, 2 ticks apart
+        for (int hop = 0; hop < 2; hop++) {
+            BowAim.learn(m, h, at(tick += 2, ARC[1], false));
+            for (int i = 3; i < ARC.length; i += 2) BowAim.learn(m, h, at(tick += 2, ARC[i], i == ARC.length - 1));
+            BowAim.learn(m, h, at(tick += 2, 0, true));
+        }
+        BowAim.learn(m, h, at(tick += 2, ARC[1], false));
+        assertTrue(h.hopping());
+    }
+
+    @Test
+    void aWalkerThatJumpsOnceIsNotHopping() {
+        MotionTrack m = new MotionTrack();
+        Habits h = new Habits(1);
+        int tick = 0;
+        BowAim.learn(m, h, at(tick, 0, true));
+        BowAim.learn(m, h, at(tick += 2, 0, true));
+        BowAim.learn(m, h, at(tick += 2, ARC[1], false));
+        for (int i = 3; i < ARC.length; i += 2) BowAim.learn(m, h, at(tick += 2, ARC[i], i == ARC.length - 1));
+        // lands and walks on the ground
+        for (int i = 0; i < 4; i++) BowAim.learn(m, h, at(tick += 2, 0, true));
+        assertFalse(h.hopping());
+    }
+}

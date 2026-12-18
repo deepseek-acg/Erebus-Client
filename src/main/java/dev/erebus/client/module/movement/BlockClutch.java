@@ -108,6 +108,13 @@ public final class BlockClutch extends Module {
     private static final int STALL_LIMIT = 4;
     /** How fast the turn closes the gap (MouseSim's ease): 30 closes about 78% of it each tick, as Pearl Catch does. */
     private static final float EASE = 30f;
+    /**
+     * Ticks after the last block's click before the slot and the view go back. NoCheatPlus's Scaffold check looks
+     * at the held slot and the yaw on the server tick after each block under you, and a slot changed or a turn of
+     * more than 90 degrees by then flags (ToolSwitch, Rotate) and silently cancels the next block placed within half
+     * a second: the next catch's first block, or a spare one, stayed on your screen only and you fell through it.
+     */
+    private static final int SETTLE = 3;
 
     private static BlockClutch instance;
 
@@ -122,6 +129,7 @@ public final class BlockClutch extends Module {
     private final BoolSetting keepView;
     private final BoolSetting lookBack;
     private final BoolSetting swapBack;
+    private final BoolSetting logCatches;
 
     private boolean active;
     private int ticks;
@@ -178,6 +186,13 @@ public final class BlockClutch extends Module {
     private boolean guarding;
     /** Set by a knock (a hit's motion, an explosion), until you are down somewhere you stay. */
     private boolean knocked;
+    /**
+     * The knock has had the player off the ground. The motion comes in before the tick it moves them, while they still
+     * stand where they were hit: a landing is only a landing once the knock has lifted them.
+     */
+    private boolean knockFlew;
+    /** The tick the last knock came in. */
+    private int knockAt;
     /** The feet height on the last tick on the ground: no run above it is placed. */
     private double takeOffY = Double.NaN;
     /** The on-ground state last tick: the tick after it is a take-off. */
@@ -189,11 +204,27 @@ public final class BlockClutch extends Module {
     private int knocksHandled;
     /** The player's tick count when a wind charge of their own (or Auto Clutch's) was last on cooldown: -1 for none. */
     private int ownChargeAt = -1;
+    /** The tick of the last block's click, for {@link #SETTLE}. */
+    private int lastClickAt = Integer.MIN_VALUE / 2;
+    /** The last answer to whether only a run above the take-off was left, and its tick (asked every 10 ticks). */
+    private boolean tooHigh;
+    private int tooHighAt = Integer.MIN_VALUE / 2;
+    /** A slot and a view to go back to once the last block has settled ({@link #SETTLE}); -1 / false when none. */
+    private int settleSlot = -1;
+    private int settleOurSlot = -1;
+    private boolean settleLook;
+    private float settleYaw, settlePitch;
     private static final ItemStack WIND_CHARGE = new ItemStack(Items.WIND_CHARGE);
     /** One line per catch start and first air tick, with {@code -Derebus.clutch.debug=true}, to see what it decided. */
     private static final boolean DEBUG = Boolean.getBoolean("erebus.clutch.debug");
     private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger("Erebus");
     private String why;
+    /** The knock the catch log last wrote the surroundings for, so they go in once per knock. */
+    private int loggedKnock = -1;
+    /** Ticks after a knock the catch log follows it for, tick by tick. */
+    private static final int TRACE_TICKS = 20;
+    /** The tick the last catch finished on: the log follows the ticks after it, where the bridge guard takes over. */
+    private int caughtAt = -1000;
     /** This tick's answers about cells, for the planner's many questions about the same few. */
     private final Long2ByteOpenHashMap cells = new Long2ByteOpenHashMap();
 
@@ -231,6 +262,17 @@ public final class BlockClutch extends Module {
         lookBack = add(new BoolSetting("Look back", "Return to your original view afterwards.", true)
                 .visibleWhen(() -> !keepView.get()));
         swapBack = add(new BoolSetting("Swap back", "Return to your original hotbar slot afterwards.", true));
+        group("Troubleshooting");
+        logCatches = add(new BoolSetting("Log catches", "Write what it sees and decides for each knock to the game log "
+                + "(logs/latest.log): your motion, the forecast, why no block could be placed, the blocks around "
+                + "you and your settings. Turn it on, play until it misses, and send the log with your report. Off by "
+                + "default.",
+                false));
+    }
+
+    /** Whether the catch log is written: Log catches, or the erebus.clutch.debug system property. */
+    private boolean logging() {
+        return DEBUG || logCatches.get();
     }
 
     @Override
@@ -275,10 +317,7 @@ public final class BlockClutch extends Module {
         BlockClutch m = instance;
         if (m == null || !m.isEnabled() || mc.player == null || m.hitAt < 0) return;
         int since = mc.player.tickCount - m.hitAt;
-        if (since >= 0 && since <= HIT_WINDOW) {
-            m.knocked = true;
-            m.knocks++;
-        }
+        if (since >= 0 && since <= HIT_WINDOW) m.knock();
     }
 
     /**
@@ -293,13 +332,33 @@ public final class BlockClutch extends Module {
         boolean windBurst = packet.explosionSound().value() == SoundEvents.WIND_CHARGE_BURST.value();
         boolean ownCharge = m.ownChargeAt >= 0 && now - m.ownChargeAt >= 0 && now - m.ownChargeAt <= 30;
         if (windBurst && ownCharge) return;
-        m.knocked = true;
-        m.knocks++;
+        m.knock();
+    }
+
+    /** A knock came in: its flight is not one of the player's own until they have been in the air and come down. */
+    private void knock() {
+        knocked = true;
+        knocks++;
+        knockFlew = false;
+        knockAt = mc.player.tickCount;
+    }
+
+    /**
+     * Whether a knock may be called over because the player is down: once it has lifted them, or a few ticks on when
+     * it never did (a ceiling, a knock with no lift). On its own tick they still stand where they were hit, and a
+     * knock ended there left the flight to the own-fall rules: a strafe key held through it carried them off the
+     * bridge, and the catch waited for the last moment, or never came with Own falls off. A knock from before a respawn
+     * (which restarts the tick count) is long over.
+     */
+    private boolean knockSettled(LocalPlayer p) {
+        int since = p.tickCount - knockAt;
+        return knockFlew || since < 0 || since > 2;
     }
 
     @Override
     protected void onEnable() {
         reset();
+        clearSettle();
         takeOffY = Double.NaN;
         wasOnGround = false;
         knocked = false;
@@ -313,6 +372,12 @@ public final class BlockClutch extends Module {
     @Override
     protected void onDisable() {
         if (active) finish(true, false);
+        if (settleSlot >= 0 && mc.player != null && InputSim.selectedSlot() == settleOurSlot && mc.screen == null) {
+            InputSim.scrollTo(settleSlot);
+        }
+        // a view still waiting to settle goes back now too, as Look back always did when the module was turned off
+        if (settleLook && mc.player != null) MouseSim.returnTo(settleYaw, settlePitch, profile(), 0);
+        clearSettle();
         restoreAttackKey();
         if (heldBack || pushBack) {
             heldBack = false;
@@ -331,8 +396,14 @@ public final class BlockClutch extends Module {
 
     @Override
     public void onPreTick() {
+        tick();
+        if (logging()) trace();
+    }
+
+    private void tick() {
         LocalPlayer p = mc.player;
         if (p == null || mc.level == null || mc.gameMode == null) {
+            clearSettle();
             if (active) finish(false, false);
             if (heldBack || pushBack) {
                 heldBack = false;
@@ -341,6 +412,7 @@ public final class BlockClutch extends Module {
             }
             return;
         }
+        settle(p);
         if (active) {
             holdAttackBack();
             age++; // elapsed ticks count even while another module holds the hands for a few ticks
@@ -348,7 +420,7 @@ public final class BlockClutch extends Module {
         if (heldBack && knocks != knocksHandled) {
             // hit while the keys were held up after a jump of your own: that save was for the arc you jumped, and the
             // knock has thrown it away. Give the keys back and catch the knock like any other, from where you are now
-            if (DEBUG) LOG.info("Block Clutch: knocked during the keys-up save, catching the knock");
+            if (logging()) LOG.info("Block Clutch: knocked during the keys-up save, catching the knock");
             heldBack = false;
             giveKeysBack();
         }
@@ -358,7 +430,7 @@ public final class BlockClutch extends Module {
             // not part of that lock, and holding them up is the whole save
             if (p.isDeadOrDying() || mc.screen != null || Freecam.active() != null
                     || !saveEligible(p) || ++heldBackTicks > 200) {
-                if (DEBUG) LOG.info("Block Clutch: keys-up save ended ({} ticks)", heldBackTicks);
+                if (logging()) LOG.info("Block Clutch: keys-up save ended ({} ticks)", heldBackTicks);
                 heldBack = false;
                 giveKeysBack();
                 why = null;
@@ -366,7 +438,7 @@ public final class BlockClutch extends Module {
             }
             boolean down = stopped(p);
             if (down) {
-                if (DEBUG) LOG.info("Block Clutch: keys-up save landed ({} ticks)", heldBackTicks);
+                if (logging()) LOG.info("Block Clutch: keys-up save landed ({} ticks)", heldBackTicks);
                 heldBack = false;
                 giveKeysBack();
                 why = "caught";
@@ -385,7 +457,7 @@ public final class BlockClutch extends Module {
             if (active) {
                 // hit during a catch: its run was timed to the flight before the hit. Plan the knock's own catch from
                 // where you are now, keys let go as for any knock
-                if (DEBUG) LOG.info("Block Clutch: knocked during a catch (own={}), planning again", ownCatch);
+                if (logging()) LOG.info("Block Clutch: knocked during a catch (own={}), planning again", ownCatch);
                 ownCatch = false;
                 catchPlan = null;
                 nextStep = 0;
@@ -398,13 +470,14 @@ public final class BlockClutch extends Module {
         if (!active && (onGround || p.isInWater() || p.isInLava() || p.onClimbable())) takeOffY = p.getY();
         boolean leftGround = wasOnGround && !onGround;
         wasOnGround = onGround;
+        if (knocked && !onGround) knockFlew = true;
         if (!active) guardEdge(p);
         // the screen stays on your view while your player turns to place: renewed every tick of the catch
         else if (keepView.get() || viewKept) {
             if (viewOwned && HeldView.engaged() && HeldView.owner() != this) {
                 // another module took the view: use its view as it is, do not fight for it or stop the catch (the keys
                 // and the planner go by the player's own yaw, whichever view is held)
-                if (DEBUG) LOG.info("Block Clutch: view taken by {}, using it", HeldView.owner());
+                if (logging()) LOG.info("Block Clutch: view taken by {}, using it", HeldView.owner());
                 viewOwned = false;
             }
             if (!HeldView.engaged() || HeldView.owner() == this) {
@@ -421,10 +494,10 @@ public final class BlockClutch extends Module {
         if (active && InputLock.lost(this)) { // another module took the hands: it handles slot and view now
             if (InputLock.holder() != null || !InputLock.tryClaim(this)) {
                 if (++handsLost <= 3) {
-                    if (DEBUG) LOG.info("Block Clutch: hands held by {}, waiting", InputLock.holderName());
+                    if (logging()) LOG.info("Block Clutch: hands held by {}, waiting", InputLock.holderName());
                     return; // a totem swap or a quick action: wait, the fall goes on
                 }
-                if (DEBUG) LOG.info("Block Clutch: hands lost to {}", InputLock.holderName());
+                if (logging()) LOG.info("Block Clutch: hands lost to {}", InputLock.holderName());
                 if (ownCatch) { // a fall of your own: keep the keys up to the ground even with another's hands
                     letGoOfMovement();
                     released = false;
@@ -441,7 +514,7 @@ public final class BlockClutch extends Module {
         }
         if (active) {
             if (++ticks > TIMEOUT) {
-                if (DEBUG) LOG.info("Block Clutch: gave up after {} ticks placed={} down={}", ticks,
+                if (logging()) LOG.info("Block Clutch: gave up after {} ticks placed={} down={}", ticks,
                         placed, down);
                 why = "gave up";
                 if (ownCatch && !down) {
@@ -515,8 +588,8 @@ public final class BlockClutch extends Module {
                 p.isInWater(), p.isInLava(), p.onClimbable(), p.isPassenger())) {
             BridgeMath.Flight real = BridgeMath.fly(body, world, java.util.List.of(), FLIGHT);
             boolean danger = dangerous(real) && !canSteerBack(p, body, world);
-            if (DEBUG) LOG.info("Block Clutch: first air tick vy={} dangerous={} takeOffY={}", p.getDeltaMovement().y,
-                    danger, takeOffY);
+            if (logging()) LOG.info("Block Clutch: first air tick vy={} dangerous={} takeOffY={}",
+                    p.getDeltaMovement().y, danger, takeOffY);
             if (danger) {
                 flight = real;
                 leap = true;
@@ -546,7 +619,17 @@ public final class BlockClutch extends Module {
                 finish(true, true);
                 guardEdge(p);
             }
-            if (p.onGround()) clearKnock(); // down where you stay: the knock is over
+            // a knock you come down from safely with the keys let go, but the keys you hold carry you off the edge (a
+            // strafe through a hit along a bridge): hold them up until you land, the way a catch would let go of them
+            // (from the knock's own tick: the keys push hardest on that last tick on the ground)
+            if (!active && knocked && letGo.get() && !(p.onGround() && knockSettled(p)) && saveEligible(p)
+                    && !safe(BridgeMath.fly(withHeldKeys(p, body), world, java.util.List.of(), FLIGHT), body, world,
+                    false)) {
+                if (logging()) LOG.info("Block Clutch: the held keys carry the knock off, keys up until landing");
+                startHeldBack();
+                return;
+            }
+            if (p.onGround() && knockSettled(p)) clearKnock(); // down where you stay: the knock is over
             why = null;
             return;
         }
@@ -587,7 +670,7 @@ public final class BlockClutch extends Module {
                 if (ownCatch) {
                     BridgeMath.Body free = BridgeMath.coast(body);
                     BridgeMath.Flight f = BridgeMath.fly(free, world, java.util.List.of(), FLIGHT);
-                    if (DEBUG) LOG.info("Block Clutch: plan lost, keys up (lands safely={})",
+                    if (logging()) LOG.info("Block Clutch: plan lost, keys up (lands safely={})",
                             saveSafe(f, free, world, okFall));
                     letGoOfMovement();
                     released = false; // the keys stay up: finish must not give them back
@@ -599,18 +682,26 @@ public final class BlockClutch extends Module {
             }
             // lost on the way down: the view and slot stay where they got to, for another try or Auto Clutch, instead
             // of turning back up for nothing
-            // only a run above the take-off was left: say so, instead of looking like a plain failure
-            boolean tooHigh = !Double.isNaN(takeOffY) && BridgeMath.plan(planned, world, this::turnTicks,
-                    maxBlocks.get().intValue(), okFall, p.blockInteractionRange(), HORIZON, FLIGHT,
-                    spare.get() && spares == 0) != null;
+            // only a run above the take-off was left: say so, instead of looking like a plain failure. That takes a
+            // second whole plan, so it is asked only now and then: a long fall out of reach planned twice every tick,
+            // and the ticks it held up delayed the game's replies to the server's pings (a ping-spoof flag on Matrix)
+            if (p.tickCount - tooHighAt < 0 || p.tickCount - tooHighAt >= 10) {
+                tooHighAt = p.tickCount;
+                tooHigh = !Double.isNaN(takeOffY) && BridgeMath.plan(planned, world, this::turnTicks,
+                        maxBlocks.get().intValue(), okFall, p.blockInteractionRange(), HORIZON, FLIGHT,
+                        spare.get() && spares == 0) != null;
+            }
             why = slot < 0 ? "no blocks" : tooHigh ? "too high" : yours ? null : "out of reach";
+            if (logging() && slot >= 0 && !yours && tracing(p)) {
+                logMiss(p, planned, world, flight, okFall);
+            }
             return;
         }
         if (!active) {
             if (!claim(voidBelow || flight.fall() >= p.getHealth() + p.getAbsorptionAmount())) return;
             ownCatch = own;
             start(p);
-            if (DEBUG) {
+            if (logging()) {
                 StringBuilder ys = new StringBuilder();
                 for (BridgeMath.Step s : plan.steps()) ys.append(ys.length() == 0 ? "" : ",").append(s.y());
                 LOG.info("Block Clutch: start takeOffY={} knock={} leap={} steps y=[{}]", takeOffY, knocked,
@@ -727,7 +818,8 @@ public final class BlockClutch extends Module {
     private boolean safe(BridgeMath.Flight f, BridgeMath.Body body, BridgeMath.World world, boolean own) {
         if (!f.lands() || f.at(f.land())[1] < mc.level.getMinY()) return false;
         if (own && !ownFalls.is("Void and drops")) return true;
-        return f.fall() < minFall.get() && (f.land() <= 1 || BridgeMath.holds(f, body, world, java.util.List.of()));
+        return !BridgeMath.fallsFar(f.fall(), minFall.get())
+                && (f.land() <= 1 || BridgeMath.holds(f, body, world, java.util.List.of()));
     }
 
     /**
@@ -800,6 +892,11 @@ public final class BlockClutch extends Module {
         ourSlot = -1;
         startYaw = p.getYRot();
         startPitch = p.getXRot();
+        if (settleLook) { // the last catch's view never went back: that is still the one to return to
+            startYaw = settleYaw;
+            startPitch = settlePitch;
+        }
+        clearSettle(); // the slot to go back to is the player's own either way (originalSlot above)
         turned = false;
         handsLost = 0;
         viewKept = viewKept || keepView.get();
@@ -842,7 +939,7 @@ public final class BlockClutch extends Module {
         // checked against the hitbox where it is now: the game refuses a block that would go into it
         boolean hit = Crosshair.hits(Crosshair.current(), support, face);
         boolean free = mc.level.getBlockState(cell).canBeReplaced() && !p.getBoundingBox().intersects(new AABB(cell));
-        if (DEBUG) LOG.info("Block Clutch: act steps={} tick={} hit={} free={} placed={}", plan.steps().size(),
+        if (logging()) LOG.info("Block Clutch: act steps={} tick={} hit={} free={} placed={}", plan.steps().size(),
                 s.tick(), hit, free, placed);
         if (!hit || !free) return;
         // a break in progress makes Minecraft.startUseItem drop the click: wait for the attack key, now up, to stop it
@@ -855,6 +952,7 @@ public final class BlockClutch extends Module {
         }
         if (InputSim.use()) {
             placed++;
+            lastClickAt = p.tickCount;
             ticks = 0; // the timeout is for a catch that makes no progress
             if (padding) spares++;
             why = "placing";
@@ -918,6 +1016,93 @@ public final class BlockClutch extends Module {
      * away but only a few degrees of turn. A plan timed on a faster turn than the real one has every block late, and a
      * far catch falls behind it.
      */
+    /** Whether the catch log follows this tick: in the first ticks after a knock or a catch, and during a catch. */
+    private boolean tracing(LocalPlayer p) {
+        int since = p.tickCount - knockAt;
+        int after = p.tickCount - caughtAt;
+        return active || knocked && since >= 0 && since <= TRACE_TICKS || after >= 0 && after <= TRACE_TICKS;
+    }
+
+    /**
+     * One line of the catch log a tick, after a knock, during a catch and after it: what the catch and the bridge guard
+     * are doing and where the player is, so a miss can be followed from the knock on.
+     */
+    private void trace() {
+        LocalPlayer p = mc.player;
+        if (p == null || mc.level == null || !tracing(p)) return;
+        Vec3 v = p.getDeltaMovement();
+        LOG.info(String.format(Locale.ROOT, "Block Clutch log: +%d why=%s active=%b placed=%d ground=%b "
+                        + "pos=(%.3f %.3f %.3f) v=(%.4f %.4f %.4f) yaw=%.1f pitch=%.1f keys=%d/%d jump=%b sneak=%b "
+                        + "sprint=%b guard=%b/%b hands=%s",
+                p.tickCount - knockAt, why, active, placed, p.onGround(), p.getX(), p.getY(), p.getZ(), v.x, v.y, v.z,
+                p.getYRot(), p.getXRot(), (int) pressed(mc.options.keyUp, mc.options.keyDown),
+                (int) pressed(mc.options.keyLeft, mc.options.keyRight), mc.options.keyJump.isDown(), p.isShiftKeyDown(),
+                p.isSprinting(), guarding, guardOn(p), InputLock.holderName()));
+    }
+
+    /**
+     * The catch log for a tick no run could be planned on: the forecast, and why each cell and run was left out
+     * (planned again, with counting, only while the log is on). Once a knock, the settings, the blocks around the
+     * player and anything in the way go in too: what the planner saw, for a miss that only happens on someone else's
+     * server.
+     */
+    private void logMiss(LocalPlayer p, BridgeMath.Body planned, BridgeMath.World world, BridgeMath.Flight flight,
+                         double okFall) {
+        BridgeMath.Stats stats = new BridgeMath.Stats();
+        BridgeMath.plan(planned, world, this::turnTicks, maxBlocks.get().intValue(), okFall, p.blockInteractionRange(),
+                HORIZON, FLIGHT, spare.get() && spares == 0, takeOffY, stats);
+        BridgeMath.Flight f = BridgeMath.fly(planned, world, java.util.List.of(), FLIGHT);
+        double[] rest = f.at(f.lands() ? f.land() : f.path().length - 1);
+        LOG.info(String.format(Locale.ROOT, "Block Clutch log: no plan +%d knocked=%b takeOffY=%.3f okFall=%.1f "
+                        + "body=(%.3f %.3f %.3f) v=(%.4f %.4f %.4f) ground=%b eye=%.2f flight lands=%b land=%d "
+                        + "touch=%d fall=%.2f holds=%b end=(%.3f %.3f %.3f) heldKeysFlight lands=%b fall=%.2f | %s",
+                p.tickCount - knockAt, knocked, takeOffY, okFall, planned.x(), planned.y(), planned.z(), planned.vx(),
+                planned.vy(), planned.vz(), planned.onGround(), planned.eye(), f.lands(), f.land(), f.touch(), f.fall(),
+                BridgeMath.holds(f, planned, world, java.util.List.of()), rest[0], rest[1], rest[2], flight.lands(),
+                flight.fall(), stats));
+        if (loggedKnock == knocks) return;
+        loggedKnock = knocks;
+        MouseSim.Profile shape = CameraStyle.shaped(turnProfile(turnSpeed.highFloat()));
+        LOG.info(String.format(Locale.ROOT, "Block Clutch log: settings turn=%.0f-%.0f ease=%.1f cameraStyle=%b "
+                        + "maxBlocks=%d minFall=%.0f ownFalls=%s spare=%b letGo=%b keepView=%b reach=%.2f "
+                        + "safeFall=%.1f slot=%d item=%s camera=%s", turnSpeed.low(), turnSpeed.high(), shape.ease(),
+                CameraStyle.enabled(),
+                maxBlocks.get().intValue(), minFall.get(), ownFalls.get(), spare.get(), letGo.get(), keepView.get(),
+                p.blockInteractionRange(), p.getAttributeValue(Attributes.SAFE_FALL_DISTANCE),
+                p.getInventory().getSelectedSlot(), p.getMainHandItem().getItem(), mc.options.getCameraType()));
+        // the blocks around: one row per z, one character per x, a layer per y, with a key to the characters
+        int bx = Mth.floor(p.getX()), by = Mth.floor(p.getY()), bz = Mth.floor(p.getZ());
+        java.util.Map<BlockState, Character> key = new java.util.LinkedHashMap<>();
+        java.util.Map<BlockState, BlockPos> seenAt = new java.util.HashMap<>();
+        String chars = "#%&*+=@$ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+        StringBuilder layers = new StringBuilder();
+        for (int y = by + 1; y >= by - 4; y--) {
+            layers.append(" y").append(y).append(':');
+            for (int z = bz - 5; z <= bz + 5; z++) {
+                layers.append(z == bz - 5 ? "" : "|");
+                for (int x = bx - 5; x <= bx + 5; x++) {
+                    BlockPos pos = new BlockPos(x, y, z);
+                    BlockState st = mc.level.getBlockState(pos);
+                    seenAt.putIfAbsent(st, pos);
+                    char c = st.isAir() ? '.' : key.computeIfAbsent(st,
+                            k -> key.size() < chars.length() ? chars.charAt(key.size()) : '?');
+                    layers.append(c);
+                }
+            }
+        }
+        StringBuilder legend = new StringBuilder();
+        key.forEach((st, c) -> legend.append(' ').append(c).append('=').append(st)
+                .append(supports(st, seenAt.get(st)) ? "" : "(no support)"));
+        LOG.info("Block Clutch log: blocks from x" + (bx - 5) + " z" + (bz - 5) + ", rows z, columns x:" + layers
+                + " | key:" + legend);
+        StringBuilder in = new StringBuilder();
+        for (var e : mc.level.getEntities(p, new AABB(p.blockPosition()).inflate(6), e -> e.blocksBuilding)) {
+            in.append(String.format(Locale.ROOT, " %s(%.1f %.1f %.1f)", e.getType().toShortString(), e.getX(), e.getY(),
+                    e.getZ()));
+        }
+        LOG.info("Block Clutch log: entities that block placing nearby:" + (in.length() == 0 ? " none" : in));
+    }
+
     private int turnTicks(int x, int y, int z, int face) {
         LocalPlayer p = mc.player;
         Direction d = Direction.from3DDataValue(face);
@@ -1000,12 +1185,15 @@ public final class BlockClutch extends Module {
                 || !p.onGround() || mc.options.keyJump.isDown() || !steady(p) || InputSim.sneakHeldPhysically()) {
             return false;
         }
+        // a drop of exactly Min fall is one to keep off, as it is one to catch (BridgeMath.fallsFar): the edge test
+        // alone lets a floor at exactly the depth hold you, and the guard let a sprint off the end of a new run
+        double depth = minFall.get() - BridgeMath.FALL_SLACK;
         double[] step = Edges.step(p);
-        if (Edges.leaves(p, step[0], step[1], minFall.get())) return true;
+        if (Edges.leaves(p, step[0], step[1], depth)) return true;
         // while the view is held or being caught up with, also the step the way the screen looks: the player's yaw is
         // turning under the translated keys, and a step forecast from it alone walked off the end of a new run
         double[] seen = Edges.stepOnScreen(p);
-        return seen != null && Edges.leaves(p, seen[0], seen[1], minFall.get());
+        return seen != null && Edges.leaves(p, seen[0], seen[1], depth);
     }
 
     /** Whether the bridge guard keeps the edge here: Auto Bridge hands a crouch it is giving up over to it. */
@@ -1066,7 +1254,7 @@ public final class BlockClutch extends Module {
      * fall of Min fall, when that is what a fall of your own is caught for. */
     private boolean dangerous(BridgeMath.Flight f) {
         if (!f.lands() || f.at(f.land())[1] < mc.level.getMinY()) return true;
-        return ownFalls.is("Void and drops") && f.fall() >= minFall.get();
+        return ownFalls.is("Void and drops") && BridgeMath.fallsFar(f.fall(), minFall.get());
     }
 
     /**
@@ -1144,7 +1332,7 @@ public final class BlockClutch extends Module {
         keysHeldBack = true;
         holdKeysBack();
         why = "held back";
-        if (DEBUG) LOG.info("Block Clutch: keys up until landing");
+        if (logging()) LOG.info("Block Clutch: keys up until landing");
     }
 
     /**
@@ -1189,7 +1377,7 @@ public final class BlockClutch extends Module {
         if (mc.screen != null || Freecam.active() != null || !saveEligible(p)) return false;
         int[] k = pushBackKeys(p, body, world);
         if (k == null) return false;
-        if (DEBUG) LOG.info("Block Clutch: push-back save, keys forward={} strafe={}", k[0], k[1]);
+        if (logging()) LOG.info("Block Clutch: push-back save, keys forward={} strafe={}", k[0], k[1]);
         pushBack = true;
         pushTicks = 0;
         pushForward = k[0];
@@ -1212,7 +1400,7 @@ public final class BlockClutch extends Module {
             return true;
         }
         if (stopped(p) && pushTicks > 1 && lettingGoHolds(p)) {
-            if (DEBUG) LOG.info("Block Clutch: push-back save landed ({} ticks)", pushTicks);
+            if (logging()) LOG.info("Block Clutch: push-back save landed ({} ticks)", pushTicks);
             endPushBack();
             clearKnock();
             why = "caught";
@@ -1239,7 +1427,7 @@ public final class BlockClutch extends Module {
         // flight lands. If no key lands it any more, a block catch takes over on this same tick
         int[] k = pushBackKeys(p, now, world);
         if (k == null) {
-            if (DEBUG) LOG.info("Block Clutch: push-back save no longer lands, catching");
+            if (logging()) LOG.info("Block Clutch: push-back save no longer lands, catching");
             endPushBack();
             return false;
         }
@@ -1319,7 +1507,7 @@ public final class BlockClutch extends Module {
      * that finished (on blocks or somewhere safe), not a run that was dropped.
      */
     private void finish(boolean giveBack, boolean caught) {
-        if (DEBUG) LOG.info("Block Clutch: finish caught={} placed={} ticks={} why={} viewOwned={}", caught,
+        if (logging()) LOG.info("Block Clutch: finish caught={} placed={} ticks={} why={} viewOwned={}", caught,
                 placed, ticks, why, viewOwned);
         // the keys go back even with a screen open: the game ignores them there, and closing it must not leave W stuck up;
         // a movement key another module dropped during the catch comes back as the player holds it, not as that module left it
@@ -1337,27 +1525,58 @@ public final class BlockClutch extends Module {
             HeldView.release(this);
         }
         if (giveBack && mc.player != null) {
-            if (swapBack.get() && originalSlot >= 0 && ourSlot >= 0 && InputSim.selectedSlot() == ourSlot
-                    && originalSlot != ourSlot && mc.screen == null) {
+            boolean slotBack = swapBack.get() && originalSlot >= 0 && ourSlot >= 0 && InputSim.selectedSlot() == ourSlot
+                    && originalSlot != ourSlot && mc.screen == null;
+            boolean lookBackNow = turned && !heldView && lookBack.get();
+            if (mc.player.tickCount - lastClickAt < SETTLE && (slotBack || lookBackNow)) {
+                // the last block is too fresh: both go back once it has settled (see SETTLE), the camera holding still
+                settleSlot = slotBack ? originalSlot : -1;
+                settleOurSlot = ourSlot;
+                settleLook = lookBackNow;
+                settleYaw = startYaw;
+                settlePitch = startPitch;
+            } else {
                 // as the scroll wheel does: at once, so a module that acts later this tick reads the right slot and its
                 // own pick is not queued beside this one
-                InputSim.scrollTo(originalSlot);
+                if (slotBack) InputSim.scrollTo(originalSlot);
+                if (lookBackNow) MouseSim.returnTo(startYaw, startPitch, profile(), 0);
             }
-            if (turned && !heldView) {
-                if (lookBack.get()) MouseSim.returnTo(startYaw, startPitch, profile(), 0);
-                else if (MouseSim.aimingAt(aimYaw, aimPitch)) MouseSim.stop();
-            }
+            if (turned && !heldView && !lookBack.get() && MouseSim.aimingAt(aimYaw, aimPitch)) MouseSim.stop();
         } else if (turned && !heldView && MouseSim.aimingAt(aimYaw, aimPitch)) {
             MouseSim.stop();
         }
         InputLock.release(this);
         if (caught) {
+            if (mc.player != null) caughtAt = mc.player.tickCount;
             clearKnock(); // a catch is one save: the next needs another knock
             if (placed > 0 && bridgeGuard.is("After catches") && guardFor.get() > 0 && mc.player != null) {
                 guardUntil = mc.player.tickCount + (int) Math.round(guardFor.get() * 20);
             }
         }
         reset();
+    }
+
+    /**
+     * The slot and the view a finished catch left to go back once its last block has settled ({@link #SETTLE}). Not if
+     * the player has picked another slot meanwhile, nor while another module has the hands: it sees to them then.
+     */
+    private void settle(LocalPlayer p) {
+        if (settleSlot < 0 && !settleLook) return;
+        int since = p.tickCount - lastClickAt;
+        if (since >= 0 && since < SETTLE) return; // (a respawn restarts the tick count: nothing to wait for then)
+        if (InputLock.holder() == null) {
+            if (settleSlot >= 0 && InputSim.selectedSlot() == settleOurSlot && mc.screen == null) {
+                InputSim.scrollTo(settleSlot);
+            }
+            if (settleLook) MouseSim.returnTo(settleYaw, settlePitch, profile(), 0);
+        }
+        clearSettle();
+    }
+
+    private void clearSettle() {
+        settleSlot = -1;
+        settleOurSlot = -1;
+        settleLook = false;
     }
 
     private void reset() {

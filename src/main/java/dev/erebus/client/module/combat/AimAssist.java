@@ -7,6 +7,11 @@ import dev.erebus.client.input.MouseSim;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
 import dev.erebus.client.module.WorldRender;
+import dev.erebus.client.module.combat.bow.ArrowFlight;
+import dev.erebus.client.module.combat.bow.BowAim;
+import dev.erebus.client.module.combat.bow.LaunchTiming;
+import dev.erebus.client.module.combat.bow.Futures;
+import dev.erebus.client.module.combat.bow.Intercept;
 import dev.erebus.client.render.Projection;
 import dev.erebus.client.render.Visuals;
 import dev.erebus.client.render.font.Icon;
@@ -14,6 +19,7 @@ import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.ModeSetting;
 import dev.erebus.client.setting.NumberSetting;
 import dev.erebus.client.setting.TextSetting;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.gizmos.Gizmos;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
@@ -27,6 +33,8 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
@@ -65,6 +73,8 @@ public final class AimAssist extends Module {
     private final NumberSetting prediction;
     private final BoolSetting projectiles;
     private final NumberSetting projectileRange;
+    private final NumberSetting habitTrust;
+    private final BoolSetting showPaths;
     // speed
     private final NumberSetting baseSpeed;
     private final NumberSetting variableSpeed;
@@ -106,6 +116,13 @@ public final class AimAssist extends Module {
     private volatile Vec3 lastAim;
     private volatile boolean lastOnTarget;
     private volatile int lastFlight;
+    /** Whether the last frame's projectile aim came from the bow prediction (and its paths are worth drawing). */
+    private volatile boolean lastPredicted;
+
+    /** Opponents' tracks, habits and futures for projectile aim. */
+    private final BowAim bow = new BowAim(0.7);
+    /** Client ticks since start, the clock {@link BowAim} counts in. */
+    private int ticks;
 
     public AimAssist() {
         super("Aim Assist", "Pulls your aim toward nearby opponents without taking over the mouse. Speed, smoothing and "
@@ -138,6 +155,11 @@ public final class AimAssist extends Module {
                 + "and flight time.", true));
         projectileRange = add(new NumberSetting("Projectile range", "Maximum distance for projectile aim, in blocks.", 40, 5, 100, 1)
                 .unit(" blocks").visibleWhen(projectiles::get));
+        habitTrust = add(new NumberSetting("Habit trust", "How much an opponent's learned movement habits outweigh a "
+                + "neutral guess when predicting where a shot meets them.", 70, 0, 100, 5).unit("%")
+                .visibleWhen(projectiles::get));
+        showPaths = add(new BoolSetting("Show predicted paths", "Draw the opponent's likely movements during the shot, "
+                + "fainter the less likely.", true).visibleWhen(projectiles::get));
         group("Speed");
         baseSpeed = add(new NumberSetting("Base speed", "Pull speed when your crosshair is on the target.", 30, 0, 300, 1)
                 .unit("°/s"));
@@ -185,6 +207,7 @@ public final class AimAssist extends Module {
         target = null;
         why = null;
         pull.idle();
+        bow.clear();
     }
 
     @Override
@@ -192,6 +215,7 @@ public final class AimAssist extends Module {
         target = null;
         lastAim = null;
         info = null;
+        bow.clear();
     }
 
     @Override
@@ -209,8 +233,11 @@ public final class AimAssist extends Module {
     public void onTick() {
         if (mc.player == null || mc.level == null) {
             target = null;
+            bow.clear(); // out of the world: its tracks must not outlive it
             return;
         }
+        ticks++;
+        learnHabits();
         long now = System.currentTimeMillis();
         double reach = projectile() > 0 ? projectileRange.get() : range.get();
         Set<String> friendNames = Targets.names(friends.get());
@@ -251,6 +278,26 @@ public final class AimAssist extends Module {
             pull.restartRamp();
         }
         why = target != null ? null : inCone == 0 ? "nobody in the cone" : null;
+    }
+
+    /**
+     * Feeds the bow prediction every player in projectile range while a bow, crossbow or trident is in hand, not only
+     * while drawing: a draw is about a second, too short to learn how someone strafes.
+     */
+    private void learnHabits() {
+        boolean held = shooter(mc.player.getMainHandItem()) || shooter(mc.player.getOffhandItem());
+        if (!projectiles.get() || !held) return;
+        bow.setTrust(habitTrust.get() / 100.0);
+        double r = projectileRange.get();
+        List<Player> near = new ArrayList<>();
+        for (Player p : mc.level.players()) {
+            if (p != mc.player && p.isAlive() && !p.isSpectator() && mc.player.distanceToSqr(p) <= r * r) near.add(p);
+        }
+        bow.tick(near, ticks);
+    }
+
+    private static boolean shooter(ItemStack s) {
+        return s.getItem() instanceof BowItem || s.getItem() instanceof CrossbowItem || s.is(Items.TRIDENT);
     }
 
     /** Whether this one may be helped towards at all (range, filters, line of sight). */
@@ -356,37 +403,63 @@ public final class AimAssist extends Module {
     }
 
     /**
-     * Yaw and pitch from {@code eye} to {@code aim}; with a projectile ready, the pitch that lands it there (and the
-     * aim moved on by the target's movement during the flight). Null if a projectile can't reach.
+     * Yaw and pitch from {@code eye} to {@code aim}; with a projectile ready, the shot {@link BowAim} predicts meets
+     * them (it replaces {@code aim}, whose own lead would count the target's motion twice). Null if a projectile
+     * can't reach.
      */
     private float[] rotationTo(Vec3 eye, Vec3 aim, LivingEntity t) {
         double v0 = projectiles.get() ? projectileSpeed() : 0;
         lastFlight = 0;
+        lastPredicted = false;
         if (v0 > 0) {
-            Vec3 vel = new Vec3(t.getX() - t.xo, 0, t.getZ() - t.zo);
-            Vec3 at = aim;
-            double[] sol = null;
-            for (int i = 0; i < 3; i++) { // aim where they'll be when it arrives
-                sol = ballistic(at.subtract(eye), v0);
-                if (sol == null) return null;
-                at = aim.add(vel.scale(sol[1]));
+            Vec3 motion = shooterMotion();
+            // the tick's eye, not this frame's: the solve is cached for the tick, and the arrow leaves from a tick
+            // position anyway
+            Intercept.Result r = bow.solve(t, mc.player.getEyePosition(), v0, motion, launchDelay());
+            if (r != null) {
+                lastPredicted = true;
+                lastFlight = (int) Math.round(r.ticks());
+                lastAim = new Vec3(r.aimX(), r.aimY(), r.aimZ());
+                return new float[]{(float) r.yaw(), (float) r.pitch()};
             }
-            lastFlight = (int) Math.round(sol[1]);
-            lastAim = at;
-            Vec3 d = at.subtract(eye);
-            float yaw = (float) Math.toDegrees(Math.atan2(d.z, d.x)) - 90f;
-            return new float[]{yaw, (float) -sol[0]};
+            return straightLead(eye, aim, t, v0, motion, launchDelay());
         }
         lastAim = aim;
         return AimPull.rotation(eye, aim);
     }
 
+    /**
+     * The shot that meets {@code aim} moved on by the target's last horizontal tick of movement for the flight time:
+     * for a target the prediction knows too little about yet, so a fresh one is still led. Null if out of reach.
+     */
+    private float[] straightLead(Vec3 eye, Vec3 aim, LivingEntity t, double v0, Vec3 motion,
+                               int delay) {
+        Vec3 vel = new Vec3(t.getX() - t.xo, 0, t.getZ() - t.zo);
+        Vec3 spawn = eye.subtract(0, 0.1, 0); // the arrow leaves 0.1 below the eye
+        Vec3 at = aim;
+        ArrowFlight.Shot shot = null;
+        for (int i = 0; i < 3; i++) { // aim where they'll be when it arrives
+            Vec3 d = at.subtract(spawn);
+            shot = ArrowFlight.aim(d.x, d.y, d.z, v0, motion.x, motion.y, motion.z);
+            if (shot == null) return null;
+            at = LaunchTiming.straightAim(aim, vel, shot.ticks(), delay); // the shot leaves `delay` ticks late
+        }
+        lastFlight = (int) Math.round(shot.ticks());
+        lastAim = at;
+        return new float[]{(float) shot.yaw(), (float) shot.pitch()};
+    }
+
+    /** Our last tick of movement, which the game adds to the projectile: y only when airborne. */
+    private Vec3 shooterMotion() {
+        LocalPlayer p = mc.player;
+        return new Vec3(p.getX() - p.xo, p.onGround() ? 0 : p.getY() - p.yo, p.getZ() - p.zo);
+    }
+
     /** 1 for a drawn bow or loaded crossbow, 2 for a trident being thrown, 0 otherwise. */
     private int projectile() {
         if (!projectiles.get() || mc.player == null) return 0;
-        ItemStack use = mc.player.getUseItem();
-        if (mc.player.isUsingItem() && use.getItem() instanceof BowItem) return 1;
-        if (mc.player.isUsingItem() && use.is(Items.TRIDENT)) return 2;
+        if (usingBow()) return 1;
+        if (usingTrident()) return 2;
         return charged(mc.player.getMainHandItem()) || charged(mc.player.getOffhandItem()) ? 1 : 0;
     }
 
@@ -394,57 +467,28 @@ public final class AimAssist extends Module {
         return s.getItem() instanceof CrossbowItem && CrossbowItem.isCharged(s);
     }
 
+    private boolean usingBow() {
+        return mc.player.isUsingItem() && mc.player.getUseItem().getItem() instanceof BowItem;
+    }
+
+    private boolean usingTrident() {
+        return mc.player.isUsingItem() && mc.player.getUseItem().is(Items.TRIDENT);
+    }
+
+    /** The launch delay of the projectile ready to fire, by how it fires (see {@link LaunchTiming}). */
+    private int launchDelay() {
+        return LaunchTiming.delay(usingBow() || usingTrident());
+    }
+
     /** Launch speed of the projectile ready to fire, in blocks per tick, or 0. */
     private double projectileSpeed() {
         if (projectile() == 0) return 0;
-        ItemStack use = mc.player.getUseItem();
-        if (mc.player.isUsingItem() && use.getItem() instanceof BowItem) {
+        if (usingBow()) {
             double p = BowItem.getPowerForTime(mc.player.getTicksUsingItem()) * 3.0;
             return p < 0.3 ? 0 : p;
         }
-        if (mc.player.isUsingItem() && use.is(Items.TRIDENT)) return 2.5;
+        if (usingTrident()) return 2.5;
         return 3.15; // crossbow
-    }
-
-    /**
-     * The upward angle (degrees) that lands a shot at {@code d} (from the eye), and the ticks it takes, or null:
-     * the flat (lower) arc, found by bisection over the game's arrow motion (drag 0.99, gravity 0.05 per tick).
-     */
-    private static double[] ballistic(Vec3 d, double v0) {
-        double dist = Math.hypot(d.x, d.z), dy = d.y;
-        double lo = -60, hi = 45;
-        double[] hiRes = flight(hi, v0, dist);
-        if (hiRes == null || hiRes[0] < dy) return null; // out of reach even at 45 degrees
-        double[] res = null;
-        for (int i = 0; i < 30; i++) {
-            double mid = (lo + hi) / 2;
-            double[] r = flight(mid, v0, dist);
-            if (r == null || r[0] < dy) lo = mid;
-            else {
-                hi = mid;
-                res = r;
-            }
-        }
-        return res == null ? null : new double[]{hi, res[1]};
-    }
-
-    /** Height and time when a shot at {@code angle} degrees has travelled {@code dist} blocks sideways, or null. */
-    private static double[] flight(double angle, double v0, double dist) {
-        double a = Math.toRadians(angle);
-        double vx = Math.cos(a) * v0, vy = Math.sin(a) * v0, x = 0, y = 0;
-        for (int tick = 1; tick <= 200; tick++) {
-            double nx = x + vx, ny = y + vy;
-            if (nx >= dist) {
-                double f = (dist - x) / (nx - x);
-                return new double[]{y + (ny - y) * f, tick - 1 + f};
-            }
-            x = nx;
-            y = ny;
-            vx *= 0.99;
-            vy = vy * 0.99 - 0.05;
-            if (vx < 1e-3) return null;
-        }
-        return null;
     }
 
     // =====================================================================================================
@@ -464,6 +508,20 @@ public final class AimAssist extends Module {
                 + 0.08 * Visuals.pulse(1.2), Visuals.fade(c, 0.8f), 1.6f, 28);
         if (lastFlight > 0) { // where the shot will meet them, from where they are now
             Gizmos.line(box.getCenter(), aim, Visuals.fade(c, 0.7f), 1.4f).setAlwaysOnTop();
+        }
+        if (showPaths.get() && lastPredicted) drawPaths(t, c);
+    }
+
+    /** Each predicted future's feet line, fainter the less likely (never invisible, so every story can be seen). */
+    private void drawPaths(LivingEntity t, int c) {
+        for (Futures.Path p : bow.paths(t)) {
+            int pc = Visuals.fade(c, (float) (0.2 + 0.7 * p.weight()));
+            Vec3 prev = null;
+            for (int i = 0; i < p.x().length; i++) {
+                Vec3 v = new Vec3(p.x()[i], p.y()[i] + 0.05, p.z()[i]); // lifted off the floor so it isn't hidden
+                if (prev != null) Gizmos.line(prev, v, pc, 1.2f);
+                prev = v;
+            }
         }
     }
 

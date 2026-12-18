@@ -34,8 +34,19 @@ public final class BridgeMath {
     public static final double DRAG = 0.98;
     /** Horizontal drag in the air (0.91F). */
     public static final double AIR_DRAG = 0.91;
+    /**
+     * Rounding room for a fall measured against Min fall. The game's fall distance and the forecast's rest of the
+     * fall are summed from many small moves, and a drop of exactly Min fall came out a hair short of it: the catch let
+     * such a fall go one tick into it, and then picked it up again on the next, while the player fell.
+     */
+    public static final double FALL_SLACK = 1.0E-3;
     /** The faces of a cube, in the order of the game's {@code Direction}: down, up, north, south, west, east. */
     public static final int[][] FACES = {{0, -1, 0}, {0, 1, 0}, {0, 0, -1}, {0, 0, 1}, {-1, 0, 0}, {1, 0, 0}};
+
+    /** Whether a fall of this many blocks is one of at least {@code min}: within {@link #FALL_SLACK} of it counts. */
+    public static boolean fallsFar(double fall, double min) {
+        return fall >= min - FALL_SLACK;
+    }
 
     /** The world as the planner needs it. */
     public interface World {
@@ -299,21 +310,46 @@ public final class BridgeMath {
      */
     public static Plan plan(Body b, World w, Turn turn, int maxBlocks, double okFall, double reach, int horizon, int maxTicks,
                             boolean spare, double takeOffY) {
+        return plan(b, w, turn, maxBlocks, okFall, reach, horizon, maxTicks, spare, takeOffY, null);
+    }
+
+    /**
+     * {@link #plan(Body, World, Turn, int, double, double, int, int, boolean, double)}, counting into {@code stats}
+     * (when not null) why each cell and run was left out, for Block Clutch's catch log.
+     */
+    public static Plan plan(Body b, World w, Turn turn, int maxBlocks, double okFall, double reach, int horizon,
+                            int maxTicks, boolean spare, double takeOffY, Stats stats) {
         Flight now = fly(b, w, List.of(), maxTicks);
         Plan best = null;
         double bestScore = Double.MAX_VALUE;
-        Memo turns = new Memo();
+        Memo turns = new Memo(stats);
         // a block whose top is already lower than a safe fall from where the player is cannot land them safely
         double lowestTop = b.y() + b.fallSoFar() - okFall;
-        for (long cell : catchCells(b, w, now, horizon)) {
+        Set<Long> cells = catchCells(b, w, now, horizon);
+        if (stats != null) stats.cells = cells.size();
+        for (long cell : cells) {
             int cx = unpackX(cell), cy = unpackY(cell), cz = unpackZ(cell);
-            if (cy + 1 <= lowestTop) continue;
-            for (List<int[]> run : runs(w, cx, cy, cz, maxBlocks)) {
+            if (cy + 1 <= lowestTop) {
+                if (stats != null) stats.tooLow++;
+                continue;
+            }
+            List<List<int[]>> found = runs(w, cx, cy, cz, maxBlocks);
+            if (stats != null && found.isEmpty()) stats.noRun++;
+            for (List<int[]> run : found) {
+                if (stats != null) stats.runs++;
                 Plan p = time(b, w, turn, turns, run, reach, maxTicks, now);
-                if (p == null || p.flight().fall() >= okFall) continue;
+                if (p == null) continue;
+                if (p.flight().fall() >= okFall) {
+                    if (stats != null) stats.fall++;
+                    continue;
+                }
                 // a run above the take-off is often below the player by the time its first block can go in, so it is
                 // too high to land on: leave it out, and let Auto Clutch have the fall instead
-                if (raised(p, takeOffY)) continue;
+                if (raised(p, takeOffY)) {
+                    if (stats != null) stats.raised++;
+                    continue;
+                }
+                if (stats != null) stats.timed++;
                 double score = score(p, b, w);
                 if (score < bestScore) {
                     bestScore = score;
@@ -663,7 +699,12 @@ public final class BridgeMath {
             t0 = turn.ticks(first[3], first[4], first[5], first[6]);
             memo.turns.put(key, t0);
         }
-        if (t0 < 0) return null;
+        Stats stats = memo.stats;
+        if (stats != null && t0 >= 0 && (stats.minTurn < 0 || t0 < stats.minTurn)) stats.minTurn = t0;
+        if (t0 < 0) {
+            if (stats != null) stats.turnOut++;
+            return null;
+        }
         // Each block placed changes the flight from its tick on: it can hold the player up or stop a slide, so the
         // next block is timed against the flight with the blocks before it already there, not the empty flight.
         Flight sofar = free;
@@ -676,27 +717,39 @@ public final class BridgeMath {
             lastFace = c[6];
             int end = sofar.path().length - 1;
             Step s = null;
+            boolean clear = false;
             for (; t <= end; t++) {
                 Step at = new Step(c[0], c[1], c[2], c[3], c[4], c[5], c[6], t);
                 double[] feet = sofar.path()[t];
                 // now the hitbox is where it is; later it can be a little off the forecast
                 if (t > 0 ? overlaps(feet, b, c[0], c[1], c[2]) : inside(feet, b, at)) continue;
+                clear = true;
                 if (reaches(feet, b, at, reach)) {
                     s = at;
                     break;
                 }
             }
-            if (s == null) return null;
+            if (s == null) {
+                if (stats != null) {
+                    if (clear) stats.reach++;
+                    else stats.hitbox++;
+                }
+                return null;
+            }
             steps.add(s);
             if (i + 1 < run.size()) sofar = memo.flight(b, w, steps, Math.min(maxTicks, STEP_TICKS), true);
         }
         Flight f = memo.flight(b, w, steps, maxTicks, false);
-        if (!holds(f, b, w, steps)) return null;
+        if (!holds(f, b, w, steps)) {
+            if (stats != null) stats.edge++;
+            return null;
+        }
         for (int j = 0; j < steps.size(); j++) {
             Step s = steps.get(j);
             // where the player really is then, the blocks before this one taken into account
             double[] feet = f.at(s.tick());
             if (s.tick() > 0 && overlaps(feet, b, s.x(), s.y(), s.z()) || inside(feet, b, s) || !reaches(feet, b, s, reach)) {
+                if (stats != null) stats.late++;
                 return null;
             }
         }
@@ -705,6 +758,7 @@ public final class BridgeMath {
             for (Step s : steps) {
                 if (s.tick() > i) continue;
                 if (inside(f.path()[i], b, s) || inside(f.path()[i + 1], b, s)) {
+                    if (stats != null) stats.sideways++;
                     return null;
                 }
             }
@@ -724,8 +778,46 @@ public final class BridgeMath {
      * the same flights came up hundreds of times in one plan, each a hundred ticks of physics: on a lone block over the
      * void a plan took a fifth of a second, and the camera, which turns between ticks, stood still for it.
      */
+    /**
+     * Why one plan found nothing, counted: the cells under the flight, those too low for a safe fall, cells no
+     * support is near enough to, the runs timed, and why each run was left out. Read by Block Clutch's catch log,
+     * which a player can send with a bug report; the planner works the same with or without it.
+     */
+    public static final class Stats {
+        /** Cells under the flight, and those whose top is already below a safe fall. */
+        public int cells, tooLow;
+        /** Cells with no run to a support within Max blocks, and the runs tried. */
+        public int noRun, runs;
+        /** Runs whose first face the camera leaves out, and the quickest turn to a first face (-1: none asked). */
+        public int turnOut, minTurn = -1;
+        /** Runs with a block that is never clear of the hitbox, and blocks that are clear but never in reach. */
+        public int hitbox, reach;
+        /** Runs that stop on the edge, a block the real flight runs into or out of reach, and side hits on the way. */
+        public int edge, late, sideways;
+        /** Runs with too long a fall, runs above the take-off, and runs that passed everything. */
+        public int fall, raised, timed;
+
+        @Override
+        public String toString() {
+            return "cells=" + cells + " tooLow=" + tooLow + " noRun=" + noRun + " runs=" + runs + " turnOut=" + turnOut
+                    + " minTurn=" + minTurn + " hitbox=" + hitbox + " reach=" + reach + " edge=" + edge
+                    + " late=" + late + " sideways=" + sideways + " fall=" + fall + " raised=" + raised
+                    + " timed=" + timed;
+        }
+    }
+
     static final class Memo {
         final Map<Long, Integer> turns = new HashMap<>();
+        /** Where a plan counts why runs were left out, or null. */
+        final Stats stats;
+
+        Memo() {
+            this(null);
+        }
+
+        Memo(Stats stats) {
+            this.stats = stats;
+        }
         private final Map<List<Step>, Flight> partial = new HashMap<>();
         private final Map<List<Step>, Flight> whole = new HashMap<>();
 

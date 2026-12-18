@@ -78,6 +78,33 @@ class BridgeMathTest {
         return new BridgeMath.Body(0.5, 64, 0.5, vx, vy, vz, G, HW, BridgeMath.HEIGHT, EYE, 0, true, 0.6 * 0.91, 0, 0);
     }
 
+    /**
+     * The counts behind Block Clutch's catch log: a plan that is found counts the runs that passed, one with too
+     * short a reach counts the blocks that were clear of the hitbox but out of reach, and one whose turn leaves every
+     * face out says so. Counting changes nothing about the plan.
+     */
+    @Test
+    void statsSayWhyNoRunWasPlanned() {
+        Blocks w = bridge();
+        BridgeMath.Body b = hit(0, 0.4, 0.7);
+        BridgeMath.Stats ok = new BridgeMath.Stats();
+        BridgeMath.Plan p = BridgeMath.plan(b, w, NOW, 5, 1.5, REACH, 40, 200, false, Double.NaN, ok);
+        assertNotNull(p);
+        assertEquals(BridgeMath.plan(b, w, NOW, 5, 1.5, REACH, 40, 200, false, Double.NaN).steps(), p.steps());
+        assertTrue(ok.cells > 0 && ok.runs > 0 && ok.timed > 0, ok.toString());
+        assertEquals(0, ok.minTurn);
+
+        BridgeMath.Stats near = new BridgeMath.Stats();
+        assertNull(BridgeMath.plan(b, w, NOW, 5, 1.5, 0.5, 40, 200, false, Double.NaN, near));
+        assertTrue(near.reach > 0, near.toString());
+        assertEquals(0, near.timed);
+
+        BridgeMath.Stats blind = new BridgeMath.Stats();
+        assertNull(BridgeMath.plan(b, w, (x, y, z, f) -> -1, 5, 1.5, REACH, 40, 200, false, Double.NaN, blind));
+        assertTrue(blind.turnOut > 0, blind.toString());
+        assertEquals(-1, blind.minTurn);
+    }
+
     /** In the air the flight is Auto Clutch's, and over nothing it never lands. */
     @Test
     void flightMatchesTheClutchForecast() {
@@ -734,5 +761,32 @@ class BridgeMathTest {
         assertEquals(0.5, at[1], 1e-9);
         at = BridgeMath.nearestOnFace(0.5, 0.5, 3, 1, 0, 0, 0, 0, 0, 3, 0.2);
         assertEquals(1.0, at[2], 1e-9);
+    }
+
+    /**
+     * A walk off a block with a floor exactly Min fall below is a fall of Min fall all the way down: the fall so far
+     * (the game's fallDistance) plus the rest of the forecast must not drop under it by rounding, and the bridge
+     * guard must count a floor at exactly that depth. On the rig the catch called such a fall safe one tick into it,
+     * and the bridge guard let the player walk off the end of the new run.
+     */
+    @Test
+    void aFallOfExactlyMinFallStaysOne() {
+        Blocks w = new Blocks().add(0, 57, 0); // the floor's top at 58: six below a player standing at 64
+        // the first air tick off the block at 64: 0.0784 down already, counted in fallDistance
+        double y = 64 - 0.0784000015258789;
+        BridgeMath.Body b = new BridgeMath.Body(0.5, y, 0.5, 0, -0.1552, 0, G, HW, BridgeMath.HEIGHT, EYE,
+                64 - y, false, BridgeMath.AIR_DRAG, 0, 0);
+        BridgeMath.Flight f = BridgeMath.fly(b, w, List.of(), 60);
+        assertTrue(f.lands());
+        assertEquals(6, f.fall(), 1e-6);
+        assertTrue(BridgeMath.fallsFar(f.fall(), 6));
+        assertTrue(BridgeMath.fallsFar(6 - 1e-9, 6));
+        assertFalse(BridgeMath.fallsFar(5.9, 6));
+        // the edge test is vanilla's, where a floor at exactly the depth holds you: the bridge guard asks it for Min
+        // fall less the slack, so that the same floor is a drop to keep off
+        assertFalse(Edges.drops(58, 64, 6));
+        assertTrue(Edges.drops(58, 64, 6 - BridgeMath.FALL_SLACK));
+        assertTrue(Edges.drops(Double.NEGATIVE_INFINITY, 64, 6));
+        assertFalse(Edges.drops(58.5, 64, 6 - BridgeMath.FALL_SLACK));
     }
 }
