@@ -220,6 +220,8 @@ public final class BowAim {
         // a span whose carried move was a teleport or a push reads that move's missing drag as a key
         if (motion.arrivals() > MIN_SAMPLES && InputGuess.infer(motion.arrival(3), a, b).pushed()) return 0;
         Keys k = InputGuess.infer(a, b, c);
+        // once per arrival: the per-tick counters cannot tell a hopper (a jump on each landing) from a one-off jump
+        if (b.onGround()) habits.landed(k.jump());
         Keys later = new Keys(k.forward(), k.strafe(), false, k.sprint(), k.sneak(), k.pushed());
         for (int i = 0; i < added; i++) habits.add(i == 0 ? k : later, b.onGround());
         return added;

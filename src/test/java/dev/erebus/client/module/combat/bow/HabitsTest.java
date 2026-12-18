@@ -2,6 +2,7 @@ package dev.erebus.client.module.combat.bow;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.erebus.client.module.combat.bow.InputGuess.Keys;
@@ -235,5 +236,24 @@ class HabitsTest {
         h.add(NONE, true);
         assertEquals(2, h.stoodFor());
         assertEquals(1.0 / 22, h.startChance(2), 0);
+    }
+
+    @Test
+    void hoppingNeedsTwoTakeOffsInARow() {
+        Habits h = new Habits(1);
+        assertFalse(h.hopping());
+        h.landed(true);
+        assertFalse(h.hopping());
+        h.landed(true);
+        assertTrue(h.hopping());
+    }
+
+    @Test
+    void aPlainLandingEndsTheHop() {
+        Habits h = new Habits(1);
+        h.landed(true);
+        h.landed(true);
+        h.landed(false);
+        assertFalse(h.hopping());
     }
 }

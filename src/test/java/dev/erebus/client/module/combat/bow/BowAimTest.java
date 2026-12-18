@@ -1,6 +1,7 @@
 package dev.erebus.client.module.combat.bow;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.erebus.client.module.combat.bow.MotionTrack.Sample;
@@ -144,5 +145,43 @@ class BowAimTest {
     void launchDelayLeadsAsLongAsTheRoundTrip() {
         assertEquals(BowAim.lead(4, 1, 0) + 2, BowAim.lead(4, 1, 2));
         assertEquals(7, BowAim.lead(4, 1, 2));
+    }
+
+    /** Real jump arc heights (y after each tick of a jump from the ground), 0 once back down. */
+    private static final double[] ARC = {0.42, 0.7532, 1.0013, 1.1661, 1.2492, 1.2492, 1.1661, 1.0013, 0.7532, 0.42, 0};
+
+    private static Sample at(int tick, double y, boolean ground) {
+        return new Sample(tick, 0, y, 0, ground, 0f, false, false, 0);
+    }
+
+    @Test
+    void aHopperArrivingAndRisingTwiceIsHopping() {
+        MotionTrack m = new MotionTrack();
+        Habits h = new Habits(1);
+        int tick = 0;
+        BowAim.learn(m, h, at(tick, 0, true));
+        BowAim.learn(m, h, at(tick += 2, 0, true));
+        // a ground arrival, then a rise over 0.3 on the next arrival, twice, 2 ticks apart
+        for (int hop = 0; hop < 2; hop++) {
+            BowAim.learn(m, h, at(tick += 2, ARC[1], false));
+            for (int i = 3; i < ARC.length; i += 2) BowAim.learn(m, h, at(tick += 2, ARC[i], i == ARC.length - 1));
+            BowAim.learn(m, h, at(tick += 2, 0, true));
+        }
+        BowAim.learn(m, h, at(tick += 2, ARC[1], false));
+        assertTrue(h.hopping());
+    }
+
+    @Test
+    void aWalkerThatJumpsOnceIsNotHopping() {
+        MotionTrack m = new MotionTrack();
+        Habits h = new Habits(1);
+        int tick = 0;
+        BowAim.learn(m, h, at(tick, 0, true));
+        BowAim.learn(m, h, at(tick += 2, 0, true));
+        BowAim.learn(m, h, at(tick += 2, ARC[1], false));
+        for (int i = 3; i < ARC.length; i += 2) BowAim.learn(m, h, at(tick += 2, ARC[i], i == ARC.length - 1));
+        // lands and walks on the ground
+        for (int i = 0; i < 4; i++) BowAim.learn(m, h, at(tick += 2, 0, true));
+        assertFalse(h.hopping());
     }
 }

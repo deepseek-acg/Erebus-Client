@@ -518,4 +518,63 @@ class FuturesTest {
         }
         assertTrue(checked > 0, "no stop path restarts inside the horizon");
     }
+
+    private static Habits hopper() {
+        Habits h = new Habits(1);
+        for (int i = 0; i < 5; i++) h.add(strafe(1), true);
+        h.landed(true);
+        h.landed(true);
+        return h;
+    }
+
+    /** First index at which the path stands on the flat floor again. */
+    private static int landing(Path p) {
+        for (int t = 1; t < p.y().length; t++) if (p.y()[t] <= 1e-9) return t;
+        throw new AssertionError("never lands: " + p.kind());
+    }
+
+    private static double highestAfter(Path p, int from) {
+        double top = 0;
+        for (int t = from; t < p.y().length; t++) top = Math.max(top, p.y()[t]);
+        return top;
+    }
+
+    @Test
+    void hopperRisesAgainAfterEveryLanding() {
+        State falling = new State(0, 3, 0, 0, 0, 0, false);
+        List<Path> paths = Futures.roll(falling, 0, hopper(), FLAT, 20);
+        double sum = 0;
+        for (Path p : paths) {
+            sum += p.weight();
+            assertFalse(p.kind().equals("jump"));
+        }
+        assertEquals(1, sum, 1e-9);
+        assertFalse(all(paths, "switch@").isEmpty());
+        for (Path p : paths) {
+            if (p.kind().startsWith("stop@")) continue;
+            assertTrue(highestAfter(p, landing(p)) > 0.3, p.kind());
+        }
+    }
+
+    @Test
+    void nonHopperStaysDownAfterLanding() {
+        State falling = new State(0, 3, 0, 0, 0, 0, false);
+        Habits h = new Habits(1);
+        for (int i = 0; i < 5; i++) h.add(strafe(1), true);
+        Path keep = of(Futures.roll(falling, 0, h, FLAT, 20), "keep");
+        assertEquals(0, highestAfter(keep, landing(keep)), 1e-9);
+    }
+
+    @Test
+    void hoppingStopPathStopsBeforeLandingStaysDown() {
+        State falling = new State(0, 3, 0, 0, 0, 0, false);
+        List<Path> stops = all(Futures.roll(falling, 0, hopper(), FLAT, 20), "stop@");
+        boolean checked = false;
+        for (Path p : stops) {
+            if (tick(p) >= landing(p)) continue;
+            checked = true;
+            assertEquals(0, highestAfter(p, landing(p)), 1e-9, p.kind());
+        }
+        assertTrue(checked, "a stop path before landing");
+    }
 }

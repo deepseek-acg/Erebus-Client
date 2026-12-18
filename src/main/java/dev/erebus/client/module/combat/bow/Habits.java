@@ -32,6 +32,8 @@ public final class Habits {
     private static final int MAX_RUNS = 12;
     /** Ground ticks at which the learned jump rate gets half its full say. */
     private static final double RATE_HALF = 15;
+    /** Take-offs in a row, each from the very next ground arrival, that make a target a bunny-hopper. */
+    public static final int HOP_STREAK = 2;
     /** Holds or runs at least as long as asked about at which the learned hazard gets half its full say. */
     private static final double HAZARD_HALF = 2;
 
@@ -52,6 +54,7 @@ public final class Habits {
     private int runLength;
     private int groundTicks;
     private int jumps;
+    private int hopStreak;
     private int walkedFor;
     private int stoodFor;
     private Keys lastMoving;
@@ -192,6 +195,23 @@ public final class Habits {
         if (atLeast == 0) return prior;
         double weight = trust * atLeast / (atLeast + HAZARD_HALF);
         return blend(prior, (double) exactly / atLeast, weight);
+    }
+
+    /**
+     * Records one ground arrival and whether the target jumped again from it. Counted per arrival and not per tick
+     * because {@link #jumpChance()} cannot say "hopping now": a hopper's arrival spans several ground ticks with the
+     * jump on the first only, and its lifetime counts stay low after a spell of strafing on the ground.
+     */
+    public void landed(boolean jumped) {
+        hopStreak = jumped ? hopStreak + 1 : 0;
+    }
+
+    /**
+     * Whether the target jumped on each of its last {@link #HOP_STREAK} ground arrivals, i.e. it bunny-hops: one jump
+     * and then walking on resets it.
+     */
+    public boolean hopping() {
+        return hopStreak >= HOP_STREAK;
     }
 
     /** Chance of a jump on a tick spent on the ground. */

@@ -70,7 +70,9 @@ public final class Futures {
 
     /**
      * Weighted futures of {@code now} over {@code ticks} ticks, given the facing {@code yaw} (degrees) and the habits;
-     * weights sum to 1, at most 11 paths (6 switch, keep, 3 stop or start, jump).
+     * weights sum to 1, at most 11 paths (6 switch, keep, 3 stop or start, jump). A hopper
+     * ({@link Habits#hopping()}) has no jump path, at most 10: every path of it takes off on each landing, so "jumps
+     * once" is no separate story and its weight stays with keep.
      */
     public static List<Path> roll(State now, float yaw, Habits h, FlightModel.Floor floor, int ticks) {
         Keys keys = h.current();
@@ -78,6 +80,7 @@ public final class Futures {
         Keys later = h.lastMoving();
         List<Path> out = new ArrayList<>();
         List<Double> raw = new ArrayList<>();
+        boolean hop = h.hopping();
 
         // s(k): chance the strafe has not been reversed in the first k ticks
         double[] stay = new double[ticks + 1];
@@ -91,7 +94,7 @@ public final class Futures {
             int hold = h.medianHold();
             for (Bucket b : buckets(mass, MAX_SWITCH_PATHS)) {
                 Story story = Story.of(b.tick(), hold, -1);
-                out.add(simulate("switch@" + b.tick(), now, yaw, keys, story, floor, ticks));
+                out.add(simulate("switch@" + b.tick(), now, yaw, keys, story, floor, ticks, hop));
                 raw.add(b.mass());
             }
         }
@@ -103,12 +106,14 @@ public final class Futures {
         double eventW = 0;
         for (Bucket b : events) eventW += b.mass();
         int jumpAt = meanTick(h.jumpChance(), ticks);
-        Path jump = simulate("jump", now, yaw, keys, Story.of(-1, Habits.NO_REVERSAL, jumpAt), floor, ticks);
+        // a hopper's every path jumps on landing already, so a lone jump path would only double count it
+        Path jump = hop ? null
+                : simulate("jump", now, yaw, keys, Story.of(-1, Habits.NO_REVERSAL, jumpAt), floor, ticks, false);
         // stop or start comes first and the jump is taken from what is left: carving both out of keep as if they
         // were exclusive drove the stand-still path to 0 on long horizons, where their chances add up past 1
         double rest = keepShare - eventW;
         double jumpW = jump == null ? 0 : rest * (1 - Math.pow(1 - h.jumpChance(), ticks));
-        out.add(simulate("keep", now, yaw, keys, Story.KEEP, floor, ticks));
+        out.add(simulate("keep", now, yaw, keys, Story.KEEP, floor, ticks, hop));
         raw.add(Math.max(rest - jumpW, 0));
         // a stop-go walker keeps going after its first stop or start, so each path chains the next one
         int stand = h.medianStand(), walk = h.medianWalk();
@@ -116,7 +121,7 @@ public final class Futures {
             Story story = moving
                     ? new Story(-1, Habits.NO_REVERSAL, -1, b.tick(), -1, null, stand, Habits.NO_REVERSAL)
                     : new Story(-1, Habits.NO_REVERSAL, -1, -1, b.tick(), later, Habits.NO_REVERSAL, walk);
-            out.add(simulate((moving ? "stop@" : "start@") + b.tick(), now, yaw, keys, story, floor, ticks));
+            out.add(simulate((moving ? "stop@" : "start@") + b.tick(), now, yaw, keys, story, floor, ticks, hop));
             raw.add(b.mass());
         }
         if (jump != null) {
@@ -193,10 +198,12 @@ public final class Futures {
      * One roll-out of {@code story}. The strafe is reversed from tick {@code switchAt} and again every {@code hold}
      * ticks, every key is let go from tick {@code stopAt} until {@code stand} ticks later, and {@code later} is held
      * from tick {@code startAt} until {@code walk} ticks later; with {@code jumpAt >= 0} the first grounded tick at or
-     * after it takes off, and the result is null when the body never stands then in the horizon.
+     * after it takes off, and the result is null when the body never stands then in the horizon. With {@code hop} the
+     * body takes off on every tick that starts grounded and whose keys are not let go, as a bunny-hopper does on each
+     * landing; the air then carries it with air drag and a fifth of the push, not the ground's.
      */
     private static Path simulate(String kind, State now, float yaw, Keys keys, Story story, FlightModel.Floor floor,
-            int ticks) {
+            int ticks, boolean hop) {
         double[] xs = new double[ticks + 1], ys = new double[ticks + 1], zs = new double[ticks + 1];
         State s = now;
         xs[0] = s.x();
@@ -220,11 +227,13 @@ public final class Futures {
                 strafe = flips % 2 == 1 ? -keys.strafe() : keys.strafe();
             }
             double[] push = push(held, strafe, rad);
-            if (jumpAt >= 0 && t >= jumpAt && !jumped && s.onGround()) {
+            boolean takeOff = hop ? s.onGround() && !stopped
+                    : jumpAt >= 0 && t >= jumpAt && !jumped && s.onGround();
+            if (takeOff) {
                 jumped = true;
                 // the take-off tick keeps onGround so it gets ground drag, as in the game
-                double bx = keys.sprint() ? -Math.sin(rad) * SPRINT_JUMP_BOOST : 0;
-                double bz = keys.sprint() ? Math.cos(rad) * SPRINT_JUMP_BOOST : 0;
+                double bx = held.sprint() ? -Math.sin(rad) * SPRINT_JUMP_BOOST : 0;
+                double bz = held.sprint() ? Math.cos(rad) * SPRINT_JUMP_BOOST : 0;
                 s = new State(s.x(), s.y(), s.z(), s.vx() + bx, JUMP_VELOCITY, s.vz() + bz, true);
             }
             s = FlightModel.step(s, floor, push[0], push[1]);
