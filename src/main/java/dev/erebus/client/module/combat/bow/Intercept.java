@@ -1,0 +1,175 @@
+package dev.erebus.client.module.combat.bow;
+
+import dev.erebus.client.module.combat.bow.ArrowFlight.Shot;
+import dev.erebus.client.module.combat.bow.Futures.Path;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Picks the aim that hits the most predicted futures. Candidates are the middle and the lower third of each path's
+ * body (each found by fixed point on the arrival tick, since the flight time depends on where we aim) plus the
+ * weight-averaged middle of all paths; a candidate is scored by the summed weight of the paths whose hitbox, inflated
+ * by 0.3 as the game does for arrows, the simulated arrow's move segments cross. Candidates behind a block are
+ * skipped, so a future the arrow cannot reach never decides the aim.
+ */
+public final class Intercept {
+    private static final double INFLATE = 0.3;
+    private static final double WIDTH = 0.6, STAND = 1.8, SNEAK = 1.5;
+    private static final int ROUNDS = 3;
+    /** Segments are checked a little past the flight time because the shot time is fractional and approximate. */
+    private static final int EXTRA_SEGMENTS = 2;
+    private static final double EPS = 1e-9;
+
+    /** True when a block stops the arrow between the two absolute points. */
+    public interface Blocked {
+        boolean between(double[] from, double[] to);
+    }
+
+    /** The chosen shot: look angles, aim point, flight ticks (without lead), chance to hit, likeliest path hit. */
+    public record Result(double yaw, double pitch, double aimX, double aimY, double aimZ, double ticks,
+                         double chance, Path best) {
+    }
+
+    private record Candidate(Shot shot, double[] point) {
+    }
+
+    private Intercept() {
+    }
+
+    /**
+     * Solves for the arrow spawning at (ex, ey, ez); {@code leadTicks} (latency) is added to the flight time when
+     * looking up where each path is on arrival. Null when no candidate is reachable.
+     */
+    public static Result solve(List<Path> paths, double ex, double ey, double ez, double speed, double sx,
+                               double sy, double sz, int leadTicks, Blocked blocked) {
+        if (paths.isEmpty()) return null;
+        Path heaviest = paths.get(0);
+        for (Path p : paths) if (p.weight() > heaviest.weight()) heaviest = p;
+
+        List<Candidate> candidates = new ArrayList<>();
+        double[] spawn = {ex, ey, ez};
+        for (Path p : paths) {
+            for (double fraction : new double[]{0.5, 1.0 / 3}) {
+                Candidate c = fixedPoint(p, fraction, spawn, speed, sx, sy, sz, leadTicks, null);
+                if (c != null) candidates.add(c);
+            }
+        }
+        Candidate mean = fixedPoint(null, 0.5, spawn, speed, sx, sy, sz, leadTicks, paths);
+        if (mean != null) candidates.add(mean);
+
+        Result best = null;
+        double bestDist = Double.MAX_VALUE;
+        for (Candidate c : candidates) {
+            if (blocked.between(spawn, c.point())) continue;
+            double score = 0;
+            Path top = null;
+            for (Path p : paths) {
+                if (!hits(p, c.shot(), speed, sx, sy, sz, spawn, leadTicks)) continue;
+                score += p.weight();
+                if (top == null || p.weight() > top.weight()) top = p;
+            }
+            // Tie-break by closeness to the likeliest path's body, so equal scores aim at the most probable spot.
+            double[] centre = centre(heaviest, leadTicks + (int) Math.round(c.shot().ticks()), 0.5);
+            double dist = dist(centre, c.point());
+            boolean better = best == null || score > best.chance() + EPS
+                    || (Math.abs(score - best.chance()) <= EPS && dist < bestDist);
+            if (better) {
+                best = new Result(c.shot().yaw(), c.shot().pitch(), c.point()[0], c.point()[1], c.point()[2],
+                        c.shot().ticks(), score, top != null ? top : heaviest);
+                bestDist = dist;
+            }
+        }
+        return best;
+    }
+
+    /**
+     * Aim at a point of one path (or the weighted mean of {@code all} when given) at the tick the arrow arrives; that
+     * tick depends on the aim, so it is iterated a few times. The returned shot is always for the returned point.
+     */
+    private static Candidate fixedPoint(Path p, double fraction, double[] spawn, double speed, double sx, double sy,
+                                        double sz, int lead, List<Path> all) {
+        int index = lead;
+        double[] point = target(p, all, index, fraction);
+        Shot shot = null;
+        for (int round = 0; round < ROUNDS; round++) {
+            shot = ArrowFlight.aim(point[0] - spawn[0], point[1] - spawn[1], point[2] - spawn[2], speed, sx, sy, sz);
+            if (shot == null) return null;
+            if (round == ROUNDS - 1) break;
+            int next = lead + (int) Math.round(shot.ticks());
+            if (next == index) break;
+            index = next;
+            point = target(p, all, index, fraction);
+        }
+        return new Candidate(shot, point);
+    }
+
+    private static double[] target(Path p, List<Path> all, int index, double fraction) {
+        if (p != null) return centre(p, index, fraction);
+        double[] sum = new double[3];
+        for (Path q : all) {
+            double[] c = centre(q, index, 0.5);
+            for (int i = 0; i < 3; i++) sum[i] += c[i] * q.weight();
+        }
+        double total = 0;
+        for (Path q : all) total += q.weight();
+        for (int i = 0; i < 3; i++) sum[i] /= total;
+        return sum;
+    }
+
+    private static double height(Path p) {
+        return p.sneaking() ? SNEAK : STAND;
+    }
+
+    private static double[] centre(Path p, int index, double fraction) {
+        int i = Math.min(Math.max(index, 0), p.x().length - 1);
+        return new double[]{p.x()[i], p.y()[i] + height(p) * fraction, p.z()[i]};
+    }
+
+    private static double dist(double[] a, double[] b) {
+        return Math.sqrt(Math.pow(a[0] - b[0], 2) + Math.pow(a[1] - b[1], 2) + Math.pow(a[2] - b[2], 2));
+    }
+
+    /** Whether any arrow move segment of the shot crosses the path's inflated box at that segment's tick. */
+    private static boolean hits(Path p, Shot s, double speed, double sx, double sy, double sz, double[] spawn,
+                                int lead) {
+        int last = (int) Math.ceil(s.ticks()) + EXTRA_SEGMENTS;
+        double[] from = rel(s, speed, sx, sy, sz, 0);
+        for (int k = 0; k <= last; k++) {
+            double[] to = rel(s, speed, sx, sy, sz, k + 1);
+            int i = Math.min(lead + k + 1, p.x().length - 1);
+            double half = WIDTH / 2 + INFLATE;
+            double[] lo = {p.x()[i] - half, p.y()[i] - INFLATE, p.z()[i] - half};
+            double[] hi = {p.x()[i] + half, p.y()[i] + height(p) + INFLATE, p.z()[i] + half};
+            if (crosses(spawn, from, to, lo, hi)) return true;
+            from = to;
+        }
+        return false;
+    }
+
+    private static double[] rel(Shot s, double speed, double sx, double sy, double sz, double t) {
+        return ArrowFlight.at(s.yaw(), s.pitch(), speed, sx, sy, sz, t);
+    }
+
+    /** Slab test of the segment (origin + a) to (origin + b) against the box. */
+    private static boolean crosses(double[] origin, double[] a, double[] b, double[] lo, double[] hi) {
+        double t0 = 0, t1 = 1;
+        for (int axis = 0; axis < 3; axis++) {
+            double start = origin[axis] + a[axis];
+            double d = b[axis] - a[axis];
+            if (Math.abs(d) < EPS) {
+                if (start < lo[axis] || start > hi[axis]) return false;
+                continue;
+            }
+            double near = (lo[axis] - start) / d, far = (hi[axis] - start) / d;
+            if (near > far) {
+                double tmp = near;
+                near = far;
+                far = tmp;
+            }
+            t0 = Math.max(t0, near);
+            t1 = Math.min(t1, far);
+            if (t0 > t1) return false;
+        }
+        return true;
+    }
+}
