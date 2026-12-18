@@ -14,11 +14,13 @@ import java.util.List;
  * <p>Candidates are ranked by their expected hit chance under the arrow's scatter, which is the real aim error:
  * each path's weight is scaled by the chance the scattered shot still hits it. Sideways the shot is moved over fixed
  * quantiles of the spread; vertically, where the scatter is wider and most misses happen, the range of pitch
- * offsets that hits is found by bisection and the scatter's distribution is integrated over it exactly, so the
- * thin tail over a head still counts. Because the scatter is angular it grows with range, and averaging over it
- * pulls the aim towards the likely bodies by itself, so an aim on a box edge that also grazes an unlikely future
- * loses to one centred on the likely body. Ties go to the larger nominal weight (what {@link Result#chance}
- * reports, the weight the unperturbed shot hits), then to the spot nearest the likeliest body.
+ * offsets that hits is found by bisection and the scatter's (normal) distribution is integrated over it exactly, so
+ * the tail over a head still counts. Because the scatter is angular it grows with range, and averaging over it pulls
+ * the aim towards the likely bodies by itself, so an aim on a box edge that also grazes an unlikely future loses to
+ * one centred on the likely body. To keep this cheap without losing exactness, the search only tests the few arrow
+ * segments around where the nominal shot crosses the path, and skips a path no pitch can reach sideways. Ties go
+ * to the larger nominal weight (what {@link Result#chance} reports, the weight the unperturbed shot hits), then to
+ * the spot nearest the likeliest body.
  * Candidates behind a block are skipped, so a future the arrow cannot reach never decides the aim.
  */
 public final class Intercept {
@@ -34,8 +36,14 @@ public final class Intercept {
      * mouse-step quantisation, release timing and the spawn packet's low-precision velocity add to it.
      */
     private static final double VERTICAL_SCATTER = 1.6;
-    /** Half-width (radians) of the pitch scatter triangle; no shot leaves it, so pitch searches stop there. */
-    private static final double PITCH_SPREAD = SPREAD * VERTICAL_SCATTER;
+    /**
+     * SD (radians) of the pitch scatter: VERTICAL_SCATTER times the vanilla triangle's SD, d / sqrt(6). It is normal,
+     * not a wider triangle, because the excess is a sum of independent errors (pitch steps, release timing, packet
+     * precision), whose tail is bell-shaped; a bounded triangle made an aim just under a head look safe.
+     */
+    private static final double PITCH_SD = VERTICAL_SCATTER * SPREAD / Math.sqrt(6);
+    /** Pitch searches stop at 4 SD; the scatter's probability beyond is under 1e-4. */
+    private static final double PITCH_REACH = 4 * PITCH_SD;
     /**
      * Sideways offsets (radians) at the nine midpoint quantiles (i + 0.5) / 9 of the spread triangle; a fixed grid
      * keeps the ranking deterministic, unlike sampling.
@@ -49,6 +57,11 @@ public final class Intercept {
     private static final int ROUNDS = 3;
     /** Segments are checked a little past the flight time because the shot time is fractional and approximate. */
     private static final int EXTRA_SEGMENTS = 2;
+    /**
+     * Segments either side of the nominal crossing that a scattered shot is tested on: scatter moves the crossing by
+     * well under a tick, so the rest of the flight cannot hit and is skipped.
+     */
+    private static final int CROSSING_SLACK = 3;
     private static final double EPS = 1e-9;
 
     /** True when a block stops the arrow between the two absolute points. */
@@ -100,13 +113,17 @@ public final class Intercept {
             double score = 0, expected = 0;
             Path top = null;
             Shot[] sideways = sideways(c.shot());
+            int last = lastSegment(c.shot());
+            double[][] nominal = flight(velocity(c.shot(), launch), last + 1);
             for (Path p : paths) {
-                if (hits(p, c.shot(), launch)) {
+                if (hits(p, nominal, launch)) {
                     score += p.weight();
                     if (top == null || p.weight() > top.weight()) top = p;
                 }
+                int crossing = crossing(p, nominal, launch);
+                int first = Math.max(0, crossing - CROSSING_SLACK), end = Math.min(last, crossing + CROSSING_SLACK);
                 double chance = 0;
-                for (Shot s : sideways) chance += verticalChance(p, s, launch);
+                for (Shot s : sideways) chance += verticalChance(p, s, launch, first, end);
                 expected += p.weight() * chance / sideways.length;
             }
             // On equal expected chances prefer the larger nominal weight, then the spot nearest the likeliest
@@ -141,47 +158,92 @@ public final class Intercept {
     }
 
     /**
-     * Chance that the pitch scatter keeps the (already sideways-moved) shot on the path: the scatter's probability
-     * over the interval of pitch offsets that hits. The interval is the one holding the unmoved pitch, or else the
-     * hit nearest it; for practical shots there is only one.
+     * Chance that the pitch scatter keeps the (already sideways-moved) shot on the path, testing only segments
+     * {@code first} to {@code last}: the scatter's probability over the interval of pitch offsets that hits. The
+     * interval is the one holding the unmoved pitch, or else the hit nearest it; for practical shots there is only one.
      */
-    private static double verticalChance(Path p, Shot s, Launch l) {
+    private static double verticalChance(Path p, Shot s, Launch l, int first, int last) {
+        if (!reachable(p, s, l, first, last)) return 0;
         double seed = Double.NaN;
-        if (hitsAt(p, s, 0, l)) seed = 0;
+        if (hitsAt(p, s, 0, l, first, last)) seed = 0;
         for (int i = 1; i <= PITCH_SCAN && Double.isNaN(seed); i++) {
-            double u = PITCH_SPREAD * i / PITCH_SCAN;
-            if (hitsAt(p, s, u, l)) seed = u;
-            else if (hitsAt(p, s, -u, l)) seed = -u;
+            double u = PITCH_REACH * i / PITCH_SCAN;
+            if (hitsAt(p, s, u, l, first, last)) seed = u;
+            else if (hitsAt(p, s, -u, l, first, last)) seed = -u;
         }
         if (Double.isNaN(seed)) return 0;
-        double hi = edge(p, s, l, seed, PITCH_SPREAD), lo = edge(p, s, l, seed, -PITCH_SPREAD);
-        return triangleCdf(hi, PITCH_SPREAD) - triangleCdf(lo, PITCH_SPREAD);
+        double hi = edge(p, s, l, first, last, seed, PITCH_REACH);
+        double lo = edge(p, s, l, first, last, seed, -PITCH_REACH);
+        return normalCdf(hi, PITCH_SD) - normalCdf(lo, PITCH_SD);
     }
 
-    /** End of the hit interval between a hitting offset and {@code limit}, the scatter's edge, by bisection. */
-    private static double edge(Path p, Shot s, Launch l, double in, double limit) {
-        if (hitsAt(p, s, limit, l)) return limit;
+    /**
+     * False when no pitch offset within the reach can hit, judged sideways only. Horizontally the arrow is at
+     * G(n) (c S d + s) after n ticks, with c the cosine of the pitch, d the yaw's direction and s the shooter's
+     * motion, so it is linear in c: every pitch's segment lies inside the box around the segment's ends at the
+     * smallest and largest c. When that box misses the path's box in every segment, so does every pitch.
+     */
+    private static boolean reachable(Path p, Shot s, Launch l, int first, int last) {
+        double yr = Math.toRadians(s.yaw()), pr = Math.toRadians(s.pitch());
+        double cLo = Math.min(Math.cos(pr - PITCH_REACH), Math.cos(pr + PITCH_REACH));
+        double cHi = Math.abs(pr) <= PITCH_REACH ? 1 : Math.max(Math.cos(pr - PITCH_REACH), Math.cos(pr + PITCH_REACH));
+        double dx = -Math.sin(yr) * l.speed(), dz = Math.cos(yr) * l.speed();
+        double xLo = Math.min(cLo * dx, cHi * dx) + l.sx(), xHi = Math.max(cLo * dx, cHi * dx) + l.sx();
+        double zLo = Math.min(cLo * dz, cHi * dz) + l.sz(), zHi = Math.max(cLo * dz, cHi * dz) + l.sz();
+        double keep = 1 - ArrowFlight.DRAG, drag = Math.pow(ArrowFlight.DRAG, first);
+        double half = WIDTH / 2 + INFLATE;
+        for (int k = first; k <= last; k++) {
+            double g0 = (1 - drag) / keep;
+            drag *= ArrowFlight.DRAG;
+            double g1 = (1 - drag) / keep;
+            // G is never negative, so the extremes over the four corners are G times the velocity's extremes
+            double minX = Math.min(g0 * xLo, g1 * xLo), maxX = Math.max(g0 * xHi, g1 * xHi);
+            double minZ = Math.min(g0 * zLo, g1 * zLo), maxZ = Math.max(g0 * zHi, g1 * zHi);
+            int i = Math.min(l.lead() + k + 1, p.x().length - 1);
+            double bx = p.x()[i] - l.spawn()[0], bz = p.z()[i] - l.spawn()[2];
+            if (maxX >= bx - half && minX <= bx + half && maxZ >= bz - half && minZ <= bz + half) return true;
+        }
+        return false;
+    }
+
+    /** End of the hit interval between a hitting offset and {@code limit}, the search's reach, by bisection. */
+    private static double edge(Path p, Shot s, Launch l, int first, int last, double in, double limit) {
+        if (hitsAt(p, s, limit, l, first, last)) return limit;
         double out = limit;
         while (Math.abs(out - in) > PITCH_TOLERANCE) {
             double mid = (in + out) / 2;
-            if (hitsAt(p, s, mid, l)) in = mid;
+            if (hitsAt(p, s, mid, l, first, last)) in = mid;
             else out = mid;
         }
         return (in + out) / 2;
     }
 
-    private static boolean hitsAt(Path p, Shot s, double pitchOffset, Launch l) {
-        return hits(p, new Shot(s.yaw(), s.pitch() + Math.toDegrees(pitchOffset), s.ticks()), l);
+    /** Whether the shot, its pitch moved by {@code pitchOffset} radians, hits the path in segments first to last. */
+    private static boolean hitsAt(Path p, Shot s, double pitchOffset, Launch l, int first, int last) {
+        Shot moved = new Shot(s.yaw(), s.pitch() + Math.toDegrees(pitchOffset), s.ticks());
+        double[] v = velocity(moved, l);
+        double drag = Math.pow(ArrowFlight.DRAG, first);
+        double[] from = flightPoint(v[0], v[1], v[2], first, drag);
+        for (int k = first; k <= last; k++) {
+            drag *= ArrowFlight.DRAG;
+            double[] to = flightPoint(v[0], v[1], v[2], k + 1, drag);
+            if (segmentHits(p, k, from, to, l)) return true;
+            from = to;
+        }
+        return false;
     }
 
-    /**
-     * CDF of triangle(0, d), the difference of two uniform draws scaled by d: (x + d)^2 / (2d^2) below 0 and the
-     * mirror image above; 0 below -d and 1 above d.
-     */
-    static double triangleCdf(double x, double d) {
-        if (x <= -d) return 0;
-        if (x >= d) return 1;
-        return x <= 0 ? (x + d) * (x + d) / (2 * d * d) : 1 - (d - x) * (d - x) / (2 * d * d);
+    /** CDF of a normal distribution with mean 0 and the given SD. */
+    static double normalCdf(double x, double sd) {
+        return 0.5 * (1 + erf(x / (sd * Math.sqrt(2))));
+    }
+
+    /** Error function by Abramowitz and Stegun 7.1.26 (absolute error under 1.5e-7), mirrored for negative x. */
+    private static double erf(double x) {
+        double t = 1 / (1 + 0.3275911 * Math.abs(x));
+        double poly = t * (0.254829592 + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429))));
+        double y = 1 - poly * Math.exp(-x * x);
+        return x >= 0 ? y : -y;
     }
 
     /**
@@ -244,24 +306,75 @@ public final class Intercept {
         return Math.sqrt(Math.pow(a[0] - b[0], 2) + Math.pow(a[1] - b[1], 2) + Math.pow(a[2] - b[2], 2));
     }
 
-    /** Whether any arrow move segment crosses the path's box, inflated as the game does, at that segment's tick. */
-    private static boolean hits(Path p, Shot s, Launch l) {
-        int last = (int) Math.ceil(s.ticks()) + EXTRA_SEGMENTS;
-        double[] from = rel(s, l.speed(), l.sx(), l.sy(), l.sz(), 0);
-        for (int k = 0; k <= last; k++) {
-            double[] to = rel(s, l.speed(), l.sx(), l.sy(), l.sz(), k + 1);
-            int i = Math.min(l.lead() + k + 1, p.x().length - 1);
-            double half = WIDTH / 2 + INFLATE;
-            double[] lo = {p.x()[i] - half, p.y()[i] - INFLATE, p.z()[i] - half};
-            double[] hi = {p.x()[i] + half, p.y()[i] + height(p) + INFLATE, p.z()[i] + half};
-            if (crosses(l.spawn(), from, to, lo, hi)) return true;
-            from = to;
-        }
+    /** The last arrow move segment checked for a shot. */
+    private static int lastSegment(Shot s) {
+        return (int) Math.ceil(s.ticks()) + EXTRA_SEGMENTS;
+    }
+
+    /** Whether any segment of the flight ({@code points} at whole ticks from 0) crosses the path's box. */
+    private static boolean hits(Path p, double[][] points, Launch l) {
+        for (int k = 0; k + 1 < points.length; k++) if (segmentHits(p, k, points[k], points[k + 1], l)) return true;
         return false;
     }
 
-    private static double[] rel(Shot s, double speed, double sx, double sy, double sz, double t) {
-        return ArrowFlight.at(s.yaw(), s.pitch(), speed, sx, sy, sz, t);
+    /**
+     * The segment where the flight passes closest, horizontally, to the path's box centre at that segment's tick:
+     * where a scattered shot can hit it.
+     */
+    private static int crossing(Path p, double[][] points, Launch l) {
+        int best = 0;
+        double bestDist = Double.MAX_VALUE;
+        for (int k = 0; k + 1 < points.length; k++) {
+            int i = Math.min(l.lead() + k + 1, p.x().length - 1);
+            double dx = l.spawn()[0] + points[k + 1][0] - p.x()[i], dz = l.spawn()[2] + points[k + 1][2] - p.z()[i];
+            double d = dx * dx + dz * dz;
+            if (d < bestDist) {
+                bestDist = d;
+                best = k;
+            }
+        }
+        return best;
+    }
+
+    /**
+     * Whether the arrow's move from tick k to k + 1 crosses the path's box, inflated as the game does, at that tick.
+     */
+    private static boolean segmentHits(Path p, int k, double[] from, double[] to, Launch l) {
+        int i = Math.min(l.lead() + k + 1, p.x().length - 1);
+        double half = WIDTH / 2 + INFLATE;
+        double[] lo = {p.x()[i] - half, p.y()[i] - INFLATE, p.z()[i] - half};
+        double[] hi = {p.x()[i] + half, p.y()[i] + height(p) + INFLATE, p.z()[i] + half};
+        return crosses(l.spawn(), from, to, lo, hi);
+    }
+
+    /** Launch velocity for the shot's look angles (degrees) with the shooter's motion added, as ArrowFlight.at. */
+    private static double[] velocity(Shot s, Launch l) {
+        double yr = Math.toRadians(s.yaw()), pr = Math.toRadians(s.pitch());
+        return new double[]{-Math.sin(yr) * Math.cos(pr) * l.speed() + l.sx(), -Math.sin(pr) * l.speed() + l.sy(),
+                Math.cos(yr) * Math.cos(pr) * l.speed() + l.sz()};
+    }
+
+    /** Arrow points relative to the spawn at whole ticks 0 to {@code ticks}. */
+    private static double[][] flight(double[] v, int ticks) {
+        double[][] out = new double[ticks + 1][];
+        double drag = 1;
+        for (int n = 0; n <= ticks; n++) {
+            out[n] = flightPoint(v[0], v[1], v[2], n, drag);
+            drag *= ArrowFlight.DRAG;
+        }
+        return out;
+    }
+
+    /**
+     * Arrow point relative to the spawn after {@code n} whole ticks, in closed form ({@code dragPow} = DRAG^n), so a
+     * few segments late in the flight cost no more than early ones. ArrowFlight.at moves by the velocity, then drags
+     * it and adds gravity, so the velocity of tick i is DRAG^i v - GRAVITY G(i) with G(i) = (1 - DRAG^i) / (1 - DRAG),
+     * and the point is v G(n) less GRAVITY times the sum of G(i) for i below n, (n - G(n)) / (1 - DRAG).
+     */
+    static double[] flightPoint(double vx, double vy, double vz, int n, double dragPow) {
+        double keep = 1 - ArrowFlight.DRAG;
+        double g = (1 - dragPow) / keep;
+        return new double[]{vx * g, vy * g - ArrowFlight.GRAVITY * (n - g) / keep, vz * g};
     }
 
     /** Slab test of the segment (origin + a) to (origin + b) against the box. */

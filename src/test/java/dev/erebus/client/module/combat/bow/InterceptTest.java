@@ -132,51 +132,76 @@ class InterceptTest {
         assertTrue(r.aimY() <= 1.4, "aimY " + r.aimY());
     }
 
-    @Test
-    void standingTargetWithAPhantomJumpIsShotAtTheBody() {
-        Path stand = path("keep", 0.83, 0, 0, 25);
+    /**
+     * A standing target (0.83) at 25 blocks plus a phantom jump (0.17) whose feet rise from 0.6 at tick {@code from}
+     * to 1.25 at tick {@code to}; the arrow arrives at about tick 8.7.
+     */
+    private static Result solveWithPhantomJump(int from, int to) {
         double[] x = new double[N], y = new double[N], z = new double[N];
         for (int i = 0; i < N; i++) {
             z[i] = 25;
-            // the rig's shape: around the arrival (tick 8.7) the feet rise from 0.6 at tick 7 to 1.25 at tick 9
-            y[i] = 0.6 + 0.65 * Math.min(Math.max((i - 7) / 2.0, 0), 1);
+            y[i] = 0.6 + 0.65 * Math.min(Math.max((i - from) / (double) (to - from), 0), 1);
         }
-        Path jump = new Path("jump", 0.17, x, y, z, false);
-        Result r = solve(List.of(stand, jump), 0, OPEN);
+        Result r = solve(List.of(path("keep", 0.83, 0, 0, 25), new Path("jump", 0.17, x, y, z, false)), 0, OPEN);
         assertNotNull(r);
-        // the jump's lower third (feet + 1.85) covers both only if vertical scatter is underestimated; live it
-        // misses over the standing head
+        return r;
+    }
+
+    /** The aim stays on the standing body (feet at 0), below the 1.4 line above which live shots go over the head. */
+    private static void assertOnTheStandingBody(Result r) {
         assertEquals(0.9, r.aimY(), 0.35);
         assertTrue(r.aimY() <= 1.4, "aimY " + r.aimY());
+    }
+
+    @Test
+    void standingTargetWithAPhantomJumpIsShotAtTheBody() {
+        // the rig's shape; the jump's lower third (feet + 1.85) covers both only if vertical scatter is
+        // underestimated, and live it misses over the standing head
+        assertOnTheStandingBody(solveWithPhantomJump(7, 9));
     }
 
     @Test
     void slowerPhantomJumpIsShotAtTheBody() {
-        Path stand = path("keep", 0.83, 0, 0, 25);
-        double[] x = new double[N], y = new double[N], z = new double[N];
-        for (int i = 0; i < N; i++) {
-            z[i] = 25;
-            // the feet rise from 0.6 at tick 7 to 1.25 at tick 10, a tick slower than the rig's shape
-            y[i] = 0.6 + 0.65 * Math.min(Math.max((i - 7) / 3.0, 0), 1);
-        }
-        Path jump = new Path("jump", 0.17, x, y, z, false);
-        Result r = solve(List.of(stand, jump), 0, OPEN);
-        assertNotNull(r);
         // a sampled grid with a cut-off tail scored the jump's lower third (1.633) as a sure hit on both, though the
         // measured scatter carries about 6 % of those shots over the standing head
-        assertEquals(0.9, r.aimY(), 0.35);
-        assertTrue(r.aimY() <= 1.4, "aimY " + r.aimY());
+        assertOnTheStandingBody(solveWithPhantomJump(7, 10));
     }
 
     @Test
-    void triangleCdfSpansItsSupport() {
-        double d = 0.02;
-        assertEquals(0, Intercept.triangleCdf(-0.03, d), 1e-12);
-        assertEquals(0, Intercept.triangleCdf(-d, d), 1e-12);
-        assertEquals(0.125, Intercept.triangleCdf(-d / 2, d), 1e-12);
-        assertEquals(0.5, Intercept.triangleCdf(0, d), 1e-12);
-        assertEquals(0.875, Intercept.triangleCdf(d / 2, d), 1e-12);
-        assertEquals(1, Intercept.triangleCdf(d, d), 1e-12);
-        assertEquals(1, Intercept.triangleCdf(0.03, d), 1e-12);
+    void slowestPhantomJumpIsShotAtTheBody() {
+        // a bounded triangle in pitch has too thin a tail: it put the jump's lower third (1.525) a hair ahead of the
+        // middle, though the bell-shaped live scatter sends about 3 % of those shots over the standing head
+        assertOnTheStandingBody(solveWithPhantomJump(7, 11));
+    }
+
+    @Test
+    void lateShortPhantomJumpIsShotAtTheBody() {
+        assertOnTheStandingBody(solveWithPhantomJump(8, 10));
+    }
+
+    @Test
+    void normalCdfFollowsTheBell() {
+        double sd = 0.02;
+        assertEquals(0.5, Intercept.normalCdf(0, sd), 1e-6);
+        assertEquals(0.8413, Intercept.normalCdf(sd, sd), 1e-4);
+        assertEquals(0.1587, Intercept.normalCdf(-sd, sd), 1e-4);
+        assertEquals(1, Intercept.normalCdf(4 * sd, sd), 1e-4);
+        assertEquals(0, Intercept.normalCdf(-4 * sd, sd), 1e-4);
+        assertEquals(1, Intercept.normalCdf(6 * sd, sd), 1e-4);
+        assertEquals(0, Intercept.normalCdf(-6 * sd, sd), 1e-4);
+    }
+
+    @Test
+    void closedFormFlightMatchesTheStepped() {
+        double yaw = 37, pitch = -12, sx = 0.1, sy = 0.08, sz = -0.2;
+        double yr = Math.toRadians(yaw), pr = Math.toRadians(pitch);
+        double vx = -Math.sin(yr) * Math.cos(pr) * SPEED + sx;
+        double vy = -Math.sin(pr) * SPEED + sy;
+        double vz = Math.cos(yr) * Math.cos(pr) * SPEED + sz;
+        for (int n = 0; n <= 40; n++) {
+            double[] stepped = ArrowFlight.at(yaw, pitch, SPEED, sx, sy, sz, n);
+            double[] closed = Intercept.flightPoint(vx, vy, vz, n, Math.pow(ArrowFlight.DRAG, n));
+            for (int axis = 0; axis < 3; axis++) assertEquals(stepped[axis], closed[axis], 1e-9, "tick " + n);
+        }
     }
 }
