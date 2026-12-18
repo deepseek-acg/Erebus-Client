@@ -27,10 +27,20 @@ public final class Intercept {
      */
     private static final double SPREAD = 0.0172275;
     /**
-     * Offsets (radians) at fixed quantiles of that triangle, used for both pitch and sideways error; a fixed grid keeps
+     * Live vertical scatter over vanilla's. Measured at the crossing, the horizontal SD was 0.118 at 15 blocks and
+     * 0.177 at 25 (vanilla 0.105 / 0.176), but the vertical SD was 0.165 and 0.299, about 1.6 times vanilla; pitch
+     * mouse-step quantisation, release timing and the spawn packet's low-precision velocity add to it.
+     */
+    private static final double VERTICAL_SCATTER = 1.6;
+    /** Grid points per axis; nine midpoint quantiles reach far enough into the tails to see over-the-head misses. */
+    private static final int GRID = 9;
+    /**
+     * Sideways offsets (radians) at the midpoint quantiles (i + 0.5) / GRID of the spread triangle; a fixed grid keeps
      * the ranking deterministic, unlike sampling.
      */
-    private static final double[] OFFSETS = quantiles(SPREAD, 0.1, 0.3, 0.5, 0.7, 0.9);
+    private static final double[] YAW_OFFSETS = quantiles(SPREAD, GRID);
+    /** Pitch offsets (radians): the same quantiles widened by the measured vertical scatter. */
+    private static final double[] PITCH_OFFSETS = quantiles(SPREAD * VERTICAL_SCATTER, GRID);
     private static final double WIDTH = 0.6, STAND = 1.8, SNEAK = 1.5;
     private static final int ROUNDS = 3;
     /** Segments are checked a little past the flight time because the shot time is fractional and approximate. */
@@ -114,10 +124,10 @@ public final class Intercept {
      */
     private static Shot[] perturbed(Shot s) {
         double cos = Math.max(Math.cos(Math.toRadians(s.pitch())), EPS);
-        Shot[] out = new Shot[OFFSETS.length * OFFSETS.length];
+        Shot[] out = new Shot[PITCH_OFFSETS.length * YAW_OFFSETS.length];
         int n = 0;
-        for (double u : OFFSETS) {
-            for (double v : OFFSETS) {
+        for (double u : PITCH_OFFSETS) {
+            for (double v : YAW_OFFSETS) {
                 out[n++] = new Shot(s.yaw() + Math.toDegrees(v / cos), s.pitch() + Math.toDegrees(u), s.ticks());
             }
         }
@@ -125,13 +135,13 @@ public final class Intercept {
     }
 
     /**
-     * Inverse CDF of triangle(0, d), the difference of two uniform draws scaled by d, at each of {@code ps}:
-     * F(x) = (x + d)^2 / (2d^2) below 0 and the mirror image above.
+     * Inverse CDF of triangle(0, d), the difference of two uniform draws scaled by d, at the {@code n} midpoint
+     * quantiles (i + 0.5) / n: F(x) = (x + d)^2 / (2d^2) below 0 and the mirror image above.
      */
-    private static double[] quantiles(double d, double... ps) {
-        double[] out = new double[ps.length];
-        for (int i = 0; i < ps.length; i++) {
-            double p = ps[i];
+    private static double[] quantiles(double d, int n) {
+        double[] out = new double[n];
+        for (int i = 0; i < n; i++) {
+            double p = (i + 0.5) / n;
             out[i] = p <= 0.5 ? d * (Math.sqrt(2 * p) - 1) : d * (1 - Math.sqrt(2 * (1 - p)));
         }
         return out;

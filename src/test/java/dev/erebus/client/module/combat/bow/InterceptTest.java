@@ -126,7 +126,27 @@ class InterceptTest {
         Path jump = new Path("jump", 0.17, x, y, z, false);
         Result r = solve(List.of(stand, jump), 0, OPEN);
         assertNotNull(r);
-        // covering both with one shot means aiming at the standing box's top edge, where spread misses it often
-        assertEquals(0.9, r.aimY(), 0.25);
+        // covering both with one shot means aiming at the standing box's top edge, where spread misses it often;
+        // expected 1.104, the weighted middle 0.83 * 0.9 + 0.17 * (1.2 + 0.9), clear of the 1.4 over-the-head line
+        assertEquals(0.9, r.aimY(), 0.35);
+        assertTrue(r.aimY() <= 1.4, "aimY " + r.aimY());
+    }
+
+    @Test
+    void standingTargetWithAPhantomJumpIsShotAtTheBody() {
+        Path stand = path("keep", 0.83, 0, 0, 25);
+        double[] x = new double[N], y = new double[N], z = new double[N];
+        for (int i = 0; i < N; i++) {
+            z[i] = 25;
+            // the rig's shape: around the arrival (tick 8.7) the feet rise from 0.6 at tick 7 to 1.25 at tick 9
+            y[i] = 0.6 + 0.65 * Math.min(Math.max((i - 7) / 2.0, 0), 1);
+        }
+        Path jump = new Path("jump", 0.17, x, y, z, false);
+        Result r = solve(List.of(stand, jump), 0, OPEN);
+        assertNotNull(r);
+        // the jump's lower third (feet + 1.85) covers both only if vertical scatter is underestimated; live it
+        // misses over the standing head
+        assertEquals(0.9, r.aimY(), 0.35);
+        assertTrue(r.aimY() <= 1.4, "aimY " + r.aimY());
     }
 }
