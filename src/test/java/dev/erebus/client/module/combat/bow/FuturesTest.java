@@ -63,9 +63,41 @@ class FuturesTest {
         };
         Habits h = new Habits(1);
         for (int i = 0; i < 30; i++) h.add(new Keys(0, 1, false, true, false, false), true);
-        for (Path p : Futures.roll(STAND, 0, h, wall, 30)) {
+        List<Path> paths = Futures.roll(STAND, 0, h, wall, 30);
+        for (Path p : paths) {
             for (double x : p.x()) assertTrue(x <= 1.7 + 1e-9, p.kind());
         }
+        double max = 0;
+        for (double x : of(paths, "keep").x()) max = Math.max(max, x);
+        assertTrue(max > 1.6, "keep reaches the wall: " + max);
+    }
+
+    @Test
+    void jumpPathRisesAndSprintTravelsFurther() {
+        Habits h = new Habits(1);
+        for (int i = 0; i < 5; i++) h.add(new Keys(1, 0, false, true, false, false), true);
+        List<Path> paths = Futures.roll(STAND, 0, h, FLAT, 12);
+        Path jump = of(paths, "jump"), keep = of(paths, "keep");
+        double peak = 0;
+        for (int t = 0; t <= 6; t++) peak = Math.max(peak, jump.y()[t]);
+        assertEquals(1.25, peak, 0.1);
+        // yaw 0 faces +z; the sprint jump adds 0.2 along it
+        assertTrue(jump.z()[3] > keep.z()[3]);
+
+        Floor none = (x, y, z) -> Double.NEGATIVE_INFINITY;
+        State air = new State(0, 60, 0, 0, 0, 0, false);
+        for (Path p : Futures.roll(air, 0, h, none, 10)) assertTrue(!p.kind().equals("jump"));
+    }
+
+    @Test
+    void stopPathLosesSpeed() {
+        Habits h = new Habits(1);
+        for (int i = 0; i < 5; i++) h.add(strafe(1), true);
+        List<Path> paths = Futures.roll(STAND, 0, h, FLAT, 12);
+        Path stop = of(paths, "stop"), keep = of(paths, "keep");
+        double stopMove = stop.x()[12] - stop.x()[11];
+        double keepMove = keep.x()[12] - keep.x()[11];
+        assertTrue(stopMove < keepMove);
     }
 
     @Test

@@ -77,7 +77,9 @@ public final class Futures {
         List<Path> result = new ArrayList<>();
         for (int i = 0; i < out.size(); i++) {
             Path p = out.get(i);
-            result.add(new Path(p.kind(), raw.get(i) / total, p.x(), p.y(), p.z(), p.sneaking()));
+            // with no mass anywhere (a switch certain at every tick) keep carries all the weight, never NaN
+            double w = total > 0 ? raw.get(i) / total : p.kind().equals("keep") ? 1 : 0;
+            result.add(new Path(p.kind(), w, p.x(), p.y(), p.z(), p.sneaking()));
         }
         return result;
     }
