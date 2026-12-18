@@ -1,6 +1,8 @@
 package dev.erebus.client.module.combat.bow;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.erebus.client.module.combat.bow.Futures.Path;
@@ -78,6 +80,7 @@ class FuturesTest {
         for (int i = 0; i < 5; i++) h.add(new Keys(1, 0, false, true, false, false), true);
         List<Path> paths = Futures.roll(STAND, 0, h, FLAT, 12);
         Path jump = of(paths, "jump"), keep = of(paths, "keep");
+        assertNotNull(jump, "jump path");
         double peak = 0;
         for (int t = 0; t <= 6; t++) peak = Math.max(peak, jump.y()[t]);
         assertEquals(1.25, peak, 0.1);
@@ -86,17 +89,22 @@ class FuturesTest {
 
         Floor none = (x, y, z) -> Double.NEGATIVE_INFINITY;
         State air = new State(0, 60, 0, 0, 0, 0, false);
-        for (Path p : Futures.roll(air, 0, h, none, 10)) assertTrue(!p.kind().equals("jump"));
+        List<Path> airPaths = Futures.roll(air, 0, h, none, 10);
+        assertFalse(airPaths.isEmpty());
+        for (Path p : airPaths) assertTrue(!p.kind().equals("jump"));
     }
 
     @Test
     void stopPathLosesSpeed() {
         Habits h = new Habits(1);
         for (int i = 0; i < 5; i++) h.add(strafe(1), true);
-        List<Path> paths = Futures.roll(STAND, 0, h, FLAT, 12);
+        int ticks = 12;
+        List<Path> paths = Futures.roll(STAND, 0, h, FLAT, ticks);
         Path stop = of(paths, "stop"), keep = of(paths, "keep");
-        double stopMove = stop.x()[12] - stop.x()[11];
-        double keepMove = keep.x()[12] - keep.x()[11];
+        assertNotNull(stop, "stop path");
+        assertEquals(ticks + 1, stop.x().length);
+        double stopMove = stop.x()[ticks] - stop.x()[ticks - 1];
+        double keepMove = keep.x()[ticks] - keep.x()[ticks - 1];
         assertTrue(stopMove < keepMove);
     }
 
