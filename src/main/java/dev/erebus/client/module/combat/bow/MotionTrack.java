@@ -24,6 +24,11 @@ public final class MotionTrack {
     private static final double OFF_DEFAULT_COST = 0.5;
     /** Fewer teaching gaps than this cannot tell jitter from a real interval: the default stands. */
     private static final int MIN_TEACHING_GAPS = 3;
+    /**
+     * Blocks a tick past any walk, sprint-jump or knock: a faster move between two arrivals is a teleport (a pearl, an
+     * anticheat setback, /tp). Filled in, it would read as velocity, and the paths would start from it.
+     */
+    private static final double TELEPORT_SPEED = 3;
 
     /** What the server showed of the opponent on one tick; the position is their feet. */
     public record Sample(int tick, double x, double y, double z, boolean onGround, float yaw, boolean sprinting,
@@ -69,7 +74,8 @@ public final class MotionTrack {
      * ones (a still target's samples) snap and fill all the same.
      * <p>
      * An arrival not newer than the last is ignored; after a gap over {@link #MAX_FILL} ticks the history (arrivals
-     * too) starts again from {@code s}. Returns how many ticks were added.
+     * too) starts again from {@code s}, and so it does after a move faster than {@link #TELEPORT_SPEED}, keeping the
+     * update interval. Returns how many ticks were added.
      */
     public int arrive(Sample s) {
         if (samples.isEmpty()) {
@@ -95,6 +101,16 @@ public final class MotionTrack {
             addArrival(s.tick(), s);
             return 1;
         }
+        double dist = Math.sqrt(Math.pow(s.x() - last.x(), 2) + Math.pow(s.y() - last.y(), 2)
+                + Math.pow(s.z() - last.z(), 2));
+        if (teleported(dist, step)) {
+            // the update interval belongs to the connection, not the body, so it is kept
+            samples.clear();
+            arrivals.clear();
+            add(s);
+            addArrival(s.tick(), s);
+            return 1;
+        }
         Sample stored = new Sample(last.tick() + step, s.x(), s.y(), s.z(), s.onGround(), s.yaw(), s.sprinting(),
                 s.sneaking(), s.hurtTime());
         for (int i = 1; i < step; i++) {
@@ -110,6 +126,11 @@ public final class MotionTrack {
             if (movedGaps.size() >= ARRIVALS) movedGaps.removeLast();
         }
         return step;
+    }
+
+    /** Whether a move of {@code dist} blocks over {@code ticks} ticks is faster than {@link #TELEPORT_SPEED}. */
+    public static boolean teleported(double dist, int ticks) {
+        return dist > TELEPORT_SPEED * ticks;
     }
 
     /**

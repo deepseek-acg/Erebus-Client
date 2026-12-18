@@ -12,6 +12,7 @@ import dev.erebus.client.module.combat.bow.BowAim;
 import dev.erebus.client.module.combat.bow.LaunchTiming;
 import dev.erebus.client.module.combat.bow.Futures;
 import dev.erebus.client.module.combat.bow.Intercept;
+import dev.erebus.client.module.combat.bow.MotionTrack;
 import dev.erebus.client.render.Projection;
 import dev.erebus.client.render.Visuals;
 import dev.erebus.client.render.font.Icon;
@@ -435,6 +436,8 @@ public final class AimAssist extends Module {
     private float[] straightLead(Vec3 eye, Vec3 aim, LivingEntity t, double v0, Vec3 motion,
                                int delay) {
         Vec3 vel = new Vec3(t.getX() - t.xo, 0, t.getZ() - t.zo);
+        // the client glides a teleported body to its new spot over a few ticks; that glide is not a velocity
+        if (MotionTrack.teleported(vel.length(), 1)) vel = Vec3.ZERO;
         Vec3 spawn = eye.subtract(0, 0.1, 0); // the arrow leaves 0.1 below the eye
         Vec3 at = aim;
         ArrowFlight.Shot shot = null;

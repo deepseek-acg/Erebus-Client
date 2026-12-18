@@ -62,7 +62,8 @@ class BowAimTest {
         MotionTrack m = new MotionTrack();
         Habits h = new Habits(1);
         State here = new State(0, 0, 0, 0, 0, 0, true);
-        State there = new State(10, 0, 0, 0, 0, 0, true);
+        // a short lag-back, under the 3 blocks a tick past which the track starts again
+        State there = new State(5, 0, 0, 0, 0, 0, true);
         for (int tick = 0; tick <= 6; tick += 2) BowAim.learn(m, h, hurt(tick, here, 0));
         BowAim.learn(m, h, hurt(8, there, 0));
         int held = h.heldFor();
