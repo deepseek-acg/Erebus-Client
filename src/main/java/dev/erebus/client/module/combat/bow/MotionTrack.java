@@ -30,6 +30,12 @@ public final class MotionTrack {
     private final ArrayDeque<Sample> samples = new ArrayDeque<>();
     /** The last {@link #ARRIVALS} arrivals, newest first. */
     private final ArrayDeque<Arrival> arrivals = new ArrayDeque<>();
+    /**
+     * Raw gaps before the last moved arrivals, newest first, as many as an {@link #ARRIVALS} window has. A still
+     * target's samples come {@code BowAim}'s still period apart, not one update interval, and would teach that
+     * period; so only arrivals whose position changed count.
+     */
+    private final ArrayDeque<Integer> movedGaps = new ArrayDeque<>();
 
     /** Records a tick, forgetting the oldest beyond the last 60. */
     private void add(Sample s) {
@@ -52,7 +58,8 @@ public final class MotionTrack {
      * learned update interval after the last one is taken as one interval after it: it is stored at the last
      * arrival's stored tick plus the interval, not at {@code s.tick()}. Since the gap is measured from the stored
      * tick, the stored tick never drifts more than one tick from the arrival tick. A gap further off the interval is
-     * real (a still target sends nothing) and kept as it came.
+     * real (a still target sends nothing) and kept as it came. Only arrivals that moved teach the interval; unmoved
+     * ones (a still target's samples) snap and fill all the same.
      * <p>
      * An arrival not newer than the last is ignored; after a gap over {@link #MAX_FILL} ticks the history (arrivals
      * too) starts again from {@code s}. Returns how many ticks were added.
@@ -66,11 +73,16 @@ public final class MotionTrack {
         Sample last = samples.peekFirst();
         int gap = s.tick() - last.tick();
         if (gap <= 0) return 0;
-        int interval = interval(s.tick());
+        Arrival prev = arrivals.peekFirst();
+        int rawGap = s.tick() - prev.rawTick();
+        Sample p = prev.sample();
+        boolean moved = s.x() != p.x() || s.y() != p.y() || s.z() != p.z();
+        int interval = interval(moved ? rawGap : -1);
         int step = Math.abs(gap - interval) <= 1 ? interval : gap;
         if (step > MAX_FILL) {
             samples.clear();
             arrivals.clear();
+            movedGaps.clear();
             add(s);
             addArrival(s.tick(), s);
             return 1;
@@ -85,30 +97,36 @@ public final class MotionTrack {
         }
         add(stored);
         addArrival(s.tick(), stored);
+        if (moved) {
+            movedGaps.addFirst(rawGap);
+            if (movedGaps.size() >= ARRIVALS) movedGaps.removeLast();
+        }
         return step;
     }
 
     /**
-     * The update interval in ticks, learned from the raw gaps between the last {@link #ARRIVALS} arrival ticks and
-     * {@code rawTick}: the rounded mean of those of at most {@link #MAX_INTERVAL_GAP} ticks, 2 (vanilla's for
-     * players) with none. A mean and not a median, because jitter alternates: gaps of 3, 1, 3 have the median 3 while
-     * the interval is 2, and a late arrival's long gap is always paid back by the next one's short gap, so the mean
-     * over the window stays within a fraction of a tick of the interval. Longer gaps are pauses, not the interval.
+     * The update interval in ticks, learned from the raw gaps before the last moved arrivals and {@code newGap} (that
+     * of the arrival being added, -1 when it did not move): the rounded mean of those of at most
+     * {@link #MAX_INTERVAL_GAP} ticks, 2 (vanilla's for players) with none. A mean and not a median, because jitter
+     * alternates: gaps of 3, 1, 3 have the median 3 while the interval is 2, and a late arrival's long gap is always
+     * paid back by the next one's short gap, so the mean over the window stays within a fraction of a tick of the
+     * interval. Longer gaps are pauses, not the interval.
      */
-    private int interval(int rawTick) {
+    private int interval(int newGap) {
         int sum = 0;
         int count = 0;
-        int newer = rawTick;
+        if (newGap >= 0 && newGap <= MAX_INTERVAL_GAP) {
+            sum += newGap;
+            count++;
+        }
         int seen = 0;
-        for (Arrival a : arrivals) {
-            // the oldest held arrival is dropped once this one is added, so its gap is not part of the window
-            if (++seen >= ARRIVALS) break;
-            int gap = newer - a.rawTick();
+        for (int gap : movedGaps) {
+            // the window holds ARRIVALS - 1 gaps, and the new one takes a place in it
+            if (newGap >= 0 && ++seen >= ARRIVALS - 1) break;
             if (gap <= MAX_INTERVAL_GAP) {
                 sum += gap;
                 count++;
             }
-            newer = a.rawTick();
         }
         return count == 0 ? DEFAULT_INTERVAL : (int) Math.round((double) sum / count);
     }

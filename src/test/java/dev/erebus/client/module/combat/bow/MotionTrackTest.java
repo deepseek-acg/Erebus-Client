@@ -115,4 +115,21 @@ class MotionTrackTest {
         assertEquals(1, m.arrivals());
         assertEquals(60, m.arrival(0).tick());
     }
+
+    @Test
+    void standingDoesNotTeachTheInterval() {
+        // still samples every 4 ticks (BowAim's STILL_TICKS path), then a walk at 0.2 a tick from tick 28 on,
+        // its positions arriving every second tick
+        MotionTrack m = new MotionTrack();
+        for (int t = 0; t <= 28; t += 4) m.arrive(at(t, 5));
+        for (int t = 30; t <= 60; t += 2) {
+            m.arrive(at(t, 5 + 0.2 * (t - 28)));
+            assertEquals(2, m.arrival(0).tick() - m.arrival(1).tick(), "arrival at " + t);
+        }
+        assertEquals(60, m.get(0).tick());
+        for (int back = 0; back < 32; back++) {
+            assertEquals(m.get(back + 1).tick() + 1, m.get(back).tick());
+            assertEquals(0.2, m.get(back).x() - m.get(back + 1).x(), 1e-9, "step to " + m.get(back).tick());
+        }
+    }
 }
