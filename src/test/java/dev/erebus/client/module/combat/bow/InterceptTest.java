@@ -149,4 +149,34 @@ class InterceptTest {
         assertEquals(0.9, r.aimY(), 0.35);
         assertTrue(r.aimY() <= 1.4, "aimY " + r.aimY());
     }
+
+    @Test
+    void slowerPhantomJumpIsShotAtTheBody() {
+        Path stand = path("keep", 0.83, 0, 0, 25);
+        double[] x = new double[N], y = new double[N], z = new double[N];
+        for (int i = 0; i < N; i++) {
+            z[i] = 25;
+            // the feet rise from 0.6 at tick 7 to 1.25 at tick 10, a tick slower than the rig's shape
+            y[i] = 0.6 + 0.65 * Math.min(Math.max((i - 7) / 3.0, 0), 1);
+        }
+        Path jump = new Path("jump", 0.17, x, y, z, false);
+        Result r = solve(List.of(stand, jump), 0, OPEN);
+        assertNotNull(r);
+        // a sampled grid with a cut-off tail scored the jump's lower third (1.633) as a sure hit on both, though the
+        // measured scatter carries about 6 % of those shots over the standing head
+        assertEquals(0.9, r.aimY(), 0.35);
+        assertTrue(r.aimY() <= 1.4, "aimY " + r.aimY());
+    }
+
+    @Test
+    void triangleCdfSpansItsSupport() {
+        double d = 0.02;
+        assertEquals(0, Intercept.triangleCdf(-0.03, d), 1e-12);
+        assertEquals(0, Intercept.triangleCdf(-d, d), 1e-12);
+        assertEquals(0.125, Intercept.triangleCdf(-d / 2, d), 1e-12);
+        assertEquals(0.5, Intercept.triangleCdf(0, d), 1e-12);
+        assertEquals(0.875, Intercept.triangleCdf(d / 2, d), 1e-12);
+        assertEquals(1, Intercept.triangleCdf(d, d), 1e-12);
+        assertEquals(1, Intercept.triangleCdf(0.03, d), 1e-12);
+    }
 }

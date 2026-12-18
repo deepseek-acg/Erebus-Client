@@ -11,12 +11,14 @@ import java.util.List;
  * weight-averaged middle of all paths; a path counts as hit when the simulated arrow's move segments cross its
  * hitbox, inflated by 0.3 as the game does for arrows.
  *
- * <p>Candidates are ranked by their expected hit chance under the game's arrow spread, which is the real aim error:
- * the shot is perturbed over a fixed grid of angular offsets and each path's weight is scaled by the share of those
- * shots that hit it. Because the spread is angular it grows with range, and averaging over it pulls the aim towards
- * the likely bodies by itself, so an aim on a box edge that also grazes an unlikely future loses to one centred on
- * the likely body. Ties go to the larger nominal weight (what {@link Result#chance} reports, the weight the
- * unperturbed shot hits), then to the spot nearest the likeliest body.
+ * <p>Candidates are ranked by their expected hit chance under the arrow's scatter, which is the real aim error:
+ * each path's weight is scaled by the chance the scattered shot still hits it. Sideways the shot is moved over fixed
+ * quantiles of the spread; vertically, where the scatter is wider and most misses happen, the range of pitch
+ * offsets that hits is found by bisection and the scatter's distribution is integrated over it exactly, so the
+ * thin tail over a head still counts. Because the scatter is angular it grows with range, and averaging over it
+ * pulls the aim towards the likely bodies by itself, so an aim on a box edge that also grazes an unlikely future
+ * loses to one centred on the likely body. Ties go to the larger nominal weight (what {@link Result#chance}
+ * reports, the weight the unperturbed shot hits), then to the spot nearest the likeliest body.
  * Candidates behind a block are skipped, so a future the arrow cannot reach never decides the aim.
  */
 public final class Intercept {
@@ -32,15 +34,17 @@ public final class Intercept {
      * mouse-step quantisation, release timing and the spawn packet's low-precision velocity add to it.
      */
     private static final double VERTICAL_SCATTER = 1.6;
-    /** Grid points per axis; nine midpoint quantiles reach far enough into the tails to see over-the-head misses. */
-    private static final int GRID = 9;
+    /** Half-width (radians) of the pitch scatter triangle; no shot leaves it, so pitch searches stop there. */
+    private static final double PITCH_SPREAD = SPREAD * VERTICAL_SCATTER;
     /**
-     * Sideways offsets (radians) at the midpoint quantiles (i + 0.5) / GRID of the spread triangle; a fixed grid keeps
-     * the ranking deterministic, unlike sampling.
+     * Sideways offsets (radians) at the nine midpoint quantiles (i + 0.5) / 9 of the spread triangle; a fixed grid
+     * keeps the ranking deterministic, unlike sampling.
      */
-    private static final double[] YAW_OFFSETS = quantiles(SPREAD, GRID);
-    /** Pitch offsets (radians): the same quantiles widened by the measured vertical scatter. */
-    private static final double[] PITCH_OFFSETS = quantiles(SPREAD * VERTICAL_SCATTER, GRID);
+    private static final double[] YAW_OFFSETS = quantiles(SPREAD, 9);
+    /** Pitch hit-interval ends are bisected to this (radians), about 2.5 mm at 25 blocks. */
+    private static final double PITCH_TOLERANCE = 1e-4;
+    /** Pitch offsets tried on each side when the unmoved pitch misses a path, to find the interval that hits it. */
+    private static final int PITCH_SCAN = 8;
     private static final double WIDTH = 0.6, STAND = 1.8, SNEAK = 1.5;
     private static final int ROUNDS = 3;
     /** Segments are checked a little past the flight time because the shot time is fractional and approximate. */
@@ -58,6 +62,10 @@ public final class Intercept {
     }
 
     private record Candidate(Shot shot, double[] point) {
+    }
+
+    /** Where and how the arrow leaves, and the latency added when looking up where a path is. */
+    private record Launch(double[] spawn, double speed, double sx, double sy, double sz, int lead) {
     }
 
     private Intercept() {
@@ -84,21 +92,22 @@ public final class Intercept {
         Candidate mean = fixedPoint(null, 0.5, spawn, speed, sx, sy, sz, leadTicks, paths);
         if (mean != null) candidates.add(mean);
 
+        Launch launch = new Launch(spawn, speed, sx, sy, sz, leadTicks);
         Result best = null;
         double bestDist = Double.MAX_VALUE, bestExpected = 0;
         for (Candidate c : candidates) {
             if (blocked.between(spawn, c.point())) continue;
             double score = 0, expected = 0;
             Path top = null;
-            Shot[] spread = perturbed(c.shot());
+            Shot[] sideways = sideways(c.shot());
             for (Path p : paths) {
-                if (hits(p, c.shot(), speed, sx, sy, sz, spawn, leadTicks, INFLATE)) {
+                if (hits(p, c.shot(), launch)) {
                     score += p.weight();
                     if (top == null || p.weight() > top.weight()) top = p;
                 }
-                int hit = 0;
-                for (Shot s : spread) if (hits(p, s, speed, sx, sy, sz, spawn, leadTicks, INFLATE)) hit++;
-                expected += p.weight() * hit / spread.length;
+                double chance = 0;
+                for (Shot s : sideways) chance += verticalChance(p, s, launch);
+                expected += p.weight() * chance / sideways.length;
             }
             // On equal expected chances prefer the larger nominal weight, then the spot nearest the likeliest
             // path's body.
@@ -119,19 +128,60 @@ public final class Intercept {
     }
 
     /**
-     * The shot moved over the grid of spread offsets: pitch by u and yaw by v / cos(pitch), so that v is the sideways
-     * angle whatever the pitch. Shot angles are in degrees, the offsets in radians.
+     * The shot moved sideways over the spread offsets: yaw by v / cos(pitch), so that v is the sideways angle whatever
+     * the pitch. Shot angles are in degrees, the offsets in radians.
      */
-    private static Shot[] perturbed(Shot s) {
+    private static Shot[] sideways(Shot s) {
         double cos = Math.max(Math.cos(Math.toRadians(s.pitch())), EPS);
-        Shot[] out = new Shot[PITCH_OFFSETS.length * YAW_OFFSETS.length];
-        int n = 0;
-        for (double u : PITCH_OFFSETS) {
-            for (double v : YAW_OFFSETS) {
-                out[n++] = new Shot(s.yaw() + Math.toDegrees(v / cos), s.pitch() + Math.toDegrees(u), s.ticks());
-            }
+        Shot[] out = new Shot[YAW_OFFSETS.length];
+        for (int i = 0; i < out.length; i++) {
+            out[i] = new Shot(s.yaw() + Math.toDegrees(YAW_OFFSETS[i] / cos), s.pitch(), s.ticks());
         }
         return out;
+    }
+
+    /**
+     * Chance that the pitch scatter keeps the (already sideways-moved) shot on the path: the scatter's probability
+     * over the interval of pitch offsets that hits. The interval is the one holding the unmoved pitch, or else the
+     * hit nearest it; for practical shots there is only one.
+     */
+    private static double verticalChance(Path p, Shot s, Launch l) {
+        double seed = Double.NaN;
+        if (hitsAt(p, s, 0, l)) seed = 0;
+        for (int i = 1; i <= PITCH_SCAN && Double.isNaN(seed); i++) {
+            double u = PITCH_SPREAD * i / PITCH_SCAN;
+            if (hitsAt(p, s, u, l)) seed = u;
+            else if (hitsAt(p, s, -u, l)) seed = -u;
+        }
+        if (Double.isNaN(seed)) return 0;
+        double hi = edge(p, s, l, seed, PITCH_SPREAD), lo = edge(p, s, l, seed, -PITCH_SPREAD);
+        return triangleCdf(hi, PITCH_SPREAD) - triangleCdf(lo, PITCH_SPREAD);
+    }
+
+    /** End of the hit interval between a hitting offset and {@code limit}, the scatter's edge, by bisection. */
+    private static double edge(Path p, Shot s, Launch l, double in, double limit) {
+        if (hitsAt(p, s, limit, l)) return limit;
+        double out = limit;
+        while (Math.abs(out - in) > PITCH_TOLERANCE) {
+            double mid = (in + out) / 2;
+            if (hitsAt(p, s, mid, l)) in = mid;
+            else out = mid;
+        }
+        return (in + out) / 2;
+    }
+
+    private static boolean hitsAt(Path p, Shot s, double pitchOffset, Launch l) {
+        return hits(p, new Shot(s.yaw(), s.pitch() + Math.toDegrees(pitchOffset), s.ticks()), l);
+    }
+
+    /**
+     * CDF of triangle(0, d), the difference of two uniform draws scaled by d: (x + d)^2 / (2d^2) below 0 and the
+     * mirror image above; 0 below -d and 1 above d.
+     */
+    static double triangleCdf(double x, double d) {
+        if (x <= -d) return 0;
+        if (x >= d) return 1;
+        return x <= 0 ? (x + d) * (x + d) / (2 * d * d) : 1 - (d - x) * (d - x) / (2 * d * d);
     }
 
     /**
@@ -194,18 +244,17 @@ public final class Intercept {
         return Math.sqrt(Math.pow(a[0] - b[0], 2) + Math.pow(a[1] - b[1], 2) + Math.pow(a[2] - b[2], 2));
     }
 
-    /** Whether any arrow move segment crosses the path's box, inflated by {@code inflate}, at that segment's tick. */
-    private static boolean hits(Path p, Shot s, double speed, double sx, double sy, double sz, double[] spawn,
-                                int lead, double inflate) {
+    /** Whether any arrow move segment crosses the path's box, inflated as the game does, at that segment's tick. */
+    private static boolean hits(Path p, Shot s, Launch l) {
         int last = (int) Math.ceil(s.ticks()) + EXTRA_SEGMENTS;
-        double[] from = rel(s, speed, sx, sy, sz, 0);
+        double[] from = rel(s, l.speed(), l.sx(), l.sy(), l.sz(), 0);
         for (int k = 0; k <= last; k++) {
-            double[] to = rel(s, speed, sx, sy, sz, k + 1);
-            int i = Math.min(lead + k + 1, p.x().length - 1);
-            double half = WIDTH / 2 + inflate;
-            double[] lo = {p.x()[i] - half, p.y()[i] - inflate, p.z()[i] - half};
-            double[] hi = {p.x()[i] + half, p.y()[i] + height(p) + inflate, p.z()[i] + half};
-            if (crosses(spawn, from, to, lo, hi)) return true;
+            double[] to = rel(s, l.speed(), l.sx(), l.sy(), l.sz(), k + 1);
+            int i = Math.min(l.lead() + k + 1, p.x().length - 1);
+            double half = WIDTH / 2 + INFLATE;
+            double[] lo = {p.x()[i] - half, p.y()[i] - INFLATE, p.z()[i] - half};
+            double[] hi = {p.x()[i] + half, p.y()[i] + height(p) + INFLATE, p.z()[i] + half};
+            if (crosses(l.spawn(), from, to, lo, hi)) return true;
             from = to;
         }
         return false;
