@@ -40,8 +40,16 @@ class HabitsTest {
         Habits h = new Habits(1);
         assertEquals(0.03, h.jumpChance(), 1e-9);
         assertEquals(0.02, h.stopChance(), 1e-9);
-        assertEquals(0.1, h.switchChance(5), 1e-9);
+        assertEquals(1.0 / 15, h.switchChance(5), 1e-9);
         assertEquals(0, h.heldFor());
+    }
+
+    @Test
+    void priorHazardFallsWithHoldLength() {
+        Habits h = new Habits(1);
+        assertEquals(0.1, h.switchChance(0), 1e-9);
+        assertEquals(0.05, h.switchChance(10), 1e-9);
+        assertEquals(0.025, h.switchChance(30), 1e-9);
     }
 
     @Test
@@ -52,7 +60,7 @@ class HabitsTest {
         for (int i = 0; i < 3; i++) h.add(strafe(1), true);
         assertEquals(6, h.heldFor());
         h.add(strafe(-1), true);
-        // one completed hold of 6; had the knock split it, no hold would reach 6 and the prior (0.1) would answer
+        // one completed hold of 6; had the knock split it, no hold would reach 6 and the prior (1/16) would answer
         assertTrue(h.switchChance(6) > 0.3);
     }
 
@@ -60,7 +68,7 @@ class HabitsTest {
     void zeroTrustIsPriorOnly() {
         Habits h = new Habits(0);
         for (int i = 0; i < 72; i++) h.add(strafe((i / 6) % 2 == 0 ? 1 : -1), true);
-        assertEquals(0.1, h.switchChance(6), 1e-9);
+        assertEquals(1.0 / 16, h.switchChance(6), 1e-9);
     }
 
     @Test

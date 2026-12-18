@@ -136,4 +136,31 @@ class FuturesTest {
             assertEquals(1, sum, 1e-9);
         }
     }
+
+    @Test
+    void longHolderKeepsCourse() {
+        Habits h = new Habits(1);
+        for (int i = 0; i < 40; i++) h.add(strafe(1), true);
+        State walking = new State(0, 0, 0, 0.1, 0, 0, true);
+        List<Path> paths = Futures.roll(walking, 0, h, FLAT, 12);
+        // the first bucket is ticks 0..3 with a near-flat hazard, so its mean tick is 1.48 -> switch@1; only 0 is wrong
+        for (Path p : paths) assertFalse(p.kind().equals("switch@0"), p.kind());
+        Path keep = of(paths, "keep");
+        for (Path p : paths) {
+            if (p.kind().startsWith("switch@")) assertTrue(keep.weight() >= p.weight(), p.kind());
+        }
+    }
+
+    @Test
+    void switchTicksAreBucketMeans() {
+        Habits h = new Habits(1);
+        for (int i = 0; i < 77; i++) h.add(strafe((i / 6) % 2 == 0 ? 1 : -1), true);
+        for (int ticks = 6; ticks <= 15; ticks++) {
+            for (Path p : Futures.roll(STAND, 0, h, FLAT, ticks)) {
+                if (p.kind().startsWith("switch@")) {
+                    assertTrue(Integer.parseInt(p.kind().substring(7)) > 0, p.kind() + " at horizon " + ticks);
+                }
+            }
+        }
+    }
 }

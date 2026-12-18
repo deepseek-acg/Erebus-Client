@@ -19,7 +19,7 @@ public final class Futures {
     private static final double SNEAK_FACTOR = 0.3;
     private static final double JUMP_VELOCITY = 0.42;
     private static final double SPRINT_JUMP_BOOST = 0.2;
-    /** Switch paths at most: the horizon is cut into this many buckets, each carried by its likeliest tick. */
+    /** Switch paths at most: the horizon is cut into this many buckets, each carried by its mass-weighted mean tick. */
     private static final int MAX_SWITCH_PATHS = 3;
 
     private Futures() {
@@ -84,17 +84,23 @@ public final class Futures {
         return result;
     }
 
-    /** The likeliest switch tick of each bucket of the horizon, at most {@link #MAX_SWITCH_PATHS} buckets. */
+    /**
+     * The mass-weighted mean switch tick of each bucket of the horizon (rounded), at most {@link #MAX_SWITCH_PATHS}
+     * buckets. The likeliest tick would always be the bucket's first under a falling survival curve, which put a
+     * "reverse now" path on a steady strafer.
+     */
     private static List<Integer> switchTicks(Habits h, double[] stay, int ticks) {
         List<Integer> ks = new ArrayList<>();
         int buckets = Math.min(MAX_SWITCH_PATHS, ticks);
         for (int b = 0; b < buckets; b++) {
             int from = b * ticks / buckets, to = (b + 1) * ticks / buckets;
-            int best = from;
+            double sum = 0, weighted = 0;
             for (int k = from; k < to; k++) {
-                if (switchMass(h, stay, k) > switchMass(h, stay, best)) best = k;
+                double m = switchMass(h, stay, k);
+                sum += m;
+                weighted += k * m;
             }
-            ks.add(best);
+            ks.add(sum > 0 ? (int) Math.round(weighted / sum) : from);
         }
         return ks;
     }
@@ -104,7 +110,7 @@ public final class Futures {
         return h.switchChance(h.heldFor() + k) * stay[k];
     }
 
-    /** All the switch chance of the bucket holding tick {@code k}, carried by that one tick. */
+    /** All the switch chance of the bucket holding tick {@code k}, carried by its mean tick. */
     private static double bucketMass(Habits h, double[] stay, int ticks, int k) {
         int buckets = Math.min(MAX_SWITCH_PATHS, ticks);
         int b = 0;

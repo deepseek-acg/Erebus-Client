@@ -10,7 +10,10 @@ import java.util.Deque;
  * seen for the first time is judged on the priors and not on a couple of ticks.
  */
 public final class Habits {
-    /** Mean strafe hold in ticks before any history. */
+    /**
+     * Scale of the prior hold, in ticks. The prior hazard is 1/(PRIOR_HOLD + heldFor): a Lomax (mixture of rates)
+     * hold, where a key already held a long time is more likely a walk than a strafe about to reverse.
+     */
     private static final double PRIOR_HOLD = 10;
     private static final double PRIOR_JUMP = 0.03;
     private static final double PRIOR_STOP = 0.02;
@@ -80,9 +83,13 @@ public final class Habits {
         return current;
     }
 
-    /** Chance the strafe changes on the next tick, given it has been held {@code heldFor} ticks. */
+    /**
+     * Chance the strafe changes on the next tick, given it has been held {@code heldFor} ticks. The prior falls with
+     * the hold (0.1 at 0, 0.05 at 10, 0.025 at 30) because opponents differ in rhythm: the longer a key has stayed
+     * down, the likelier this one is a slow or non-strafing target, so a constant rate would aim behind a walker.
+     */
     public double switchChance(int heldFor) {
-        double prior = 1 / PRIOR_HOLD;
+        double prior = 1 / (PRIOR_HOLD + heldFor);
         int atLeast = 0;
         int exactly = 0;
         for (int len : holds) {
