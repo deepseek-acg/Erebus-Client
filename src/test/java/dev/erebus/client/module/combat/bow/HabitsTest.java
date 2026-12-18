@@ -80,4 +80,16 @@ class HabitsTest {
         }
         assertTrue(h.stopChance() > 0.2);
     }
+
+    @Test
+    void stopsAreNotReversals() {
+        Habits h = new Habits(1);
+        for (int n = 0; n < 4; n++) {
+            for (int i = 0; i < 30; i++) h.add(strafe(1), true);
+            for (int i = 0; i < 5; i++) h.add(new Keys(0, 0, false, false, false, false), true);
+        }
+        // the holds ended by letting go, never by reversing, so no reversal was seen at any length
+        assertTrue(h.switchChance(30) <= 1.0 / (10 + 30) + 1e-9);
+        assertTrue(h.stopChance() > 0.02);
+    }
 }

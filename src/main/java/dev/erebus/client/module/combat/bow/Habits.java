@@ -17,14 +17,18 @@ public final class Habits {
     private static final double PRIOR_HOLD = 10;
     private static final double PRIOR_JUMP = 0.03;
     private static final double PRIOR_STOP = 0.02;
-    /** Completed holds kept; older ones say less about what the target does now. */
+    /** Ended holds kept; older ones say less about what the target does now. */
     private static final int MAX_HOLDS = 12;
     /** Observations at which a learned rate gets half its full say, for jumps and stops. */
     private static final double RATE_HALF = 15;
     /** Holds at least as long as asked about at which the learned hazard gets half its full say. */
     private static final double HAZARD_HALF = 2;
 
-    private final Deque<Integer> holds = new ArrayDeque<>();
+    /** One ended strafe hold: its length and whether it ended in a reversal (else it was cut short, i.e. censored). */
+    private record Hold(int length, boolean reversed) {
+    }
+
+    private final Deque<Hold> holds = new ArrayDeque<>();
     private double trust;
     private Keys current = new Keys(0, 0, false, false, false, false);
     private boolean any;
@@ -63,7 +67,9 @@ public final class Habits {
             if (runStrafe != 0) runLength++;
         } else {
             if (runStrafe != 0) {
-                holds.addLast(runLength);
+                // Only A->D / D->A is a reversal. Letting go (strafe -> 0) ends the hold without saying when a
+                // reversal would have come, so it is kept as censored.
+                holds.addLast(new Hold(runLength, k.strafe() == -runStrafe));
                 if (holds.size() > MAX_HOLDS) holds.removeFirst();
             }
             runStrafe = k.strafe();
@@ -87,14 +93,17 @@ public final class Habits {
      * Chance the strafe changes on the next tick, given it has been held {@code heldFor} ticks. The prior falls with
      * the hold (0.1 at 0, 0.05 at 10, 0.025 at 30) because opponents differ in rhythm: the longer a key has stayed
      * down, the likelier this one is a slow or non-strafing target, so a constant rate would aim behind a walker.
+     * The learned part is a survival estimate: reversals at exactly this length over all holds, reversed or cut
+     * short by letting go, that lasted at least this long. Counting a release as a reversal would predict a flip
+     * right where a target that walks a fixed time and stops always stops (stops are {@link #stopChance()}).
      */
     public double switchChance(int heldFor) {
         double prior = 1 / (PRIOR_HOLD + heldFor);
         int atLeast = 0;
         int exactly = 0;
-        for (int len : holds) {
-            if (len >= heldFor) atLeast++;
-            if (len == heldFor) exactly++;
+        for (Hold hold : holds) {
+            if (hold.length() >= heldFor) atLeast++;
+            if (hold.length() == heldFor && hold.reversed()) exactly++;
         }
         if (atLeast == 0) return prior;
         double weight = trust * atLeast / (atLeast + HAZARD_HALF);

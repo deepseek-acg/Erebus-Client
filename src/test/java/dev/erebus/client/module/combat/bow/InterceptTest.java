@@ -47,7 +47,7 @@ class InterceptTest {
 
     @Test
     void twoCloseFuturesBothHit() {
-        Result r = solve(List.of(path("a", 0.5, -0.5, 0, 20), path("b", 0.5, 0.5, 0, 20)), 0, OPEN);
+        Result r = solve(List.of(path("a", 0.5, -0.3, 0, 20), path("b", 0.5, 0.3, 0, 20)), 0, OPEN);
         assertNotNull(r);
         assertEquals(1.0, r.chance(), 1e-9);
     }

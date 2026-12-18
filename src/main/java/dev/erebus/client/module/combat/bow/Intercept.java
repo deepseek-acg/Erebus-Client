@@ -10,9 +10,10 @@ import java.util.List;
  * body (each found by fixed point on the arrival tick, since the flight time depends on where we aim) plus the
  * weight-averaged middle of all paths; a candidate is scored by the summed weight of the paths whose hitbox, inflated
  * by 0.3 as the game does for arrows, the simulated arrow's move segments cross. Candidates are ranked by a robust
- * score that counts a path fully only when the arrow also crosses the box inflated by just {@link #SAFE_INFLATE},
- * and half when it crosses only the full box, so the likeliest future is kept clear of the box edge where small
- * aim and latency errors would miss it; {@link Result#chance} stays the full-box weight the game would count.
+ * score that counts a path only when the arrow also crosses the box inflated by just {@link #SAFE_INFLATE}; an
+ * edge-only hit earns nothing, so the likeliest future is kept clear of the box edge where small aim and latency
+ * errors would miss it. Ties go to the larger full-box weight (what {@link Result#chance} reports, the weight the
+ * game would count), then to the spot nearest the likeliest body.
  * Candidates behind a block are skipped, so a future the arrow cannot reach never decides the aim.
  */
 public final class Intercept {
@@ -75,7 +76,7 @@ public final class Intercept {
                 if (!hits(p, c.shot(), speed, sx, sy, sz, spawn, leadTicks, INFLATE)) continue;
                 score += p.weight();
                 boolean safe = hits(p, c.shot(), speed, sx, sy, sz, spawn, leadTicks, SAFE_INFLATE);
-                robust += p.weight() * (safe ? 1 : 0.5);
+                if (safe) robust += p.weight();
                 if (top == null || p.weight() > top.weight()) top = p;
             }
             // On equal robust scores prefer the larger full-box weight, then the spot nearest the likeliest
