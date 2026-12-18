@@ -79,6 +79,16 @@ public final class Intercept {
      * scored, so a result always has a path to report.
      */
     static final double SCORE_WEIGHT = 0.005;
+    /**
+     * An aim within this of the previous aim counts as the same mode: the arrow's inflated half-width (0.3 + 0.3) plus
+     * about a tick of walking, so the same mode a tick later is still near.
+     */
+    static final double HOLD_RADIUS = 0.8;
+    /**
+     * A jump away from the previous aim must buy at least this much expected hit chance: the camera cannot follow a
+     * big jump within a tick or two, so one that may not finish before the release has to be worth a tenth of a hit.
+     */
+    static final double HOP_MARGIN = 0.10;
 
     /** True when a block stops the arrow between the two absolute points. */
     public interface Blocked {
@@ -93,6 +103,20 @@ public final class Intercept {
     private record Candidate(Shot shot, double[] point) {
     }
 
+    /** A candidate's result with the numbers it was ranked by. */
+    private record Scored(Result result, double expected, double dist) {
+        /**
+         * On equal expected chances prefer the larger nominal weight, then the spot nearest the likeliest path's
+         * body.
+         */
+        boolean beats(Scored o) {
+            return o == null || expected > o.expected + EPS
+                    || (Math.abs(expected - o.expected) <= EPS && result.chance() > o.result.chance() + EPS)
+                    || (Math.abs(expected - o.expected) <= EPS && Math.abs(result.chance() - o.result.chance()) <= EPS
+                        && dist < o.dist);
+        }
+    }
+
     /** Where and how the arrow leaves, and the latency added when looking up where a path is. */
     private record Launch(double[] spawn, double speed, double sx, double sy, double sz, int lead) {
     }
@@ -103,9 +127,13 @@ public final class Intercept {
     /**
      * Solves for the arrow spawning at (ex, ey, ez); {@code leadTicks} (latency) is added to the flight time when
      * looking up where each path is on arrival. Null when no candidate is reachable.
+     *
+     * <p>{@code prevAim} (world x, y, z; null for none) is the aim chosen at the previous solve. It is added as a
+     * candidate, and the best candidate within {@link #HOLD_RADIUS} of it wins over a better one farther away unless
+     * that one is ahead by {@link #HOP_MARGIN} of expected chance, so the aim does not flip between near-equal modes.
      */
     public static Result solve(List<Path> paths, double ex, double ey, double ez, double speed, double sx,
-                               double sy, double sz, int leadTicks, Blocked blocked) {
+                               double sy, double sz, int leadTicks, Blocked blocked, double[] prevAim) {
         if (paths.isEmpty()) return null;
         Path heaviest = paths.get(0);
         for (Path p : paths) if (p.weight() > heaviest.weight()) heaviest = p;
@@ -122,9 +150,13 @@ public final class Intercept {
         Candidate mean = fixedPoint(null, 0.5, spawn, speed, sx, sy, sz, leadTicks, paths);
         if (mean != null) candidates.add(mean);
 
+        if (prevAim != null) {
+            Shot held = ArrowFlight.aim(prevAim[0] - ex, prevAim[1] - ey, prevAim[2] - ez, speed, sx, sy, sz);
+            if (held != null) candidates.add(new Candidate(held, prevAim.clone()));
+        }
+
         Launch launch = new Launch(spawn, speed, sx, sy, sz, leadTicks);
-        Result best = null;
-        double bestDist = Double.MAX_VALUE, bestExpected = 0;
+        Scored best = null, near = null;
         for (Candidate c : candidates) {
             if (blocked.between(spawn, c.point())) continue;
             double score = 0, expected = 0;
@@ -144,22 +176,23 @@ public final class Intercept {
                 for (Shot s : sideways) chance += verticalChance(p, s, launch, first, end);
                 expected += p.weight() * chance / sideways.length;
             }
-            // On equal expected chances prefer the larger nominal weight, then the spot nearest the likeliest
-            // path's body.
             double[] centre = centre(heaviest, leadTicks + (int) Math.round(c.shot().ticks()), 0.5);
-            double dist = dist(centre, c.point());
-            boolean better = best == null || expected > bestExpected + EPS
-                    || (Math.abs(expected - bestExpected) <= EPS && score > best.chance() + EPS)
-                    || (Math.abs(expected - bestExpected) <= EPS && Math.abs(score - best.chance()) <= EPS
-                        && dist < bestDist);
-            if (better) {
-                best = new Result(c.shot().yaw(), c.shot().pitch(), c.point()[0], c.point()[1], c.point()[2],
-                        c.shot().ticks(), score, top != null ? top : heaviest);
-                bestDist = dist;
-                bestExpected = expected;
-            }
+            Scored scored = new Scored(new Result(c.shot().yaw(), c.shot().pitch(), c.point()[0], c.point()[1],
+                    c.point()[2], c.shot().ticks(), score, top != null ? top : heaviest), expected,
+                    dist(centre, c.point()));
+            if (scored.beats(best)) best = scored;
+            if (prevAim != null && dist(prevAim, c.point()) <= HOLD_RADIUS && scored.beats(near)) near = scored;
         }
-        return best;
+        if (best == null) return null;
+        if (prevAim != null && near != null && dist(prevAim, aimOf(best.result())) > HOLD_RADIUS
+                && best.expected() < near.expected() + HOP_MARGIN) {
+            return near.result();
+        }
+        return best.result();
+    }
+
+    private static double[] aimOf(Result r) {
+        return new double[]{r.aimX(), r.aimY(), r.aimZ()};
     }
 
     /**

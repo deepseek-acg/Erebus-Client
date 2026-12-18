@@ -26,7 +26,7 @@ class InterceptTest {
     }
 
     private static Result solve(List<Path> paths, int lead, Intercept.Blocked blocked) {
-        return Intercept.solve(paths, 0, 1.52, 0, SPEED, 0, 0, 0, lead, blocked);
+        return Intercept.solve(paths, 0, 1.52, 0, SPEED, 0, 0, 0, lead, blocked, null);
     }
 
     private static final Intercept.Blocked OPEN = (a, b) -> false;
@@ -248,5 +248,61 @@ class InterceptTest {
         assertNotNull(r);
         // the tiny path is hit too, but under SCORE_WEIGHT it is not scored
         assertEquals(0.996, r.chance(), 1e-9);
+    }
+
+    private static Result solveHeld(List<Path> paths, double[] prev) {
+        return Intercept.solve(paths, 0, 1.52, 0, SPEED, 0, 0, 0, 0, OPEN, prev);
+    }
+
+    /** Two still futures 4 blocks apart along x: no aim hits both; B is {@code gap} of weight likelier than A. */
+    private static List<Path> twoModes(double gap) {
+        return List.of(path("a", 0.5 - gap / 2, -2, 0, 20), path("b", 0.5 + gap / 2, 2, 0, 20));
+    }
+
+    private static double[] aimOf(Result r) {
+        return new double[]{r.aimX(), r.aimY(), r.aimZ()};
+    }
+
+    @Test
+    void closeCallKeepsThePreviousMode() {
+        // the nominal gap is 0.05; the scattered one is about 0.05 times the hit chance, between 0.02 and 0.08
+        Result free = solveHeld(twoModes(0.05), null);
+        assertNotNull(free);
+        assertTrue(free.aimX() > 1, "without a previous aim B wins, aim x " + free.aimX());
+        assertEquals(0.05, free.chance() - 0.475, 0.01);
+        Result held = solveHeld(twoModes(0.05), new double[]{-2, 0.9, 20});
+        assertNotNull(held);
+        assertTrue(Math.abs(held.aimX() + 2) <= Intercept.HOLD_RADIUS, "stays on A, aim x " + held.aimX());
+    }
+
+    @Test
+    void clearGainJumpsToTheOtherMode() {
+        Result r = solveHeld(twoModes(0.3), new double[]{-2, 0.9, 20});
+        assertNotNull(r);
+        assertTrue(r.aimX() > 1, "B is 0.3 ahead, aim x " + r.aimX());
+    }
+
+    @Test
+    void noPreviousAimIsTheArgmax() {
+        Result r = solveHeld(twoModes(0.05), null);
+        Result plain = solve(twoModes(0.05), 0, OPEN);
+        assertEquals(plain.aimX(), r.aimX(), 0);
+        assertEquals(plain.yaw(), r.yaw(), 0);
+        assertEquals(plain.pitch(), r.pitch(), 0);
+    }
+
+    @Test
+    void farPreviousAimDoesNotHold() {
+        Result r = solveHeld(twoModes(0.05), new double[]{10, 0.9, 20});
+        Result plain = solve(twoModes(0.05), 0, OPEN);
+        assertEquals(plain.aimX(), r.aimX(), 0);
+    }
+
+    @Test
+    void previousAimIsDroppedAfterHoldTicks() {
+        double[] aim = {1, 2, 3};
+        assertSame(aim, BowAim.heldAim(aim, 10, 10 + BowAim.HOLD_TICKS));
+        assertNull(BowAim.heldAim(aim, 10, 10 + BowAim.HOLD_TICKS + 1));
+        assertNull(BowAim.heldAim(null, 10, 10));
     }
 }

@@ -50,6 +50,9 @@ public final class BowAim {
     /** The arrow leaves 0.1 below the eye (MC AbstractArrow's owner constructor). */
     private static final double SPAWN_DROP = 0.1;
 
+    /** Ticks a solved aim is still held against: past this a fresh draw starts clean. */
+    static final int HOLD_TICKS = 3;
+
     /** One opponent's history and the last solve for it. */
     private static final class Tracked {
         final TargetTrack track;
@@ -60,6 +63,9 @@ public final class BowAim {
         double solvedSpeed;
         int solvedDelay;
         Intercept.Result result;
+        /** The aim last returned for this target and the tick it was solved, for the hold in Intercept. */
+        double[] lastAim;
+        int lastAimAt = Integer.MIN_VALUE;
         List<Futures.Path> paths = List.of();
 
         Tracked(LivingEntity e, double trust) {
@@ -146,13 +152,23 @@ public final class BowAim {
         if (floor == null) floor = PlaceRules.floor(lv);
         List<Futures.Path> paths = Futures.roll(state(b, c), c.yaw(), tr.habits, floor, horizon);
         Intercept.Result r = Intercept.solve(paths, sx, sy, sz, speed, shooterMotion.x, shooterMotion.y,
-                shooterMotion.z, lead, (from, to) -> blocked(lv, from, to));
+                shooterMotion.z, lead, (from, to) -> blocked(lv, from, to),
+                heldAim(tr.lastAim, tr.lastAimAt, now));
         tr.solvedAt = now;
         tr.solvedSpeed = speed;
         tr.solvedDelay = launchDelay;
         tr.result = r;
+        if (r != null) {
+            tr.lastAim = new double[]{r.aimX(), r.aimY(), r.aimZ()};
+            tr.lastAimAt = now;
+        }
         tr.paths = paths;
         return r;
+    }
+
+    /** The previous aim to hold against, or null when none was solved within {@link #HOLD_TICKS} ticks. */
+    static double[] heldAim(double[] last, int lastAt, int now) {
+        return last != null && now - lastAt <= HOLD_TICKS ? last : null;
     }
 
     /** Ticks the target moves before the shot arrives, apart from the flight: round trip, sample age, launch delay. */
