@@ -181,28 +181,21 @@ public final class BowAim {
      * Records {@code s} as an arrival in {@code motion} and teaches {@code habits} the keys of the span it closes, once
      * for each tick added. The keys are read per arrival and not per filled tick: a key change inside a span would
      * read from the straight-line fill as a burst of fake keys. A jump is counted on the first tick only, so one jump
-     * counts once. Returns how many ticks were fed to the habits.
+     * counts once. Returns how many ticks were fed to the habits, 0 when the span teaches nothing.
      */
     static int learn(MotionTrack motion, Habits habits, Sample s) {
         int added = motion.arrive(s);
-        // a knock spread over filled ticks would read as a push along it on every tick but the first
-        if (added <= 0 || knockedBatch(motion, added) || motion.arrivals() < MIN_SAMPLES) return 0;
-        Sample b = motion.arrival(1);
-        Keys k = InputGuess.infer(motion.arrival(2), b, motion.arrival(0));
+        if (added <= 0 || motion.arrivals() < MIN_SAMPLES) return 0;
+        Sample a = motion.arrival(2), b = motion.arrival(1), c = motion.arrival(0);
+        // a hit's knockback carries the body for the whole hurt time (10 ticks): its arc and the drag after it read
+        // as forward, jump and stop keys the target never pressed, so nothing is learned while any of the three hurts
+        if (a.hurtTime() > 0 || b.hurtTime() > 0 || c.hurtTime() > 0) return 0;
+        // a span whose carried move was a teleport or a push reads that move's missing drag as a key
+        if (motion.arrivals() > MIN_SAMPLES && InputGuess.infer(motion.arrival(3), a, b).pushed()) return 0;
+        Keys k = InputGuess.infer(a, b, c);
         Keys later = new Keys(k.forward(), k.strafe(), false, k.sprint(), k.sneak(), k.pushed());
         for (int i = 0; i < added; i++) habits.add(i == 0 ? k : later, b.onGround());
         return added;
-    }
-
-    /**
-     * Whether the {@code added} newest samples of {@code m}, filled in by one {@link MotionTrack#arrive}, end in a
-     * fresh hurt: hurt time at 9 or more and above the sample before them. Every filled tick carries the arriving
-     * hurt time, so {@link InputGuess} sees it rising on the first only, and the knock must not be learned from any.
-     */
-    static boolean knockedBatch(MotionTrack m, int added) {
-        if (added <= 0 || added >= m.size()) return false; // nothing before the batch: no keys are inferred from it
-        int hurt = m.get(0).hurtTime();
-        return hurt >= 9 && hurt > m.get(added).hurtTime();
     }
 
     /**

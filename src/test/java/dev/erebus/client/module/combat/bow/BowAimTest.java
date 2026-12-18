@@ -1,7 +1,6 @@
 package dev.erebus.client.module.combat.bow;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.erebus.client.module.combat.bow.MotionTrack.Sample;
@@ -31,34 +30,47 @@ class BowAimTest {
         assertEquals(real.z(), guessed.z(), 1e-9);
     }
 
-    private static Sample hurt(int tick, double x, int hurtTime) {
-        return new Sample(tick, x, 0, 0, true, 0f, false, false, hurtTime);
+    private static Sample hurt(int tick, State s, int hurtTime) {
+        return new Sample(tick, s.x(), s.y(), s.z(), s.onGround(), 0f, false, false, hurtTime);
     }
 
     @Test
-    void freshHurtSkipsTheWholeBatch() {
+    void knockArcTeachesNothing() {
+        // a standing target hit on tick 3: knocked 0.4 back and 0.4 up, hurt time 10 on the tick after, down by one a
+        // tick; positions arrive every second tick
         MotionTrack m = new MotionTrack();
-        m.arrive(hurt(0, 0, 0));
-        m.arrive(hurt(2, 0.4, 0));
-        int added = m.arrive(hurt(4, 1.6, 10));
-        assertEquals(2, added);
-        assertTrue(BowAim.knockedBatch(m, added));
+        Habits h = new Habits(1);
+        State still = new State(0, 0, 0, 0, 0, 0, true);
+        int learned = BowAim.learn(m, h, hurt(0, still, 0)) + BowAim.learn(m, h, hurt(2, still, 0));
+        State s = new State(0, 0, 0, 0.4, 0.4, 0, true);
+        for (int tick = 4; tick <= 14; tick++) {
+            s = FlightModel.step(s, FLAT);
+            if (tick % 2 == 0) learned += BowAim.learn(m, h, hurt(tick, s, 14 - tick));
+        }
+        assertEquals(0, learned);
+        assertEquals(0, h.heldFor()); // no tick reached the habits, so none counted as moving
+        assertEquals(0.02, h.stopChance(), 1e-12);
+        assertEquals(0.03, h.jumpChance(), 1e-12);
     }
 
     @Test
-    void fadingHurtOrCalmBatchIsLearned() {
+    void spanAfterATeleportTeachesNothing() {
         MotionTrack m = new MotionTrack();
-        m.arrive(hurt(0, 0, 0));
-        m.arrive(hurt(2, 0.4, 0));
-        assertFalse(BowAim.knockedBatch(m, 2));
-        m.arrive(hurt(4, 1.6, 10));
-        assertFalse(BowAim.knockedBatch(m, m.arrive(hurt(6, 2.0, 8))));
-    }
-
-    @Test
-    void batchWithNothingBeforeIsNotKnocked() {
-        MotionTrack m = new MotionTrack();
-        assertFalse(BowAim.knockedBatch(m, m.arrive(hurt(0, 0, 10))));
+        Habits h = new Habits(1);
+        State here = new State(0, 0, 0, 0, 0, 0, true);
+        State there = new State(10, 0, 0, 0, 0, 0, true);
+        for (int tick = 0; tick <= 6; tick += 2) BowAim.learn(m, h, hurt(tick, here, 0));
+        BowAim.learn(m, h, hurt(8, there, 0));
+        int held = h.heldFor();
+        // the span 8 -> 10 carries the teleport 6 -> 8 in as its move
+        assertEquals(0, BowAim.learn(m, h, hurt(10, there, 0)));
+        assertEquals(held, h.heldFor());
+        // the span 8 -> 10 reads as pushed for carrying the teleport, so the one after it is skipped too; then the
+        // standing target is learned again
+        assertEquals(0, BowAim.learn(m, h, hurt(12, there, 0)));
+        assertEquals(2, BowAim.learn(m, h, hurt(14, there, 0)));
+        assertEquals(0, h.current().strafe());
+        assertEquals(0, h.current().forward());
     }
 
     @Test
