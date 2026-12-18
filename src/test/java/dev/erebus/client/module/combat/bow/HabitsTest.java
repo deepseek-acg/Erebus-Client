@@ -1,6 +1,7 @@
 package dev.erebus.client.module.combat.bow;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.erebus.client.module.combat.bow.InputGuess.Keys;
@@ -107,5 +108,36 @@ class HabitsTest {
         assertTrue(at6 > 0.3 && at6 < 0.5, "hazard at 6 was " + at6);
         // the 20-tick holds were released, never reversed; counting them as events would give a hazard of 1 here
         assertTrue(h.switchChance(20) <= 1.0 / (10 + 20) + 1e-9);
+    }
+
+    @Test
+    void medianHoldOfARhythm() {
+        Habits h = new Habits(1);
+        for (int i = 0; i < 72; i++) h.add(strafe((i / 6) % 2 == 0 ? 1 : -1), true);
+        assertEquals(6, h.medianHold(), 1);
+        // priors only: S(n) = 10 / (10 + n) reaches one half at n = 10
+        assertEquals(10, new Habits(1).medianHold());
+    }
+
+    @Test
+    void startChanceLearnsStopGo() {
+        Habits h = new Habits(1);
+        Keys a = new Keys(0, 1, false, false, false, false);
+        Keys none = new Keys(0, 0, false, false, false, false);
+        assertNull(h.lastMoving());
+        for (int n = 0; n < 6; n++) {
+            for (int i = 0; i < 10; i++) h.add(a, true);
+            for (int i = 0; i < 8; i++) h.add(none, true);
+        }
+        assertTrue(h.startChance() > 0.05, "start chance " + h.startChance());
+        assertEquals(a, h.lastMoving());
+    }
+
+    @Test
+    void neverMovedHasPriorStartChance() {
+        Habits h = new Habits(1);
+        for (int i = 0; i < 20; i++) h.add(new Keys(0, 0, false, false, false, false), true);
+        assertEquals(0.05, h.startChance(), 1e-9);
+        assertNull(h.lastMoving());
     }
 }
