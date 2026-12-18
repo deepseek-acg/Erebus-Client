@@ -182,8 +182,8 @@ vertical, no shooter motion).
   input stop while it is open, as with the inventory. That lets the information be grouped freely instead of fitting
   a layout usable mid-fight.
 - Because Fireball Deflect and Anti Void can't turn the camera with a screen open, the sheet closes itself when one of
-  them needs to act (a fireball on its way to you, a fall into the void) so they can (builder's proposal, confirmed in
-  review).
+  them needs to act (a fireball on its way to you, a fall into the void) so they can (designer's call, open to the
+  owner's veto).
 - Full screen over the game, laid out like a document: your team first, then each team as a section.
 - Per team: colour and name, bed (alive/broken, by whom, when), bed defence as a layer diagram, players (status, armour,
   sword, tools, items, health, last seen and how long ago), upgrades seen, threat level (bar and number), notes.
