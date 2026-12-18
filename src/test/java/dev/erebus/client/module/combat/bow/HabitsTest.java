@@ -40,7 +40,9 @@ class HabitsTest {
     void priorsWithNoHistory() {
         Habits h = new Habits(1);
         assertEquals(0.03, h.jumpChance(), 1e-9);
-        assertEquals(0.02, h.stopChance(1), 1e-9);
+        // the stop prior 1/(50 + walked) is the old constant 0.02 at 0 and falls from there
+        assertEquals(0.02, h.stopChance(0), 1e-9);
+        assertEquals(1.0 / 51, h.stopChance(1), 1e-9);
         assertEquals(1.0 / 15, h.switchChance(5), 1e-9);
         assertEquals(0, h.heldFor());
     }
@@ -138,7 +140,8 @@ class HabitsTest {
     void neverMovedHasPriorStartChance() {
         Habits h = new Habits(1);
         for (int i = 0; i < 20; i++) h.add(new Keys(0, 0, false, false, false, false), true);
-        assertEquals(0.05, h.startChance(20), 1e-9);
+        assertEquals(0.05, h.startChance(0), 1e-9);
+        assertEquals(1.0 / 40, h.startChance(20), 1e-9);
         assertEquals(0, h.stoodFor());
         assertNull(h.lastMoving());
     }
@@ -172,13 +175,13 @@ class HabitsTest {
     void runHazardIsSurvivalBlendedWithThePrior() {
         Habits h = walk15Stand10();
         // six walks of 15, all ended in a stop: at 15 the learned hazard is 6/6 with weight 6 / (6 + 2)
-        assertEquals(0.02 * 0.25 + 0.75, h.stopChance(15), 1e-12);
-        assertEquals(0.02 * 0.25, h.stopChance(5), 1e-12);
+        assertEquals(1.0 / 65 * 0.25 + 0.75, h.stopChance(15), 1e-12);
+        assertEquals(1.0 / 55 * 0.25, h.stopChance(5), 1e-12);
         // no walk lasted 16 ticks, so the prior answers alone
-        assertEquals(0.02, h.stopChance(16), 0);
+        assertEquals(1.0 / 66, h.stopChance(16), 0);
         // the sixth stand is still going, so five ended stands of 10: weight 5 / (5 + 2)
-        assertEquals(0.05 * 2 / 7 + 5.0 / 7, h.startChance(10), 1e-12);
-        assertEquals(0.05, h.startChance(11), 0);
+        assertEquals(1.0 / 30 * 2 / 7 + 5.0 / 7, h.startChance(10), 1e-12);
+        assertEquals(1.0 / 31, h.startChance(11), 0);
     }
 
     @Test
@@ -187,14 +190,15 @@ class HabitsTest {
         for (int i = 0; i < 30; i++) walker.add(strafe(1), true);
         for (Habits h : new Habits[]{new Habits(1), walker}) {
             for (int n = 0; n <= 60; n++) {
-                assertEquals(0.02, h.stopChance(n), 0);
-                assertEquals(0.05, h.startChance(n), 0);
+                assertEquals(1 / (50.0 + n), h.stopChance(n), 0);
+                assertEquals(1 / (20.0 + n), h.startChance(n), 0);
             }
         }
         assertEquals(30, walker.walkedFor());
-        // priors only: 0.98^35 and 0.95^14 are the first survivals at or under one half
-        assertEquals(35, walker.medianWalk());
-        assertEquals(14, walker.medianStand());
+        // priors only, the survival telescopes to 50 / (50 + n) and 20 / (20 + n): a walk's median of 50 is past the
+        // cap, so a walk is not expected to end; a stand's is 20
+        assertEquals(Habits.NO_REVERSAL, walker.medianWalk());
+        assertEquals(20, walker.medianStand());
     }
 
     @Test
@@ -208,12 +212,12 @@ class HabitsTest {
         assertEquals(0, h.walkedFor());
         assertEquals(1, h.stoodFor());
         // one walk of 8 ended in a stop: hazard 1 at 8 with weight 1 / 3
-        assertEquals(0.02 * 2 / 3 + 1.0 / 3, h.stopChance(8), 1e-12);
-        assertEquals(0.02, h.stopChance(9), 0);
+        assertEquals(1.0 / 58 * 2 / 3 + 1.0 / 3, h.stopChance(8), 1e-12);
+        assertEquals(1.0 / 59, h.stopChance(9), 0);
         h.add(strafe(1), true);
         assertEquals(1, h.walkedFor());
         assertEquals(0, h.stoodFor());
-        assertEquals(0.05 * 2 / 3 + 1.0 / 3, h.startChance(1), 1e-12);
+        assertEquals(1.0 / 21 * 2 / 3 + 1.0 / 3, h.startChance(1), 1e-12);
     }
 
     @Test
@@ -230,6 +234,6 @@ class HabitsTest {
         h.add(KNOCK, true);
         h.add(NONE, true);
         assertEquals(2, h.stoodFor());
-        assertEquals(0.05, h.startChance(2), 0);
+        assertEquals(1.0 / 22, h.startChance(2), 0);
     }
 }

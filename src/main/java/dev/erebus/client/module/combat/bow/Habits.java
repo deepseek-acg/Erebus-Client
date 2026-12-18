@@ -17,8 +17,13 @@ public final class Habits {
      */
     private static final double PRIOR_HOLD = 10;
     private static final double PRIOR_JUMP = 0.03;
-    private static final double PRIOR_STOP = 0.02;
-    private static final double PRIOR_START = 0.05;
+    /**
+     * Scale of the prior walk, in ticks: the prior stop hazard is 1/(PRIOR_WALK + walkedFor), 0.02 at 0, falling as
+     * the walk goes on for the same reason as {@link #PRIOR_HOLD}.
+     */
+    private static final double PRIOR_WALK = 50;
+    /** Scale of the prior stand, in ticks: the prior start hazard is 1/(PRIOR_STAND + stoodFor), 0.05 at 0. */
+    private static final double PRIOR_STAND = 20;
     /** The longest {@link #medianHold()}: a hold that long means no reversal is expected at all. */
     public static final int NO_REVERSAL = 40;
     /** Ended holds kept; older ones say less about what the target does now. */
@@ -147,7 +152,7 @@ public final class Habits {
      * path that starts walking stops again after this many ticks, as a stop-go walker does.
      */
     public int medianWalk() {
-        return median(walks, PRIOR_STOP);
+        return median(walks, PRIOR_WALK);
     }
 
     /**
@@ -155,13 +160,13 @@ public final class Habits {
      * that stops walks off again after this many ticks, as a stop-go walker does.
      */
     public int medianStand() {
-        return median(stands, PRIOR_START);
+        return median(stands, PRIOR_STAND);
     }
 
-    private int median(Deque<Integer> runs, double prior) {
+    private int median(Deque<Integer> runs, double priorScale) {
         double survival = 1;
         for (int n = 1; n < NO_REVERSAL; n++) {
-            survival *= 1 - hazard(runs, n, prior);
+            survival *= 1 - hazard(runs, n, priorScale);
             // the same slack as medianHold: the rounding of the product can miss an exact half
             if (survival <= 0.5 + 1e-9) return n;
         }
@@ -198,27 +203,31 @@ public final class Habits {
      * Chance of letting every key go on the next tick, given the target has walked {@code walkedFor} ticks. Learned
      * like {@link #switchChance(int)}: walks that ended at exactly this length over walks that lasted at least this
      * long. A stop-go walker stops after its usual walk, not at any tick alike, so a constant rate aims at a stop that
-     * is not due yet right after a start and too late near the end of a walk.
+     * is not due yet right after a start and too late near the end of a walk. The prior falls with the walk as the
+     * switch prior falls with the hold: a target that has walked longer than any walk seen (or that has never
+     * stopped) is likelier a runner than a walker about to stop, and a flat rate there would lean the aim towards a
+     * stop that a chasing or fleeing player never makes.
      */
     public double stopChance(int walkedFor) {
-        return hazard(walks, walkedFor, PRIOR_STOP);
+        return hazard(walks, walkedFor, PRIOR_WALK);
     }
 
     /**
      * Chance of pressing keys again on the next tick, given the target has stood {@code stoodFor} ticks after having
      * moved: a stop-go walker that stands walks off after its usual stand, which a plain "stays still" future would
-     * miss. Learned like {@link #stopChance(int)}.
+     * miss. Learned like {@link #stopChance(int)}, with a prior that falls with the stand for the same reason.
      */
     public double startChance(int stoodFor) {
-        return hazard(stands, stoodFor, PRIOR_START);
+        return hazard(stands, stoodFor, PRIOR_STAND);
     }
 
     /**
-     * Survival hazard over ended runs at {@code length}, blended with the constant {@code prior} as in
+     * Survival hazard over ended runs at {@code length}, blended with the prior 1/({@code priorScale} + length) as in
      * {@link #switchChance(int)}. Every ended run is an event (walks end in a stop, stands in a start), so none is
      * censored.
      */
-    private double hazard(Deque<Integer> runs, int length, double prior) {
+    private double hazard(Deque<Integer> runs, int length, double priorScale) {
+        double prior = 1 / (priorScale + length);
         int atLeast = 0;
         int exactly = 0;
         for (int run : runs) {

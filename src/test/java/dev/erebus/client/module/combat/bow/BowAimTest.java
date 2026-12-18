@@ -50,7 +50,7 @@ class BowAimTest {
         assertEquals(0, learned);
         assertEquals(0, h.heldFor()); // no tick reached the habits, so none counted as moving
         assertEquals(0, h.walkedFor());
-        assertEquals(0.02, h.stopChance(1), 1e-12);
+        assertEquals(0.02, h.stopChance(0), 1e-12);
         assertEquals(0.03, h.jumpChance(), 1e-12);
     }
 
@@ -102,7 +102,7 @@ class BowAimTest {
         assertEquals(0, h.current().forward());
         // one unbroken walk and no stop: the prior answers at its length
         assertEquals(learned, h.walkedFor());
-        assertEquals(0.02, h.stopChance(learned), 1e-12);
+        assertEquals(1.0 / (50 + learned), h.stopChance(learned), 1e-12);
         assertEquals(1.0 / (10 + 6), h.switchChance(6), 1e-12);
     }
 
@@ -126,7 +126,7 @@ class BowAimTest {
         assertEquals(1, h.current().strafe());
         // one unbroken walk and no stop: the prior answers at its length
         assertEquals(learned, h.walkedFor());
-        assertEquals(0.02, h.stopChance(learned), 1e-12);
+        assertEquals(1.0 / (50 + learned), h.stopChance(learned), 1e-12);
     }
 
     @Test
