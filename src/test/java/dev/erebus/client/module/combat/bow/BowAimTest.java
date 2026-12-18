@@ -70,4 +70,36 @@ class BowAimTest {
     void airborneStateContinuesTheArc() {
         assertContinues(new State(0, 0, 0, 0.2, 0.42, 0, true), 0.02, 0, 2);
     }
+
+    @Test
+    void jitteredWalkerReadsAsOneHeldKey() {
+        // a steady A walker whose positions, two server ticks apart, arrive 3, 1, 3, 1 client ticks apart
+        State s = new State(0, 0, 0, 0, 0, 0, true);
+        for (int i = 0; i < 30; i++) s = FlightModel.step(s, FLAT, 0.1, 0);
+        MotionTrack m = new MotionTrack();
+        Habits h = new Habits(1);
+        int learned = 0;
+        for (int real = 0; real <= 40; real++) {
+            if (real % 2 == 0) learned += BowAim.learn(m, h, sample(real + (real % 4 == 2 ? 1 : 0), s));
+            s = FlightModel.step(s, FLAT, 0.1, 0);
+        }
+        assertTrue(learned >= 30, "learned " + learned);
+        assertEquals(learned, h.heldFor()); // a stop, a reversal or a skipped push would break the hold
+        assertEquals(1, h.current().strafe());
+        assertEquals(0, h.current().forward());
+        int moving = learned - 1;
+        assertEquals(0.02 * (1 - (double) moving / (moving + 15)), h.stopChance(), 1e-12);
+        assertEquals(1.0 / (10 + 6), h.switchChance(6), 1e-12);
+    }
+
+    @Test
+    void oneJumpCountsOnceOverItsSpan() {
+        MotionTrack m = new MotionTrack();
+        Habits h = new Habits(1);
+        BowAim.learn(m, h, new Sample(0, 0, 0, 0, true, 0f, false, false, 0));
+        BowAim.learn(m, h, new Sample(2, 0, 0, 0, true, 0f, false, false, 0));
+        assertEquals(2, BowAim.learn(m, h, new Sample(4, 0, 0.75, 0, false, 0f, false, false, 0)));
+        // one jump in two ground ticks, against the 0.03 prior
+        assertEquals(0.03 * (1 - 2.0 / 17) + 0.5 * (2.0 / 17), h.jumpChance(), 1e-12);
+    }
 }

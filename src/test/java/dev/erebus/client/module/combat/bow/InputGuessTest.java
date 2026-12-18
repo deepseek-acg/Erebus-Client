@@ -142,4 +142,61 @@ class InputGuessTest {
         assertEquals(0, k.forward());
         assertFalse(k.pushed());
     }
+
+    /** A ground walker's state on each tick: A (+x at yaw 0) held from rest, let go after {@code releaseAfter}. */
+    private static State[] strafeWalk(int ticks, int releaseAfter) {
+        State[] out = new State[ticks + 1];
+        out[0] = new State(0, 0, 0, 0, 0, 0, true);
+        for (int i = 1; i <= ticks; i++) out[i] = FlightModel.step(out[i - 1], FLAT, i <= releaseAfter ? 0.1 : 0, 0);
+        return out;
+    }
+
+    /** The keys of the span ending on {@code tick}, from positions that arrive every second tick. */
+    private static Keys span(State[] walk, int tick) {
+        return InputGuess.infer(sample(tick - 4, walk[tick - 4], false, false, 0),
+                sample(tick - 2, walk[tick - 2], false, false, 0), sample(tick, walk[tick], false, false, 0));
+    }
+
+    @Test
+    void releaseInsideASpanIsAStopNotAReversal() {
+        // A goes up on tick 31, the first tick of the span 30 -> 32
+        State[] walk = strafeWalk(36, 30);
+        Keys before = span(walk, 30);
+        assertEquals(1, before.strafe());
+        assertEquals(0, before.forward());
+        for (int tick = 32; tick <= 36; tick += 2) {
+            Keys k = span(walk, tick);
+            assertEquals(0, k.strafe());
+            assertEquals(0, k.forward());
+            assertFalse(k.pushed());
+        }
+    }
+
+    @Test
+    void steadyWalkOverTwoTickSpans() {
+        State[] walk = strafeWalk(40, 40);
+        for (int tick = 4; tick <= 40; tick += 2) {
+            Keys k = span(walk, tick);
+            assertEquals(1, k.strafe(), "span to " + tick);
+            assertEquals(0, k.forward(), "span to " + tick);
+            assertFalse(k.pushed());
+        }
+    }
+
+    @Test
+    void sprintJumpOverATwoTickSpan() {
+        State s = new State(0, 0, 0, 0, 0, 0, true);
+        for (int i = 0; i < 30; i++) s = FlightModel.step(s, FLAT, 0, 0.13);
+        Sample b = sample(30, s, true, false, 0);
+        Sample a = sample(28, new State(s.x(), 0, s.z() - 2 * s.vz() / FlightModel.GROUND_DRAG_H, 0, 0, 0, true),
+                true, false, 0);
+        // the take-off tick pushes the sprint key and the jump boost, the airborne one a fifth of the key
+        s = FlightModel.step(new State(s.x(), 0, s.z(), s.vx(), 0.42, s.vz(), true), FLAT, 0, 0.13 + 0.2);
+        s = FlightModel.step(s, FLAT, 0, 0.13);
+        Keys k = InputGuess.infer(a, b, sample(32, s, true, false, 0));
+        assertEquals(1, k.forward());
+        assertEquals(0, k.strafe());
+        assertTrue(k.jump());
+        assertFalse(k.pushed());
+    }
 }

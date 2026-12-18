@@ -31,7 +31,10 @@ import java.util.Map;
 public final class BowAim {
     /** Ticks a target may go unseen before its history and habits are forgotten. */
     private static final int FORGET_TICKS = 100;
-    /** Two moves are needed to know the velocity carried into a third, so keys exist from the third sample on. */
+    /**
+     * Two moves are needed to know the velocity carried into a third, so keys exist from the third sample (and the
+     * third arrival) on.
+     */
     private static final int MIN_SAMPLES = 3;
     /** Longest future rolled out: past 3 s the guesses say nothing and the roll-out only costs. */
     private static final int MAX_HORIZON = 60;
@@ -163,24 +166,32 @@ public final class BowAim {
 
     /**
      * Adds the ticks since the last sample, when a new server position came this tick or they have stood still, and
-     * learns the keys of each added tick.
+     * learns the keys they imply.
      */
     private void record(Tracked t, LivingEntity e) {
         boolean arrived = t.track.serverFeetTick() == now;
         if (!arrived && t.motion.size() > 0 && now - t.motion.get(0).tick() <= STILL_TICKS) return;
         Vec3 f = t.track.serverFeet();
         boolean sneaking = e.isShiftKeyDown() || e.getPose() == Pose.CROUCHING;
-        int added = t.motion.arrive(new Sample(now, f.x, f.y, f.z, e.onGround(), e.getYRot(), e.isSprinting(),
+        learn(t.motion, t.habits, new Sample(now, f.x, f.y, f.z, e.onGround(), e.getYRot(), e.isSprinting(),
                 sneaking, e.hurtTime));
+    }
+
+    /**
+     * Records {@code s} as an arrival in {@code motion} and teaches {@code habits} the keys of the span it closes, once
+     * for each tick added. The keys are read per arrival and not per filled tick: a key change inside a span would
+     * read from the straight-line fill as a burst of fake keys. A jump is counted on the first tick only, so one jump
+     * counts once. Returns how many ticks were fed to the habits.
+     */
+    static int learn(MotionTrack motion, Habits habits, Sample s) {
+        int added = motion.arrive(s);
         // a knock spread over filled ticks would read as a push along it on every tick but the first
-        if (knockedBatch(t.motion, added)) return;
-        // oldest first, so the habits see the ticks in the order they happened
-        for (int back = added - 1; back >= 0; back--) {
-            if (back + 2 >= t.motion.size()) continue;
-            Sample b = t.motion.get(back + 1);
-            Keys k = InputGuess.infer(t.motion.get(back + 2), b, t.motion.get(back));
-            t.habits.add(k, b.onGround());
-        }
+        if (added <= 0 || knockedBatch(motion, added) || motion.arrivals() < MIN_SAMPLES) return 0;
+        Sample b = motion.arrival(1);
+        Keys k = InputGuess.infer(motion.arrival(2), b, motion.arrival(0));
+        Keys later = new Keys(k.forward(), k.strafe(), false, k.sprint(), k.sneak(), k.pushed());
+        for (int i = 0; i < added; i++) habits.add(i == 0 ? k : later, b.onGround());
+        return added;
     }
 
     /**
