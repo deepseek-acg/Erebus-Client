@@ -8,21 +8,29 @@ import java.util.List;
 /**
  * Picks the aim that hits the most predicted futures. Candidates are the middle and the lower third of each path's
  * body (each found by fixed point on the arrival tick, since the flight time depends on where we aim) plus the
- * weight-averaged middle of all paths; a candidate is scored by the summed weight of the paths whose hitbox, inflated
- * by 0.3 as the game does for arrows, the simulated arrow's move segments cross. Candidates are ranked by a robust
- * score that counts a path only when the arrow also crosses the box inflated by just {@link #SAFE_INFLATE}; an
- * edge-only hit earns nothing, so the likeliest future is kept clear of the box edge where small aim and latency
- * errors would miss it. Ties go to the larger full-box weight (what {@link Result#chance} reports, the weight the
- * game would count), then to the spot nearest the likeliest body.
+ * weight-averaged middle of all paths; a path counts as hit when the simulated arrow's move segments cross its
+ * hitbox, inflated by 0.3 as the game does for arrows.
+ *
+ * <p>Candidates are ranked by their expected hit chance under the game's arrow spread, which is the real aim error:
+ * the shot is perturbed over a fixed grid of angular offsets and each path's weight is scaled by the share of those
+ * shots that hit it. Because the spread is angular it grows with range, and averaging over it pulls the aim towards
+ * the likely bodies by itself, so an aim on a box edge that also grazes an unlikely future loses to one centred on
+ * the likely body. Ties go to the larger nominal weight (what {@link Result#chance} reports, the weight the
+ * unperturbed shot hits), then to the spot nearest the likeliest body.
  * Candidates behind a block are skipped, so a future the arrow cannot reach never decides the aim.
  */
 public final class Intercept {
     private static final double INFLATE = 0.3;
     /**
-     * Inflation a "safe" hit must survive: the game's 0.3 minus a 0.25 allowance for aim and latency error, which
-     * measured a few tenths of a block live; without it a candidate grazing the box edge scores like a centred one.
+     * Spread of a bow shot: the game adds triangle(0, 0.0172275 * inaccuracy) to each axis of the unit shot direction,
+     * with inaccuracy 1 for a bow, so this is also the angular spread in radians.
      */
-    private static final double SAFE_INFLATE = 0.05;
+    private static final double SPREAD = 0.0172275;
+    /**
+     * Offsets (radians) at fixed quantiles of that triangle, used for both pitch and sideways error; a fixed grid keeps
+     * the ranking deterministic, unlike sampling.
+     */
+    private static final double[] OFFSETS = quantiles(SPREAD, 0.1, 0.3, 0.5, 0.7, 0.9);
     private static final double WIDTH = 0.6, STAND = 1.8, SNEAK = 1.5;
     private static final int ROUNDS = 3;
     /** Segments are checked a little past the flight time because the shot time is fractional and approximate. */
@@ -67,34 +75,66 @@ public final class Intercept {
         if (mean != null) candidates.add(mean);
 
         Result best = null;
-        double bestDist = Double.MAX_VALUE, bestRobust = 0;
+        double bestDist = Double.MAX_VALUE, bestExpected = 0;
         for (Candidate c : candidates) {
             if (blocked.between(spawn, c.point())) continue;
-            double score = 0, robust = 0;
+            double score = 0, expected = 0;
             Path top = null;
+            Shot[] spread = perturbed(c.shot());
             for (Path p : paths) {
-                if (!hits(p, c.shot(), speed, sx, sy, sz, spawn, leadTicks, INFLATE)) continue;
-                score += p.weight();
-                boolean safe = hits(p, c.shot(), speed, sx, sy, sz, spawn, leadTicks, SAFE_INFLATE);
-                if (safe) robust += p.weight();
-                if (top == null || p.weight() > top.weight()) top = p;
+                if (hits(p, c.shot(), speed, sx, sy, sz, spawn, leadTicks, INFLATE)) {
+                    score += p.weight();
+                    if (top == null || p.weight() > top.weight()) top = p;
+                }
+                int hit = 0;
+                for (Shot s : spread) if (hits(p, s, speed, sx, sy, sz, spawn, leadTicks, INFLATE)) hit++;
+                expected += p.weight() * hit / spread.length;
             }
-            // On equal robust scores prefer the larger full-box weight, then the spot nearest the likeliest
+            // On equal expected chances prefer the larger nominal weight, then the spot nearest the likeliest
             // path's body.
             double[] centre = centre(heaviest, leadTicks + (int) Math.round(c.shot().ticks()), 0.5);
             double dist = dist(centre, c.point());
-            boolean better = best == null || robust > bestRobust + EPS
-                    || (Math.abs(robust - bestRobust) <= EPS && score > best.chance() + EPS)
-                    || (Math.abs(robust - bestRobust) <= EPS && Math.abs(score - best.chance()) <= EPS
+            boolean better = best == null || expected > bestExpected + EPS
+                    || (Math.abs(expected - bestExpected) <= EPS && score > best.chance() + EPS)
+                    || (Math.abs(expected - bestExpected) <= EPS && Math.abs(score - best.chance()) <= EPS
                         && dist < bestDist);
             if (better) {
                 best = new Result(c.shot().yaw(), c.shot().pitch(), c.point()[0], c.point()[1], c.point()[2],
                         c.shot().ticks(), score, top != null ? top : heaviest);
                 bestDist = dist;
-                bestRobust = robust;
+                bestExpected = expected;
             }
         }
         return best;
+    }
+
+    /**
+     * The shot moved over the grid of spread offsets: pitch by u and yaw by v / cos(pitch), so that v is the sideways
+     * angle whatever the pitch. Shot angles are in degrees, the offsets in radians.
+     */
+    private static Shot[] perturbed(Shot s) {
+        double cos = Math.max(Math.cos(Math.toRadians(s.pitch())), EPS);
+        Shot[] out = new Shot[OFFSETS.length * OFFSETS.length];
+        int n = 0;
+        for (double u : OFFSETS) {
+            for (double v : OFFSETS) {
+                out[n++] = new Shot(s.yaw() + Math.toDegrees(v / cos), s.pitch() + Math.toDegrees(u), s.ticks());
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Inverse CDF of triangle(0, d), the difference of two uniform draws scaled by d, at each of {@code ps}:
+     * F(x) = (x + d)^2 / (2d^2) below 0 and the mirror image above.
+     */
+    private static double[] quantiles(double d, double... ps) {
+        double[] out = new double[ps.length];
+        for (int i = 0; i < ps.length; i++) {
+            double p = ps[i];
+            out[i] = p <= 0.5 ? d * (Math.sqrt(2 * p) - 1) : d * (1 - Math.sqrt(2 * (1 - p)));
+        }
+        return out;
     }
 
     /**

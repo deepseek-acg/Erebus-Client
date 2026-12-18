@@ -90,17 +90,43 @@ class InterceptTest {
         for (double t = 0; t <= r.ticks() + 2 && !inside; t += 0.02) {
             double[] a = ArrowFlight.at(r.yaw(), r.pitch(), SPEED, 0, 0, 0, t);
             double y = 1.52 + a[1];
-            inside = Math.abs(a[0]) <= 0.35 && a[2] >= 14.65 && a[2] <= 15.35 && y >= -0.05 && y <= 1.85;
+            inside = Math.abs(a[0]) <= 0.4 && a[2] >= 14.6 && a[2] <= 15.4 && y >= -0.1 && y <= 1.9;
         }
-        assertTrue(inside, "arrow crosses the likeliest box inflated by 0.05");
+        // 0.2 inside the game's box is more than the widest spread offset at 15 blocks (about 0.14), so every
+        // spread shot still hits the likeliest path even when the aim also covers the others
+        assertTrue(inside, "arrow crosses the likeliest box inflated by 0.1, aimX " + r.aimX());
     }
 
     @Test
-    void edgeOnlyHitsEarnNothing() {
-        Result r = solve(List.of(path("a", 0.5, -0.5, 0, 20), path("b", 0.5, 0.5, 0, 20)), 0, OPEN);
+    void closeFuturesShareTheMiddle() {
+        Result r = solve(List.of(path("a", 0.5, -0.5, 0, 15), path("b", 0.5, 0.5, 0, 15)), 0, OPEN);
         assertNotNull(r);
-        // the middle only grazes both boxes' edges (0.5 away, robust reach 0.35); centring one path hits it robustly
+        // the middle sits 0.1 inside both inflated boxes, so most spread shots hit both; centring one never hits both
+        assertTrue(Math.abs(r.aimX()) < 0.1, "aimX " + r.aimX());
+        assertEquals(1.0, r.chance(), 1e-9);
+    }
+
+    @Test
+    void farFuturesPickOne() {
+        Result r = solve(List.of(path("a", 0.5, -1.5, 0, 15), path("b", 0.5, 1.5, 0, 15)), 0, OPEN);
+        assertNotNull(r);
+        assertTrue(Math.abs(Math.abs(r.aimX()) - 1.5) < 0.1, "aimX " + r.aimX());
         assertEquals(0.5, r.chance(), 1e-9);
-        assertTrue(Math.abs(Math.abs(r.aimX()) - 0.5) < 0.05, "aimX " + r.aimX());
+    }
+
+    @Test
+    void spreadKeepsTheAimOnTheLikelyBody() {
+        Path stand = path("keep", 0.83, 0, 0, 25);
+        double[] x = new double[N], y = new double[N], z = new double[N];
+        for (int i = 0; i < N; i++) {
+            z[i] = 25;
+            // the arrow arrives at about tick 8.7: the feet rise from 0.6 to 1.2 over ticks 6 to 9
+            y[i] = 0.6 + 0.6 * Math.min(Math.max((i - 6) / 3.0, 0), 1);
+        }
+        Path jump = new Path("jump", 0.17, x, y, z, false);
+        Result r = solve(List.of(stand, jump), 0, OPEN);
+        assertNotNull(r);
+        // covering both with one shot means aiming at the standing box's top edge, where spread misses it often
+        assertEquals(0.9, r.aimY(), 0.25);
     }
 }
