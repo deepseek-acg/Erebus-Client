@@ -229,4 +229,15 @@ class BowAimTest {
         Sample c = new Sample(0, 0, 1, -2, false, 0f, false, false, 0);
         assertEquals(Double.NEGATIVE_INFINITY, BowAim.rollFloor(BRIDGE_END, c, true).below(0, 1, -2));
     }
+
+    @Test
+    void theNearestEightInRangeAreTracked() {
+        // twelve players 3, 6, ... 36 blocks away, listed out of order, with a 30-block range
+        List<Double> far = new java.util.ArrayList<>();
+        for (int i = 12; i >= 1; i--) far.add(3.0 * i);
+        List<Double> picked = BowAim.nearest(far, d -> d * d, 30);
+        assertEquals(List.of(3.0, 6.0, 9.0, 12.0, 15.0, 18.0, 21.0, 24.0), picked);
+        // fewer in range than the cap: only those in range
+        assertEquals(List.of(3.0, 6.0), BowAim.nearest(far, d -> d * d, 7));
+    }
 }

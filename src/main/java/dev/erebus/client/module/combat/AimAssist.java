@@ -282,23 +282,25 @@ public final class AimAssist extends Module {
     }
 
     /**
-     * Feeds the bow prediction every player in projectile range while a bow, crossbow or trident is in hand, not only
-     * while drawing: a draw is about a second, too short to learn how someone strafes.
+     * Feeds the bow prediction the nearest players in projectile range every tick while Projectile aim is on, whatever
+     * is in hand: players fight with a sword or blocks and swap to the bow just before a shot, and a draw is too short
+     * to learn how someone strafes. Only the learning runs here; the futures are rolled out only while drawing. The
+     * current target is fed too when the cap leaves it out, so its track has no gaps.
      */
     private void learnHabits() {
-        boolean held = shooter(mc.player.getMainHandItem()) || shooter(mc.player.getOffhandItem());
-        if (!projectiles.get() || !held) return;
+        if (!projectiles.get()) return;
         bow.setTrust(habitTrust.get() / 100.0);
         double r = projectileRange.get();
-        List<Player> near = new ArrayList<>();
+        List<Player> others = new ArrayList<>();
         for (Player p : mc.level.players()) {
-            if (p != mc.player && p.isAlive() && !p.isSpectator() && mc.player.distanceToSqr(p) <= r * r) near.add(p);
+            if (p != mc.player && p.isAlive() && !p.isSpectator()) others.add(p);
+        }
+        List<Player> near = BowAim.nearest(others, p -> mc.player.distanceToSqr(p), r);
+        if (target instanceof Player tp && others.contains(tp) && !near.contains(tp)
+                && mc.player.distanceToSqr(tp) <= r * r) {
+            near.add(tp);
         }
         bow.tick(near, ticks);
-    }
-
-    private static boolean shooter(ItemStack s) {
-        return s.getItem() instanceof BowItem || s.getItem() instanceof CrossbowItem || s.is(Items.TRIDENT);
     }
 
     /** Whether this one may be helped towards at all (range, filters, line of sight). */

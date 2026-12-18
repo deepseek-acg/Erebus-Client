@@ -21,9 +21,13 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
 
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.ToDoubleFunction;
 
 /**
  * Feeds the bow prediction from the world: for each opponent near enough to shoot at, the server-side positions
@@ -53,6 +57,9 @@ public final class BowAim {
     private static final int STILL_TICKS = 3;
     /** The arrow leaves 0.1 below the eye (MC AbstractArrow's owner constructor). */
     private static final double SPAWN_DROP = 0.1;
+
+    /** Players learned from at most, nearest first (see {@link #nearest}). */
+    private static final int MAX_TRACKED = 8;
 
     /** Ticks a solved aim is still held against: past this a fresh draw starts clean. */
     static final int HOLD_TICKS = 3;
@@ -128,6 +135,19 @@ public final class BowAim {
             record(t, e);
         }
         tracked.values().removeIf(t -> now - t.seen > FORGET_TICKS || t.track.entity().isRemoved());
+    }
+
+    /**
+     * The players worth learning from: the {@link #MAX_TRACKED} nearest of {@code candidates} within {@code range}
+     * blocks, nearest first. Habits take many seconds to learn, so they are learned whatever the shooter holds; the
+     * cap keeps that per-tick cost bounded in a crowded fight.
+     */
+    public static <T> List<T> nearest(Collection<T> candidates, ToDoubleFunction<? super T> distanceSq,
+                                      double range) {
+        List<T> in = new ArrayList<>();
+        for (T c : candidates) if (distanceSq.applyAsDouble(c) <= range * range) in.add(c);
+        in.sort(Comparator.comparingDouble(distanceSq));
+        return in.size() > MAX_TRACKED ? new ArrayList<>(in.subList(0, MAX_TRACKED)) : in;
     }
 
     /**
