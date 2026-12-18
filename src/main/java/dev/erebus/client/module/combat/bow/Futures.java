@@ -19,6 +19,11 @@ import java.util.List;
  * {@link Habits#medianHold()} ticks, since a strafer holds about as long as the horizon (latency plus flight) and a
  * single reversal would leave them walking off the wrong way. A standing target that has moved before gets "starts
  * walking again" paths, or a stop-go walker would be predicted to stand forever.
+ * <p>
+ * Stops and starts follow the run in progress: the chance of a stop at tick k is the stop hazard at the walk's length
+ * by then ({@link Habits#stopChance(int)}), so a stop-go walker is predicted to stop where its usual walk ends, not at
+ * a constant rate. A stop path walks off again after the usual stand ({@link Habits#medianStand()}) and a start path
+ * stops again after the usual walk ({@link Habits#medianWalk()}), as such a walker keeps doing within the horizon.
  */
 public final class Futures {
     private static final double WALK = 0.1;
@@ -37,8 +42,8 @@ public final class Futures {
     /**
      * One future: feet per tick, index 0 = now ({@code ticks + 1} entries), with the weight of the story behind it.
      * {@code kind} is {@code keep}, {@code switch@k} (strafe reversed from tick k, then again every median hold),
-     * {@code stop@k} (every key let go from tick k), {@code start@k} (standing until tick k, then the last moving keys)
-     * or {@code jump}.
+     * {@code stop@k} (every key let go from tick k, the same keys again after the median stand), {@code start@k}
+     * (standing until tick k, then the last moving keys until the median walk is over) or {@code jump}.
      */
     public record Path(String kind, double weight, double[] x, double[] y, double[] z, boolean sneaking) {
     }
@@ -50,10 +55,17 @@ public final class Futures {
     /**
      * The key story of one roll-out; a negative tick means that change never comes. {@code hold} is the gap between
      * chained reversals, {@link Habits#NO_REVERSAL} for none after the first; {@code later} the keys pressed at
-     * {@code startAt}.
+     * {@code startAt}. {@code stand} is how long a stop lasts before the keys are pressed again and {@code walk} how
+     * long a start walks before letting go again, {@link Habits#NO_REVERSAL} for never.
      */
-    private record Story(int switchAt, int hold, int jumpAt, int stopAt, int startAt, Keys later) {
-        static final Story KEEP = new Story(-1, Habits.NO_REVERSAL, -1, -1, -1, null);
+    private record Story(int switchAt, int hold, int jumpAt, int stopAt, int startAt, Keys later, int stand,
+            int walk) {
+        static final Story KEEP = of(-1, Habits.NO_REVERSAL, -1);
+
+        /** A story with no stop and no start. */
+        static Story of(int switchAt, int hold, int jumpAt) {
+            return new Story(switchAt, hold, jumpAt, -1, -1, null, Habits.NO_REVERSAL, Habits.NO_REVERSAL);
+        }
     }
 
     /**
@@ -78,7 +90,7 @@ public final class Futures {
             for (int k = 0; k < ticks; k++) mass[k] = h.switchChance(h.heldFor() + k) * stay[k];
             int hold = h.medianHold();
             for (Bucket b : buckets(mass, MAX_SWITCH_PATHS)) {
-                Story story = new Story(b.tick(), hold, -1, -1, -1, null);
+                Story story = Story.of(b.tick(), hold, -1);
                 out.add(simulate("switch@" + b.tick(), now, yaw, keys, story, floor, ticks));
                 raw.add(b.mass());
             }
@@ -86,22 +98,24 @@ public final class Futures {
 
         // a moving target may let go; a standing one that has walked before may walk off again
         boolean mayStart = !moving && later != null;
-        List<Bucket> events = moving ? buckets(eventMass(h.stopChance(), keepShare, ticks), MAX_EVENT_PATHS)
-                : mayStart ? buckets(eventMass(h.startChance(), keepShare, ticks), MAX_EVENT_PATHS) : List.of();
+        List<Bucket> events = moving || mayStart ? buckets(eventMass(h, moving, keepShare, ticks), MAX_EVENT_PATHS)
+                : List.of();
         double eventW = 0;
         for (Bucket b : events) eventW += b.mass();
         int jumpAt = meanTick(h.jumpChance(), ticks);
-        Path jump = simulate("jump", now, yaw, keys, new Story(-1, Habits.NO_REVERSAL, jumpAt, -1, -1, null),
-                floor, ticks);
+        Path jump = simulate("jump", now, yaw, keys, Story.of(-1, Habits.NO_REVERSAL, jumpAt), floor, ticks);
         // stop or start comes first and the jump is taken from what is left: carving both out of keep as if they
         // were exclusive drove the stand-still path to 0 on long horizons, where their chances add up past 1
         double rest = keepShare - eventW;
         double jumpW = jump == null ? 0 : rest * (1 - Math.pow(1 - h.jumpChance(), ticks));
         out.add(simulate("keep", now, yaw, keys, Story.KEEP, floor, ticks));
         raw.add(Math.max(rest - jumpW, 0));
+        // a stop-go walker keeps going after its first stop or start, so each path chains the next one
+        int stand = h.medianStand(), walk = h.medianWalk();
         for (Bucket b : events) {
-            Story story = moving ? new Story(-1, Habits.NO_REVERSAL, -1, b.tick(), -1, null)
-                    : new Story(-1, Habits.NO_REVERSAL, -1, -1, b.tick(), later);
+            Story story = moving
+                    ? new Story(-1, Habits.NO_REVERSAL, -1, b.tick(), -1, null, stand, Habits.NO_REVERSAL)
+                    : new Story(-1, Habits.NO_REVERSAL, -1, -1, b.tick(), later, Habits.NO_REVERSAL, walk);
             out.add(simulate((moving ? "stop@" : "start@") + b.tick(), now, yaw, keys, story, floor, ticks));
             raw.add(b.mass());
         }
@@ -144,12 +158,19 @@ public final class Futures {
     }
 
     /**
-     * Chance per tick that an event with per-tick chance {@code p} first comes at tick k, scaled by {@code share}:
-     * {@code share * p (1-p)^k}, summing to {@code share * (1 - (1-p)^ticks)} over the horizon.
+     * Chance per tick that the target first stops ({@code moving}) or first starts at tick k, scaled by {@code share}:
+     * {@code share * p(k) * prod_{i<k} (1 - p(i))} with p(k) the stop hazard at the walk's length by tick k (or the
+     * start hazard at the stand's), the same survival product as the switch mass. With a constant hazard this is the
+     * old {@code share * p (1-p)^k}.
      */
-    private static double[] eventMass(double p, double share, int ticks) {
+    private static double[] eventMass(Habits h, boolean moving, double share, int ticks) {
         double[] mass = new double[ticks];
-        for (int k = 0; k < ticks; k++) mass[k] = share * p * Math.pow(1 - p, k);
+        double none = 1;
+        for (int k = 0; k < ticks; k++) {
+            double p = moving ? h.stopChance(h.walkedFor() + k) : h.startChance(h.stoodFor() + k);
+            mass[k] = share * p * none;
+            none *= 1 - p;
+        }
         return mass;
     }
 
@@ -170,9 +191,9 @@ public final class Futures {
 
     /**
      * One roll-out of {@code story}. The strafe is reversed from tick {@code switchAt} and again every {@code hold}
-     * ticks, every key is let go from tick {@code stopAt}, and {@code later} is held from tick {@code startAt}; with
-     * {@code jumpAt >= 0} the first grounded tick at or after it takes off, and the result is null when the body never
-     * stands then in the horizon.
+     * ticks, every key is let go from tick {@code stopAt} until {@code stand} ticks later, and {@code later} is held
+     * from tick {@code startAt} until {@code walk} ticks later; with {@code jumpAt >= 0} the first grounded tick at or
+     * after it takes off, and the result is null when the body never stands then in the horizon.
      */
     private static Path simulate(String kind, State now, float yaw, Keys keys, Story story, FlightModel.Floor floor,
             int ticks) {
@@ -183,10 +204,16 @@ public final class Futures {
         zs[0] = s.z();
         double rad = Math.toRadians(yaw);
         int switchAt = story.switchAt(), jumpAt = story.jumpAt();
+        int restartAt = story.stopAt() >= 0 && story.stand() < Habits.NO_REVERSAL
+                ? story.stopAt() + story.stand() : -1;
+        int stopAgainAt = story.startAt() >= 0 && story.walk() < Habits.NO_REVERSAL
+                ? story.startAt() + story.walk() : -1;
         boolean jumped = false;
         for (int t = 0; t < ticks; t++) {
             Keys held = story.startAt() >= 0 && t >= story.startAt() ? story.later() : keys;
-            if (story.stopAt() >= 0 && t >= story.stopAt()) held = new Keys(0, 0, false, false, keys.sneak(), false);
+            boolean stopped = story.stopAt() >= 0 && t >= story.stopAt() && (restartAt < 0 || t < restartAt)
+                    || stopAgainAt >= 0 && t >= stopAgainAt;
+            if (stopped) held = new Keys(0, 0, false, false, held.sneak(), false);
             int strafe = held.strafe();
             if (switchAt >= 0 && t >= switchAt) {
                 int flips = 1 + (story.hold() < Habits.NO_REVERSAL ? (t - switchAt) / story.hold() : 0);

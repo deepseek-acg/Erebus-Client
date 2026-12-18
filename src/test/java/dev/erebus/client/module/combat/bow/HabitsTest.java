@@ -40,7 +40,7 @@ class HabitsTest {
     void priorsWithNoHistory() {
         Habits h = new Habits(1);
         assertEquals(0.03, h.jumpChance(), 1e-9);
-        assertEquals(0.02, h.stopChance(), 1e-9);
+        assertEquals(0.02, h.stopChance(1), 1e-9);
         assertEquals(1.0 / 15, h.switchChance(5), 1e-9);
         assertEquals(0, h.heldFor());
     }
@@ -79,7 +79,8 @@ class HabitsTest {
             h.add(strafe(1), true);
             h.add(new Keys(0, 0, false, false, false, false), true);
         }
-        assertTrue(h.stopChance() > 0.2);
+        // every walk lasted one tick and ended in a stop
+        assertTrue(h.stopChance(1) > 0.2);
     }
 
     @Test
@@ -91,7 +92,7 @@ class HabitsTest {
         }
         // the holds ended by letting go, never by reversing, so no reversal was seen at any length
         assertTrue(h.switchChance(30) <= 1.0 / (10 + 30) + 1e-9);
-        assertTrue(h.stopChance() > 0.02);
+        assertTrue(h.stopChance(30) > 0.02);
     }
 
     @Test
@@ -129,7 +130,7 @@ class HabitsTest {
             for (int i = 0; i < 10; i++) h.add(a, true);
             for (int i = 0; i < 8; i++) h.add(none, true);
         }
-        assertTrue(h.startChance() > 0.05, "start chance " + h.startChance());
+        assertTrue(h.startChance(8) > 0.05, "start chance " + h.startChance(8));
         assertEquals(a, h.lastMoving());
     }
 
@@ -137,7 +138,98 @@ class HabitsTest {
     void neverMovedHasPriorStartChance() {
         Habits h = new Habits(1);
         for (int i = 0; i < 20; i++) h.add(new Keys(0, 0, false, false, false, false), true);
-        assertEquals(0.05, h.startChance(), 1e-9);
+        assertEquals(0.05, h.startChance(20), 1e-9);
+        assertEquals(0, h.stoodFor());
         assertNull(h.lastMoving());
+    }
+
+    private static final Keys NONE = new Keys(0, 0, false, false, false, false);
+
+    /** Walks forward exactly 15 ticks then stands exactly 10, six times. */
+    private static Habits walk15Stand10() {
+        Habits h = new Habits(1);
+        for (int n = 0; n < 6; n++) {
+            for (int i = 0; i < 15; i++) h.add(strafe(0), true);
+            for (int i = 0; i < 10; i++) h.add(NONE, true);
+        }
+        return h;
+    }
+
+    @Test
+    void stopsAndStartsFollowTheRunLength() {
+        Habits h = walk15Stand10();
+        assertTrue(h.stopChance(15) > 0.5, "stop at 15: " + h.stopChance(15));
+        assertTrue(h.stopChance(5) < 0.05, "stop at 5: " + h.stopChance(5));
+        assertTrue(h.startChance(10) > 0.5, "start at 10: " + h.startChance(10));
+        assertTrue(h.startChance(3) < 0.05, "start at 3: " + h.startChance(3));
+        assertEquals(15, h.medianWalk());
+        assertEquals(10, h.medianStand());
+        assertEquals(10, h.stoodFor());
+        assertEquals(0, h.walkedFor());
+    }
+
+    @Test
+    void runHazardIsSurvivalBlendedWithThePrior() {
+        Habits h = walk15Stand10();
+        // six walks of 15, all ended in a stop: at 15 the learned hazard is 6/6 with weight 6 / (6 + 2)
+        assertEquals(0.02 * 0.25 + 0.75, h.stopChance(15), 1e-12);
+        assertEquals(0.02 * 0.25, h.stopChance(5), 1e-12);
+        // no walk lasted 16 ticks, so the prior answers alone
+        assertEquals(0.02, h.stopChance(16), 0);
+        // the sixth stand is still going, so five ended stands of 10: weight 5 / (5 + 2)
+        assertEquals(0.05 * 2 / 7 + 5.0 / 7, h.startChance(10), 1e-12);
+        assertEquals(0.05, h.startChance(11), 0);
+    }
+
+    @Test
+    void noEndedRunsArePriorsExactly() {
+        Habits walker = new Habits(1);
+        for (int i = 0; i < 30; i++) walker.add(strafe(1), true);
+        for (Habits h : new Habits[]{new Habits(1), walker}) {
+            for (int n = 0; n <= 60; n++) {
+                assertEquals(0.02, h.stopChance(n), 0);
+                assertEquals(0.05, h.startChance(n), 0);
+            }
+        }
+        assertEquals(30, walker.walkedFor());
+        // priors only: 0.98^35 and 0.95^14 are the first survivals at or under one half
+        assertEquals(35, walker.medianWalk());
+        assertEquals(14, walker.medianStand());
+    }
+
+    @Test
+    void reversalDoesNotEndAWalk() {
+        Habits h = new Habits(1);
+        for (int i = 0; i < 5; i++) h.add(strafe(1), true);
+        for (int i = 0; i < 3; i++) h.add(strafe(-1), true);
+        assertEquals(8, h.walkedFor());
+        assertEquals(3, h.heldFor());
+        h.add(NONE, true);
+        assertEquals(0, h.walkedFor());
+        assertEquals(1, h.stoodFor());
+        // one walk of 8 ended in a stop: hazard 1 at 8 with weight 1 / 3
+        assertEquals(0.02 * 2 / 3 + 1.0 / 3, h.stopChance(8), 1e-12);
+        assertEquals(0.02, h.stopChance(9), 0);
+        h.add(strafe(1), true);
+        assertEquals(1, h.walkedFor());
+        assertEquals(0, h.stoodFor());
+        assertEquals(0.05 * 2 / 3 + 1.0 / 3, h.startChance(1), 1e-12);
+    }
+
+    @Test
+    void runsSkipKnocksAndIdleBeforeMoving() {
+        Habits h = new Habits(1);
+        for (int i = 0; i < 5; i++) h.add(NONE, true);
+        // standing before it ever moved is no stand: an idle target is not a stop-go walker
+        assertEquals(0, h.stoodFor());
+        for (int i = 0; i < 3; i++) h.add(strafe(1), true);
+        h.add(KNOCK, true);
+        h.add(strafe(1), true);
+        assertEquals(4, h.walkedFor());
+        h.add(NONE, true);
+        h.add(KNOCK, true);
+        h.add(NONE, true);
+        assertEquals(2, h.stoodFor());
+        assertEquals(0.05, h.startChance(2), 0);
     }
 }

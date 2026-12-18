@@ -6,9 +6,9 @@ import java.util.Deque;
 
 /**
  * What one opponent tends to do with their keys: how long they hold a strafe before reversing, how often they jump
- * when on the ground, how often they let go and stop, and how often they walk off again once stopped. Rates seen so
- * far are blended with fixed priors, so a target seen for the first time is judged on the priors and not on a couple
- * of ticks.
+ * when on the ground, how long they walk before letting go, and how long they stand before walking off again. Rates
+ * seen so far are blended with fixed priors, so a target seen for the first time is judged on the priors and not on a
+ * couple of ticks.
  */
 public final class Habits {
     /**
@@ -23,9 +23,11 @@ public final class Habits {
     public static final int NO_REVERSAL = 40;
     /** Ended holds kept; older ones say less about what the target does now. */
     private static final int MAX_HOLDS = 12;
-    /** Observations at which a learned rate gets half its full say, for jumps and stops. */
+    /** Ended walks, and ended stands, kept, for the same reason as {@link #MAX_HOLDS}. */
+    private static final int MAX_RUNS = 12;
+    /** Ground ticks at which the learned jump rate gets half its full say. */
     private static final double RATE_HALF = 15;
-    /** Holds at least as long as asked about at which the learned hazard gets half its full say. */
+    /** Holds or runs at least as long as asked about at which the learned hazard gets half its full say. */
     private static final double HAZARD_HALF = 2;
 
     /** One ended strafe hold: its length and whether it ended in a reversal (else it was cut short, i.e. censored). */
@@ -33,6 +35,10 @@ public final class Habits {
     }
 
     private final Deque<Hold> holds = new ArrayDeque<>();
+    /** Lengths of ended walks, each ended by a stop. */
+    private final Deque<Integer> walks = new ArrayDeque<>();
+    /** Lengths of ended stands, each ended by a start. */
+    private final Deque<Integer> stands = new ArrayDeque<>();
     private double trust;
     private Keys current = new Keys(0, 0, false, false, false, false);
     private boolean any;
@@ -41,10 +47,8 @@ public final class Habits {
     private int runLength;
     private int groundTicks;
     private int jumps;
-    private int movingTicks;
-    private int stops;
-    private int stillTicks;
-    private int starts;
+    private int walkedFor;
+    private int stoodFor;
     private Keys lastMoving;
 
     /** @param trust 0..1, how far learned rates outweigh the priors */
@@ -65,15 +69,18 @@ public final class Habits {
             if (k.jump()) jumps++;
         }
         boolean moves = k.forward() != 0 || k.strafe() != 0;
-        if (any && (current.forward() != 0 || current.strafe() != 0)) {
-            movingTicks++;
-            if (!moves) stops++;
-        } else if (any && lastMoving != null) {
+        // a walk is any run of movement keys, so a reversal inside it does not end it; only letting go does
+        if (moves) {
+            if (stoodFor > 0) keep(stands, stoodFor);
+            stoodFor = 0;
+            walkedFor++;
+            lastMoving = k;
+        } else {
+            if (walkedFor > 0) keep(walks, walkedFor);
+            walkedFor = 0;
             // standing before it ever moved says nothing about stop-go: a target may just be idle
-            stillTicks++;
-            if (moves) starts++;
+            if (lastMoving != null) stoodFor++;
         }
-        if (moves) lastMoving = k;
         heldFor = any && k.forward() == current.forward() && k.strafe() == current.strafe() ? heldFor + 1 : 1;
 
         if (k.strafe() == runStrafe) {
@@ -95,6 +102,16 @@ public final class Habits {
     /** Ticks the current forward and strafe keys have been unchanged; 0 before any tick. */
     public int heldFor() {
         return heldFor;
+    }
+
+    /** Ticks of the ongoing walk (any forward or strafe held, reversals included); 0 when not walking. */
+    public int walkedFor() {
+        return walkedFor;
+    }
+
+    /** Ticks of the ongoing stand (no movement keys, after having moved); 0 when not standing so. */
+    public int stoodFor() {
+        return stoodFor;
     }
 
     /** The keys of the latest recorded tick. */
@@ -125,12 +142,39 @@ public final class Habits {
     }
 
     /**
+     * The typical walk once keys are pressed: the smallest n at which the chance of not having stopped after n ticks,
+     * the product of {@code 1 - stopChance(i)} over i = 1..n, is at most one half; at most {@link #NO_REVERSAL}. A
+     * path that starts walking stops again after this many ticks, as a stop-go walker does.
+     */
+    public int medianWalk() {
+        return median(walks, PRIOR_STOP);
+    }
+
+    /**
+     * The typical stand once keys are let go, built like {@link #medianWalk()} from {@link #startChance(int)}. A path
+     * that stops walks off again after this many ticks, as a stop-go walker does.
+     */
+    public int medianStand() {
+        return median(stands, PRIOR_START);
+    }
+
+    private int median(Deque<Integer> runs, double prior) {
+        double survival = 1;
+        for (int n = 1; n < NO_REVERSAL; n++) {
+            survival *= 1 - hazard(runs, n, prior);
+            // the same slack as medianHold: the rounding of the product can miss an exact half
+            if (survival <= 0.5 + 1e-9) return n;
+        }
+        return NO_REVERSAL;
+    }
+
+    /**
      * Chance the strafe changes on the next tick, given it has been held {@code heldFor} ticks. The prior falls with
      * the hold (0.1 at 0, 0.05 at 10, 0.025 at 30) because opponents differ in rhythm: the longer a key has stayed
      * down, the likelier this one is a slow or non-strafing target, so a constant rate would aim behind a walker.
      * The learned part is a survival estimate: reversals at exactly this length over all holds, reversed or cut
      * short by letting go, that lasted at least this long. Counting a release as a reversal would predict a flip
-     * right where a target that walks a fixed time and stops always stops (stops are {@link #stopChance()}).
+     * right where a target that walks a fixed time and stops always stops (stops are {@link #stopChance(int)}).
      */
     public double switchChance(int heldFor) {
         double prior = 1 / (PRIOR_HOLD + heldFor);
@@ -150,17 +194,44 @@ public final class Habits {
         return rate(PRIOR_JUMP, jumps, groundTicks);
     }
 
-    /** Chance of letting every key go on a tick that follows one with keys held. */
-    public double stopChance() {
-        return rate(PRIOR_STOP, stops, movingTicks);
+    /**
+     * Chance of letting every key go on the next tick, given the target has walked {@code walkedFor} ticks. Learned
+     * like {@link #switchChance(int)}: walks that ended at exactly this length over walks that lasted at least this
+     * long. A stop-go walker stops after its usual walk, not at any tick alike, so a constant rate aims at a stop that
+     * is not due yet right after a start and too late near the end of a walk.
+     */
+    public double stopChance(int walkedFor) {
+        return hazard(walks, walkedFor, PRIOR_STOP);
     }
 
     /**
-     * Chance of pressing keys again on a tick that follows one with no keys, once the target has moved at all: a
-     * stop-go walker that stands is about to walk off, which a plain "stays still" future would miss.
+     * Chance of pressing keys again on the next tick, given the target has stood {@code stoodFor} ticks after having
+     * moved: a stop-go walker that stands walks off after its usual stand, which a plain "stays still" future would
+     * miss. Learned like {@link #stopChance(int)}.
      */
-    public double startChance() {
-        return rate(PRIOR_START, starts, stillTicks);
+    public double startChance(int stoodFor) {
+        return hazard(stands, stoodFor, PRIOR_START);
+    }
+
+    /**
+     * Survival hazard over ended runs at {@code length}, blended with the constant {@code prior} as in
+     * {@link #switchChance(int)}. Every ended run is an event (walks end in a stop, stands in a start), so none is
+     * censored.
+     */
+    private double hazard(Deque<Integer> runs, int length, double prior) {
+        int atLeast = 0;
+        int exactly = 0;
+        for (int run : runs) {
+            if (run >= length) atLeast++;
+            if (run == length) exactly++;
+        }
+        if (atLeast == 0) return prior;
+        return blend(prior, (double) exactly / atLeast, trust * atLeast / (atLeast + HAZARD_HALF));
+    }
+
+    private static void keep(Deque<Integer> runs, int length) {
+        runs.addLast(length);
+        if (runs.size() > MAX_RUNS) runs.removeFirst();
     }
 
     private double rate(double prior, int hits, int seen) {

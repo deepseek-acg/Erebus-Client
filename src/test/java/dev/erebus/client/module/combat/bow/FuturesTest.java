@@ -65,6 +65,21 @@ class FuturesTest {
         return h;
     }
 
+    /** A for exactly 15 ticks then nothing for exactly 10, six times, then {@code walk} ticks of A. */
+    private static Habits walk15Stand10(int walk) {
+        Habits h = new Habits(1);
+        for (int n = 0; n < 6; n++) {
+            for (int i = 0; i < 15; i++) h.add(strafe(1), true);
+            for (int i = 0; i < 10; i++) h.add(strafe(0), true);
+        }
+        for (int i = 0; i < walk; i++) h.add(strafe(1), true);
+        return h;
+    }
+
+    private static Path heaviest(List<Path> paths) {
+        return paths.stream().max((a, b) -> Double.compare(a.weight(), b.weight())).orElseThrow();
+    }
+
     @Test
     void newTargetKeepsCurrentMotionMostLikely() {
         Habits h = new Habits(1);
@@ -253,8 +268,9 @@ class FuturesTest {
         for (int k = 0; k < ticks; k++) keepShare *= 1 - h.switchChance(h.heldFor() + k);
         double sum = 0;
         for (Path p : stops) sum += p.weight();
-        // the raw masses already add to 1 (the switch paths carry 1 - keepShare), so normalising leaves them as is
-        assertEquals(keepShare * (1 - Math.pow(1 - h.stopChance(), ticks)), sum, 1e-9);
+        // the raw masses already add to 1 (the switch paths carry 1 - keepShare), so normalising leaves them as is;
+        // with no walk ended yet the stop hazard is the constant prior at every length
+        assertEquals(keepShare * (1 - Math.pow(1 - h.stopChance(h.walkedFor()), ticks)), sum, 1e-9);
     }
 
     @Test
@@ -340,6 +356,42 @@ class FuturesTest {
         assertEquals(4, tick(top), 1, top.kind());
     }
 
+    /** The kinds and weights of {@code paths} match {@code expected}, given as kind, weight, kind, weight, ... */
+    private static void assertWeights(List<Path> paths, Object... expected) {
+        assertEquals(expected.length / 2, paths.size(), paths.toString());
+        for (int i = 0; i < paths.size(); i++) {
+            assertEquals(expected[2 * i], paths.get(i).kind());
+            assertEquals((double) expected[2 * i + 1], paths.get(i).weight(), 1e-12, paths.get(i).kind());
+        }
+    }
+
+    @Test
+    void priorsOnlyKeepTheConstantRateWeights() {
+        // pinned on 287ef47, where stops and starts had one constant rate: a target with no ended walk or stand must
+        // be predicted exactly as then. One tick of A at trust 1 has seen no stop yet (rate 0.02 exactly then too).
+        Habits fresh = new Habits(1);
+        fresh.add(strafe(1), true);
+        assertWeights(Futures.roll(STAND, 0, fresh, FLAT, 20),
+                "switch@1", 0.23076923076923064, "switch@4", 0.14423076923076916, "switch@7", 0.125,
+                "switch@11", 0.065217391304347810, "switch@14", 0.050167224080267550, "switch@17", 0.051282051282051280,
+                "keep", 0.12577909722452468, "stop@2", 0.038052539712000004, "stop@9", 0.038939997201298655,
+                "stop@16", 0.033804805835003170, "jump", 0.096756893360506820);
+        // trust 0 answers every chance with its prior, here a standing target that has walked
+        Habits stood = new Habits(0);
+        for (int i = 0; i < 5; i++) stood.add(strafe(1), true);
+        for (int i = 0; i < 3; i++) stood.add(strafe(0), true);
+        assertWeights(Futures.roll(STAND, 0, stood, FLAT, 20),
+                "keep", 0.19494261662464213, "start@2", 0.26490810937500000, "start@9", 0.22174980734549480,
+                "start@16", 0.15485616087096280, "jump", 0.16354330578390028);
+        Habits walks = new Habits(0);
+        for (int i = 0; i < 5; i++) walks.add(strafe(1), true);
+        assertWeights(Futures.roll(STAND, 0, walks, FLAT, 30),
+                "switch@2", 0.26315789473684210, "switch@7", 0.15350877192982457, "switch@12", 0.10057471264367818,
+                "switch@17", 0.070993914807302240, "switch@22", 0.052790346907993990,
+                "switch@27", 0.040792540792540800, "keep", 0.069600067043757940, "stop@4", 0.058204106899416914,
+                "stop@14", 0.047556992996689404, "stop@24", 0.038857525754936420, "jump", 0.10396312548701760);
+    }
+
     @Test
     void elevenPathsAtMost() {
         List<Path> paths = Futures.roll(STAND, 0, rhythm(2), FLAT, 30);
@@ -349,5 +401,65 @@ class FuturesTest {
         assertEquals(1, all(paths, "keep").size());
         assertEquals(1, all(paths, "jump").size());
         assertEquals(11, paths.stream().map(Path::kind).distinct().count());
+    }
+
+    @Test
+    void stopComesAfterTheUsualWalk() {
+        Habits h = walk15Stand10(12);
+        assertEquals(12, h.walkedFor());
+        assertEquals(15, h.medianWalk());
+        // walked 12 of a 15-tick walk: the stop is due 3 ticks out
+        Path early = heaviest(all(Futures.roll(STAND, 0, h, FLAT, 20), "stop@"));
+        assertTrue(tick(early) >= 2 && tick(early) <= 4, early.kind());
+        // just started: the stop is 14 ticks out
+        Path late = heaviest(all(Futures.roll(STAND, 0, walk15Stand10(1), FLAT, 20), "stop@"));
+        assertTrue(tick(late) >= 12, late.kind());
+    }
+
+    @Test
+    void stopPathWalksOffAfterTheUsualStand() {
+        Habits h = walk15Stand10(12);
+        assertEquals(10, h.medianStand());
+        int ticks = 20;
+        Path stop = heaviest(all(Futures.roll(STAND, 0, h, FLAT, ticks), "stop@"));
+        int k = tick(stop);
+        // A at yaw 0 walks towards +x: stopped and nearly still by k + 10, then walking again from tick k + 10
+        assertTrue(stop.x()[k + 10] - stop.x()[k + 9] < 0.01, "still before the restart");
+        assertTrue(stop.x()[k + 11] - stop.x()[k + 10] > 0.04, "walks from the restart");
+        assertTrue(stop.x()[ticks] - stop.x()[k + 10] > 0.5, "keeps walking");
+    }
+
+    @Test
+    void startPathStopsAgainAfterTheUsualWalk() {
+        Habits h = walk15Stand10(0);
+        assertEquals(10, h.stoodFor());
+        assertEquals(15, h.medianWalk());
+        int ticks = 25;
+        Path start = heaviest(all(Futures.roll(STAND, 0, h, FLAT, ticks), "start@"));
+        int k = tick(start);
+        assertTrue(k + 19 < ticks, start.kind());
+        double walking = start.x()[k + 15] - start.x()[k + 14];
+        assertTrue(walking > 0.04, "walks for 15 ticks: " + walking);
+        // let go from tick k + 15: ground drag takes the speed down by about half a tick
+        double after = start.x()[k + 19] - start.x()[k + 18];
+        assertTrue(after < 0.3 * walking, "stopped again: " + after + " against " + walking);
+    }
+
+    @Test
+    void priorStopPathRestartsOnlyPastTheMedianStand() {
+        // priors only: the median stand is 14 (0.95^14 is the first survival under one half), so a stop path in a
+        // 30-tick horizon walks off again 14 ticks after its stop and is still before that
+        Habits h = new Habits(1);
+        h.add(strafe(1), true);
+        assertEquals(14, h.medianStand());
+        int checked = 0;
+        for (Path stop : all(Futures.roll(STAND, 0, h, FLAT, 30), "stop@")) {
+            int k = tick(stop);
+            if (k + 15 > 30) continue;
+            assertTrue(stop.x()[k + 14] - stop.x()[k + 13] < 0.01, stop.kind());
+            assertTrue(stop.x()[k + 15] - stop.x()[k + 14] > 0.04, stop.kind());
+            checked++;
+        }
+        assertTrue(checked > 0, "no stop path restarts inside the horizon");
     }
 }
