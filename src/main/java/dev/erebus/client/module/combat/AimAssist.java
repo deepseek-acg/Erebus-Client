@@ -441,8 +441,9 @@ public final class AimAssist extends Module {
      */
     private float[] straightLead(Vec3 eye, Vec3 aim, LivingEntity t, double v0, Vec3 motion, int delay) {
         Vec3 vel = new Vec3(t.getX() - t.xo, 0, t.getZ() - t.zo);
-        // the client glides a teleported body to its new spot over a few ticks; that glide is not a velocity
-        if (MotionTrack.teleported(vel.length(), 1)) vel = Vec3.ZERO;
+        // the client glides a teleported body to its new spot over a few ticks (a third of the jump a tick); that
+        // glide is not a velocity, whether the jump was long enough to read as one tick's teleport or not
+        if (MotionTrack.teleported(vel.length(), 1) || bow.settling(t)) vel = Vec3.ZERO;
         Vec3 spawn = eye.subtract(0, 0.1, 0); // the arrow leaves 0.1 below the eye
         Vec3 at = aim;
         ArrowFlight.Shot shot = null;

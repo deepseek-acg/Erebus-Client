@@ -40,6 +40,8 @@ public final class MotionTrack {
     }
 
     private final ArrayDeque<Sample> samples = new ArrayDeque<>();
+
+    private boolean teleportRestart;
     /** The last {@link #ARRIVALS} arrivals, newest first. */
     private final ArrayDeque<Arrival> arrivals = new ArrayDeque<>();
     /**
@@ -79,6 +81,7 @@ public final class MotionTrack {
      */
     public int arrive(Sample s) {
         if (samples.isEmpty()) {
+            teleportRestart = false;
             add(s);
             addArrival(s.tick(), s);
             return 1;
@@ -94,6 +97,7 @@ public final class MotionTrack {
         int interval = interval(taught);
         int step = Math.abs(gap - interval) <= 1 ? interval : gap;
         if (step > MAX_FILL) {
+            teleportRestart = false;
             samples.clear();
             arrivals.clear();
             movedGaps.clear();
@@ -105,6 +109,7 @@ public final class MotionTrack {
                 + Math.pow(s.z() - last.z(), 2));
         if (teleported(dist, step)) {
             // the update interval belongs to the connection, not the body, so it is kept
+            teleportRestart = true;
             samples.clear();
             arrivals.clear();
             add(s);
@@ -208,6 +213,14 @@ public final class MotionTrack {
     }
 
     /** How many ticks are held. */
+    /**
+     * Whether the history last started again because of a teleport (not a first sighting or a long gap). While the
+     * client glides the body to its new spot, its tick moves are that glide, not a velocity worth leading.
+     */
+    public boolean restartedByTeleport() {
+        return teleportRestart;
+    }
+
     public int size() {
         return samples.size();
     }

@@ -60,6 +60,30 @@ class MotionTrackTest {
     }
 
     @Test
+    void aShortPearlMarksTheRestartAsATeleport() {
+        // 8 blocks in a 2-tick span: the glide the client shows is 2.7 blocks a tick, under the teleport speed, so
+        // the fallback aim must learn of the restart from the track
+        MotionTrack m = new MotionTrack();
+        m.arrive(at(0, 0));
+        m.arrive(at(2, 0.4));
+        assertFalse(m.restartedByTeleport());
+        m.arrive(at(4, 8.4));
+        assertTrue(m.restartedByTeleport());
+        assertTrue(BowAim.settling(m));
+        m.arrive(at(6, 8.8));
+        m.arrive(at(8, 9.2));
+        assertFalse(BowAim.settling(m)); // enough samples again: the solve takes over
+    }
+
+    @Test
+    void aLongGapIsNoTeleport() {
+        MotionTrack m = new MotionTrack();
+        m.arrive(at(0, 0));
+        m.arrive(at(200, 30));
+        assertFalse(m.restartedByTeleport());
+    }
+
+    @Test
     void teleportIsOverThreeBlocksATick() {
         assertTrue(MotionTrack.teleported(6.1, 2));
         assertFalse(MotionTrack.teleported(5.9, 2));

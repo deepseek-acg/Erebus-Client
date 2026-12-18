@@ -189,6 +189,19 @@ public final class BowAim {
         return r;
     }
 
+    /**
+     * Whether {@code t}'s track started again after a teleport and has too few samples to solve: its client-side
+     * glide to the new spot is not a velocity, so a fallback aim should not lead it.
+     */
+    public boolean settling(LivingEntity t) {
+        Tracked tr = tracked.get(t.getId());
+        return tr != null && tr.track.entity() == t && settling(tr.motion);
+    }
+
+    static boolean settling(MotionTrack m) {
+        return m.restartedByTeleport() && m.size() < MIN_SAMPLES;
+    }
+
     /** The previous aim to hold against, or null when none was solved within {@link #HOLD_TICKS} ticks. */
     static double[] heldAim(double[] last, int lastAt, int now) {
         return last != null && now - lastAt <= HOLD_TICKS ? last : null;
