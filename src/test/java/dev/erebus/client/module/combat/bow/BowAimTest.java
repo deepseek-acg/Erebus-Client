@@ -4,10 +4,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.erebus.client.module.combat.bow.InputGuess.Keys;
 import dev.erebus.client.module.combat.bow.MotionTrack.Sample;
 import dev.erebus.client.module.combat.crystal.FlightModel;
 import dev.erebus.client.module.combat.crystal.FlightModel.Floor;
 import dev.erebus.client.module.combat.crystal.FlightModel.State;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class BowAimTest {
@@ -183,5 +185,47 @@ class BowAimTest {
         // lands and walks on the ground
         for (int i = 0; i < 4; i++) BowAim.learn(m, h, at(tick += 2, 0, true));
         assertFalse(h.hopping());
+    }
+
+    /** A bridge along +z ending at z = -1: a player-wide footprint (z ± 0.3) stands on it while z is above -1.3. */
+    private static final Floor BRIDGE_END = (x, y, z) -> z + 0.3 > -1 && y + 1e-3 >= 0 ? 0 : Double.NEGATIVE_INFINITY;
+
+    /** The futures of a target at the bridge end walking backwards (S, facing +z), with or without sneak. */
+    private static List<Futures.Path> bridgeEnd(boolean sneak, boolean holdsBlock) {
+        Keys back = new Keys(-1, 0, false, false, sneak, false);
+        Habits h = new Habits(1);
+        for (int i = 0; i < 40; i++) h.add(back, true);
+        double v = sneak ? -0.036 : -0.12;
+        State edge = new State(0, 0, -1.2, 0, 0, v, true);
+        Sample c = new Sample(0, edge.x(), edge.y(), edge.z(), true, 0f, false, sneak, 0);
+        return Futures.roll(edge, 0, h, BowAim.rollFloor(BRIDGE_END, c, holdsBlock), 20);
+    }
+
+    @Test
+    void aBridgerWalkingBackStaysAtBridgeHeight() {
+        // it places the next block under itself as it goes, so no path drops off the end of today's blocks
+        for (boolean sneak : new boolean[]{false, true}) {
+            for (Futures.Path p : bridgeEnd(sneak, true)) {
+                for (int t = 0; t < p.y().length; t++) {
+                    assertTrue(p.y()[t] >= -1e-9, p.kind() + " sneak " + sneak + " tick " + t + ": y=" + p.y()[t]);
+                }
+                // the jump path may still be in the air at the horizon; every other one ends on the bridge level
+                if (!p.kind().equals("jump")) assertEquals(0, p.y()[p.y().length - 1], 1e-9, p.kind() + " " + sneak);
+            }
+        }
+    }
+
+    @Test
+    void aWalkerWithoutABlockStillFallsOffTheEdge() {
+        Futures.Path keep = bridgeEnd(false, false).stream().filter(p -> p.kind().equals("keep")).findFirst()
+                .orElseThrow();
+        assertTrue(keep.y()[keep.y().length - 1] < -1, "y=" + keep.y()[keep.y().length - 1]);
+    }
+
+    @Test
+    void anAirborneTargetKeepsTodaysFloor() {
+        // in the air it places nothing under itself: the level it would keep is not known
+        Sample c = new Sample(0, 0, 1, -2, false, 0f, false, false, 0);
+        assertEquals(Double.NEGATIVE_INFINITY, BowAim.rollFloor(BRIDGE_END, c, true).below(0, 1, -2));
     }
 }

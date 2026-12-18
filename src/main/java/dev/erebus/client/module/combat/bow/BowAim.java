@@ -9,9 +9,13 @@ import dev.erebus.client.module.combat.crystal.TargetTrack;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.multiplayer.PlayerInfo;
+import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Pose;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
@@ -150,7 +154,8 @@ public final class BowAim {
         int horizon = Math.min(MAX_HORIZON, lead + flight + HORIZON_SLACK);
         Level lv = t.level();
         if (floor == null) floor = PlaceRules.floor(lv);
-        List<Futures.Path> paths = Futures.roll(state(b, c), c.yaw(), tr.habits, floor, horizon);
+        FlightModel.Floor ground = rollFloor(floor, c, bridgingBlock(t.getMainHandItem()));
+        List<Futures.Path> paths = Futures.roll(state(b, c), c.yaw(), tr.habits, ground, horizon);
         Intercept.Result r = Intercept.solve(paths, sx, sy, sz, speed, shooterMotion.x, shooterMotion.y,
                 shooterMotion.z, lead, (from, to) -> blocked(lv, from, to),
                 heldAim(tr.lastAim, tr.lastAimAt, now));
@@ -236,6 +241,35 @@ public final class BowAim {
         double vy = c.onGround() ? 0 : (c.y() - b.y() - FlightModel.GRAVITY) * FlightModel.AIR_DRAG_Y;
         return new FlightModel.State(c.x(), c.y(), c.z(), (c.x() - b.x()) * h, vy, (c.z() - b.z()) * h,
                 c.onGround());
+    }
+
+    /**
+     * The floor the futures of a target last seen at {@code c} roll out on. A target standing on the ground with a
+     * full block in its main hand is taken to be bridging: it places the next block under itself as it walks, so the
+     * floor is extended at its feet height for the whole horizon (higher ground still counts); rolled out on today's
+     * blocks, every path of a bridger walks off the end of the bridge and falls. Otherwise the floor is unchanged.
+     */
+    static FlightModel.Floor rollFloor(FlightModel.Floor floor, Sample c, boolean holdsBlock) {
+        if (!holdsBlock || !c.onGround()) return floor;
+        double level = c.y();
+        return new FlightModel.Floor() {
+            @Override
+            public double below(double x, double y, double z) {
+                double top = floor.below(x, y, z);
+                return level <= y + 1e-3 ? Math.max(top, level) : top;
+            }
+
+            @Override
+            public double[] slide(double x, double y, double z, double dx, double dz) {
+                return floor.slide(x, y, z, dx, dz);
+            }
+        };
+    }
+
+    /** Whether {@code s} is a block a bridger builds with: one whose collision shape is a full cube. */
+    private static boolean bridgingBlock(ItemStack s) {
+        return s.getItem() instanceof BlockItem bi && bi.getBlock().defaultBlockState()
+                .isCollisionShapeFullBlock(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
     }
 
     /** Whether a block's collision shape lies on the straight line between the two points. */
