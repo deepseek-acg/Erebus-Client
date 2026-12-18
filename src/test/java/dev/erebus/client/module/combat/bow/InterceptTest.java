@@ -80,4 +80,18 @@ class InterceptTest {
         assertNotNull(lead);
         assertEquals(none.aimX() + 0.8, lead.aimX(), 0.15);
     }
+
+    @Test
+    void likeliestPathIsKeptClearOfTheEdge() {
+        Path main = path("a", 0.6, 0, 0, 15);
+        Result r = solve(List.of(main, path("b", 0.2, 0.9, 0, 15), path("c", 0.2, 0.9, 0, 15)), 0, OPEN);
+        assertNotNull(r);
+        boolean inside = false;
+        for (double t = 0; t <= r.ticks() + 2 && !inside; t += 0.02) {
+            double[] a = ArrowFlight.at(r.yaw(), r.pitch(), SPEED, 0, 0, 0, t);
+            double y = 1.52 + a[1];
+            inside = Math.abs(a[0]) <= 0.35 && a[2] >= 14.65 && a[2] <= 15.35 && y >= -0.05 && y <= 1.85;
+        }
+        assertTrue(inside, "arrow crosses the likeliest box inflated by 0.05");
+    }
 }

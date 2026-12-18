@@ -9,11 +9,19 @@ import java.util.List;
  * Picks the aim that hits the most predicted futures. Candidates are the middle and the lower third of each path's
  * body (each found by fixed point on the arrival tick, since the flight time depends on where we aim) plus the
  * weight-averaged middle of all paths; a candidate is scored by the summed weight of the paths whose hitbox, inflated
- * by 0.3 as the game does for arrows, the simulated arrow's move segments cross. Candidates behind a block are
- * skipped, so a future the arrow cannot reach never decides the aim.
+ * by 0.3 as the game does for arrows, the simulated arrow's move segments cross. Candidates are ranked by a robust
+ * score that counts a path fully only when the arrow also crosses the box inflated by just {@link #SAFE_INFLATE},
+ * and half when it crosses only the full box, so the likeliest future is kept clear of the box edge where small
+ * aim and latency errors would miss it; {@link Result#chance} stays the full-box weight the game would count.
+ * Candidates behind a block are skipped, so a future the arrow cannot reach never decides the aim.
  */
 public final class Intercept {
     private static final double INFLATE = 0.3;
+    /**
+     * Inflation a "safe" hit must survive: the game's 0.3 minus a 0.25 allowance for aim and latency error, which
+     * measured a few tenths of a block live; without it a candidate grazing the box edge scores like a centred one.
+     */
+    private static final double SAFE_INFLATE = 0.05;
     private static final double WIDTH = 0.6, STAND = 1.8, SNEAK = 1.5;
     private static final int ROUNDS = 3;
     /** Segments are checked a little past the flight time because the shot time is fractional and approximate. */
@@ -58,25 +66,31 @@ public final class Intercept {
         if (mean != null) candidates.add(mean);
 
         Result best = null;
-        double bestDist = Double.MAX_VALUE;
+        double bestDist = Double.MAX_VALUE, bestRobust = 0;
         for (Candidate c : candidates) {
             if (blocked.between(spawn, c.point())) continue;
-            double score = 0;
+            double score = 0, robust = 0;
             Path top = null;
             for (Path p : paths) {
-                if (!hits(p, c.shot(), speed, sx, sy, sz, spawn, leadTicks)) continue;
+                if (!hits(p, c.shot(), speed, sx, sy, sz, spawn, leadTicks, INFLATE)) continue;
                 score += p.weight();
+                boolean safe = hits(p, c.shot(), speed, sx, sy, sz, spawn, leadTicks, SAFE_INFLATE);
+                robust += p.weight() * (safe ? 1 : 0.5);
                 if (top == null || p.weight() > top.weight()) top = p;
             }
-            // Tie-break by closeness to the likeliest path's body, so equal scores aim at the most probable spot.
+            // On equal robust scores prefer the larger full-box weight, then the spot nearest the likeliest
+            // path's body.
             double[] centre = centre(heaviest, leadTicks + (int) Math.round(c.shot().ticks()), 0.5);
             double dist = dist(centre, c.point());
-            boolean better = best == null || score > best.chance() + EPS
-                    || (Math.abs(score - best.chance()) <= EPS && dist < bestDist);
+            boolean better = best == null || robust > bestRobust + EPS
+                    || (Math.abs(robust - bestRobust) <= EPS && score > best.chance() + EPS)
+                    || (Math.abs(robust - bestRobust) <= EPS && Math.abs(score - best.chance()) <= EPS
+                        && dist < bestDist);
             if (better) {
                 best = new Result(c.shot().yaw(), c.shot().pitch(), c.point()[0], c.point()[1], c.point()[2],
                         c.shot().ticks(), score, top != null ? top : heaviest);
                 bestDist = dist;
+                bestRobust = robust;
             }
         }
         return best;
@@ -129,17 +143,17 @@ public final class Intercept {
         return Math.sqrt(Math.pow(a[0] - b[0], 2) + Math.pow(a[1] - b[1], 2) + Math.pow(a[2] - b[2], 2));
     }
 
-    /** Whether any arrow move segment of the shot crosses the path's inflated box at that segment's tick. */
+    /** Whether any arrow move segment crosses the path's box, inflated by {@code inflate}, at that segment's tick. */
     private static boolean hits(Path p, Shot s, double speed, double sx, double sy, double sz, double[] spawn,
-                                int lead) {
+                                int lead, double inflate) {
         int last = (int) Math.ceil(s.ticks()) + EXTRA_SEGMENTS;
         double[] from = rel(s, speed, sx, sy, sz, 0);
         for (int k = 0; k <= last; k++) {
             double[] to = rel(s, speed, sx, sy, sz, k + 1);
             int i = Math.min(lead + k + 1, p.x().length - 1);
-            double half = WIDTH / 2 + INFLATE;
-            double[] lo = {p.x()[i] - half, p.y()[i] - INFLATE, p.z()[i] - half};
-            double[] hi = {p.x()[i] + half, p.y()[i] + height(p) + INFLATE, p.z()[i] + half};
+            double half = WIDTH / 2 + inflate;
+            double[] lo = {p.x()[i] - half, p.y()[i] - inflate, p.z()[i] - half};
+            double[] hi = {p.x()[i] + half, p.y()[i] + height(p) + inflate, p.z()[i] + half};
             if (crosses(spawn, from, to, lo, hi)) return true;
             from = to;
         }
