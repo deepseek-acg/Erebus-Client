@@ -9,6 +9,7 @@ import dev.erebus.client.module.Module;
 import dev.erebus.client.module.WorldRender;
 import dev.erebus.client.module.combat.bow.ArrowFlight;
 import dev.erebus.client.module.combat.bow.BowAim;
+import dev.erebus.client.module.combat.bow.LaunchTiming;
 import dev.erebus.client.module.combat.bow.Futures;
 import dev.erebus.client.module.combat.bow.Intercept;
 import dev.erebus.client.render.Projection;
@@ -441,7 +442,7 @@ public final class AimAssist extends Module {
             Vec3 d = at.subtract(spawn);
             shot = ArrowFlight.aim(d.x, d.y, d.z, v0, motion.x, motion.y, motion.z);
             if (shot == null) return null;
-            at = aim.add(vel.scale(shot.ticks() + delay)); // the shot leaves `delay` ticks late
+            at = LaunchTiming.straightAim(aim, vel, shot.ticks(), delay); // the shot leaves `delay` ticks late
         }
         lastFlight = (int) Math.round(shot.ticks());
         lastAim = at;
@@ -457,9 +458,8 @@ public final class AimAssist extends Module {
     /** 1 for a drawn bow or loaded crossbow, 2 for a trident being thrown, 0 otherwise. */
     private int projectile() {
         if (!projectiles.get() || mc.player == null) return 0;
-        ItemStack use = mc.player.getUseItem();
-        if (mc.player.isUsingItem() && use.getItem() instanceof BowItem) return 1;
-        if (mc.player.isUsingItem() && use.is(Items.TRIDENT)) return 2;
+        if (usingBow()) return 1;
+        if (usingTrident()) return 2;
         return charged(mc.player.getMainHandItem()) || charged(mc.player.getOffhandItem()) ? 1 : 0;
     }
 
@@ -467,30 +467,27 @@ public final class AimAssist extends Module {
         return s.getItem() instanceof CrossbowItem && CrossbowItem.isCharged(s);
     }
 
-    /**
-     * Ticks from a solve to the shot leaving, beyond the round trip. A bow or trident fires on release: vanilla sends
-     * that packet before this tick's rotation, so the server shoots from the previous tick's, which the frames turned
-     * toward the solve of the tick before.
-     */
-    private static final int RELEASE_LAUNCH_DELAY = 2;
-    /** A crossbow fires by a use packet that carries its own rotation, taken from the previous tick's solve. */
-    private static final int USE_LAUNCH_DELAY = 1;
+    private boolean usingBow() {
+        return mc.player.isUsingItem() && mc.player.getUseItem().getItem() instanceof BowItem;
+    }
 
-    /** The launch delay of the projectile ready to fire, by how it fires (see the constants). */
+    private boolean usingTrident() {
+        return mc.player.isUsingItem() && mc.player.getUseItem().is(Items.TRIDENT);
+    }
+
+    /** The launch delay of the projectile ready to fire, by how it fires (see {@link LaunchTiming}). */
     private int launchDelay() {
-        return mc.player.isUsingItem() && (mc.player.getUseItem().getItem() instanceof BowItem
-                || mc.player.getUseItem().is(Items.TRIDENT)) ? RELEASE_LAUNCH_DELAY : USE_LAUNCH_DELAY;
+        return LaunchTiming.delay(usingBow() || usingTrident());
     }
 
     /** Launch speed of the projectile ready to fire, in blocks per tick, or 0. */
     private double projectileSpeed() {
         if (projectile() == 0) return 0;
-        ItemStack use = mc.player.getUseItem();
-        if (mc.player.isUsingItem() && use.getItem() instanceof BowItem) {
+        if (usingBow()) {
             double p = BowItem.getPowerForTime(mc.player.getTicksUsingItem()) * 3.0;
             return p < 0.3 ? 0 : p;
         }
-        if (mc.player.isUsingItem() && use.is(Items.TRIDENT)) return 2.5;
+        if (usingTrident()) return 2.5;
         return 3.15; // crossbow
     }
 
