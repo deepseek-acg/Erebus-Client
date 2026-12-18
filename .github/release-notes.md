@@ -2,7 +2,7 @@ Erebus for Minecraft **1.21.11** (Fabric).
 
 **Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11. Requires Fabric Loader 0.20+ and Java 21. Open the dashboard with Right Shift.
 
-### Next
+### New in 0.9.61
 - **Block Clutch: Log catches** (new, off, under Troubleshooting). When on, each knock writes what Block Clutch saw and decided to the game log (`logs/latest.log`), one line a tick for a second after the hit: your position, motion, view and keys. When no block could be planned, it also writes the forecast flight and why every candidate block was left out (out of reach, inside your hitbox, a landing on the very edge, too long a fall, the turn too slow). Once a knock it adds your settings, a map of the blocks around you and any entities in the way. A catch that misses on one server only (the misses at walkway crossings in a recent report showed "out of reach" from the first tick of the knock) depends on things a video can't show, such as which blocks the walkway is made of, so turn this on, play until it misses, and send the log. The log has no account or server details beyond your coordinates and nearby blocks.
 - Correction to 0.9.60's notes: Grim keeps its own record of alerts, and on the test server it shows two RotationPlace alerts (levels 1 and 2) during the 0.9.60 tests that never reached the console. The claim of no Grim alerts was wrong. NoCheatPlus showed none.
 
