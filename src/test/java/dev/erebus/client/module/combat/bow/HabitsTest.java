@@ -1,0 +1,75 @@
+package dev.erebus.client.module.combat.bow;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dev.erebus.client.module.combat.bow.InputGuess.Keys;
+import org.junit.jupiter.api.Test;
+
+class HabitsTest {
+    private static Keys strafe(int s) {
+        return new Keys(1, s, false, true, false, false);
+    }
+
+    private static Keys jumping() {
+        return new Keys(1, 0, true, true, false, false);
+    }
+
+    private static final Keys KNOCK = new Keys(0, 0, false, false, false, true);
+
+    @Test
+    void learnsAStrafeRhythm() {
+        Habits h = new Habits(1);
+        for (int i = 0; i < 72; i++) h.add(strafe((i / 6) % 2 == 0 ? 1 : -1), true);
+        assertTrue(h.switchChance(6) > 0.5);
+        assertTrue(h.switchChance(2) < 0.2);
+    }
+
+    @Test
+    void learnsHopping() {
+        Habits h = new Habits(1);
+        for (int i = 0; i < 20; i++) {
+            h.add(jumping(), true);
+            for (int j = 0; j < 8; j++) h.add(strafe(0), false);
+        }
+        assertTrue(h.jumpChance() > 0.3);
+    }
+
+    @Test
+    void priorsWithNoHistory() {
+        Habits h = new Habits(1);
+        assertEquals(0.03, h.jumpChance(), 1e-9);
+        assertEquals(0.02, h.stopChance(), 1e-9);
+        assertEquals(0.1, h.switchChance(5), 1e-9);
+        assertEquals(0, h.heldFor());
+    }
+
+    @Test
+    void knocksAreIgnored() {
+        Habits h = new Habits(1);
+        for (int i = 0; i < 3; i++) h.add(strafe(1), true);
+        h.add(KNOCK, true);
+        for (int i = 0; i < 3; i++) h.add(strafe(1), true);
+        assertEquals(6, h.heldFor());
+        h.add(strafe(-1), true);
+        // one completed hold of 6; had the knock split it, no hold would reach 6 and the prior (0.1) would answer
+        assertTrue(h.switchChance(6) > 0.3);
+    }
+
+    @Test
+    void zeroTrustIsPriorOnly() {
+        Habits h = new Habits(0);
+        for (int i = 0; i < 72; i++) h.add(strafe((i / 6) % 2 == 0 ? 1 : -1), true);
+        assertEquals(0.1, h.switchChance(6), 1e-9);
+    }
+
+    @Test
+    void stopsAreLearned() {
+        Habits h = new Habits(1);
+        for (int i = 0; i < 30; i++) {
+            h.add(strafe(1), true);
+            h.add(new Keys(0, 0, false, false, false, false), true);
+        }
+        assertTrue(h.stopChance() > 0.2);
+    }
+}

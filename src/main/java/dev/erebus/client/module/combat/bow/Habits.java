@@ -1,0 +1,115 @@
+package dev.erebus.client.module.combat.bow;
+
+import dev.erebus.client.module.combat.bow.InputGuess.Keys;
+import java.util.ArrayDeque;
+import java.util.Deque;
+
+/**
+ * What one opponent tends to do with their keys: how long they hold a strafe before reversing, how often they jump
+ * when on the ground and how often they let go and stop. Rates seen so far are blended with fixed priors, so a target
+ * seen for the first time is judged on the priors and not on a couple of ticks.
+ */
+public final class Habits {
+    /** Mean strafe hold in ticks before any history. */
+    private static final double PRIOR_HOLD = 10;
+    private static final double PRIOR_JUMP = 0.03;
+    private static final double PRIOR_STOP = 0.02;
+    /** Completed holds kept; older ones say less about what the target does now. */
+    private static final int MAX_HOLDS = 12;
+    /** Observations at which a learned rate gets half its full say, for jumps and stops. */
+    private static final double RATE_HALF = 15;
+    /** Holds at least as long as asked about at which the learned hazard gets half its full say. */
+    private static final double HAZARD_HALF = 2;
+
+    private final Deque<Integer> holds = new ArrayDeque<>();
+    private double trust;
+    private Keys current = new Keys(0, 0, false, false, false, false);
+    private boolean any;
+    private int heldFor;
+    private int runStrafe;
+    private int runLength;
+    private int groundTicks;
+    private int jumps;
+    private int movingTicks;
+    private int stops;
+
+    /** @param trust 0..1, how far learned rates outweigh the priors */
+    public Habits(double trust) {
+        setTrust(trust);
+    }
+
+    /** Changes the trust live. */
+    public void setTrust(double trust) {
+        this.trust = Math.max(0, Math.min(1, trust));
+    }
+
+    /** Records one tick of keys. A knocked tick says nothing about habits and is skipped whole. */
+    public void add(Keys k, boolean onGround) {
+        if (k.pushed()) return;
+        if (onGround) {
+            groundTicks++;
+            if (k.jump()) jumps++;
+        }
+        if (any && (current.forward() != 0 || current.strafe() != 0)) {
+            movingTicks++;
+            if (k.forward() == 0 && k.strafe() == 0) stops++;
+        }
+        heldFor = any && k.forward() == current.forward() && k.strafe() == current.strafe() ? heldFor + 1 : 1;
+
+        if (k.strafe() == runStrafe) {
+            if (runStrafe != 0) runLength++;
+        } else {
+            if (runStrafe != 0) {
+                holds.addLast(runLength);
+                if (holds.size() > MAX_HOLDS) holds.removeFirst();
+            }
+            runStrafe = k.strafe();
+            runLength = runStrafe != 0 ? 1 : 0;
+        }
+        current = k;
+        any = true;
+    }
+
+    /** Ticks the current forward and strafe keys have been unchanged; 0 before any tick. */
+    public int heldFor() {
+        return heldFor;
+    }
+
+    /** The keys of the latest recorded tick. */
+    public Keys current() {
+        return current;
+    }
+
+    /** Chance the strafe changes on the next tick, given it has been held {@code heldFor} ticks. */
+    public double switchChance(int heldFor) {
+        double prior = 1 / PRIOR_HOLD;
+        int atLeast = 0;
+        int exactly = 0;
+        for (int len : holds) {
+            if (len >= heldFor) atLeast++;
+            if (len == heldFor) exactly++;
+        }
+        if (atLeast == 0) return prior;
+        double weight = trust * atLeast / (atLeast + HAZARD_HALF);
+        return blend(prior, (double) exactly / atLeast, weight);
+    }
+
+    /** Chance of a jump on a tick spent on the ground. */
+    public double jumpChance() {
+        return rate(PRIOR_JUMP, jumps, groundTicks);
+    }
+
+    /** Chance of letting every key go on a tick that follows one with keys held. */
+    public double stopChance() {
+        return rate(PRIOR_STOP, stops, movingTicks);
+    }
+
+    private double rate(double prior, int hits, int seen) {
+        if (seen == 0) return prior;
+        return blend(prior, (double) hits / seen, trust * seen / (seen + RATE_HALF));
+    }
+
+    private static double blend(double prior, double learned, double weight) {
+        return prior * (1 - weight) + learned * weight;
+    }
+}
