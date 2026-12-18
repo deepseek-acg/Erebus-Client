@@ -93,20 +93,25 @@ public final class DeflectMath {
     /**
      * View (yaw, pitch in degrees) closest to {@code desiredDir} whose ray from {@code eye} enters the pick box
      * around {@code fireballAt} within {@code reach}. A direction that already does is returned as is; otherwise
-     * {@code desiredDir} is turned towards the box centre only as far as needed (bisection on a slerp).
+     * {@code desiredDir} is turned towards the box point nearest the eye only as far as needed (bisection on a slerp).
      */
     public static float[] aim(Vec3 eye, Vec3 fireballAt, Vec3 desiredDir, double reach) {
         Vec3 want = desiredDir.normalize();
-        Vec3 toCentre = fireballAt.subtract(eye);
-        if (rayEnters(eye, want, fireballAt, reach) || toCentre.lengthSqr() < EPS) return angles(want);
-        Vec3 centreDir = toCentre.normalize();
+        // The box point nearest the eye: the ray to the centre may enter the box only beyond reach at the edge of it.
+        Vec3 nearest = new Vec3(
+                Math.max(fireballAt.x - PICK_HALF, Math.min(fireballAt.x + PICK_HALF, eye.x)),
+                Math.max(fireballAt.y - PICK_HALF, Math.min(fireballAt.y + PICK_HALF, eye.y)),
+                Math.max(fireballAt.z - PICK_HALF, Math.min(fireballAt.z + PICK_HALF, eye.z)));
+        Vec3 toNearest = nearest.subtract(eye);
+        if (rayEnters(eye, want, fireballAt, reach) || toNearest.lengthSqr() < EPS) return angles(want);
+        Vec3 nearestDir = toNearest.normalize();
         double lo = 0, hi = 1;
         for (int i = 0; i < BISECT_STEPS; i++) {
             double mid = (lo + hi) / 2;
-            if (rayEnters(eye, slerp(want, centreDir, mid), fireballAt, reach)) hi = mid;
+            if (rayEnters(eye, slerp(want, nearestDir, mid), fireballAt, reach)) hi = mid;
             else lo = mid;
         }
-        return angles(slerp(want, centreDir, hi));
+        return angles(slerp(want, nearestDir, hi));
     }
 
     /**

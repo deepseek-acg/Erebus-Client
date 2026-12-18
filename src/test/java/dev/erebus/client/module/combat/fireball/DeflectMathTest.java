@@ -108,6 +108,13 @@ class DeflectMathTest {
     }
 
     @Test
+    void aimReachesBoxAtEdgeOfReach() {
+        Vec3 eye = Vec3.ZERO, fb = new Vec3(4.4, 1.4, 0);
+        float[] yp = DeflectMath.aim(eye, fb, new Vec3(0, 0, 1), 3.0);
+        assertTrue(enters(eye, dir(yp), fb, 3.0));
+    }
+
+    @Test
     void desiredFallsBack() {
         Vec3 at = new Vec3(0, 2, 5);
         Vec3 toThrower = DeflectMath.desiredDirection(at, new Vec3(0, 0, -1), new Vec3(0, 2, 15));
