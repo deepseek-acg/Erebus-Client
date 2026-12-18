@@ -762,4 +762,31 @@ class BridgeMathTest {
         at = BridgeMath.nearestOnFace(0.5, 0.5, 3, 1, 0, 0, 0, 0, 0, 3, 0.2);
         assertEquals(1.0, at[2], 1e-9);
     }
+
+    /**
+     * A walk off a block with a floor exactly Min fall below is a fall of Min fall all the way down: the fall so far
+     * (the game's fallDistance) plus the rest of the forecast must not drop under it by rounding, and the bridge
+     * guard must count a floor at exactly that depth. On the rig the catch called such a fall safe one tick into it,
+     * and the bridge guard let the player walk off the end of the new run.
+     */
+    @Test
+    void aFallOfExactlyMinFallStaysOne() {
+        Blocks w = new Blocks().add(0, 57, 0); // the floor's top at 58: six below a player standing at 64
+        // the first air tick off the block at 64: 0.0784 down already, counted in fallDistance
+        double y = 64 - 0.0784000015258789;
+        BridgeMath.Body b = new BridgeMath.Body(0.5, y, 0.5, 0, -0.1552, 0, G, HW, BridgeMath.HEIGHT, EYE,
+                64 - y, false, BridgeMath.AIR_DRAG, 0, 0);
+        BridgeMath.Flight f = BridgeMath.fly(b, w, List.of(), 60);
+        assertTrue(f.lands());
+        assertEquals(6, f.fall(), 1e-6);
+        assertTrue(BridgeMath.fallsFar(f.fall(), 6));
+        assertTrue(BridgeMath.fallsFar(6 - 1e-9, 6));
+        assertFalse(BridgeMath.fallsFar(5.9, 6));
+        // the edge test is vanilla's, where a floor at exactly the depth holds you: the bridge guard asks it for Min
+        // fall less the slack, so that the same floor is a drop to keep off
+        assertFalse(Edges.drops(58, 64, 6));
+        assertTrue(Edges.drops(58, 64, 6 - BridgeMath.FALL_SLACK));
+        assertTrue(Edges.drops(Double.NEGATIVE_INFINITY, 64, 6));
+        assertFalse(Edges.drops(58.5, 64, 6 - BridgeMath.FALL_SLACK));
+    }
 }

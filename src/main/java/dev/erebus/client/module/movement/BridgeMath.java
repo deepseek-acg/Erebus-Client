@@ -34,8 +34,19 @@ public final class BridgeMath {
     public static final double DRAG = 0.98;
     /** Horizontal drag in the air (0.91F). */
     public static final double AIR_DRAG = 0.91;
+    /**
+     * Rounding room for a fall measured against Min fall. The game's fall distance and the forecast's rest of the
+     * fall are summed from many small moves, and a drop of exactly Min fall came out a hair short of it: the catch let
+     * such a fall go one tick into it, and then picked it up again on the next, while the player fell.
+     */
+    public static final double FALL_SLACK = 1.0E-3;
     /** The faces of a cube, in the order of the game's {@code Direction}: down, up, north, south, west, east. */
     public static final int[][] FACES = {{0, -1, 0}, {0, 1, 0}, {0, 0, -1}, {0, 0, 1}, {-1, 0, 0}, {1, 0, 0}};
+
+    /** Whether a fall of this many blocks is one of at least {@code min}: within {@link #FALL_SLACK} of it counts. */
+    public static boolean fallsFar(double fall, double min) {
+        return fall >= min - FALL_SLACK;
+    }
 
     /** The world as the planner needs it. */
     public interface World {

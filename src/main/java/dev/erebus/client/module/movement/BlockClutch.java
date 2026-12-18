@@ -223,6 +223,8 @@ public final class BlockClutch extends Module {
     private int loggedKnock = -1;
     /** Ticks after a knock the catch log follows it for, tick by tick. */
     private static final int TRACE_TICKS = 20;
+    /** The tick the last catch finished on: the log follows the ticks after it, where the bridge guard takes over. */
+    private int caughtAt = -1000;
     /** This tick's answers about cells, for the planner's many questions about the same few. */
     private final Long2ByteOpenHashMap cells = new Long2ByteOpenHashMap();
 
@@ -816,7 +818,8 @@ public final class BlockClutch extends Module {
     private boolean safe(BridgeMath.Flight f, BridgeMath.Body body, BridgeMath.World world, boolean own) {
         if (!f.lands() || f.at(f.land())[1] < mc.level.getMinY()) return false;
         if (own && !ownFalls.is("Void and drops")) return true;
-        return f.fall() < minFall.get() && (f.land() <= 1 || BridgeMath.holds(f, body, world, java.util.List.of()));
+        return !BridgeMath.fallsFar(f.fall(), minFall.get())
+                && (f.land() <= 1 || BridgeMath.holds(f, body, world, java.util.List.of()));
     }
 
     /**
@@ -1013,15 +1016,16 @@ public final class BlockClutch extends Module {
      * away but only a few degrees of turn. A plan timed on a faster turn than the real one has every block late, and a
      * far catch falls behind it.
      */
-    /** Whether the catch log follows this tick: in the first ticks after a knock, or during a catch. */
+    /** Whether the catch log follows this tick: in the first ticks after a knock or a catch, and during a catch. */
     private boolean tracing(LocalPlayer p) {
         int since = p.tickCount - knockAt;
-        return active || knocked && since >= 0 && since <= TRACE_TICKS;
+        int after = p.tickCount - caughtAt;
+        return active || knocked && since >= 0 && since <= TRACE_TICKS || after >= 0 && after <= TRACE_TICKS;
     }
 
     /**
-     * One line of the catch log a tick, after a knock and during a catch: what the catch is doing and where the player
-     * is, so a miss can be followed from the knock on.
+     * One line of the catch log a tick, after a knock, during a catch and after it: what the catch and the bridge guard
+     * are doing and where the player is, so a miss can be followed from the knock on.
      */
     private void trace() {
         LocalPlayer p = mc.player;
@@ -1029,11 +1033,11 @@ public final class BlockClutch extends Module {
         Vec3 v = p.getDeltaMovement();
         LOG.info(String.format(Locale.ROOT, "Block Clutch log: +%d why=%s active=%b placed=%d ground=%b "
                         + "pos=(%.3f %.3f %.3f) v=(%.4f %.4f %.4f) yaw=%.1f pitch=%.1f keys=%d/%d jump=%b sneak=%b "
-                        + "hands=%s",
+                        + "sprint=%b guard=%b/%b hands=%s",
                 p.tickCount - knockAt, why, active, placed, p.onGround(), p.getX(), p.getY(), p.getZ(), v.x, v.y, v.z,
                 p.getYRot(), p.getXRot(), (int) pressed(mc.options.keyUp, mc.options.keyDown),
                 (int) pressed(mc.options.keyLeft, mc.options.keyRight), mc.options.keyJump.isDown(), p.isShiftKeyDown(),
-                InputLock.holderName()));
+                p.isSprinting(), guarding, guardOn(p), InputLock.holderName()));
     }
 
     /**
@@ -1181,12 +1185,15 @@ public final class BlockClutch extends Module {
                 || !p.onGround() || mc.options.keyJump.isDown() || !steady(p) || InputSim.sneakHeldPhysically()) {
             return false;
         }
+        // a drop of exactly Min fall is one to keep off, as it is one to catch (BridgeMath.fallsFar): the edge test
+        // alone lets a floor at exactly the depth hold you, and the guard let a sprint off the end of a new run
+        double depth = minFall.get() - BridgeMath.FALL_SLACK;
         double[] step = Edges.step(p);
-        if (Edges.leaves(p, step[0], step[1], minFall.get())) return true;
+        if (Edges.leaves(p, step[0], step[1], depth)) return true;
         // while the view is held or being caught up with, also the step the way the screen looks: the player's yaw is
         // turning under the translated keys, and a step forecast from it alone walked off the end of a new run
         double[] seen = Edges.stepOnScreen(p);
-        return seen != null && Edges.leaves(p, seen[0], seen[1], minFall.get());
+        return seen != null && Edges.leaves(p, seen[0], seen[1], depth);
     }
 
     /** Whether the bridge guard keeps the edge here: Auto Bridge hands a crouch it is giving up over to it. */
@@ -1247,7 +1254,7 @@ public final class BlockClutch extends Module {
      * fall of Min fall, when that is what a fall of your own is caught for. */
     private boolean dangerous(BridgeMath.Flight f) {
         if (!f.lands() || f.at(f.land())[1] < mc.level.getMinY()) return true;
-        return ownFalls.is("Void and drops") && f.fall() >= minFall.get();
+        return ownFalls.is("Void and drops") && BridgeMath.fallsFar(f.fall(), minFall.get());
     }
 
     /**
@@ -1540,6 +1547,7 @@ public final class BlockClutch extends Module {
         }
         InputLock.release(this);
         if (caught) {
+            if (mc.player != null) caughtAt = mc.player.tickCount;
             clearKnock(); // a catch is one save: the next needs another knock
             if (placed > 0 && bridgeGuard.is("After catches") && guardFor.get() > 0 && mc.player != null) {
                 guardUntil = mc.player.tickCount + (int) Math.round(guardFor.get() * 20);
