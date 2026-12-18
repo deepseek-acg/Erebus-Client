@@ -78,6 +78,33 @@ class BridgeMathTest {
         return new BridgeMath.Body(0.5, 64, 0.5, vx, vy, vz, G, HW, BridgeMath.HEIGHT, EYE, 0, true, 0.6 * 0.91, 0, 0);
     }
 
+    /**
+     * The counts behind Block Clutch's catch log: a plan that is found counts the runs that passed, one with too
+     * short a reach counts the blocks that were clear of the hitbox but out of reach, and one whose turn leaves every
+     * face out says so. Counting changes nothing about the plan.
+     */
+    @Test
+    void statsSayWhyNoRunWasPlanned() {
+        Blocks w = bridge();
+        BridgeMath.Body b = hit(0, 0.4, 0.7);
+        BridgeMath.Stats ok = new BridgeMath.Stats();
+        BridgeMath.Plan p = BridgeMath.plan(b, w, NOW, 5, 1.5, REACH, 40, 200, false, Double.NaN, ok);
+        assertNotNull(p);
+        assertEquals(BridgeMath.plan(b, w, NOW, 5, 1.5, REACH, 40, 200, false, Double.NaN).steps(), p.steps());
+        assertTrue(ok.cells > 0 && ok.runs > 0 && ok.timed > 0, ok.toString());
+        assertEquals(0, ok.minTurn);
+
+        BridgeMath.Stats near = new BridgeMath.Stats();
+        assertNull(BridgeMath.plan(b, w, NOW, 5, 1.5, 0.5, 40, 200, false, Double.NaN, near));
+        assertTrue(near.reach > 0, near.toString());
+        assertEquals(0, near.timed);
+
+        BridgeMath.Stats blind = new BridgeMath.Stats();
+        assertNull(BridgeMath.plan(b, w, (x, y, z, f) -> -1, 5, 1.5, REACH, 40, 200, false, Double.NaN, blind));
+        assertTrue(blind.turnOut > 0, blind.toString());
+        assertEquals(-1, blind.minTurn);
+    }
+
     /** In the air the flight is Auto Clutch's, and over nothing it never lands. */
     @Test
     void flightMatchesTheClutchForecast() {
