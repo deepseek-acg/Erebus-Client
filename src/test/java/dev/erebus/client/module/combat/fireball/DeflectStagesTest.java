@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.erebus.client.module.combat.fireball.DeflectStages.Stage;
 import dev.erebus.client.module.combat.fireball.DeflectStages.Step;
 import dev.erebus.client.module.combat.fireball.DeflectStages.Tick;
+import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 
 class DeflectStagesTest {
@@ -96,6 +97,31 @@ class DeflectStagesTest {
         assertTrue(DeflectStages.turnNeeded(new DeflectMath.Window(0, 1), 180, 600));
         // never in reach within the forecast: nothing to click, so no turn
         assertFalse(DeflectStages.turnNeeded(null, 0, 600));
+    }
+
+    @Test
+    void aimLeadsTwoTicks() {
+        // in reach from now on: aim for the click two ticks away, where the view asked for now is used
+        assertEquals(2, DeflectStages.aimTick(new DeflectMath.Window(0, 5)));
+        assertEquals(2, DeflectStages.aimTick(new DeflectMath.Window(1, 5)));
+        // not in reach yet: where it comes into reach
+        assertEquals(6, DeflectStages.aimTick(new DeflectMath.Window(6, 9)));
+        // never past the last tick it can be hit
+        assertEquals(1, DeflectStages.aimTick(new DeflectMath.Window(0, 1)));
+        assertEquals(0, DeflectStages.aimTick(new DeflectMath.Window(0, 0)));
+    }
+
+    @Test
+    void ownFireballIgnoredUntilTurnedBack() {
+        Vec3 out = new Vec3(0, -0.5, 1);
+        // your fireball jump or throw, still on its way out (speeding up, curving a little)
+        assertTrue(DeflectStages.ignoreOwn(true, out, new Vec3(0.3, -0.6, 1.4)));
+        // nothing seen of its motion yet: still yours, left alone
+        assertTrue(DeflectStages.ignoreOwn(true, null, out));
+        // an opponent hit it back at you: more than 90 degrees round, so it counts
+        assertFalse(DeflectStages.ignoreOwn(true, out, new Vec3(0.2, 0.1, -1)));
+        // someone else's fireball always counts
+        assertFalse(DeflectStages.ignoreOwn(false, out, out));
     }
 
     @Test

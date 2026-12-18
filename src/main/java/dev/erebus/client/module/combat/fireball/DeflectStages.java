@@ -1,5 +1,7 @@
 package dev.erebus.client.module.combat.fireball;
 
+import net.minecraft.world.phys.Vec3;
+
 /**
  * The fireball deflect's stage machine, as pure logic: {@code IDLE → TURN → HIT → BACK → IDLE}. Each client tick the
  * module reads the game into a {@link Tick} and applies the {@link Step} it gets back: the next stage, whether to
@@ -18,6 +20,8 @@ public final class DeflectStages {
     static final int HIT_TICKS = 3;
     /** Ticks a turn is started early on top of what the slowest turn speed needs: the camera eases in at the end. */
     static final int TURN_MARGIN_TICKS = 2;
+    /** Ticks from asking MouseSim for a view to the click the server applies that view to. */
+    static final int AIM_LEAD_TICKS = 2;
     private static final double TICKS_PER_SECOND = 20;
 
     public enum Stage { IDLE, TURN, HIT, BACK }
@@ -82,6 +86,27 @@ public final class DeflectStages {
         if (w.first() <= 0) return true;
         double ticks = turnDegrees / Math.max(1e-3, minTurnSpeed / TICKS_PER_SECOND) + TURN_MARGIN_TICKS;
         return w.first() <= ticks;
+    }
+
+    /**
+     * Forecast tick to aim at so the view lines up when it is used. The camera turns in the frames after a tick, the
+     * view is sent at the end of the next tick, and the server applies it to the click of the tick after that: an aim
+     * asked for now serves the click two ticks on. Before reach, aim where the fireball comes into reach; never past
+     * the last tick it can be hit.
+     */
+    public static int aimTick(DeflectMath.Window w) {
+        return Math.max(w.first(), Math.min(AIM_LEAD_TICKS, w.last()));
+    }
+
+    /**
+     * Whether to leave a fireball alone because it is your own on its way out (a fireball jump, a throw at a block,
+     * a wind charge launch). It counts once its velocity has turned more than 90 degrees from the first one seen for
+     * it: an opponent hit it back. The owner alone can't tell, as the client keeps you as owner after that hit. With
+     * no first velocity yet there is nothing to show it turned, so it is still left alone.
+     */
+    public static boolean ignoreOwn(boolean ownedByYou, Vec3 firstVel, Vec3 vel) {
+        if (!ownedByYou) return false;
+        return firstVel == null || vel.dot(firstVel) >= 0;
     }
 
     /**

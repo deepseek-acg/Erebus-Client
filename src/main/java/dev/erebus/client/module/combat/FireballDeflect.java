@@ -14,6 +14,7 @@ import dev.erebus.client.module.render.Freecam;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.NumberSetting;
 import dev.erebus.client.setting.RangeSetting;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -64,12 +65,14 @@ public final class FireballDeflect extends Module {
     private Stage stage = Stage.IDLE;
     private int ticks;
     private int stageTick;
-    private Object level;
+    private ClientLevel level;
     private final Map<Integer, Track> tracks = new HashMap<>();
     /** The fireball being handled, -1 for none. */
     private int targetId = -1;
     /** The clicked fireball's velocity when the click went out: a turn of more than 90 degrees from it is the hit. */
     private Vec3 clickVel;
+    /** Whether the clicked fireball already counted you as its owner at the click, so the owner tells nothing. */
+    private boolean clickOwned;
     /** The view sent with the end of the previous tick: the server applies a click with this rotation. */
     private float sentYaw;
     private float sentPitch;
@@ -88,6 +91,9 @@ public final class FireballDeflect extends Module {
         AbstractHurtingProjectile entity;
         Vec3 last;
         int seenTick;
+        /** The first velocity seen for it: your own fireball counts only once it has turned round from this. */
+        Vec3 firstVel;
+        boolean turnedBack;
         final ArrayDeque<Vec3> vels = new ArrayDeque<>();
     }
 
@@ -219,6 +225,7 @@ public final class FireballDeflect extends Module {
                 s = new DeflectStages.Step(Stage.BACK, false, true);
             } else if (stage == Stage.TURN) {
                 clickVel = target.vel();
+                clickOwned = target.entity().getOwner() == mc.player;
             }
         }
         if (s.next() == Stage.TURN || s.next() == Stage.HIT) aimFor(target);
@@ -253,6 +260,7 @@ public final class FireballDeflect extends Module {
             for (Seen s : seen) if (s.entity().getId() == targetId) return s;
             return null;
         }
+        // only threats that come into reach count: one that never does can't be clicked, so it is no reason to turn
         List<Seen> reachable = new ArrayList<>();
         List<DeflectMath.Threat> threats = new ArrayList<>();
         for (Seen s : seen) {
@@ -273,15 +281,10 @@ public final class FireballDeflect extends Module {
         return null;
     }
 
-    /**
-     * Keeps the camera on the line: onto where the fireball will be when it comes into reach, or once in reach onto
-     * where it will be next tick, since a view settled this tick is the one the server uses for next tick's click.
-     */
+    /** Keeps the camera on the line, aimed at where the fireball will be when the view now asked for is used. */
     private void aimFor(Seen target) {
         if (target == null || target.window() == null) return;
-        DeflectMath.Window w = target.window();
-        int at = w.first() > 0 ? w.first() : Math.min(1, w.last());
-        float[] view = aimAt(target, at);
+        float[] view = aimAt(target, DeflectStages.aimTick(target.window()));
         MouseSim.aim(view[0], view[1], profile(), true);
     }
 
@@ -346,6 +349,10 @@ public final class FireballDeflect extends Module {
             tr.entity = e;
             tr.last = pos;
             tr.seenTick = ticks;
+            if (tr.firstVel == null) {
+                Vec3 v = velocity(tr);
+                if (v.lengthSqr() > 1e-8) tr.firstVel = v;
+            }
         }
         tracks.values().removeIf(tr -> tr.seenTick != ticks); // removed, exploded, or out of range
     }
@@ -359,6 +366,11 @@ public final class FireballDeflect extends Module {
         for (Track tr : tracks.values()) {
             Vec3 vel = velocity(tr);
             if (vel.lengthSqr() < 1e-8) continue;
+            // your own fireball jump or throw is not an incoming fireball, until an opponent sends it back at you;
+            // the client keeps you as its owner then, so its turn round is what tells
+            boolean own = tr.entity.getOwner() == mc.player;
+            if (!tr.turnedBack && DeflectStages.ignoreOwn(own, tr.firstVel, vel)) continue;
+            if (own) tr.turnedBack = true; // once sent back it stays a fireball coming at you, whichever way it turns
             FireballFlight.Model model = FireballFlight.fit(new ArrayList<>(tr.vels));
             Vec3[] path = FireballFlight.forecast(tr.last, vel, model, lookahead.intValue());
             DeflectMath.Threat threat = DeflectMath.threat(path, mc.player.getBoundingBox(),
@@ -376,14 +388,15 @@ public final class FireballDeflect extends Module {
 
     /**
      * The first block the forecast runs into. The game tests blocks from the fireball's feet along its move, and on
-     * a hit explodes where it stands, before that move: that place and the tick it happens on.
+     * a hit first moves it to the hit point and explodes there: that place (feet coordinates, as the game's position)
+     * and the tick it happens on.
      */
     private DeflectMath.BlockHit firstBlockHit(Vec3[] path, Entity fireball) {
         for (int i = 0; i + 1 < path.length; i++) {
             Vec3 from = path[i].subtract(0, HALF_SIZE, 0), to = path[i + 1].subtract(0, HALF_SIZE, 0);
             HitResult r = mc.level.clip(new ClipContext(from, to, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE,
                     fireball));
-            if (r.getType() != HitResult.Type.MISS) return new DeflectMath.BlockHit(i + 1, from);
+            if (r.getType() != HitResult.Type.MISS) return new DeflectMath.BlockHit(i + 1, r.getLocation());
         }
         return null;
     }
@@ -397,7 +410,7 @@ public final class FireballDeflect extends Module {
         if (stage != Stage.HIT || clickVel == null) return false;
         Track tr = tracks.get(targetId);
         if (tr == null) return false;
-        return velocity(tr).dot(clickVel) < 0 || tr.entity.getOwner() == mc.player;
+        return velocity(tr).dot(clickVel) < 0 || (!clickOwned && tr.entity.getOwner() == mc.player);
     }
 
     /** The view that both picks the fireball at its forecast tick {@code at} and sends it back. */
@@ -426,6 +439,7 @@ public final class FireballDeflect extends Module {
         if (mc.screen != null || !mc.mouseHandler.isMouseGrabbed()) return "screen open";
         if (Freecam.active() != null) return "freecam";
         if (BlockClutch.catching() || InputLock.heldByOther(this)) return "hands busy";
+        if (mc.options.keyAttack.isUnbound()) return "attack key unbound"; // no click could go out: keep the camera
         return null;
     }
 
