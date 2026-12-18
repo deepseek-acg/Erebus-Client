@@ -93,10 +93,12 @@ public final class Futures {
         int jumpAt = meanTick(h.jumpChance(), ticks);
         Path jump = simulate("jump", now, yaw, keys, new Story(-1, Habits.NO_REVERSAL, jumpAt, -1, -1, null),
                 floor, ticks);
-        double jumpW = jump == null ? 0 : keepShare * (1 - Math.pow(1 - h.jumpChance(), ticks));
-        // stop, start and jump are carved out of what "keep" would have had, so each stays one story
+        // stop or start comes first and the jump is taken from what is left: carving both out of keep as if they
+        // were exclusive drove the stand-still path to 0 on long horizons, where their chances add up past 1
+        double rest = keepShare - eventW;
+        double jumpW = jump == null ? 0 : rest * (1 - Math.pow(1 - h.jumpChance(), ticks));
         out.add(simulate("keep", now, yaw, keys, Story.KEEP, floor, ticks));
-        raw.add(Math.max(keepShare - eventW - jumpW, 0));
+        raw.add(Math.max(rest - jumpW, 0));
         for (Bucket b : events) {
             Story story = moving ? new Story(-1, Habits.NO_REVERSAL, -1, b.tick(), -1, null)
                     : new Story(-1, Habits.NO_REVERSAL, -1, -1, b.tick(), later);
@@ -204,7 +206,9 @@ public final class Futures {
             zs[t + 1] = s.z();
         }
         if (jumpAt >= 0 && !jumped) return null;
-        return new Path(kind, 0, xs, ys, zs, keys.sneak());
+        // a start path's body ends up walking with the keys it walked with before, and its hitbox with them
+        boolean sneaking = story.startAt() >= 0 ? story.later().sneak() : keys.sneak();
+        return new Path(kind, 0, xs, ys, zs, sneaking);
     }
 
     /** The keys' push on ordinary ground. Yaw 0 faces +z, 90 faces -x; A (strafe +1) pushes (cos yaw, sin yaw). */

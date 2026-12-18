@@ -285,4 +285,69 @@ class FuturesTest {
             assertTrue(all(Futures.roll(STAND, 0, habits, FLAT, 16), "start@").isEmpty());
         }
     }
+
+    @Test
+    void standStillKeepsWeightOnLongHorizons() {
+        // trust 0 answers every rate with its prior: start 0.05, jump 0.03; one step makes the target a mover
+        Habits h = new Habits(0);
+        h.add(strafe(1), true);
+        h.add(strafe(0), true);
+        int ticks = 30;
+        List<Path> paths = Futures.roll(STAND, 0, h, FLAT, ticks);
+        double keep = of(paths, "keep").weight();
+        double start = 0;
+        for (Path p : all(paths, "start@")) start += p.weight();
+        // a standing target has no switch paths, so everything is a share of keepShare, which cancels: the stand-still
+        // story is "no start in 30 ticks" (0.95^30) and then "no jump either" (0.97^30), so keep = 0.95^30 * 0.97^30
+        // (about 0.086, never the 0 that carving both out of keep gave) and start/keep = (1 - 0.95^30) / 0.95^30
+        // divided by the jump factor 0.97^30
+        double noStart = Math.pow(0.95, ticks), noJump = Math.pow(0.97, ticks);
+        assertEquals(noStart * noJump, keep, 1e-9);
+        assertTrue(keep > 0.05, "keep " + keep);
+        assertEquals((1 - noStart) / noStart / noJump, start / keep, 1e-9);
+    }
+
+    @Test
+    void startPathSneaksAsItWalkedBefore() {
+        Habits h = new Habits(1);
+        for (int i = 0; i < 5; i++) h.add(new Keys(0, 1, false, false, true, false), true);
+        for (int i = 0; i < 3; i++) h.add(strafe(0), true);
+        List<Path> paths = Futures.roll(STAND, 0, h, FLAT, 16);
+        assertFalse(all(paths, "start@").isEmpty());
+        for (Path p : all(paths, "start@")) assertTrue(p.sneaking(), p.kind());
+        assertFalse(of(paths, "keep").sneaking());
+    }
+
+    @Test
+    void liveHorizonStrafer() {
+        // a 10-tick horizon is the live case at 15 blocks: one-tick first bucket, so switch@0 can appear
+        Habits h = rhythm(2);
+        int ticks = 10;
+        List<Path> paths = Futures.roll(STAND, 0, h, FLAT, ticks);
+        List<Path> sw = all(paths, "switch@");
+        assertEquals(6, sw.size());
+        for (int i = 1; i < sw.size(); i++) assertTrue(tick(sw.get(i)) > tick(sw.get(i - 1)), sw.toString());
+        assertEquals(3, all(paths, "stop@").size());
+        double sum = 0;
+        for (Path p : paths) sum += p.weight();
+        assertEquals(1, sum, 1e-9);
+        // the raw masses add to 1, so a weight is its raw mass: switch@0 holds only the chance of reversing next tick
+        for (Path p : sw) {
+            if (tick(p) == 0) assertEquals(h.switchChance(h.heldFor()), p.weight(), 1e-9);
+        }
+        // held 2 of a 6-tick rhythm: the likeliest reversal is 4 ticks out
+        Path top = sw.stream().max((a, b) -> Double.compare(a.weight(), b.weight())).orElseThrow();
+        assertEquals(4, tick(top), 1, top.kind());
+    }
+
+    @Test
+    void elevenPathsAtMost() {
+        List<Path> paths = Futures.roll(STAND, 0, rhythm(2), FLAT, 30);
+        assertEquals(11, paths.size());
+        assertEquals(6, all(paths, "switch@").size());
+        assertEquals(3, all(paths, "stop@").size());
+        assertEquals(1, all(paths, "keep").size());
+        assertEquals(1, all(paths, "jump").size());
+        assertEquals(11, paths.stream().map(Path::kind).distinct().count());
+    }
 }
