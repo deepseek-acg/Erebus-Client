@@ -83,6 +83,16 @@ class InterceptTest {
     }
 
     @Test
+    void launchDelayMovesTheAimByTwoTicksOfWalking() {
+        List<Path> paths = List.of(path("a", 1, 0, 0.2, 20));
+        Result now = solve(paths, BowAim.lead(0, 0, 0), OPEN);
+        Result late = solve(paths, BowAim.lead(0, 0, 2), OPEN);
+        assertNotNull(now);
+        assertNotNull(late);
+        assertEquals(now.aimX() + 2 * 0.2, late.aimX(), 0.05);
+    }
+
+    @Test
     void likeliestPathIsKeptClearOfTheEdge() {
         Path main = path("a", 0.6, 0, 0, 15);
         Result r = solve(List.of(main, path("b", 0.2, 0.9, 0, 15), path("c", 0.2, 0.9, 0, 15)), 0, OPEN);

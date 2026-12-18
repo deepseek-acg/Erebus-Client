@@ -58,6 +58,7 @@ public final class BowAim {
         int seen;
         int solvedAt = Integer.MIN_VALUE;
         double solvedSpeed;
+        int solvedDelay;
         Intercept.Result result;
         List<Futures.Path> paths = List.of();
 
@@ -122,17 +123,21 @@ public final class BowAim {
     /**
      * The shot at {@code t} from a shooter whose eye is at {@code eye}, launching at {@code speed} blocks a tick while
      * moving by {@code shooterMotion} a tick (y only when airborne, as the caller passes it). Cached for the client
-     * tick and target, since the inputs only change per tick. Null when {@code t} has not been tracked long enough
+     * tick and target, since the inputs only change per tick. {@code launchDelay} is the ticks from this solve to the
+     * shot leaving, beyond the round trip: a release is sent before the tick's rotation, so the server shoots from the
+     * previous tick's rotation (2 ticks), while a use packet carries its own rotation (1 tick); it is added to the
+     * lead. Null when {@code t} has not been tracked long enough
      * (under 3 samples) or no candidate aim is reachable.
      */
-    public Intercept.Result solve(LivingEntity t, Vec3 eye, double speed, Vec3 shooterMotion) {
+    public Intercept.Result solve(LivingEntity t, Vec3 eye, double speed, Vec3 shooterMotion,
+                                  int launchDelay) {
         Tracked tr = tracked.get(t.getId());
         if (tr == null || tr.track.entity() != t || tr.motion.size() < MIN_SAMPLES) return null;
-        if (tr.solvedAt == now && tr.solvedSpeed == speed) return tr.result;
+        if (tr.solvedAt == now && tr.solvedSpeed == speed && tr.solvedDelay == launchDelay) return tr.result;
         Sample c = tr.motion.get(0), b = tr.motion.get(1);
         // the newest sample may be a tick old while the next position is on its way: it is where the paths start, so
         // that tick is lead like the round trip
-        int lead = (int) Math.round(latency.rtt()) + (now - c.tick());
+        int lead = lead((int) Math.round(latency.rtt()), now - c.tick(), launchDelay);
         double sx = eye.x, sy = eye.y - SPAWN_DROP, sz = eye.z;
         double dist = Math.sqrt(Math.pow(c.x() - sx, 2) + Math.pow(c.y() - sy, 2) + Math.pow(c.z() - sz, 2));
         int flight = (int) Math.ceil(dist / speed) + FLIGHT_SLACK;
@@ -144,9 +149,15 @@ public final class BowAim {
                 shooterMotion.z, lead, (from, to) -> blocked(lv, from, to));
         tr.solvedAt = now;
         tr.solvedSpeed = speed;
+        tr.solvedDelay = launchDelay;
         tr.result = r;
         tr.paths = paths;
         return r;
+    }
+
+    /** Ticks the target moves before the shot arrives, apart from the flight: round trip, sample age, launch delay. */
+    static int lead(int rtt, int sampleAge, int launchDelay) {
+        return rtt + sampleAge + launchDelay;
     }
 
     /** The futures of the last solve for {@code t}, for drawing; empty when there was none. */

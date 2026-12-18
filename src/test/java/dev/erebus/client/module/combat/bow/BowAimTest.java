@@ -136,4 +136,10 @@ class BowAimTest {
         // one jump in two ground ticks, against the 0.03 prior
         assertEquals(0.03 * (1 - 2.0 / 17) + 0.5 * (2.0 / 17), h.jumpChance(), 1e-12);
     }
+
+    @Test
+    void launchDelayLeadsAsLongAsTheRoundTrip() {
+        assertEquals(BowAim.lead(4, 1, 0) + 2, BowAim.lead(4, 1, 2));
+        assertEquals(7, BowAim.lead(4, 1, 2));
+    }
 }

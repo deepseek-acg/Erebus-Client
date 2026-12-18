@@ -414,14 +414,14 @@ public final class AimAssist extends Module {
             Vec3 motion = shooterMotion();
             // the tick's eye, not this frame's: the solve is cached for the tick, and the arrow leaves from a tick
             // position anyway
-            Intercept.Result r = bow.solve(t, mc.player.getEyePosition(), v0, motion);
+            Intercept.Result r = bow.solve(t, mc.player.getEyePosition(), v0, motion, launchDelay());
             if (r != null) {
                 lastPredicted = true;
                 lastFlight = (int) Math.round(r.ticks());
                 lastAim = new Vec3(r.aimX(), r.aimY(), r.aimZ());
                 return new float[]{(float) r.yaw(), (float) r.pitch()};
             }
-            return straightLead(eye, aim, t, v0, motion);
+            return straightLead(eye, aim, t, v0, motion, launchDelay());
         }
         lastAim = aim;
         return AimPull.rotation(eye, aim);
@@ -431,7 +431,8 @@ public final class AimAssist extends Module {
      * The shot that meets {@code aim} moved on by the target's last horizontal tick of movement for the flight time:
      * for a target the prediction knows too little about yet, so a fresh one is still led. Null if out of reach.
      */
-    private float[] straightLead(Vec3 eye, Vec3 aim, LivingEntity t, double v0, Vec3 motion) {
+    private float[] straightLead(Vec3 eye, Vec3 aim, LivingEntity t, double v0, Vec3 motion,
+                               int delay) {
         Vec3 vel = new Vec3(t.getX() - t.xo, 0, t.getZ() - t.zo);
         Vec3 spawn = eye.subtract(0, 0.1, 0); // the arrow leaves 0.1 below the eye
         Vec3 at = aim;
@@ -440,7 +441,7 @@ public final class AimAssist extends Module {
             Vec3 d = at.subtract(spawn);
             shot = ArrowFlight.aim(d.x, d.y, d.z, v0, motion.x, motion.y, motion.z);
             if (shot == null) return null;
-            at = aim.add(vel.scale(shot.ticks()));
+            at = aim.add(vel.scale(shot.ticks() + delay)); // the shot leaves `delay` ticks late
         }
         lastFlight = (int) Math.round(shot.ticks());
         lastAim = at;
@@ -464,6 +465,21 @@ public final class AimAssist extends Module {
 
     private static boolean charged(ItemStack s) {
         return s.getItem() instanceof CrossbowItem && CrossbowItem.isCharged(s);
+    }
+
+    /**
+     * Ticks from a solve to the shot leaving, beyond the round trip. A bow or trident fires on release: vanilla sends
+     * that packet before this tick's rotation, so the server shoots from the previous tick's, which the frames turned
+     * toward the solve of the tick before.
+     */
+    private static final int RELEASE_LAUNCH_DELAY = 2;
+    /** A crossbow fires by a use packet that carries its own rotation, taken from the previous tick's solve. */
+    private static final int USE_LAUNCH_DELAY = 1;
+
+    /** The launch delay of the projectile ready to fire, by how it fires (see the constants). */
+    private int launchDelay() {
+        return mc.player.isUsingItem() && (mc.player.getUseItem().getItem() instanceof BowItem
+                || mc.player.getUseItem().is(Items.TRIDENT)) ? RELEASE_LAUNCH_DELAY : USE_LAUNCH_DELAY;
     }
 
     /** Launch speed of the projectile ready to fire, in blocks per tick, or 0. */
