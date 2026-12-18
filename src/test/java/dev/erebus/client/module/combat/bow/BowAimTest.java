@@ -1,6 +1,8 @@
 package dev.erebus.client.module.combat.bow;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.erebus.client.module.combat.bow.MotionTrack.Sample;
 import dev.erebus.client.module.combat.crystal.FlightModel;
@@ -27,6 +29,36 @@ class BowAimTest {
         assertEquals(real.x(), guessed.x(), 1e-9);
         assertEquals(real.y(), guessed.y(), 1e-9);
         assertEquals(real.z(), guessed.z(), 1e-9);
+    }
+
+    private static Sample hurt(int tick, double x, int hurtTime) {
+        return new Sample(tick, x, 0, 0, true, 0f, false, false, hurtTime);
+    }
+
+    @Test
+    void freshHurtSkipsTheWholeBatch() {
+        MotionTrack m = new MotionTrack();
+        m.arrive(hurt(0, 0, 0));
+        m.arrive(hurt(2, 0.4, 0));
+        int added = m.arrive(hurt(4, 1.6, 10));
+        assertEquals(2, added);
+        assertTrue(BowAim.knockedBatch(m, added));
+    }
+
+    @Test
+    void fadingHurtOrCalmBatchIsLearned() {
+        MotionTrack m = new MotionTrack();
+        m.arrive(hurt(0, 0, 0));
+        m.arrive(hurt(2, 0.4, 0));
+        assertFalse(BowAim.knockedBatch(m, 2));
+        m.arrive(hurt(4, 1.6, 10));
+        assertFalse(BowAim.knockedBatch(m, m.arrive(hurt(6, 2.0, 8))));
+    }
+
+    @Test
+    void batchWithNothingBeforeIsNotKnocked() {
+        MotionTrack m = new MotionTrack();
+        assertFalse(BowAim.knockedBatch(m, m.arrive(hurt(0, 0, 10))));
     }
 
     @Test

@@ -206,6 +206,7 @@ public final class AimAssist extends Module {
         target = null;
         why = null;
         pull.idle();
+        bow.clear();
     }
 
     @Override
@@ -213,6 +214,7 @@ public final class AimAssist extends Module {
         target = null;
         lastAim = null;
         info = null;
+        bow.clear();
     }
 
     @Override
@@ -230,6 +232,7 @@ public final class AimAssist extends Module {
     public void onTick() {
         if (mc.player == null || mc.level == null) {
             target = null;
+            bow.clear(); // out of the world: its tracks must not outlive it
             return;
         }
         ticks++;

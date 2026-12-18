@@ -83,6 +83,14 @@ public final class BowAim {
         for (Tracked t : tracked.values()) t.habits.setTrust(trust);
     }
 
+    /** Forgets every target, the level and the latency: after leaving a world nothing of it may be kept. */
+    public void clear() {
+        tracked.clear();
+        level = null;
+        floor = null;
+        latency.reset();
+    }
+
     /**
      * Once per client tick: updates the track, key guesses and habits of each of {@code near}, and forgets the ones
      * not seen for 100 ticks. {@code now} is the caller's tick counter.
@@ -164,6 +172,8 @@ public final class BowAim {
         boolean sneaking = e.isShiftKeyDown() || e.getPose() == Pose.CROUCHING;
         int added = t.motion.arrive(new Sample(now, f.x, f.y, f.z, e.onGround(), e.getYRot(), e.isSprinting(),
                 sneaking, e.hurtTime));
+        // a knock spread over filled ticks would read as a push along it on every tick but the first
+        if (knockedBatch(t.motion, added)) return;
         // oldest first, so the habits see the ticks in the order they happened
         for (int back = added - 1; back >= 0; back--) {
             if (back + 2 >= t.motion.size()) continue;
@@ -171,6 +181,17 @@ public final class BowAim {
             Keys k = InputGuess.infer(t.motion.get(back + 2), b, t.motion.get(back));
             t.habits.add(k, b.onGround());
         }
+    }
+
+    /**
+     * Whether the {@code added} newest samples of {@code m}, filled in by one {@link MotionTrack#arrive}, end in a
+     * fresh hurt: hurt time at 9 or more and above the sample before them. Every filled tick carries the arriving
+     * hurt time, so {@link InputGuess} sees it rising on the first only, and the knock must not be learned from any.
+     */
+    static boolean knockedBatch(MotionTrack m, int added) {
+        if (added <= 0 || added >= m.size()) return false; // nothing before the batch: no keys are inferred from it
+        int hurt = m.get(0).hurtTime();
+        return hurt >= 9 && hurt > m.get(added).hurtTime();
     }
 
     /**
