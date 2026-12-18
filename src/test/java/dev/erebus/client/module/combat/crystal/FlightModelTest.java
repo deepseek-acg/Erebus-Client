@@ -146,4 +146,39 @@ class FlightModelTest {
         for (int i = 0; i < 20; i++) s = FlightModel.step(s, FLAT);
         assertTrue(s.x() > 1.0);
     }
+
+    /** Blocks under x below 1 only: a player-wide footprint (x ± 0.3) stands on them while x is below 1.3. */
+    static final FlightModel.Floor LEDGE = (x, y, z) -> x - 0.3 < 1 && y + 1e-3 >= 0 ? 0 : Double.NEGATIVE_INFINITY;
+
+    @Test
+    void aSneakingBodyBacksOffTheEdge() {
+        // a sneak walk at the ledge (push 0.03): vanilla's Player.maybeBackOffFromEdge cuts the move in 0.05 steps
+        // until the footprint keeps ground within the step height, so the body stops on the ledge
+        FlightModel.State s = new FlightModel.State(1.0, 0, 0, 0.036, 0, 0, true);
+        for (int i = 0; i < 40; i++) {
+            s = FlightModel.step(s, LEDGE, 0.03, 0, true);
+            assertTrue(s.onGround(), "fell at tick " + i);
+            assertTrue(s.x() < 1.3, "left the ledge at tick " + i + ": x=" + s.x());
+        }
+        assertEquals(0, s.y(), 1e-9);
+        assertTrue(s.x() > 1.2, "stops within a back-off step of the edge: x=" + s.x());
+        // only the move is cut: the velocity is not, as Entity.move zeroes it only for a collision
+        assertTrue(s.vx() > 0.03, "vx=" + s.vx());
+    }
+
+    @Test
+    void aBodyWalkingWithoutTheGuardFallsOffTheEdge() {
+        FlightModel.State s = new FlightModel.State(1.0, 0, 0, 0.036, 0, 0, true);
+        for (int i = 0; i < 40; i++) s = FlightModel.step(s, LEDGE, 0.03, 0, false);
+        assertFalse(s.onGround());
+        assertTrue(s.y() < -1, "y=" + s.y());
+    }
+
+    @Test
+    void theGuardLetsATakeOffLeave() {
+        // vanilla backs off only a move that is not upwards: a jump from the edge flies on
+        FlightModel.State s = FlightModel.step(new FlightModel.State(1.25, 0, 0, 0.1, 0.42, 0, true), LEDGE, 0.03, 0,
+                true);
+        assertEquals(1.25 + 0.13, s.x(), 1e-9);
+    }
 }

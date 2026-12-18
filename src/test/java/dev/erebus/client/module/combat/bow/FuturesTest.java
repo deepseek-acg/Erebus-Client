@@ -593,4 +593,22 @@ class FuturesTest {
             if (tick(p) < ticks - 1) assertTrue(highestAfter(p, tick(p) + 1) > 0.3, p.kind());
         }
     }
+
+    /** A bridge along +z ending at z = -1: a player-wide footprint (z ± 0.3) stands on it while z is above -1.3. */
+    static final Floor BRIDGE_END = (x, y, z) -> z + 0.3 > -1 && y + 1e-3 >= 0 ? 0 : Double.NEGATIVE_INFINITY;
+
+    @Test
+    void sneakingTargetStaysOnItsEdge() {
+        // walking backwards (S, facing +z) off the bridge end while sneaking: vanilla's edge guard keeps every
+        // grounded path on the bridge; the jump path is left out, as vanilla lets a sneaking jump fly off
+        Keys back = new Keys(-1, 0, false, false, true, false);
+        Habits h = new Habits(1);
+        for (int i = 0; i < 40; i++) h.add(back, true);
+        State edge = new State(0, 0, -1.2, 0, 0, -0.036, true);
+        List<Path> paths = Futures.roll(edge, 0, h, BRIDGE_END, 20);
+        for (Path p : paths) {
+            if (p.kind().equals("jump")) continue;
+            for (int t = 0; t < p.y().length; t++) assertEquals(0, p.y()[t], 1e-9, p.kind() + " tick " + t);
+        }
+    }
 }
