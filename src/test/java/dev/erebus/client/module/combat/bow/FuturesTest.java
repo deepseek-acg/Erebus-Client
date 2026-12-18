@@ -577,4 +577,20 @@ class FuturesTest {
         }
         assertTrue(checked, "a stop path before landing");
     }
+
+    @Test
+    void hoppingStartPathStaysDownUntilItStarts() {
+        Habits h = stopGo(5);
+        for (int i = 0; i < 10; i++) h.add(strafe(1), true);
+        for (int i = 0; i < 3; i++) h.add(strafe(0), true);
+        h.landed(true);
+        h.landed(true);
+        int ticks = 30;
+        List<Path> starts = all(Futures.roll(STAND, 0, h, FLAT, ticks), "start@");
+        assertFalse(starts.isEmpty());
+        for (Path p : starts) {
+            for (int t = 0; t <= tick(p); t++) assertEquals(0, p.y()[t], 1e-9, p.kind() + " tick " + t);
+            if (tick(p) < ticks - 1) assertTrue(highestAfter(p, tick(p) + 1) > 0.3, p.kind());
+        }
+    }
 }

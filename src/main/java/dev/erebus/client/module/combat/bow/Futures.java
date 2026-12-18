@@ -199,8 +199,9 @@ public final class Futures {
      * ticks, every key is let go from tick {@code stopAt} until {@code stand} ticks later, and {@code later} is held
      * from tick {@code startAt} until {@code walk} ticks later; with {@code jumpAt >= 0} the first grounded tick at or
      * after it takes off, and the result is null when the body never stands then in the horizon. With {@code hop} the
-     * body takes off on every tick that starts grounded and whose keys are not let go, as a bunny-hopper does on each
-     * landing; the air then carries it with air drag and a fifth of the push, not the ground's.
+     * body takes off on every tick that starts grounded and whose keys are not let go (a start path's wait before
+     * {@code startAt} counts as let go), as a bunny-hopper does on each landing; the air then carries it with air
+     * drag and a fifth of the push, not the ground's.
      */
     private static Path simulate(String kind, State now, float yaw, Keys keys, Story story, FlightModel.Floor floor,
             int ticks, boolean hop) {
@@ -227,7 +228,9 @@ public final class Futures {
                 strafe = flips % 2 == 1 ? -keys.strafe() : keys.strafe();
             }
             double[] push = push(held, strafe, rad);
-            boolean takeOff = hop ? s.onGround() && !stopped
+            // a start path stands until startAt, so it must not hop (and begin its walk airborne) before then
+            boolean waiting = story.startAt() >= 0 && t < story.startAt();
+            boolean takeOff = hop ? s.onGround() && !stopped && !waiting
                     : jumpAt >= 0 && t >= jumpAt && !jumped && s.onGround();
             if (takeOff) {
                 jumped = true;
