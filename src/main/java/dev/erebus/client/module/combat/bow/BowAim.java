@@ -156,11 +156,9 @@ public final class BowAim {
      * tick and target, since the inputs only change per tick. {@code launchDelay} is the ticks from this solve to the
      * shot leaving, beyond the round trip: a release is sent before the tick's rotation, so the server shoots from the
      * previous tick's rotation (2 ticks), while a use packet carries its own rotation (1 tick); it is added to the
-     * lead. Null when {@code t} has not been tracked long enough
-     * (under 3 samples) or no candidate aim is reachable.
+     * lead. Null when {@code t} has not been tracked long enough (under 3 samples) or no candidate aim is reachable.
      */
-    public Intercept.Result solve(LivingEntity t, Vec3 eye, double speed, Vec3 shooterMotion,
-                                  int launchDelay) {
+    public Intercept.Result solve(LivingEntity t, Vec3 eye, double speed, Vec3 shooterMotion, int launchDelay) {
         Tracked tr = tracked.get(t.getId());
         if (tr == null || tr.track.entity() != t || tr.motion.size() < MIN_SAMPLES) return null;
         if (tr.solvedAt == now && tr.solvedSpeed == speed && tr.solvedDelay == launchDelay) return tr.result;

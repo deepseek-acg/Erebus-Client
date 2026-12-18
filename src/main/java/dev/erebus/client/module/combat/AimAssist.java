@@ -9,9 +9,9 @@ import dev.erebus.client.module.Module;
 import dev.erebus.client.module.WorldRender;
 import dev.erebus.client.module.combat.bow.ArrowFlight;
 import dev.erebus.client.module.combat.bow.BowAim;
-import dev.erebus.client.module.combat.bow.LaunchTiming;
 import dev.erebus.client.module.combat.bow.Futures;
 import dev.erebus.client.module.combat.bow.Intercept;
+import dev.erebus.client.module.combat.bow.LaunchTiming;
 import dev.erebus.client.module.combat.bow.MotionTrack;
 import dev.erebus.client.render.Projection;
 import dev.erebus.client.render.Visuals;
@@ -349,7 +349,10 @@ public final class AimAssist extends Module {
         float pt = mc.getDeltaTracker().getGameTimeDeltaPartialTick(false);
         Vec3 eye = mc.player.getEyePosition(pt);
         pull.track(t, eye, pt, dt);
-        Vec3 aim = pull.point(t, eye, pt, aimAt.get(), pointSigma.get() / 100.0, prediction.get(), false);
+        // a projectile shot is led by its own flight time (BowAim, or straightLead's fallback): Prediction's lead on
+        // top would count the target's motion twice
+        double lead = projectiles.get() && projectileSpeed() > 0 ? 0 : prediction.get();
+        Vec3 aim = pull.point(t, eye, pt, aimAt.get(), pointSigma.get() / 100.0, lead, false);
         float[] rot = rotationTo(eye, aim, t);
         if (rot == null) {
             lastAim = null;
@@ -432,11 +435,11 @@ public final class AimAssist extends Module {
     }
 
     /**
-     * The shot that meets {@code aim} moved on by the target's last horizontal tick of movement for the flight time:
-     * for a target the prediction knows too little about yet, so a fresh one is still led. Null if out of reach.
+     * The shot that meets {@code aim} moved on by the target's last horizontal tick of movement for the flight time
+     * plus the launch delay: for a target the prediction knows too little about yet, so a fresh one is still led.
+     * Null if out of reach.
      */
-    private float[] straightLead(Vec3 eye, Vec3 aim, LivingEntity t, double v0, Vec3 motion,
-                               int delay) {
+    private float[] straightLead(Vec3 eye, Vec3 aim, LivingEntity t, double v0, Vec3 motion, int delay) {
         Vec3 vel = new Vec3(t.getX() - t.xo, 0, t.getZ() - t.zo);
         // the client glides a teleported body to its new spot over a few ticks; that glide is not a velocity
         if (MotionTrack.teleported(vel.length(), 1)) vel = Vec3.ZERO;
