@@ -92,4 +92,20 @@ class HabitsTest {
         assertTrue(h.switchChance(30) <= 1.0 / (10 + 30) + 1e-9);
         assertTrue(h.stopChance() > 0.02);
     }
+
+    @Test
+    void releasedHoldsStayInTheDenominator() {
+        Habits h = new Habits(1);
+        Keys none = new Keys(0, 0, false, false, false, false);
+        for (int n = 0; n < 4; n++) {
+            for (int i = 0; i < 6; i++) h.add(strafe(1), true);
+            for (int i = 0; i < 20; i++) h.add(strafe(-1), true);
+            for (int i = 0; i < 3; i++) h.add(none, true);
+        }
+        // 4 reversed holds of 6 among 8 holds of at least 6: about 0.5 raw, well under an all-reversed 1.0
+        double at6 = h.switchChance(6);
+        assertTrue(at6 > 0.3 && at6 < 0.5, "hazard at 6 was " + at6);
+        // the 20-tick holds were released, never reversed; counting them as events would give a hazard of 1 here
+        assertTrue(h.switchChance(20) <= 1.0 / (10 + 20) + 1e-9);
+    }
 }

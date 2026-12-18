@@ -94,4 +94,13 @@ class InterceptTest {
         }
         assertTrue(inside, "arrow crosses the likeliest box inflated by 0.05");
     }
+
+    @Test
+    void edgeOnlyHitsEarnNothing() {
+        Result r = solve(List.of(path("a", 0.5, -0.5, 0, 20), path("b", 0.5, 0.5, 0, 20)), 0, OPEN);
+        assertNotNull(r);
+        // the middle only grazes both boxes' edges (0.5 away, robust reach 0.35); centring one path hits it robustly
+        assertEquals(0.5, r.chance(), 1e-9);
+        assertTrue(Math.abs(Math.abs(r.aimX()) - 0.5) < 0.05, "aimX " + r.aimX());
+    }
 }
