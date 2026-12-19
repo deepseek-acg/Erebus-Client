@@ -22,11 +22,10 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
-import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
-import java.util.stream.Collectors;
 
 /**
  * Shows every other player through walls: a box (or corner brackets), a tracer, and a crisp name tag with what
@@ -35,6 +34,9 @@ import java.util.stream.Collectors;
  * world text, so they stay sharp and readable at any distance, and pops, ping, held item and armor were added.
  */
 public final class PlayerESP extends Module {
+    private static final EquipmentSlot[] ARMOR_SLOTS = {EquipmentSlot.HEAD, EquipmentSlot.CHEST,
+            EquipmentSlot.LEGS, EquipmentSlot.FEET};
+
     private final ModeSetting box;
     private final NumberSetting fill;
     private final BoolSetting tracers;
@@ -97,9 +99,20 @@ public final class PlayerESP extends Module {
         return n > 0 ? String.valueOf(n) : null;
     }
 
+    private String friendKey;
+    private Set<String> friendCache = Set.of();
+
     private Set<String> friendNames() {
-        return Arrays.stream(friends.get().split(",")).map(s -> s.trim().toLowerCase(Locale.ROOT)).filter(s -> !s.isEmpty())
-                .collect(Collectors.toSet());
+        String raw = friends.get();
+        if (raw.equals(friendKey)) return friendCache;
+        friendKey = raw;
+        Set<String> out = new HashSet<>();
+        for (String s : raw.split(",")) {
+            String name = s.trim().toLowerCase(Locale.ROOT);
+            if (!name.isEmpty()) out.add(name);
+        }
+        friendCache = out;
+        return out;
     }
 
     /** Other players worth showing, nearest first. */
@@ -192,34 +205,49 @@ public final class PlayerESP extends Module {
             if (s == null) continue;
             int c = colorFor(p, fn);
             String name = p.getName().getString() + (p.isInvisible() ? " (invisible)" : "");
-            List<String> parts = new ArrayList<>();
-            if (tagHealth.get()) parts.add(String.format(Locale.ROOT, "%.1f HP", p.getHealth() + p.getAbsorptionAmount()));
-            if (tagDistance.get()) parts.add(Math.round(mc.player.distanceTo(p)) + "m");
+            StringBuilder sb = new StringBuilder();
+            if (tagHealth.get()) part(sb, hpText(p.getHealth() + p.getAbsorptionAmount()));
+            if (tagDistance.get()) part(sb, Math.round(mc.player.distanceTo(p)) + "m");
             if (tagPing.get() && mc.getConnection() != null) {
                 PlayerInfo info = mc.getConnection().getPlayerInfo(p.getUUID());
-                if (info != null) parts.add(info.getLatency() + "ms");
+                if (info != null) part(sb, info.getLatency() + "ms");
             }
             if (tagPops.get()) {
                 int pops = Pops.count(p);
-                if (pops > 0) parts.add(pops + " pop" + (pops == 1 ? "" : "s"));
+                if (pops > 0) part(sb, pops + " pop" + (pops == 1 ? "" : "s"));
             }
-            if (tagArmor.get()) parts.add(armor(p));
+            if (tagArmor.get()) part(sb, armor(p));
             if (tagItem.get()) {
                 String held = itemName(p.getMainHandItem());
-                if (p.getOffhandItem().is(net.minecraft.world.item.Items.TOTEM_OF_UNDYING)) held = (held == null ? "" : held + " + ") + "totem";
-                if (held != null) parts.add(held);
+                if (p.getOffhandItem().is(net.minecraft.world.item.Items.TOTEM_OF_UNDYING)) {
+                    held = (held == null ? "" : held + " + ") + "totem";
+                }
+                part(sb, held);
             }
-            if (tagCoords.get()) parts.add((int) Math.floor(p.getX()) + " " + (int) Math.floor(p.getY()) + " " + (int) Math.floor(p.getZ()));
-            parts.removeIf(x -> x == null || x.isEmpty());
-            ui.worldLabel(Icon.PLAYER, name, parts.isEmpty() ? null : String.join(" · ", parts), c, s[0], s[1] - 16);
+            if (tagCoords.get()) {
+                part(sb, (int) Math.floor(p.getX()) + " " + (int) Math.floor(p.getY()) + " "
+                        + (int) Math.floor(p.getZ()));
+            }
+            ui.worldLabel(Icon.PLAYER, name, sb.length() == 0 ? null : sb.toString(), c, s[0], s[1] - 16);
         }
+    }
+
+    private static void part(StringBuilder sb, String text) {
+        if (text == null || text.isEmpty()) return;
+        if (sb.length() > 0) sb.append(" · ");
+        sb.append(text);
+    }
+
+    private static String hpText(float hp) {
+        int tenths = Math.round(hp * 10f);
+        return (tenths / 10) + "." + (tenths % 10) + " HP";
     }
 
     /** "4/4 armor", with "low" when a piece is nearly broken; null for none (which says a lot too, so it's shown). */
     private static String armor(Player p) {
         int pieces = 0;
         boolean low = false;
-        for (EquipmentSlot slot : new EquipmentSlot[]{EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET}) {
+        for (EquipmentSlot slot : ARMOR_SLOTS) {
             ItemStack s = p.getItemBySlot(slot);
             if (s.isEmpty()) continue;
             pieces++;

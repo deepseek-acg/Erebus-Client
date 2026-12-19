@@ -440,7 +440,7 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 | Auto Shield | Combat | Raises your shield before a mace smash or an elytra mace dive lands on you, early enough for the shield's 5-tick raise and your ping, and looks at the attacker the whole time so the shield faces them when they swing. Counts a Lunge spear or an elytra closing fast from out of range. Checks that the shield is really up, pressing the use key again if the game threw it away, and only then turns you. Real use key, hotbar keys and mouse movement. |
 | Hit Select | Combat | Holds back attack clicks that would be wasted: a hit into the hurt window your own last hit opened (the server ignores an equal hit, so the click does nothing) or, on the modern side, an uncharged hit; remembers the window for each opponent; optionally lets them swing first in a new trade or waits for the sprint to come back so the hit is a sprint hit. A held click goes out the moment the hold ends, at the same opponent. Covers your clicks and the other combat modules'. Min charge is hidden on the 1.8 side; there a held click still swings the arm, and the window's edge sets the release with a measured round trip rounded down. |
 | Block Hit | Combat | Hidden until unlocked with the owner's passphrase (see [Unlocking](#backtrack)). Works the use key around your attacks: on the 1.8 side a sword blocks through the hit, and on 1.21 a shield goes up right after the hit because the game drops attack clicks while an item is in use. Manual/Lag rolls a chance per manual, Auto Clicker or Silent Aura CPS click; Auto pulses while attack is held on a valid target; Predict blocks ahead of a nearby opponent's ready hit using Maximum hurt time and ping; Lag holds the release packet for the set delay so the server keeps blocking. Never clicks attack itself. |
-| Bedwars Intel | Misc | Collects what the client sees of a BedWars1058 match (sidebar, tab list, chat, entities, beds, generator holograms): beds, defence layers, every team and player, exact worn and held items, purchases, pickups, kills, deaths, bed breaks, traps, upgrades, generators and events, each with its age. Key I opens a full-window command board: a zoomable tactical map of beds, diamond and emerald generators, players and you, a threat readout, a collapsible team and player roster, a live feed and a dossier for any player. Unknown stays unknown. |
+| Bedwars Intel | Misc | Collects what the client sees of a BedWars1058 match (sidebar, tab list, chat, entities, beds, generator holograms): beds, defence layers, every team and player, exact worn and held items, purchases, pickups, kills, deaths, bed breaks, traps, upgrades, generators, movement and events, each with its age, for solo to squads (1–4 players per team). Key I opens a full-window command board: a zoomable tactical map with skill and attack reads on hover, a threat readout, a collapsible team and player roster, a live feed, a two-column player dossier (known inventory, resources, skill estimates, habits and evidence) and a team review with skill bars, habits, gear, resources and attack advice from your team's skill and gear. Unknown stays unknown. |
 | Bed ESP | Render | Draws boxes or corner brackets, tracers and team-coloured labels on beds through walls. When Bedwars Intel is on the label also shows how many measured defence layers have blocks in them; Enemy beds only hides your own bed (box and label). |
 | Backtrack | Combat | Hidden until unlocked with the owner's passphrase (see [Unlocking](#backtrack)). Holds the server's incoming position updates for one attacked target (including the update sent on each jump and landing) so you hit where they were a moment ago. As in Vape's docs, it holds only while the target moves away: an update that brings the target's real hitbox closer than the one on screen ends the hold and applies at once. The server's latency probes that arrive behind a held position wait with it and are answered in order, so anticheats that compensate for lag judge your hit against the position you were shown. **Single-Hit** opens its window about **Hold** before the target's hurt immunity ends (a target can't take damage again until about 500 ms after a hit), so the next hit that can count sees the target in the past; that hit flushes the window and starts Cooldown. **Ping-Adaptive** keeps a recently attacked target held by a delay of Max delay minus half your ping, clamped between Min delay and Max delay. Holds and replays the game's own packets in order; never crafts packets. **Strict real-position check** (off by default) only holds while your crosshair also hits the target's real server position and cancels hits that reach only the held one, for servers that check the real position without lag compensation. Flushes on server corrections, teleports, removal, death, respawn or disable. While a hold is active, draws a marker and label at the target's real server position. |
 | FakeLag | Combat | Hidden until unlocked with the owner's passphrase (see [Unlocking](#backtrack)). Simulates lag by delaying outgoing play packets and latency replies. **Mode**: **Latency** waits the set **Delay** on every delayed packet; **Dynamic** lags while you close in on a visible player (not creative) or hostile mob that is outside reach (with a 0.25-block margin) and inside 8 blocks, so the opponent sees you farther back than you are; it adds no delay while you move away, where lag would leave the server with your closer position. With **Release on attack** (on), your attack first sends everything waiting and then goes out itself, so the server sees you step into range and hit at once, about Delay before the opponent sees you arrive; until that attack the delay is kept inside reach. With the option off, the attack waits in line, and the opponent sees you in range just as your hit lands, so the delay gains you nothing. **Release when hit** (on) sends the queue when you take damage, so the opponent sees your knockback at once. Dynamic's delay rises by up to 50 ms per tick (400 ms in 8 ticks). A release sends what was queued in one burst, which strict anticheats may notice; **Repel** scales the delay from 0 at 8 blocks up to the full Delay just outside reach and can add **Transmission Offset** jitter (a new random target every 300 ms). Otherwise the delay moves slowly (at most 10 ms up, 50 ms for Dynamic, and 25 ms down per tick) and each packet leaves at its exact due time, so packets keep about 50 ms spacing and an attack stays in the ordered stream; Repel, and Dynamic without a target, ramp down instead of flushing. After a teleport, respawn, forced rotation or large move resets the gate, the delay restarts from zero and ramps up again, so no movement gap opens. Keepalive, pong, cookie and resource-pack replies are delayed with the stream so measured latency matches the delay, and queued replies survive a teleport, respawn or reset. Teleport acceptance, client commands and common/login/configuration packets always pass. Gameplay packets leave in order and are dropped on teleport, respawn or disconnect; a teleport drops them before the game answers it, so the position that confirms the teleport always goes out. The Vape docs do not give Dynamic/Repel formulas, offset units, ranges or defaults; those are Erebus choices here. FakeLag raises measured ping while it is delaying, which changes the value Backtrack's Ping-Adaptive mode reads. Dynamic was checked on a vanilla test server at 400 ms (about 120 ms ping); Latency and Repel were not tested in game. |
@@ -1338,9 +1338,12 @@ team prefixes, every player in render (team, exact worn armour and held items in
 enchantments, health, position, facing), you, bed blocks found in loaded chunks with their defence layers, and
 diamond and emerald generator holograms with their block positions, tiers and countdowns. Purchases, pickups,
 kills, final kills, deaths, bed breaks and traps are counted per player, and every item seen in a player's hands or
-armour is kept with the time it was seen. Every fact keeps the time it was last seen; a player out of view keeps
-the last gear and position seen with their age. Nothing is guessed: lines that don't match the known formats are
-ignored, and an unknown value shows `?`.
+armour is kept with the time it was seen. Movement samples track walking, sprinting, sneaking, bridging speed and
+roam area; health samples and near-base time feed survival reads. Teams of 1, 2, 3 or 4 players are supported: the
+board reads the arena team size from the largest roster it has seen (Solo, Doubles, Triples, Squads) and every
+threat, life and attack calculation uses that capacity. Every fact keeps the time it was last seen; a player out of
+view keeps the last gear and position seen with their age. Nothing is guessed: lines that don't match the known
+formats are ignored, and an unknown value shows `?`.
 
 **How to open the sheet:** turn **Bedwars Intel** on in the module list, then press **I** in game (closed, with no
 other screen open). The key is "Open Bedwars sheet": change it in the Dashboard under Client → Keybinds, or in
@@ -1360,9 +1363,9 @@ Press **I** (**Open Bedwars sheet**, rebindable) while the module is on to open 
 whole window and redraws every frame. It closes on I or Escape, and closes itself when **Fireball Deflect** sees a
 fireball on course to hit you or **Anti Void** needs the camera.
 
-- **Header and footer.** The header shows whether a match is live or the board is waiting, the next sidebar event
-  with its countdown, and counts of teams, known players, mapped beds and generators. The footer lists the map
-  controls.
+- **Header and footer.** The header shows whether a match is live or the board is waiting, the mode (Solo,
+  Doubles, Triples or Squads once known), the next sidebar event with its countdown, and counts of teams, known
+  players, mapped beds and generators. The footer lists the map controls.
 - **Tactical map.** The large map on the left frames every known point: your pulsing marker and view arrow, each
   player's team-coloured marker with their initial and facing (dimmed when their sighting is older than 15 seconds;
   dead or finally killed players keep their last known spot as a dimmed, crossed marker whose label says so), each
@@ -1370,30 +1373,43 @@ fireball on course to hit you or **Anti Void** needs the camera.
   (chat tier upgrades lift mapped generators too) and ticking countdown. Players link to their own bed while it stands. When the Map module has terrain for the area
   it is drawn underneath; otherwise the map uses a blueprint grid. Drag to pan, scroll to zoom around the cursor, use
   the **+** and **-** buttons, and press **F**, Space or double-click to fit everything again. Layer chips switch
-  **Beds**, **Generators**, **Players** and **Grid** on and off. Hover a marker for a detail card; click a player on
-  the map to open their dossier.
+  **Beds**, **Generators**, **Players** and **Grid** on and off. Hover a marker for a detail card: a player card shows
+  their skill read and top habit; a bed card shows an attack read. Click a player on the map to open their dossier.
 - **Threat readout.** The top of the right column shows the biggest enemy threat with its score and confidence,
-  then 1 to 3 suggested actions with reasons (Defend, Rush, Hunt, Upgrade, Scout).
+  then 1 to 3 suggested actions with reasons (Defend, Rush, Hunt, Upgrade, Scout), using the arena team size and the
+  attack advice for the target.
 - **Team and player roster.** The right column lists your team first, then every other team in sidebar order. Each
-  team card is a click-to-collapse header with its colour, bed state (standing, broken, players left, or out), threat
-  score and bar, and measured bed defence layers. Each player row shows life state, last-seen age, armour, sword,
-  health, held item icon and item name, or says when only a tab-list name, chat activity or no gear was seen. Your own
-  row is in your team. Click a row to open its dossier. The roster scrolls with the mouse wheel or its scrollbar.
-- **Dossier.** Opens over the lower left of the map for any clicked player (or yourself): health bar, six equipment
-  slots with the exact helmet, chestplate, leggings, boots and both held items, gear summary with sword tier and
-  enchantments, every tool and special item seen with them, every item ever seen in their hands or armour, the latest
-  purchases and pickups with their age, their K / FK / D / beds / traps record, and their last coordinates, distance
-  from you and sighting age. A finally killed player says their carried items are gone but keeps purchases, pickups,
-  seen items, stats and last position. Hover an equipment
-  slot for its item name. Close the dossier with its X, or open another player's dossier.
+  team card header shows its colour, bed state (standing, broken, players left, or out), threat score and bar,
+  measured bed defence layers, seen player count and confidence. Click the header to open the team review; click
+  its chevron to fold or unfold. Each player row shows life state, last-seen age, armour, sword, health, held item
+  icon and item name, or says when only a tab-list name, chat activity or no gear was seen. Your own row is in your
+  team. Click a row to open its dossier. The roster scrolls with the mouse wheel or its scrollbar.
+- **Dossier.** Opens over the map for any clicked player (or yourself), in two columns on wide windows: health bar,
+  six equipment slots with the exact helmet, chestplate, leggings, boots and both held items, gear summary with
+  enchantments, a confidence-weighted skill read (overall score, tier, gather, fight, bridge, survive and gear bars
+  with the reasons behind them), habits, evidence, K / FK / D / beds / traps record, and last coordinates, distance
+  from you and sighting age. The right column holds the full known inventory: resources and every equipped, held,
+  tool, combat, seen, bought and picked-up item with counts and ages, in a scrollable list. A finally killed player
+  loses carried items but keeps their purchase, pickup and seen-item history, stats and last position. A **View
+  team** button opens that player's team review. Hover an equipment slot for its item name. Close with its X, or
+  open another player's dossier.
+- **Team review.** Opens over the map from any team header or the dossier's **View team** button: team skill score
+  and tier with confidence, bars for gather, fight, bridge, survive and gear, habits, strengths and weaknesses, and
+  a scrollable column with an attack advice card for enemy teams (Good attack, Even fight, Risky, Avoid, Scout first
+  or Eliminated, with a score from 0 to 100 and reasons that compare your team's skill and gear with theirs), a
+  member list with each player's life state, skill and gear, plus team upgrades, gear averages, special items,
+  resources, purchases and match record. Your own team shows its cards without attack advice. Click a member to open
+  their dossier. Close with its X or open another team.
 - **Live feed.** Under the map, the newest events come first with their age: bed breaks, kills, final kills, team
   outs, purchases, pickups, generator upgrades and traps.
 
 - **Settings.** **Scan radius** (128 blocks), **Defence depth** (4 layers), **Forget after** (0 = never, minutes).
 - **State.** The unit tests cover the text parsing and its variants, the model, team colours, gear and defence,
+  item catalog, player inventory, skill estimates and habits, team review and attack advice, 1 to 4 player team sizes,
   threat and suggestions, map fitting and zoom, event wording and the close rules. The board layout, map zoom and fit,
-  roster clicks, dossier and hover card were checked in a development client with sample data; the collector and board
-  have not yet been checked in a real BedWars1058 match on the test rig.
+  roster clicks, dossier, team review and hover card were checked in a development client with sample data earlier;
+  the deep dossier and team review are pending a visual check. The collector and board have not yet been checked in a
+  real BedWars1058 match on the test rig.
 
 ## Bed ESP
 

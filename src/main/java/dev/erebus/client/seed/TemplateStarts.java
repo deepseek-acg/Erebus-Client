@@ -161,7 +161,7 @@ public final class TemplateStarts {
      * the centre and its abandoned (zombie) twin, which can't be told apart from their blocks. Null if unknown.
      */
     public static int[] villageCentreSlots(String template) {
-        java.util.regex.Matcher m = java.util.regex.Pattern.compile("village/([a-z]+)/(?:zombie/)?town_centers/([a-z0-9_]+)\\.nbt$").matcher(template);
+        java.util.regex.Matcher m = CENTRE_PATH.matcher(template);
         if (!m.find()) return null;
         String biome = m.group(1), name = m.group(2);
         int[] slots = CENTRE_SLOTS.computeIfAbsent(biome + "/" + name, k -> {
@@ -194,6 +194,8 @@ public final class TemplateStarts {
     }
 
     private static final java.util.Map<String, int[]> CENTRE_SLOTS = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.regex.Pattern CENTRE_PATH =
+            java.util.regex.Pattern.compile("village/([a-z]+)/(?:zombie/)?town_centers/([a-z0-9_]+)\\.nbt$");
 
     /** Where the template's origin goes relative to the start chunk's corner, for rotation {@code tr}: {x, z} pairs. */
     private static List<int[]> origins(StructureScanner.Kind kind, int tr) {

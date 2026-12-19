@@ -48,7 +48,7 @@ class ThreatRulesTest {
         TeamIntel yours = m.yourTeam();
         Vec3 bed = yours != null && yours.bedPos != null ? Vec3.atCenterOf(yours.bedPos.value()) : null;
         List<Score> out = new ArrayList<>();
-        for (TeamIntel t : m.teams()) out.add(ThreatRules.score(t, yours, bed, now));
+        for (TeamIntel t : m.teams()) out.add(ThreatRules.score(t, yours, bed, now, m.teamSize()));
         return out;
     }
 
@@ -91,9 +91,11 @@ class ThreatRulesTest {
         m.apply(line("&9B&f Blue: &a&l✓"), NOW);
         m.seeBed("Blue", new BlockPos(30, 70, 30), new BedDefence.Layers(
                 List.of(Map.of("minecraft:white_wool", 8)), List.of(0)), NOW);
+        m.listed("Sam2", "Blue", NOW);
+        m.listed("Alex2", "Blue", NOW);
         m.seePlayer("Sam", "Blue", leather(), new Vec3(30, 70, 30), 20f, NOW);
         m.seePlayer("Alex", "Blue", leather(), new Vec3(31, 70, 30), 20f, NOW);
-        Score s = ThreatRules.score(m.team("Blue"), m.yourTeam(), YOUR_BED, NOW);
+        Score s = ThreatRules.score(m.team("Blue"), m.yourTeam(), YOUR_BED, NOW, m.teamSize());
         // wool-only bed (0.40) + at most half alive (0.30) + leather armour (0.20) + no Protection (0.10) = 1.00
         assertTrue(s.opportunity() >= 0.9, "opportunity " + s.opportunity());
         assertTrue(s.opportunity() <= 1.0);
@@ -103,8 +105,9 @@ class ThreatRulesTest {
     void unknownLowersConfidenceNotThreat() {
         IntelModel m = mine();
         m.apply(line("&cR&f Red: &a&l✓"), NOW);
+        for (String n : new String[]{"Sam2", "Sam3", "Sam4"}) m.listed(n, "Red", NOW);
         m.seePlayer("Sam", "Red", null, null, 20f, NOW);
-        Score bare = ThreatRules.score(m.team("Red"), m.yourTeam(), YOUR_BED, NOW);
+        Score bare = ThreatRules.score(m.team("Red"), m.yourTeam(), YOUR_BED, NOW, m.teamSize());
         // only the alive fact is known: 1 of 4 alive is 0.30 / 4; the unknown gear adds nothing rather than a guess
         assertEquals(0.30 / 4, bare.threat(), 1e-9);
         double bareConfidence = bare.confidence();
@@ -133,6 +136,8 @@ class ThreatRulesTest {
         m.apply(line("&9B&f Blue: &a&l✓"), NOW);
         m.seeBed("Blue", new BlockPos(30, 70, 30), new BedDefence.Layers(
                 List.of(Map.of("minecraft:white_wool", 8)), List.of(0)), NOW);
+        m.listed("Sam2", "Blue", NOW);
+        m.listed("Alex2", "Blue", NOW);
         m.seePlayer("Sam", "Blue", leather(), new Vec3(30, 70, 30), 20f, NOW);
         m.seePlayer("Alex", "Blue", leather(), new Vec3(31, 70, 30), 20f, NOW);
         List<Suggestion> s = ThreatRules.suggest(scores(m, NOW), m.yourTeam(), m, NOW);
@@ -148,7 +153,7 @@ class ThreatRulesTest {
         m.seePlayer("Sam", "Red", leather(), new Vec3(10, 70, 10), 20f, NOW);
         List<Suggestion> s = ThreatRules.suggest(scores(m, NOW), m.yourTeam(), m, NOW);
         assertEquals("Hunt Red", s.get(0).action());
-        assertEquals("no bed, 1 of 4 alive", s.get(0).reason());
+        assertEquals("no bed, 1 of 1 alive", s.get(0).reason(), "a one-player roster is a solo team");
     }
 
     @Test
@@ -202,7 +207,7 @@ class ThreatRulesTest {
         IntelModel m = mine();
         m.apply(line("&9B&f Blue: &a0"), NOW);
         m.apply(new Event.TeamOut("Blue"), NOW);
-        Score s = ThreatRules.score(m.team("Blue"), m.yourTeam(), YOUR_BED, NOW);
+        Score s = ThreatRules.score(m.team("Blue"), m.yourTeam(), YOUR_BED, NOW, m.teamSize());
         assertEquals(0.0, s.opportunity(), 1e-9);
         assertEquals(0.0, s.threat(), 1e-9);
     }

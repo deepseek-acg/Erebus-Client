@@ -1,8 +1,10 @@
 package dev.erebus.client.module.misc.bedwars;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import net.minecraft.world.phys.Vec3;
 
@@ -10,14 +12,13 @@ import net.minecraft.world.phys.Vec3;
  * Scores each team and turns the scores into at most three suggestions with their reasons.
  *
  * <p>Every term uses only facts the client has seen within the last minute; a fact it has not seen counts as zero
- * and lowers the team's confidence instead of being guessed. Threat weighs how many of a team's four players are
- * alive, their armour and swords, their team upgrades, fire charges and TNT, and how many are near your bed.
- * Opportunity weighs a weak bed defence, players down, poor armour and no Protection. The rules then suggest
- * defending, rushing, hunting a bedless team, or upgrading, and say "Scout" when too little has been seen.
+ * and lowers the team's confidence instead of being guessed. Threat weighs how many of a team's players are alive
+ * out of the arena team size (1, 2, 3 or 4, read from the rosters), their armour and swords, their team upgrades,
+ * fire charges and TNT, and how many are near your bed. Opportunity weighs a weak bed defence, players down, poor
+ * armour and no Protection. The rules then suggest defending, rushing, hunting a bedless team, or upgrading, and
+ * say "Scout" when too little has been seen. Rush weight also follows the team review's attack advice.
  */
 public final class ThreatRules {
-    /** BedWars teams are four players unless the arena says otherwise; scores are fractions of a full team. */
-    public static final int TEAM_SIZE = 4;
     private static final double NEAR_BED = 30;
     private static final long NEAR_WINDOW = 20_000;
     private static final long FRESH = 60_000;
@@ -34,8 +35,16 @@ public final class ThreatRules {
     public record Suggestion(String action, String reason, double weight) {
     }
 
+    /** Scores a team as if its known roster were the whole team size; use the overload with the arena size. */
     public static Score score(TeamIntel t, TeamIntel yours, Vec3 yourBed, long now) {
-        List<PlayerIntel> ps = new ArrayList<>(t.players.values());
+        return score(t, yours, yourBed, now, Math.max(1, t == null ? 1 : t.players.size()));
+    }
+
+    /** Scores a team against an arena team size of 1, 2, 3 or 4; a larger roster raises the size. */
+    public static Score score(TeamIntel t, TeamIntel yours, Vec3 yourBed, long now, int arenaTeamSize) {
+        if (t == null) return new Score("", 0, 0, 0);
+        int capacity = capacity(t, arenaTeamSize);
+        Collection<PlayerIntel> ps = t.players.values();
         boolean mine = t == yours;
         // alive players: only counted from life facts seen recently; an eliminated team has none
         int knownLife = 0, alive = 0, knownGear = 0, near = 0;
@@ -62,12 +71,12 @@ public final class ThreatRules {
             }
         }
         if (t.bed != null && t.bed.value() == BedwarsTexts.Status.OUT) alive = 0;
-        int knownAlive = knownLife > 0 ? Math.min(alive, TEAM_SIZE) : 0;
+        int knownAlive = knownLife > 0 ? Math.min(alive, capacity) : 0;
         double meanArmour = knownGear > 0 ? armourSum / knownGear : 0;
         double meanSword = knownGear > 0 ? swordSum / knownGear : 0;
 
         double threat = 0;
-        threat += 0.30 * knownAlive / TEAM_SIZE;
+        threat += 0.30 * knownAlive / capacity;
         if (knownGear > 0) threat += 0.20 * meanArmour / 3.0;
         if (knownGear > 0) threat += 0.15 * meanSword / 3.0;
         int upgrades = 0;
@@ -85,7 +94,7 @@ public final class ThreatRules {
         boolean bedAlive = t.bedAlive();
         boolean weakDefence = t.defence != null && t.defence.fresh(now, FRESH) && weak(t.defence.value());
         if (bedAlive && weakDefence) opportunity += 0.40;
-        if (knownLife > 0 && alive <= TEAM_SIZE / 2) opportunity += 0.30;
+        if (knownLife > 0 && alive * 2 <= capacity) opportunity += 0.30;
         if (knownGear > 0 && meanArmour <= 1.0) opportunity += 0.20;
         if (knownGear > 0 && protection <= 0) opportunity += 0.10;
         if (!bedAlive && alive == 0) opportunity = 0;
@@ -104,6 +113,11 @@ public final class ThreatRules {
         }
         double confidence = slots == 0 ? 0 : clamp(known / (double) slots);
         return new Score(t.name, threat, opportunity, confidence);
+    }
+
+    /** A team's capacity for score fractions: the arena size, never smaller than the roster already seen. */
+    public static int capacity(TeamIntel t, int arenaTeamSize) {
+        return Math.max(1, Math.max(arenaTeamSize, t == null ? 0 : t.players.size()));
     }
 
     /** Whether a bed defence is weak: layer 1 is only wool, or has gaps in it. */
@@ -163,37 +177,48 @@ public final class ThreatRules {
             out.add(new Suggestion("Defend", reason, bestThreat.threat() + 0.25));
         }
 
-        // Rush: the weakest-looking bed that still stands
+        // Rush: the weakest-looking bed that still stands, checked against the attack read
         Score bestRush = null;
         TeamIntel rushTeam = null;
+        TeamAnalysis.AttackAdvice rushAdvice = null;
         for (Score s : scores) {
             if (s.opportunity() < 0.5) continue;
             TeamIntel t = m.team(s.team());
             if (t == null || !t.bedAlive() || t.yours) continue;
-            if (bestRush == null || s.opportunity() > bestRush.opportunity()) {
+            TeamAnalysis.AttackAdvice advice = TeamAnalysis.advise(t, yours, m, now);
+            if (advice.verdict().equals("Avoid") && advice.confidence() >= 0.35) continue;
+            boolean better = bestRush == null || s.opportunity() > bestRush.opportunity()
+                    || (s.opportunity() == bestRush.opportunity() && advice.score() > rushAdvice.score());
+            if (better) {
                 bestRush = s;
                 rushTeam = t;
+                rushAdvice = advice;
             }
         }
         if (bestRush != null) {
-            out.add(new Suggestion("Rush " + rushTeam.name, rushReason(rushTeam, now), bestRush.opportunity()));
+            double weight = clamp(bestRush.opportunity() + (rushAdvice.score() - 50) / 250.0);
+            out.add(new Suggestion("Rush " + rushTeam.name, rushReason(rushTeam, now, m.teamSize(), rushAdvice),
+                    weight));
         }
 
         // Hunt: a team with no bed left and players still alive, the fewest first
         TeamIntel hunt = null;
         int huntAlive = Integer.MAX_VALUE;
+        int huntCapacity = 1;
         for (Score s : scores) {
             TeamIntel t = m.team(s.team());
             if (t == null || t.yours || !t.bedGone()) continue;
-            int alive = aliveOf(t, now);
+            int capacity = capacity(t, m.teamSize());
+            int alive = aliveOf(t, now, capacity);
             if (alive > 0 && alive < huntAlive) {
                 hunt = t;
                 huntAlive = alive;
+                huntCapacity = capacity;
             }
         }
         if (hunt != null) {
-            out.add(new Suggestion("Hunt " + hunt.name, "no bed, " + huntAlive + " of " + TEAM_SIZE + " alive",
-                    0.55 - 0.05 * huntAlive));
+            out.add(new Suggestion("Hunt " + hunt.name,
+                    "no bed, " + huntAlive + " of " + huntCapacity + " alive", 0.55 - 0.05 * huntAlive));
         }
 
         // Upgrade: your team is missing a team upgrade and the next diamond event is close
@@ -212,7 +237,7 @@ public final class ThreatRules {
         return new ArrayList<>(out.subList(0, Math.min(3, out.size())));
     }
 
-    private static String rushReason(TeamIntel t, long now) {
+    private static String rushReason(TeamIntel t, long now, int arenaTeamSize, TeamAnalysis.AttackAdvice advice) {
         StringBuilder sb = new StringBuilder();
         if (t.defence != null && t.defence.fresh(now, FRESH)) {
             if (t.defence.value().gaps().isEmpty() || t.defence.value().gaps().get(0) > 0) {
@@ -225,21 +250,25 @@ public final class ThreatRules {
         } else {
             sb.append("bed defence unknown");
         }
-        int alive = aliveOf(t, now);
-        sb.append(", ").append(alive).append(" of ").append(TEAM_SIZE).append(" alive");
+        int capacity = capacity(t, arenaTeamSize);
+        int alive = aliveOf(t, now, capacity);
+        sb.append(", ").append(alive).append(" of ").append(capacity).append(" alive");
         if (!hasUpgrade(t, "Sharpened") && !hasUpgrade(t, "Reinforced")) sb.append(", no upgrades seen");
         else if (!hasUpgrade(t, "Sharpened")) sb.append(", no Sharpened Swords");
         else if (!hasUpgrade(t, "Reinforced")) sb.append(", no Reinforced Armor");
+        if (advice != null && advice.confidence() >= 0.25) {
+            sb.append(" · ").append(advice.verdict().toLowerCase(Locale.ROOT));
+        }
         return sb.toString();
     }
 
-    private static int aliveOf(TeamIntel t, long now) {
+    private static int aliveOf(TeamIntel t, long now, int capacity) {
         if (t.bed != null && t.bed.value() == BedwarsTexts.Status.OUT) return 0;
         int alive = 0;
         for (PlayerIntel p : t.players.values()) {
             if (p.life != null && p.life.fresh(now, FRESH) && p.life.value() == PlayerIntel.Life.ALIVE) alive++;
         }
-        return Math.min(alive, TEAM_SIZE);
+        return Math.min(alive, capacity);
     }
 
     private static boolean hasUpgrade(TeamIntel t, String prefix) {
@@ -252,5 +281,4 @@ public final class ThreatRules {
     private static double clamp(double v) {
         return Math.max(0, Math.min(1, v));
     }
-
 }

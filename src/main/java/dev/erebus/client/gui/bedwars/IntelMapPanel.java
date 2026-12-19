@@ -31,6 +31,8 @@ import dev.erebus.client.module.misc.bedwars.GeneratorIntel;
 import dev.erebus.client.module.misc.bedwars.IntelModel;
 import dev.erebus.client.module.misc.bedwars.IntelText;
 import dev.erebus.client.module.misc.bedwars.PlayerIntel;
+import dev.erebus.client.module.misc.bedwars.PlayerSkill;
+import dev.erebus.client.module.misc.bedwars.TeamAnalysis;
 import dev.erebus.client.module.misc.bedwars.TeamColors;
 import dev.erebus.client.module.misc.bedwars.TeamIntel;
 import dev.erebus.client.module.render.bedesp.BedEspRules;
@@ -581,7 +583,7 @@ public final class IntelMapPanel extends Widget {
     }
 
     private void drawCoords(Ui ui, int mx, int my, Vec3 ownPos) {
-        if (owner.selectedPlayer() != null) return; // the dossier takes this corner
+        if (owner.detailOpen()) return; // the dossier or team review takes this corner
         if (base == null) return;
         String text;
         if (contains(mx, my)) {
@@ -684,6 +686,12 @@ public final class IntelMapPanel extends Widget {
             if (p.kills + p.finals + p.deaths + p.bedBreaks > 0) {
                 lines.add("K " + p.kills + " · FK " + p.finals + " · D " + p.deaths + " · Beds " + p.bedBreaks);
             }
+            PlayerSkill.Assessment skill = PlayerSkill.assess(p, now);
+            if (skill.confidence() > 0.05) {
+                String habit = skill.habits().isEmpty() ? "" : " · " + skill.habits().get(0);
+                lines.add("Skill " + skill.overall() + " " + skill.tier() + " · "
+                        + Math.round(skill.confidence() * 100) + "% read" + habit);
+            }
             if (p.pos != null) {
                 Vec3 pos = p.pos.value();
                 double dist = ownPos == null ? -1 : ownPos.distanceTo(pos);
@@ -718,6 +726,12 @@ public final class IntelMapPanel extends Widget {
             }
             if (t.playersLeft > 0 && t.bed != null && t.bed.value() == BedwarsTexts.Status.NO_BED) {
                 lines.add(t.playersLeft + " players left");
+            }
+            if (!t.yours) {
+                TeamAnalysis.AttackAdvice advice = TeamAnalysis.advise(t, model.yourTeam(), model, now);
+                if (!advice.verdict().equals("Eliminated")) {
+                    lines.add("Attack read: " + advice.verdict() + " (" + advice.score() + "/100)");
+                }
             }
             return new MapHover(t.name + " bed", state, lines, hit.color, null);
         }

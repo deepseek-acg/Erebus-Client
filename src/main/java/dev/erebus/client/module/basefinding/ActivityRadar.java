@@ -36,7 +36,6 @@ import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -733,7 +732,8 @@ public final class ActivityRadar extends Module {
             machineNotified.put(key, now);
             BlockPos c = BlockPos.containing(s.box.getCenter());
             int dist = (int) Math.sqrt(mc.player.blockPosition().distSqr(c));
-            String detail = describe(s) + String.format(Locale.ROOT, ", %.1f/s", s.rate) + (s.hz > 0 ? String.format(Locale.ROOT, " (%.1f Hz)", s.hz) : "")
+            String detail = describe(s) + ", " + oneDecimal(s.rate) + "/s"
+                    + (s.hz > 0 ? " (" + oneDecimal(s.hz) + " Hz)" : "")
                     + (s.depth > 3 ? ", " + s.depth + " blocks underground" : "");
             chat("Machine running at " + c.getX() + " " + c.getY() + " " + c.getZ() + " (" + dist + "m): " + detail + ".",
                     Chat.coords(c.getX(), c.getY(), c.getZ()));
@@ -807,6 +807,11 @@ public final class ActivityRadar extends Module {
         }
     }
 
+    private static String oneDecimal(double v) {
+        long tenths = Math.round(Math.abs(v) * 10);
+        return (v < 0 && tenths != 0 ? "-" : "") + (tenths / 10) + "." + (tenths % 10);
+    }
+
     @Override
     public void onRenderOverlay(dev.erebus.client.gui.Ui ui) {
         if (!showLabels.get() || mc.player == null || mc.options.hideGui) return;
@@ -817,7 +822,7 @@ public final class ActivityRadar extends Module {
             if (c.distanceTo(mc.player.position()) > range.get()) continue;
             long ago = (now - s.last) / 1000;
             String title = s.person && ago < 30 ? "Someone here" : s.rate >= machineRate.get() ? "Machine" : "Activity";
-            String detail = describe(s) + (s.rate > 0 ? String.format(Locale.ROOT, " · %.1f/s", s.rate) : "")
+            String detail = describe(s) + (s.rate > 0 ? " · " + oneDecimal(s.rate) + "/s" : "")
                     + (s.depth > 3 ? " · " + s.depth + " deep" : "") + " · " + (ago < 2 ? "now" : ago + "s ago");
             int col = s.person && ago < 30 ? 0xFFFF4D6D : 0xFFFFD27A;
             float[] p = Projection.toScreen(new Vec3(c.x, s.box.maxY + 1, c.z));

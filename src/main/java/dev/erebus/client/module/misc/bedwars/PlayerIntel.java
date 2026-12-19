@@ -38,9 +38,84 @@ public final class PlayerIntel {
     public final Map<String, Fact<String>> collected = new LinkedHashMap<>();
     /** Every item seen in their hands or armour, keyed by its readable name. */
     public final Map<String, Fact<String>> seen = new LinkedHashMap<>();
+    /** Total units picked up per clean item name (for example "Emerald" -> 4). */
+    public final Map<String, Integer> collectedTotals = new LinkedHashMap<>();
+    /** How many times each item or upgrade was bought. */
+    public final Map<String, Integer> boughtTotals = new LinkedHashMap<>();
+    /** How this player got their kills: cause -> count (killed, fireball, knock, shot...). */
+    public final Map<String, Integer> killCauses = new LinkedHashMap<>();
+    /** How this player died: cause -> count (void, fireball, killed...). */
+    public final Map<String, Integer> deathCauses = new LinkedHashMap<>();
+    /** First time any fact of this player arrived; used for survival and rates. */
+    public long firstSeenAt;
+    /** Horizontal distance walked or bridged in blocks, and the parts spent sprinting or crouching. */
+    public double walkDistance;
+    public double sprintDistance;
+    public double sneakDistance;
+    public long sprintMillis;
+    public long sneakMillis;
+    /** Crouch-moving speed samples: count, sum of speeds and best speed in blocks per second. */
+    public int bridgeSamples;
+    public double bridgeSpeedSum;
+    public double bestBridgeSpeed;
+    /** Bounding box of every position seen, for how far this player roams. */
+    public double roamMinX = Double.NaN;
+    public double roamMaxX = Double.NaN;
+    public double roamMinZ = Double.NaN;
+    public double roamMaxZ = Double.NaN;
+    public int posSamples;
+    public int nearBaseSamples;
+    /** Health seen in the world: sum, count and lowest, for pressure and survival estimates. */
+    public float healthSum;
+    public int healthSamples;
+    public float lowestHealth = 20f;
+    public long lastKillAt;
 
     public PlayerIntel(String name) {
         this.name = name;
+    }
+
+    /** Notes the first time this player was observed; later timestamps never move it forward. */
+    public void markSeen(long now) {
+        if (firstSeenAt == 0) firstSeenAt = now;
+    }
+
+    /**
+     * Adds one movement sample between two world sightings. Teleports, pearls, fireballs and gaps over 2.5 s are
+     * ignored, so a burst of speed from a teleport never reads as fast bridging. Crouch-moving samples feed the
+     * bridge speed estimate; walking while crouched is how BedWars players bridge.
+     */
+    public void observeMovement(Vec3 from, long fromAt, Vec3 to, long now, boolean crouching, boolean sprinting) {
+        if (from == null || to == null || fromAt <= 0) return;
+        long dt = now - fromAt;
+        if (dt <= 0 || dt > 2500) return;
+        double dx = to.x - from.x;
+        double dz = to.z - from.z;
+        double dy = to.y - from.y;
+        double dist = Math.hypot(dx, dz);
+        double sec = dt / 1000.0;
+        if (dist > 20 || Math.abs(dy) > 4 || dist / sec > 20) return;
+        walkDistance += dist;
+        if (crouching) {
+            sneakDistance += dist;
+            sneakMillis += dt;
+            if (dist >= 0.25) {
+                double speed = dist / sec;
+                bridgeSamples++;
+                bridgeSpeedSum += speed;
+                bestBridgeSpeed = Math.max(bestBridgeSpeed, speed);
+            }
+        }
+        if (sprinting) {
+            sprintDistance += dist;
+            sprintMillis += dt;
+        }
+    }
+
+    /** Diagonal size of the box of all positions seen, in blocks. */
+    public double roamSpan() {
+        if (Double.isNaN(roamMinX)) return 0;
+        return Math.hypot(roamMaxX - roamMinX, roamMaxZ - roamMinZ);
     }
 
     /** Whether any fact of this player (presence, gear, purchase, pickup or seen item) is fresh. */

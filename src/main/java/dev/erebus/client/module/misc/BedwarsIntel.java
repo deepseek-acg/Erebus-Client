@@ -46,6 +46,7 @@ import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.scores.DisplaySlot;
 import net.minecraft.world.scores.Objective;
 import net.minecraft.world.scores.PlayerScoreEntry;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.scores.Scoreboard;
 
 /**
@@ -223,11 +224,17 @@ public final class BedwarsIntel extends Module {
         if (p.isDeadOrDying() || p.getHealth() <= 0f) return;
         String name = p.getName().getString();
         PlayerIntel old = model.player(name);
+        Vec3 prevPos = old == null || old.pos == null ? null : old.pos.value();
+        long prevAt = old == null || old.pos == null ? 0 : old.pos.seenAt();
         GearReader.Gear previous = old == null || old.gear == null ? null : old.gear.value();
         GearReader.Seen worn = seen(p);
         GearReader.Gear gear = GearReader.read(worn, previous);
-        model.seePlayer(name, teamName == null ? teamOf(p) : teamName, worn, gear, p.position(), p.getYRot(),
+        Vec3 pos = p.position();
+        model.seePlayer(name, teamName == null ? teamOf(p) : teamName, worn, gear, pos, p.getYRot(),
                 p.getHealth(), now);
+        if (prevPos != null) {
+            model.observeMovement(name, prevPos, prevAt, pos, now, p.isCrouching(), p.isSprinting());
+        }
     }
 
     /** A player's team: the tab list's team prefix first, then the shared Teams rules (your team only). */

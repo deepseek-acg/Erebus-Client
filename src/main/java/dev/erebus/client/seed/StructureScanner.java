@@ -72,7 +72,7 @@ public final class StructureScanner {
          */
         public List<SeedSolver.Clue> clues(int chunkX, int chunkZ, String piece, Integer rotation) {
             if (this == MINESHAFT && piece != null) {
-                java.util.regex.Matcher m = java.util.regex.Pattern.compile("^room (-?\\d+)x(-?\\d+)$").matcher(piece);
+                java.util.regex.Matcher m = MINESHAFT_ROOM.matcher(piece);
                 if (m.find()) return List.of(new SeedSolver.Mineshaft(chunkX, chunkZ, Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2))));
             }
             List<SeedSolver.Clue> out = new java.util.ArrayList<>(clues(chunkX, chunkZ));
@@ -104,6 +104,9 @@ public final class StructureScanner {
             this(kind, chunkX, chunkZ, marker, null, null);
         }
     }
+
+    private static final java.util.regex.Pattern MINESHAFT_ROOM =
+            java.util.regex.Pattern.compile("^room (-?\\d+)x(-?\\d+)$");
 
     // (marker x, z, partner x, z) for each orientation, in chunk coordinates
     private static final int[][] JUNGLE = {{10, 6, 9, 6}, {10, 8, 9, 8}, {6, 10, 6, 9}, {8, 10, 8, 9}};

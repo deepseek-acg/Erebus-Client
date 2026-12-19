@@ -19,6 +19,7 @@ import dev.erebus.client.gui.Ui;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -59,7 +60,7 @@ public final class BedESP extends Module {
     }
 
     private final Map<BlockPos, Bed> beds = new ConcurrentHashMap<>();
-    private final Deque<int[]> queue = new ArrayDeque<>();
+    private final Deque<Long> queue = new ArrayDeque<>();
     /** Feet seen in the running scan pass: after a pass, beds not in here are gone or unloaded. */
     private final Set<BlockPos> seen = new HashSet<>();
     private int ticks;
@@ -116,7 +117,9 @@ public final class BedESP extends Module {
         int r = Math.max(1, range.intValue() / 16);
         int cx = mc.player.chunkPosition().x, cz = mc.player.chunkPosition().z;
         for (int dx = -r; dx <= r; dx++) {
-            for (int dz = -r; dz <= r; dz++) queue.add(new int[]{cx + dx, cz + dz});
+            for (int dz = -r; dz <= r; dz++) {
+                queue.add(((long) (cx + dx) << 32) | ((cz + dz) & 0xFFFFFFFFL));
+            }
         }
     }
 
@@ -124,8 +127,9 @@ public final class BedESP extends Module {
         long start = System.nanoTime();
         boolean wasScanning = !queue.isEmpty();
         while (!queue.isEmpty() && System.nanoTime() - start < SCAN_BUDGET_NANOS) {
-            int[] c = queue.poll();
-            LevelChunk chunk = mc.level.getChunkSource().getChunk(c[0], c[1], ChunkStatus.FULL, false);
+            long c = queue.poll();
+            int cx = (int) (c >> 32), cz = (int) c;
+            LevelChunk chunk = mc.level.getChunkSource().getChunk(cx, cz, ChunkStatus.FULL, false);
             if (chunk != null) scanChunk(chunk);
         }
         if (wasScanning && queue.isEmpty()) beds.keySet().retainAll(seen);
@@ -163,14 +167,15 @@ public final class BedESP extends Module {
         return mine == null ? null : mine.name;
     }
 
-    private Integer layers(String colour) {
-        IntelModel m = BedwarsIntel.model();
+    private static Integer layers(String colour, IntelModel m, List<String> names, Map<String, Integer> cache) {
         if (m == null) return null;
-        List<String> names = new ArrayList<>();
-        for (TeamIntel t : m.teams()) names.add(t.name);
+        if (cache.containsKey(colour)) return cache.get(colour);
+        Integer value = null;
         String name = IntelFeed.bedTeam("minecraft:" + colour + "_bed", names);
         TeamIntel t = name == null ? null : m.team(name);
-        return t == null || t.defence == null ? null : BedEspRules.defenceLayers(t.defence.value().layers());
+        if (t != null && t.defence != null) value = BedEspRules.defenceLayers(t.defence.value().layers());
+        cache.put(colour, value);
+        return value;
     }
 
     @Override
@@ -206,6 +211,14 @@ public final class BedESP extends Module {
         if (!labels.get() || mc.player == null || mc.options.hideGui) return;
         double r = range.intValue();
         String mine = ownTeam();
+        IntelModel m = BedwarsIntel.model();
+        List<String> names = null;
+        Map<String, Integer> layerCache = null;
+        if (m != null) {
+            names = new ArrayList<>(m.teams().size());
+            for (TeamIntel t : m.teams()) names.add(t.name);
+            layerCache = new HashMap<>();
+        }
         for (Bed bed : beds.values()) {
             double d2 = mc.player.distanceToSqr(Vec3.atCenterOf(bed.foot()));
             if (!BedEspRules.show(enemyOnly.get(), BedEspRules.own(bed.colour(), mine), d2, r)) continue;
@@ -214,7 +227,7 @@ public final class BedESP extends Module {
             float[] s = Projection.toScreen(new Vec3(b.centreX(), b.maxY() + 0.25, b.centreZ()));
             if (s == null) continue;
             int c = 0xFF000000 | BedEspRules.colorOf(bed.colour());
-            String label = BedEspRules.labelOf(bed.colour(), layers(bed.colour()));
+            String label = BedEspRules.labelOf(bed.colour(), layers(bed.colour(), m, names, layerCache));
             ui.worldLabel(Icon.FLAG, label, Math.round(Math.sqrt(d2)) + "m", c, s[0], s[1] - 14);
         }
     }

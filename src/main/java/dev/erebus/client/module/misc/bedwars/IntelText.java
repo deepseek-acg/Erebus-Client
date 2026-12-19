@@ -87,6 +87,18 @@ public final class IntelText {
         };
     }
 
+    /** Arena mode name from the observed team size: Solo, Doubles, Triples or Squads; empty when no roster is known. */
+    public static String modeName(int teamSize, int knownPlayers) {
+        if (knownPlayers <= 0) return "";
+        return switch (teamSize) {
+            case 1 -> "Solo";
+            case 2 -> "Doubles";
+            case 3 -> "Triples";
+            case 4 -> "Squads";
+            default -> teamSize + "v" + teamSize;
+        };
+    }
+
     /** A distance in blocks: "34m", "1.2k" past 1000. */
     public static String distance(double blocks) {
         if (blocks >= 1000) return String.format(Locale.ROOT, "%.1fk", blocks / 1000.0);

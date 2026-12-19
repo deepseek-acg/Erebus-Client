@@ -38,10 +38,11 @@ import dev.erebus.client.gui.widget.Widget;
 import dev.erebus.client.module.combat.FireballDeflect;
 import dev.erebus.client.module.misc.BedwarsIntel;
 import dev.erebus.client.module.misc.bedwars.BedwarsTexts;
-import dev.erebus.client.module.misc.bedwars.Fact;
 import dev.erebus.client.module.misc.bedwars.GearReader;
-import dev.erebus.client.module.misc.bedwars.GeneratorIntel;
 import dev.erebus.client.module.misc.bedwars.IntelModel;
+import dev.erebus.client.module.misc.bedwars.PlayerInventory;
+import dev.erebus.client.module.misc.bedwars.PlayerSkill;
+import dev.erebus.client.module.misc.bedwars.TeamAnalysis;
 import dev.erebus.client.module.misc.bedwars.IntelText;
 import dev.erebus.client.module.misc.bedwars.PlayerIntel;
 import dev.erebus.client.module.misc.bedwars.SheetCloseRules;
@@ -55,6 +56,7 @@ import dev.erebus.client.render.font.Icon;
 import dev.erebus.client.util.Colors;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -81,6 +83,7 @@ public final class IntelSheetScreen extends UiScreen {
     private static final int MARGIN = 8;
     private static final int GAP = 8;
     private static final int ROW_H = 34;
+    private static final int INV_ROW = 14;
 
     private int mapX, mapY, mapW, mapH, mapViewH, feedH;
     private int sideX, sideY, sideW, sideH, summaryH, rosterY, rosterH;
@@ -88,9 +91,19 @@ public final class IntelSheetScreen extends UiScreen {
     private ScrollPanel rosterScroll;
     private RosterView roster;
     private String selectedPlayer;
+    private String selectedTeam;
     private final Set<String> collapsedTeams = new HashSet<>();
     private int[] dossierRect;
     private int[] dossierCloseRect;
+    private int[] dossierTeamRect;
+    private int dossierScroll;
+    private int dossierMaxScroll;
+    private int[] teamOverlayRect;
+    private int[] teamCloseRect;
+    private int teamScroll;
+    private int teamMaxScroll;
+    private final Map<String, int[]> teamMemberRects = new LinkedHashMap<>();
+    private List<ThreatRules.Score> frameScores = List.of();
 
     public IntelSheetScreen() {
         super(Component.literal("Bedwars Intel"));
@@ -101,7 +114,31 @@ public final class IntelSheetScreen extends UiScreen {
     }
 
     void selectPlayer(String name) {
-        if (name != null) selectedPlayer = name;
+        if (name == null) return;
+        selectedPlayer = name;
+        selectedTeam = null;
+        dossierScroll = 0;
+        teamScroll = 0;
+    }
+
+    void selectTeam(String name) {
+        if (name == null) return;
+        selectedTeam = name;
+        selectedPlayer = null;
+        dossierScroll = 0;
+        teamScroll = 0;
+    }
+
+    /** Whether a player dossier or team review covers the map. */
+    boolean detailOpen() {
+        return selectedPlayer != null || selectedTeam != null;
+    }
+
+    private void closeDetail() {
+        selectedPlayer = null;
+        selectedTeam = null;
+        dossierScroll = 0;
+        teamScroll = 0;
     }
 
     @Override
@@ -149,11 +186,23 @@ public final class IntelSheetScreen extends UiScreen {
     protected void renderFrame(Ui ui, int mx, int my) {
         long now = System.currentTimeMillis();
         IntelModel model = BedwarsIntel.model();
+        frameScores = computeScores(model, now);
         Render2D.gradientV(ui.g, 0, 0, width, height, 0xFF0A111D, 0xFF05080E);
         drawHeader(ui, model, now);
         drawSidebarPanels(ui, model, now);
         drawMapBackdrop(ui, model, now);
         drawFooter(ui);
+    }
+
+    /** Scores every team once per frame with the arena team size read from the rosters. */
+    private static List<ThreatRules.Score> computeScores(IntelModel model, long now) {
+        if (model == null) return List.of();
+        TeamIntel yours = model.yourTeam();
+        Vec3 bed = yours != null && yours.bedPos != null ? Vec3.atCenterOf(yours.bedPos.value()) : null;
+        int size = model.teamSize();
+        List<ThreatRules.Score> out = new ArrayList<>();
+        for (TeamIntel t : model.teams()) out.add(ThreatRules.score(t, yours, bed, now, size));
+        return out;
     }
 
     // ------------------------------------------------------------------------------------------------ header
@@ -199,7 +248,9 @@ public final class IntelSheetScreen extends UiScreen {
             for (TeamIntel t : model.teams()) {
                 if (t.bedPos != null) beds++;
             }
-            String stats = teams + " teams  ·  " + known + " players  ·  " + beds + " beds  ·  " + gens + " gens";
+            String mode = IntelText.modeName(model.teamSize(), model.knownTeamSize());
+            String stats = (mode.isEmpty() ? "" : mode + "  ·  ") + teams + " teams  ·  " + known + " players  ·  "
+                    + beds + " beds  ·  " + gens + " gens";
             int sw = ui.width(stats);
             if (right - sw > pillX + pillW + 14) ui.textRight(stats, right, 16, MUTED);
         }
@@ -223,8 +274,8 @@ public final class IntelSheetScreen extends UiScreen {
         int y = height - FOOTER;
         ui.rect(0, y, width, FOOTER, 0xF2070B12);
         ui.g.fill(0, y, width, y + 1, BORDER_SOFT);
-        String hints = "I / Esc close   ·   Drag pan   ·   Scroll zoom   ·   Click a player for details   ·   "
-                + "F fit   ·   + / - zoom";
+        String hints = "I / Esc close  ·  Drag pan  ·  Scroll zoom  ·  Click a team or player to review  ·  "
+                + "F fit  ·  + / - zoom";
         ui.text(ui.ellipsize(hints, width - 20), 10, y + 6, MUTED);
     }
 
@@ -259,13 +310,11 @@ public final class IntelSheetScreen extends UiScreen {
             return;
         }
         TeamIntel yours = model.yourTeam();
-        Vec3 yourBed = yours != null && yours.bedPos != null ? Vec3.atCenterOf(yours.bedPos.value()) : null;
-        List<ThreatRules.Score> scores = new ArrayList<>();
+        List<ThreatRules.Score> scores = frameScores;
         ThreatRules.Score biggest = null;
-        for (TeamIntel t : model.teams()) {
-            ThreatRules.Score s = ThreatRules.score(t, yours, yourBed, now);
-            scores.add(s);
-            if (t.yours) continue;
+        for (ThreatRules.Score s : scores) {
+            TeamIntel st = model.team(s.team());
+            if (st != null && st.yours) continue;
             if (biggest == null || s.threat() > biggest.threat()) biggest = s;
         }
         int y2 = y + 15;
@@ -378,7 +427,18 @@ public final class IntelSheetScreen extends UiScreen {
         Render2D.roundRectBorder(ui.g, mapX, mapY, mapW, mapH, 8, BORDER);
         dossierRect = null;
         dossierCloseRect = null;
-        if (selectedPlayer != null && model != null) {
+        dossierTeamRect = null;
+        teamOverlayRect = null;
+        teamCloseRect = null;
+        teamMemberRects.clear();
+        if (model != null && selectedTeam != null) {
+            TeamIntel t = model.team(selectedTeam);
+            if (t == null) {
+                selectedTeam = null;
+            } else {
+                drawTeamReview(ui, model, t, mx, my, now);
+            }
+        } else if (model != null && selectedPlayer != null) {
             PlayerIntel p = model.player(selectedPlayer);
             if (p == null) {
                 selectedPlayer = null;
@@ -386,7 +446,7 @@ public final class IntelSheetScreen extends UiScreen {
                 drawDossier(ui, model, p, mx, my, now);
             }
         }
-        if (map != null && map.hover() != null && !inside(mx, my, dossierRect)) {
+        if (map != null && map.hover() != null && !detailOpen()) {
             drawHoverCard(ui, map.hover(), mx, my);
         }
     }
@@ -424,22 +484,23 @@ public final class IntelSheetScreen extends UiScreen {
         if (h.playerName() != null) ui.text("Click for dossier", x + 11, ly + 1, FAINT);
     }
 
+    /** A small mutable y cursor for wrapped lists that draw into a clipped column. */
+    private static final class YCursor {
+        int y;
+
+        YCursor(int y) {
+            this.y = y;
+        }
+    }
+
     private void drawDossier(Ui ui, IntelModel model, PlayerIntel p, int mx, int my, long now) {
         int color = p.team != null ? teamColorOf(model, p.team) : TeamColors.UNKNOWN;
-        int w = Math.min(278, Math.max(150, mapW - 20));
-        String gearLine = gearLine(p);
-        String carryingLine = carryingLine(p);
-        String seenLine = seenItemsLine(p, now);
-        List<String> lootLines = lootLines(p, now);
-        String statsLine = statsLine(p);
-        String placeLine = placeLine(p, now);
-        int bodyLines = (gearLine.isEmpty() ? 0 : 1) + (carryingLine.isEmpty() ? 0 : 1)
-                + (seenLine.isEmpty() ? 0 : 1) + lootLines.size()
-                + (statsLine.isEmpty() ? 0 : 1) + (placeLine.isEmpty() ? 0 : 1);
-        int wantedH = 33 + 6 + (p.health != null ? 14 : 0) + 23 + bodyLines * 11 + 8;
-        int h = Math.min(wantedH, Math.max(44, mapViewH - 16));
+        int w = Math.max(140, Math.min(580, mapW - 20));
+        int h = Math.max(44, mapViewH - 16);
         int x = mapX + 10, y = mapY + mapViewH - h - 10;
         dossierRect = new int[]{x, y, w, h};
+        PlayerSkill.Assessment skill = PlayerSkill.assess(p, now);
+        PlayerInventory.Report inv = PlayerInventory.of(p, now);
         Render2D.shadow(ui.g, x, y, w, h, 8, 5, 0x90000000);
         panel(ui, x, y, w, h, 8, 0xF70B1421, alpha(color, 0x99));
         Render2D.roundRect(ui.g, x + 1, y + 7, 3, h - 14, 1, color);
@@ -454,46 +515,492 @@ public final class IntelSheetScreen extends UiScreen {
         boolean closeHot = inside(mx, my, dossierCloseRect);
         if (closeHot) panel(ui, closeX, closeY, 16, 16, 5, alpha(TEXT, 0x1E), BORDER);
         ui.icon(Icon.CLOSE, closeX + 4, closeY + 4, 8, closeHot ? TEXT : MUTED);
-        ui.textBold(ui.ellipsize(p.name, w - 38 - 28), nameX, y + 8, TEXT);
+        dossierTeamRect = null;
+        if (p.team != null) {
+            String label = "View team";
+            int tw = ui.width(label) + 12;
+            int tx = closeX - 6 - tw;
+            if (tx > nameX + 56) {
+                dossierTeamRect = new int[]{tx, y + 9, tw, 15};
+                boolean th = inside(mx, my, dossierTeamRect);
+                panel(ui, tx, y + 9, tw, 15, 7, th ? alpha(ACCENT, 0x30) : alpha(ACCENT, 0x14),
+                        alpha(ACCENT, th ? 0xA0 : 0x55));
+                ui.text(label, tx + 6, y + 13, ACCENT);
+                if (th) ui.tooltip("dossier-team", "Review " + p.team);
+            }
+        }
+        int nameRight = dossierTeamRect != null ? dossierTeamRect[0] - 6 : closeX - 4;
+        ui.textBold(ui.ellipsize(p.name, Math.max(20, nameRight - nameX)), nameX, y + 8, TEXT);
         String teamName = p.team == null ? "No team" : p.team;
-        int tw = ui.text(teamName, nameX, y + 19, color);
-        ui.text(" · " + lifeText(p), nameX + tw, y + 19, lifeColor(p));
-        int divider = y + 33;
-        ui.g.fill(x + 10, divider, x + w - 10, divider + 1, BORDER_SOFT);
-        int cy = divider + 6;
-        if (cy + 9 <= y + h - 4) {
-            drawHealthLine(ui, p, x + 12, cy, w - 24);
-            cy += 14;
+        int tw = ui.text(ui.ellipsize(teamName, Math.max(20, nameRight - nameX)), nameX, y + 19, color);
+        String life = " · " + lifeText(p);
+        if (nameX + tw + ui.width(life) <= nameRight) ui.text(life, nameX + tw, y + 19, lifeColor(p));
+        ui.g.fill(x + 10, y + 33, x + w - 10, y + 34, BORDER_SOFT);
+        int bodyTop = y + 39, bodyBottom = y + h - 7;
+        int bodyH = Math.max(1, bodyBottom - bodyTop);
+        boolean twoCol = w >= 420 && bodyH >= 160;
+        int leftX = x + 12, leftW = twoCol ? (w - 36) / 2 : w - 24;
+        int rightX = twoCol ? leftX + leftW + 12 : leftX;
+        int rightW = twoCol ? w - 36 - leftW : w - 24;
+        int ly = bodyTop;
+        if (ly + 9 <= bodyBottom) {
+            drawHealthLine(ui, p, leftX, ly, leftW);
+            ly += 14;
         }
-        if (cy + 19 <= y + h - 4) {
-            drawEquipment(ui, p, x + 12, cy, mx, my);
-            cy += 23;
+        if (ly + 19 <= bodyBottom) {
+            drawEquipment(ui, p, leftX, ly, mx, my);
+            ly += 23;
         }
-        if (!gearLine.isEmpty() && cy + 9 <= y + h - 4) {
-            ui.text(ui.ellipsize(gearLine, w - 24), x + 12, cy, TEXT);
-            cy += 11;
+        String gearLine = gearLine(p);
+        if (!gearLine.isEmpty() && ly + 9 <= bodyBottom) {
+            ui.text(ui.ellipsize(gearLine, leftW), leftX, ly, TEXT);
+            ly += 11;
         }
-        if (!carryingLine.isEmpty() && cy + 9 <= y + h - 4) {
-            ui.text(ui.ellipsize(carryingLine, w - 24), x + 12, cy, MUTED);
-            cy += 11;
+        String carryingLine = carryingLine(p);
+        if (!carryingLine.isEmpty() && ly + 9 <= bodyBottom) {
+            ui.text(ui.ellipsize(carryingLine, leftW), leftX, ly, MUTED);
+            ly += 11;
         }
-        if (!seenLine.isEmpty() && cy + 9 <= y + h - 4) {
-            ui.text(ui.ellipsize(seenLine, w - 24), x + 12, cy, FAINT);
-            cy += 11;
+        if (ly + 12 <= bodyBottom) ly = sectionHeader(ui, "SKILL READ", leftX, ly + 2, leftW);
+        if (ly + 24 <= bodyBottom) {
+            int sc = skillColor(skill.overall());
+            String score = String.valueOf(skill.overall());
+            ui.textBold(score, leftX, ly, sc);
+            int nw = ui.widthBold(score);
+            ui.text("/100", leftX + nw + 2, ly + 3, FAINT);
+            String tier = skill.tier() + " · " + Math.round(skill.confidence() * 100) + "% read";
+            ui.textRight(ui.ellipsize(tier, Math.max(30, leftW - nw - 34)), leftX + leftW, ly + 2, sc);
+            bar(ui, leftX, ly + 13, leftW, 4, skill.overall() / 100.0, sc);
+            ly += 21;
+            ly = drawSkillMetric(ui, "Gather", skill.gathering(), leftX, ly, leftW);
+            ly = drawSkillMetric(ui, "Fight", skill.fighting(), leftX, ly, leftW);
+            ly = drawSkillMetric(ui, "Bridge", skill.bridging(), leftX, ly, leftW);
+            ly = drawSkillMetric(ui, "Survive", skill.survival(), leftX, ly, leftW);
+            ly = drawSkillMetric(ui, "Gear", skill.gear(), leftX, ly, leftW);
         }
-        for (String line : lootLines) {
-            if (cy + 9 > y + h - 4) break;
-            ui.text(ui.ellipsize(line, w - 24), x + 12, cy, MUTED);
-            cy += 11;
+        if (ly + 12 <= bodyBottom) ly = sectionHeader(ui, "HABITS", leftX, ly + 1, leftW);
+        if (ly + 9 <= bodyBottom) {
+            String habits = skill.habits().isEmpty() ? "No clear habits seen yet" : String.join(" · ", skill.habits());
+            for (String line : ui.wrap(habits, leftW)) {
+                if (ly + 9 > bodyBottom) break;
+                ui.text(line, leftX, ly, skill.habits().isEmpty() ? FAINT : ACCENT);
+                ly += 11;
+            }
         }
-        if (!statsLine.isEmpty() && cy + 9 <= y + h - 4) {
-            ui.text(ui.ellipsize(statsLine, w - 24), x + 12, cy, MUTED);
-            cy += 11;
+        if (!skill.evidence().isEmpty() && ly + 12 <= bodyBottom) {
+            ly = sectionHeader(ui, "EVIDENCE", leftX, ly + 1, leftW);
+            for (String e : skill.evidence()) {
+                if (ly + 9 > bodyBottom) break;
+                ui.text(ui.ellipsize(e, leftW), leftX, ly, MUTED);
+                ly += 11;
+            }
         }
-        if (!placeLine.isEmpty() && cy + 9 <= y + h - 4) {
-            ui.text(ui.ellipsize(placeLine, w - 24), x + 12, cy, FAINT);
+        String statsLine = statsLine(p);
+        if (!statsLine.isEmpty() && ly + 10 <= bodyBottom) {
+            ly += 2;
+            ui.text(ui.ellipsize(statsLine, leftW), leftX, ly, TEXT);
+            ly += 11;
+        }
+        String placeLine = placeLine(p, now);
+        if (!placeLine.isEmpty() && ly + 9 <= bodyBottom) {
+            ui.text(ui.ellipsize(placeLine, leftW), leftX, ly, FAINT);
+        }
+        if (twoCol) {
+            panel(ui, rightX - 5, bodyTop - 4, rightW + 10, bodyH + 6, 6, 0x55060C14, BORDER_SOFT);
+            int rx = rightX, ry = bodyTop;
+            ry = sectionHeader(ui, "KNOWN INVENTORY", rx, ry, rightW);
+            for (String line : ui.wrap("Resources: " + inv.resourceLine(), rightW)) {
+                if (ry + 9 > bodyBottom) break;
+                ui.text(line, rx, ry, inv.resourceLine().startsWith("No ") ? FAINT : DIAMOND);
+                ry += 11;
+            }
+            ry += 2;
+            int listH = bodyBottom - ry;
+            if (listH > 8) {
+                List<PlayerInventory.Line> lines = inv.lines();
+                dossierMaxScroll = Math.max(0, lines.size() * INV_ROW - listH);
+                dossierScroll = Math.max(0, Math.min(dossierMaxScroll, dossierScroll));
+                ui.g.enableScissor(rx, ry, rx + rightW, ry + listH);
+                if (lines.isEmpty()) {
+                    ui.text("Nothing seen yet", rx, ry, FAINT);
+                } else {
+                    int base = ry - dossierScroll;
+                    for (int i = 0; i < lines.size(); i++) {
+                        int rowY = base + i * INV_ROW;
+                        if (rowY + INV_ROW < ry || rowY > ry + listH) continue;
+                        drawInventoryRow(ui, lines.get(i), rx, rowY, rightW);
+                    }
+                }
+                ui.g.disableScissor();
+                if (dossierMaxScroll > 0) {
+                    int trackH = listH - 4;
+                    int barH = Math.max(12, Math.round(trackH * (listH / (float) (listH + dossierMaxScroll))));
+                    int barY = ry + 2 + Math.round((trackH - barH)
+                            * (dossierScroll / (float) dossierMaxScroll));
+                    Render2D.roundRect(ui.g, rx + rightW - 3, barY, 3, barH, 1, alpha(TEXT, 0x40));
+                }
+            }
+        } else {
+            dossierMaxScroll = 0;
+            dossierScroll = 0;
+            if (ly + 24 <= bodyBottom) {
+                ly = sectionHeader(ui, "INVENTORY", leftX, ly + 2, leftW);
+                String resources = "Resources: " + inv.resourceLine();
+                for (String line : ui.wrap(resources, leftW)) {
+                    if (ly + 9 > bodyBottom) break;
+                    ui.text(line, leftX, ly, inv.resourceLine().startsWith("No ") ? FAINT : DIAMOND);
+                    ly += 11;
+                }
+                List<PlayerInventory.Line> lines = inv.lines();
+                int shown = 0;
+                for (PlayerInventory.Line line : lines) {
+                    if (ly + 10 > bodyBottom || shown >= 6) break;
+                    String text = line.group() + ": " + line.label() + " " + line.detail();
+                    ui.text(ui.ellipsize(text, leftW), leftX, ly, MUTED);
+                    ly += 11;
+                    shown++;
+                }
+                if (lines.isEmpty()) ui.text("Nothing seen yet", leftX, ly, FAINT);
+            }
         }
         if (closeHot) ui.tooltip("dossier-close", "Close dossier");
+    }
+
+    /** A section title with a thin rule filling the rest of the column. */
+    private static int sectionHeader(Ui ui, String title, int x, int y, int w) {
+        int tw = ui.textBold(title, x, y, ACCENT_2);
+        ui.g.fill(x + tw + 6, y + 4, x + w, y + 5, BORDER_SOFT);
+        return y + 12;
+    }
+
+    private static int drawSkillMetric(Ui ui, String label, PlayerSkill.Metric m, int x, int y, int w) {
+        int color = m.known() ? skillColor(m.score()) : FAINT;
+        ui.text(label, x, y, MUTED);
+        int labelW = 48;
+        int barX = x + labelW;
+        int valueW = 24;
+        int barW = Math.max(16, w - labelW - valueW - 4);
+        if (m.known()) bar(ui, barX, y + 2, barW, 4, m.score() / 100.0, color);
+        else Render2D.roundRect(ui.g, barX, y + 2, barW, 4, 2, 0x18FFFFFF);
+        ui.textRight(m.known() ? String.valueOf(m.score()) : "?", x + w, y, color);
+        return y + 11;
+    }
+
+    private static int skillColor(int score) {
+        if (score >= 72) return GOOD;
+        if (score >= 52) return ACCENT;
+        if (score >= 36) return WARN;
+        return DANGER;
+    }
+
+    private static void drawInventoryRow(Ui ui, PlayerInventory.Line line, int x, int y, int w) {
+        int color = inventoryColor(line.group());
+        IntelGraphics.itemScaled(ui, stack(line.iconId()), x, y + 2, 0.65f);
+        int gx = x + 14;
+        ui.text(shortGroup(line.group()), gx, y + 1, color);
+        int labelX = gx + 40;
+        String detail = line.detail();
+        int detailW = ui.width(detail);
+        int avail = x + w - 4 - labelX - detailW - 6;
+        if (avail < 28) {
+            detail = ui.ellipsize(detail, Math.max(20, w / 3));
+            detailW = ui.width(detail);
+            avail = x + w - 4 - labelX - detailW - 6;
+        }
+        ui.text(ui.ellipsize(line.label(), Math.max(20, avail)), labelX, y + 1, TEXT);
+        ui.textRight(detail, x + w - 4, y + 1, FAINT);
+    }
+
+    private static String shortGroup(String group) {
+        return switch (group) {
+            case "Equipped" -> "Equip";
+            case "Tools" -> "Tool";
+            case "Combat" -> "Fight";
+            case "Bought" -> "Bought";
+            case "Picked up" -> "Loot";
+            default -> group;
+        };
+    }
+
+    private static int inventoryColor(String group) {
+        return switch (group) {
+            case "Equipped" -> ACCENT_2;
+            case "Held" -> GOOD;
+            case "Tools" -> GOLD;
+            case "Combat" -> WARN;
+            case "Seen" -> MUTED;
+            case "Bought" -> ACCENT;
+            case "Picked up" -> EMERALD;
+            default -> FAINT;
+        };
+    }
+
+    private void drawTeamReview(Ui ui, IntelModel model, TeamIntel t, int mx, int my, long now) {
+        int color = team(t);
+        int w = Math.max(140, Math.min(640, mapW - 20));
+        int h = Math.max(44, mapViewH - 16);
+        int x = mapX + 10, y = mapY + mapViewH - h - 10;
+        teamOverlayRect = new int[]{x, y, w, h};
+        TeamAnalysis.TeamAssessment a = TeamAnalysis.assess(t, model, now);
+        TeamAnalysis.AttackAdvice advice = t.yours ? null : TeamAnalysis.advise(t, model.yourTeam(), model, now);
+        Render2D.shadow(ui.g, x, y, w, h, 8, 5, 0x90000000);
+        panel(ui, x, y, w, h, 8, 0xF70B1421, alpha(color, 0xAA));
+        Render2D.roundRect(ui.g, x + 1, y + 7, 3, h - 14, 1, color);
+        int badgeY = y + 9;
+        Render2D.roundRect(ui.g, x + 10, badgeY, 20, 20, 6, color);
+        String letter = t.letter == null || t.letter.isEmpty() ? TeamColors.initial(t.name) : t.letter;
+        ui.textBold(letter, x + 20 - ui.widthBold(letter) / 2, badgeY + 6, Colors.contrastText(color));
+        int nameX = x + 36;
+        int closeX = x + w - 22, closeY = y + 8;
+        teamCloseRect = new int[]{closeX, closeY, 16, 16};
+        boolean closeHot = inside(mx, my, teamCloseRect);
+        if (closeHot) panel(ui, closeX, closeY, 16, 16, 5, alpha(TEXT, 0x1E), BORDER);
+        ui.icon(Icon.CLOSE, closeX + 4, closeY + 4, 8, closeHot ? TEXT : MUTED);
+        int nameRight = closeX - 6;
+        int nameW = ui.textBold(ui.ellipsize(t.name, Math.max(20, nameRight - nameX - 44)), nameX, y + 8, TEXT);
+        if (t.yours) {
+            int youW = ui.width("YOU") + 8;
+            int yx = Math.min(nameRight - youW, nameX + nameW + 5);
+            panel(ui, yx, y + 7, youW, 12, 6, alpha(ACCENT, 0x26), alpha(ACCENT, 0x80));
+            ui.textCentered("YOU", yx + youW / 2, y + 9, ACCENT);
+        }
+        String mode = IntelText.modeName(model.teamSize(), model.knownTeamSize());
+        String sub = "Team review" + (mode.isEmpty() ? "" : " · " + mode) + " · " + aliveSummary(a) + " · "
+                + bedShort(t);
+        ui.text(ui.ellipsize(sub, Math.max(20, nameRight - nameX)), nameX, y + 19, MUTED);
+        ui.g.fill(x + 10, y + 33, x + w - 10, y + 34, BORDER_SOFT);
+        int bodyTop = y + 39, bodyBottom = y + h - 7;
+        int bodyH = Math.max(1, bodyBottom - bodyTop);
+        boolean twoCol = w >= 480 && bodyH >= 170;
+        int leftX = x + 12, leftW = twoCol ? (w - 36) / 2 : w - 24;
+        int rightX = twoCol ? leftX + leftW + 12 : leftX;
+        int rightW = twoCol ? w - 36 - leftW : w - 24;
+        if (twoCol) {
+            drawTeamLeft(ui, a, leftX, bodyTop, leftW, bodyBottom);
+            drawTeamRight(ui, t, a, advice, rightX, bodyTop, rightW, bodyTop, bodyBottom, mx, my);
+        } else {
+            int ly = drawTeamLeft(ui, a, leftX, bodyTop, leftW, bodyBottom);
+            if (advice != null && ly + 40 <= bodyBottom) {
+                YCursor c = new YCursor(ly + 2);
+                drawAdviceCard(ui, advice, leftX, c, leftW);
+                ly = c.y;
+            }
+            if (ly + 22 <= bodyBottom) {
+                ly = sectionHeader(ui, "MEMBERS", leftX, ly + 2, leftW);
+                for (TeamAnalysis.Member m : a.members()) {
+                    if (ly + 11 > bodyBottom) break;
+                    String line = m.player().name + " · " + lifeText(m.player()) + " · " + briefGear(m.player());
+                    ui.text(ui.ellipsize(line, Math.max(20, leftW - 52)), leftX, ly, TEXT);
+                    ui.textRight(m.skill().overall() + " " + m.skill().tier(), leftX + leftW, ly,
+                            skillColor(m.skill().overall()));
+                    teamMemberRects.put(m.player().name, new int[]{leftX, ly - 1, leftW, 12});
+                    ly += 11;
+                }
+            }
+            teamMaxScroll = 0;
+            teamScroll = 0;
+        }
+        if (closeHot) ui.tooltip("team-close", "Close team review");
+    }
+
+    private static int drawTeamLeft(Ui ui, TeamAnalysis.TeamAssessment a, int x, int y, int w, int bottom) {
+        int ly = sectionHeader(ui, "TEAM SKILL", x, y, w);
+        if (ly + 24 > bottom) return ly;
+        int sc = skillColor(a.overall());
+        String score = String.valueOf(a.overall());
+        ui.textBold(score, x, ly, sc);
+        int nw = ui.widthBold(score);
+        ui.text("/100", x + nw + 2, ly + 3, FAINT);
+        String tier = a.tier() + " · " + Math.round(a.confidence() * 100) + "% read";
+        ui.textRight(ui.ellipsize(tier, Math.max(30, w - nw - 34)), x + w, ly + 2, sc);
+        bar(ui, x, ly + 13, w, 4, a.overall() / 100.0, sc);
+        ly += 21;
+        ly = drawSkillMetric(ui, "Gather", a.gathering(), x, ly, w);
+        ly = drawSkillMetric(ui, "Fight", a.fighting(), x, ly, w);
+        ly = drawSkillMetric(ui, "Bridge", a.bridging(), x, ly, w);
+        ly = drawSkillMetric(ui, "Survive", a.survival(), x, ly, w);
+        ly = drawSkillMetric(ui, "Gear", a.gear(), x, ly, w);
+        if (ly + 12 <= bottom) ly = sectionHeader(ui, "HABITS", x, ly + 1, w);
+        if (ly + 9 <= bottom) {
+            String habits = a.habits().isEmpty() ? "No clear habits seen yet" : String.join(" · ", a.habits());
+            for (String line : ui.wrap(habits, w)) {
+                if (ly + 9 > bottom) break;
+                ui.text(line, x, ly, a.habits().isEmpty() ? FAINT : ACCENT);
+                ly += 11;
+            }
+        }
+        ly = drawTextSection(ui, "STRENGTHS", a.strengths(), x, ly + 1, w, bottom);
+        return drawTextSection(ui, "WEAKNESSES", a.weaknesses(), x, ly + 1, w, bottom);
+    }
+
+    private static int drawTextSection(Ui ui, String title, List<String> items, int x, int y, int w, int bottom) {
+        if (y + 12 > bottom) return y;
+        int ly = sectionHeader(ui, title, x, y, w);
+        for (String item : items) {
+            if (ly + 9 > bottom) break;
+            ui.text(ui.ellipsize("· " + item, w), x, ly, MUTED);
+            ly += 11;
+        }
+        return ly;
+    }
+
+    private void drawTeamRight(Ui ui, TeamIntel t, TeamAnalysis.TeamAssessment a,
+                               TeamAnalysis.AttackAdvice advice, int x, int top, int w, int clipTop, int bottom,
+                               int mx, int my) {
+        panel(ui, x - 5, clipTop - 4, w + 10, bottom - clipTop + 6, 6, 0x55060C14, BORDER_SOFT);
+        int scroll = Math.max(0, Math.min(teamMaxScroll, teamScroll));
+        teamScroll = scroll;
+        ui.g.enableScissor(x, clipTop, x + w, bottom);
+        YCursor c = new YCursor(clipTop - scroll);
+        if (advice != null) drawAdviceCard(ui, advice, x, c, w);
+        else drawOwnTeamCard(ui, a, x, c, w);
+        headerInCursor(ui, "MEMBERS (" + a.members().size() + ")", x, c, w);
+        if (a.members().isEmpty()) {
+            ui.text("No players seen yet", x, c.y, FAINT);
+            c.y += 12;
+        } else {
+            int tc = team(t);
+            for (TeamAnalysis.Member m : a.members()) {
+                PlayerIntel p = m.player();
+                PlayerSkill.Assessment sk = m.skill();
+                int rowY = c.y;
+                boolean visible = rowY >= clipTop && rowY + 24 <= bottom;
+                boolean hot = visible && mx >= x && mx < x + w && my >= rowY && my < rowY + 24;
+                if (hot) panel(ui, x, rowY, w - 2, 24, 4, alpha(ACCENT, 0x1C), alpha(ACCENT, 0x70));
+                Render2D.circle(ui.g, x + 9, rowY + 12, 6, alpha(tc, 0x90));
+                String initial = TeamColors.initial(p.name);
+                ui.textBold(initial, x + 9 - ui.widthBold(initial) / 2, rowY + 8, Colors.contrastText(tc));
+                ui.textBold(ui.ellipsize(p.name, Math.max(24, w / 2)), x + 20, rowY + 2, TEXT);
+                ui.text(lifeText(p), x + 20, rowY + 13, lifeColor(p));
+                int rightW = Math.max(40, w / 2 - 8);
+                ui.textRight(ui.ellipsize(sk.overall() + " " + sk.tier(), rightW), x + w - 6, rowY + 2,
+                        skillColor(sk.overall()));
+                ui.textRight(ui.ellipsize(briefGear(p), rightW), x + w - 6, rowY + 13, MUTED);
+                if (visible) teamMemberRects.put(p.name, new int[]{x, rowY, w - 2, 24});
+                c.y += 26;
+            }
+        }
+        c.y += 2;
+        headerInCursor(ui, "GEAR & RESOURCES", x, c, w);
+        String upgrades = t.upgrades.isEmpty() ? "none seen" : String.join(", ", t.upgrades.keySet());
+        wrapped(ui, "Upgrades: " + upgrades, x, c, w, MUTED);
+        String gearText = a.knownGear() == 0 ? "Gear: not seen"
+                : "Gear: average " + GearReader.armourName(a.avgArmour()) + " armour · "
+                + GearReader.swordName(a.avgSword()) + " (" + a.knownGear() + " seen)";
+        wrapped(ui, gearText, x, c, w, MUTED);
+        if (a.specials() > 0) wrapped(ui, "Fire charges / TNT / pearls held: " + a.specials(), x, c, w, MUTED);
+        String resources = a.resources().isEmpty() ? "no resource pickups seen" : joinCounts(a.resources(), 5);
+        wrapped(ui, "Resources: " + resources, x, c, w, a.resources().isEmpty() ? FAINT : DIAMOND);
+        String bought = a.purchases().isEmpty() ? "nothing seen" : joinCounts(a.purchases(), 5);
+        wrapped(ui, "Bought: " + bought, x, c, w, MUTED);
+        if (a.teamKills() + a.teamFinals() + a.teamDeaths() + a.bedBreaks() > 0) {
+            wrapped(ui, "Record: " + a.teamKills() + " K · " + a.teamFinals() + " FK · " + a.teamDeaths()
+                    + " D · " + a.bedBreaks() + " beds", x, c, w, MUTED);
+        }
+        ui.g.disableScissor();
+        int contentBottom = c.y + scroll + 4;
+        teamMaxScroll = Math.max(0, contentBottom - bottom);
+        if (teamMaxScroll > 0) {
+            int viewH = bottom - clipTop;
+            int trackH = viewH - 4;
+            int barH = Math.max(12, Math.round(trackH * (viewH / (float) (viewH + teamMaxScroll))));
+            int barY = clipTop + 2 + Math.round((trackH - barH) * (scroll / (float) teamMaxScroll));
+            Render2D.roundRect(ui.g, x + w - 3, barY, 3, barH, 1, alpha(TEXT, 0x40));
+        }
+    }
+
+    private static void drawAdviceCard(Ui ui, TeamAnalysis.AttackAdvice advice, int x, YCursor c, int w) {
+        int color = verdictColor(advice.verdict());
+        List<String> lines = new ArrayList<>();
+        for (String reason : advice.reasons()) {
+            for (String l : ui.wrap("· " + reason, w - 20)) {
+                if (!l.isBlank()) lines.add(l);
+            }
+        }
+        int cardH = 39 + lines.size() * 11 + 6;
+        panel(ui, x, c.y, w, cardH, 6, 0xE60A121D, alpha(color, 0x88));
+        Render2D.roundRect(ui.g, x + 1, c.y + 5, 3, cardH - 10, 1, color);
+        ui.textBold(ui.ellipsize(advice.verdict(), Math.max(20, w - 76)), x + 10, c.y + 7, color);
+        ui.textRight(advice.score() + "/100", x + w - 8, c.y + 7, TEXT);
+        String sub = advice.summary() + " · " + Math.round(advice.confidence() * 100) + "% read";
+        ui.text(ui.ellipsize(sub, w - 20), x + 10, c.y + 19, MUTED);
+        bar(ui, x + 10, c.y + 31, w - 20, 4, advice.score() / 100.0, color);
+        int ly = c.y + 39;
+        for (String l : lines) {
+            ui.text(l, x + 10, ly, MUTED);
+            ly += 11;
+        }
+        c.y += cardH + 6;
+    }
+
+    private static void drawOwnTeamCard(Ui ui, TeamAnalysis.TeamAssessment a, int x, YCursor c, int w) {
+        int cardH = 52;
+        panel(ui, x, c.y, w, cardH, 6, 0xE60A121D, alpha(ACCENT, 0x80));
+        Render2D.roundRect(ui.g, x + 1, c.y + 5, 3, cardH - 10, 1, ACCENT);
+        ui.textBold("YOUR TEAM", x + 10, c.y + 7, ACCENT);
+        ui.textRight(a.overall() + "/100 · " + Math.round(a.confidence() * 100) + "% read", x + w - 8, c.y + 7,
+                TEXT);
+        ui.text(ui.ellipsize(a.tier() + " · " + aliveSummary(a), w - 20), x + 10, c.y + 19, MUTED);
+        bar(ui, x + 10, c.y + 31, w - 20, 4, a.overall() / 100.0, ACCENT);
+        ui.text(ui.ellipsize("Open an enemy team to see attack advice", w - 20), x + 10, c.y + 40, FAINT);
+        c.y += cardH + 6;
+    }
+
+    private static void headerInCursor(Ui ui, String title, int x, YCursor c, int w) {
+        c.y = sectionHeader(ui, title, x, c.y, w) + 1;
+    }
+
+    private static void wrapped(Ui ui, String text, int x, YCursor c, int w, int color) {
+        for (String line : ui.wrap(text, w)) {
+            if (line.isBlank()) continue;
+            ui.text(line, x, c.y, color);
+            c.y += 11;
+        }
+    }
+
+    private static int verdictColor(String verdict) {
+        if (verdict.startsWith("Good")) return GOOD;
+        if (verdict.startsWith("Even")) return WARN;
+        if (verdict.startsWith("Risky")) return GOLD;
+        if (verdict.startsWith("Avoid")) return DANGER;
+        if (verdict.startsWith("Scout")) return ACCENT_2;
+        return MUTED;
+    }
+
+    private static String aliveSummary(TeamAnalysis.TeamAssessment a) {
+        if (!a.aliveKnown()) return "alive count unknown";
+        int down = Math.max(0, a.knownLife() - a.alive());
+        return a.alive() + " of " + a.capacity() + " alive" + (down > 0 ? " · " + down + " down" : "");
+    }
+
+    private static String bedShort(TeamIntel t) {
+        if (t.bed == null) return "bed unknown";
+        return switch (t.bed.value()) {
+            case BED -> "bed alive";
+            case NO_BED -> "no bed";
+            case OUT -> "eliminated";
+        };
+    }
+
+    private static String briefGear(PlayerIntel p) {
+        if (p.gear == null) return "no gear seen";
+        GearReader.Gear g = p.gear.value();
+        return GearReader.armourName(g.armour()) + " · " + swordText(p, g);
+    }
+
+    private static String joinCounts(Map<String, Integer> map, int max) {
+        StringBuilder sb = new StringBuilder();
+        int n = 0;
+        for (Map.Entry<String, Integer> e : map.entrySet()) {
+            if (n >= max) {
+                sb.append(" +").append(map.size() - max);
+                break;
+            }
+            if (n > 0) sb.append(" · ");
+            sb.append(e.getKey()).append(" ×").append(e.getValue());
+            n++;
+        }
+        return sb.toString();
     }
 
     private void drawHealthLine(Ui ui, PlayerIntel p, int x, int y, int w) {
@@ -572,34 +1079,6 @@ public final class IntelSheetScreen extends UiScreen {
         if (keys.add(label.toLowerCase(Locale.ROOT))) items.add(label);
     }
 
-    /** Every item ever seen in their hands or armour, newest first, so dropped gear is still remembered. */
-    private static String seenItemsLine(PlayerIntel p, long now) {
-        if (p.seen.isEmpty()) return "";
-        String names = recentNames(p.seen, 3, now);
-        if (p.seen.size() > 3) names += " +" + (p.seen.size() - 3);
-        return "Seen items: " + names;
-    }
-
-    /** Latest purchases and pickups, each on its own line with its age. */
-    private static List<String> lootLines(PlayerIntel p, long now) {
-        List<String> parts = new ArrayList<>();
-        if (!p.bought.isEmpty()) parts.add("Bought: " + recentNames(p.bought, 2, now));
-        if (!p.collected.isEmpty()) parts.add("Collected: " + recentNames(p.collected, 2, now));
-        return parts;
-    }
-
-    private static String recentNames(Map<String, Fact<String>> map, int max, long now) {
-        List<Map.Entry<String, Fact<String>>> list = new ArrayList<>(map.entrySet());
-        list.sort((a, b) -> Long.compare(b.getValue().seenAt(), a.getValue().seenAt()));
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < Math.min(max, list.size()); i++) {
-            if (i > 0) sb.append(", ");
-            Map.Entry<String, Fact<String>> e = list.get(i);
-            sb.append(e.getKey()).append(" (").append(ageShort(e.getValue().seenAt(), now)).append(")");
-        }
-        return sb.toString();
-    }
-
     private static String statsLine(PlayerIntel p) {
         if (p.kills + p.finals + p.deaths + p.bedBreaks + p.trapsTriggered == 0) return "";
         return "K " + p.kills + "  ·  FK " + p.finals + "  ·  D " + p.deaths + "  ·  Beds " + p.bedBreaks
@@ -644,11 +1123,46 @@ public final class IntelSheetScreen extends UiScreen {
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
         double mx = toLocalX(event.x()), my = toLocalY(event.y());
-        if (event.button() == 0 && inside((int) mx, (int) my, dossierRect)) {
-            if (inside((int) mx, (int) my, dossierCloseRect)) selectedPlayer = null;
+        int ix = (int) Math.floor(mx), iy = (int) Math.floor(my);
+        if (event.button() == 0 && inside(ix, iy, teamOverlayRect)) {
+            if (inside(ix, iy, teamCloseRect)) {
+                closeDetail();
+            } else {
+                for (Map.Entry<String, int[]> e : teamMemberRects.entrySet()) {
+                    if (inside(ix, iy, e.getValue())) {
+                        selectPlayer(e.getKey());
+                        break;
+                    }
+                }
+            }
+            return true;
+        }
+        if (event.button() == 0 && inside(ix, iy, dossierRect)) {
+            if (inside(ix, iy, dossierCloseRect)) {
+                closeDetail();
+            } else if (inside(ix, iy, dossierTeamRect) && selectedPlayer != null
+                    && BedwarsIntel.model() != null) {
+                PlayerIntel p = BedwarsIntel.model().player(selectedPlayer);
+                if (p != null && p.team != null) selectTeam(p.team);
+            }
             return true;
         }
         return super.mouseClicked(event, doubleClick);
+    }
+
+    @Override
+    public boolean mouseScrolled(double x, double y, double scrollX, double scrollY) {
+        double mx = toLocalX(x), my = toLocalY(y);
+        int ix = (int) Math.floor(mx), iy = (int) Math.floor(my);
+        if (inside(ix, iy, teamOverlayRect)) {
+            teamScroll = Math.max(0, Math.min(teamMaxScroll, teamScroll - (int) Math.round(scrollY * 18)));
+            return true;
+        }
+        if (inside(ix, iy, dossierRect)) {
+            dossierScroll = Math.max(0, Math.min(dossierMaxScroll, dossierScroll - (int) Math.round(scrollY * 18)));
+            return true;
+        }
+        return super.mouseScrolled(x, y, scrollX, scrollY);
     }
 
     @Override
@@ -702,7 +1216,7 @@ public final class IntelSheetScreen extends UiScreen {
 
     // ------------------------------------------------------------------------------------------------ roster
 
-    private record RowHit(int x, int y, int w, int h, String teamKey, String playerName) {
+    private record RowHit(int x, int y, int w, int h, String teamKey, String playerName, boolean fold) {
     }
 
     /** Scrollable list of team cards and their players, drawn live from the model. */
@@ -769,7 +1283,10 @@ public final class IntelSheetScreen extends UiScreen {
             ui.textBold(letter, x + 18 - ui.widthBold(letter) / 2, y + 15, Colors.contrastText(color));
 
             int chevronX = x + w - 15;
-            ui.icon(collapsed ? Icon.CHEVRON_RIGHT : Icon.CHEVRON_DOWN, chevronX, y + 10, 8, MUTED);
+            boolean chevronHot = mx >= chevronX - 4 && mx < chevronX + 14 && my >= y + 2 && my < y + 26;
+            if (hot) ui.tooltip("roster-team-" + key, chevronHot ? "Fold or open this team" : "Open team review");
+            ui.icon(collapsed ? Icon.CHEVRON_RIGHT : Icon.CHEVRON_DOWN, chevronX, y + 10, 8,
+                    chevronHot ? TEXT : MUTED);
             int bedX = drawBedPill(ui, t, chevronX - 5, y + 6);
             int nameX = x + 34;
             int nameRoom = Math.max(20, bedX - nameX - 4);
@@ -783,9 +1300,12 @@ public final class IntelSheetScreen extends UiScreen {
             }
             ThreatRules.Score score = null;
             if (!t.yours) {
-                TeamIntel yours = model.yourTeam();
-                Vec3 bed = yours != null && yours.bedPos != null ? Vec3.atCenterOf(yours.bedPos.value()) : null;
-                score = ThreatRules.score(t, yours, bed, now);
+                for (ThreatRules.Score fs : frameScores) {
+                    if (fs.team().equalsIgnoreCase(t.name)) {
+                        score = fs;
+                        break;
+                    }
+                }
             }
             int sx = nameX;
             String threatText;
@@ -807,13 +1327,15 @@ public final class IntelSheetScreen extends UiScreen {
                 sx += 42;
             }
             int layers = t.defence == null ? -1 : BedEspRules.defenceLayers(t.defence.value().layers());
-            String rest = (layers < 0 ? "defence ?" : layers == 0 ? "no defence" : layers + " defence")
+            String roster = playerCount == 0 ? "" : playerCount + (playerCount == 1 ? " player · " : " players · ");
+            String rest = roster + (layers < 0 ? "defence ?" : layers == 0 ? "no defence" : layers + " defence")
                     + (score == null ? "" : " · " + Math.round(score.confidence() * 100) + "% read");
             ui.text(ui.ellipsize(rest, Math.max(10, x + w - 7 - sx)), sx, y + 26, MUTED);
             if (!upgrades.isEmpty()) {
                 ui.text(ui.ellipsize("Upgrades: " + upgrades, w - 44), x + 34, y + 38, FAINT);
             }
-            rows.add(new RowHit(x, y, w, headerH, key, null));
+            rows.add(new RowHit(chevronX - 4, y + 4, 22, 22, key, null, true));
+            rows.add(new RowHit(x, y, w, headerH, key, null, false));
             if (collapsed) return y + totalH + 5;
 
             int py = y + headerH + 1;
@@ -844,7 +1366,7 @@ public final class IntelSheetScreen extends UiScreen {
             ui.icon(collapsed ? Icon.CHEVRON_RIGHT : Icon.CHEVRON_DOWN, x + w - 15, y + 10, 8, MUTED);
             ui.textBold(ui.ellipsize("Unassigned", w - 58), x + 34, y + 7, TEXT);
             ui.text(ui.ellipsize("No team known yet", w - 44), x + 34, y + 26, MUTED);
-            rows.add(new RowHit(x, y, w, headerH, key, null));
+            rows.add(new RowHit(x, y, w, headerH, key, null, false));
             if (collapsed) return y + totalH + 5;
             int py = y + headerH + 1;
             for (PlayerIntel p : loose) {
@@ -946,7 +1468,7 @@ public final class IntelSheetScreen extends UiScreen {
             int textW = w - 18 - (icon.isEmpty() ? 6 : 22);
             ui.text(ui.ellipsize(gearText, Math.max(30, textW)), nameX, y + 16, MUTED);
             if (!icon.isEmpty()) itemScaled(ui, icon, x + w - 19, y + 16, 0.8f);
-            rows.add(new RowHit(x, y, w, ROW_H - 2, null, p.name));
+            rows.add(new RowHit(x, y, w, ROW_H - 2, null, p.name, false));
         }
 
         @Override
@@ -957,8 +1479,13 @@ public final class IntelSheetScreen extends UiScreen {
                 if (mx < r.x || mx >= r.x + r.w || my < r.y || my >= r.y + r.h) continue;
                 if (r.playerName != null) {
                     selectPlayer(r.playerName);
-                } else if (r.teamKey != null && !collapsedTeams.add(r.teamKey)) {
-                    collapsedTeams.remove(r.teamKey);
+                } else if (r.teamKey != null) {
+                    boolean unassigned = r.teamKey.equals("team:__unassigned");
+                    if (r.fold || unassigned) {
+                        if (!collapsedTeams.add(r.teamKey)) collapsedTeams.remove(r.teamKey);
+                    } else {
+                        selectTeam(r.teamKey.substring("team:".length()));
+                    }
                 }
                 return true;
             }

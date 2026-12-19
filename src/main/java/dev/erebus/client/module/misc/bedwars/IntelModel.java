@@ -70,7 +70,7 @@ public final class IntelModel {
         events.addLast(new Timed(e, now));
         while (events.size() > MAX_EVENTS) events.removeFirst();
         if (e instanceof BedwarsTexts.Event.BedBroken b) {
-            if (b.by() != null) playerOrCreate(b.by()).bedBreaks++;
+            if (b.by() != null) playerOrCreate(b.by(), now).bedBreaks++;
             TeamIntel t = b.team() == null ? yourTeam() : team(b.team());
             if (t == null) return;
             t.bed = new Fact<>(BedwarsTexts.Status.NO_BED, now);
@@ -78,14 +78,17 @@ public final class IntelModel {
             t.brokenAt = now;
             t.playersLeft = 0;
         } else if (e instanceof BedwarsTexts.Event.Kill k) {
-            PlayerIntel victim = playerOrCreate(k.victim());
+            PlayerIntel victim = playerOrCreate(k.victim(), now);
             victim.deaths++;
             victim.lastDeathCause = k.cause();
             victim.lastDeathAt = now;
+            victim.deathCauses.merge(k.cause(), 1, Integer::sum);
             if (k.killer() != null && !k.cause().equals("bedbug") && !k.cause().equals("golem")) {
-                PlayerIntel killer = playerOrCreate(k.killer());
+                PlayerIntel killer = playerOrCreate(k.killer(), now);
                 if (k.fin()) killer.finals++;
                 else killer.kills++;
+                killer.lastKillAt = now;
+                killer.killCauses.merge(k.cause(), 1, Integer::sum);
             }
             if (k.fin()) {
                 finalDeath(victim, now);
@@ -103,20 +106,26 @@ public final class IntelModel {
                 if (p.team != null && p.team.equalsIgnoreCase(t.name)) finalDeath(p, now);
             }
         } else if (e instanceof BedwarsTexts.Event.Upgrade u) {
-            PlayerIntel p = playerOrCreate(u.player());
+            PlayerIntel p = playerOrCreate(u.player(), now);
             p.bought.put(u.name(), new Fact<>(u.name(), now));
+            ItemCatalog.Parsed parsed = ItemCatalog.parse(u.name());
+            if (!parsed.name().isEmpty()) p.boughtTotals.merge(parsed.name(), parsed.count(), Integer::sum);
             TeamIntel t = p.team == null ? null : team(p.team);
             if (t != null && looksLikeTeamUpgrade(u.name())) t.upgrades.put(u.name(), new Fact<>(u.name(), now));
         } else if (e instanceof BedwarsTexts.Event.Pickup p) {
-            PlayerIntel player = playerOrCreate(p.player());
+            PlayerIntel player = playerOrCreate(p.player(), now);
             player.collected.put(p.item(), new Fact<>(p.item(), now));
+            ItemCatalog.Parsed parsed = ItemCatalog.parse(p.item());
+            if (!parsed.name().isEmpty()) {
+                player.collectedTotals.merge(parsed.name(), parsed.count(), Integer::sum);
+            }
         } else if (e instanceof BedwarsTexts.Event.GeneratorTier g) {
             generatorTiers.put(g.type(), new Fact<>(g.tier(), now));
             for (GeneratorIntel gen : generators.values()) {
                 if (gen.type.equalsIgnoreCase(g.type())) gen.tier = Math.max(gen.tier, g.tier());
             }
         } else if (e instanceof BedwarsTexts.Event.Trap t) {
-            if (t.byPlayer() != null) playerOrCreate(t.byPlayer()).trapsTriggered++;
+            if (t.byPlayer() != null) playerOrCreate(t.byPlayer(), now).trapsTriggered++;
         }
     }
 
@@ -133,7 +142,7 @@ public final class IntelModel {
     /** Records a player in the tab list and their team when the tab prefix names one. No world fact is invented. */
     public void listed(String name, String teamName, long now) {
         if (name == null || name.isEmpty()) return;
-        PlayerIntel p = playerOrCreate(name);
+        PlayerIntel p = playerOrCreate(name, now);
         putInTeam(p, teamName);
         p.listed = new Fact<>(true, now);
     }
@@ -143,11 +152,17 @@ public final class IntelModel {
         seePlayer(name, teamName, null, g, pos, 0f, health, now);
     }
 
+    /** Records a player seen in the world and their exact items, without a facing reading. */
+    public void seePlayer(String name, String teamName, GearReader.Seen worn, GearReader.Gear g, Vec3 pos,
+                          float health, long now) {
+        seePlayer(name, teamName, worn, g, pos, 0f, health, now);
+    }
+
     /** Records a player seen in the world, with the exact items they wear and hold and which way they face. */
     public void seePlayer(String name, String teamName, GearReader.Seen worn, GearReader.Gear g, Vec3 pos, float yaw,
                           float health, long now) {
         if (name == null || name.isEmpty()) return;
-        PlayerIntel p = playerOrCreate(name);
+        PlayerIntel p = playerOrCreate(name, now);
         putInTeam(p, teamName);
         // A final kill ends this player's match: a late entity packet must not bring them back as alive.
         if (p.life != null && p.life.value() == PlayerIntel.Life.FINAL) return;
@@ -171,9 +186,34 @@ public final class IntelModel {
         if (pos != null) {
             p.pos = new Fact<>(pos, now);
             p.yaw = new Fact<>(yaw, now);
+            p.posSamples++;
+            if (t != null && t.bedPos != null && pos.distanceTo(Vec3.atCenterOf(t.bedPos.value())) <= 24) {
+                p.nearBaseSamples++;
+            }
+            if (Double.isNaN(p.roamMinX)) {
+                p.roamMinX = p.roamMaxX = pos.x;
+                p.roamMinZ = p.roamMaxZ = pos.z;
+            } else {
+                p.roamMinX = Math.min(p.roamMinX, pos.x);
+                p.roamMaxX = Math.max(p.roamMaxX, pos.x);
+                p.roamMinZ = Math.min(p.roamMinZ, pos.z);
+                p.roamMaxZ = Math.max(p.roamMaxZ, pos.z);
+            }
+        }
+        if (health > 0f && health <= 20f) {
+            p.healthSamples++;
+            p.healthSum += health;
+            p.lowestHealth = Math.min(p.lowestHealth, health);
         }
         p.health = new Fact<>(health, now);
         p.life = new Fact<>(PlayerIntel.Life.ALIVE, now);
+    }
+
+    /** Adds one movement sample for a known player; the collector calls this when it sees them again. */
+    public void observeMovement(String name, Vec3 from, long fromAt, Vec3 to, long now, boolean crouching,
+                                boolean sprinting) {
+        PlayerIntel p = player(name);
+        if (p != null) p.observeMovement(from, fromAt, to, now, crouching, sprinting);
     }
 
     /** Records a bed found in the world and its measured defence, for the team whose name is given. */
@@ -271,6 +311,21 @@ public final class IntelModel {
         return name == null ? null : players.get(key(name));
     }
 
+    /**
+     * Arena team size read from the largest roster seen in the tab list: 0 before any player is known, otherwise
+     * 1, 2, 3 or 4. This is how solo, doubles, triples and squads are told apart without guessing from the map.
+     */
+    public int knownTeamSize() {
+        int max = 0;
+        for (TeamIntel t : teams.values()) max = Math.max(max, t.players.size());
+        return Math.min(4, max);
+    }
+
+    /** Arena team size for score fractions: 1 when no roster is known yet, else 1 to 4. */
+    public int teamSize() {
+        return Math.max(1, knownTeamSize());
+    }
+
     /** Every known player, grouped or not, in the order they were first seen. */
     public List<PlayerIntel> allPlayers() {
         return new ArrayList<>(players.values());
@@ -332,8 +387,10 @@ public final class IntelModel {
         p.worn = null;
     }
 
-    private PlayerIntel playerOrCreate(String name) {
-        return players.computeIfAbsent(key(name), k -> new PlayerIntel(name));
+    private PlayerIntel playerOrCreate(String name, long now) {
+        PlayerIntel p = players.computeIfAbsent(key(name), k -> new PlayerIntel(name));
+        p.markSeen(now);
+        return p;
     }
 
     private TeamIntel teamOrCreate(String name) {

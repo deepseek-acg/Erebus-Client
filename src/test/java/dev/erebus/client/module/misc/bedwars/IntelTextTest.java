@@ -78,6 +78,15 @@ class IntelTextTest {
     }
 
     @Test
+    void modeNamesFitOneToFourPlayerTeams() {
+        assertEquals("Solo", IntelText.modeName(1, 1));
+        assertEquals("Doubles", IntelText.modeName(2, 4));
+        assertEquals("Triples", IntelText.modeName(3, 6));
+        assertEquals("Squads", IntelText.modeName(4, 8));
+        assertEquals("", IntelText.modeName(1, 0));
+    }
+
+    @Test
     void romanAndDistance() {
         assertEquals("I", IntelText.roman(1));
         assertEquals("IV", IntelText.roman(4));

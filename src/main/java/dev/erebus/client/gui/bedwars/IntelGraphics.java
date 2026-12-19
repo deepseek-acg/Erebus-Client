@@ -2,6 +2,7 @@ package dev.erebus.client.gui.bedwars;
 
 import dev.erebus.client.gui.Ui;
 import dev.erebus.client.module.misc.bedwars.GearReader;
+import dev.erebus.client.module.misc.bedwars.ItemCatalog;
 import dev.erebus.client.module.misc.bedwars.PlayerIntel;
 import dev.erebus.client.module.misc.bedwars.TeamColors;
 import dev.erebus.client.module.misc.bedwars.TeamIntel;
@@ -56,6 +57,9 @@ public final class IntelGraphics {
         if (id == null || id.isEmpty()) return ItemStack.EMPTY;
         ItemStack cached = STACKS.get(id);
         if (cached != null) return cached;
+        // Keep the icon cache small: only a handful of items ever show, and a reset is cheaper than unbounded
+        // growth if an unusual server sends many custom item names.
+        if (STACKS.size() > 512) STACKS.clear();
         ItemStack made = ItemStack.EMPTY;
         try {
             Identifier key = Identifier.tryParse(id);
@@ -68,6 +72,11 @@ public final class IntelGraphics {
         }
         STACKS.put(id, made);
         return made;
+    }
+
+    /** An item icon from a readable label such as "Fire Charge" or "2 Emeralds", or empty when unknown. */
+    public static ItemStack iconFor(String label) {
+        return stack(ItemCatalog.iconId(label));
     }
 
     /** The chestplate icon for an armour tier, or empty for leather (which is not shown as a tier icon). */
