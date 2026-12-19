@@ -35,8 +35,8 @@ public final class VoidFall {
      * keys held until the feet pass {@code killY} or {@code maxTicks} pass. Null when the fall lands first (ground
      * under a corner column) or is still falling at {@code maxTicks}.
      */
-    public static Result forecast(double x, double y, double z, double vx, double vy, double vz, double killY, Ground ground,
-                                  int maxTicks) {
+    public static Result forecast(double x, double y, double z, double vx, double vy, double vz, double killY,
+                                  Ground ground, int maxTicks) {
         double[] path = new double[(maxTicks + 1) * 3];
         path[0] = x;
         path[1] = y;

@@ -33,7 +33,7 @@ public final class VoidPearlPlanner {
     private static final double ENEMY_WEIGHT = 8;
     private static final double TOP_SLACK = 0.05;
 
-    /** A landing throw: the view to throw with, where the pearl lands (a point on the block top) and its flight ticks. */
+    /** A landing throw: the view to throw with, where the pearl lands (a point on the block top), its flight ticks. */
     public record Landing(float yaw, float pitch, double x, double y, double z, int ticks) {
     }
 
@@ -50,7 +50,8 @@ public final class VoidPearlPlanner {
         /** A setup with the default pearl range ({@value #DEFAULT_MAX_FLIGHT} ticks of flight). */
         public Setup(double eyeX, double eyeY, double eyeZ, double vx, double vy, double vz, int ticksToVoid,
                      double[] fallPath, int leadTicks, double homeX, double homeZ, List<double[]> enemies) {
-            this(eyeX, eyeY, eyeZ, vx, vy, vz, ticksToVoid, fallPath, leadTicks, homeX, homeZ, enemies, DEFAULT_MAX_FLIGHT);
+            this(eyeX, eyeY, eyeZ, vx, vy, vz, ticksToVoid, fallPath, leadTicks, homeX, homeZ, enemies,
+                    DEFAULT_MAX_FLIGHT);
         }
     }
 
@@ -162,7 +163,8 @@ public final class VoidPearlPlanner {
 
     private Landing throwTo(float yaw, float pitch) {
         double[] v = PearlPhysics.launch(yaw, pitch, 0, 0, s.vx(), s.vy(), s.vz(), false);
-        PearlPhysics.Flight f = PearlPhysics.fly(s.eyeX(), s.eyeY() - PearlPhysics.EYE_DROP, s.eyeZ(), v, limit, world, true);
+        PearlPhysics.Flight f = PearlPhysics.fly(s.eyeX(), s.eyeY() - PearlPhysics.EYE_DROP, s.eyeZ(), v, limit, world,
+                true);
         if (!f.landed()) return null;
         double[] p = f.path();
         double ix = p[p.length - 3], iy = p[p.length - 2], iz = p[p.length - 1];
