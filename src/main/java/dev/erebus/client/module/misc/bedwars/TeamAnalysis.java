@@ -166,7 +166,8 @@ public final class TeamAnalysis {
         if (ta.aliveKnown() || ma != null && ma.aliveKnown()) {
             reasons.add("Alive: " + aliveText(ma) + " vs " + aliveText(ta));
         }
-        if (!ta.bedAlive()) {
+        boolean targetNoBed = target.bed != null && target.bed.value() == BedwarsTexts.Status.NO_BED;
+        if (targetNoBed) {
             bedScore += 8;
             reasons.add(target.name + " has no bed: kills finish them");
         } else if (ta.weakDefence()) {
@@ -185,7 +186,9 @@ public final class TeamAnalysis {
             bedScore += 2;
             reasons.add("No " + target.name + " upgrades seen");
         }
-        if (mineKnown && !mine.bedAlive()) {
+        boolean mineNoBed = mineKnown && mine.bed != null
+                && mine.bed.value() != BedwarsTexts.Status.BED;
+        if (mineNoBed) {
             bedScore -= 5;
             reasons.add("Your bed is gone: a failed attack can end your game");
         }
@@ -193,6 +196,14 @@ public final class TeamAnalysis {
                 + (mineAlive - targetAlive) * 12 + bedScore;
         int finalScore = (int) Math.round(Math.max(0, Math.min(100, score)));
         double confidence = attackConfidence(ma, ta, mineKnown);
+        if (!mineKnown || ma == null || ma.members().isEmpty()) {
+            confidence = Math.min(confidence, 0.20);
+            reasons.add("Your team has not been seen enough yet");
+        }
+        if (ta.members().isEmpty()) {
+            confidence = Math.min(confidence, 0.20);
+            reasons.add(target.name + " has no players seen yet");
+        }
         if (confidence < 0.25) {
             reasons.add("Low intel: " + Math.round(confidence * 100) + "% confidence");
             return new AttackAdvice("Scout first", finalScore, confidence, "Scout the team before you commit",

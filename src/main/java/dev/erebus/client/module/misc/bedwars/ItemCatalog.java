@@ -126,7 +126,7 @@ public final class ItemCatalog {
         return OTHER;
     }
 
-    /** A registry item id for common BedWars labels, or "" when the table does not know the label. */
+    /** A registry item id for common BedWars labels, a slug id for other labels, or "" when the label is blank. */
     public static String iconId(String raw) {
         if (raw == null) return "";
         String name = parse(raw).name();

@@ -156,6 +156,65 @@ class TeamAnalysisTest {
     }
 
     @Test
+    void unknownOwnTeamOrEmptyTargetStaysScoutFirst() {
+        IntelModel m = new IntelModel();
+        m.apply(line("&9B&f Blue: &a&l✓"), T0);
+        m.listed("Sam", "Blue", T0);
+        m.seeBed("Blue", new BlockPos(30, 70, 30), new BedDefence.Layers(List.of(), List.of()), T0);
+        m.seePlayer("Sam", "Blue", leather(), new Vec3(30, 70, 30), 20f, NOW - 1000);
+        AttackAdvice noMine = TeamAnalysis.advise(m.team("Blue"), m.yourTeam(), m, NOW);
+        assertEquals("Scout first", noMine.verdict(), String.valueOf(noMine.reasons()));
+        assertTrue(noMine.confidence() < 0.25, "confidence " + noMine.confidence());
+
+        IntelModel empty = new IntelModel();
+        empty.apply(line("&aG&f Green: &a&l✓&7 YOU"), T0);
+        empty.apply(line("&9B&f Blue: &a&l✓"), T0);
+        empty.listed("You", "Green", T0);
+        empty.seePlayer("You", "Green", diamond(), new Vec3(1, 70, 1), 20f, NOW - 1000);
+        empty.seeBed("Blue", new BlockPos(30, 70, 30), new BedDefence.Layers(
+                List.of(Map.of("minecraft:white_wool", 8)), List.of(0)), T0);
+        AttackAdvice noMembers = TeamAnalysis.advise(empty.team("Blue"), empty.yourTeam(), empty, NOW);
+        assertEquals("Scout first", noMembers.verdict(), String.valueOf(noMembers.reasons()));
+        assertTrue(noMembers.confidence() < 0.25, "confidence " + noMembers.confidence());
+    }
+
+    @Test
+    void unknownBedIsNotTreatedAsNoBed() {
+        IntelModel m = new IntelModel();
+        m.apply(line("&aG&f Green: &a&l✓&7 YOU"), T0);
+        m.apply(line("&9B&f Blue: &a&l✓"), T0);
+        m.listed("You", "Green", T0);
+        m.seePlayer("You", "Green", diamond(), new Vec3(1, 70, 1), 20f, NOW - 1000);
+        m.listed("Sam", "Blue", T0);
+        m.seePlayer("Sam", "Blue", leather(), new Vec3(30, 70, 30), 20f, NOW - 1000);
+        AttackAdvice advice = TeamAnalysis.advise(m.team("Blue"), m.yourTeam(), m, NOW);
+        assertFalse(advice.reasons().stream().anyMatch(r -> r.contains("has no bed")),
+                String.valueOf(advice.reasons()));
+        assertFalse(advice.reasons().stream().anyMatch(r -> r.contains("Your bed is gone")),
+                String.valueOf(advice.reasons()));
+        assertTrue(advice.reasons().stream().anyMatch(r -> r.contains("not measured")),
+                String.valueOf(advice.reasons()));
+    }
+
+    @Test
+    void knownNoBedStillCountsForBothSides() {
+        IntelModel m = new IntelModel();
+        m.apply(line("&aG&f Green: &a&l✓&7 YOU"), T0);
+        m.apply(line("&9B&f Blue: &a&l✓"), T0);
+        m.listed("You", "Green", T0);
+        m.seePlayer("You", "Green", diamond(), new Vec3(1, 70, 1), 20f, NOW - 1000);
+        m.listed("Sam", "Blue", T0);
+        m.seePlayer("Sam", "Blue", leather(), new Vec3(30, 70, 30), 20f, NOW - 1000);
+        m.apply(new Event.BedBroken("Blue", "You"), T0 + 1000);
+        m.apply(new Event.BedBroken("Green", "Sam"), T0 + 2000);
+        AttackAdvice advice = TeamAnalysis.advise(m.team("Blue"), m.yourTeam(), m, NOW);
+        assertTrue(advice.reasons().stream().anyMatch(r -> r.contains("has no bed")),
+                String.valueOf(advice.reasons()));
+        assertTrue(advice.reasons().stream().anyMatch(r -> r.contains("Your bed is gone")),
+                String.valueOf(advice.reasons()));
+    }
+
+    @Test
     void teamSizeReadsOneTwoThreeAndFourPlayerRosters() {
         IntelModel solo = new IntelModel();
         solo.apply(line("&cR&f Red: &a&l✓"), T0);

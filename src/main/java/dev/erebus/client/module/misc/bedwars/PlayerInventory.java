@@ -3,11 +3,8 @@ package dev.erebus.client.module.misc.bedwars;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 
 /**
  * Builds the dossier's full known-inventory report for one player: equipped slots, held items, tools and combat
@@ -30,16 +27,15 @@ public final class PlayerInventory {
     public static Report of(PlayerIntel p, long now) {
         List<Line> lines = new ArrayList<>();
         if (p == null) return new Report(List.of(), Map.of(), "No equipment, items or pickups seen yet");
-        Set<String> current = new LinkedHashSet<>();
         if (p.worn != null) {
             GearReader.Seen s = p.worn.value();
             long at = p.worn.seenAt();
-            addSlot(lines, current, "Equipped", "Head", s.helmet(), at, now);
-            addSlot(lines, current, "Equipped", "Chest", s.chest(), at, now);
-            addSlot(lines, current, "Equipped", "Legs", s.legs(), at, now);
-            addSlot(lines, current, "Equipped", "Feet", s.boots(), at, now);
-            addSlot(lines, current, "Held", "Main hand", s.mainHand(), at, now);
-            addSlot(lines, current, "Held", "Off hand", s.offHand(), at, now);
+            addSlot(lines, "Equipped", "Head", s.helmet(), at, now);
+            addSlot(lines, "Equipped", "Chest", s.chest(), at, now);
+            addSlot(lines, "Equipped", "Legs", s.legs(), at, now);
+            addSlot(lines, "Equipped", "Feet", s.boots(), at, now);
+            addSlot(lines, "Held", "Main hand", s.mainHand(), at, now);
+            addSlot(lines, "Held", "Off hand", s.offHand(), at, now);
         }
         GearReader.Gear g = p.gear == null ? null : p.gear.value();
         if (g != null) {
@@ -47,12 +43,10 @@ public final class PlayerInventory {
             for (String tool : g.tools()) {
                 String label = ItemCatalog.titleCase(tool);
                 lines.add(new Line("Tools", label, seen, ItemCatalog.iconId(label)));
-                current.add(label.toLowerCase(Locale.ROOT));
             }
             for (String special : g.specials()) {
                 String label = ItemCatalog.titleCase(special);
                 lines.add(new Line("Combat", label, seen, ItemCatalog.iconId(label)));
-                current.add(label.toLowerCase(Locale.ROOT));
             }
         }
         List<Map.Entry<String, Fact<String>>> seen = new ArrayList<>(p.seen.entrySet());
@@ -93,12 +87,10 @@ public final class PlayerInventory {
         return new Report(List.copyOf(lines), counts, resourceLine);
     }
 
-    private static void addSlot(List<Line> lines, Set<String> current, String group, String slot, String id,
-                                long at, long now) {
+    private static void addSlot(List<Line> lines, String group, String slot, String id, long at, long now) {
         if (id == null || id.isEmpty()) return;
         String label = GearReader.itemName(id);
         lines.add(new Line(group, label, slot + " · " + IntelGraphicsAge.age(at, now), id));
-        current.add(label.toLowerCase(Locale.ROOT));
     }
 
     private static List<Map.Entry<String, Integer>> sortedByCount(Map<String, Integer> map) {

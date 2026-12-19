@@ -104,6 +104,12 @@ public final class IntelSheetScreen extends UiScreen {
     private int teamMaxScroll;
     private final Map<String, int[]> teamMemberRects = new LinkedHashMap<>();
     private List<ThreatRules.Score> frameScores = List.of();
+    private String detailCacheKey;
+    private long detailCacheAt;
+    private PlayerSkill.Assessment detailSkill;
+    private PlayerInventory.Report detailInv;
+    private TeamAnalysis.TeamAssessment detailTeam;
+    private TeamAnalysis.AttackAdvice detailAdvice;
 
     public IntelSheetScreen() {
         super(Component.literal("Bedwars Intel"));
@@ -499,8 +505,15 @@ public final class IntelSheetScreen extends UiScreen {
         int h = Math.max(44, mapViewH - 16);
         int x = mapX + 10, y = mapY + mapViewH - h - 10;
         dossierRect = new int[]{x, y, w, h};
-        PlayerSkill.Assessment skill = PlayerSkill.assess(p, now);
-        PlayerInventory.Report inv = PlayerInventory.of(p, now);
+        String cacheKey = "p:" + p.name;
+        if (!cacheKey.equals(detailCacheKey) || now - detailCacheAt > 200) {
+            detailSkill = PlayerSkill.assess(p, now);
+            detailInv = PlayerInventory.of(p, now);
+            detailCacheKey = cacheKey;
+            detailCacheAt = now;
+        }
+        PlayerSkill.Assessment skill = detailSkill;
+        PlayerInventory.Report inv = detailInv;
         Render2D.shadow(ui.g, x, y, w, h, 8, 5, 0x90000000);
         panel(ui, x, y, w, h, 8, 0xF70B1421, alpha(color, 0x99));
         Render2D.roundRect(ui.g, x + 1, y + 7, 3, h - 14, 1, color);
@@ -577,6 +590,10 @@ public final class IntelSheetScreen extends UiScreen {
             ly = drawSkillMetric(ui, "Bridge", skill.bridging(), leftX, ly, leftW);
             ly = drawSkillMetric(ui, "Survive", skill.survival(), leftX, ly, leftW);
             ly = drawSkillMetric(ui, "Gear", skill.gear(), leftX, ly, leftW);
+            if (!skill.bridgingText().isEmpty() && ly + 9 <= bodyBottom) {
+                ui.text(ui.ellipsize("Bridge: " + skill.bridgingText(), leftW), leftX, ly, FAINT);
+                ly += 11;
+            }
         }
         if (ly + 12 <= bodyBottom) ly = sectionHeader(ui, "HABITS", leftX, ly + 1, leftW);
         if (ly + 9 <= bodyBottom) {
@@ -741,8 +758,15 @@ public final class IntelSheetScreen extends UiScreen {
         int h = Math.max(44, mapViewH - 16);
         int x = mapX + 10, y = mapY + mapViewH - h - 10;
         teamOverlayRect = new int[]{x, y, w, h};
-        TeamAnalysis.TeamAssessment a = TeamAnalysis.assess(t, model, now);
-        TeamAnalysis.AttackAdvice advice = t.yours ? null : TeamAnalysis.advise(t, model.yourTeam(), model, now);
+        String cacheKey = "t:" + t.name;
+        if (!cacheKey.equals(detailCacheKey) || now - detailCacheAt > 200) {
+            detailTeam = TeamAnalysis.assess(t, model, now);
+            detailAdvice = t.yours ? null : TeamAnalysis.advise(t, model.yourTeam(), model, now);
+            detailCacheKey = cacheKey;
+            detailCacheAt = now;
+        }
+        TeamAnalysis.TeamAssessment a = detailTeam;
+        TeamAnalysis.AttackAdvice advice = detailAdvice;
         Render2D.shadow(ui.g, x, y, w, h, 8, 5, 0x90000000);
         panel(ui, x, y, w, h, 8, 0xF70B1421, alpha(color, 0xAA));
         Render2D.roundRect(ui.g, x + 1, y + 7, 3, h - 14, 1, color);
@@ -1474,20 +1498,24 @@ public final class IntelSheetScreen extends UiScreen {
         @Override
         public boolean mouseClicked(Ui ui, double mx, double my, int button) {
             if (button != 0) return false;
-            for (int i = rows.size() - 1; i >= 0; i--) {
-                RowHit r = rows.get(i);
-                if (mx < r.x || mx >= r.x + r.w || my < r.y || my >= r.y + r.h) continue;
-                if (r.playerName != null) {
-                    selectPlayer(r.playerName);
-                } else if (r.teamKey != null) {
-                    boolean unassigned = r.teamKey.equals("team:__unassigned");
-                    if (r.fold || unassigned) {
-                        if (!collapsedTeams.add(r.teamKey)) collapsedTeams.remove(r.teamKey);
-                    } else {
-                        selectTeam(r.teamKey.substring("team:".length()));
+            // Fold hit boxes sit inside team headers, so test them before the header rows.
+            for (int pass = 0; pass < 2; pass++) {
+                for (int i = rows.size() - 1; i >= 0; i--) {
+                    RowHit r = rows.get(i);
+                    if ((pass == 0) != r.fold) continue;
+                    if (mx < r.x || mx >= r.x + r.w || my < r.y || my >= r.y + r.h) continue;
+                    if (r.playerName != null) {
+                        selectPlayer(r.playerName);
+                    } else if (r.teamKey != null) {
+                        boolean unassigned = r.teamKey.equals("team:__unassigned");
+                        if (r.fold || unassigned) {
+                            if (!collapsedTeams.add(r.teamKey)) collapsedTeams.remove(r.teamKey);
+                        } else {
+                            selectTeam(r.teamKey.substring("team:".length()));
+                        }
                     }
+                    return true;
                 }
-                return true;
             }
             return false;
         }
