@@ -23,6 +23,7 @@ public final class Modules {
         modules.register(new dev.erebus.client.module.render.Freecam());
         modules.register(new dev.erebus.client.module.render.Fullbright());
         modules.register(new dev.erebus.client.module.render.PlayerESP());
+        modules.register(new dev.erebus.client.module.render.BedESP());
         modules.register(new dev.erebus.client.module.render.Trajectory());
         modules.register(new dev.erebus.client.module.render.XRay());
         modules.register(new dev.erebus.client.module.combat.AutoSafeAnchor());

@@ -6,44 +6,53 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Reads BedWars1058's default English texts: sidebar team and next-event lines, chat event lines (bed destruction,
- * kills, eliminations, upgrades, generator tiers, traps) and generator holograms.
+ * Reads BedWars1058's English texts and the small variants that servers close to it (BedWars1058 forks and retextured
+ * setups) use: sidebar team and next-event lines, chat event lines (bed destruction, kills, eliminations, upgrades,
+ * generator tiers, traps) and generator holograms.
  *
- * <p>Colour codes ({@code &x} and {@code §x}) are stripped and extra spaces collapsed before matching, and patterns
- * anchor on the stable parts of each line, so colour changes and small spacing differences still match. A line that
- * fits none of the known shapes gives null: a server with another language file or edited texts is ignored, never
- * guessed at.
+ * <p>Colour codes ({@code &x} and {@code §x}) are stripped and extra spaces collapsed before matching, patterns are
+ * case-insensitive, the decorative prefixes ("BED DESTRUCTION >", "TEAM ELIMINATED >") are optional, alternative
+ * wordings ("broken"/"destroyed", "shot"/"shoot", "triggered"/"set off", "spawns"/"spawning", tier as a number or a
+ * Roman numeral) and a few extra check marks are accepted, and patterns anchor on the stable parts of each line. A line
+ * that fits none of the known shapes gives null: a server with another language file or heavily edited texts is
+ * ignored, never guessed at.
  */
 public final class BedwarsTexts {
     private static final Pattern COLOURS = Pattern.compile("[&§][0-9a-fk-orA-FK-OR]");
     private static final Pattern SPACES = Pattern.compile("\\s+");
     private static final Pattern TEAM = Pattern.compile(
-            "^([A-Za-z])\\s+(\\S+)\\s*:\\s*(✓|✔|✘|✖|\\d+)\\s*(YOU)?$");
+            "(?i)^([A-Za-z])\\s+(\\S+?)\\s*:?\\s*(\\u2713|\\u2714|\\u2717|\\u2718|\\u2716|\\u2715"
+                    + "|\\u2611|\\u2612|\\d{1,2})(\\s*[(\\[]?you[)\\]]?)?$");
     private static final Pattern NEXT_EVENT = Pattern.compile(
-            "^(Bed Destruction|Diamond II|Diamond III|Emerald II|Emerald III|Sudden Death|Game End)"
-                    + "\\s+in\\s+(\\d{1,3}):(\\d{2})$");
+            "^((?i:Bed Destruction)|(?i:Diamond (?:II|III|IV))|(?i:Emerald (?:II|III|IV))|(?i:Sudden Death)"
+                    + "|(?i:Game End))\\s+in\\s+(\\d{1,3}):(\\d{2})$");
     private static final Pattern BED_BROKEN = Pattern.compile(
-            "^BED DESTRUCTION\\s*>\\s+(\\S+)\\s+[Bb]ed was .+? by (.+?)!?$");
+            "(?i)^(?:BED DESTRUCTION\\s*>\\s+)?(\\S+)\\s+bed was (?:destroyed|broken) by (.+?)!?$");
     private static final Pattern TEAM_OUT = Pattern.compile(
-            "^TEAM ELIMINATED\\s*>\\s+(.+?)\\s+Team has been eliminated!?$");
-    private static final Pattern TRAP_BY = Pattern.compile("^(.+?)\\s+set off by (.+?) from (.+?) team!?$");
-    private static final Pattern TRAP = Pattern.compile("^(.+?)\\s+was set off!?$");
+            "(?i)^(?:TEAM ELIMINATED\\s*>\\s+)?(.+?)\\s+team has been (?:eliminated|defeated)!?$");
+    private static final Pattern TRAP_BY = Pattern.compile(
+            "(?i)^(.+?)\\s+(?:set off|triggered) by (.+?)(?:\\s+from\\s+(.+?)\\s+team)?!?$");
+    private static final Pattern TRAP = Pattern.compile("(?i)^(.+?)\\s+(?:was set off|was triggered)!?$");
     private static final Pattern GENERATOR = Pattern.compile(
-            "^(Diamond|Emerald) Generators have been upgraded to Tier (I{1,3}|IV|V)$");
-    private static final Pattern PURCHASE = Pattern.compile("^(.+?) purchased (.+?)\\.?$");
-    private static final Pattern FINAL = Pattern.compile("\\s+FINAL KILL!?\\s*$");
-    private static final Pattern K_BEDBUG = Pattern.compile("^(.+?) was killed by (.+?)'s BedBug[.!]?$");
-    private static final Pattern K_GOLEM = Pattern.compile("^(.+?) was killed by (.+?)'s Iron Golem[.!]?$");
-    private static final Pattern K_KNOCK = Pattern.compile("^(.+?) was knocked into the void by (.+?)[.!]?$");
-    private static final Pattern K_LOVE = Pattern.compile("^(.+?) was hit off by a love bomb from (.+?)[.!]?$");
-    private static final Pattern K_PUSH = Pattern.compile("^(.+?) was pushed by (.+?)[.!]?$");
-    private static final Pattern K_SHOOT = Pattern.compile("^(.+?) was shoot by (.+?)[.!]?$");
-    private static final Pattern K_KILLED = Pattern.compile("^(.+?) was killed by (.+?)[.!]?$");
-    private static final Pattern K_VOID = Pattern.compile("^(.+?) fell into the void[.!]?$");
-    private static final Pattern K_BOMB = Pattern.compile("^(.+?) was hit off by a bomb[.!]?$");
-    private static final Pattern K_DIED = Pattern.compile("^(.+?) died[.!]?$");
-    private static final Pattern HOLO_TIER = Pattern.compile("^Tier (I{1,3}|IV|V)$");
-    private static final Pattern HOLO_SPAWNS = Pattern.compile("^Spawns in (\\d+) seconds?$");
+            "(?i)^(Diamond|Emerald)\\s+generators have been upgraded to tier (I{1,3}|IV|V|\\d)$");
+    private static final Pattern PURCHASE = Pattern.compile("(?i)^(.+?) (?:purchased|bought) (.+?)\\.?$");
+    private static final Pattern FINAL = Pattern.compile("(?i)\\s+FINAL KILL!?\\s*$");
+    private static final Pattern K_BEDBUG = Pattern.compile("(?i)^(.+?) was killed by (.+?)'s BedBug[.!]?$");
+    private static final Pattern K_GOLEM = Pattern.compile("(?i)^(.+?) was killed by (.+?)'s Iron Golem[.!]?$");
+    private static final Pattern K_KNOCK = Pattern.compile("(?i)^(.+?) was knocked into the void by (.+?)[.!]?$");
+    private static final Pattern K_LOVE = Pattern.compile("(?i)^(.+?) was hit off by a love bomb from (.+?)[.!]?$");
+    private static final Pattern K_FIREBALL = Pattern.compile("(?i)^(.+?) was fireballed by (.+?)[.!]?$");
+    private static final Pattern K_PUSH = Pattern.compile("(?i)^(.+?) was pushed by (.+?)[.!]?$");
+    private static final Pattern K_SHOOT = Pattern.compile("(?i)^(.+?) was (?:shoot|shot) by (.+?)[.!]?$");
+    private static final Pattern K_KILLED = Pattern.compile("(?i)^(.+?) was (?:killed|slain|defeated) by (.+?)[.!]?$");
+    private static final Pattern K_VOID = Pattern.compile(
+            "(?i)^(.+?) (?:fell into the void|fell to their death)[.!]?$");
+    private static final Pattern K_BOMB = Pattern.compile("(?i)^(.+?) was hit off by a bomb[.!]?$");
+    private static final Pattern K_DIED = Pattern.compile("(?i)^(.+?) died[.!]?$");
+    private static final Pattern HOLO_SINGLE = Pattern.compile("(?i)^(Diamond|Emerald)\\s+(I{1,3}|IV|V)$");
+    private static final Pattern HOLO_TIER = Pattern.compile("(?i)^(?:Tier\\s+)?(I{1,3}|IV|V)$");
+    private static final Pattern HOLO_SPAWNS = Pattern.compile(
+            "(?i)^(?:Spawns|Spawning)\\s+in\\s+(\\d+)\\s*(?:seconds?|s)$");
 
     private BedwarsTexts() {
     }
@@ -61,7 +70,7 @@ public final class BedwarsTexts {
     public record NextEvent(String name, int seconds) {
     }
 
-    /** A chat event. Kill causes: killed, void, knock, pushed, love bomb, bomb, shot, bedbug, golem, died. */
+    /** A chat event. Kill causes: killed, void, knock, pushed, love bomb, fireball, bomb, shot, bedbug, golem, died. */
     public sealed interface Event {
         /** A bed broke: {@code team} is null for "Your bed", {@code by} the breaker. */
         record BedBroken(String team, String by) implements Event {
@@ -99,10 +108,11 @@ public final class BedwarsTexts {
         if (!m.matches()) return null;
         String status = m.group(3);
         boolean yours = m.group(4) != null;
-        if (status.equals("✓") || status.equals("✔")) {
+        if (status.equals("✓") || status.equals("✔") || status.equals("☑")) {
             return new TeamLine(m.group(1), m.group(2), Status.BED, -1, yours);
         }
-        if (status.equals("✘") || status.equals("✖")) {
+        if (status.equals("✘") || status.equals("✖") || status.equals("✗") || status.equals("✕")
+                || status.equals("☒")) {
             return new TeamLine(m.group(1), m.group(2), Status.OUT, 0, yours);
         }
         return new TeamLine(m.group(1), m.group(2), Status.NO_BED, Integer.parseInt(status), yours);
@@ -111,7 +121,18 @@ public final class BedwarsTexts {
     public static NextEvent nextEvent(String line) {
         Matcher m = NEXT_EVENT.matcher(clean(line));
         if (!m.matches()) return null;
-        return new NextEvent(m.group(1), Integer.parseInt(m.group(2)) * 60 + Integer.parseInt(m.group(3)));
+        return new NextEvent(title(m.group(1)), Integer.parseInt(m.group(2)) * 60 + Integer.parseInt(m.group(3)));
+    }
+
+    /** Canonical casing for an event or generator name matched without regard to case. */
+    private static String title(String s) {
+        String low = s.toLowerCase(java.util.Locale.ROOT);
+        if (low.startsWith("diamond")) return "Diamond" + s.substring(7).toUpperCase(java.util.Locale.ROOT);
+        if (low.startsWith("emerald")) return "Emerald" + s.substring(7).toUpperCase(java.util.Locale.ROOT);
+        if (low.equals("bed destruction")) return "Bed Destruction";
+        if (low.equals("sudden death")) return "Sudden Death";
+        if (low.equals("game end")) return "Game End";
+        return s;
     }
 
     public static Event chat(String line, Set<String> knownNames) {
@@ -121,7 +142,7 @@ public final class BedwarsTexts {
         Matcher m = BED_BROKEN.matcher(s);
         if (m.matches()) {
             String team = m.group(1);
-            return new Event.BedBroken(team.equals("Your") ? null : team, m.group(2));
+            return new Event.BedBroken(team.equalsIgnoreCase("Your") ? null : team, m.group(2));
         }
         m = TEAM_OUT.matcher(s);
         if (m.matches()) return new Event.TeamOut(m.group(1));
@@ -130,7 +151,7 @@ public final class BedwarsTexts {
         m = TRAP.matcher(s);
         if (m.matches()) return new Event.Trap(m.group(1), null, null);
         m = GENERATOR.matcher(s);
-        if (m.matches()) return new Event.GeneratorTier(m.group(1), roman(m.group(2)));
+        if (m.matches()) return new Event.GeneratorTier(title(m.group(1)), roman(m.group(2)));
         boolean fin = false;
         Matcher f = FINAL.matcher(s);
         if (f.find()) {
@@ -154,6 +175,8 @@ public final class BedwarsTexts {
         if (m.matches()) return new Event.Kill(v, resolveStart(m.group(2), known), "knock", fin);
         m = K_LOVE.matcher(s);
         if (m.matches()) return new Event.Kill(v, resolveStart(m.group(2), known), "love bomb", fin);
+        m = K_FIREBALL.matcher(s);
+        if (m.matches()) return new Event.Kill(v, resolveStart(m.group(2), known), "fireball", fin);
         m = K_PUSH.matcher(s);
         if (m.matches()) return new Event.Kill(v, resolveStart(m.group(2), known), "pushed", fin);
         m = K_SHOOT.matcher(s);
@@ -202,11 +225,17 @@ public final class BedwarsTexts {
         int seconds = -1;
         for (String raw : lines) {
             String s = clean(raw);
-            if (type == null && (s.equals("Diamond") || s.equals("Emerald"))) {
-                type = s;
+            Matcher m = HOLO_SINGLE.matcher(s);
+            if (m.matches()) {
+                type = title(m.group(1));
+                tier = roman(m.group(2));
                 continue;
             }
-            Matcher m = HOLO_TIER.matcher(s);
+            if (type == null && (s.equalsIgnoreCase("Diamond") || s.equalsIgnoreCase("Emerald"))) {
+                type = title(s);
+                continue;
+            }
+            m = HOLO_TIER.matcher(s);
             if (m.matches()) {
                 tier = roman(m.group(1));
                 continue;
@@ -218,7 +247,8 @@ public final class BedwarsTexts {
     }
 
     private static int roman(String s) {
-        return switch (s) {
+        if (s.matches("\\d")) return Integer.parseInt(s);
+        return switch (s.toUpperCase(java.util.Locale.ROOT)) {
             case "I" -> 1;
             case "II" -> 2;
             case "III" -> 3;

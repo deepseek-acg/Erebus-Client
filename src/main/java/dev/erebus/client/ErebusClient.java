@@ -36,6 +36,7 @@ public final class ErebusClient implements ClientModInitializer {
         Erebus.setMapKey(map);
         KeyMapping sheet = KeyBindingHelper.registerKeyBinding(new KeyMapping(
                 "key.erebus.open_bedwars_sheet", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_I, category));
+        Erebus.setSheetKey(sheet);
 
         HudElementRegistry.attachElementBefore(VanillaHudElements.CHAT, Erebus.id("hud"), Erebus.hud()::render);
 

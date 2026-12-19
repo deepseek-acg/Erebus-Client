@@ -128,7 +128,8 @@ public final class ClientPage extends Page {
                 + "moves also fall at random points between ticks, in order and before the next tick.");
 
         py = SettingsBuilder.section(pane, "Keybinds", px, py, pw);
-        for (Object[] kb : new Object[][]{{"Open menu", Erebus.menuKey()}, {"Open map", Erebus.mapKey()}}) {
+        for (Object[] kb : new Object[][]{{"Open menu", Erebus.menuKey()}, {"Open map", Erebus.mapKey()},
+                {"Open Bedwars sheet", Erebus.sheetKey()}}) {
             KeyMapping mapping = (KeyMapping) kb[1];
             screen.label(pane, px, py, pw - 110, SettingsBuilder.ROW, (String) kb[0]);
             pane.add(new KeybindButton(px + pw - 96, py + 1, 96, 16,

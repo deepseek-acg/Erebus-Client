@@ -204,9 +204,13 @@ public final class BedwarsIntel extends Module {
         if (mc.getConnection() != null) {
             PlayerInfo info = mc.getConnection().getPlayerInfo(p.getUUID());
             if (info != null && info.getTeam() != null) {
-                String word = IntelFeed.teamOf(info.getTeam().getPlayerPrefix().getString());
-                TeamIntel t = word == null ? null : model.team(word);
-                if (t != null) return t.name;
+                // any word of the prefix, so "Red Team |", "[Red]" and "R Red" all find the team
+                String prefix = info.getTeam().getPlayerPrefix().getString();
+                for (String word : prefix.split("\\s+")) {
+                    String w = IntelFeed.teamOf(word);
+                    TeamIntel t = w == null ? null : model.team(w);
+                    if (t != null) return t.name;
+                }
             }
         }
         TeamIntel mine = model.yourTeam();

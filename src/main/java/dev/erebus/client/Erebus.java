@@ -22,6 +22,7 @@ public final class Erebus {
     private static final ConfigManager CONFIG = new ConfigManager();
     private static KeyMapping menuKey;
     private static KeyMapping mapKey;
+    private static KeyMapping sheetKey;
 
     private Erebus() {
     }
@@ -64,5 +65,13 @@ public final class Erebus {
 
     static void setMapKey(KeyMapping key) {
         mapKey = key;
+    }
+
+    public static KeyMapping sheetKey() {
+        return sheetKey;
+    }
+
+    static void setSheetKey(KeyMapping key) {
+        sheetKey = key;
     }
 }
