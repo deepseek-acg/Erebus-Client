@@ -66,6 +66,15 @@ public final class BedEspRules {
         return sb.isEmpty() ? "Bed" : sb.toString();
     }
 
+    /** How many measured defence layers have at least one block in them (empty layers are open air). */
+    public static int defenceLayers(List<Map<String, Integer>> layers) {
+        int n = 0;
+        for (Map<String, Integer> layer : layers) {
+            if (layer != null && !layer.isEmpty()) n++;
+        }
+        return n;
+    }
+
     /** Whether the bed's colour belongs to the given team name (with the BedWars colour aliases). */
     public static boolean own(String colour, String yourTeam) {
         if (colour == null || yourTeam == null) return false;

@@ -30,6 +30,14 @@ class BedEspRulesTest {
     }
 
     @Test
+    void defenceCountsOnlyLayersWithBlocks() {
+        assertEquals(0, BedEspRules.defenceLayers(java.util.List.of(java.util.Map.of(), java.util.Map.of())));
+        assertEquals(2, BedEspRules.defenceLayers(java.util.List.of(
+                java.util.Map.of("minecraft:obsidian", 4), java.util.Map.of(),
+                java.util.Map.of("minecraft:wool", 6), java.util.Map.of())));
+    }
+
+    @Test
     void ownBedMatchesColourAliases() {
         assertTrue(BedEspRules.own("light_blue", "Aqua"));
         assertTrue(BedEspRules.own("lime", "Green"));

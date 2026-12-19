@@ -84,8 +84,14 @@ public final class ErebusClient implements ClientModInitializer {
                 if (mc.screen == null) MapModule.openFullMap();
             }
             while (sheet.consumeClick()) {
-                if (mc.screen == null && dev.erebus.client.module.misc.BedwarsIntel.model() != null) {
+                if (mc.screen != null) continue;
+                if (dev.erebus.client.module.misc.BedwarsIntel.model() != null) {
                     mc.setScreen(new dev.erebus.client.gui.bedwars.IntelSheetScreen());
+                } else if (mc.player != null) {
+                    mc.player.displayClientMessage(net.minecraft.network.chat.Component.literal(
+                            "Bedwars Intel is off: turn it on in the module list (Dashboard or Right Shift) "
+                                    + "to open the sheet."),
+                            true);
                 }
             }
         });

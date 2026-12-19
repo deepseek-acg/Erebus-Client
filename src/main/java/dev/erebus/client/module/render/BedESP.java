@@ -16,9 +16,13 @@ import dev.erebus.client.setting.ModeSetting;
 import dev.erebus.client.setting.NumberSetting;
 import dev.erebus.client.util.BlockChanges;
 import dev.erebus.client.gui.Ui;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.BedBlock;
@@ -55,7 +59,9 @@ public final class BedESP extends Module {
     }
 
     private final Map<BlockPos, Bed> beds = new ConcurrentHashMap<>();
-    private final List<int[]> queue = new ArrayList<>();
+    private final Deque<int[]> queue = new ArrayDeque<>();
+    /** Feet seen in the running scan pass: after a pass, beds not in here are gone or unloaded. */
+    private final Set<BlockPos> seen = new HashSet<>();
     private int ticks;
     private net.minecraft.client.multiplayer.ClientLevel level;
 
@@ -75,9 +81,11 @@ public final class BedESP extends Module {
                 false));
         BlockChanges.listen((pos, before, after) -> {
             if (!isEnabled()) return;
-            for (BlockPos foot : beds.keySet()) {
-                if (Math.abs(pos.getX() - foot.getX()) <= 1 && Math.abs(pos.getY() - foot.getY()) <= 1
-                        && Math.abs(pos.getZ() - foot.getZ()) <= 1) {
+            // a bed leaves the list only when its own foot or head block stops being a bed
+            if (after.getBlock() instanceof BedBlock) return;
+            for (Map.Entry<BlockPos, Bed> e : beds.entrySet()) {
+                BlockPos foot = e.getKey();
+                if (pos.equals(foot) || pos.equals(foot.offset(e.getValue().dx(), 0, e.getValue().dz()))) {
                     beds.remove(foot);
                 }
             }
@@ -99,11 +107,12 @@ public final class BedESP extends Module {
             queue.clear();
         }
         ticks++;
-        if (ticks % RESCAN_EVERY == 0 && queue.isEmpty()) startScan();
+        if ((ticks == 1 || ticks % RESCAN_EVERY == 0) && queue.isEmpty()) startScan();
         process();
     }
 
     private void startScan() {
+        seen.clear();
         int r = Math.max(1, range.intValue() / 16);
         int cx = mc.player.chunkPosition().x, cz = mc.player.chunkPosition().z;
         for (int dx = -r; dx <= r; dx++) {
@@ -113,11 +122,13 @@ public final class BedESP extends Module {
 
     private void process() {
         long start = System.nanoTime();
+        boolean wasScanning = !queue.isEmpty();
         while (!queue.isEmpty() && System.nanoTime() - start < SCAN_BUDGET_NANOS) {
-            int[] c = queue.remove(0);
+            int[] c = queue.poll();
             LevelChunk chunk = mc.level.getChunkSource().getChunk(c[0], c[1], ChunkStatus.FULL, false);
             if (chunk != null) scanChunk(chunk);
         }
+        if (wasScanning && queue.isEmpty()) beds.keySet().retainAll(seen);
     }
 
     private void scanChunk(LevelChunk chunk) {
@@ -137,6 +148,7 @@ public final class BedESP extends Module {
                             BlockPos foot = new BlockPos(baseX + x, baseY + y, baseZ + z);
                             beds.put(foot, new Bed(foot, s.getValue(BedBlock.FACING).getStepX(),
                                     s.getValue(BedBlock.FACING).getStepZ(), bed.getColor().getName()));
+                            seen.add(foot);
                         }
                     }
                 }
@@ -158,7 +170,7 @@ public final class BedESP extends Module {
         for (TeamIntel t : m.teams()) names.add(t.name);
         String name = IntelFeed.bedTeam("minecraft:" + colour + "_bed", names);
         TeamIntel t = name == null ? null : m.team(name);
-        return t == null || t.defence == null ? null : t.defence.value().layers().size();
+        return t == null || t.defence == null ? null : BedEspRules.defenceLayers(t.defence.value().layers());
     }
 
     @Override
@@ -196,7 +208,7 @@ public final class BedESP extends Module {
         String mine = ownTeam();
         for (Bed bed : beds.values()) {
             double d2 = mc.player.distanceToSqr(Vec3.atCenterOf(bed.foot()));
-            if (d2 > r * r) continue;
+            if (!BedEspRules.show(enemyOnly.get(), BedEspRules.own(bed.colour(), mine), d2, r)) continue;
             BedEspRules.Box b = BedEspRules.boxOf(bed.foot().getX(), bed.foot().getY(), bed.foot().getZ(), bed.dx(),
                     bed.dz());
             float[] s = Projection.toScreen(new Vec3(b.centreX(), b.maxY() + 0.25, b.centreZ()));
