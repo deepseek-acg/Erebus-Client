@@ -12,6 +12,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 
+/** Pins the fireball deflect's threat test, reach window, aim, return direction and urgency order. */
 class DeflectMathTest {
     private static final AABB YOU = new AABB(-0.3, 0, -0.3, 0.3, 1.8, 0.3);
 
@@ -81,6 +82,12 @@ class DeflectMathTest {
         assertEquals(5, w.first());
         assertEquals(8, w.last());
         assertNull(DeflectMath.reachWindow(path, Vec3.ZERO, 3.0, 4));
+        // the cap: a fireball in reach well past tick 7 is cut at 7
+        Vec3[] slow = line(new Vec3(4.4, 0, 0), new Vec3(-0.01, 0, 0), 12);
+        DeflectMath.Window capped = DeflectMath.reachWindow(slow, Vec3.ZERO, 3.0, 7);
+        assertNotNull(capped);
+        assertEquals(0, capped.first());
+        assertEquals(7, capped.last());
     }
 
     @Test
@@ -115,6 +122,23 @@ class DeflectMathTest {
     }
 
     @Test
+    void aimKeepsCrosshairOnCrossingFireball() {
+        // A fireball crossing 2 blocks to the side and a block down, in reach from the start, with the deflect line
+        // running ahead (+z) rather than at it: the view asked for each tick must still enter the box where the
+        // fireball is on that tick. Aiming the ray at the box two ticks ahead loses the box it is in now.
+        Vec3 eye = new Vec3(0, 1.62, 0);
+        Vec3[] path = line(new Vec3(2.2, 0.8, 3.6), new Vec3(-0.31, -0.09, -0.93), 6);
+        Vec3 want = new Vec3(0.1, 0, 1);
+        assertFalse(enters(eye, want.normalize(), path[0], 3.0));
+        for (int t = 0; t <= 5; t++) {
+            float[] yp = DeflectMath.aim(eye, path[t], want, 3.0);
+            assertTrue(enters(eye, dir(yp), path[t], 3.0), "tick " + t);
+        }
+        float[] ahead = DeflectMath.aim(eye, path[3], want, 3.0);
+        assertFalse(enters(eye, dir(ahead), path[0], 3.0));
+    }
+
+    @Test
     void desiredFallsBack() {
         Vec3 at = new Vec3(0, 2, 5);
         Vec3 toThrower = DeflectMath.desiredDirection(at, new Vec3(0, 0, -1), new Vec3(0, 2, 15));
@@ -130,6 +154,12 @@ class DeflectMathTest {
         assertEquals(1, low.length(), 1e-9);
         assertEquals(0, low.x, 1e-9);
         assertTrue(low.z > 0);
+        // an oblique lift keeps its heading
+        Vec3 oblique = DeflectMath.desiredDirection(at, Vec3.ZERO, new Vec3(3, -10, 9));
+        assertEquals(-0.5, oblique.y, 1e-9);
+        assertEquals(1, oblique.length(), 1e-9);
+        assertEquals(0.6 * Math.sqrt(0.75), oblique.x, 1e-9);
+        assertEquals(0.8 * Math.sqrt(0.75), oblique.z, 1e-9);
     }
 
     @Test

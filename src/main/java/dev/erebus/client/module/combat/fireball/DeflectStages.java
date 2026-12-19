@@ -1,5 +1,7 @@
 package dev.erebus.client.module.combat.fireball;
 
+import java.util.ArrayList;
+import java.util.List;
 import net.minecraft.world.phys.Vec3;
 
 /**
@@ -66,7 +68,8 @@ public final class DeflectStages {
                 // the first click can be dropped (the server's view a little off, a swing still recovering): once more
                 yield new Step(Stage.HIT, t.ticksInStage() == RETRY_TICK && clickable(t), false);
             }
-            // the module hands the view back on entering BACK; the hands follow on the next tick
+            // the module hands the view back on entering BACK; the hands are let go at once when the turn is cut
+            // short, else on the BACK step
             case BACK -> new Step(Stage.IDLE, false, true);
         };
     }
@@ -96,6 +99,24 @@ public final class DeflectStages {
      */
     public static int aimTick(DeflectMath.Window w) {
         return Math.max(w.first(), Math.min(AIM_LEAD_TICKS, w.last()));
+    }
+
+    /**
+     * Index of the threat to handle now: the most urgent among those that need the camera now (in reach, or their
+     * turn has to start within the turn time), so a fireball still out of reach never hides one that is in reach;
+     * -1 when none does. {@code turnDegrees[i]} is the turn from the current view to threat i's aim.
+     */
+    public static int dueIndex(List<DeflectMath.Threat> threats, List<DeflectMath.Window> windows,
+                               double[] turnDegrees, double minTurnSpeed) {
+        List<DeflectMath.Threat> due = new ArrayList<>();
+        List<Integer> from = new ArrayList<>();
+        for (int i = 0; i < threats.size(); i++) {
+            if (!turnNeeded(windows.get(i), turnDegrees[i], minTurnSpeed)) continue;
+            due.add(threats.get(i));
+            from.add(i);
+        }
+        int picked = DeflectMath.mostUrgent(due);
+        return picked < 0 ? -1 : from.get(picked);
     }
 
     /**

@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.List;
 import dev.erebus.client.module.combat.fireball.DeflectStages.Stage;
 import dev.erebus.client.module.combat.fireball.DeflectStages.Step;
 import dev.erebus.client.module.combat.fireball.DeflectStages.Tick;
@@ -97,6 +98,21 @@ class DeflectStagesTest {
         assertTrue(DeflectStages.turnNeeded(new DeflectMath.Window(0, 1), 180, 600));
         // never in reach within the forecast: nothing to click, so no turn
         assertFalse(DeflectStages.turnNeeded(null, 0, 600));
+    }
+
+    @Test
+    void inReachThreatNotHiddenByEarlierFarOne() {
+        // A lands first but its reach window is 10 ticks off (not due: 10 > 90/30 + 2); B is in reach now.
+        List<DeflectMath.Threat> threats = List.of(new DeflectMath.Threat(5, Vec3.ZERO, true),
+                new DeflectMath.Threat(8, Vec3.ZERO, true));
+        List<DeflectMath.Window> windows = List.of(new DeflectMath.Window(10, 12), new DeflectMath.Window(0, 3));
+        assertEquals(1, DeflectStages.dueIndex(threats, windows, new double[]{0, 0}, 600));
+        // both due: the earlier impact wins (ties: the direct one)
+        windows = List.of(new DeflectMath.Window(2, 4), new DeflectMath.Window(0, 3));
+        assertEquals(0, DeflectStages.dueIndex(threats, windows, new double[]{0, 0}, 600));
+        // none due yet: nothing to handle now
+        windows = List.of(new DeflectMath.Window(10, 12), new DeflectMath.Window(8, 9));
+        assertEquals(-1, DeflectStages.dueIndex(threats, windows, new double[]{0, 0}, 600));
     }
 
     @Test

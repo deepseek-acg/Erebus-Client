@@ -243,7 +243,7 @@ public final class FireballDeflect extends Module {
         if (!threat) return new DeflectStages.Tick(false, false, false, false, false, blocked, deflected(), inStage);
         DeflectMath.Window w = target.window();
         boolean inReach = w.first() == 0;
-        float[] now = aimAt(target, 0);
+        float[] now = deflectView(target);
         boolean onLine = sentValid && DeflectStages.offLine(sentYaw, sentPitch, now[0], now[1]) <= tolerance.get();
         HitResult hit = mc.hitResult;
         boolean crosshair = hit instanceof EntityHitResult e && e.getEntity() == target.entity();
@@ -260,31 +260,35 @@ public final class FireballDeflect extends Module {
             for (Seen s : seen) if (s.entity().getId() == targetId) return s;
             return null;
         }
-        // only threats that come into reach count: one that never does can't be clicked, so it is no reason to turn
+        // only threats that come into reach count: one that never does can't be clicked, so it is no reason to turn.
+        // Among those, only the ones the camera is needed for now are ranked: a fireball still far off must not hide
+        // one that is in reach now.
         List<Seen> reachable = new ArrayList<>();
         List<DeflectMath.Threat> threats = new ArrayList<>();
+        List<DeflectMath.Window> windows = new ArrayList<>();
         for (Seen s : seen) {
             if (s.threat() == null || s.window() == null) continue;
             reachable.add(s);
             threats.add(s.threat());
+            windows.add(s.window());
         }
-        int i = DeflectMath.mostUrgent(threats);
-        if (i >= 0) {
-            Seen urgent = reachable.get(i);
-            float[] view = aimAt(urgent, urgent.window().first());
-            double turn = Math.hypot(Mth.wrapDegrees(view[0] - mc.player.getYRot()), view[1] - mc.player.getXRot());
-            if (DeflectStages.turnNeeded(urgent.window(), turn, turnSpeed.lowFloat())) return urgent;
+        double[] turns = new double[reachable.size()];
+        for (int k = 0; k < reachable.size(); k++) {
+            float[] view = deflectView(reachable.get(k));
+            turns[k] = Math.hypot(Mth.wrapDegrees(view[0] - mc.player.getYRot()), view[1] - mc.player.getXRot());
         }
+        int i = DeflectStages.dueIndex(threats, windows, turns, turnSpeed.lowFloat());
+        if (i >= 0) return reachable.get(i);
         if (stage == Stage.TURN) { // already turning for it: arriving early is no reason to let go
             for (Seen s : reachable) if (s.entity().getId() == targetId) return s;
         }
         return null;
     }
 
-    /** Keeps the camera on the line, aimed at where the fireball will be when the view now asked for is used. */
+    /** Keeps the camera on that view until the click goes out. */
     private void aimFor(Seen target) {
         if (target == null || target.window() == null) return;
-        float[] view = aimAt(target, DeflectStages.aimTick(target.window()));
+        float[] view = deflectView(target);
         MouseSim.aim(view[0], view[1], profile(), true);
     }
 
@@ -413,18 +417,23 @@ public final class FireballDeflect extends Module {
         return velocity(tr).dot(clickVel) < 0 || (!clickOwned && tr.entity.getOwner() == mc.player);
     }
 
-    /** The view that both picks the fireball at its forecast tick {@code at} and sends it back. */
-    private float[] aimAt(Seen s, int at) {
-        Vec3 where = s.path()[Math.max(0, Math.min(at, s.path().length - 1))];
-        Vec3 want = DeflectMath.desiredDirection(where, s.vel(), throwerEye(s.entity()));
-        return DeflectMath.aim(mc.player.getEyePosition(), where, want, mc.player.entityInteractionRange());
+    /**
+     * The view that sends the fireball back and keeps the click gate: the deflect line for the forecast tick the
+     * view asked for now is used on, bent towards the pick box the fireball is in now only as far as needed, so a
+     * fireball coming in from the side stays under the crosshair through the reach window.
+     */
+    private float[] deflectView(Seen s) {
+        int lead = Math.max(0, Math.min(DeflectStages.aimTick(s.window()), s.path().length - 1));
+        Vec3 want = DeflectMath.desiredDirection(s.path()[lead], s.vel(), throwerEye(s.entity()));
+        return DeflectMath.aim(mc.player.getEyePosition(), s.path()[0], want, mc.player.entityInteractionRange());
     }
 
-    /** The thrower's eyes, when Aim at thrower is on and they are someone else still in the world you see. */
+    /** The thrower's eyes, when Aim at thrower is on, they are someone else still in the world you see and visible. */
     private Vec3 throwerEye(AbstractHurtingProjectile fireball) {
         if (!aimAtThrower.get()) return null;
         Entity owner = fireball.getOwner();
-        if (!(owner instanceof LivingEntity le) || le == mc.player || le.isRemoved() || le.level() != mc.level) {
+        if (!(owner instanceof LivingEntity le) || le == mc.player || le.isRemoved() || le.level() != mc.level
+                || !mc.player.hasLineOfSight(le)) {
             return null;
         }
         return le.getEyePosition();

@@ -116,8 +116,9 @@ public final class DeflectMath {
 
     /**
      * Direction to send the fireball: at the thrower's eye when known, else back along its incoming path, else
-     * straight up. A direction more than 30 degrees below the horizon would hit the ground in front of you, so it is
-     * lifted to 30 degrees below, keeping its heading.
+     * straight up and away (straight up: a fireball with no motion has no heading to go away along). A direction more
+     * than 30 degrees below the horizon would hit the ground in front of you, so it is lifted to 30 degrees below,
+     * keeping its heading.
      */
     public static Vec3 desiredDirection(Vec3 fireballAt, Vec3 incomingVel, Vec3 throwerEye) {
         Vec3 d = null;
