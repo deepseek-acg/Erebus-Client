@@ -1,6 +1,8 @@
 package dev.erebus.client.module.misc.bedwars;
 
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -66,6 +68,49 @@ public final class GearReader {
             protection = Math.max(protection, s.armourEnchants().getOrDefault("minecraft:protection", 0));
         }
         return new Gear(armour, sword, Set.copyOf(tools), Set.copyOf(specials), sharpness, protection, s.invisible());
+    }
+
+    /** Item ids in the slots a player wears and holds: helmet, chest, legs, boots, main hand, off hand. */
+    public static List<String> itemIds(Seen s) {
+        List<String> out = new ArrayList<>(6);
+        if (s == null) return out;
+        for (String id : new String[]{s.helmet(), s.chest(), s.legs(), s.boots(), s.mainHand(), s.offHand()}) {
+            if (id != null && !id.isEmpty()) out.add(id);
+        }
+        return out;
+    }
+
+    /** "minecraft:diamond_sword" → "Diamond Sword"; empty or null gives "?". */
+    public static String itemName(String id) {
+        String p = path(id);
+        if (p == null) return "?";
+        StringBuilder sb = new StringBuilder();
+        for (String word : p.split("_")) {
+            if (word.isEmpty()) continue;
+            if (!sb.isEmpty()) sb.append(' ');
+            sb.append(Character.toUpperCase(word.charAt(0))).append(word.substring(1));
+        }
+        return sb.isEmpty() ? "?" : sb.toString();
+    }
+
+    public static String armourName(int tier) {
+        return switch (tier) {
+            case 0 -> "leather";
+            case 1 -> "chainmail";
+            case 2 -> "iron";
+            case 3 -> "diamond";
+            default -> "?";
+        };
+    }
+
+    public static String swordName(int tier) {
+        return switch (tier) {
+            case 0 -> "no sword";
+            case 1 -> "stone sword";
+            case 2 -> "iron sword";
+            case 3 -> "diamond sword";
+            default -> "?";
+        };
     }
 
     /** The item path after {@code minecraft:}, or null for an empty or absent slot. */

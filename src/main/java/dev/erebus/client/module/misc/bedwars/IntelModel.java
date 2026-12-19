@@ -12,26 +12,32 @@ import net.minecraft.world.phys.Vec3;
 
 /**
  * Everything the client has learned about the current match, kept per team and player with a timestamp on every
- * fact. Sidebar lines, chat events, players seen in the world and beds found in chunks all feed it; the sheet reads
- * it. It knows nothing it was not told, and {@link #reset()} clears it on a world change so a past match never shows.
+ * fact. Sidebar lines, chat events, tab-list names, players seen in the world, beds found in chunks and generator
+ * holograms all feed it; the board reads it. It knows nothing it was not told, and {@link #reset()} clears it on a
+ * world change so a past match never shows.
  */
 public final class IntelModel {
     private static final int MAX_EVENTS = 40;
+    private static final String[] TEAM_UPGRADES = {"sharpened", "reinforced", "trap", "heal pool", "dragon", "forge",
+            "miner", "alarm", "counter", "blindness", "mining fatigue"};
 
     /** Teams in the order their sidebar lines arrived (yours is listed first by {@link #teams()}). */
     private final Map<String, TeamIntel> teams = new LinkedHashMap<>();
     private final Map<String, PlayerIntel> players = new LinkedHashMap<>();
-    private final Deque<TimedEvent> events = new ArrayDeque<>();
+    private final Deque<Timed> events = new ArrayDeque<>();
     /** The next sidebar event line, or null. */
     public Fact<BedwarsTexts.NextEvent> nextEvent;
-    /** Generator holograms seen, by type ("Diamond", "Emerald"). */
+    /** Generator holograms seen, by type ("Diamond", "Emerald"); the latest reading of each type. */
     public final Map<String, Fact<BedwarsTexts.Hologram>> holograms = new LinkedHashMap<>();
+    /** Generator holograms seen with their position, keyed by type and block position. */
+    public final Map<String, GeneratorIntel> generators = new LinkedHashMap<>();
     /** Generator tiers from upgrade chat lines, by type. */
     public final Map<String, Fact<Integer>> generatorTiers = new LinkedHashMap<>();
     /** When a sidebar team line was last seen, 0 when none was. */
     public long sidebarSeenAt;
 
-    private record TimedEvent(BedwarsTexts.Event event, long at) {
+    /** An event and the time it arrived. */
+    public record Timed(BedwarsTexts.Event event, long at) {
     }
 
     /** Applies a sidebar team line. */
@@ -61,9 +67,10 @@ public final class IntelModel {
     /** Applies a chat event. */
     public void apply(BedwarsTexts.Event e, long now) {
         if (e == null) return;
-        events.addLast(new TimedEvent(e, now));
+        events.addLast(new Timed(e, now));
         while (events.size() > MAX_EVENTS) events.removeFirst();
         if (e instanceof BedwarsTexts.Event.BedBroken b) {
+            if (b.by() != null) playerOrCreate(b.by()).bedBreaks++;
             TeamIntel t = b.team() == null ? yourTeam() : team(b.team());
             if (t == null) return;
             t.bed = new Fact<>(BedwarsTexts.Status.NO_BED, now);
@@ -72,7 +79,10 @@ public final class IntelModel {
             t.playersLeft = 0;
         } else if (e instanceof BedwarsTexts.Event.Kill k) {
             PlayerIntel victim = playerOrCreate(k.victim());
-            if (k.killer() != null) {
+            victim.deaths++;
+            victim.lastDeathCause = k.cause();
+            victim.lastDeathAt = now;
+            if (k.killer() != null && !k.cause().equals("bedbug") && !k.cause().equals("golem")) {
                 PlayerIntel killer = playerOrCreate(k.killer());
                 if (k.fin()) killer.finals++;
                 else killer.kills++;
@@ -93,26 +103,60 @@ public final class IntelModel {
                 if (p.team != null && p.team.equalsIgnoreCase(t.name)) finalDeath(p, now);
             }
         } else if (e instanceof BedwarsTexts.Event.Upgrade u) {
-            PlayerIntel p = player(u.player());
-            TeamIntel t = p == null || p.team == null ? null : team(p.team);
-            if (t != null) t.upgrades.put(u.name(), new Fact<>(u.name(), now));
+            PlayerIntel p = playerOrCreate(u.player());
+            p.bought.put(u.name(), new Fact<>(u.name(), now));
+            TeamIntel t = p.team == null ? null : team(p.team);
+            if (t != null && looksLikeTeamUpgrade(u.name())) t.upgrades.put(u.name(), new Fact<>(u.name(), now));
+        } else if (e instanceof BedwarsTexts.Event.Pickup p) {
+            PlayerIntel player = playerOrCreate(p.player());
+            player.collected.put(p.item(), new Fact<>(p.item(), now));
         } else if (e instanceof BedwarsTexts.Event.GeneratorTier g) {
             generatorTiers.put(g.type(), new Fact<>(g.tier(), now));
+            for (GeneratorIntel gen : generators.values()) {
+                if (gen.type.equalsIgnoreCase(g.type())) gen.tier = Math.max(gen.tier, g.tier());
+            }
+        } else if (e instanceof BedwarsTexts.Event.Trap t) {
+            if (t.byPlayer() != null) playerOrCreate(t.byPlayer()).trapsTriggered++;
         }
+    }
+
+    /** An "X bought Y" line is a team upgrade only for the usual upgrade names; anything else is just a purchase. */
+    private static boolean looksLikeTeamUpgrade(String name) {
+        if (name == null) return false;
+        String low = name.toLowerCase(Locale.ROOT);
+        for (String word : TEAM_UPGRADES) {
+            if (low.contains(word)) return true;
+        }
+        return false;
+    }
+
+    /** Records a player in the tab list and their team when the tab prefix names one. No world fact is invented. */
+    public void listed(String name, String teamName, long now) {
+        if (name == null || name.isEmpty()) return;
+        PlayerIntel p = playerOrCreate(name);
+        putInTeam(p, teamName);
+        p.listed = new Fact<>(true, now);
     }
 
     /** Records a player seen in the world: their gear, position and health, and that they are alive. */
     public void seePlayer(String name, String teamName, GearReader.Gear g, Vec3 pos, float health, long now) {
+        seePlayer(name, teamName, null, g, pos, 0f, health, now);
+    }
+
+    /** Records a player seen in the world, with the exact items they wear and hold and which way they face. */
+    public void seePlayer(String name, String teamName, GearReader.Seen worn, GearReader.Gear g, Vec3 pos, float yaw,
+                          float health, long now) {
         if (name == null || name.isEmpty()) return;
         PlayerIntel p = playerOrCreate(name);
-        if (teamName != null && !teamName.isEmpty()) {
-            TeamIntel t = teamOrCreate(teamName);
-            if (p.team == null || !p.team.equalsIgnoreCase(t.name)) {
-                TeamIntel old = p.team == null ? null : team(p.team);
-                if (old != null) old.players.remove(p.name, p);
-                t.players.put(p.name, p);
+        putInTeam(p, teamName);
+        // A final kill ends this player's match: a late entity packet must not bring them back as alive.
+        if (p.life != null && p.life.value() == PlayerIntel.Life.FINAL) return;
+        if (worn != null) {
+            p.worn = new Fact<>(worn, now);
+            for (String id : GearReader.itemIds(worn)) {
+                String label = GearReader.itemName(id);
+                p.seen.put(label, new Fact<>(label, now));
             }
-            p.team = t.name;
         }
         if (g != null) p.gear = new Fact<>(g, now);
         TeamIntel t = p.team == null ? null : team(p.team);
@@ -124,7 +168,10 @@ public final class IntelModel {
                 t.upgrades.put(upgrade, new Fact<>(upgrade, now));
             }
         }
-        if (pos != null) p.pos = new Fact<>(pos, now);
+        if (pos != null) {
+            p.pos = new Fact<>(pos, now);
+            p.yaw = new Fact<>(yaw, now);
+        }
         p.health = new Fact<>(health, now);
         p.life = new Fact<>(PlayerIntel.Life.ALIVE, now);
     }
@@ -142,9 +189,30 @@ public final class IntelModel {
         nextEvent = e == null ? null : new Fact<>(e, now);
     }
 
-    /** Records a generator hologram seen. */
+    /** Records a generator hologram seen, without a position (kept for callers that only have the reading). */
     public void setHologram(BedwarsTexts.Hologram h, long now) {
         if (h != null) holograms.put(h.type(), new Fact<>(h, now));
+    }
+
+    /** Records a generator hologram seen in the world at {@code pos}; one entry per generator position and type. */
+    public void seeGenerator(BedwarsTexts.Hologram h, BlockPos pos, long now) {
+        if (h == null) return;
+        holograms.put(h.type(), new Fact<>(h, now));
+        if (pos == null) return;
+        String key = generatorKey(h.type(), pos);
+        GeneratorIntel g = generators.get(key);
+        if (g == null) {
+            g = new GeneratorIntel(h.type(), pos);
+            generators.put(key, g);
+        }
+        // Generator tiers only rise during a match; keep a higher tier read from chat when an old hologram lags.
+        g.tier = Math.max(g.tier, h.tier());
+        g.seconds = h.seconds();
+        g.seenAt = now;
+    }
+
+    private static String generatorKey(String type, BlockPos pos) {
+        return type + "|" + pos.getX() + "," + pos.getY() + "," + pos.getZ();
     }
 
     /** Forgets everything: a new world or server means a new match. */
@@ -154,6 +222,7 @@ public final class IntelModel {
         events.clear();
         nextEvent = null;
         holograms.clear();
+        generators.clear();
         generatorTiers.clear();
         sidebarSeenAt = 0;
     }
@@ -171,16 +240,24 @@ public final class IntelModel {
 
     /** The most recent events, oldest first: at most {@code n}, and never more than kept. */
     public List<BedwarsTexts.Event> recent(int n) {
-        List<BedwarsTexts.Event> all = new ArrayList<>(events.size());
-        for (TimedEvent te : events) all.add(te.event());
+        List<Timed> timed = recentEvents(n);
+        List<BedwarsTexts.Event> out = new ArrayList<>(timed.size());
+        for (Timed te : timed) out.add(te.event());
+        return out;
+    }
+
+    /** The newest events with their arrival times, oldest first: at most {@code n}. */
+    public List<Timed> recentEvents(int n) {
+        List<Timed> all = new ArrayList<>(events);
         int from = Math.max(0, all.size() - Math.max(0, n));
         return new ArrayList<>(all.subList(from, all.size()));
     }
 
     /** The times of the recent events, oldest first, matching {@link #recent(int)}. */
     public List<Long> recentTimes() {
-        List<Long> out = new ArrayList<>(events.size());
-        for (TimedEvent te : events) out.add(te.at());
+        List<Timed> timed = recentEvents(Integer.MAX_VALUE);
+        List<Long> out = new ArrayList<>(timed.size());
+        for (Timed te : timed) out.add(te.at());
         return out;
     }
 
@@ -192,6 +269,20 @@ public final class IntelModel {
     /** The player with this name (any case), or null. */
     public PlayerIntel player(String name) {
         return name == null ? null : players.get(key(name));
+    }
+
+    /** Every known player, grouped or not, in the order they were first seen. */
+    public List<PlayerIntel> allPlayers() {
+        return new ArrayList<>(players.values());
+    }
+
+    /** Players seen or named in chat whose team is not known, in the order they were first seen. */
+    public List<PlayerIntel> unassignedPlayers() {
+        List<PlayerIntel> out = new ArrayList<>();
+        for (PlayerIntel p : players.values()) {
+            if (p.team == null) out.add(p);
+        }
+        return out;
     }
 
     /** The team marked YOU, or null before a sidebar line says which one is yours. */
@@ -207,7 +298,7 @@ public final class IntelModel {
         return sidebarSeenAt > 0 && now - sidebarSeenAt <= windowMillis;
     }
 
-    /** Drops facts older than {@code cutoff}: whole players with nothing newer, old upgrades, holograms and events. */
+    /** Drops facts older than {@code cutoff}: whole players with nothing newer, old upgrades, generators and events. */
     public void prune(long cutoff) {
         events.removeIf(e -> e.at() < cutoff);
         for (TeamIntel t : teams.values()) {
@@ -216,22 +307,29 @@ public final class IntelModel {
         }
         players.values().removeIf(p -> prunePlayer(p, cutoff));
         holograms.values().removeIf(f -> f.seenAt() < cutoff);
+        generators.values().removeIf(g -> g.seenAt < cutoff);
         generatorTiers.values().removeIf(f -> f.seenAt() < cutoff);
         if (nextEvent != null && nextEvent.seenAt() < cutoff) nextEvent = null;
     }
 
     private static boolean prunePlayer(PlayerIntel p, long cutoff) {
-        if (p.lastSeen() >= cutoff) return false;
-        p.gear = null;
-        p.pos = null;
-        p.health = null;
-        p.life = null;
-        return true;
+        if (p.gear != null && p.gear.seenAt() < cutoff) p.gear = null;
+        if (p.worn != null && p.worn.seenAt() < cutoff) p.worn = null;
+        if (p.pos != null && p.pos.seenAt() < cutoff) p.pos = null;
+        if (p.yaw != null && p.yaw.seenAt() < cutoff) p.yaw = null;
+        if (p.health != null && p.health.seenAt() < cutoff) p.health = null;
+        if (p.life != null && p.life.seenAt() < cutoff) p.life = null;
+        if (p.listed != null && p.listed.seenAt() < cutoff) p.listed = null;
+        p.seen.values().removeIf(f -> f.seenAt() < cutoff);
+        p.bought.values().removeIf(f -> f.seenAt() < cutoff);
+        p.collected.values().removeIf(f -> f.seenAt() < cutoff);
+        return p.lastSeen() < cutoff;
     }
 
     private void finalDeath(PlayerIntel p, long now) {
         p.life = new Fact<>(PlayerIntel.Life.FINAL, now);
         p.gear = null; // what they carried is gone with them
+        p.worn = null;
     }
 
     private PlayerIntel playerOrCreate(String name) {
@@ -239,7 +337,25 @@ public final class IntelModel {
     }
 
     private TeamIntel teamOrCreate(String name) {
-        return teams.computeIfAbsent(key(name), k -> new TeamIntel(name));
+        String k = key(name);
+        TeamIntel t = teams.get(k);
+        if (t == null) {
+            t = new TeamIntel(name);
+            t.color = TeamColors.of(name);
+            teams.put(k, t);
+        }
+        return t;
+    }
+
+    private void putInTeam(PlayerIntel p, String teamName) {
+        if (teamName == null || teamName.isEmpty()) return;
+        TeamIntel t = teamOrCreate(teamName);
+        if (p.team == null || !p.team.equalsIgnoreCase(t.name)) {
+            TeamIntel old = p.team == null ? null : team(p.team);
+            if (old != null) old.players.remove(p.name, p);
+            t.players.put(p.name, p);
+        }
+        p.team = t.name;
     }
 
     private static String key(String name) {

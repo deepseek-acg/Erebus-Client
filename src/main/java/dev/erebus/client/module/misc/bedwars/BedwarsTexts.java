@@ -36,6 +36,8 @@ public final class BedwarsTexts {
     private static final Pattern GENERATOR = Pattern.compile(
             "(?i)^(Diamond|Emerald)\\s+generators have been upgraded to tier (I{1,3}|IV|V|\\d)$");
     private static final Pattern PURCHASE = Pattern.compile("(?i)^(.+?) (?:purchased|bought) (.+?)\\.?$");
+    private static final Pattern PICKUP = Pattern.compile(
+            "(?i)^(.+?) (?:picked up|collected|grabbed|looted|found) (.+?)\\.?$");
     private static final Pattern FINAL = Pattern.compile("(?i)\\s+FINAL KILL!?\\s*$");
     private static final Pattern K_BEDBUG = Pattern.compile("(?i)^(.+?) was killed by (.+?)'s BedBug[.!]?$");
     private static final Pattern K_GOLEM = Pattern.compile("(?i)^(.+?) was killed by (.+?)'s Iron Golem[.!]?$");
@@ -84,6 +86,10 @@ public final class BedwarsTexts {
         }
 
         record Upgrade(String player, String name) implements Event {
+        }
+
+        /** Something a player collected, from a pickup chat line (some forks announce generator pickups). */
+        record Pickup(String player, String item) implements Event {
         }
 
         record GeneratorTier(String type, int tier) implements Event {
@@ -135,6 +141,20 @@ public final class BedwarsTexts {
         return s;
     }
 
+    /**
+     * Rewrites a chat line that starts with "You " (formatting codes allowed before it) to start with the player's
+     * own name, so the parser credits their own purchases and pickups. Every other line is returned unchanged.
+     */
+    public static String selfLine(String line, String selfName) {
+        if (line == null || selfName == null || selfName.isEmpty()) return line;
+        int i = 0;
+        while (i + 1 < line.length() && (line.charAt(i) == '\u00a7' || line.charAt(i) == '&')) i += 2;
+        if (line.regionMatches(true, i, "You ", 0, 4)) {
+            return line.substring(0, i) + selfName + line.substring(i + 3);
+        }
+        return line;
+    }
+
     public static Event chat(String line, Set<String> knownNames) {
         String s = clean(line);
         if (s.isEmpty()) return null;
@@ -162,6 +182,11 @@ public final class BedwarsTexts {
         if (k != null) return k;
         m = PURCHASE.matcher(s);
         if (m.matches()) return new Event.Upgrade(resolveStart(m.group(1), known), m.group(2));
+        m = PICKUP.matcher(s);
+        if (m.matches()) {
+            String player = knownStart(m.group(1), known);
+            if (player != null) return new Event.Pickup(player, m.group(2));
+        }
         return null;
     }
 
@@ -190,6 +215,17 @@ public final class BedwarsTexts {
         m = K_DIED.matcher(s);
         if (m.matches()) return new Event.Kill(v, null, "died", fin);
         return null;
+    }
+
+    /** A part that is exactly a known player's name (any case), or null; pickup lines need a known name. */
+    private static String knownStart(String part, Set<String> known) {
+        String p = part.trim();
+        String best = null;
+        for (String n : known) {
+            if (n == null || n.isEmpty()) continue;
+            if (p.equalsIgnoreCase(n) && (best == null || n.length() > best.length())) best = n;
+        }
+        return best;
     }
 
     /** The victim: the longest known name the line starts with, else the line's first word. */

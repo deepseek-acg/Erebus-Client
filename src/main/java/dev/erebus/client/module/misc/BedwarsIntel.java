@@ -58,6 +58,7 @@ import net.minecraft.world.scores.Scoreboard;
 public final class BedwarsIntel extends Module {
     private static final int SIDEBAR_EVERY = 20;
     private static final int PLAYERS_EVERY = 10;
+    private static final int TAB_EVERY = 40;
     private static final int HOLOGRAMS_EVERY = 40;
     private static final int BED_SCAN_EVERY = 100;
     private static final int FORGET_EVERY = 200;
@@ -145,6 +146,7 @@ public final class BedwarsIntel extends Module {
         }
         ticks++;
         if (ticks % SIDEBAR_EVERY == 0) readSidebar(now);
+        if (ticks % TAB_EVERY == 0) readTabList(now);
         if (ticks % PLAYERS_EVERY == 0) readPlayers(now);
         if (ticks % HOLOGRAMS_EVERY == 0) readHolograms(now);
         if (ticks % BED_SCAN_EVERY == 0) startBedScan();
@@ -164,7 +166,9 @@ public final class BedwarsIntel extends Module {
                 names.add(info.getProfile().name());
             }
         }
-        BedwarsTexts.Event e = BedwarsTexts.chat(line, names);
+        String self = mc.player == null ? null : mc.player.getGameProfile().name();
+        if (self != null && !self.isEmpty()) names.add(self);
+        BedwarsTexts.Event e = BedwarsTexts.chat(BedwarsTexts.selfLine(line, self), names);
         if (e != null) model.apply(e, System.currentTimeMillis());
     }
 
@@ -186,35 +190,69 @@ public final class BedwarsIntel extends Module {
         }
     }
 
+    /** Everyone in the tab list goes on the board with their team; their world facts stay unknown until seen. */
+    private void readTabList(long now) {
+        if (mc.getConnection() == null) return;
+        for (PlayerInfo info : mc.getConnection().getListedOnlinePlayers()) {
+            String name = info.getProfile().name();
+            if (name == null || name.isEmpty() || mc.player != null && name.equals(mc.player.getGameProfile().name())) {
+                continue;
+            }
+            model.listed(name, teamFrom(info), now);
+        }
+    }
+
     private void readPlayers(long now) {
         double radius = scanRadius.intValue();
         for (AbstractClientPlayer p : mc.level.players()) {
             if (p == mc.player || p.isSpectator()) continue;
             if (p.distanceToSqr(mc.player) > radius * radius) continue;
-            String name = p.getName().getString();
-            PlayerIntel old = model.player(name);
-            GearReader.Gear previous = old == null || old.gear == null ? null : old.gear.value();
-            GearReader.Gear gear = GearReader.read(seen(p), previous);
-            model.seePlayer(name, teamOf(p), gear, p.position(), p.getHealth(), now);
+            recordPlayer(p, null, now);
         }
+        if (mc.player != null && !mc.player.isSpectator()) {
+            TeamIntel mine = model.yourTeam();
+            PlayerIntel old = model.player(mc.player.getName().getString());
+            boolean ended = old != null && old.life != null && old.life.value() == PlayerIntel.Life.FINAL;
+            // Your own row is in your team so your gear, position, purchases and stats show in the roster and dossier.
+            if (!ended) recordPlayer(mc.player, mine == null ? teamOf(mc.player) : mine.name, now);
+        }
+    }
+
+    private void recordPlayer(AbstractClientPlayer p, String teamName, long now) {
+        // A dead or dying entity must not overwrite the death state the chat line or last sighting set.
+        if (p.isDeadOrDying() || p.getHealth() <= 0f) return;
+        String name = p.getName().getString();
+        PlayerIntel old = model.player(name);
+        GearReader.Gear previous = old == null || old.gear == null ? null : old.gear.value();
+        GearReader.Seen worn = seen(p);
+        GearReader.Gear gear = GearReader.read(worn, previous);
+        model.seePlayer(name, teamName == null ? teamOf(p) : teamName, worn, gear, p.position(), p.getYRot(),
+                p.getHealth(), now);
     }
 
     /** A player's team: the tab list's team prefix first, then the shared Teams rules (your team only). */
     private String teamOf(AbstractClientPlayer p) {
         if (mc.getConnection() != null) {
             PlayerInfo info = mc.getConnection().getPlayerInfo(p.getUUID());
-            if (info != null && info.getTeam() != null) {
-                // any word of the prefix, so "Red Team |", "[Red]" and "R Red" all find the team
-                String prefix = info.getTeam().getPlayerPrefix().getString();
-                for (String word : prefix.split("\\s+")) {
-                    String w = IntelFeed.teamOf(word);
-                    TeamIntel t = w == null ? null : model.team(w);
-                    if (t != null) return t.name;
-                }
+            if (info != null) {
+                String team = teamFrom(info);
+                if (team != null) return team;
             }
         }
         TeamIntel mine = model.yourTeam();
         if (mine != null && Teams.mate(p)) return mine.name;
+        return null;
+    }
+
+    /** The team a tab-list entry belongs to by its tab prefix; any word of the prefix may name the team. */
+    private String teamFrom(PlayerInfo info) {
+        if (info == null || info.getTeam() == null) return null;
+        String prefix = info.getTeam().getPlayerPrefix().getString();
+        for (String word : prefix.split("\\s+")) {
+            String w = IntelFeed.teamOf(word);
+            TeamIntel t = w == null ? null : model.team(w);
+            if (t != null) return t.name;
+        }
         return null;
     }
 
@@ -364,7 +402,7 @@ public final class BedwarsIntel extends Module {
                 }
             }
             BedwarsTexts.Hologram h = BedwarsTexts.hologram(lines);
-            if (h != null) model.setHologram(h, now);
+            if (h != null) model.seeGenerator(h, top.blockPosition(), now);
         }
     }
 
