@@ -167,8 +167,8 @@ public final class AntiVoid extends Module {
                 && !p.isDeadOrDying() && !p.isPassenger();
         Vec3 motion = p.getDeltaMovement();
         VoidFall.Result fall = airborne
-                ? VoidFall.forecast(p.getX(), p.getY(), p.getZ(), motion.x, motion.y, motion.z, killHeight.get(), ground(),
-                        MAX_FALL_TICKS)
+                ? VoidFall.forecast(p.getX(), p.getY(), p.getZ(), motion.x, motion.y, motion.z, killHeight.get(),
+                        ground(), MAX_FALL_TICKS)
                 : null;
         voidAhead = fall != null;
         if (phase == Phase.AIM) {
@@ -329,6 +329,12 @@ public final class AntiVoid extends Module {
                 FluidState f = mc.level.getFluidState(BlockPos.containing(x, y, z));
                 return f.is(FluidTags.WATER);
             }
+
+            /** A pearl already below the kill height can only land where you would be dead: stop flying it. */
+            @Override
+            public boolean pointless(double x, double y, double z, double vx, double vy, double vz) {
+                return y < killHeight.get();
+            }
         };
     }
 
@@ -336,7 +342,7 @@ public final class AntiVoid extends Module {
     private VoidFall.Ground ground() {
         return (x, y, z) -> {
             BlockPos pos = new BlockPos(x, y, z);
-            if (mc.level.isOutsideBuildHeight(pos)) return false;
+            if (y + 1 < killHeight.get() || mc.level.isOutsideBuildHeight(pos)) return false;
             BlockState state = mc.level.getBlockState(pos);
             if (!state.isFaceSturdy(mc.level, pos, Direction.UP)) return false;
             BlockPos one = pos.above();
