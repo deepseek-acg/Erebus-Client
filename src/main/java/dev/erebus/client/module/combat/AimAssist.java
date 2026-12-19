@@ -9,9 +9,10 @@ import dev.erebus.client.module.Module;
 import dev.erebus.client.module.WorldRender;
 import dev.erebus.client.module.combat.bow.ArrowFlight;
 import dev.erebus.client.module.combat.bow.BowAim;
-import dev.erebus.client.module.combat.bow.LaunchTiming;
 import dev.erebus.client.module.combat.bow.Futures;
 import dev.erebus.client.module.combat.bow.Intercept;
+import dev.erebus.client.module.combat.bow.LaunchTiming;
+import dev.erebus.client.module.combat.bow.MotionTrack;
 import dev.erebus.client.render.Projection;
 import dev.erebus.client.render.Visuals;
 import dev.erebus.client.render.font.Icon;
@@ -281,23 +282,25 @@ public final class AimAssist extends Module {
     }
 
     /**
-     * Feeds the bow prediction every player in projectile range while a bow, crossbow or trident is in hand, not only
-     * while drawing: a draw is about a second, too short to learn how someone strafes.
+     * Feeds the bow prediction the nearest players in projectile range every tick while Projectile aim is on, whatever
+     * is in hand: players fight with a sword or blocks and swap to the bow just before a shot, and a draw is too short
+     * to learn how someone strafes. Only the learning runs here; the futures are rolled out only while drawing. The
+     * current target is fed too when the cap leaves it out, so its track has no gaps.
      */
     private void learnHabits() {
-        boolean held = shooter(mc.player.getMainHandItem()) || shooter(mc.player.getOffhandItem());
-        if (!projectiles.get() || !held) return;
+        if (!projectiles.get()) return;
         bow.setTrust(habitTrust.get() / 100.0);
         double r = projectileRange.get();
-        List<Player> near = new ArrayList<>();
+        List<Player> others = new ArrayList<>();
         for (Player p : mc.level.players()) {
-            if (p != mc.player && p.isAlive() && !p.isSpectator() && mc.player.distanceToSqr(p) <= r * r) near.add(p);
+            if (p != mc.player && p.isAlive() && !p.isSpectator()) others.add(p);
+        }
+        List<Player> near = BowAim.nearest(others, p -> mc.player.distanceToSqr(p), r);
+        if (target instanceof Player tp && others.contains(tp) && !near.contains(tp)
+                && mc.player.distanceToSqr(tp) <= r * r) {
+            near.add(tp);
         }
         bow.tick(near, ticks);
-    }
-
-    private static boolean shooter(ItemStack s) {
-        return s.getItem() instanceof BowItem || s.getItem() instanceof CrossbowItem || s.is(Items.TRIDENT);
     }
 
     /** Whether this one may be helped towards at all (range, filters, line of sight). */
@@ -346,7 +349,10 @@ public final class AimAssist extends Module {
         float pt = mc.getDeltaTracker().getGameTimeDeltaPartialTick(false);
         Vec3 eye = mc.player.getEyePosition(pt);
         pull.track(t, eye, pt, dt);
-        Vec3 aim = pull.point(t, eye, pt, aimAt.get(), pointSigma.get() / 100.0, prediction.get(), false);
+        // a projectile shot is led by its own flight time (BowAim, or straightLead's fallback): Prediction's lead on
+        // top would count the target's motion twice
+        double lead = projectiles.get() && projectileSpeed() > 0 ? 0 : prediction.get();
+        Vec3 aim = pull.point(t, eye, pt, aimAt.get(), pointSigma.get() / 100.0, lead, false);
         float[] rot = rotationTo(eye, aim, t);
         if (rot == null) {
             lastAim = null;
@@ -429,12 +435,15 @@ public final class AimAssist extends Module {
     }
 
     /**
-     * The shot that meets {@code aim} moved on by the target's last horizontal tick of movement for the flight time:
-     * for a target the prediction knows too little about yet, so a fresh one is still led. Null if out of reach.
+     * The shot that meets {@code aim} moved on by the target's last horizontal tick of movement for the flight time
+     * plus the launch delay: for a target the prediction knows too little about yet, so a fresh one is still led.
+     * Null if out of reach.
      */
-    private float[] straightLead(Vec3 eye, Vec3 aim, LivingEntity t, double v0, Vec3 motion,
-                               int delay) {
+    private float[] straightLead(Vec3 eye, Vec3 aim, LivingEntity t, double v0, Vec3 motion, int delay) {
         Vec3 vel = new Vec3(t.getX() - t.xo, 0, t.getZ() - t.zo);
+        // the client glides a teleported body to its new spot over a few ticks (a third of the jump a tick); that
+        // glide is not a velocity, whether the jump was long enough to read as one tick's teleport or not
+        if (MotionTrack.teleported(vel.length(), 1) || bow.settling(t)) vel = Vec3.ZERO;
         Vec3 spawn = eye.subtract(0, 0.1, 0); // the arrow leaves 0.1 below the eye
         Vec3 at = aim;
         ArrowFlight.Shot shot = null;

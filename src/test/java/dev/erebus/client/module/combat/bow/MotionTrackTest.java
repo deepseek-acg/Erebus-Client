@@ -1,7 +1,9 @@
 package dev.erebus.client.module.combat.bow;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.erebus.client.module.combat.bow.MotionTrack.Sample;
 import org.junit.jupiter.api.Test;
@@ -42,6 +44,69 @@ class MotionTrackTest {
         assertEquals(1, m.arrive(at(40, 9)));
         assertEquals(1, m.size());
         assertEquals(40, m.get(0).tick());
+    }
+
+    @Test
+    void teleportStartsAgain() {
+        // a 15-block pearl between two arrivals: filled in, it would read as 7.5 blocks a tick of velocity
+        MotionTrack m = new MotionTrack();
+        m.arrive(at(0, 0));
+        m.arrive(at(2, 0.4));
+        m.arrive(at(4, 0.8));
+        assertEquals(1, m.arrive(at(6, 15.8)));
+        assertEquals(1, m.size());
+        assertEquals(1, m.arrivals());
+        assertEquals(15.8, m.get(0).x(), 1e-12);
+    }
+
+    @Test
+    void aShortPearlMarksTheRestartAsATeleport() {
+        // 8 blocks in a 2-tick span: the glide the client shows is 2.7 blocks a tick, under the teleport speed, so
+        // the fallback aim must learn of the restart from the track
+        MotionTrack m = new MotionTrack();
+        m.arrive(at(0, 0));
+        m.arrive(at(2, 0.4));
+        assertFalse(m.restartedByTeleport());
+        m.arrive(at(4, 8.4));
+        assertTrue(m.restartedByTeleport());
+        assertTrue(BowAim.settling(m));
+        m.arrive(at(6, 8.8));
+        m.arrive(at(8, 9.2));
+        assertFalse(BowAim.settling(m)); // enough samples again: the solve takes over
+    }
+
+    @Test
+    void aLongGapIsNoTeleport() {
+        MotionTrack m = new MotionTrack();
+        m.arrive(at(0, 0));
+        m.arrive(at(200, 30));
+        assertFalse(m.restartedByTeleport());
+    }
+
+    @Test
+    void teleportIsOverThreeBlocksATick() {
+        assertTrue(MotionTrack.teleported(6.1, 2));
+        assertFalse(MotionTrack.teleported(5.9, 2));
+    }
+
+    @Test
+    void aHardKnockIsStillFilledIn() {
+        // 2 blocks a tick is past any key push but within a knock's reach: it is motion, not a teleport
+        MotionTrack m = new MotionTrack();
+        m.arrive(at(0, 0));
+        m.arrive(at(2, 0.4));
+        assertEquals(2, m.arrive(at(4, 4.4)));
+        assertEquals(5, m.size());
+    }
+
+    @Test
+    void teleportKeepsTheUpdateInterval() {
+        // the interval is the server's and the connection's, not the body's: a teleport does not unlearn it
+        int[] real = {0, 3, 6, 9, 12, 15, 18};
+        MotionTrack m = walk(real, real);
+        m.arrive(at(21, 30));
+        // one tick late on an interval of 3 snaps to 3; on the default 2 it would be kept as a real 4-tick gap
+        assertEquals(3, m.arrive(at(25, 30.6)));
     }
 
     /** Feeds {@code (raw tick, true tick)} arrivals of a target moving 0.2 a tick in x. */

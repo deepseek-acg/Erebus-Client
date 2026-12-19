@@ -4,10 +4,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.erebus.client.module.combat.bow.InputGuess.Keys;
 import dev.erebus.client.module.combat.bow.MotionTrack.Sample;
 import dev.erebus.client.module.combat.crystal.FlightModel;
 import dev.erebus.client.module.combat.crystal.FlightModel.Floor;
 import dev.erebus.client.module.combat.crystal.FlightModel.State;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class BowAimTest {
@@ -60,7 +62,8 @@ class BowAimTest {
         MotionTrack m = new MotionTrack();
         Habits h = new Habits(1);
         State here = new State(0, 0, 0, 0, 0, 0, true);
-        State there = new State(10, 0, 0, 0, 0, 0, true);
+        // a short lag-back, under the 3 blocks a tick past which the track starts again
+        State there = new State(5, 0, 0, 0, 0, 0, true);
         for (int tick = 0; tick <= 6; tick += 2) BowAim.learn(m, h, hurt(tick, here, 0));
         BowAim.learn(m, h, hurt(8, there, 0));
         int held = h.heldFor();
@@ -183,5 +186,97 @@ class BowAimTest {
         // lands and walks on the ground
         for (int i = 0; i < 4; i++) BowAim.learn(m, h, at(tick += 2, 0, true));
         assertFalse(h.hopping());
+    }
+
+    /** A bridge along +z ending at z = -1: a player-wide footprint (z ± 0.3) stands on it while z is above -1.3. */
+    private static final Floor BRIDGE_END = (x, y, z) -> z + 0.3 > -1 && y + 1e-3 >= 0 ? 0 : Double.NEGATIVE_INFINITY;
+
+    /** The futures of a target at the bridge end walking backwards (S, facing +z), with or without sneak. */
+    private static List<Futures.Path> bridgeEnd(boolean sneak, boolean holdsBlock) {
+        Keys back = new Keys(-1, 0, false, false, sneak, false);
+        Habits h = new Habits(1);
+        for (int i = 0; i < 40; i++) h.add(back, true);
+        double v = sneak ? -0.036 : -0.12;
+        State edge = new State(0, 0, -1.2, 0, 0, v, true);
+        Sample c = new Sample(0, edge.x(), edge.y(), edge.z(), true, 0f, false, sneak, 0);
+        return Futures.roll(edge, 0, h, BowAim.rollFloor(BRIDGE_END, c, holdsBlock), 20);
+    }
+
+    @Test
+    void aBridgerWalkingBackStaysAtBridgeHeight() {
+        // it places the next block under itself as it goes, so no path drops off the end of today's blocks
+        for (boolean sneak : new boolean[]{false, true}) {
+            for (Futures.Path p : bridgeEnd(sneak, true)) {
+                for (int t = 0; t < p.y().length; t++) {
+                    assertTrue(p.y()[t] >= -1e-9, p.kind() + " sneak " + sneak + " tick " + t + ": y=" + p.y()[t]);
+                }
+                // the jump path may still be in the air at the horizon; every other one ends on the bridge level
+                if (!p.kind().equals("jump")) assertEquals(0, p.y()[p.y().length - 1], 1e-9, p.kind() + " " + sneak);
+            }
+        }
+    }
+
+    @Test
+    void aWalkerWithoutABlockStillFallsOffTheEdge() {
+        Futures.Path keep = bridgeEnd(false, false).stream().filter(p -> p.kind().equals("keep")).findFirst()
+                .orElseThrow();
+        assertTrue(keep.y()[keep.y().length - 1] < -1, "y=" + keep.y()[keep.y().length - 1]);
+    }
+
+    @Test
+    void anAirborneTargetKeepsTodaysFloor() {
+        // in the air it places nothing under itself: the level it would keep is not known
+        Sample c = new Sample(0, 0, 1, -2, false, 0f, false, false, 0);
+        assertEquals(Double.NEGATIVE_INFINITY, BowAim.rollFloor(BRIDGE_END, c, true).below(0, 1, -2));
+    }
+
+    @Test
+    void theNearestEightInRangeAreTracked() {
+        // twelve players 3, 6, ... 36 blocks away, listed out of order, with a 30-block range
+        List<Double> far = new java.util.ArrayList<>();
+        for (int i = 12; i >= 1; i--) far.add(3.0 * i);
+        List<Double> picked = BowAim.nearest(far, d -> d * d, 30);
+        assertEquals(List.of(3.0, 6.0, 9.0, 12.0, 15.0, 18.0, 21.0, 24.0), picked);
+        // fewer in range than the cap: only those in range
+        assertEquals(List.of(3.0, 6.0), BowAim.nearest(far, d -> d * d, 7));
+    }
+
+    /** A sprint-jumper's real states, one per tick from the take-off, holding a sprint push along x. */
+    private static List<State> sprintJump() {
+        List<State> states = new java.util.ArrayList<>();
+        State s = new State(0, 0, 0, 0.3, 0.42, 0, true);
+        states.add(s);
+        for (int t = 0; t < 14; t++) {
+            s = FlightModel.step(s, FLAT, 0.13, 0);
+            states.add(s);
+        }
+        return states;
+    }
+
+    @Test
+    void aLandingSpanCarriesTheAirDrag() {
+        // positions every second tick, the landing tick among them: the span's moves all began in the air, so the
+        // carried velocity is the move times air drag, not ground drag (a hopper read about 40% too slow)
+        List<State> real = sprintJump();
+        int landing = 1;
+        while (!real.get(landing).onGround()) landing++;
+        State prev = real.get(landing - 2), c = real.get(landing);
+        assertFalse(prev.onGround());
+        State guessed = BowAim.state(sample(landing - 2, prev), sample(landing, c));
+        assertEquals(c.vx(), guessed.vx(), 0.02 * c.vx(), "vx");
+        assertEquals(0, guessed.vy(), 1e-12);
+        assertTrue(guessed.onGround());
+    }
+
+    @Test
+    void aTakeOffSpanCarriesTheArc() {
+        // the arrival before the jump is on the ground, the next one two ticks later in the air: the last tick of
+        // the span began in the air, and its rise is the last move of the arc, not the span's mean
+        List<State> real = sprintJump();
+        Sample ground = sample(0, real.get(0)), up = sample(2, real.get(2));
+        State guessed = BowAim.state(ground, up);
+        assertEquals(real.get(2).vy(), guessed.vy(), 1e-9, "vy");
+        assertEquals(real.get(2).vx(), guessed.vx(), 0.1 * real.get(2).vx(), "vx");
+        assertFalse(guessed.onGround());
     }
 }

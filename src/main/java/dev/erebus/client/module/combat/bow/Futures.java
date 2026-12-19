@@ -239,7 +239,8 @@ public final class Futures {
                 double bz = held.sprint() ? Math.cos(rad) * SPRINT_JUMP_BOOST : 0;
                 s = new State(s.x(), s.y(), s.z(), s.vx() + bx, JUMP_VELOCITY, s.vz() + bz, true);
             }
-            s = FlightModel.step(s, floor, push[0], push[1]);
+            // a sneaking player's own client stops it at an edge, so a sneaking path stays on its block
+            s = FlightModel.step(s, floor, push[0], push[1], held.sneak());
             xs[t + 1] = s.x();
             ys[t + 1] = s.y();
             zs[t + 1] = s.z();

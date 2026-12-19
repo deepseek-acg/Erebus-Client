@@ -27,6 +27,11 @@ public final class FlightModel {
      */
     static final double WALK_MOVE_PER_INPUT = 1 + GROUND_DRAG_H / (1 - GROUND_DRAG_H);
 
+    /** A player's step height, the {@code STEP_HEIGHT} attribute's default: the drop a sneaking player may take. */
+    static final double STEP_HEIGHT = 0.6;
+    /** How much {@code maybeBackOffFromEdge} takes off a sneaking player's move per try (MC Player.java:894). */
+    private static final double BACK_OFF = 0.05;
+
     private FlightModel() {
     }
 
@@ -68,6 +73,16 @@ public final class FlightModel {
      * the move (a fifth of it when the step starts in the air, {@link #AIR_INPUT}).
      */
     public static State step(State s, Floor floor, double ix, double iz) {
+        return step(s, floor, ix, iz, false);
+    }
+
+    /**
+     * {@link #step(State, Floor, double, double)} for a body that may hold sneak: with {@code edgeGuard} a move that
+     * starts on the ground and is not upwards is backed off the edge as vanilla does for a sneaking player
+     * ({@link #backOffFromEdge}). Only the move is cut, not the velocity: {@code Entity.move} zeroes an axis only when
+     * the backed-off move then collides (MC Entity.java:727, 749-775).
+     */
+    public static State step(State s, Floor floor, double ix, double iz, boolean edgeGuard) {
         double in = s.onGround() ? 1 : AIR_INPUT;
         double vx = s.vx + ix * in, vz = s.vz + iz * in;
         double vy = s.vy;
@@ -75,9 +90,15 @@ public final class FlightModel {
         // vertical part (risen, or fallen as far as the floor under it lets it). A blocked axis stops dead, as
         // Entity.move zeroes it (MC Entity.java:775): knocked into the side of a hole, a body stays in the hole
         double sideY = vy > 0 ? s.y + vy : Math.max(s.y + vy, floor.below(s.x, s.y, s.z));
-        double[] side = floor.slide(s.x, sideY, s.z, vx, vz);
-        if (side[0] != vx) vx = 0;
-        if (side[1] != vz) vz = 0;
+        double mx = vx, mz = vz;
+        if (edgeGuard && s.onGround() && vy <= 0) {
+            double[] kept = backOffFromEdge(s, floor, vx, vz);
+            mx = kept[0];
+            mz = kept[1];
+        }
+        double[] side = floor.slide(s.x, sideY, s.z, mx, mz);
+        if (side[0] != mx) vx = 0;
+        if (side[1] != mz) vz = 0;
         double nx = s.x + side[0], nz = s.z + side[1], ny = s.y + vy;
         boolean ground = false;
         if (vy <= 0) {
@@ -92,6 +113,39 @@ public final class FlightModel {
         double h = s.onGround() ? GROUND_DRAG_H : AIR_DRAG_H;
         if (ground) return new State(nx, ny, nz, vx * h, 0, vz * h, true);
         return new State(nx, ny, nz, vx * h, (vy - GRAVITY) * AIR_DRAG_Y, vz * h, false);
+    }
+
+    /**
+     * The sideways move {@code (dx, dz)} cut as {@code Player.maybeBackOffFromEdge} cuts a sneaking player's (MC
+     * Player.java:885-932): each axis alone, then both together, loses {@link #BACK_OFF} at a time (and goes to 0
+     * within one step of it) while the footprint moved by it would have no ground within {@link #STEP_HEIGHT} below.
+     */
+    static double[] backOffFromEdge(State s, Floor floor, double dx, double dz) {
+        double sx = Math.signum(dx) * BACK_OFF, sz = Math.signum(dz) * BACK_OFF;
+        while (dx != 0 && canFall(s, floor, dx, 0)) {
+            if (Math.abs(dx) <= BACK_OFF) {
+                dx = 0;
+                break;
+            }
+            dx -= sx;
+        }
+        while (dz != 0 && canFall(s, floor, 0, dz)) {
+            if (Math.abs(dz) <= BACK_OFF) {
+                dz = 0;
+                break;
+            }
+            dz -= sz;
+        }
+        while (dx != 0 && dz != 0 && canFall(s, floor, dx, dz)) {
+            dx = Math.abs(dx) <= BACK_OFF ? 0 : dx - sx;
+            dz = Math.abs(dz) <= BACK_OFF ? 0 : dz - sz;
+        }
+        return new double[]{dx, dz};
+    }
+
+    /** Vanilla's {@code canFallAtLeast}: no block top within the step height under the footprint moved by (dx, dz). */
+    private static boolean canFall(State s, Floor floor, double dx, double dz) {
+        return floor.below(s.x + dx, s.y, s.z + dz) < s.y - STEP_HEIGHT - 1e-7;
     }
 
     /** {@link #step} repeated {@code ticks} times (none for 0 or less). */
