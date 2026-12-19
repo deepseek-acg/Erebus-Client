@@ -420,6 +420,7 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 | Safe Anchor | Combat | One press places a respawn anchor where you look, charges it, shields the blast and detonates it. Hold the key to spam anchors without a shield. Ported from Mist. |
 | Crystal Aura | Combat | Places and breaks end crystals on nearby opponents from one view per spot, predicting where the server will have them when each click lands and timing breaks around their hurt time (double pops). Remove on hit places the next crystal without waiting for the server. |
 | Anti Crystal | Combat | Defends you from nearby enemy crystals. Places obsidian where it blocks the most blast damage, or raises a shield toward the blast when blocks cannot keep you safe. Inspired by Nyx's Ledge Guard. |
+| Fireball Deflect | Combat | Hits an incoming fireball back before it reaches you: turns the camera onto the line from the fireball towards whoever threw it and clicks attack once the fireball is in reach under the crosshair and the view the server uses for the hit is on that line. Leaves fireballs that will miss you alone; waits while a screen is open or Block Clutch has the hands; gives the camera back. Real input: the attack key and a visible camera turn. |
 | Aim Assist | Combat | Pulls your view towards the opponent you're aiming near, on top of your own mouse movement: variable speed with a cap, Gaussian speed and aim-point randomness, friend/team/bot filters, prediction and projectile drop compensation, and projectile aim that predicts the opponent's next moves from their learned habits. |
 | Aim Lock | Combat | Turns your view onto the opponent nearest your crosshair so Trigger Bot's clicks land (on the 1.8 side every click is a full hit): the first hit of a fight and every hit of a combo. It uses Trigger Bot's target filters and starts the turn within its own longer Range, preferring someone Trigger Bot can click; it stops turning once the crosshair is on them, turns again when they move off it, and never sees through walls; simulated mouse movement only. |
 | Auto Pearl | Combat | One key press: pearls to the best spot near the opponent (in reach, on the low ground or in cover), hits them as you land. On the modern side the hit can chain into Crystal Aura's hit crystal; on the 1.8 side it is a plain hit. Every throw is simulated through the world first; unsafe landings are refused; if staying put is as good, it skips the pearl and just hits. |
@@ -1037,6 +1038,37 @@ could kill you.
 weak armor, every cell around you is danger and no handful of blocks fixes it. Then it's the shield or
 nothing. A shield doesn't stop the blast's knockback. A crystal the opponent places and breaks in the same
 instant, before the shield's 5 ticks are up, still hits.
+
+### Fireball Deflect
+
+Hits an incoming fireball back before it reaches you. Every tick each fireball near you (up to 64 blocks) is forecast
+from its own observed motion, so a server that launches them faster than vanilla (BedWars1058's speed) is followed the
+same way. One whose path hits you, or blows up inside **Danger radius** of you, is met: the camera turns onto the line
+from the fireball towards whoever threw it (a hit sends the fireball along the hitter's look), and the attack key is
+clicked once the fireball is in reach (the vanilla entity interaction range, 3 blocks) under the crosshair and the view
+the server applies the hit with (the one sent at the end of the previous tick) is **On-line tolerance** close to that
+line. The camera is only taken when the turn has to start; a fireball that will miss you leaves it alone. A screen,
+Block Clutch, Freecam or another module's hands drop the turn; the camera goes back afterwards (**Return view**; moving
+the mouse cancels it).
+
+- **Trigger.** **Danger radius** (3 blocks; BedWars1058's default explosion box) and **Max lookahead** (30 ticks).
+- **Hit.** **Aim at thrower** (on; off: back the way it came) and **On-line tolerance** (8°).
+- **Camera.** **Turn speed** (600–900 °/s by default).
+
+**Rig results** (Paper 1.21.11, Grim 2.3.75 and NoCheatPlus; the Tester on real input through a lag proxy; fireballs
+summoned 12 blocks away with `Motion 1.0` = BedWars-like and `Motion 0.1` = ghast-like):
+- Fireballs that miss, 20 of 20: no camera turn (0.0°). Your own fire charge at your feet, 5 of 5: no turn, not hit.
+- At about 190 ms ping (20 trials each): BedWars-like 12 blocks 0/20, ghast-like 12 blocks 0/20, BedWars-like 2.5
+  blocks 1/20. The camera turned (0.6–0.9°) and went back every time. 6-block ghast-like 3/3 and 2.5-block ghast-like
+  2/2 were hit back.
+- At about 90 ms ping (10 trials each): ghast-like 12 blocks 10/10 (back to within 0.7 blocks of the thrower),
+  BedWars-like 12 blocks 2/10, BedWars-like 2.5 blocks 0/10.
+- **Why fast or far shots miss at these pings.** The click is the game's own, so it can only go out when the crosshair
+  picks the fireball inside the vanilla 3-block reach, and the client sees a fireball about 2–3 ticks after the server
+  has flown it there. At 190 ms the click reaches the server about a tick after the fireball has already hit you; at
+  about 90 ms the ghast-like shot is hit every time and the faster BedWars-like shot is borderline.
+- Grim logged one Timer violation for the Tester (a burst at client start; the bot has the same), with no reach, aim
+  or rotation checks; NoCheatPlus logged nothing for the Tester.
 
 ### Aim Assist
 
