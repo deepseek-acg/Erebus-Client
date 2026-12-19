@@ -1052,6 +1052,8 @@ Block Clutch, Freecam or another module's hands drop the turn; the camera goes b
 the mouse cancels it).
 
 - **Trigger.** **Danger radius** (3 blocks; BedWars1058's default explosion box) and **Max lookahead** (30 ticks).
+  Wind charges count too: any hittable projectile whose burst lands inside the radius is met, so a nearby
+  wind-charge burst turns the camera as well.
 - **Hit.** **Aim at thrower** (on; off: back the way it came) and **On-line tolerance** (8°).
 - **Camera.** **Turn speed** (600–900 °/s by default).
 
