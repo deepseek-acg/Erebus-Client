@@ -764,7 +764,8 @@ you aim, it clicks. Each tick it looks at what is under your crosshair, within t
 
 It starts when your crosshair is on a crystal or a block and you carry crystals. A block with a right-click of
 its own (a chest, a door) never starts it, and a block that isn't obsidian or bedrock only does if you carry
-obsidian. It ends when you let go of right-click, change from the sword to something else, open a menu or run
+obsidian. So **with crystals and obsidian in your hotbar, holding right-click with a sword on any ordinary block
+in reach starts it, and a shield in your offhand does not go up while it runs**. It ends when you let go of right-click, change from the sword to something else, open a menu or run
 out of crystals (it still tries to break the last one it placed). Your own hotbar slot comes back at once,
 whatever **Swap back** says, or as soon as the menu closes or another module lets go of the hands. If Crystal
 Aura was working a spot by itself, it lets go of it first, and it carries on by its **Activation** afterwards.

@@ -427,7 +427,8 @@ public final class CrystalAura extends Module implements Debuggable {
         manualMode = add(new BoolSetting("Manual mode", "While you hold right-click with a sword, spam crystals "
                 + "where your own crosshair is: break the crystal under it, place one on obsidian or bedrock, and put "
                 + "obsidian on another block first. It never targets or turns your camera, and no damage or obsidian "
-                + "limit applies, so your own crystals can kill you.", false));
+                + "limit applies, so your own crystals can kill you. With crystals and obsidian in your hotbar, any "
+                + "ordinary block in reach starts it, and an offhand shield does not go up while it runs.", false));
         manualOverride = add(new BoolSetting("Manual override", "Only manual mode works: normal activation and chained hit "
                 + "crystals are ignored. Turning this on also turns on what Manual mode does.", false));
 
@@ -1041,7 +1042,8 @@ public final class CrystalAura extends Module implements Debuggable {
         removeLocally(c);
         mc.gameRenderer.pick(1f);
         if (manualOn) {
-            if (manualLook(mc.hitResult).crystalFits() && mc.hitResult instanceof BlockHitResult b) {
+            if (manualLook(mc.hitResult).crystalFits() && mc.hitResult instanceof BlockHitResult b
+                    && !placeUnanswered(b.getBlockPos())) { // another base may have come under the crosshair
                 placeManual(b.getBlockPos(), true);
             }
             return;
@@ -1165,7 +1167,9 @@ public final class CrystalAura extends Module implements Debuggable {
      * @return true when the tick is the session's (or its slot just went back), so the aura stays out of it
      */
     private boolean manualTick() {
-        if (manualOn && (InputLock.heldByOther(this) || slotStillLent())) {
+        // claimed on every tick of the session, not only at its start: a module that took the hands leaves them free,
+        // not ours, when it is done, and clicking without them would let a third one click in the same tick
+        if (manualOn && (!InputLock.tryClaim(this) || slotStillLent())) {
             // another module has the hands for a moment (Auto Totem's swap): whether the session goes on is judged
             // when they are free again, as the hand says nothing about the player's sword until then
             holdBackUse();
