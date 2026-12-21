@@ -161,8 +161,6 @@ public abstract class AnchorSequence extends Module implements Debuggable {
     private ShieldPlan pendingShield;
     private int wait;
     protected int ticksRunning;
-    /** Extra ticks a weak Pull spends turning, credited back to the timeout so a slow pull isn't cut off mid-turn. */
-    private double turnCredit;
     private boolean actedThisTick;
     private boolean pressedSneak;
     private boolean forcedStand;
@@ -249,7 +247,7 @@ public abstract class AnchorSequence extends Module implements Debuggable {
         verifyDelay = add(new NumberSetting("Detonate retry", "Ticks to wait for the blast after a detonate click before trying again. Ends immediately when the anchor disappears.", 5, 2, 20, 1));
         chargeRetries = add(new NumberSetting("Charge attempts", "Maximum attempts to charge the anchor.", 3, 1, 6, 1));
         detonateRetries = add(new NumberSetting("Detonate attempts", "Maximum detonate clicks before giving up.", 3, 1, 6, 1));
-        timeout = add(new NumberSetting("Timeout", "Give up after this many ticks. Extra time spent turning with a low Pull value is added automatically.", 80, 20, 200, 5));
+        timeout = add(new NumberSetting("Timeout", "Give up after this many ticks.", 80, 20, 200, 5));
 
         group("Camera");
         turnSpeed = add(new RangeSetting("Turn speed", "Camera turn speed in degrees per second. Starts at the high end and eases to the low end as it lines up.", 150, 1500, 5, 3000, 5)
@@ -257,13 +255,16 @@ public abstract class AnchorSequence extends Module implements Debuggable {
         easing = add(new NumberSetting("Easing", "How sharply the turn settles. Higher values snap faster. Lower values glide.", 26, 2, 50, 1));
         // 0.08 was the old default; it was off the 0.05 step grid, so loaded configs saved it back as 0.1
         curve = add(new NumberSetting("Curve", "How much the turn path bows to the side, like a hand moving a mouse.",
-                0.18, 0, 0.6, 0.02).formerDefault(0.08, 0.1));
+                0.18, 0, 0.6, 0.02).formerDefault(1, 0.08, 0.1));
         overshootChance = add(new NumberSetting("Overshoot chance", "Chance for a larger turn to go slightly past the target and come back.", 0, 0, 1, 0.05));
         overshootAmount = add(new NumberSetting("Overshoot amount", "How far past the target an overshoot goes, in degrees.", 1.5, 0.5, 8, 0.5)
                 .visibleWhen(() -> overshootChance.get() > 0));
         aimPoint = add(new ModeSetting("Aim point", "Where to aim on a block face. Nearest: smallest turn. Center: middle of the face. Random: any valid point.", "Nearest", "Nearest", "Center", "Random"));
         edgeMargin = add(new NumberSetting("Edge margin", "Distance the aim point keeps from the face edges, as a fraction of the face.", 0.12, 0.05, 0.45, 0.01));
-        pull = add(new NumberSetting("Pull", "How strongly the camera pulls toward the target. Low values let you steer against it. 100 is direct control. The settle check still requires the crosshair on target.", 100, 5, 100, 1).unit("%"));
+        pull = add(new NumberSetting("Pull", "How much of your own mouse movement is held back while the camera turns "
+                + "to a step, in percent. It does not change turn speed. At 100 your mouse does not move the camera "
+                + "until the turn is done; at low values you can steer against it.", 70, 0, 100, 1).unit("%")
+                .formerDefault(1, 100));
         lookBack = add(new BoolSetting("Look back", "Turn back to your original view when finished. Moving the mouse cancels it.", true));
         lookBackDelay = add(new NumberSetting("Look back delay", "Ticks to wait before turning back.", 0, 0, 40, 1).visibleWhen(lookBack::get));
         lookBackSpeed = add(new RangeSetting("Look back speed", "Turn-back speed in degrees per second. Starts at the high end and eases to the low end on arrival.", 150, 600, 5, 3000, 5)
@@ -381,7 +382,6 @@ public abstract class AnchorSequence extends Module implements Debuggable {
         pendingShield = null;
         wait = 0;
         ticksRunning = 0;
-        turnCredit = 0;
         pressedSneak = false;
         forcedStand = false;
         standTick = -100;
@@ -415,6 +415,22 @@ public abstract class AnchorSequence extends Module implements Debuggable {
 
     @Override
     public void onPreTick() {
+        sequenceTick();
+        holdHand();
+    }
+
+    /**
+     * Pull: holds back that share of the player's own mouse movement while the sequence turns the camera, renewed every
+     * tick. Between turns (a settle, a wait, eating) and in the look back, all of it counts.
+     */
+    private void holdHand() {
+        boolean turning = sequenceActive() && InputLock.holder() == this && MouseSim.active() && !MouseSim.returning();
+        if (turning) MouseSim.handShare(this, 1 - pull.get() / 100);
+        else MouseSim.handShareOff(this);
+    }
+
+    /** One tick of the sequence: everything that ends or holds it, then its steps ({@link #step}). */
+    private void sequenceTick() {
         if (mc.player == null || mc.level == null) {
             if (sequenceActive()) endSequence(false);
             withoutWorld();
@@ -435,13 +451,7 @@ public abstract class AnchorSequence extends Module implements Debuggable {
             // down the tick after the last blast is seen, not a tick later
             if (!sequenceActive() || wait > 0) return;
         }
-        // a weak pull turns for longer: credit back the extra time each turning tick takes, so lowering Pull can't
-        // make the sequence give up halfway through a turn (Pull 100 adds nothing)
-        // only while actually turning: a settle (the crosshair on the target, the mouse back to the player) isn't a turn
-        if (MouseSim.active() && !MouseSim.returning() && !MouseSim.holdingCamera()) {
-            turnCredit += (100.0 - pull.get()) / 100.0;
-        }
-        if (++ticksRunning > timeout.intValue() + (int) turnCredit) {
+        if (++ticksRunning > timeout.intValue()) {
             abort("timed out");
             return;
         }
@@ -819,9 +829,9 @@ public abstract class AnchorSequence extends Module implements Debuggable {
                 aimFace = face;
             }
             if (aim == null) return onIt ? Action.AIMING : Action.REFUSED;
-            // a pull, not a takeover: the player's own movement adds to the turn, and the click waits until the
-            // crosshair has stayed on the target so the server has the view it is made from
-            MouseSim.aim(aim.yaw(), aim.pitch(), profile(), false, pull.get() / 100.0);
+            // the player's own movement adds to the turn, as much of it as Pull lets through (holdHand), and the click
+            // waits until the crosshair has stayed on the target so the server has the view it is made from
+            MouseSim.aim(aim.yaw(), aim.pitch(), profile(), false);
             return Action.AIMING;
         }
         // on target: the mouse is the player's again. The settle asks whether the views the server already has were on
@@ -873,7 +883,7 @@ public abstract class AnchorSequence extends Module implements Debuggable {
         aim = next;
         aimBlock = block;
         aimFace = null;
-        MouseSim.aim(next.yaw(), next.pitch(), profile(), false, pull.get() / 100.0);
+        MouseSim.aim(next.yaw(), next.pitch(), profile(), false);
     }
 
     private Action placeAnchor() {
@@ -1229,13 +1239,14 @@ public abstract class AnchorSequence extends Module implements Debuggable {
     }
 
     /**
-     * Whether the player has flicked the camera away from the spot. Turning towards it (helping a weak Pull) doesn't
-     * count. With no turn running the crosshair is on the spot (settling or just clicked), so any big move leaves it.
+     * Whether the player has flicked away from the spot, judged by their hand and not by the camera, which Pull may
+     * keep from following. Turning towards the spot doesn't count. With no turn running the crosshair is on the spot
+     * (settling or just clicked), so any big move leaves it.
      */
     private boolean flickedAway() {
         double deg = yieldAbove();
         if (deg <= 0 || mc.player == null) return false;
-        if (aim != null) return MouseSim.userMovedAway(deg, 150, aim.yaw(), aim.pitch());
+        if (aim != null) return MouseSim.handLeaves(deg, 150, aim.yaw(), aim.pitch());
         return MouseSim.userMoved(deg, 150);
     }
 
@@ -1246,6 +1257,7 @@ public abstract class AnchorSequence extends Module implements Debuggable {
 
     /** Ends the sequence without touching the slot; the camera goes back to the player, since another module is driving now. */
     private void dropSequence() {
+        MouseSim.handShareOff(this);
         MouseSim.stop(); // an aim left running would keep holding the camera with nobody driving it
         releaseSneak();
         forcedStand = false;
@@ -1256,6 +1268,7 @@ public abstract class AnchorSequence extends Module implements Debuggable {
     }
 
     protected final void endSequence(boolean completed) {
+        MouseSim.handShareOff(this);
         if (InputLock.lost(this) && stage != null) {
             dropSequence();
             return;
@@ -1287,6 +1300,7 @@ public abstract class AnchorSequence extends Module implements Debuggable {
      */
     protected final void yieldSequence() {
         if (!sequenceActive()) return;
+        MouseSim.handShareOff(this);
         // another module may already have taken the hands; its turn and crouch are not ours to stop
         Object holder = InputLock.holder();
         boolean ours = holder == this || holder == null;

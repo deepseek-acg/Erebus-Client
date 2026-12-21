@@ -275,19 +275,15 @@ public final class MouseSim {
 
     private static long returnAt;
 
-    // the player's own mouse movement, measured before anything synthetic is added: when, and how far it would turn
-    // the view (yaw, pitch degrees), for the last moments
-    private static final int SAMPLES = 512;
-    private static final long[] moveAt = new long[SAMPLES];
-    private static final double[] moveYaw = new double[SAMPLES];
-    private static final double[] movePitch = new double[SAMPLES];
-    private static int moveHead;
+    /** The player's own mouse movement, measured before anything synthetic is added. */
+    private static final HandMoves handMoves = new HandMoves();
 
     /**
      * Lets only {@code share} (0..1) of the player's own mouse movement turn the camera, whether or not a turn is
      * running: at 0 their mouse does not move it, at 1 all of it counts. Call it every tick it should last: it ends by
      * itself {@link #SHARE_NANOS} after the last call, so a module that stops cannot keep the mouse, and
-     * {@link #handShareOff} ends it at once. The latest caller's share is the one that counts.
+     * {@link #handShareOff} ends it at once. The latest caller's share is the one that counts, and none does while a
+     * module other than its owner has the hands ({@link InputLock}).
      *
      * <p>It doesn't apply in a screen, nor while a view is held ({@link HeldView}), where the player's mouse turns that
      * view. {@link #userNet} and the flick checks built on it still see all of the movement.
@@ -306,7 +302,8 @@ public final class MouseSim {
 
     /** The share of the player's own movement that counts at {@code now} ({@link System#nanoTime}). */
     static double handShareAt(long now) {
-        return shareOwner == null || now - shareAt > SHARE_NANOS ? 1 : share;
+        if (shareOwner == null || now - shareAt > SHARE_NANOS || InputLock.heldByOther(shareOwner)) return 1;
+        return share;
     }
 
     /** The player's own counts for this frame as the share now in force leaves them. Called by the mouse handler. */
@@ -353,22 +350,31 @@ public final class MouseSim {
         // recording is armed; with none armed this is a boolean check and the movement below runs exactly as before.
         CameraRecorder.record(System.nanoTime(), (float) dYaw, (float) dPitch, (float) per, scoping());
         if (dx == 0 && dy == 0) return;
-        moveHead = (moveHead + 1) % SAMPLES;
-        moveAt[moveHead] = System.nanoTime();
-        moveYaw[moveHead] = dYaw;
-        movePitch[moveHead] = dPitch;
+        LocalPlayer p = mc.player;
+        handMoves.note(System.nanoTime(), dYaw, dPitch, p == null ? 0 : p.getYRot(), p == null ? 0 : p.getXRot());
     }
 
     /** The player's own net turn over the last {@code millis} milliseconds: {yaw, pitch} degrees. */
     public static double[] userNet(long millis) {
-        long since = System.nanoTime() - millis * 1_000_000L;
-        double y = 0, p = 0;
-        for (int i = 0, k = moveHead; i < SAMPLES; i++, k = (k - 1 + SAMPLES) % SAMPLES) {
-            if (moveAt[k] == 0 || moveAt[k] < since) break;
-            y += moveYaw[k];
-            p += movePitch[k];
-        }
-        return new double[]{y, p};
+        return handMoves.net(System.nanoTime(), millis);
+    }
+
+    /**
+     * Where the player's hand alone would have turned the view over the last {@code millis} milliseconds, with all of
+     * its movement counted ({@link #handShare}) and no module turning: {yaw, pitch}, or null when it didn't move.
+     */
+    public static float[] handView(long millis) {
+        return handMoves.view(System.nanoTime(), millis);
+    }
+
+    /**
+     * Whether the player's hand moved more than {@code degrees} away from a view (or sideways of it, or on past it)
+     * within the last {@code millis} milliseconds. Unlike {@link #userMovedAway} it goes by where the hand was taking
+     * the camera and not by where the camera ended up, so it holds while a {@link #handShare} or a turn keeps the
+     * camera from following.
+     */
+    public static boolean handLeaves(double degrees, long millis, float viewYaw, float viewPitch) {
+        return handMoves.leaves(degrees, System.nanoTime(), millis, viewYaw, viewPitch);
     }
 
     /**

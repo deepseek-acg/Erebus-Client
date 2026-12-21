@@ -224,6 +224,8 @@ public final class CrystalAura extends Module implements Debuggable {
     /** Ticks a spot is held while another module has the hands before it is given up (a holder that never lets go). */
     private static final int HANDS_PAUSE_TICKS = 60;
     private static final int YIELD_PAUSE = 6;
+    /** Yield to mouse: a flick is what the hand did over this many milliseconds. */
+    private static final long FLICK_MS = 150;
     private static final int HURT_HOLD_MAX = 12;
     private static final int OBSIDIAN_WINDOW = 200;
 
@@ -477,7 +479,10 @@ public final class CrystalAura extends Module implements Debuggable {
                 200, 1800, 5, 3000, 5)
                 .unit("°/s").logScale().legacy("min_speed", "max_speed")).onChange(v -> speedEdited());
         aimPoint = add(new ModeSetting("Aim point", "Where to aim on the block or crystal: nearest point, center, or random.", "Nearest", "Nearest", "Center", "Random"));
-        pull = add(new NumberSetting("Pull", "Strength of the camera pull toward the spot, in percent.", 100, 5, 100, 1).unit("%"));
+        pull = add(new NumberSetting("Pull", "How much of your own mouse movement is held back while the aura works a "
+                + "spot, in percent. It does not change turn speed. At 100 your mouse does not move the camera until "
+                + "the aura lets go; at low values you can steer against it.", 70, 0, 100, 1).unit("%")
+                .formerDefault(1, 100));
         keepView = add(new BoolSetting("Keep view", "Keep your screen on your view while the aura turns your player, then "
                 + "ease back when it releases. Your keys follow your view.", false));
         lookBack = add(new BoolSetting("Look back", "Turn back to where you looked half a second after stopping. Moving the "
@@ -996,6 +1001,7 @@ public final class CrystalAura extends Module implements Debuggable {
             // a spot found this tick is worked in this same tick: on a hit the turn is the whole race
         }
         if (mode != Mode.IDLE) engaged();
+        holdHand();
         // switched on for a chained hit crystal: off again once it is over and nothing is in progress
         if (borrowed && !chainLive() && mode == Mode.IDLE) {
             setEnabled(false, false);
@@ -1520,16 +1526,15 @@ public final class CrystalAura extends Module implements Debuggable {
         // not while a hit's crystals are still going out: following the opponent up is the player's aim, not a flick
         // away from the spot, and the follow-up crystal is due within a few ticks
         if (!finishing && yieldToMouse.get() && !MouseSim.returning() && !hitWindowOpen() && flickedAway(view != null ? view : Crosshair.viewTo(topOf(spot.base())))) {
-            // the player's own movement is added to the turn but does not stop it, so letting go of the spot is what
-            // gives them the camera. While a crystal of ours is in flight or standing armed, keep the spot so
-            // the flick does not drop it unbroken (at ping the answer can take a few ticks); once the cycle is between
-            // crystals a flick releases the spot as before.
-            if (cycle != Cycle.ARMED && cycle != Cycle.PLACE_SENT && cycle != Cycle.BREAK_SENT) {
-                yieldTicks = YIELD_PAUSE;
-                info = "yielding to your mouse";
-                release(null, 0);
-                return;
-            }
+            // the player's own movement never stops a turn (and Pull may hold it back altogether), so letting go of the
+            // spot is what gives them the camera. A crystal of ours in flight or standing armed is not dropped
+            // unbroken: it is seen through first. Only that one: with a crystal every tick there is never a tick
+            // between two, and waiting for one would keep the camera for good.
+            yieldTicks = YIELD_PAUSE; // counts down once the spot is let go of
+            info = "yielding to your mouse";
+            enterFinish();
+            if (mode == Mode.IDLE) return;
+            finishing = true;
         }
         String why = pauseReason(false);
         boolean paused = why != null;
@@ -1595,7 +1600,7 @@ public final class CrystalAura extends Module implements Debuggable {
                 && cycle != Cycle.BLOCK_SENT && cycle != Cycle.PLACE_SENT && cycle != Cycle.BREAK_SENT) {
             // no click has gone out for a long while: the spot can't be worked, so drop it instead of turning at it
             // forever. While the camera is still turning to it that clock doesn't run: a wide turn can take longer
-            // than the hit window at a low pull, and dropping the spot mid-turn is exactly the unresponsive case.
+            // than the hit window at a low turn speed, and dropping the spot mid-turn is exactly the unresponsive case.
             int budget = hitLive() ? hitWindow.intValue() : Math.max(40, 6 * engine.latency.timeout());
             if (ticks - lastClickTick > budget) {
                 release("nothing to click", 20);
@@ -2061,11 +2066,12 @@ public final class CrystalAura extends Module implements Debuggable {
                     return;
                 }
                 if (removedLocally) {
-                    if (samePlaceTick == t0 && !finishing) {
-                        // the next crystal's click went out with the break: wait for it like any place click
+                    if (samePlaceTick == t0) {
+                        // the next crystal's click went out with the break: wait for it like any place click, also
+                        // when letting go, or that crystal would be left standing
                         samePlaceTick = -1;
                         cycle = Cycle.PLACE_SENT;
-                        step(paused, false);
+                        step(paused, finishing);
                         return;
                     }
                     afterBreak(paused, finishing);
@@ -2326,7 +2332,7 @@ public final class CrystalAura extends Module implements Debuggable {
         if (turn > 1 || MouseSim.overshooting()) aimSettle.reset();
         if (offTargetSince < 0) {
             offTargetSince = ticks;
-            turnBudget = TurnModel.ticks(turn, 4, turnSpeed.high(), turnSpeed.low(), 30, pull.get() / 100.0) + 6;
+            turnBudget = TurnModel.ticks(turn, 4, turnSpeed.high(), turnSpeed.low(), 30) + 6;
         } else if (spendBudget && ticks - offTargetSince > turnBudget) {
             Crosshair.Aim fresh = resolvedOnce ? null : solveView();
             resolvedOnce = true;
@@ -2339,10 +2345,10 @@ public final class CrystalAura extends Module implements Debuggable {
             takeView(fresh); // a view solved after a long turn is a new settle, unless it is the same view
             offTargetSince = ticks;
             turn = Math.hypot(Mth.wrapDegrees(view.yaw() - mc.player.getYRot()), view.pitch() - mc.player.getXRot());
-            turnBudget = TurnModel.ticks(turn, 4, turnSpeed.high(), turnSpeed.low(), 30, pull.get() / 100.0) + 6;
+            turnBudget = TurnModel.ticks(turn, 4, turnSpeed.high(), turnSpeed.low(), 30) + 6;
         }
-        // a pull, not a takeover: the player's own movement adds to the turn
-        MouseSim.aim(view.yaw(), view.pitch(), profile(), false, pull.get() / 100.0);
+        // the player's own movement adds to the turn, as much of it as Pull lets through (holdHand)
+        MouseSim.aim(view.yaw(), view.pitch(), profile(), false);
     }
 
     /**
@@ -2516,8 +2522,22 @@ public final class CrystalAura extends Module implements Debuggable {
         if (keepView.get()) HeldView.hold(this, profile());
     }
 
-    /** Give the held view back, if it is ours: your player turns back onto it at the catch-up's own pace. */
+    /**
+     * Pull: holds back that share of the player's own mouse movement while the aura works a spot, renewed every tick.
+     * Not while it is paused, when nothing can be clicked and the mouse is theirs, nor with Keep view, where their hand
+     * turns the screen and not the aim.
+     */
+    private void holdHand() {
+        if (mode != Mode.IDLE && pausedTicks == 0 && !keepView.get()) MouseSim.handShare(this, 1 - pull.get() / 100);
+        else MouseSim.handShareOff(this);
+    }
+
+    /**
+     * Gives the camera back, on every way out of a spot: all of the player's mouse movement counts again, and a held
+     * view of ours ends (your player turns back onto it at the catch-up's own pace).
+     */
     private void releaseView() {
+        MouseSim.handShareOff(this);
         if (HeldView.owner() == this) HeldView.release(this);
     }
 
@@ -2645,20 +2665,31 @@ public final class CrystalAura extends Module implements Debuggable {
     }
 
     /**
-     * Whether the player has flicked away from where the aura is working. With a turn running the turn's goal is what
-     * "away" is measured from; between turns, the spot's own view.
+     * Whether the player has flicked away from the spot's view {@code v}. Judged by where their hand was going: Pull
+     * and the aura's own turn can keep the camera itself on the spot however far they flick.
      */
     private boolean flickedAway(Crosshair.Aim v) {
-        // Turning within the area that still clicks the spot is not flicking away from it: the camera is not locked to
-        // one point on the block.
-        if (mode != Mode.IDLE && cameraCanAct()) return false;
+        if (v == null) return false;
         double amount = yieldAmount.get();
-        if (HeldView.engaged() && v != null) {
+        if (HeldView.engaged()) {
             // your hand moves the held view, not your player: "away" is measured from what you see
-            return MouseSim.userMovedAway(amount, 150, v.yaw(), v.pitch(), HeldView.yaw(), HeldView.pitch());
+            return MouseSim.userMovedAway(amount, FLICK_MS, v.yaw(), v.pitch(), HeldView.yaw(), HeldView.pitch())
+                    && !worksFrom(HeldView.yaw(), HeldView.pitch());
         }
-        if (MouseSim.active()) return MouseSim.userMovedAway(amount, 150);
-        return v != null && MouseSim.userMovedAway(amount, 150, v.yaw(), v.pitch());
+        if (!MouseSim.handLeaves(amount, FLICK_MS, v.yaw(), v.pitch())) return false;
+        float[] hand = MouseSim.handView(FLICK_MS);
+        return hand == null || !worksFrom(hand[0], hand[1]);
+    }
+
+    /**
+     * Whether the engaged spot can still be worked from a view: turning within that area is not flicking away from the
+     * spot, as the camera is not locked to one point on the block. With a click in flight, the view has to be on the
+     * base and the crystal due on it.
+     */
+    private boolean worksFrom(float yaw, float pitch) {
+        if (mode == Mode.IDLE || spot == null) return false;
+        if (nextAction() == WorkingView.Action.NONE) return Crosshair.baseViewLands(spot.base(), yaw, pitch);
+        return canActWith(Crosshair.predict(yaw, pitch));
     }
 
     private boolean targetGone(LivingEntity t) {
@@ -2798,7 +2829,7 @@ public final class CrystalAura extends Module implements Debuggable {
         if (ctx != null && ctxTick == ticks) return ctx;
         Rules rules = new Rules(minDamage.floatValue(), maxSelfDamage.floatValue(), antiSuicide.get(), safetyMargin.floatValue(),
                 lethalOverride.get(), switchGain.floatValue(), maxTurn.get(), breakMode.is("Any"), waitOutHurt.get(),
-                breakReaction.lowInt(), turnSpeed.high(), turnSpeed.low(), pull.get() / 100.0, targetCreative.get(),
+                breakReaction.lowInt(), turnSpeed.high(), turnSpeed.low(), targetCreative.get(),
                 holeMinDamage.floatValue());
         List<TargetTrack> tracks = new ArrayList<>();
         for (LivingEntity e : targets()) tracks.add(engine.track(e));

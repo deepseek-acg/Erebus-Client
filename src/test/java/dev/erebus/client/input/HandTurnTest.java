@@ -124,7 +124,7 @@ class HandTurnTest {
         for (double[] p : profiles) {
             for (double fps : rates) {
                 for (double angle : angles) {
-                    int budget = TurnModel.ticks(angle, 4, p[0], p[1], p[2], 1) + 2;
+                    int budget = TurnModel.ticks(angle, 4, p[0], p[1], p[2]) + 2;
                     for (int seed = 0; seed < 6; seed++) {
                         HandTurn h = HandTurn.rest(0.18, 0.36f, new Random(seed));
                         double seconds = secondsToTolerance(angle, p[0], p[1], p[2], 0.18, fps, h, 4);
@@ -172,7 +172,7 @@ class HandTurnTest {
         for (double[] p : profiles) {
             for (double fps : rates) {
                 for (double angle : angles) {
-                    int budget = TurnModel.ticks(angle, 4, p[0], p[1], p[2], 1) + 2;
+                    int budget = TurnModel.ticks(angle, 4, p[0], p[1], p[2]) + 2;
                     for (int seed = 0; seed < 6; seed++) {
                         HandTurn h = HandTurn.rest(0.3, 0.36f, new Random(seed + 700));
                         double seconds = secondsToTolerance(angle, p[0], p[1], p[2], 0.3, fps, h, 4,

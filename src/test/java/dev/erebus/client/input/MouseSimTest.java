@@ -23,6 +23,7 @@ class MouseSimTest {
     void letGo() {
         MouseSim.stop();
         MouseSim.handShareOff(this);
+        InputLock.release(this);
     }
 
     @Test
@@ -92,6 +93,20 @@ class MouseSimTest {
         MouseSim.handShare(this, 0.5);
         MouseSim.handShareOff(other);
         assertEquals(0.5, MouseSim.handShareAt(System.nanoTime()), 0, "the latest caller's share counts");
+    }
+
+    @Test
+    void aShareEndsTheMomentAnotherModuleTakesTheHands() {
+        Object other = new Object();
+        InputLock.take(this);
+        MouseSim.handShare(this, 0);
+        assertEquals(0, MouseSim.handShareAt(System.nanoTime()), 0);
+        InputLock.take(other);
+        try {
+            assertEquals(1, MouseSim.handShareAt(System.nanoTime()), 0);
+        } finally {
+            InputLock.release(other);
+        }
     }
 
     @Test

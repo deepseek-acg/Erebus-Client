@@ -8,7 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class SelfDamageTest {
     private static Rules rules(float maxSelf, boolean antiSuicide, float margin) {
         return new Rules(6f, maxSelf, antiSuicide, margin, false, 0f, 90.0, false, true, 0,
-                180.0, 180.0, 0.5, false, 2f);
+                180.0, 180.0, false, 2f);
     }
 
     @Test

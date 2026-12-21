@@ -181,7 +181,7 @@ public final class AutoShield extends Module {
         extraLead = add(new NumberSetting("Extra lead", "Extra ticks to raise the shield earlier, beyond the raise time and "
                 + "ping.", 1, 0, 6, 1).unit(" ticks"));
         releaseAfter = add(new RangeSetting("Lower after", "How long the shield stays up after the threat is gone.",
-                1, 3, 0, 40, 1).unit(" ticks").formerDefault(3, 8));
+                1, 3, 0, 40, 1).unit(" ticks").formerDefault(1, 3, 8));
         group("Input");
         faceAttacker = add(new BoolSetting("Face attacker", "Turn toward the attacker while the shield is up so it blocks "
                 + "their swing.", true));

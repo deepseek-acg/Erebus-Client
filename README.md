@@ -427,7 +427,8 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
   can still land a tick later.
 - **Smooth against your mouse:** a module's turn adds its full step every frame whichever way you move the mouse, and
   your own movement is added on top. Pulling away from the target therefore still delays the turn, and as a turn slows
-  down near its target, a steady pull away can keep it from landing. Your movement for the frame is counted before the
+  down near its target, a steady pull away can keep it from landing. In Crystal Aura, Anchor Aura and Safe Anchor,
+  **Pull** sets how much of your own movement counts meanwhile. Your movement for the frame is counted before the
   module's step and the remaining error is measured after it, so the two never overshoot each other. If your movement
   crosses the target in a frame, no synthetic counts are added that frame and banked fractions are dropped. Synthetic
   hand noise (the per-frame pulse, sway and tremor) calms while you are moving the mouse: fully at one mouse count per
@@ -439,8 +440,8 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
   average, against about 12.5 in 0.9.64 and 17.5 in 0.9.63; with a still mouse about 20 in all three. The rest is
   checked by unit tests only.
   Crystal Aura's fixed bow is now 0.30 (was 0.18, and 0.05 before that); Anchor Aura and Safe Anchor's default Curve
-  is still 0.18 instead of the old 0.08, and a config still saved on the old Curve default (0.08, or the 0.1 it was
-  rounded to) loads as 0.18.
+  is still 0.18 instead of the old 0.08, and a config last saved by 0.9.64 or older with Curve on the old default (0.08,
+  or the 0.1 it was rounded to) loads as 0.18, once: set to 0.08 or 0.1 after that, it stays.
 - **What it keeps:** only your mouse movement. No names, chat, server address, coordinates or target are read. The
   profile is a few hundred bytes in `config/erebus/camera.json`, never leaves this computer, and is personal, so
   **Share settings** leaves it out. An older `camera.json` still loads, using defaults for fields it does not have.
@@ -627,8 +628,8 @@ went off. Every part of it can be tuned:
 
 | Group | Settings |
 | --- | --- |
-| Timing | Start delay; delays after placing, charging and shielding; delay when no shield is placed; swap delay (or click in the same tick as the slot switch); settle time before a click; crouch and stand delays; random extra ticks with a uniform or Gaussian spread and a chance that a delay skips the roll; detonate retry; charge and detonate attempts; timeout (a weak Pull adds its extra turning time). Delays default to 0, each delay is exactly as many ticks as set (a charge is checked on the next tick, and a crouch or stand delay of 1 is one tick), and the sequence ends the moment the anchor is gone, checked every tick. |
-| Camera | One turn-speed range (the camera starts at the high end and eases down to the low end), easing, how much the path curves, overshoot chance and amount, aim point on a face (nearest, center or random) and edge margin, the Pull strength (5–100%; only the settle before a click holds your mouse still), looking back afterwards with its own delay and speed. |
+| Timing | Start delay; delays after placing, charging and shielding; delay when no shield is placed; swap delay (or click in the same tick as the slot switch); settle time before a click; crouch and stand delays; random extra ticks with a uniform or Gaussian spread and a chance that a delay skips the roll; detonate retry; charge and detonate attempts; timeout. Delays default to 0, each delay is exactly as many ticks as set (a charge is checked on the next tick, and a crouch or stand delay of 1 is one tick), and the sequence ends the moment the anchor is gone, checked every tick. |
+| Camera | One turn-speed range (the camera starts at the high end and eases down to the low end), easing, how much the path curves, overshoot chance and amount, aim point on a face (nearest, center or random) and edge margin, **Pull** (70%; 0–100%: how much of your own mouse movement is held back while the camera turns to a step; it does not change turn speed, and between turns all of your movement counts), looking back afterwards with its own delay and speed. |
 | Shield | Always, only when the blast would reach you (with a damage threshold), or never; shield block (glowstone, obsidian, or any full block in your hotbar); crouch-placing against the anchor; how far to search for a shield spot; retries; whether to detonate when the shield never went down. |
 | Items | Detonate with an empty slot, a safe item or a fixed slot; swap back to your slot, or to your pearl (**Switch back to pearl**), which is used once the opponent has ended up further than **Pearl back beyond** (5 blocks, measured across the ground) from where the blast found them and from you; while they're closer than that, your own slot is used instead. |
 | Safety | Anti suicide with a health margin (checked with an explosion damage estimate right before detonating); wait or cancel while you're eating or blocking; only start on the ground; warnings. An anchor or shield is never placed into anything that would stop the block going there, by the game's own rule: players and mobs (a dying one too), end crystals, boats, minecarts, primed TNT and falling blocks. With glowstone in your offhand a detonate click charges the anchor instead (the game passes the click to the offhand), so it clicks on until the anchor is full and goes off, without counting those clicks as failed detonations. |
@@ -925,9 +926,15 @@ if the server goes quiet, and for a moment after a teleport or setback.
   (by default) hold something other than a weapon, an end crystal, a totem or nothing. Your own clicks and hotbar keys always go first: its click waits a tick.
 - Flicking the mouse away from the spot (net, over 150 ms, more than **Yield above**) makes it let go
   and stay out of the way briefly. Following the opponent or turning towards the spot doesn't count,
-  while a hit's crystals are still going out it doesn't yield at all, and while a crystal of ours is in
-  flight or standing armed a flick does not drop it unbroken (the turn goes on, with your movement
-  added to it); once the cycle is between crystals a flick releases the spot as before.
+  and while a hit's crystals are still going out it doesn't yield at all. A crystal of ours in flight or
+  standing armed is broken first, and then it lets go. The flick is measured from your hand and not from
+  the camera, so it counts at any **Pull**.
+- **Pull** (70%) is how much of your own mouse movement is held back while the aura works a spot; it does not
+  change turn speed. At 100% your mouse does not move the camera until the aura lets go, at 5% 95% of your
+  movement counts, and at 0% all of it does. The moment the aura lets go of the spot, pauses, is switched off
+  or loses the hands to another module, all of your movement counts again. With **Keep view** your mouse turns
+  your screen as always and Pull does nothing. A config last saved by 0.9.64 or older with Pull on its old
+  default (100%) loads as 70%, once.
 - It shares the hands with the other combat modules (Auto Totem and the anchor modules can take over;
   it never takes over from them), and with crystals in the offhand it places without leaving your
   weapon. **Swap back** and **Look back** happen half a second after it stops (**Look back speed** 150–600 °/s
@@ -955,7 +962,7 @@ where your player faces, and the server sees every turn as usual: only your scre
 | Spot | **Switch if better by** (5), **Max turn** (75°: new spots needing a bigger turn are skipped), **Place obsidian** (After a hit: one block for the opponent you hit, and a block whenever no existing obsidian or bedrock gives a usable spot; Never; When needed: also when a new block would do clearly better than the existing ones), **Obsidian limit** (3 per 10 s for blocks it places on its own; the hit's block isn't counted) |
 | Breaking | **Break** (Any: also crystals already standing near them; Own), **Anti weakness** (on), **Break attempts** (3), **Remove on hit** (on) |
 | Timing | **Speed** (Normal): one setting for how fast it crystals, which sets the four below. Gentle (break reaction 1–2, settle 1, turn 150–1200°/s, holds for hurt time), Normal (0–1, 0, 200–1800, holds), Fast (0, 0, 300–2600, holds), Max (0, 0, 400–3000, breaks every crystal at once). Changing one of the four by hand shows Custom. **Speed up key** / **Speed down key** (unbound) step the preset without the dashboard. **Break reaction** (0–1 ticks, random each time; for a crystal our own place click made, counted from that click so it overlaps the server's answer), **Settle time** (0; 1 is gentler on strict anticheats such as NoCheatPlus), **Wait out hurt time** (on; off breaks every crystal at once: more crystals, a little less damage each) |
-| Camera | **Turn speed** (200–1800°/s, starting fast and easing in), **Aim point** (Nearest; or Center, Random), **Pull** (100%), **Keep view** (off), **Look back** (off) |
+| Camera | **Turn speed** (200–1800°/s, starting fast and easing in), **Aim point** (Nearest; or Center, Random), **Pull** (70%), **Keep view** (off), **Look back** (off) |
 | Items | **Prefer offhand** (on), **Swap back** (on), **Switch back to pearl** (off), **Pearl back beyond** (5 blocks; 0 always goes to the pearl) |
 | Render | **Show target** (on), **Crystal color**, **Obsidian color**, **Better visuals**, **Tag size** |
 
@@ -3336,6 +3343,9 @@ Settings are saved to `config/erebus/` when you close the dashboard or the game:
 - `modules.json`: which modules are on, their keybinds and settings
 - `macros.json`: your macros: their triggers, flags and steps (and `macros/` for exported ones)
 - `shared/`: settings saved with Share settings, and the backups made before each import
+
+Each group of settings in these files carries a `settings_version`. When an update changes a default, a config from
+before it that still holds the old default gets the new one, once; a value you set after that is kept.
 
 Maps live in `.minecraft/erebus/maps/<server>/<dimension>/`: 512x512-block PNG tiles, markers and
 waypoints.
