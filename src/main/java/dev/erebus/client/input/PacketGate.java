@@ -332,6 +332,14 @@ public final class PacketGate {
         cancelScheduleLocked();
     }
 
+    /** Whether anything holds or delays outgoing packets, or some are still waiting to leave. */
+    public static boolean busy() {
+        synchronized (LOCK) {
+            return !holds.isEmpty() || !actionHolds.isEmpty() || !delays.isEmpty() || !queue.isEmpty()
+                    || !actionQueue.isEmpty();
+        }
+    }
+
     /** How many packets are waiting in the gate. */
     public static int pending() {
         synchronized (LOCK) {

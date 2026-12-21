@@ -9,6 +9,7 @@ import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
 import dev.erebus.client.input.Jitter;
 import dev.erebus.client.input.MouseSim;
+import dev.erebus.client.input.TickPhase;
 import dev.erebus.client.mixin.KeyMappingAccess;
 import dev.erebus.client.mixin.MinecraftAccess;
 import dev.erebus.client.module.Category;
@@ -193,6 +194,7 @@ public final class CrystalAura extends Module implements Debuggable {
     private final RangeSetting breakReaction;
     private final NumberSetting settleTicks;
     private final BoolSetting waitOutHurt;
+    private final BoolSetting lineUpTicks;
     // camera
     private final RangeSetting turnSpeed;
     private final ModeSetting aimPoint;
@@ -489,6 +491,9 @@ public final class CrystalAura extends Module implements Debuggable {
                 .onChange(v -> speedEdited());
         waitOutHurt = add(new BoolSetting("Wait out hurt time", "Hold a break until the opponent's hurt time ends when breaking "
                 + "sooner would do much less damage.", true)).onChange(v -> speedEdited());
+        lineUpTicks = add(new BoolSetting("Line up ticks", "At very low ping, shift your game's tick by a few "
+                + "milliseconds once, so the server's answer to a crystal arrives before your next tick instead of "
+                + "just after it.", true));
 
         group("Camera");
         turnSpeed = add(new RangeSetting("Turn speed", "Camera turn speed in degrees per second, from low to high end.",
@@ -1053,9 +1058,26 @@ public final class CrystalAura extends Module implements Debuggable {
                 || !engine.crystalFitsNow(base, spot.target(), ticks)) return;
         if (!InputSim.click(mc.options.keyUse)) return;
         samePlaceTick = ticks;
-        lastPlaceTick = ticks;
+        placeClicked();
         statUses++;
         dbg("click", "use", "cycle", "with break");
+    }
+
+    /** A crystal's place click goes out in this tick, whichever way it was made. */
+    private void placeClicked() {
+        lastPlaceTick = ticks;
+        TickPhase.clicked(answersTellTime());
+    }
+
+    /** The crystal of our last place click is there: how long that took may call for a shift of the client's tick. */
+    private void lineUp(EndCrystal c, int took) {
+        double shift = TickPhase.answered(c.getId(), took, answersTellTime());
+        if (shift > 0) dbg("shift", "ms", String.format(Locale.ROOT, "%.1f", shift), "fps", mc.getFps());
+    }
+
+    /** Line up ticks is on, and an answer now depends on the two clocks rather than on a teleport or a lag spike. */
+    private boolean answersTellTime() {
+        return lineUpTicks.get() && !engine.clock.settling(ticks, engine.latency) && !serverStalled();
     }
 
     private boolean removeOnHitActive() {
@@ -1381,7 +1403,7 @@ public final class CrystalAura extends Module implements Debuggable {
         manualBase = base.immutable();
         manualPlaceTick = ticks;
         manualClickTick = ticks;
-        lastPlaceTick = ticks;
+        placeClicked();
     }
 
     /** Whether another crystal click on this base would only repeat one the server hasn't settled yet. */
@@ -1401,6 +1423,7 @@ public final class CrystalAura extends Module implements Debuggable {
             engine.latency.sample(ticks - manualPlaceTick);
             engine.ghosts.spawnedOn(manualBase); // it was in the column: the one before it is gone on the server
             dbg("answer", "kind", "place", "ticks", ticks - manualPlaceTick);
+            lineUp(c, ticks - manualPlaceTick);
             watchCrystal(c, manualPlaceTick);
             manualBase = null;
         } else if (ticks - manualPlaceTick > engine.latency.timeout()) {
@@ -2137,7 +2160,7 @@ public final class CrystalAura extends Module implements Debuggable {
                 }
                 if (gate(mc.options.keyUse, slot, paused)) {
                     t0 = ticks;
-                    lastPlaceTick = ticks;
+                    placeClicked();
                     cycle = Cycle.PLACE_SENT;
                 }
             }
@@ -2155,6 +2178,7 @@ public final class CrystalAura extends Module implements Debuggable {
                     engine.latency.sample(ticks - t0);
                     engine.ghosts.spawnedOn(spot.base()); // it was in the column: the one before it is gone on the server
                     dbg("answer", "kind", "place", "ticks", ticks - t0);
+                    lineUp(c, ticks - t0);
                     placeFails = 0;
                     // our own place click started the reaction: it runs while the crystal is on its way to us
                     arm(c, t0);
