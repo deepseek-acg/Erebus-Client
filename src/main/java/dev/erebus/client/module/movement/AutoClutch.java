@@ -971,11 +971,13 @@ public final class AutoClutch extends Module {
         MouseSim.aim(yaw + Mth.wrapDegrees(aimYaw - yaw), aimPitch, profile(), true);
     }
 
+    /** The turn to the catch: prompt, as a short fall leaves no time for a hand's slower start. */
     private MouseSim.Profile profile() {
         MouseSim.Profile d = MouseSim.Profile.DEFAULT;
         float top = (float) (turnSpeed.high() * (1 + ThreadLocalRandom.current().nextGaussian() * 0.04));
         top = (float) Mth.clamp(top, turnSpeed.low(), turnSpeed.high());
-        return new MouseSim.Profile(top, turnSpeed.lowFloat(), d.ease(), d.curve(), 0f, d.overshootDeg(), d.overshootMin());
+        return new MouseSim.Profile(top, turnSpeed.lowFloat(), d.ease(), d.curve(), 0f, d.overshootDeg(),
+                d.overshootMin()).promptly();
     }
 
     /** Done or called off: crouch and use key as the player holds them, slot and view back, the hands let go. */

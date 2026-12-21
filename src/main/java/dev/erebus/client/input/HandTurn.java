@@ -5,8 +5,8 @@ import java.util.random.RandomGenerator;
 /**
  * One turn as a hand makes it: slower out of rest, uneven effort, a bow that comes back across the line, a sway, a
  * brief hesitation, and a frame-to-frame tremor. {@link MouseSim} asks for one at the start of every turn from rest,
- * advances it once per frame, and uses it to scale the step and, when the profile sets a curve, to bend the path; the
- * module's speed range and arrival rules stay as they are.
+ * advances it once per frame, and uses it to scale the step and, when the profile sets a curve, to bend the path
+ * ({@link TurnStep}). The top speed and the arrival rule hold, but the turn takes longer than the profile's plain law.
  *
  * <p>What this adds to the profile's clean curve, all drawn once per turn so no two turns are the same:
  * <ul>
@@ -35,7 +35,9 @@ import java.util.random.RandomGenerator;
  * moving passes a lower {@code noiseScale} (see
  * {@link SteerBlend}) so the synthetic noise layers quiet down while the player's hand is already on the mouse.
  * In simulation a hand-shaped turn with the tremor turned on reaches 4° within two ticks of the plain profile law at
- * worst. Pure, so every bound and the shape can be tested without a client.
+ * worst. Two ticks is all the time a rescue or a flick has, so those turns are {@link MouseSim.Profile#promptly()
+ * prompt}: they take only the path from here, not {@link #speed(double, double)} or {@link #ease}. Pure,
+ * so every bound and the shape can be tested without a client.
  */
 final class HandTurn {
     /** Seconds a turn from rest takes to reach full effort: a hand does not leave at top speed. */

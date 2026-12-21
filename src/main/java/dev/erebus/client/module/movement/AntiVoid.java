@@ -373,8 +373,9 @@ public final class AntiVoid extends Module {
         return -1;
     }
 
+    /** The turn to the throw: prompt, as the pearl has to leave on the planned tick. */
     private MouseSim.Profile profile() {
-        return new MouseSim.Profile(turnSpeed.highFloat(), turnSpeed.lowFloat(), 16f, 0.06f, 0f, 0f, 1e9f);
+        return new MouseSim.Profile(turnSpeed.highFloat(), turnSpeed.lowFloat(), 16f, 0.06f, 0f, 0f, 1e9f).promptly();
     }
 
     @Override

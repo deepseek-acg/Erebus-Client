@@ -122,7 +122,7 @@ public final class AutoMace extends Module implements Debuggable {
 
     /** Ticks the turn takes to reach full speed, and the fraction of it the first tick uses. */
     private static final int RAMP_TICKS = 4;
-    private static final double START_PULL = 0.4;
+    private static final double START_SPEED = 0.4;
 
     private final NumberSetting minFall;
     private final NumberSetting range;
@@ -1798,7 +1798,7 @@ public final class AutoMace extends Module implements Debuggable {
         // the camera is held only while the turn is still getting there; once it is on them the player's own mouse is
         // added again and this keeps correcting, which is what tracking looks like, rather than a frozen view
         boolean arriving = off > 0.75;
-        MouseSim.aim(lastYaw, lastPitch, profile(), arriving, arriving && !urgent ? turnPull(aimTicks) : 1);
+        MouseSim.aim(lastYaw, lastPitch, profile(), arriving, arriving && !urgent ? turnSpeedShare(aimTicks) : 1);
         aimTicks++;
         turning = true;
         // the game's own pick is the gate: with the crosshair on them the click is an attack on them, whatever the
@@ -1823,13 +1823,13 @@ public final class AutoMace extends Module implements Debuggable {
     }
 
     /**
-     * How much of the turn to apply this tick: a fraction of the full speed at the start, rising smoothly over the
-     * first four ticks. A hand speeds up into a turn; starting at the speed limit in one frame is what reads as
-     * mechanical. After that the profile's own easing takes the turn into the target and stops it.
+     * How fast to turn this tick, as a share of the profile's speed: a fraction of the full speed at the start,
+     * rising smoothly over the first four ticks. A hand speeds up into a turn; starting at the speed limit in one frame
+     * is what reads as mechanical. After that the profile's own easing takes the turn into the target and stops it.
      */
-    private static double turnPull(int ticks) {
+    private static double turnSpeedShare(int ticks) {
         double x = Math.min(1, ticks / (double) RAMP_TICKS);
-        return START_PULL + (1 - START_PULL) * (x * x * (3 - 2 * x));
+        return START_SPEED + (1 - START_SPEED) * (x * x * (3 - 2 * x));
     }
 
     /**

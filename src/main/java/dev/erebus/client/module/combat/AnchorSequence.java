@@ -438,8 +438,9 @@ public abstract class AnchorSequence extends Module implements Debuggable {
         // a weak pull turns for longer: credit back the extra time each turning tick takes, so lowering Pull can't
         // make the sequence give up halfway through a turn (Pull 100 adds nothing)
         // only while actually turning: a settle (the crosshair on the target, the mouse back to the player) isn't a turn
-        if (MouseSim.steering()) turnCredit += 1.0; // the player's hand holds the camera: the timeout waits for it
-        else if (MouseSim.active() && !MouseSim.returning() && !MouseSim.holdingCamera()) turnCredit += (100.0 - pull.get()) / 100.0;
+        if (MouseSim.active() && !MouseSim.returning() && !MouseSim.holdingCamera()) {
+            turnCredit += (100.0 - pull.get()) / 100.0;
+        }
         if (++ticksRunning > timeout.intValue() + (int) turnCredit) {
             abort("timed out");
             return;

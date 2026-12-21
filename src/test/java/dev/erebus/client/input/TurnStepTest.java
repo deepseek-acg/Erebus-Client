@@ -1,0 +1,187 @@
+package dev.erebus.client.input;
+
+import dev.erebus.client.module.combat.HitFlick;
+import dev.erebus.client.module.movement.BridgeMath;
+import org.junit.jupiter.api.Test;
+
+import java.util.Random;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** The simulated mouse's step, frame by frame, with the player's own hand on the mouse as well. */
+class TurnStepTest {
+    /** Degrees per count at the game's default sensitivity. */
+    private static final double PER_COUNT = MouseCounts.degreesPerCount(0.5, false);
+    private static final double[] RATES = {60, 144, 240};
+    /** Auto Shield's turn: the one a moving mouse held up for half a second. */
+    private static final MouseSim.Profile SHIELD = new MouseSim.Profile(1400, 120, 14, 0.15f, 0f, 1.5f, 1e9f);
+
+    @Test
+    void aMovingHandNeverTakesAnythingFromTheTurnsOwnStep() {
+        double fine = 0.01; // small counts, so rounding to whole ones hides nothing
+        MouseSim.Profile straight = new MouseSim.Profile(1400, 120, 14, 0f, 0f, 1.5f, 1e9f);
+        for (double fps : RATES) {
+            double dt = 1 / fps, push = 60 * dt;
+            for (double[] user : new double[][]{{0, push}, {0, -push}, {-push, 0}, {-push, push}}) {
+                HandTurn hand = HandTurn.rest(0, 0.36f, new Random(1));
+                TurnStep step = new TurnStep();
+                double yaw = 90, pitch = 0, elapsed = 0;
+                for (int i = 0; Math.hypot(yaw, pitch) > 5 && i < fps * 2; i++) {
+                    elapsed += dt;
+                    var turn = new TurnStep.Turn(straight, hand, false, elapsed, 90, 1);
+                    double still = TurnStep.length(turn, Math.hypot(yaw, pitch), dt, 1);
+                    int[] own = step.frame(turn, yaw, pitch, user[0], user[1], fine, dt);
+                    double moved = Math.hypot(own[0], own[1]) * fine;
+                    assertTrue(moved >= still - 1.5 * fine, "fps " + fps + " push " + user[0] + "," + user[1]
+                            + " frame " + i + ": " + moved + " of " + still);
+                    yaw -= user[0] + own[0] * fine;
+                    pitch -= user[1] + own[1] * fine;
+                }
+                assertTrue(Math.hypot(yaw, pitch) <= 5, "the turn never got there: " + yaw + ", " + pitch);
+            }
+        }
+    }
+
+    @Test
+    void aTurnStillLandsOnTimeWhileTheMouseMoves() {
+        for (double fps : RATES) {
+            for (int seed = 0; seed < 20; seed++) {
+                double still = seconds(SHIELD, 90, 30, fps, seed, 0, 0);
+                for (double[] push : new double[][]{{0, 60}, {0, -60}, {-60, 0}}) {
+                    double moving = seconds(SHIELD, 90, 30, fps, seed, push[0], push[1]);
+                    assertTrue(moving <= still + 0.05, "fps " + fps + " seed " + seed + " push " + push[0] + ","
+                            + push[1] + ": " + moving + " s against " + still + " s");
+                }
+            }
+        }
+    }
+
+    @Test
+    void aHandThatReachesOrPassesTheTargetGetsNothingAddedThatFrame() {
+        for (double user : new double[]{2, 2.5, 10}) {
+            TurnStep step = new TurnStep();
+            var turn = new TurnStep.Turn(SHIELD, HandTurn.rest(0, 0.36f, new Random(1)), false, 1, 90, 1);
+            assertArrayEquals(new int[]{0, 0}, step.frame(turn, 2, 0, user, 0, PER_COUNT, 1 / 60.0), "moved " + user);
+        }
+    }
+
+    @Test
+    void aPromptTurnLandsInTheTicksItsPlannerCounts() {
+        // Block Clutch's defaults, and the turns whose planned tick the hand's slower start missed
+        MouseSim.Profile p = new MouseSim.Profile(2400, 300, 30, 0.05f, 0f, 0f, 1e9f).promptly();
+        double[][] turns = {{20, 6}, {30, 10}, {45, 6}, {60, 3}, {60, 10}, {75, 6}, {90, 3}, {90, 6}, {120, 10}};
+        for (double[] turn : turns) {
+            int planned = BridgeMath.turnTicks(turn[0], turn[1], p.ease(), p.minSpeed(), p.maxSpeed());
+            for (double fps : RATES) {
+                for (int seed = 0; seed < 50; seed++) {
+                    double took = seconds(p, turn[0], turn[1], fps, seed, 0, 0);
+                    assertTrue(took <= planned * 0.05 + 1e-9, turn[0] + " to " + turn[1] + " at " + fps + " fps, seed "
+                            + seed + ": " + took + " s for " + planned + " ticks");
+                }
+            }
+        }
+    }
+
+    @Test
+    void hitFlicksReturnSettlesWithinOneTick() {
+        for (double angle : new double[]{20, 90, 179}) {
+            for (double fps : RATES) {
+                int frames = (int) (0.05 * fps + 1e-9);
+                double left = errorAfter(HitFlick.RETURN_TURN, angle, fps, frames);
+                assertTrue(left <= PER_COUNT / 2, angle + " degrees at " + fps + " fps: " + left + " still open");
+            }
+        }
+    }
+
+    @Test
+    void hitFlicksReturnSettlesWithinOneTickInARecordedStyleToo() {
+        try {
+            CameraStyle.load(CameraStyleTest.style(120, 0.5, 1, 4, 5).toJson());
+            MouseSim.Profile p = CameraStyle.shaped(HitFlick.RETURN_TURN, true);
+            for (double fps : RATES) {
+                double left = errorAfter(p, 90, fps, (int) (0.05 * fps + 1e-9));
+                assertTrue(left <= PER_COUNT / 2, "at " + fps + " fps: " + left + " still open");
+            }
+        } finally {
+            CameraStyle.forget();
+        }
+    }
+
+    @Test
+    void theCatchUpClosesOnTheViewWhileTheMouseMoves() {
+        for (double fps : RATES) {
+            double still = catchUp(fps, 0, 0);
+            assertTrue(still < 0.35, "still at " + fps + " fps: " + still);
+            for (double speed : new double[]{60, 300}) {
+                for (double[] way : new double[][]{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+                    double took = catchUp(fps, way[0] * speed, way[1] * speed);
+                    assertTrue(took <= still + 1 / fps, "hand " + way[0] * speed + "," + way[1] * speed + " at " + fps
+                            + " fps: " + took + " s against " + still + " s");
+                }
+            }
+        }
+    }
+
+    /**
+     * Seconds a held view's catch-up takes over a 60 degree gap while the player's mouse moves at a steady speed, as
+     * the mouse handler and {@link HeldView} run it: the movement turns the player and the view alike, and the turn's
+     * speeds are set again each frame.
+     */
+    private static double catchUp(double fps, double handYaw, double handPitch) {
+        double dt = 1 / fps, base = HeldViewSync.BASE_MIN, t = 0;
+        HandTurn hand = HandTurn.rest(0.05, 0.36f, new Random(1));
+        TurnStep step = new TurnStep();
+        double playerYaw = 0, playerPitch = 0, viewYaw = 60, viewPitch = 0;
+        double userYaw = handYaw * dt, userPitch = handPitch * dt;
+        while (t < 2) {
+            double gapYaw = viewYaw - playerYaw, gapPitch = viewPitch - playerPitch;
+            if (MouseCounts.arrived(gapYaw, gapPitch, PER_COUNT)) return t;
+            t += dt;
+            double manual = HeldViewSync.manualSpeed(userYaw, userPitch, 1, dt);
+            float top = (float) HeldViewSync.topSpeed(Math.hypot(gapYaw, gapPitch), base, manual, dt);
+            MouseSim.Profile p = new MouseSim.Profile(900, 25, 30, 0.05f, 0f, 0f, 1e9f)
+                    .withSpeeds(top, (float) Math.min(base, top));
+            double[] pending = MouseSim.pendingHand(userYaw, userPitch, false, true);
+            int[] own = step.frame(new TurnStep.Turn(p, hand, false, t, 60, 1), gapYaw, gapPitch,
+                    pending[0], pending[1], PER_COUNT, dt);
+            viewYaw += userYaw;
+            viewPitch += userPitch;
+            playerYaw += userYaw + own[0] * PER_COUNT;
+            playerPitch += userPitch + own[1] * PER_COUNT;
+        }
+        return t;
+    }
+
+    /** The larger axis error left after {@code frames} frames of a turn nobody else moves. */
+    private static double errorAfter(MouseSim.Profile p, double angle, double fps, int frames) {
+        HandTurn hand = HandTurn.rest(p.curve(), p.curvePeak(), new Random(3));
+        TurnStep step = new TurnStep();
+        double yaw = angle, pitch = 0;
+        for (int i = 1; i <= frames && !MouseCounts.arrived(yaw, pitch, PER_COUNT); i++) {
+            int[] own = step.frame(new TurnStep.Turn(p, hand, false, i / fps, angle, 1), yaw, pitch, 0, 0, PER_COUNT,
+                    1 / fps);
+            yaw -= own[0] * PER_COUNT;
+            pitch -= own[1] * PER_COUNT;
+        }
+        return Math.max(Math.abs(yaw), Math.abs(pitch));
+    }
+
+    /** Seconds a turn of {@code angle} takes to come within {@code tol}, the player pushing at a steady speed. */
+    private static double seconds(MouseSim.Profile p, double angle, double tol, double fps, int seed,
+                                  double pushYaw, double pushPitch) {
+        Random noise = new Random(seed + 100);
+        HandTurn hand = HandTurn.rest(p.curve(), p.curvePeak(), new Random(seed));
+        TurnStep step = new TurnStep();
+        double dt = 1 / fps, yaw = angle, pitch = 0, t = 0;
+        while (Math.hypot(yaw, pitch) > tol && t < 3) {
+            t += dt;
+            hand.advance(dt, noise);
+            int[] own = step.frame(new TurnStep.Turn(p, hand, false, t, angle, 1), yaw, pitch, pushYaw * dt,
+                    pushPitch * dt, PER_COUNT, dt);
+            yaw -= pushYaw * dt + own[0] * PER_COUNT;
+            pitch -= pushPitch * dt + own[1] * PER_COUNT;
+        }
+        return t;
+    }
+}

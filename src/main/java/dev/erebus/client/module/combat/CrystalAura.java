@@ -2323,12 +2323,7 @@ public final class CrystalAura extends Module implements Debuggable {
         if (view == null) return;
         double turn = offView();
         if (turn > 1 || MouseSim.overshooting()) aimSettle.reset();
-        if (MouseSim.steering()) {
-            // the player's own hand is steering the camera right now and the aura adds no step: the turn waits for
-            // them instead of spending its budget and dropping a spot it simply has not had the camera for yet
-            offTargetSince = ticks;
-            turnBudget = TurnModel.ticks(turn, 4, turnSpeed.high(), turnSpeed.low(), 30, pull.get() / 100.0) + 6;
-        } else if (offTargetSince < 0) {
+        if (offTargetSince < 0) {
             offTargetSince = ticks;
             turnBudget = TurnModel.ticks(turn, 4, turnSpeed.high(), turnSpeed.low(), 30, pull.get() / 100.0) + 6;
         } else if (spendBudget && ticks - offTargetSince > turnBudget) {

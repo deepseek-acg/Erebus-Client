@@ -13,14 +13,14 @@ import java.util.concurrent.ThreadLocalRandom;
  *
  * <p>Each turn from rest is shaped by a {@link HandTurn}: it starts slower than it ends, varies its pace and bend from
  * turn to turn, bows out and back across the straight line, and changes its pace and sideways slope a little every
- * frame, so a turn reads as a hand on a mouse instead of a clean curve. The module's speed range, pull and arrival rule
- * are unchanged.
+ * frame, so a turn reads as a hand on a mouse instead of a clean curve. That costs a turn up to two ticks, so one with
+ * a deadline asks for a {@link Profile#promptly() prompt} profile, which keeps the bow and leaves the pace alone.
  *
- * <p>The player's own mouse movement for the frame is taken into account before the synthetic step: the remaining
- * error is measured after it, so the two never overshoot each other, and any movement that is not mostly towards the
- * turn's goal takes the frame's step out ({@link SteerBlend}) instead of fighting it. Synthetic hand noise is calmed while the player is moving
- * their mouse. Banked fractional counts are dropped when an axis changes direction, and a turn that stops and
- * resumes on nearly the same view within {@link #CONTINUE_NANOS} keeps its hand instead of starting a new one.
+ * <p>A turn always moves by its full step, whatever the player's mouse does ({@link TurnStep}): the player's own
+ * movement is added to it, and is only counted first so the two never overshoot the target together. How much of the
+ * player's movement reaches the camera is a separate choice of the module ({@link #handShare}). Synthetic hand noise
+ * is calmed while the player is moving their mouse ({@link SteerBlend}), and a turn that stops and resumes on nearly
+ * the same view within {@link #CONTINUE_NANOS} keeps its hand instead of starting a new one.
  *
  * <p>Nothing here writes the player's rotation directly or sends anything; the game does the rest as for real input.
  */
@@ -37,9 +37,12 @@ public final class MouseSim {
      * @param overshootMin    turns smaller than this (degrees) never overshoot
      * @param curvePeak       where the bow turns hardest, as a share of the turn from 0 to 1
      * @param correctionEase  ease for the return from an overshoot; never below {@code ease}
+     * @param prompt          whether the turn has a deadline: it then follows the plain ease law from its first frame
+     *                        ({@code BridgeMath.turnTicks} models it), without the hand's slower start and uneven pace
      */
     public record Profile(float maxSpeed, float minSpeed, float ease, float curve, float overshootChance,
-                          float overshootDeg, float overshootMin, float curvePeak, float correctionEase) {
+                          float overshootDeg, float overshootMin, float curvePeak, float correctionEase,
+                          boolean prompt) {
         public static final Profile DEFAULT = new Profile(900, 25, 14, 0.15f, 0f, 1.5f, 10f);
 
         /** A profile with the default bow peak and no quicker correction, for the modules that set their own shape. */
@@ -55,12 +58,31 @@ public final class MouseSim {
             this(maxSpeed, minSpeed, ease, curve, overshootChance, overshootDeg, overshootMin, curvePeak, ease);
         }
 
+        /** A profile that sets the bow peak and the correction ease, with the hand's pace. */
+        public Profile(float maxSpeed, float minSpeed, float ease, float curve, float overshootChance,
+                       float overshootDeg, float overshootMin, float curvePeak, float correctionEase) {
+            this(maxSpeed, minSpeed, ease, curve, overshootChance, overshootDeg, overshootMin, curvePeak,
+                    correctionEase, false);
+        }
+
+        /** The same turn with a deadline: it leaves at full speed and lands when the plain ease law says. */
+        public Profile promptly() {
+            return prompt ? this : new Profile(maxSpeed, minSpeed, ease, curve, overshootChance, overshootDeg,
+                    overshootMin, curvePeak, correctionEase, true);
+        }
+
+        /** The same turn between two other speeds. */
+        Profile withSpeeds(float max, float min) {
+            return new Profile(max, min, ease, curve, overshootChance, overshootDeg, overshootMin, curvePeak,
+                    correctionEase, prompt);
+        }
+
         /** The same turn on its way back from an overshoot: uses the correction ease, never below {@code ease}. */
         public Profile correcting() {
             float fast = Math.max(ease, correctionEase);
             if (fast == ease) return this;
             return new Profile(maxSpeed, minSpeed, fast, curve, overshootChance, overshootDeg, overshootMin, curvePeak,
-                    correctionEase);
+                    correctionEase, prompt);
         }
     }
 
@@ -72,18 +94,18 @@ public final class MouseSim {
     private static boolean holdCamera;
     /** A "look back" turn: ends by itself on arrival, and the player's own mouse movement cancels it. */
     private static boolean returning;
-    /** How much of the turn is applied each frame: 1 is the profile's full speed, lower is a weaker pull. */
-    private static double pull = 1;
+    /** Plain scale of every step: 1 is the profile's full speed. */
+    private static double speed = 1;
     private static long lastFrame;
     /** When a turn was last asked for, so one nobody is refreshing can let the camera go. */
     private static long lastAimAt;
-    private static double carryX;
-    private static double carryY;
+    /** The frame-by-frame step, with the count fractions it banks. */
+    private static final TurnStep step = new TurnStep();
 
     // the current turn's shape
     private static double turnStart;      // angular distance when the turn began
     /** The hand for the current turn (ease-in, varied pace, S-shaped bow); null when nothing is turning. */
-    private static HandTurn hand;
+    static HandTurn hand; // package-private for the tests
     /** Seconds into the current turn, summed frame by frame with the same dt the step uses. */
     private static double turnElapsed;
     /** True while the camera returns from an overshoot: that leg keeps the profile's own ease, unvaried. */
@@ -102,34 +124,39 @@ public final class MouseSim {
     private static long savedHandAt;
     private static float savedYaw;
     private static float savedPitch;
-    /** This frame's yield and calm envelopes, and the last error signs for dropping stale count carry. */
-    private static SteerBlend.State steer = SteerBlend.State.NONE;
-    private static double lastErrYaw;
-    private static double lastErrPitch;
-    /** When the player's own mouse last took a frame from the turn, nanoseconds; 0 when none has. */
-    private static long steeredAt;
+
+    /** How long a {@link #handShare} lasts after the call that set it, nanoseconds: three ticks. */
+    static final long SHARE_NANOS = 150_000_000L;
+    /** Who set the share of the player's own movement that counts, or null for none. */
+    private static Object shareOwner;
+    private static double share = 1;
+    private static long shareAt;
+    /** Fractions of the player's own counts left over by the share, {x, y}. */
+    private static final double[] shareCarry = new double[2];
 
     private MouseSim() {
     }
 
-    /** Starts (or retargets) a turn towards this view at full pull. */
+    /** Starts (or retargets) a turn towards this view at the profile's own speed. */
     public static void aim(float yaw, float pitch, Profile p, boolean hold) {
         aim(yaw, pitch, p, hold, 1);
     }
 
     /**
-     * Starts (or retargets) a turn towards this view. {@code pull} (0.01..1) scales how much of the profile's turn
-     * is applied each frame: 1 is the full-speed turn, lower turns the same path into a weaker pull the player's own
-     * mouse can steer against. The settle hold ({@code hold}) is a separate, brief freeze before a click.
+     * Starts (or retargets) a turn towards this view.
+     *
+     * @param hold  ignores the player's own mouse movement while it turns and rests on the target
+     * @param speed plain scale (0.01..1) of how far the turn moves each frame: at 0.5 the same path takes twice as
+     *              long. It says nothing about the player's own mouse, which is what {@link #handShare} is for
      */
-    public static void aim(float yaw, float pitch, Profile p, boolean hold, double pull) {
+    public static void aim(float yaw, float pitch, Profile p, boolean hold, double speed) {
         // the shape of the turn: the module's own, or the one recorded from the player's hand when that style is on.
         // The module's two speed ends are kept; only ease, bow, overshoot and the correction pace come from it.
         p = CameraStyle.shaped(p);
         pitch = Mth.clamp(pitch, -90f, 90f);
         long now = System.nanoTime();
         lastAimAt = now;
-        MouseSim.pull = Mth.clamp((float) pull, 0.01f, 1f);
+        MouseSim.speed = Mth.clamp((float) speed, 0.01f, 1f);
         holdCamera = hold;
         returning = false;
         returner = null; // a new turn is not a look back: the old one is gone
@@ -145,21 +172,22 @@ public final class MouseSim {
         if (newTurn) correcting = false;
         if (firstAim) {
             lastFrame = now;
-            carryX = carryY = 0;
-            steer = SteerBlend.State.NONE;
-            lastErrYaw = 0;
-            lastErrPitch = 0;
-            steeredAt = 0; // a new turn does not inherit steering from the one before it
+            step.reset();
         }
         active = true;
         if (!newTurn) {
+            // the goal follows an aim that drifts a little every tick: left behind, turningTo() would no longer know
+            // the turn for its caller's own, and an overshoot would come back to where the target was
+            finalYaw = yaw;
+            finalPitch = pitch;
             if (!overshooting) {
                 targetYaw = yaw;
                 targetPitch = pitch;
             }
             return;
         }
-        LocalPlayer pl = Minecraft.getInstance().player;
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer pl = mc == null ? null : mc.player; // no client in the tests
         double dist = pl == null ? 0 : Math.hypot(Mth.wrapDegrees(yaw - pl.getYRot()), pitch - pl.getXRot());
         if (resume) {
             // continue the same hand at speed, re-shaped to this aim's profile so another module's curve (or a
@@ -184,6 +212,9 @@ public final class MouseSim {
             // strafing) keeps the bow it started with: choosing a new random bow on every retarget turned each small
             // step of a tracking turn into a wobble around the line. A farther aim still gets a full bow.
             turnStart = Math.max(turnStart, Math.min(dist, 180));
+            // the side it bows to stays, how far is this aim's: another module's turn must not keep the bow of the
+            // one it took over from
+            hand = hand.withShape(profile.curve(), profile.curvePeak());
         }
         finalYaw = yaw;
         finalPitch = pitch;
@@ -207,7 +238,19 @@ public final class MouseSim {
         return newTurn ? requested : running;
     }
 
-    /** Turns back to a view, then stops by itself. Moving the mouse cancels it. */
+    /**
+     * Gives the running turn other speed ends and leaves the rest of it alone, for a caller whose speed limits change
+     * every frame ({@link HeldView}'s catch-up): {@link #aim} keeps a running turn's profile while its target stays
+     * put.
+     */
+    static void retime(float maxSpeed, float minSpeed) {
+        profile = profile.withSpeeds(maxSpeed, minSpeed);
+    }
+
+    /**
+     * Turns back to a view, then stops by itself. Moving the mouse cancels it. A look back has no deadline, so it takes
+     * the hand's own pace even with a {@link Profile#promptly() prompt} profile.
+     */
     public static void returnTo(float yaw, float pitch, Profile p) {
         returnTo(yaw, pitch, p, 0, null);
     }
@@ -240,7 +283,67 @@ public final class MouseSim {
     private static final double[] movePitch = new double[SAMPLES];
     private static int moveHead;
 
-    /** Called by the mouse handler with the player's own movement this frame (raw mouse counts). */
+    /**
+     * Lets only {@code share} (0..1) of the player's own mouse movement turn the camera, whether or not a turn is
+     * running: at 0 their mouse does not move it, at 1 all of it counts. Call it every tick it should last: it ends by
+     * itself {@link #SHARE_NANOS} after the last call, so a module that stops cannot keep the mouse, and
+     * {@link #handShareOff} ends it at once. The latest caller's share is the one that counts.
+     *
+     * <p>It doesn't apply in a screen, nor while a view is held ({@link HeldView}), where the player's mouse turns that
+     * view. {@link #userNet} and the flick checks built on it still see all of the movement.
+     */
+    public static void handShare(Object owner, double share) {
+        if (shareOwner != owner) shareCarry[0] = shareCarry[1] = 0;
+        shareOwner = owner;
+        MouseSim.share = Mth.clamp(share, 0, 1);
+        shareAt = System.nanoTime();
+    }
+
+    /** All of the player's own movement counts again, if the share now in force is {@code owner}'s. */
+    public static void handShareOff(Object owner) {
+        if (shareOwner == owner) shareOwner = null;
+    }
+
+    /** The share of the player's own movement that counts at {@code now} ({@link System#nanoTime}). */
+    static double handShareAt(long now) {
+        return shareOwner == null || now - shareAt > SHARE_NANOS ? 1 : share;
+    }
+
+    /** The player's own counts for this frame as the share now in force leaves them. Called by the mouse handler. */
+    public static double[] sharedHand(double dx, double dy) {
+        return scaledHand(dx, dy, handShareAt(System.nanoTime()), shareCarry);
+    }
+
+    /**
+     * Mouse counts scaled by {@code share}, as whole counts. What the rounding leaves over is kept in {@code carry}
+     * ({x, y}, updated here) for the next frame, so a slow movement of a count a frame still adds up to its share
+     * instead of vanishing. A share of 1 passes the counts on untouched.
+     */
+    static double[] scaledHand(double dx, double dy, double share, double[] carry) {
+        if (share >= 1 || share <= 0) {
+            carry[0] = carry[1] = 0;
+            return share >= 1 ? new double[]{dx, dy} : new double[]{0, 0};
+        }
+        double wantX = dx * share + carry[0], wantY = dy * share + carry[1];
+        long x = Math.round(wantX), y = Math.round(wantY);
+        carry[0] = wantX - x;
+        carry[1] = wantY - y;
+        return new double[]{x, y};
+    }
+
+    /**
+     * The player's own counts a turn has to reckon with this frame, for {@link #frameDelta}: none while the camera is
+     * held, as they are thrown away, and none during a held view's catch-up, where they turn the view the turn is
+     * closing on by just as much and so leave the gap as it was.
+     */
+    public static double[] pendingHand(double dx, double dy, boolean held, boolean catchingUp) {
+        return held || catchingUp ? new double[]{0, 0} : new double[]{dx, dy};
+    }
+
+    /**
+     * Called by the mouse handler with the player's own movement this frame: raw mouse counts, before any
+     * {@link #handShare}, so a flick away is still seen while the movement is scaled down.
+     */
     public static void noteUserMovement(double dx, double dy) {
         Minecraft mc = Minecraft.getInstance();
         double per = degreesPerCount();
@@ -361,30 +464,15 @@ public final class MouseSim {
         returning = false;
         returner = null;
         overshooting = false;
-        pull = 1;
-        carryX = carryY = 0;
+        speed = 1;
+        step.reset();
         hand = null;
         turnElapsed = 0;
         correcting = false;
-        steer = SteerBlend.State.NONE;
-        lastErrYaw = 0;
-        lastErrPitch = 0;
-        steeredAt = 0;
     }
 
     public static boolean active() {
         return active;
-    }
-
-    /**
-     * Whether the player's own mouse is steering the camera right now: the last frame's movement was not mostly
-     * towards the turn, so the aura took no step and the camera followed the player's hand. Callers that time out a
-     * turn must not count this time against it; the turn waits for the player's hand to stop.
-     */
-    public static boolean steering() {
-        if (!active) return false;
-        if (HeldView.steering()) return true; // Keep view: the player's mouse moves the held view, not the player's yaw
-        return steeredAt != 0 && System.nanoTime() - steeredAt <= 120_000_000L;
     }
 
     /**
@@ -434,16 +522,14 @@ public final class MouseSim {
 
     /**
      * Mouse counts to add this frame, as {x, y}. Called from the mouse handler right before it turns the player.
-     * {@code pendingDx, pendingDy} are the player's own raw mouse counts for this same frame, which the game adds
-     * after this returns (or zeros when the camera is held, see MouseHandlerMixin). The step is the profile's ease law
-     * shaped by this turn's {@link HandTurn}: slower out of rest, varied in pace, never faster than the speed limit,
-     * along a path that bows out and back across the line when a curve is set.
+     * {@code pendingDx, pendingDy} are the player's own mouse counts for this same frame as the game will apply them,
+     * after any {@link #handShare} (see {@link #pendingHand}). The step itself is {@link TurnStep}'s: the profile's
+     * ease law shaped by this turn's {@link HandTurn}, never faster than the speed limit.
      *
-     * <p>The remaining error is measured after the player's own movement, so the two steps never overshoot each
-     * other. Any player movement that is not mostly towards the turn's goal (against it, sideways or across it)
-     * takes the whole frame's synthetic step ({@link SteerBlend}) so the aura cannot fight the player's hand; movement
-     * mostly towards it just leaves less for the aura to add. If the player's movement crosses the target this frame,
-     * no synthetic counts are added at all: the camera must not pull back against their flick in the same frame.
+     * <p>The remaining error is measured after the player's own movement, so the two never overshoot each other. Beyond
+     * that the movement changes nothing: moved sideways or against the turn, the mouse is added to a turn that goes on
+     * at its full step. If the player's movement crosses the target this frame, no synthetic counts are added at all:
+     * the camera must not pull back against their flick in the same frame.
      */
     public static double[] frameDelta(double pendingDx, double pendingDy) {
         Minecraft mc = Minecraft.getInstance();
@@ -473,12 +559,9 @@ public final class MouseSim {
         double userPitch = pendingDy * perCount * (invY ? -1 : 1);
         double dYaw = Mth.wrapDegrees(targetYaw - p.getYRot());
         double dPitch = targetPitch - p.getXRot();
-        double dist = Math.hypot(dYaw, dPitch);
         // whole mouse counts put the view on a grid perCount apart in each axis: arrived is the nearest point of it,
         // the same rule settled() reports (see MouseCounts.arrived)
         if (MouseCounts.arrived(dYaw, dPitch, perCount)) {
-            // on target, the player's own mouse movement now steers the camera off it: mark it for the steering hold
-            if (pendingDx != 0 || pendingDy != 0) steeredAt = now;
             if (overshooting) { // reached the overshoot point: now come back to the real target
                 overshooting = false;
                 targetYaw = finalYaw;
@@ -495,71 +578,8 @@ public final class MouseSim {
             if (now - lastAimAt > 200_000_000L) stop();
             return new double[]{0, 0};
         }
-        // the error the aura has to close after the player's own movement this frame has already turned the view
-        double afterYaw = Mth.wrapDegrees(dYaw - userYaw);
-        double afterPitch = dPitch - userPitch;
-        double userDeg = Math.hypot(userYaw, userPitch);
-        double towardX = dYaw / dist, towardY = dPitch / dist;
-        double oppose = SteerBlend.opposeDegrees(userYaw, userPitch, towardX, towardY);
-        // any movement that is not mostly towards the goal is the player steering the camera themselves: a turn's
-        // timeout must wait for their hand instead of giving up on the spot while they aim
-        if (oppose > 0) steeredAt = now;
-        boolean crossed = afterYaw * dYaw + afterPitch * dPitch < 0;
-        if (crossed || MouseCounts.arrived(afterYaw, afterPitch, perCount)) {
-            // the player's own movement reached or passed the target: add nothing against it this frame
-            if (crossed) carryX = carryY = 0;
-            steer = SteerBlend.resetYield(steer, userDeg, perCount, dt); // an old push's yield must not slow the return
-            lastErrYaw = afterYaw;
-            lastErrPitch = afterPitch;
-            return new double[]{0, 0};
-        }
-        // a banked fraction belongs to the direction it was saved in: when an axis turns around it would fire as a
-        // jump the other way, so drop it on that axis
-        if (lastErrYaw != 0 && afterYaw * lastErrYaw < 0) carryX = 0;
-        if (lastErrPitch != 0 && afterPitch * lastErrPitch < 0) carryY = 0;
-        lastErrYaw = afterYaw;
-        lastErrPitch = afterPitch;
-        // the hand scales the step and varies the braking ease, except on a correction leg, which keeps its own ease;
-        // its speed stays at most 1, so the cap still holds
-        double ease = correcting ? profile.ease() : hand.ease(profile.ease());
-        steer = SteerBlend.step(steer, oppose, userDeg, perCount, dt);
-        double noiseScale = 1 - steer.calm();
-        double afterDist = Math.hypot(afterYaw, afterPitch);
-        double move = Math.max(afterDist * (1 - Math.exp(-ease * dt)), profile.minSpeed() * dt);
-        move = Math.min(Math.min(move, profile.maxSpeed() * dt), afterDist) * pull
-                * hand.speed(turnElapsed, noiseScale) * (1 - steer.yield());
-        if (move <= 0) {
-            // the player's own movement has the whole frame: a banked synthetic fraction must not nudge the camera
-            carryX = carryY = 0;
-            return new double[]{0, 0};
-        }
-        // direction: toward the target, bowed sideways by this turn's hand (TurnShape, HandTurn): strongest inside the
-        // turn, back across the line near the end, and zero at both ends (a zero curve stays a straight line)
-        double ux = afterYaw / afterDist, uy = afterPitch / afterDist;
-        double progress = 1 - Math.min(1.0, afterDist / turnStart);
-        double bend = hand.bend(progress, turnElapsed, noiseScale);
-        double vx = ux - uy * bend, vy = uy + ux * bend;
-        double vl = Math.hypot(vx, vy);
-        vx /= vl;
-        vy /= vl;
-        if (profile.curve() > 0) {
-            // the per-turn yaw/pitch asymmetry tilts the path; renormalised so the step length is unchanged
-            double[] tilted = hand.warp(vx, vy);
-            double tl = Math.hypot(tilted[0], tilted[1]);
-            if (tl > 1e-12) {
-                vx = tilted[0] / tl;
-                vy = tilted[1] / tl;
-            }
-        }
-        double sx = vx * move / perCount + carryX;
-        double sy = vy * move / perCount + carryY;
-        // a mouse reports whole counts: the fraction is kept for the next frame (see MouseCounts)
-        MouseCounts.Step whole = MouseCounts.step(sx, sy, afterYaw, afterPitch, perCount);
-        carryX = whole.carryX();
-        carryY = whole.carryY();
-        int cx = whole.x(), cy = whole.y();
-        if (invX) cx = -cx;
-        if (invY) cy = -cy;
-        return new double[]{cx, cy};
+        int[] counts = step.frame(new TurnStep.Turn(profile, hand, correcting, turnElapsed, turnStart, speed),
+                dYaw, dPitch, userYaw, userPitch, perCount, dt);
+        return new double[]{invX ? -counts[0] : counts[0], invY ? -counts[1] : counts[1]};
     }
 }

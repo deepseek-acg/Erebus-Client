@@ -413,20 +413,21 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
   its own time constant drawn from 14 to 28 ms), so the path is an uneven S rather than one clean arc. A per-turn
   yaw/pitch asymmetry leans the two axes opposite ways by up to 8% each, then renormalises so the step length is
   unchanged. The sideways slope is clamped at 0.85 (about 40° off the line to the target); a zero curve stays
-  exactly straight. No frame exceeds the module's top speed, the pull is unchanged, and once stopped on target the camera
+  exactly straight. No frame exceeds the module's top speed, and once stopped on target the camera
   holds still. A turn's pace can dip under the module's floor for a moment, so a turn takes a frame or two longer
   when fast. In the unit tests a hand-shaped Crystal Aura or Anchor Sequence turn reaches 4° within two ticks of the
   plain profile law over 30 to 240 fps, and noisy Crystal Aura and Fireball Deflect profile turns stay within two
   ticks at 30, 60, 144 and 240 fps.
-- **Smooth against your mouse:** your own mouse movement for the frame is counted before the aura's step, and the
-  remaining error is measured after it, so the two never overshoot each other. Movement mostly towards the target
-  lets the aura add its step; any other movement (against the target, sideways or across it) gives that frame's
-  whole step to your mouse, with no module step at all, so the camera follows your hand while you steer. The yield
-  fades smoothly over 0.2 s after you stop, so the aura resumes without a jump. If your movement crosses the target
-  in a frame, no synthetic counts are added that frame, banked fractions are dropped and yield from an earlier push
-  ends at once. Synthetic hand noise (the
-  per-frame pulse, sway and tremor) calms while
-  you are moving the mouse: fully at one mouse count per frame, fading over 0.15 s; the drawn bow, counter-bend and
+- **Turns with a deadline keep their pace:** Block Clutch, Auto Clutch, Anti Void, Fireball Deflect and Hit Flick turn
+  at the plain profile law from the first frame, without the slower start, the uneven pace and the hesitation, because
+  the two ticks those can cost are all the time a catch has. They still bow. With a recorded style on they take its
+  bow and a quicker ease, never a slower one or an overshoot. The look back after a catch has the hand's pace again.
+  In the unit tests such a turn lands within the ticks Block Clutch plans for it at 60, 144 and 240 fps.
+- **Smooth against your mouse:** your own mouse movement is added to a module's turn and never slows it down: whichever
+  way you move the mouse, the turn goes on at its full step and lands on time. Your movement for the frame is counted
+  before the module's step and the remaining error is measured after it, so the two never overshoot each other. If your
+  movement crosses the target in a frame, no synthetic counts are added that frame and banked fractions are dropped.
+  Synthetic hand noise (the per-frame pulse, sway and tremor) calms while you are moving the mouse: fully at one mouse count per frame, fading over 0.15 s; the drawn bow, counter-bend and
   hesitation stay. Banked fractional counts are dropped when the remaining error changes direction on an axis, so
   the camera does not jump. A turn stopped and resumed within 180 ms and 20° of the same view keeps its hand
   instead of starting a new one, re-shaped to the new turn's curve and bow peak (so a straight return stays
@@ -894,11 +895,7 @@ Nothing is put back during a lag spike, when the answers are only late.
 
 **Latency.** Waiting times come from measuring your own clicks: the time from a place click to the
 crystal appearing, from a break to its removal, and from an obsidian click to the server's update.
-A turn's timeout waits while your own mouse is steering the camera (the camera follows your hand and the
-aura adds no step), so aiming away does not make it drop the spot as unreachable. Anchor Aura and Safe
-Anchor's sequence timeout also waits then, and in **Keep view** your mouse movement on the held view
-counts as steering too. Until
-there are a few measurements, your tab-list ping is used. Afterwards your current tab-list ping still
+Until there are a few measurements, your tab-list ping is used. Afterwards your current tab-list ping still
 floors the estimate and its spread while it is higher, so a sudden ping rise stretches timeouts at once
 instead of waiting for the smoothed measurements to catch up. Timeouts grow with jitter, and with the
 server's tick rate when it lags (read from its time packets). It pauses with "server not responding"
@@ -3211,7 +3208,7 @@ movement and the game's own attack key.
 
 - **How the turn reaches the server.** The view turns to the target plus **Angle** and settles; the flicked view is
   kept for that whole tick, so the tick's movement packet carries the flicked yaw. The return starts after that tick
-  with a 6000°/s profile so it lands inside one frame, and the attack click goes out on the next tick before the
+  with a 6000°/s profile so it lands before the next one, and the attack click goes out on the next tick before the
   returned-rotation movement packet. The server therefore sees the flicked yaw when the attack packet arrives, with
   no outgoing packet ever held. The return aims one tick ahead of the target's
   movement; if the game's own crosshair is not on the target at that first return tick, the flick is dropped   instead of sending a late attack. The away turn uses a slower profile, and a flick away that takes more than 12 ticks,
