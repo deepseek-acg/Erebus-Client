@@ -492,8 +492,8 @@ public final class CrystalAura extends Module implements Debuggable {
         waitOutHurt = add(new BoolSetting("Wait out hurt time", "Hold a break until the opponent's hurt time ends when breaking "
                 + "sooner would do much less damage.", true)).onChange(v -> speedEdited());
         lineUpTicks = add(new BoolSetting("Line up ticks", "At very low ping, shift your game's tick by a few "
-                + "milliseconds once, so the server's answer to a crystal arrives before your next tick instead of "
-                + "just after it.", true));
+                + "milliseconds when the server's answers to your crystals keep arriving just after it instead of "
+                + "before. A shift that does not help is taken back.", true));
 
         group("Camera");
         turnSpeed = add(new RangeSetting("Turn speed", "Camera turn speed in degrees per second, from low to high end.",

@@ -12,7 +12,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Lets the client tick a few milliseconds later, once, when {@link PhaseAligner} finds that the server's answers to our
+ * Lets the client tick a few milliseconds later when {@link PhaseAligner} finds that the server's answers to our
  * crystals keep arriving just after a client tick instead of just before it. A shift only holds time back from the
  * game's tick timer, as a short frame hitch would: the client never ticks faster or twice, and nothing is sent.
  *
@@ -28,8 +28,12 @@ public final class TickPhase {
     private static double pending;
     private static ClientLevel level;
     private static long levelSince;
-    /** When the place click whose answer is awaited went out, or 0 when there is none worth measuring. */
-    private static volatile long clickedAt;
+    private static long frameStart;
+    /**
+     * When the client tick of the place click whose answer is awaited was due, or 0 when there is none worth measuring.
+     * Due, not begun: a tick begins with the next frame, and that delay differs from tick to tick.
+     */
+    private static volatile long clickTickDue;
     /** When crystals' spawn packets came in since that click, by entity id. */
     private static final Map<Integer, Long> arrivals = new ConcurrentHashMap<>();
 
@@ -41,10 +45,11 @@ public final class TickPhase {
      * always less than the frame's time, so the timer still moves forward and the partial tick never runs back.
      */
     public static double hold(double frameMs) {
+        frameStart = System.nanoTime();
         Minecraft mc = Minecraft.getInstance();
         if (mc.level != level) {
             level = mc.level;
-            levelSince = System.nanoTime();
+            levelSince = frameStart;
             forget();
         }
         if (level == null) return 0;
@@ -67,7 +72,7 @@ public final class TickPhase {
 
     private static void forget() {
         pending = 0;
-        clickedAt = 0;
+        clickTickDue = 0;
         arrivals.clear();
         aligner.reset();
     }
@@ -78,14 +83,17 @@ public final class TickPhase {
      * @param measure false when its answer says nothing about the clocks (after a teleport, in a lag spike)
      */
     public static void clicked(boolean measure) {
-        clickedAt = 0;
+        clickTickDue = 0;
         arrivals.clear();
-        if (measure && pending <= 0 && !gatesBusy()) clickedAt = System.nanoTime();
+        if (!measure || pending > 0 || gatesBusy()) return;
+        // what the timer has left after its whole ticks is how long ago the last one was due, as of the frame's start
+        float left = Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(true);
+        clickTickDue = frameStart - (long) (left * 50_000_000);
     }
 
     /** Network thread: a crystal's spawn packet came in. */
     public static void arrived(int id) {
-        if (clickedAt != 0 && arrivals.size() < MAX_ARRIVALS) arrivals.putIfAbsent(id, System.nanoTime());
+        if (clickTickDue != 0 && arrivals.size() < MAX_ARRIVALS) arrivals.putIfAbsent(id, System.nanoTime());
     }
 
     /**
@@ -96,8 +104,8 @@ public final class TickPhase {
      * @return the milliseconds the client's tick is being shifted by from now on, or 0
      */
     public static double answered(int id, int ticks, boolean measure) {
-        long sent = clickedAt;
-        clickedAt = 0;
+        long sent = clickTickDue;
+        clickTickDue = 0;
         Long at = arrivals.get(id);
         if (sent == 0 || at == null || !measure || gatesBusy()) return 0;
         aligner.sample((at - sent) / 1e6, ticks);

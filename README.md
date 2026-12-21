@@ -908,13 +908,15 @@ Nothing is put back during a lag spike, when the answers are only late.
 **Line up ticks.** The server handles your place click at the start of its next tick, and your game sees
 the crystal at the start of its own next tick. How the two clocks stand to each other is random for each
 join and then stays, so with next to no ping some joins had every answer arrive just after your tick: each
-was seen a tick late, and the 20 crystals a second fell to about 16. With **Line up ticks** on (default),
-the aura times its own crystals' answers, and when 2 of the last 8 were late it lets your game's tick start
-up to 47 ms later, spread over about a quarter of a second. Usually that happens once; at most once in 10 seconds,
-and a shift that made it worse is taken back. It works in single player at once. On a server it needs a ping
-known to be 35 ms or less, so it waits until the tab list has a measured one (up to 45 seconds after you
-join; a ping shown as 0 only counts in your local network). With a slower frame rate or more ping there may be
-no better offset, and then nothing is shifted. Your game never runs faster, and nothing extra is sent.
+was seen a tick late, and the 20 crystals a second fell to about 16 or less. With **Line up ticks** on (default),
+the aura times its own crystals' answers, and when many come late it lets your game's tick start up to 47 ms
+later, spread over about a quarter of a second. Whether that helps also depends on how long the server's own
+tick takes, so the next ten seconds of crystals are a test: if more than a few are still late, the shift is
+taken back and there is no other try until you change world (or, in single player, pause). Shifts are at least
+10 seconds apart, and usually there is only one. It is for very low ping: single player, or a server with up to
+about 17 ms at 60 fps and 25 ms at 144 fps, less when its ticks are slow; otherwise nothing is shifted. On a server
+it first waits until the tab list has a measured ping, a minute or two after you join or change dimension; a ping
+that stays at 0 only counts in your local network. Your game never runs faster, and nothing extra is sent.
 
 **Latency.** Waiting times come from measuring your own clicks: the time from a place click to the
 crystal appearing, from a break to its removal, and from an obsidian click to the server's update.
@@ -977,7 +979,7 @@ where your player faces, and the server sees every turn as usual: only your scre
 | Damage | **Min damage** (6), **Hole min damage** (2: against an opponent in a 1×1 hole or surround whom your hit has in the air, when lower than Min damage), **Max self damage** (10), **Anti suicide** (on), **Safety margin** (2) (none of these apply to Manual mode), **Lethal override** (on: a spot that kills or pops them may be under Min damage) |
 | Spot | **Switch if better by** (5), **Max turn** (75°: new spots needing a bigger turn are skipped), **Place obsidian** (After a hit: one block for the opponent you hit, and a block whenever no existing obsidian or bedrock gives a usable spot; Never; When needed: also when a new block would do clearly better than the existing ones), **Obsidian limit** (3 per 10 s for blocks it places on its own; the hit's block isn't counted) |
 | Breaking | **Break** (Any: also crystals already standing near them; Own), **Anti weakness** (on), **Break attempts** (3), **Remove on hit** (on) |
-| Timing | **Speed** (Normal): one setting for how fast it crystals, which sets the four below. Gentle (break reaction 1–2, settle 1, turn 150–1200°/s, holds for hurt time), Normal (0–1, 0, 200–1800, holds), Fast (0, 0, 300–2600, holds), Max (0, 0, 400–3000, breaks every crystal at once). Changing one of the four by hand shows Custom. **Speed up key** / **Speed down key** (unbound) step the preset without the dashboard. **Break reaction** (0–1 ticks, random each time; for a crystal our own place click made, counted from that click so it overlaps the server's answer), **Settle time** (0; 1 is gentler on strict anticheats such as NoCheatPlus), **Wait out hurt time** (on; off breaks every crystal at once: more crystals, a little less damage each), **Line up ticks** (on; at very low ping, one small shift of your game's tick so crystals are seen a tick sooner) |
+| Timing | **Speed** (Normal): one setting for how fast it crystals, which sets the four below. Gentle (break reaction 1–2, settle 1, turn 150–1200°/s, holds for hurt time), Normal (0–1, 0, 200–1800, holds), Fast (0, 0, 300–2600, holds), Max (0, 0, 400–3000, breaks every crystal at once). Changing one of the four by hand shows Custom. **Speed up key** / **Speed down key** (unbound) step the preset without the dashboard. **Break reaction** (0–1 ticks, random each time; for a crystal our own place click made, counted from that click so it overlaps the server's answer), **Settle time** (0; 1 is gentler on strict anticheats such as NoCheatPlus), **Wait out hurt time** (on; off breaks every crystal at once: more crystals, a little less damage each), **Line up ticks** (on; at very low ping, a small shift of your game's tick when crystals keep being seen a tick late) |
 | Camera | **Turn speed** (200–1800°/s, starting fast and easing in), **Aim point** (Nearest; or Center, Random), **Pull** (70%), **Keep view** (off), **Look back** (off) |
 | Items | **Prefer offhand** (on), **Swap back** (on), **Switch back to pearl** (off), **Pearl back beyond** (5 blocks; 0 always goes to the pearl) |
 | Render | **Show target** (on), **Crystal color**, **Obsidian color**, **Better visuals**, **Tag size** |

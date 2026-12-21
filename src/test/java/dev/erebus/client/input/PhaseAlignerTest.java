@@ -2,14 +2,20 @@ package dev.erebus.client.input;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.Random;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** When the client's tick is shifted, and that one shift is enough, on simulated client and server clocks. */
+/** When the client's tick is shifted, and what is left of it, on simulated client and server clocks. */
 class PhaseAlignerTest {
     private static final double FRAME = 7;
     private static final double SERVER_TICK = 5;
     private static final long SECOND = 1_000_000_000L;
+    /** Two thirds of the way from the earliest answer (5 ms of work, a click 7 ms late) to the next tick at 50 ms. */
+    private static final double TARGET = 12 + 38 * 2 / 3.0;
+    /** Every trial is over by then: a shift, ten seconds of answers, and taking it back. */
+    private static final double SETTLED = 60_000;
 
     private long now;
     private final PhaseAligner aligner = new PhaseAligner(() -> now);
@@ -21,48 +27,67 @@ class PhaseAlignerTest {
      */
     private static final class Clocks {
         final PhaseAligner aligner = new PhaseAligner(() -> (long) (this.time * 1e6));
+        final Random random;
         final double offset;
         final double pingMs;
         final double frameMs;
         final double serverMs;
+        /** How far a frame and a server tick may be off their usual time, as a share of it. */
+        double frameJitter;
+        double serverJitter;
         boolean lineUp = true;
         double time;
         double residual;
         double pending;
         int tick;
-        double clickAt;
+        double tickDue;
+        double answerAt;
         int clickTick;
         boolean sampled;
         int shifts;
-        double shiftedMs;
         int answers;
         int late;
 
         Clocks(double offset, double pingMs, double frameMs, double serverMs) {
+            this.random = new Random((long) offset);
             this.offset = offset;
             this.pingMs = pingMs;
             this.frameMs = frameMs;
             this.serverMs = serverMs;
+            click();
         }
 
-        /** When the answer to the last click reaches the client. */
-        double answerAt() {
-            double handled = offset + Math.ceil((clickAt + pingMs / 2 - offset) / 50) * 50;
-            return handled + serverMs + pingMs / 2;
+        Clocks jitter(double frame, double server) {
+            frameJitter = frame;
+            serverJitter = server;
+            return this;
+        }
+
+        private double about(double ms, double jitter) {
+            return ms * (1 + jitter * (2 * random.nextDouble() - 1));
+        }
+
+        private void click() {
+            double handled = offset + Math.ceil((time + pingMs / 2 - offset) / 50) * 50;
+            answerAt = handled + about(serverMs, serverJitter) + pingMs / 2;
+            tickDue = time - residual * 50;
+            clickTick = tick;
+            sampled = pending <= 0;
         }
 
         Clocks run(double ms) {
             answers = 0;
             late = 0;
             for (double end = time + ms; time < end; ) {
-                time += frameMs;
-                double held = TickPhase.share(pending, frameMs);
+                double frame = about(frameMs, frameJitter);
+                time += frame;
+                double held = TickPhase.share(pending, frame);
                 pending -= held;
-                residual += (frameMs - held) / 50;
+                residual += (frame - held) / 50;
                 if (residual < 1) continue;
                 residual -= 1;
                 tick++;
-                if (answerAt() <= time) answered();
+                if (answerAt <= time) answered();
             }
             return this;
         }
@@ -72,29 +97,28 @@ class PhaseAlignerTest {
             answers++;
             if (took > 1) late++;
             if (sampled && lineUp) {
-                aligner.sample(answerAt() - clickAt, took);
+                aligner.sample(answerAt - tickDue, took);
                 double ms = aligner.shift(pingMs, frameMs);
+                assertTrue(ms >= 0 && ms < 50);
                 if (ms > 0) {
                     shifts++;
-                    shiftedMs += ms;
                     pending = ms;
                 }
             }
-            clickAt = time;
-            clickTick = tick;
-            sampled = pending <= 0;
+            click();
         }
     }
 
     @Test
     void everyOffsetEndsWithOneTickAnswers() {
-        for (int offset = 0; offset < 50; offset++) {
-            Clocks c = new Clocks(offset, 0, FRAME, SERVER_TICK).run(3000);
-            assertTrue(c.shiftedMs < 50, "offset " + offset);
-            c.run(20_000);
-            assertEquals(0, c.late, "late answers at offset " + offset);
-            assertTrue(c.answers >= 390, "offset " + offset + ": " + c.answers + " answers in 20 s");
-            assertTrue(c.shifts <= 1, "offset " + offset + ": " + c.shifts + " shifts");
+        for (double frame : new double[]{FRAME, 16.7}) {
+            for (int offset = 0; offset < 50; offset++) {
+                String at = "frame " + frame + " offset " + offset;
+                Clocks c = new Clocks(offset, 0, frame, SERVER_TICK).run(SETTLED).run(60_000);
+                assertEquals(0, c.late, "late answers, " + at);
+                assertTrue(c.answers >= 1190, at + ": " + c.answers + " answers in a minute");
+                assertTrue(c.shifts <= 1, at + ": " + c.shifts + " shifts");
+            }
         }
     }
 
@@ -108,117 +132,144 @@ class PhaseAlignerTest {
 
     @Test
     void answersThatTakeOneTickAreLeftAlone() {
+        int lucky = 0;
         for (int offset = 0; offset < 50; offset++) {
-            Clocks c = new Clocks(offset, 0, FRAME, SERVER_TICK).run(2000);
-            if (c.shifts > 0) continue;
-            c.run(30_000);
-            assertEquals(0, c.shifts, "offset " + offset);
+            Clocks without = new Clocks(offset, 0, FRAME, SERVER_TICK);
+            without.lineUp = false;
+            if (without.run(30_000).late > 0) continue;
+            lucky++;
+            assertEquals(0, new Clocks(offset, 0, FRAME, SERVER_TICK).run(30_000).shifts, "offset " + offset);
         }
-        Clocks lucky = new Clocks(20, 0, FRAME, SERVER_TICK).run(30_000);
-        assertEquals(0, lucky.late);
-        assertEquals(0, lucky.shifts);
+        assertTrue(lucky >= 35, lucky + " offsets");
     }
 
-    /** Other frame rates, server tick times and pings: shifting may not leave fewer crystals than leaving it. */
+    /**
+     * With uneven frames and server ticks, over the frame rates, server tick times and pings around where a shift stops
+     * paying: no offset may end up clearly slower than it is without the shifting. Measured over ten minutes each, as
+     * frames and ticks drifting against each other change the rate for a minute at a time.
+     */
     @Test
-    void neverWorseThanNotShifting() {
-        for (double frame : new double[]{2, 4.2, 7, 11}) {
-            for (double server : new double[]{1, 5, 12}) {
-                for (double ping : new double[]{0, 5, 10, 15, 20}) {
-                    for (int offset = 0; offset < 50; offset++) {
-                        Clocks on = new Clocks(offset, ping, frame, server).run(40_000).run(10_000);
-                        Clocks off = new Clocks(offset, ping, frame, server);
-                        off.lineUp = false;
-                        off.run(40_000).run(10_000);
-                        assertTrue(on.answers >= off.answers - 4, "frame " + frame + " server " + server + " ping "
-                                + ping + " offset " + offset + ": " + on.answers + " from " + off.answers);
-                    }
+    void neverClearlySlowerThanNotShifting() {
+        double[][] pingAndServer = {{0, 25}, {5, 20}, {10, 16}, {10, 20}, {15, 12}, {15, 16}, {15, 20}, {20, 12},
+                {25, 5}, {35, 1}};
+        double minutes = 10;
+        for (double frame : new double[]{FRAME, 16.7}) {
+            for (double[] ps : pingAndServer) {
+                for (int offset = 0; offset < 50; offset++) {
+                    Clocks on = new Clocks(offset, ps[0], frame, ps[1]).jitter(0.15, 0.4).run(SETTLED);
+                    if (on.shifts == 0) continue; // the same run as without
+                    on.run(minutes * 60_000);
+                    Clocks off = new Clocks(offset, ps[0], frame, ps[1]).jitter(0.15, 0.4);
+                    off.lineUp = false;
+                    off.run(SETTLED).run(minutes * 60_000);
+                    double lost = (off.answers - on.answers) / (minutes * 60);
+                    assertTrue(lost <= 0.5, "frame " + frame + " ping " + ps[0] + " server " + ps[1] + " offset "
+                            + offset + ": " + lost + " crystals a second lost, " + on.shifts + " shifts");
                 }
             }
         }
     }
 
-    @Test
-    void aShiftThatMadeItWorseIsTakenBackOnceAndEndsTheTrying() {
-        samples(4, 48, 1);
-        samples(4, 52, 2);
-        double shift = aligner.shift(20, FRAME);
-        assertTrue(shift > 0);
-        // the server needs longer than it seemed: every answer now misses its tick and lands in the one after
-        now += 10 * SECOND;
-        samples(8, 50 + 35, 2);
-        assertEquals(50 - shift, aligner.shift(20, FRAME), 1e-6);
-        now += 60 * SECOND;
-        samples(8, 50, 2);
-        assertEquals(0, aligner.shift(20, FRAME));
-        aligner.reset(); // another world, other clocks
-        samples(8, 50, 2);
-        assertTrue(aligner.shift(20, FRAME) > 0);
-    }
-
+    /** {@code n} answers, one every 100 ms. */
     private void samples(int n, double ms, int ticks) {
-        for (int i = 0; i < n; i++) aligner.sample(ms, ticks);
+        for (int i = 0; i < n; i++) {
+            now += SECOND / 10;
+            aligner.sample(ms, ticks);
+        }
     }
 
     @Test
-    void needsEightSamplesAndTwoLateOnes() {
-        samples(7, 60, 2);
+    void eightAnswersHalfOfThemLateAreEnough() {
+        samples(7, 55, 2);
         assertEquals(0, aligner.shift(0, FRAME));
         aligner.reset();
-        samples(7, 49, 1);
-        samples(1, 51, 2);
+        samples(5, 49, 1);
+        samples(3, 53, 2);
         assertEquals(0, aligner.shift(0, FRAME));
-        samples(1, 51, 2);
+        samples(2, 53, 2);
         assertTrue(aligner.shift(0, FRAME) > 0);
     }
 
     @Test
-    void shiftsToTheMiddleOfTheTimesThatAreSafe() {
-        samples(8, 48, 2);
-        // earliest answer 5 ms, latest safe one 50 - (1.5 * 7 + 3) = 36.5 ms: 48 goes to the middle, 20.75
-        assertEquals(27.25, aligner.shift(0, FRAME), 1e-6);
+    void fewerLateOnesTakeTenSecondsToActOn() {
+        samples(85, 48, 1);
+        samples(10, 52, 2);
+        assertEquals(0, aligner.shift(0, FRAME));
+        samples(10, 48, 1);
+        assertTrue(aligner.shift(0, FRAME) > 0);
+    }
+
+    @Test
+    void strayLateAnswersDoNotShift() {
+        samples(108, 48, 1);
+        samples(2, 95, 2);
+        assertEquals(0, aligner.shift(0, FRAME));
+    }
+
+    @Test
+    void shiftsAnswersToTheTarget() {
+        samples(8, 55, 2);
+        assertEquals(55 - TARGET, aligner.shift(0, FRAME), 1e-6);
     }
 
     @Test
     void answersOnBothSidesOfTheTickAveragePastTheEdge() {
         samples(4, 48, 1);
         samples(4, 54, 2); // 54 is 4 ms into the next tick: the mean is 51, not 25
-        assertEquals(51 - 20.75, aligner.shift(0, FRAME), 0.1);
+        assertEquals(51 - TARGET, aligner.shift(0, FRAME), 0.1);
+    }
+
+    @Test
+    void aShiftThatHelpedIsKept() {
+        samples(8, 55, 2);
+        assertTrue(aligner.shift(0, FRAME) > 0);
+        for (int window = 0; window < 5; window++) {
+            samples(110, TARGET, 1);
+            assertEquals(0, aligner.shift(0, FRAME));
+        }
+    }
+
+    @Test
+    void aShiftWithLateAnswersAfterItIsTakenBackAndEndsTheTrying() {
+        samples(8, 55, 2);
+        double shift = aligner.shift(20, FRAME);
+        assertTrue(shift > 0);
+        // the server needs longer than it seemed: the clicks miss its tick and are answered in the one after
+        samples(90, 55 - shift + 50, 2);
+        assertEquals(0, aligner.shift(20, FRAME), "not before ten seconds of answers");
+        samples(20, 55 - shift + 50, 2);
+        assertEquals(50 - shift, aligner.shift(20, FRAME), 1e-6);
+        samples(300, 55, 2);
+        assertEquals(0, aligner.shift(20, FRAME));
+        aligner.reset(); // another world, other clocks
+        samples(8, 55, 2);
+        assertTrue(aligner.shift(20, FRAME) > 0);
+    }
+
+    @Test
+    void aServerWhoseClockMovedGetsAnotherShift() {
+        samples(8, 55, 2);
+        assertEquals(55 - TARGET, aligner.shift(0, FRAME), 1e-6);
+        samples(110, TARGET, 1);
+        assertEquals(0, aligner.shift(0, FRAME));
+        samples(110, TARGET + 20, 2); // its ticks now come 20 ms later than they did
+        assertEquals(20, aligner.shift(0, FRAME), 1e-6);
     }
 
     @Test
     void oneShiftInTenSecondsAlsoAcrossAReset() {
-        samples(8, 48, 2);
+        samples(8, 55, 2);
         assertTrue(aligner.shift(0, FRAME) > 0);
-        samples(8, 48, 2);
-        now += 9 * SECOND;
-        assertEquals(0, aligner.shift(0, FRAME));
         aligner.reset();
-        samples(8, 48, 2);
+        samples(90, 55, 2);
         assertEquals(0, aligner.shift(0, FRAME));
-        now += SECOND;
+        samples(10, 55, 2);
         assertTrue(aligner.shift(0, FRAME) > 0);
-        now += 60 * SECOND;
-        samples(7, 48, 2);
-        assertEquals(0, aligner.shift(0, FRAME), "samples from before the shift are gone");
     }
 
     @Test
-    void lagSpikesDoNotShiftAWellPlacedTick() {
-        samples(6, 20, 1);
-        samples(2, 95, 2);
-        assertEquals(0, aligner.shift(0, FRAME));
-    }
-
-    @Test
-    void scatteredAnswersDoNotShift() {
-        for (double ms : new double[]{50, 62, 74, 86, 56, 68, 80, 92}) aligner.sample(ms, 2);
-        assertEquals(0, aligner.shift(20, FRAME));
-    }
-
-    @Test
-    void noShiftWhenNoTimeIsSafe() {
-        // at 35 ms the earliest answer comes after the latest one a 7 ms frame leaves time for
+    void noShiftWhenTheServerCannotAnswerInTime() {
+        // 35 ms of ping, the server's work and a click a frame late leave less than the 8 ms to spare
         samples(8, 60, 2);
         assertEquals(0, aligner.shift(35, FRAME));
         // answers of 120 ms can't be from a server 5 ms away, whatever the tab list says
