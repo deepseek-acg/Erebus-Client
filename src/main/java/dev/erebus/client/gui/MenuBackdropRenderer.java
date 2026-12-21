@@ -1,5 +1,6 @@
 package dev.erebus.client.gui;
 
+import dev.erebus.client.render.Render2D;
 import dev.erebus.client.theme.MenuBackdrop;
 import dev.erebus.client.theme.Theme;
 import dev.erebus.client.util.Anim;
@@ -97,8 +98,8 @@ public final class MenuBackdropRenderer {
             int xi = Math.round(x);
             int yi = Math.round(y);
             int len = 7 + Math.round(frac(s * 5.9f) * 15);
-            g.fillGradient(xi, yi - len, xi + 1, yi, Colors.withAlpha(color, 0), tail);
-            g.fill(xi - 1, yi - 1, xi + 2, yi + 1, head);
+            Render2D.line(g, x, y, x, y - len, tail, 1.0);
+            Render2D.circle(g, xi, yi, 1, head);
         }
     }
 
@@ -116,22 +117,14 @@ public final class MenuBackdropRenderer {
             float k = (i + scroll) / 14f;
             float y = horizon + (h - horizon) * k * k;
             int a = Math.round(fade * (0.015f + 0.09f * k) * 255f);
-            g.fill(0, Math.round(y), w, Math.round(y) + 1, Colors.withAlpha(t.accent(), a));
+            Render2D.rect(g, 0, Math.round(y), w, 1, Colors.withAlpha(t.accent(), a));
         }
         float vx = w * 0.5f;
         float spread = frac((float) (time * 0.05));
         int lineColor = Colors.withAlpha(t.accent(), Math.round(fade * 0.055f * 255f));
         for (int i = -15; i <= 15; i++) {
             float bx = vx + (i + spread) * (w * 0.09f);
-            float dx = bx - vx;
-            float dy = h - horizon;
-            float len = (float) Math.hypot(dx, dy);
-            float angle = (float) Math.atan2(dy, dx);
-            g.pose().pushMatrix();
-            g.pose().translate(vx, horizon);
-            g.pose().rotate(angle);
-            g.fill(0, 0, Math.round(len), 1, lineColor);
-            g.pose().popMatrix();
+            Render2D.line(g, vx, horizon, bx, h, lineColor, 1.0);
         }
     }
 

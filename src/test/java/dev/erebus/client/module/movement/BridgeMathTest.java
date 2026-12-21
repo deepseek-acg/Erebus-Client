@@ -59,6 +59,26 @@ class BridgeMathTest {
         }
     }
 
+    /**
+     * A floating staircase descending along +z made of stair blocks: at column z its base is 63 - z, with a full-width
+     * lower half at base + 0.5 and an upper step at base + 1 on the lower-z half. The floor lookup follows the shape
+     * parts under the footprint, as Minecraft's stair collision shape is read.
+     */
+    private static class FloatingStairs extends Blocks {
+        @Override
+        public double floor(double minX, double minZ, double maxX, double maxZ, double fromY, double toY) {
+            return ClutchMath.shapeFloor((x, y, z, fx0, fz0, fx1, fz1, feet) -> {
+                if (x != 0 || z < 0) return Double.NEGATIVE_INFINITY;
+                int base = 63 - z;
+                if (y != base) return Double.NEGATIVE_INFINITY;
+                java.util.List<double[]> boxes = java.util.List.of(
+                        new double[]{x, base, z, x + 1, base + 0.5, z + 1},
+                        new double[]{x, base + 0.5, z, x + 1, base + 1, z + 0.5});
+                return ClutchMath.shapeTop(boxes, fx0, fz0, fx1, fz1, feet);
+            }, minX, minZ, maxX, maxZ, fromY, toY);
+        }
+    }
+
     /** A one-wide bridge along x at y 63, over nothing. */
     private static Blocks bridge() {
         Blocks b = new Blocks();
@@ -190,6 +210,84 @@ class BridgeMathTest {
         assertFalse(BridgeMath.tookOff(true, 0.3332, false, false, true, false, false), "in lava");
         assertFalse(BridgeMath.tookOff(true, 0.3332, false, false, false, true, false), "on a ladder");
         assertFalse(BridgeMath.tookOff(true, 0.3332, false, false, false, false, true), "in a vehicle");
+    }
+
+    /**
+     * Walking on the lower half of a floating stair block is still standing on the stair: the block's upper step is
+     * above the feet, but its lower half is under the hitbox, so the flight lands there instead of running off into
+     * the void and starting a catch.
+     */
+    @Test
+    void standingAndSlowlyWalkingOnTheLowerHalfOfStairsLandsOnTheStair() {
+        Blocks stairs = new FloatingStairs();
+        BridgeMath.Body still = new BridgeMath.Body(0.5, 63.5, 0.6, 0, 0, 0, G, HW, BridgeMath.HEIGHT, EYE, 0, true,
+                0.6 * 0.91, 0, 0);
+        BridgeMath.Flight a = BridgeMath.fly(still, stairs, List.of(), 120);
+        assertTrue(a.lands(), "standing on the lower half must find the stair");
+        assertEquals(63.5, a.at(a.land())[1], 1e-9);
+        BridgeMath.Body walking = new BridgeMath.Body(0.5, 63.5, 0.6, 0, 0, 0.08, G, HW, BridgeMath.HEIGHT, EYE, 0,
+                true, 0.6 * 0.91, 0, 0.08);
+        BridgeMath.Flight b = BridgeMath.fly(walking, stairs, List.of(), 120);
+        assertTrue(b.lands(), "walking down must reach a step");
+        assertTrue(b.at(b.land())[1] <= 63.5 + 1e-9, "landed at " + b.at(b.land())[1]);
+    }
+
+    /** Each step down a floating staircase finds its own lower half as floor at normal walking speed. */
+    @Test
+    void everyStairStepFindsItsLowerHalfAsFloor() {
+        Blocks stairs = new FloatingStairs();
+        for (int step = 0; step < 6; step++) {
+            double y = 63.5 - step;
+            BridgeMath.Body walk = new BridgeMath.Body(0.5, y, 0.6 + step, 0, 0, 0.216, G, HW,
+                    BridgeMath.HEIGHT, EYE, 0, true, 0.6 * 0.91, 0, 0.02);
+            BridgeMath.Flight f = BridgeMath.fly(walk, stairs, List.of(), 120);
+            assertTrue(f.lands(), "step " + step + " must find the stair");
+            assertTrue(f.at(f.land())[1] <= y + 1e-9, "step " + step + " landed at " + f.at(f.land())[1]);
+        }
+    }
+
+    /**
+     * A single step down is walking, not a fall: one block below the take-off height with a floor there is left alone,
+     * while a jump above the take-off height, a fall past the step and the void off a bridge are not.
+     */
+    @Test
+    void aStepDownIsNotAFall() {
+        Blocks w = new Blocks().add(0, 62, 0); // its top is 63: one below a take-off at 64
+        BridgeMath.Body stepping = new BridgeMath.Body(0.5, 63.9, 0.5, 0, -0.1552, 0, G, HW, BridgeMath.HEIGHT, EYE, 0,
+                false, BridgeMath.AIR_DRAG, 0, 0);
+        assertTrue(BridgeMath.stepsDown(stepping, w, 64));
+        // on the ground: not falling at all
+        assertFalse(BridgeMath.stepsDown(new BridgeMath.Body(0.5, 63.9, 0.5, 0, -0.1552, 0, G, HW,
+                BridgeMath.HEIGHT, EYE, 0, true, 0.6 * 0.91, 0, 0), w, 64));
+        // off to the side over the void, with nothing within a step below
+        assertFalse(BridgeMath.stepsDown(new BridgeMath.Body(0.5, 63.9, 1.5, 0, -0.1552, 0, G, HW,
+                BridgeMath.HEIGHT, EYE, 0, false, BridgeMath.AIR_DRAG, 0, 0), bridge(), 64));
+        // above the take-off: a jump
+        assertFalse(BridgeMath.stepsDown(new BridgeMath.Body(0.5, 64.33, 0.5, 0, 0.2, 0, G, HW,
+                BridgeMath.HEIGHT, EYE, 0, false, BridgeMath.AIR_DRAG, 0, 0), w, 64));
+        // dropped past the lower step
+        assertFalse(BridgeMath.stepsDown(new BridgeMath.Body(0.5, 62.5, 0.5, 0, -0.3, 0, G, HW,
+                BridgeMath.HEIGHT, EYE, 0, false, BridgeMath.AIR_DRAG, 0, 0), w, 64));
+        assertFalse(BridgeMath.stepsDown(stepping, w, Double.NaN));
+        // the bridge under a jump is at the take-off height (above the feet once off it), not a lower floor
+        BridgeMath.Body jumped = new BridgeMath.Body(0.5, 63.0, 0.5, 0, -0.3, 0, G, HW, BridgeMath.HEIGHT, EYE, 0,
+                false, BridgeMath.AIR_DRAG, 0, 0);
+        assertFalse(BridgeMath.stepsDown(jumped, bridge(), 64));
+    }
+
+    /** The own-fall gate leaves on-ground walking and step-downs alone, but never a leap or a real fall. */
+    @Test
+    void ownFallGateCoversGroundStepDownLeapAndVoid() {
+        Blocks lower = new Blocks().add(0, 62, 0);
+        BridgeMath.Body stepping = new BridgeMath.Body(0.5, 63.9, 0.5, 0, -0.1552, 0, G, HW, BridgeMath.HEIGHT, EYE, 0,
+                false, BridgeMath.AIR_DRAG, 0, 0);
+        assertTrue(BridgeMath.ownFallIsWalked(true, false, stepping, lower, 64), "still on the ground");
+        assertTrue(BridgeMath.ownFallIsWalked(false, false, stepping, lower, 64), "only a step down");
+        assertFalse(BridgeMath.ownFallIsWalked(true, true, stepping, lower, 64), "a leap is caught at take-off");
+        assertFalse(BridgeMath.ownFallIsWalked(false, true, stepping, lower, 64), "a leap is never deferred");
+        BridgeMath.Body falling = new BridgeMath.Body(0.5, 63.9, 1.5, 0, -0.1552, 0, G, HW, BridgeMath.HEIGHT, EYE, 0,
+                false, BridgeMath.AIR_DRAG, 0, 0);
+        assertFalse(BridgeMath.ownFallIsWalked(false, false, falling, bridge(), 64), "a real fall into the void");
     }
 
     /** A take-off on a slab is at the feet, so a full block in the cell above is still above it. */

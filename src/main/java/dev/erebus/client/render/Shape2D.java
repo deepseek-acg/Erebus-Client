@@ -3,6 +3,8 @@ package dev.erebus.client.render;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.erebus.client.util.Colors;
+import java.util.ArrayList;
+import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
@@ -13,9 +15,10 @@ import org.joml.Matrix3x2f;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Draws rectangles and rounded shapes on whole screen pixels. Straight edges land exactly on the pixel grid;
- * curved edges get one partly covered pixel on each side, so corners read as smooth curves instead of steps.
- * Falls back (returns false) for rotated or non-uniform poses, where pixel snapping has no meaning.
+ * Draws rectangles, rounded shapes and anti-aliased lines. When the current pose is unrotated and uniform, shapes
+ * snap to whole screen pixels and curved edges blend over one pixel. Rotated, skewed or tiny poses are drawn as
+ * tessellated geometry with a one-pixel feathered edge, so there is never a rough scanline fallback. Lines use the
+ * same feathered geometry and stay smooth at any angle.
  */
 final class Shape2D {
     private Shape2D() {
@@ -26,7 +29,7 @@ final class Shape2D {
                              boolean roundTop, boolean roundBottom) {
         if (w <= 0 || h <= 0 || (color >>> 24) == 0) return false;
         Geometry geo = Geometry.begin(g, x, y, w, h);
-        if (geo == null) return false;
+        if (geo == null) return generalRoundRect(g, x, y, w, h, r, color, roundTop, roundBottom);
         float radius = Math.min(r * geo.ppu, Math.min(geo.right - geo.left, geo.bottom - geo.top) / 2f);
         geo.fill(roundTop ? radius : 0f, roundBottom ? radius : 0f, color);
         geo.submit(g);
@@ -37,7 +40,7 @@ final class Shape2D {
     static boolean roundBorder(GuiGraphics g, int x, int y, int w, int h, int r, int color) {
         if (w <= 1 || h <= 1 || (color >>> 24) == 0) return false;
         Geometry geo = Geometry.begin(g, x, y, w, h);
-        if (geo == null) return false;
+        if (geo == null) return generalRoundBorder(g, x, y, w, h, r, color);
         float radius = Math.min(r * geo.ppu, Math.min(geo.right - geo.left, geo.bottom - geo.top) / 2f);
         geo.ring(radius, color);
         geo.submit(g);
@@ -48,7 +51,12 @@ final class Shape2D {
     static boolean gradientH(GuiGraphics g, int x, int y, int w, int h, int leftColor, int rightColor) {
         if (w <= 0 || h <= 0) return false;
         Geometry geo = Geometry.begin(g, x, y, w, h);
-        if (geo == null) return false;
+        if (geo == null) {
+            Matrix3x2f pose = new Matrix3x2f(g.pose());
+            Batch batch = new Batch();
+            batch.quad(x, y, leftColor, x, y + h, leftColor, x + w, y + h, rightColor, x + w, y, rightColor);
+            return submit(g, pose, batch, x, y, w, h);
+        }
         geo.quadColors(leftColor, leftColor, rightColor, rightColor);
         geo.submit(g);
         return true;
@@ -58,10 +66,192 @@ final class Shape2D {
     static boolean rect(GuiGraphics g, int x, int y, int w, int h, int color) {
         if (w <= 0 || h <= 0 || (color >>> 24) == 0) return false;
         Geometry geo = Geometry.begin(g, x, y, w, h);
-        if (geo == null) return false;
+        if (geo == null) {
+            Matrix3x2f pose = new Matrix3x2f(g.pose());
+            Batch batch = new Batch();
+            batch.quad(x, y, color, x, y + h, color, x + w, y + h, color, x + w, y, color);
+            return submit(g, pose, batch, x, y, w, h);
+        }
         geo.quad(geo.left, geo.top, geo.right, geo.bottom, color);
         geo.submit(g);
         return true;
+    }
+
+    /**
+     * Anti-aliased thick line from (x1,y1) to (x2,y2) in the current GUI pose. The line has a solid core and a
+     * one-screen-pixel feathered edge on each side, so diagonal lines stay smooth instead of stepping by pixels.
+     */
+    static boolean line(GuiGraphics g, double x1, double y1, double x2, double y2, int color, double thickness) {
+        if ((color >>> 24) == 0) return false;
+        double dx = x2 - x1, dy = y2 - y1;
+        double len = Math.hypot(dx, dy);
+        if (len < 1e-4) return false;
+        Matrix3x2f pose = new Matrix3x2f(g.pose());
+        float px = pxPerUnit(g, pose);
+        if (px <= 0.01f) return false;
+        double f = 1.0 / px; // one screen pixel in local GUI units
+        double half = Math.max(thickness, 1.0 / px) * 0.5;
+        double outerHalf = half + f * 0.5;
+        double innerHalf = Math.max(outerHalf * 0.3, half - f * 0.5);
+        double ux = dx / len, uy = dy / len;
+        double nx = -uy, ny = ux;
+        int clear = Colors.withAlpha(color, 0);
+        Batch batch = new Batch();
+        // each side gets a gradient band plus a solid core, so both edges are feathered evenly
+        double il1x = x1 + nx * innerHalf, il1y = y1 + ny * innerHalf;
+        double ir1x = x1 - nx * innerHalf, ir1y = y1 - ny * innerHalf;
+        double ol1x = x1 + nx * outerHalf, ol1y = y1 + ny * outerHalf;
+        double or1x = x1 - nx * outerHalf, or1y = y1 - ny * outerHalf;
+        double il2x = x2 + nx * innerHalf, il2y = y2 + ny * innerHalf;
+        double ir2x = x2 - nx * innerHalf, ir2y = y2 - ny * innerHalf;
+        double ol2x = x2 + nx * outerHalf, ol2y = y2 + ny * outerHalf;
+        double or2x = x2 - nx * outerHalf, or2y = y2 - ny * outerHalf;
+        batch.quad((float) ol1x, (float) ol1y, clear, (float) ol2x, (float) ol2y, clear,
+                (float) il2x, (float) il2y, color, (float) il1x, (float) il1y, color);
+        batch.quad((float) il1x, (float) il1y, color, (float) il2x, (float) il2y, color,
+                (float) ir2x, (float) ir2y, color, (float) ir1x, (float) ir1y, color);
+        batch.quad((float) ir1x, (float) ir1y, color, (float) ir2x, (float) ir2y, color,
+                (float) or2x, (float) or2y, clear, (float) or1x, (float) or1y, clear);
+        double minX = Math.min(x1, x2) - outerHalf - 2, minY = Math.min(y1, y2) - outerHalf - 2;
+        double maxX = Math.max(x1, x2) + outerHalf + 2, maxY = Math.max(y1, y2) + outerHalf + 2;
+        return submit(g, pose, batch, (float) minX, (float) minY, (float) (maxX - minX), (float) (maxY - minY));
+    }
+
+    private static float pxPerUnit(GuiGraphics g, Matrix3x2f pose) {
+        float sx = (float) Math.hypot(pose.m00(), pose.m01());
+        float sy = (float) Math.hypot(pose.m10(), pose.m11());
+        float s = Math.min(sx, sy);
+        if (s <= 1e-4f) return 0;
+        return s * Minecraft.getInstance().getWindow().getGuiScale();
+    }
+
+    /** Feathered fill for rotated, skewed or tiny poses; the edge gets one screen pixel of coverage falloff. */
+    private static boolean generalRoundRect(GuiGraphics g, int x, int y, int w, int h, int r, int color,
+                                            boolean roundTop, boolean roundBottom) {
+        Matrix3x2f pose = new Matrix3x2f(g.pose());
+        float px = pxPerUnit(g, pose);
+        if (px <= 0.001f) return false;
+        float f = 1f / px;
+        float radius = Math.max(0f, Math.min(r, Math.min(w, h) / 2f));
+        float[] radii = {roundTop ? radius : 0f, roundTop ? radius : 0f,
+                roundBottom ? radius : 0f, roundBottom ? radius : 0f};
+        int[] steps = steps(radii, px);
+        List<Pt> inner = outline(x, y, w, h, radii, steps);
+        float[] outerRadii = {radii[0] + f, radii[1] + f, radii[2] + f, radii[3] + f};
+        List<Pt> outer = outline(x - f, y - f, w + 2f, h + 2f, outerRadii, steps);
+        int clear = Colors.withAlpha(color, 0);
+        double cx = x + w / 2.0, cy = y + h / 2.0;
+        Batch batch = new Batch();
+        int n = inner.size();
+        for (int i = 0; i < n; i++) {
+            Pt a = inner.get(i), b = inner.get((i + 1) % n);
+            Pt oa = outer.get(i), ob = outer.get((i + 1) % n);
+            // interior fan: one triangle (as a quad with a repeated corner) per outline edge
+            batch.quad((float) cx, (float) cy, color, a.x, a.y, color, b.x, b.y, color, b.x, b.y, color);
+            batch.quad(a.x, a.y, color, oa.x, oa.y, clear, ob.x, ob.y, clear, b.x, b.y, color);
+        }
+        return submit(g, pose, batch, x - f - 1, y - f - 1, w + 2f + 2, h + 2f + 2);
+    }
+
+    /** Feathered rounded outline for rotated, skewed or tiny poses. */
+    private static boolean generalRoundBorder(GuiGraphics g, int x, int y, int w, int h, int r, int color) {
+        Matrix3x2f pose = new Matrix3x2f(g.pose());
+        float px = pxPerUnit(g, pose);
+        if (px <= 0.001f) return false;
+        float f = 1f / px;
+        float limit = Math.min(w, h) / 2f;
+        float radius = Math.max(0f, Math.min(r, limit));
+        float thickness = Math.min(Math.max(1f / px, 1f), limit * 0.9f);
+        float ir = Math.max(0f, radius - thickness);
+        float iw = w - 2f * thickness, ih = h - 2f * thickness;
+        if (iw <= 0f || ih <= 0f) return generalRoundRect(g, x, y, w, h, r, color, true, true);
+        float[] radii = {radius, radius, radius, radius};
+        int[] steps = steps(radii, px);
+        List<Pt> outerEdge = outline(x, y, w, h, radii, steps);
+        List<Pt> innerEdge = outline(x + thickness, y + thickness, iw, ih,
+                new float[]{ir, ir, ir, ir}, steps);
+        List<Pt> outerFeather = outline(x - f, y - f, w + 2f, h + 2f,
+                new float[]{radius + f, radius + f, radius + f, radius + f}, steps);
+        List<Pt> innerFeather = outline(x + thickness - f, y + thickness - f,
+                iw + 2f, ih + 2f, new float[]{ir + f, ir + f, ir + f, ir + f}, steps);
+        int clear = Colors.withAlpha(color, 0);
+        Batch batch = new Batch();
+        int n = outerEdge.size();
+        for (int i = 0; i < n; i++) {
+            int j = (i + 1) % n;
+            Pt oe1 = outerEdge.get(i), oe2 = outerEdge.get(j);
+            Pt ie1 = innerEdge.get(i), ie2 = innerEdge.get(j);
+            Pt of1 = outerFeather.get(i), of2 = outerFeather.get(j);
+            Pt if1 = innerFeather.get(i), if2 = innerFeather.get(j);
+            batch.quad(of1.x, of1.y, clear, of2.x, of2.y, clear, oe2.x, oe2.y, color, oe1.x, oe1.y, color);
+            batch.quad(oe1.x, oe1.y, color, oe2.x, oe2.y, color, ie2.x, ie2.y, color, ie1.x, ie1.y, color);
+            batch.quad(ie1.x, ie1.y, color, ie2.x, ie2.y, color, if2.x, if2.y, clear, if1.x, if1.y, clear);
+        }
+        return submit(g, pose, batch, x - f - 1, y - f - 1, w + 2f + 2, h + 2f + 2);
+    }
+
+    private record Pt(float x, float y) {
+    }
+
+    private static int[] steps(float[] radii, float px) {
+        int[] out = new int[4];
+        for (int i = 0; i < 4; i++) {
+            double rpx = radii[i] * px;
+            out[i] = radii[i] <= 0.01f ? 1 : Math.max(4, Math.min(24, (int) Math.ceil(Math.sqrt(rpx * 4))));
+        }
+        return out;
+    }
+
+    /** Clockwise rounded-rectangle outline in local GUI units; corner order TL, TR, BR, BL. */
+    private static List<Pt> outline(float x, float y, float w, float h, float[] radii, int[] steps) {
+        List<Pt> pts = new ArrayList<>();
+        float[] cx = {x + radii[0], x + w - radii[1], x + w - radii[2], x + radii[3]};
+        float[] cy = {y + radii[0], y + radii[1], y + h - radii[2], y + h - radii[3]};
+        double[] start = {Math.PI, Math.PI * 1.5, 0, Math.PI * 0.5};
+        for (int c = 0; c < 4; c++) {
+            int n = steps[c];
+            for (int k = 0; k <= n; k++) {
+                double a = start[c] + (Math.PI * 0.5) * k / n;
+                pts.add(new Pt((float) (cx[c] + radii[c] * Math.cos(a)),
+                        (float) (cy[c] + radii[c] * Math.sin(a))));
+            }
+        }
+        return pts;
+    }
+
+    private static boolean submit(GuiGraphics g, Matrix3x2f pose, Batch batch, float x, float y, float w, float h) {
+        if (batch.vertices == 0) return false;
+        ScreenRectangle bounds = new ScreenRectangle(Math.round(x) - 1, Math.round(y) - 1, Math.round(w) + 2,
+                Math.round(h) + 2).transformMaxBounds(pose);
+        ScreenRectangle scissor = g.scissorStack.peek();
+        if (scissor != null) bounds = scissor.intersection(bounds);
+        if (bounds == null) return false;
+        g.guiRenderState.submitGuiElement(new Mesh(pose, batch.xy, batch.colors, batch.vertices, scissor, bounds));
+        return true;
+    }
+
+    /** Quads collected in local GUI units for one batched mesh. */
+    private static final class Batch {
+        float[] xy = new float[64];
+        int[] colors = new int[32];
+        int vertices;
+
+        void quad(float x0, float y0, int c0, float x1, float y1, int c1, float x2, float y2, int c2,
+                  float x3, float y3, int c3) {
+            vertex(x0, y0, c0);
+            vertex(x1, y1, c1);
+            vertex(x2, y2, c2);
+            vertex(x3, y3, c3);
+        }
+
+        private void vertex(float x, float y, int color) {
+            int i = vertices++;
+            if (i * 2 + 2 > xy.length) xy = java.util.Arrays.copyOf(xy, xy.length * 2);
+            if (i + 1 > colors.length) colors = java.util.Arrays.copyOf(colors, colors.length * 2);
+            xy[i * 2] = x;
+            xy[i * 2 + 1] = y;
+            colors[i] = color;
+        }
     }
 
     /** One shape's quads, collected per draw call so the GUI batches them like any other element. */

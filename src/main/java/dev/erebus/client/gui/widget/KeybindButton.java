@@ -2,8 +2,10 @@ package dev.erebus.client.gui.widget;
 
 import com.mojang.blaze3d.platform.cursor.CursorTypes;
 import dev.erebus.client.gui.Ui;
+import dev.erebus.client.input.KeyGuard;
 import dev.erebus.client.setting.KeybindSetting;
 import dev.erebus.client.util.Colors;
+import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.function.IntConsumer;
@@ -51,11 +53,21 @@ public final class KeybindButton extends Widget {
         } else if (key == GLFW.GLFW_KEY_BACKSPACE || key == GLFW.GLFW_KEY_DELETE) {
             setter.accept(KeybindSetting.NONE);
             ui.focus(null);
+        } else if (!KeyGuard.canBind(key, boundKey(ui, true), boundKey(ui, false))) {
+            // an unknown Fn or media key (its -1 code would clear the bind), or a game debug key (a bind that would
+            // never fire): keep listening
         } else {
             setter.accept(key);
             ui.focus(null);
         }
         ui.swallowNextChar();
         return true;
+    }
+
+    /** The key the game's debug modifier ({@code modifier}) or debug overlay ({@code !modifier}) is bound to now. */
+    private static int boundKey(Ui ui, boolean modifier) {
+        if (ui.mc == null || ui.mc.options == null) return KeybindSetting.NONE;
+        var mapping = modifier ? ui.mc.options.keyDebugModifier : ui.mc.options.keyDebugOverlay;
+        return mapping == null ? KeybindSetting.NONE : KeyBindingHelper.getBoundKeyOf(mapping).getValue();
     }
 }

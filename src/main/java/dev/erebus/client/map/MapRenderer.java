@@ -304,16 +304,14 @@ public final class MapRenderer {
         Text.draw(g, letter, px - Text.width(letter, true) / 2, py - 4, color, true, false);
     }
 
+    /** A smooth diamond marker, drawn through the feathered rotated-shape path. */
     private static void diamond(GuiGraphics g, float sx, float sy, int r, int color) {
-        int px = Math.round(sx), py = Math.round(sy);
-        for (int i = -r - 1; i <= r + 1; i++) {
-            int half = r + 1 - Math.abs(i);
-            g.fill(px - half - 1, py + i, px + half + 1, py + i + 1, 0xA0000000);
-        }
-        for (int i = -r; i <= r; i++) {
-            int half = r - Math.abs(i);
-            g.fill(px - half - 1, py + i, px + half + 1, py + i + 1, color);
-        }
+        g.pose().pushMatrix();
+        g.pose().translate(sx, sy);
+        g.pose().rotate((float) (Math.PI / 4));
+        Render2D.roundRect(g, -r - 1, -r - 1, (r + 1) * 2, (r + 1) * 2, 1, 0xA0000000);
+        Render2D.roundRect(g, -r, -r, r * 2, r * 2, 1, color);
+        g.pose().popMatrix();
     }
 
     private static void ring(GuiGraphics g, float sx, float sy, int r, int color) {
@@ -323,21 +321,18 @@ public final class MapRenderer {
         Render2D.roundRectBorder(g, px - r + 1, py - r + 1, r * 2 - 2, r * 2 - 2, r - 1, color);
     }
 
-    /** Your position: a white arrow pointing where you look. */
+    /** Your position: a smooth white navigation arrow pointing where you look, with a dark halo. */
     private static void arrow(GuiGraphics g, float sx, float sy, float degrees) {
         g.pose().pushMatrix();
         g.pose().translate(sx, sy);
         g.pose().rotate((float) Math.toRadians(degrees));
-        int[][] rows = {{-5, 0}, {-4, 1}, {-3, 1}, {-2, 2}, {-1, 2}, {0, 3}, {1, 3}, {2, 4}, {3, 4}};
-        for (int[] r : rows) g.fill(-r[1] - 1, r[0] - 1, r[1] + 1, r[0] + 1, 0xFF000000);
-        for (int[] r : rows) {
-            if (r[0] >= 2) { // notch at the back
-                g.fill(-r[1], r[0], -1, r[0] + 1, 0xFFFFFFFF);
-                g.fill(1, r[0], r[1], r[0] + 1, 0xFFFFFFFF);
-            } else {
-                g.fill(-r[1], r[0], r[1] + (r[1] == 0 ? 1 : 0), r[0] + 1, 0xFFFFFFFF);
-            }
-        }
+        // chevron head plus a short tail; dark wider strokes first so the white core stays crisp
+        Render2D.line(g, 0, -6, -5, 5, 0xFF000000, 4.0);
+        Render2D.line(g, 0, -6, 5, 5, 0xFF000000, 4.0);
+        Render2D.line(g, 0, 4, 0, -5, 0xFF000000, 3.6);
+        Render2D.line(g, 0, -6, -5, 5, 0xFFFFFFFF, 2.0);
+        Render2D.line(g, 0, -6, 5, 5, 0xFFFFFFFF, 2.0);
+        Render2D.line(g, 0, 4, 0, -5, 0xFFFFFFFF, 1.6);
         g.pose().popMatrix();
     }
 

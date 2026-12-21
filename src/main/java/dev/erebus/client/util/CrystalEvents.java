@@ -1,6 +1,8 @@
 package dev.erebus.client.util;
 
 import it.unimi.dsi.fastutil.ints.IntList;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 
@@ -34,6 +36,9 @@ public final class CrystalEvents {
 
         /** The server moved the player (a teleport or a setback). */
         void teleported();
+
+        /** The player took Thorns damage from {@code wearer}'s armour. */
+        void thorns(Entity wearer);
     }
 
     /** The one listener, set by Crystal Aura when it is created. */
@@ -65,5 +70,12 @@ public final class CrystalEvents {
     public static void teleported() {
         Sink s = sink;
         if (s != null) s.teleported();
+    }
+
+    /** A damage packet for the local player: a Thorns hit tells the sink whose armour carries Thorns. */
+    public static void damaged(DamageSource source) {
+        if (source == null || !source.is(DamageTypes.THORNS)) return;
+        Sink s = sink;
+        if (s != null) s.thorns(source.getEntity());
     }
 }

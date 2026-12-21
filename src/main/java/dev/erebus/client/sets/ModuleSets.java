@@ -151,7 +151,7 @@ public final class ModuleSets {
 
     /** A key press in the world (no screen open): the cycle key, or a set's own key. */
     public static void onKey(int key) {
-        if (key == KeybindSetting.NONE) return;
+        if (!KeybindSetting.isBindable(key)) return;
         if (CYCLE_KEY.get() == key) {
             cycle();
             return;
@@ -343,7 +343,10 @@ public final class ModuleSets {
                         if (mat != null) s.materials.add(mat);
                     }
                 }
-                if (j.has("key") && j.get("key").isJsonPrimitive() && j.get("key").getAsJsonPrimitive().isNumber()) s.key = j.get("key").getAsInt();
+                if (j.has("key") && j.get("key").isJsonPrimitive() && j.get("key").getAsJsonPrimitive().isNumber()) {
+                    int key = j.get("key").getAsInt();
+                    s.key = KeybindSetting.isBindable(key) ? key : KeybindSetting.NONE;
+                }
                 String preset = str(j, "preset");
                 s.preset = SetPresets.byId(preset) != null ? preset : null;
                 SETS.add(s);

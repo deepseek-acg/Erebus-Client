@@ -190,6 +190,37 @@ class PlayerSkillTest {
         assertTrue(m.player("Sam").sprintDistance > 9);
     }
 
+    @Test
+    void expandedHabitsKeepEveryKnownHabit() {
+        IntelModel m = match("Blue");
+        m.listed("Sam", "Blue", T0);
+        m.seeBed("Blue", new BlockPos(5, 70, 5), new BedDefence.Layers(
+                java.util.List.of(Map.of("minecraft:white_wool", 8)), java.util.List.of(0)), T0);
+        Seen full = new Seen("", "", "minecraft:diamond_leggings", "minecraft:diamond_boots",
+                "minecraft:diamond_sword", "minecraft:fire_charge", Map.of("minecraft:sharpness", 1),
+                Map.of("minecraft:protection", 1), true);
+        Gear diamond = GearReader.read(full, null);
+        for (int i = 0; i < 6; i++) {
+            m.seePlayer("Sam", "Blue", full, diamond, new Vec3(6 + i * 0.2, 70, 6), 20f,
+                    T0 + 1000 + i * 500L);
+        }
+        walk(m, "Sam", T0 + 5000, 5.2, 8, true, false);
+        for (int i = 0; i < 8; i++) m.apply(new Event.Pickup("Sam", "1 Emerald"), T0 + 10_000 + i * 100L);
+        for (int i = 0; i < 4; i++) m.apply(new Event.Upgrade("Sam", "Wool"), T0 + 11_000 + i * 100L);
+        m.apply(new Event.BedBroken("Red", "Sam"), T0 + 12_000);
+        m.apply(new Event.BedBroken("Yellow", "Sam"), T0 + 13_000);
+        m.apply(new Event.Kill("Enemy1", "Sam", "fireball", false), T0 + 14_000);
+        m.apply(new Event.Kill("Enemy2", "Sam", "knock", false), T0 + 15_000);
+        m.apply(new Event.Kill("Enemy3", "Sam", "shot", false), T0 + 16_000);
+        m.apply(new Event.Kill("Sam", null, "void", false), T0 + 17_000);
+        m.apply(new Event.Kill("Sam", null, "void", false), T0 + 18_000);
+        Assessment s = PlayerSkill.assess(m.player("Sam"), T0 + 20_000);
+        assertTrue(s.habits().size() >= 8, s.habits().toString());
+        assertTrue(hasHabit(s, "Falls to void"), s.habits().toString());
+        assertTrue(hasHabit(s, "Invisible"), s.habits().toString());
+        assertTrue(hasHabit(s, "Well geared"), s.habits().toString());
+    }
+
     private static boolean hasHabit(Assessment s, String habit) {
         Predicate<String> match = h -> h.equals(habit);
         return s.habits().stream().anyMatch(match);

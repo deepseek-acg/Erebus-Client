@@ -96,6 +96,19 @@ class GhostTrackerTest {
         assertTrue(g.phantoms(120).isEmpty(), "no phantom box on a base that works");
     }
 
+    /** At ping, a place can stay in flight past the smoothed timeout: the old ghost on that base must keep waiting. */
+    @Test
+    void overdueGhostOnTheBaseBeingReplacedWaitsForThePlace() {
+        GhostTracker.Pending p = new GhostTracker.Pending(1, UUID.randomUUID(), POS, BASE, 100, false);
+        assertTrue(GhostTracker.waitsForPlace(p, BASE, true));
+        assertFalse(GhostTracker.waitsForPlace(p, BASE, false), "no place in flight: normal expiry");
+        assertFalse(GhostTracker.waitsForPlace(p, BASE.east(2), true), "another base: normal expiry");
+        assertFalse(GhostTracker.waitsForPlace(p, null, true));
+        assertFalse(GhostTracker.waitsForPlace(null, BASE, true));
+        // the base is compared by position, not by instance
+        assertTrue(GhostTracker.waitsForPlace(p, new BlockPos(10, 64, 10), true));
+    }
+
     @Test
     void resolvedAndClear() {
         GhostTracker g = new GhostTracker();

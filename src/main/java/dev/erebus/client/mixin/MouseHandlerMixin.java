@@ -99,8 +99,13 @@ public abstract class MouseHandlerMixin {
             MouseSim.stop();
             return;
         }
-        double[] d = MouseSim.frameDelta();
+        boolean held = MouseSim.holdingCamera();
+        // the player's own counts for this frame go in too, unless the camera is held and they are being discarded:
+        // the synthetic step is measured after them so the two never overshoot each other
+        double[] d = MouseSim.frameDelta(held ? 0 : accumulatedDX, held ? 0 : accumulatedDY);
         if (d == null) return;
+        // check again: if the held turn stopped inside frameDelta (arrival, stale turn), this frame's own movement
+        // was not counted in the step and belongs to the player again instead of being dropped
         if (MouseSim.holdingCamera()) { // the player's own movement would fight the turn
             accumulatedDX = 0;
             accumulatedDY = 0;

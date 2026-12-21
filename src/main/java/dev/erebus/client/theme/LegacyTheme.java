@@ -38,7 +38,7 @@ public final class LegacyTheme {
         t.blur = false;
         t.panelOpacity = 1f;
         t.textShadow = true;                        // the drop shadow every old client's text had
-        t.backdrop = MenuBackdrop.NONE;             // the side draws its own grid and scanlines
+        t.backdrop = MenuBackdrop.NONE;             // the side draws its own grid and soft vignette
         // Theme's constructor applies a preset, which sets the global animation switch: put the player's own back
         t.setAnimations(Erebus.theme().animations);
         t.setModified(false);

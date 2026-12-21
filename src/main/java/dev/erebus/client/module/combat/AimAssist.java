@@ -46,9 +46,9 @@ import java.util.Set;
  *
  * <p>How hard it pulls: a base speed, plus a variable part that grows with how far the target is from your
  * crosshair, never more than the cap, eased in over a moment when it picks someone, and softened once the crosshair
- * is on them. Two Gaussian processes keep it from looking mechanical: the speed wanders around its value (spread and
- * smoothness adjustable), and the point it aims at drifts around inside the hitbox. The pull itself is
- * {@link AimPull}, which Silent Aura turns with too.
+ * is on them. Hand-like variation keeps it from looking mechanical: the speed drifts slowly with focus and comes in
+ * short effort bursts, and the point it aims at sways on posture with small quick corrections inside the hitbox
+ * (spread and smoothness adjustable). The pull itself is {@link AimPull}, which Silent Aura turns with too.
  */
 public final class AimAssist extends Module {
     private static AimAssist instance;

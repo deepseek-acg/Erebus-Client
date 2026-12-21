@@ -20,6 +20,13 @@ public final class ItemCatalog {
 
     private static final Pattern LEADING = Pattern.compile("^\\s*(\\d{1,4})\\s*[x×]?\\s+(.+)$");
     private static final Pattern TRAILING = Pattern.compile("^(.+?)\\s*[x×]\\s*(\\d{1,4})\\s*$");
+    private static final String[] TEAM_UPGRADES = {"sharpened", "reinforced", "trap", "heal pool", "dragon", "forge",
+            "miner", "alarm", "counter", "blindness", "mining fatigue"};
+    /** Standard BedWars shop pack sizes for blocks sold without a count in chat; a best guess, never a hard fact. */
+    private static final Map<String, Integer> PACKS = Map.ofEntries(
+            Map.entry("wool", 16), Map.entry("white wool", 16), Map.entry("wood", 16),
+            Map.entry("planks", 16), Map.entry("oak planks", 16), Map.entry("hardened clay", 16),
+            Map.entry("terracotta", 16), Map.entry("end stone", 12), Map.entry("obsidian", 4));
     private static final Map<String, String> ICONS = Map.ofEntries(
             Map.entry("iron", "iron_ingot"), Map.entry("gold", "gold_ingot"),
             Map.entry("emerald", "emerald"), Map.entry("diamond", "diamond"),
@@ -143,6 +150,29 @@ public final class ItemCatalog {
         String slug = low.replaceAll("[^a-z0-9]+", "_").replaceAll("^_+|_+$", "");
         if (slug.isEmpty()) return "";
         return "minecraft:" + slug;
+    }
+
+    /**
+     * How many units one bought item gives for the inventory guess: an explicit chat count wins, otherwise standard
+     * BedWars block packs give their usual size and everything else gives one. Server shops can differ, so the
+     * dossier labels this as an estimate.
+     */
+    public static int purchaseUnits(String raw) {
+        Parsed parsed = parse(raw);
+        if (parsed.name().isEmpty()) return parsed.count();
+        if (raw != null && raw.matches(".*\\d.*")) return parsed.count();
+        Integer pack = PACKS.get(parsed.name().toLowerCase(Locale.ROOT));
+        return pack == null ? 1 : pack;
+    }
+
+    /** Whether a purchase names a team upgrade rather than an item a player carries. */
+    public static boolean isTeamUpgrade(String name) {
+        if (name == null) return false;
+        String low = name.toLowerCase(Locale.ROOT);
+        for (String word : TEAM_UPGRADES) {
+            if (low.contains(word)) return true;
+        }
+        return false;
     }
 
     /** A readable name from a lower-case label such as "iron pickaxe" or "fire charge". */

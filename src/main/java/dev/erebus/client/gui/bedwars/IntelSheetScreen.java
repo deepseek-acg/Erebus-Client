@@ -21,7 +21,6 @@ import static dev.erebus.client.gui.bedwars.IntelGraphics.alpha;
 import static dev.erebus.client.gui.bedwars.IntelGraphics.armourIcon;
 import static dev.erebus.client.gui.bedwars.IntelGraphics.bar;
 import static dev.erebus.client.gui.bedwars.IntelGraphics.item;
-import static dev.erebus.client.gui.bedwars.IntelGraphics.itemScaled;
 import static dev.erebus.client.gui.bedwars.IntelGraphics.lifeColor;
 import static dev.erebus.client.gui.bedwars.IntelGraphics.lifeText;
 import static dev.erebus.client.gui.bedwars.IntelGraphics.panel;
@@ -37,6 +36,7 @@ import dev.erebus.client.gui.widget.ScrollPanel;
 import dev.erebus.client.gui.widget.Widget;
 import dev.erebus.client.module.combat.FireballDeflect;
 import dev.erebus.client.module.misc.BedwarsIntel;
+import dev.erebus.client.module.misc.bedwars.BedDefence;
 import dev.erebus.client.module.misc.bedwars.BedwarsTexts;
 import dev.erebus.client.module.misc.bedwars.GearReader;
 import dev.erebus.client.module.misc.bedwars.IntelModel;
@@ -64,6 +64,7 @@ import java.util.Map;
 import java.util.Set;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
@@ -74,8 +75,10 @@ import org.lwjgl.glfw.GLFW;
  * centre, showing beds, diamond and emerald generators, every player in view and yourself; the right column holds a
  * threat readout and a live roster of every team and player, and a dossier opens for the selected player. The bottom
  * of the map carries the live event feed. Clicking a player on the map or in the roster shows everything observed of
- * them: gear, held items, purchases, pickups, kills and where they were last seen. The board closes on I or Esc, and
- * by itself when Fireball Deflect or Anti Void needs the camera or the collector is turned off.
+ * them: gear, held items, purchases, pickups, kills and where they were last seen; the dossier can expand to a
+ * full-screen view with every known habit and the entire known inventory. Clicking a bed on the map or a team's bed
+ * badge in the roster shows its full measured defence layer by layer. The board closes on I, on Esc after any open
+ * detail closes, and by itself when Fireball Deflect or Anti Void needs the camera or the collector is turned off.
  */
 public final class IntelSheetScreen extends UiScreen {
     private static final int HEADER = 42;
@@ -83,7 +86,7 @@ public final class IntelSheetScreen extends UiScreen {
     private static final int MARGIN = 8;
     private static final int GAP = 8;
     private static final int ROW_H = 34;
-    private static final int INV_ROW = 14;
+    private static final int INV_ROW = 18;
 
     private int mapX, mapY, mapW, mapH, mapViewH, feedH;
     private int sideX, sideY, sideW, sideH, summaryH, rosterY, rosterH;
@@ -92,16 +95,29 @@ public final class IntelSheetScreen extends UiScreen {
     private RosterView roster;
     private String selectedPlayer;
     private String selectedTeam;
+    private String selectedBed;
+    private boolean dossierExpanded;
     private final Set<String> collapsedTeams = new HashSet<>();
     private int[] dossierRect;
     private int[] dossierCloseRect;
     private int[] dossierTeamRect;
+    private int[] dossierExpandRect;
     private int dossierScroll;
     private int dossierMaxScroll;
+    private int dossierExpandedScroll;
+    private int dossierExpandedMaxScroll;
+    private int[] expandedRect;
+    private int[] expandedCloseRect;
+    private int[] expandedCollapseRect;
+    private int[] expandedTeamRect;
     private int[] teamOverlayRect;
     private int[] teamCloseRect;
     private int teamScroll;
     private int teamMaxScroll;
+    private int[] bedOverlayRect;
+    private int[] bedCloseRect;
+    private int bedScroll;
+    private int bedMaxScroll;
     private final Map<String, int[]> teamMemberRects = new LinkedHashMap<>();
     private List<ThreatRules.Score> frameScores = List.of();
     private String detailCacheKey;
@@ -119,11 +135,18 @@ public final class IntelSheetScreen extends UiScreen {
         return selectedPlayer;
     }
 
+    String selectedBed() {
+        return selectedBed;
+    }
+
     void selectPlayer(String name) {
         if (name == null) return;
         selectedPlayer = name;
         selectedTeam = null;
+        selectedBed = null;
+        dossierExpanded = false;
         dossierScroll = 0;
+        dossierExpandedScroll = 0;
         teamScroll = 0;
     }
 
@@ -131,20 +154,39 @@ public final class IntelSheetScreen extends UiScreen {
         if (name == null) return;
         selectedTeam = name;
         selectedPlayer = null;
+        selectedBed = null;
+        dossierExpanded = false;
         dossierScroll = 0;
+        dossierExpandedScroll = 0;
         teamScroll = 0;
     }
 
-    /** Whether a player dossier or team review covers the map. */
+    void selectBed(String name) {
+        if (name == null) return;
+        selectedBed = name;
+        selectedPlayer = null;
+        selectedTeam = null;
+        dossierExpanded = false;
+        dossierScroll = 0;
+        dossierExpandedScroll = 0;
+        teamScroll = 0;
+        bedScroll = 0;
+    }
+
+    /** Whether a player dossier, full-screen player view, team review or bed defence covers the map. */
     boolean detailOpen() {
-        return selectedPlayer != null || selectedTeam != null;
+        return selectedPlayer != null || selectedTeam != null || selectedBed != null;
     }
 
     private void closeDetail() {
         selectedPlayer = null;
         selectedTeam = null;
+        selectedBed = null;
+        dossierExpanded = false;
         dossierScroll = 0;
+        dossierExpandedScroll = 0;
         teamScroll = 0;
+        bedScroll = 0;
     }
 
     @Override
@@ -177,7 +219,7 @@ public final class IntelSheetScreen extends UiScreen {
         mapW = Math.max(100, sideX - GAP - mapX);
         feedH = Math.min(66, Math.max(34, mapH / 5));
         mapViewH = Math.max(40, mapH - feedH);
-        summaryH = sideH >= 430 ? 150 : sideH >= 330 ? 124 : sideH >= 280 ? 114 : sideH >= 220 ? 100 : 78;
+        summaryH = sideH >= 430 ? 150 : sideH >= 330 ? 128 : sideH >= 280 ? 118 : sideH >= 220 ? 108 : 96;
         rosterY = sideY + summaryH + 6;
         rosterH = Math.max(20, sideH - summaryH - 6);
 
@@ -280,7 +322,9 @@ public final class IntelSheetScreen extends UiScreen {
         int y = height - FOOTER;
         ui.rect(0, y, width, FOOTER, 0xF2070B12);
         ui.g.fill(0, y, width, y + 1, BORDER_SOFT);
-        String hints = "I / Esc close  ·  Drag pan  ·  Scroll zoom  ·  Click a team or player to review  ·  "
+        String hints = dossierExpanded && selectedPlayer != null
+                ? "Esc back  ·  I close board  ·  Scroll for full player data"
+                : "I / Esc close  ·  Drag pan  ·  Scroll zoom  ·  Click a team, player or bed  ·  "
                 + "F fit  ·  + / - zoom";
         ui.text(ui.ellipsize(hints, width - 20), 10, y + 6, MUTED);
     }
@@ -297,17 +341,17 @@ public final class IntelSheetScreen extends UiScreen {
         int pad = 10;
         int x = sideX + pad;
         int right = sideX + sideW - pad;
-        int y = sideY + 8;
+        int y = sideY + 6;
         ui.textBold("Threat readout", x, y, TEXT);
         if (model == null) {
             ui.text("Bedwars Intel is off", x, y + 18, MUTED);
             return;
         }
         if (model.teams().isEmpty()) {
-            ui.text("No teams seen yet", x, y + 20, TEXT);
+            ui.text("No teams seen yet", x, y + 18, TEXT);
             List<String> lines = ui.wrap("Team lines from the sidebar fill the readout, the roster and the map.",
                     sideW - pad * 2);
-            int ly = y + 32;
+            int ly = y + 30;
             for (String line : lines) {
                 if (ly + 9 > sideY + summaryH - 6) break;
                 ui.text(line, x, ly, MUTED);
@@ -323,26 +367,27 @@ public final class IntelSheetScreen extends UiScreen {
             if (st != null && st.yours) continue;
             if (biggest == null || s.threat() > biggest.threat()) biggest = s;
         }
-        int y2 = y + 15;
-        if (biggest != null && biggest.threat() > 0) {
+        int y2 = y + 13;
+        if (biggest != null) {
             int color = scoreColor(biggest.threat());
             ui.text("Biggest threat", x, y2, MUTED);
             String score = String.format(Locale.ROOT, "%.2f", biggest.threat());
             ui.textRight(score, right, y2, color);
-            ui.textBold(ui.ellipsize(biggest.team(), sideW - pad * 2 - ui.width(score) - 8), x, y2 + 10,
+            String read = Math.round(biggest.confidence() * 100) + "% read";
+            ui.textBold(ui.ellipsize(biggest.team(), sideW - pad * 2 - ui.width(read) - 8), x, y2 + 10,
                     teamColorOf(model, biggest.team()));
+            ui.textRight(read, right, y2 + 10, FAINT);
             bar(ui, x, y2 + 21, sideW - pad * 2, 4, biggest.threat(), color);
-            ui.text("confidence " + Math.round(biggest.confidence() * 100) + "%", x, y2 + 28, FAINT);
         } else {
-            ui.text("No enemy threat read yet", x, y2, MUTED);
-            ui.text("More sightings raise confidence.", x, y2 + 12, FAINT);
+            ui.text("No enemy teams listed yet", x, y2, MUTED);
+            ui.text("Team lines and tab list names fill this readout.", x, y2 + 12, FAINT);
         }
-        int sepY = sideY + 63;
+        int sepY = sideY + 50;
         ui.g.fill(x, sepY, right, sepY + 1, BORDER_SOFT);
         List<ThreatRules.Suggestion> suggestions = ThreatRules.suggest(scores, yours, model, now);
-        int base = sepY + 5;
+        int base = sepY + 4;
         int room = sideY + summaryH - base - 4;
-        int count = room >= 24 ? Math.min(suggestions.size(), Math.max(1, room / 25)) : 0;
+        int count = room >= 20 ? Math.min(suggestions.size(), Math.max(1, room / 25)) : 0;
         for (int i = 0; i < count; i++) {
             ThreatRules.Suggestion s = suggestions.get(i);
             int color = suggestionColor(s.action());
@@ -375,6 +420,7 @@ public final class IntelSheetScreen extends UiScreen {
         if (action.startsWith("Rush")) return ACCENT;
         if (action.startsWith("Hunt")) return GOLD;
         if (action.startsWith("Upgrade")) return GOOD;
+        if (action.startsWith("Scout")) return ACCENT_2;
         return MUTED;
     }
 
@@ -434,8 +480,15 @@ public final class IntelSheetScreen extends UiScreen {
         dossierRect = null;
         dossierCloseRect = null;
         dossierTeamRect = null;
+        dossierExpandRect = null;
+        expandedRect = null;
+        expandedCloseRect = null;
+        expandedCollapseRect = null;
+        expandedTeamRect = null;
         teamOverlayRect = null;
         teamCloseRect = null;
+        bedOverlayRect = null;
+        bedCloseRect = null;
         teamMemberRects.clear();
         if (model != null && selectedTeam != null) {
             TeamIntel t = model.team(selectedTeam);
@@ -444,10 +497,19 @@ public final class IntelSheetScreen extends UiScreen {
             } else {
                 drawTeamReview(ui, model, t, mx, my, now);
             }
+        } else if (model != null && selectedBed != null) {
+            TeamIntel t = model.team(selectedBed);
+            if (t == null) {
+                selectedBed = null;
+            } else {
+                drawBedDefence(ui, t, mx, my, now);
+            }
         } else if (model != null && selectedPlayer != null) {
             PlayerIntel p = model.player(selectedPlayer);
             if (p == null) {
                 selectedPlayer = null;
+            } else if (dossierExpanded) {
+                drawPlayerFull(ui, model, p, mx, my, now);
             } else {
                 drawDossier(ui, model, p, mx, my, now);
             }
@@ -468,9 +530,9 @@ public final class IntelSheetScreen extends UiScreen {
         int w = ui.widthBold(h.title()) + 24;
         w = Math.max(w, ui.width(h.subtitle()) + 22);
         for (String l : lines) w = Math.max(w, ui.width(l) + 22);
-        if (h.playerName() != null) w = Math.max(w, ui.width("Click for dossier") + 22);
+        if (h.clickHint() != null) w = Math.max(w, ui.width(h.clickHint()) + 22);
         w = Math.min(280, Math.max(140, w));
-        int extra = h.playerName() != null ? 12 : 0;
+        int extra = h.clickHint() != null ? 12 : 0;
         int cardH = 10 + 11 + 11 + lines.size() * 11 + extra + 8;
         int x = mx + 14, y = my + 14;
         if (x + w > width - 6) x = mx - w - 10;
@@ -487,7 +549,7 @@ public final class IntelSheetScreen extends UiScreen {
             ui.text(line, x + 11, ly, MUTED);
             ly += 11;
         }
-        if (h.playerName() != null) ui.text("Click for dossier", x + 11, ly + 1, FAINT);
+        if (h.clickHint() != null) ui.text(h.clickHint(), x + 11, ly + 1, FAINT);
     }
 
     /** A small mutable y cursor for wrapped lists that draw into a clipped column. */
@@ -505,13 +567,7 @@ public final class IntelSheetScreen extends UiScreen {
         int h = Math.max(44, mapViewH - 16);
         int x = mapX + 10, y = mapY + mapViewH - h - 10;
         dossierRect = new int[]{x, y, w, h};
-        String cacheKey = "p:" + p.name;
-        if (!cacheKey.equals(detailCacheKey) || now - detailCacheAt > 200) {
-            detailSkill = PlayerSkill.assess(p, now);
-            detailInv = PlayerInventory.of(p, now);
-            detailCacheKey = cacheKey;
-            detailCacheAt = now;
-        }
+        refreshPlayerDetail(p, now);
         PlayerSkill.Assessment skill = detailSkill;
         PlayerInventory.Report inv = detailInv;
         Render2D.shadow(ui.g, x, y, w, h, 8, 5, 0x90000000);
@@ -529,20 +585,28 @@ public final class IntelSheetScreen extends UiScreen {
         if (closeHot) panel(ui, closeX, closeY, 16, 16, 5, alpha(TEXT, 0x1E), BORDER);
         ui.icon(Icon.CLOSE, closeX + 4, closeY + 4, 8, closeHot ? TEXT : MUTED);
         dossierTeamRect = null;
+        dossierExpandRect = null;
+        int actionRight = closeX - 6;
+        String expandLabel = "Expand";
+        int ew = ui.width(expandLabel) + 12;
+        int ex = actionRight - ew;
+        if (ex > nameX + 24) {
+            dossierExpandRect = new int[]{ex, y + 9, ew, 15};
+            drawActionButton(ui, ex, y + 9, ew, expandLabel, mx, my, "dossier-expand",
+                    "Open full-screen player data");
+            actionRight = ex - 5;
+        }
         if (p.team != null) {
             String label = "View team";
             int tw = ui.width(label) + 12;
-            int tx = closeX - 6 - tw;
-            if (tx > nameX + 56) {
+            int tx = actionRight - tw;
+            if (tx > nameX + 24) {
                 dossierTeamRect = new int[]{tx, y + 9, tw, 15};
-                boolean th = inside(mx, my, dossierTeamRect);
-                panel(ui, tx, y + 9, tw, 15, 7, th ? alpha(ACCENT, 0x30) : alpha(ACCENT, 0x14),
-                        alpha(ACCENT, th ? 0xA0 : 0x55));
-                ui.text(label, tx + 6, y + 13, ACCENT);
-                if (th) ui.tooltip("dossier-team", "Review " + p.team);
+                drawActionButton(ui, tx, y + 9, tw, label, mx, my, "dossier-team", "Review " + p.team);
             }
         }
-        int nameRight = dossierTeamRect != null ? dossierTeamRect[0] - 6 : closeX - 4;
+        int nameRight = dossierTeamRect != null ? dossierTeamRect[0] - 6
+                : dossierExpandRect != null ? dossierExpandRect[0] - 6 : closeX - 4;
         ui.textBold(ui.ellipsize(p.name, Math.max(20, nameRight - nameX)), nameX, y + 8, TEXT);
         String teamName = p.team == null ? "No team" : p.team;
         int tw = ui.text(ui.ellipsize(teamName, Math.max(20, nameRight - nameX)), nameX, y + 19, color);
@@ -561,7 +625,7 @@ public final class IntelSheetScreen extends UiScreen {
             ly += 14;
         }
         if (ly + 19 <= bodyBottom) {
-            drawEquipment(ui, p, leftX, ly, mx, my);
+                drawEquipment(ui, p, leftX, ly, mx, my, bodyTop, bodyBottom);
             ly += 23;
         }
         String gearLine = gearLine(p);
@@ -597,10 +661,18 @@ public final class IntelSheetScreen extends UiScreen {
         }
         if (ly + 12 <= bodyBottom) ly = sectionHeader(ui, "HABITS", leftX, ly + 1, leftW);
         if (ly + 9 <= bodyBottom) {
-            String habits = skill.habits().isEmpty() ? "No clear habits seen yet" : String.join(" · ", skill.habits());
+            List<String> allHabits = skill.habits();
+            boolean more = allHabits.size() > 3;
+            String habits = allHabits.isEmpty() ? "No clear habits seen yet"
+                    : String.join(" · ", more ? allHabits.subList(0, 3) : allHabits)
+                    + (more ? " · +" + (allHabits.size() - 3) + " more" : "");
             for (String line : ui.wrap(habits, leftW)) {
                 if (ly + 9 > bodyBottom) break;
-                ui.text(line, leftX, ly, skill.habits().isEmpty() ? FAINT : ACCENT);
+                ui.text(line, leftX, ly, allHabits.isEmpty() ? FAINT : ACCENT);
+                ly += 11;
+            }
+            if (more && ly + 9 <= bodyBottom) {
+                ui.text("Expand for all habits and inventory", leftX, ly, FAINT);
                 ly += 11;
             }
         }
@@ -625,11 +697,14 @@ public final class IntelSheetScreen extends UiScreen {
         if (twoCol) {
             panel(ui, rightX - 5, bodyTop - 4, rightW + 10, bodyH + 6, 6, 0x55060C14, BORDER_SOFT);
             int rx = rightX, ry = bodyTop;
-            ry = sectionHeader(ui, "KNOWN INVENTORY", rx, ry, rightW);
-            for (String line : ui.wrap("Resources: " + inv.resourceLine(), rightW)) {
-                if (ry + 9 > bodyBottom) break;
-                ui.text(line, rx, ry, inv.resourceLine().startsWith("No ") ? FAINT : DIAMOND);
-                ry += 11;
+            ry = sectionHeader(ui, "INVENTORY GUESS", rx, ry, rightW);
+            if (!hasResourceRows(inv)) {
+                for (String line : ui.wrap(resourceLead(inv), rightW)) {
+                    if (ry + 9 > bodyBottom) break;
+                    boolean faint = inv.lines().isEmpty() || inv.resourceLine().startsWith("No ");
+                    ui.text(line, rx, ry, faint ? FAINT : DIAMOND);
+                    ry += 11;
+                }
             }
             ry += 2;
             int listH = bodyBottom - ry;
@@ -638,35 +713,28 @@ public final class IntelSheetScreen extends UiScreen {
                 dossierMaxScroll = Math.max(0, lines.size() * INV_ROW - listH);
                 dossierScroll = Math.max(0, Math.min(dossierMaxScroll, dossierScroll));
                 ui.g.enableScissor(rx, ry, rx + rightW, ry + listH);
-                if (lines.isEmpty()) {
-                    ui.text("Nothing seen yet", rx, ry, FAINT);
-                } else {
-                    int base = ry - dossierScroll;
-                    for (int i = 0; i < lines.size(); i++) {
-                        int rowY = base + i * INV_ROW;
-                        if (rowY + INV_ROW < ry || rowY > ry + listH) continue;
-                        drawInventoryRow(ui, lines.get(i), rx, rowY, rightW);
-                    }
+                int base = ry - dossierScroll;
+                for (int i = 0; i < lines.size(); i++) {
+                    int rowY = base + i * INV_ROW;
+                    if (rowY + INV_ROW < ry || rowY > ry + listH) continue;
+                    drawInventoryRow(ui, lines.get(i), rx, rowY, rightW);
                 }
                 ui.g.disableScissor();
-                if (dossierMaxScroll > 0) {
-                    int trackH = listH - 4;
-                    int barH = Math.max(12, Math.round(trackH * (listH / (float) (listH + dossierMaxScroll))));
-                    int barY = ry + 2 + Math.round((trackH - barH)
-                            * (dossierScroll / (float) dossierMaxScroll));
-                    Render2D.roundRect(ui.g, rx + rightW - 3, barY, 3, barH, 1, alpha(TEXT, 0x40));
-                }
+                drawScrollbar(ui, rx + rightW - 3, ry, listH, dossierScroll, dossierMaxScroll,
+                        alpha(TEXT, 0x40));
             }
         } else {
             dossierMaxScroll = 0;
             dossierScroll = 0;
             if (ly + 24 <= bodyBottom) {
-                ly = sectionHeader(ui, "INVENTORY", leftX, ly + 2, leftW);
-                String resources = "Resources: " + inv.resourceLine();
-                for (String line : ui.wrap(resources, leftW)) {
-                    if (ly + 9 > bodyBottom) break;
-                    ui.text(line, leftX, ly, inv.resourceLine().startsWith("No ") ? FAINT : DIAMOND);
-                    ly += 11;
+                ly = sectionHeader(ui, "INVENTORY GUESS", leftX, ly + 2, leftW);
+                if (!hasResourceRows(inv)) {
+                    for (String line : ui.wrap(resourceLead(inv), leftW)) {
+                        if (ly + 9 > bodyBottom) break;
+                        ui.text(line, leftX, ly, inv.lines().isEmpty() || inv.resourceLine().startsWith("No ")
+                                ? FAINT : DIAMOND);
+                        ly += 11;
+                    }
                 }
                 List<PlayerInventory.Line> lines = inv.lines();
                 int shown = 0;
@@ -677,10 +745,344 @@ public final class IntelSheetScreen extends UiScreen {
                     ly += 11;
                     shown++;
                 }
-                if (lines.isEmpty()) ui.text("Nothing seen yet", leftX, ly, FAINT);
             }
         }
         if (closeHot) ui.tooltip("dossier-close", "Close dossier");
+    }
+
+    private void refreshPlayerDetail(PlayerIntel p, long now) {
+        String cacheKey = "p:" + p.name;
+        if (!cacheKey.equals(detailCacheKey) || now - detailCacheAt > 200) {
+            detailSkill = PlayerSkill.assess(p, now);
+            detailInv = PlayerInventory.of(p, now);
+            detailCacheKey = cacheKey;
+            detailCacheAt = now;
+        }
+    }
+
+    private void drawPlayerFull(Ui ui, IntelModel model, PlayerIntel p, int mx, int my, long now) {
+        int color = p.team != null ? teamColorOf(model, p.team) : TeamColors.UNKNOWN;
+        refreshPlayerDetail(p, now);
+        PlayerSkill.Assessment skill = detailSkill;
+        PlayerInventory.Report inv = detailInv;
+        int x = MARGIN, y = MARGIN;
+        int w = Math.max(1, width - MARGIN * 2);
+        int h = Math.max(1, height - MARGIN * 2);
+        expandedRect = new int[]{0, 0, width, height};
+        if (inside(mx, my, expandedRect)) ui.cursor(CursorTypes.ARROW);
+        ui.g.fill(0, 0, width, height, 0xFF060A11);
+        Render2D.shadow(ui.g, x, y, w, h, 8, 5, 0x90000000);
+        panel(ui, x, y, w, h, 8, 0xFA0B1421, alpha(color, 0xCC));
+        Render2D.roundRect(ui.g, x + 1, y + 8, 3, h - 16, 1, color);
+
+        int badgeY = y + 10;
+        Render2D.roundRect(ui.g, x + 12, badgeY, 26, 26, 7, alpha(color, 0x30));
+        Render2D.roundRectBorder(ui.g, x + 12, badgeY, 26, 26, 7, alpha(color, 0xAA));
+        String initial = TeamColors.initial(p.name);
+        ui.textBold(initial, x + 25 - ui.widthBold(initial) / 2, badgeY + 8, color);
+
+        int closeX = x + w - 26, closeY = y + 10;
+        expandedCloseRect = new int[]{closeX, closeY, 16, 16};
+        boolean closeHot = inside(mx, my, expandedCloseRect);
+        if (closeHot) {
+            ui.cursor(CursorTypes.POINTING_HAND);
+            panel(ui, closeX, closeY, 16, 16, 5, alpha(TEXT, 0x1E), BORDER);
+        }
+        ui.icon(Icon.CLOSE, closeX + 4, closeY + 4, 8, closeHot ? TEXT : MUTED);
+        expandedTeamRect = null;
+        int actionRight = closeX - 8;
+        if (p.team != null) {
+            String label = "View team";
+            int tw = ui.width(label) + 12;
+            int tx = actionRight - tw;
+            if (tx > x + 170) {
+                expandedTeamRect = new int[]{tx, y + 11, tw, 15};
+                drawActionButton(ui, tx, y + 11, tw, label, mx, my, "expanded-team",
+                        "Review " + p.team);
+                actionRight = tx - 6;
+            }
+        }
+        String collapse = "Collapse";
+        int cw = ui.width(collapse) + 12;
+        int cx = actionRight - cw;
+        expandedCollapseRect = new int[]{cx, y + 11, cw, 15};
+        drawActionButton(ui, cx, y + 11, cw, collapse, mx, my, "expanded-collapse",
+                "Back to compact dossier");
+
+        int nameX = x + 46;
+        int nameRight = expandedCollapseRect[0] - 8;
+        ui.textBold(ui.ellipsize(p.name, Math.max(20, nameRight - nameX)), nameX, y + 9, TEXT);
+        String sub = (p.team == null ? "No team" : p.team) + "  ·  " + lifeText(p) + "  ·  Skill "
+                + skill.overall() + "/100 " + skill.tier() + "  ·  "
+                + Math.round(skill.confidence() * 100) + "% read";
+        ui.text(ui.ellipsize(sub, Math.max(20, nameRight - nameX)), nameX, y + 22, color);
+        ui.g.fill(x + 12, y + 41, x + w - 12, y + 42, BORDER_SOFT);
+
+        int bodyTop = y + 48, bodyBottom = Math.max(bodyTop + 1, y + h - 24);
+        int bodyH = Math.max(1, bodyBottom - bodyTop);
+        int leftX = x + 16;
+        int bodyW = Math.max(40, w - 44);
+        boolean twoCol = bodyW >= 560 && bodyH >= 200;
+        int gap = 20;
+        int leftW = twoCol ? Math.max(260, Math.round((bodyW - gap) * 0.4f)) : bodyW;
+        int rightX = twoCol ? leftX + leftW + gap : leftX;
+        int rightW = twoCol ? bodyW - leftW - gap : bodyW;
+        if (twoCol) panel(ui, rightX - 8, bodyTop - 5, rightW + 16, bodyH + 10, 6, 0x55060C14, BORDER_SOFT);
+        int scroll = Math.max(0, Math.min(dossierExpandedMaxScroll, dossierExpandedScroll));
+        dossierExpandedScroll = scroll;
+        ui.g.enableScissor(leftX, bodyTop, leftX + bodyW, bodyBottom);
+        int contentTop = bodyTop - scroll;
+        int ly = contentTop;
+        drawHealthLine(ui, p, leftX, ly, leftW);
+        ly += 16;
+        drawEquipment(ui, p, leftX, ly, mx, my, bodyTop, bodyBottom);
+        ly += 25;
+        String gear = gearLine(p);
+        if (!gear.isEmpty()) {
+            for (String line : ui.wrap(gear, leftW)) {
+                ui.text(line, leftX, ly, TEXT);
+                ly += 11;
+            }
+        }
+        String carrying = carryingLine(p);
+        if (!carrying.isEmpty()) {
+            for (String line : ui.wrap(carrying, leftW)) {
+                ui.text(line, leftX, ly, MUTED);
+                ly += 11;
+            }
+        }
+        ly = sectionHeader(ui, "SKILL READ", leftX, ly + 3, leftW);
+        int sc = skillColor(skill.overall());
+        String score = String.valueOf(skill.overall());
+        ui.textBold(score, leftX, ly, sc);
+        int nw = ui.widthBold(score);
+        ui.text("/100", leftX + nw + 2, ly + 3, FAINT);
+        String tier = skill.tier() + " · " + Math.round(skill.confidence() * 100) + "% read";
+        ui.textRight(ui.ellipsize(tier, Math.max(30, leftW - nw - 34)), leftX + leftW, ly + 2, sc);
+        bar(ui, leftX, ly + 13, leftW, 4, skill.overall() / 100.0, sc);
+        ly += 21;
+        ly = drawSkillMetric(ui, "Gather", skill.gathering(), leftX, ly, leftW);
+        ly = drawSkillMetric(ui, "Fight", skill.fighting(), leftX, ly, leftW);
+        ly = drawSkillMetric(ui, "Bridge", skill.bridging(), leftX, ly, leftW);
+        ly = drawSkillMetric(ui, "Survive", skill.survival(), leftX, ly, leftW);
+        ly = drawSkillMetric(ui, "Gear", skill.gear(), leftX, ly, leftW);
+        if (!skill.bridgingText().isEmpty()) {
+            for (String line : ui.wrap("Bridge: " + skill.bridgingText(), leftW)) {
+                ui.text(line, leftX, ly, FAINT);
+                ly += 11;
+            }
+        }
+        ly = sectionHeader(ui, "KNOWN HABITS", leftX, ly + 2, leftW);
+        if (skill.habits().isEmpty()) {
+            ui.text("No clear habits seen yet", leftX, ly, FAINT);
+            ly += 12;
+        } else {
+            for (String line : ui.wrap(String.join("  ·  ", skill.habits()), leftW)) {
+                ui.text(line, leftX, ly, ACCENT);
+                ly += 11;
+            }
+        }
+        ly += 2;
+        ly = sectionHeader(ui, "EVIDENCE", leftX, ly, leftW);
+        if (skill.evidence().isEmpty()) {
+            ui.text("No evidence lines yet", leftX, ly, FAINT);
+            ly += 12;
+        } else {
+            for (String e : skill.evidence()) {
+                for (String line : ui.wrap("· " + e, leftW)) {
+                    ui.text(line, leftX, ly, MUTED);
+                    ly += 11;
+                }
+            }
+        }
+        ly += 2;
+        String stats = statsLine(p);
+        if (!stats.isEmpty()) {
+            for (String line : ui.wrap(stats, leftW)) {
+                ui.text(line, leftX, ly, TEXT);
+                ly += 11;
+            }
+        }
+        String place = placeLine(p, now);
+        if (!place.isEmpty()) {
+            for (String line : ui.wrap(place, leftW)) {
+                ui.text(line, leftX, ly, FAINT);
+                ly += 11;
+            }
+        }
+        int inventoryY;
+        if (twoCol) {
+            inventoryY = drawFullInventory(ui, inv, rightX, contentTop, rightW);
+        } else {
+            int sy = Math.max(ly, contentTop) + 6;
+            ui.g.fill(leftX, sy - 5, leftX + bodyW, sy - 4, BORDER_SOFT);
+            inventoryY = drawFullInventory(ui, inv, leftX, sy, bodyW);
+        }
+        ui.g.disableScissor();
+        int contentBottom = Math.max(ly, inventoryY) + scroll - bodyTop;
+        dossierExpandedMaxScroll = Math.max(0, contentBottom - bodyH + 6);
+        dossierExpandedScroll = Math.min(dossierExpandedScroll, dossierExpandedMaxScroll);
+        drawScrollbar(ui, x + w - 14, bodyTop, bodyH, scroll, dossierExpandedMaxScroll, alpha(TEXT, 0x55));
+        String hint = "Esc or Collapse: back to dossier  ·  Scroll: move through all player data";
+        ui.text(ui.ellipsize(hint, Math.max(20, w - 32)), x + 16, y + h - 15, FAINT);
+        if (closeHot) ui.tooltip("expanded-close", "Close dossier");
+    }
+
+    /** Draws every known-inventory row and returns the y just below the last row. */
+    private static int drawFullInventory(Ui ui, PlayerInventory.Report inv, int x, int y, int w) {
+        int cy = sectionHeader(ui, "INVENTORY GUESS (" + inv.lines().size() + ")", x, y, w);
+        if (!hasResourceRows(inv)) {
+            for (String line : ui.wrap(resourceLead(inv), w)) {
+                ui.text(line, x, cy, inv.lines().isEmpty() || inv.resourceLine().startsWith("No ")
+                        ? FAINT : DIAMOND);
+                cy += 11;
+            }
+        }
+        cy += 4;
+        for (PlayerInventory.Line line : inv.lines()) {
+            drawInventoryRow(ui, line, x, cy, w);
+            cy += INV_ROW;
+        }
+        return cy;
+    }
+
+    private void drawBedDefence(Ui ui, TeamIntel t, int mx, int my, long now) {
+        int color = team(t);
+        int w = Math.max(1, Math.min(660, mapW - 20));
+        int h = Math.max(64, Math.min(mapViewH - 16, mapH - 4));
+        int x = mapX + 10, y = mapY + Math.max(0, Math.min(mapH - h, mapViewH - h - 10));
+        bedOverlayRect = new int[]{x, y, w, h};
+        if (inside(mx, my, bedOverlayRect)) ui.cursor(CursorTypes.ARROW);
+        Render2D.shadow(ui.g, x, y, w, h, 8, 5, 0x90000000);
+        panel(ui, x, y, w, h, 8, 0xF70B1421, alpha(color, 0xAA));
+        Render2D.roundRect(ui.g, x + 1, y + 7, 3, h - 14, 1, color);
+        int badgeY = y + 9;
+        Render2D.roundRect(ui.g, x + 10, badgeY, 20, 20, 6, color);
+        String letter = t.letter == null || t.letter.isEmpty() ? TeamColors.initial(t.name) : t.letter;
+        ui.textBold(letter, x + 20 - ui.widthBold(letter) / 2, badgeY + 6, Colors.contrastText(color));
+        int nameX = x + 36;
+        int closeX = x + w - 22, closeY = y + 8;
+        bedCloseRect = new int[]{closeX, closeY, 16, 16};
+        boolean closeHot = inside(mx, my, bedCloseRect);
+        if (closeHot) {
+            ui.cursor(CursorTypes.POINTING_HAND);
+            panel(ui, closeX, closeY, 16, 16, 5, alpha(TEXT, 0x1E), BORDER);
+        }
+        ui.icon(Icon.CLOSE, closeX + 4, closeY + 4, 8, closeHot ? TEXT : MUTED);
+        int nameRight = closeX - 6;
+        ui.textBold(ui.ellipsize(t.name + " bed defence", Math.max(20, nameRight - nameX)), nameX, y + 8, TEXT);
+        String state = bedState(t);
+        String sub = state + (t.defence == null ? "" : " · measured " + ago(t.defence.seenAt(), now));
+        ui.text(ui.ellipsize(sub, Math.max(20, nameRight - nameX)), nameX, y + 19, MUTED);
+        ui.g.fill(x + 10, y + 33, x + w - 10, y + 34, BORDER_SOFT);
+
+        int bodyTop = y + 39, bodyBottom = y + h - 7;
+        int cx = x + 12;
+        int cw = Math.max(40, w - 28);
+        int scroll = Math.max(0, Math.min(bedMaxScroll, bedScroll));
+        bedScroll = scroll;
+        ui.g.enableScissor(cx, bodyTop, cx + cw, bodyBottom);
+        int cy = bodyTop - scroll;
+        if (t.bedPos != null) {
+            BlockPos bp = t.bedPos.value();
+            ui.text("Bed at X " + bp.getX() + " Y " + bp.getY() + " Z " + bp.getZ() + " · seen "
+                    + ago(t.bedPos.seenAt(), now), cx, cy, TEXT);
+            cy += 13;
+        }
+        if (t.bed != null && t.bed.value() == BedwarsTexts.Status.NO_BED && t.brokenBy != null) {
+            ui.text("Broken by " + t.brokenBy + (t.brokenAt > 0 ? " · " + ago(t.brokenAt, now) : ""),
+                    cx, cy, MUTED);
+            cy += 13;
+        }
+        if (t.defence == null) {
+            cy += 4;
+            ui.text("Defence not measured yet", cx, cy, TEXT);
+            cy += 13;
+            for (String line : ui.wrap("Bedwars Intel measures block layers when the bed is in loaded chunks.",
+                    cw)) {
+                ui.text(line, cx, cy, FAINT);
+                cy += 11;
+            }
+            ui.g.disableScissor();
+            bedMaxScroll = 0;
+            bedScroll = 0;
+            if (closeHot) ui.tooltip("bed-close", "Close bed defence");
+            return;
+        }
+        BedDefence.Report report = BedDefence.report(t.defence.value());
+        String countWord = report.layerCount() == 1 ? " layer measured" : " layers measured";
+        String summary = report.layerCount() + countWord + " · " + report.filledLayers() + " with blocks · "
+                + report.totalBlocks() + " blocks · " + report.totalGaps() + " gaps";
+        for (String line : ui.wrap(summary, cw)) {
+            ui.text(line, cx, cy, TEXT);
+            cy += 11;
+        }
+        cy += 3;
+        int fillColor = report.totalGaps() == 0 && report.totalBlocks() > 0 ? GOOD : ACCENT;
+        bar(ui, cx, cy, cw, 4, report.fill(), fillColor);
+        cy += 9;
+        ui.text(Math.round(report.fill() * 100) + "% filled · " + report.totalCells() + " cells checked",
+                cx, cy, FAINT);
+        cy += 14;
+        if (!report.materials().isEmpty()) {
+            StringBuilder mats = new StringBuilder("Materials: ");
+            for (int i = 0; i < report.materials().size(); i++) {
+                BedDefence.BlockCount b = report.materials().get(i);
+                if (i > 0) mats.append(" · ");
+                mats.append(b.name()).append(" ×").append(b.count());
+            }
+            for (String line : ui.wrap(mats.toString(), cw)) {
+                ui.text(line, cx, cy, MUTED);
+                cy += 11;
+            }
+            cy += 3;
+        }
+        if (t.bed != null && t.bed.value() != BedwarsTexts.Status.BED) {
+            ui.text("Bed is gone; this is the last measured defence.", cx, cy, FAINT);
+            cy += 13;
+        }
+        cy = sectionHeader(ui, "LAYERS (" + report.layers().size() + ")", cx, cy, cw);
+        if (report.layers().isEmpty()) {
+            ui.text("No layers measured", cx, cy, FAINT);
+            cy += 12;
+        }
+        for (BedDefence.LayerRow layer : report.layers()) {
+            int layerColor = layer.blocks() == 0 ? FAINT : layer.gaps() == 0 ? GOOD : WARN;
+            ui.textBold("Layer " + layer.index(), cx, cy, layerColor);
+            String counts = layer.blocks() + (layer.blocks() == 1 ? " block" : " blocks") + " · "
+                    + layer.gaps() + (layer.gaps() == 1 ? " gap" : " gaps");
+            ui.textRight(counts, cx + cw, cy, layer.blocks() == 0 ? FAINT : MUTED);
+            cy += 11;
+            bar(ui, cx, cy, cw, 3, layer.fill(), layerColor);
+            cy += 7;
+            if (layer.blocksById().isEmpty()) {
+                ui.text("No blocks in this layer", cx + 2, cy, FAINT);
+                cy += 12;
+            } else {
+                for (BedDefence.BlockCount block : layer.blocksById()) {
+                    item(ui, stack(block.id()), cx + 2, cy + 1);
+                    ui.text(ui.ellipsize(block.name(), Math.max(20, cw - 46)), cx + 21, cy + 4, TEXT);
+                    ui.textRight("×" + block.count(), cx + cw, cy + 4, MUTED);
+                    cy += 18;
+                }
+            }
+            cy += 6;
+        }
+        ui.g.disableScissor();
+        bedMaxScroll = Math.max(0, cy + scroll + 4 - bodyBottom);
+        bedScroll = Math.min(bedScroll, bedMaxScroll);
+        drawScrollbar(ui, x + w - 10, bodyTop, bodyBottom - bodyTop, scroll, bedMaxScroll,
+                alpha(TEXT, 0x40));
+        if (closeHot) ui.tooltip("bed-close", "Close bed defence");
+    }
+
+    private static String bedState(TeamIntel t) {
+        if (t.bed == null) return "Bed state unknown";
+        return switch (t.bed.value()) {
+            case BED -> "Bed standing";
+            case NO_BED -> "Bed broken";
+            case OUT -> "Team eliminated";
+        };
     }
 
     /** A section title with a thin rule filling the rest of the column. */
@@ -712,30 +1114,44 @@ public final class IntelSheetScreen extends UiScreen {
 
     private static void drawInventoryRow(Ui ui, PlayerInventory.Line line, int x, int y, int w) {
         int color = inventoryColor(line.group());
-        IntelGraphics.itemScaled(ui, stack(line.iconId()), x, y + 2, 0.65f);
-        int gx = x + 14;
-        ui.text(shortGroup(line.group()), gx, y + 1, color);
-        int labelX = gx + 40;
-        String detail = line.detail();
+        item(ui, stack(line.iconId()), x, y + 1);
+        int gx = x + 19;
+        ui.text(shortGroup(line.group()), gx, y + 4, color);
+        int labelX = gx + 36;
+        String detail = ui.ellipsize(line.detail(), Math.max(36, w / 2));
         int detailW = ui.width(detail);
         int avail = x + w - 4 - labelX - detailW - 6;
         if (avail < 28) {
-            detail = ui.ellipsize(detail, Math.max(20, w / 3));
+            detail = ui.ellipsize(line.detail(), Math.max(24, w / 3));
             detailW = ui.width(detail);
             avail = x + w - 4 - labelX - detailW - 6;
         }
-        ui.text(ui.ellipsize(line.label(), Math.max(20, avail)), labelX, y + 1, TEXT);
-        ui.textRight(detail, x + w - 4, y + 1, FAINT);
+        ui.text(ui.ellipsize(line.label(), Math.max(20, avail)), labelX, y + 4, TEXT);
+        ui.textRight(detail, x + w - 4, y + 4, FAINT);
+    }
+
+    /** True when the scrollable rows already show each resource with its icon and basis. */
+    private static boolean hasResourceRows(PlayerInventory.Report inv) {
+        for (PlayerInventory.Line line : inv.lines()) {
+            if (line.group().equals("Resources")) return true;
+        }
+        return false;
+    }
+
+    private static String resourceLead(PlayerInventory.Report inv) {
+        return inv.lines().isEmpty() ? inv.resourceLine() : "Resources (guess): " + inv.resourceLine();
     }
 
     private static String shortGroup(String group) {
         return switch (group) {
             case "Equipped" -> "Equip";
+            case "Held" -> "Held";
             case "Tools" -> "Tool";
             case "Combat" -> "Fight";
-            case "Bought" -> "Bought";
-            case "Picked up" -> "Loot";
-            default -> group;
+            case "Resources" -> "Res";
+            case "Blocks" -> "Block";
+            case "Gear" -> "Gear";
+            default -> "Item";
         };
     }
 
@@ -745,10 +1161,10 @@ public final class IntelSheetScreen extends UiScreen {
             case "Held" -> GOOD;
             case "Tools" -> GOLD;
             case "Combat" -> WARN;
-            case "Seen" -> MUTED;
-            case "Bought" -> ACCENT;
-            case "Picked up" -> EMERALD;
-            default -> FAINT;
+            case "Resources" -> EMERALD;
+            case "Blocks" -> ACCENT;
+            case "Gear" -> ACCENT_2;
+            default -> MUTED;
         };
     }
 
@@ -924,13 +1340,8 @@ public final class IntelSheetScreen extends UiScreen {
         ui.g.disableScissor();
         int contentBottom = c.y + scroll + 4;
         teamMaxScroll = Math.max(0, contentBottom - bottom);
-        if (teamMaxScroll > 0) {
-            int viewH = bottom - clipTop;
-            int trackH = viewH - 4;
-            int barH = Math.max(12, Math.round(trackH * (viewH / (float) (viewH + teamMaxScroll))));
-            int barY = clipTop + 2 + Math.round((trackH - barH) * (scroll / (float) teamMaxScroll));
-            Render2D.roundRect(ui.g, x + w - 3, barY, 3, barH, 1, alpha(TEXT, 0x40));
-        }
+        drawScrollbar(ui, x + w - 3, clipTop, bottom - clipTop, scroll, teamMaxScroll,
+                alpha(TEXT, 0x40));
     }
 
     private static void drawAdviceCard(Ui ui, TeamAnalysis.AttackAdvice advice, int x, YCursor c, int w) {
@@ -1041,7 +1452,8 @@ public final class IntelSheetScreen extends UiScreen {
         ui.textRight(value, x + w, y, TEXT);
     }
 
-    private void drawEquipment(Ui ui, PlayerIntel p, int x, int y, int mx, int my) {
+    private void drawEquipment(Ui ui, PlayerIntel p, int x, int y, int mx, int my, int clipTop,
+                               int clipBottom) {
         GearReader.Seen worn = p.worn != null ? p.worn.value() : null;
         String[] ids = worn == null ? new String[6]
                 : new String[]{worn.helmet(), worn.chest(), worn.legs(), worn.boots(), worn.mainHand(),
@@ -1050,7 +1462,8 @@ public final class IntelSheetScreen extends UiScreen {
         int sx = x;
         for (int i = 0; i < 6; i++) {
             if (i == 4) sx += 6;
-            boolean hot = mx >= sx && mx < sx + 18 && my >= y && my < y + 18;
+            boolean hot = my >= clipTop && my < clipBottom && mx >= sx && mx < sx + 18 && my >= y
+                    && my < y + 18;
             panel(ui, sx, y, 18, 18, 4, hot ? 0xE0162232 : INSET, hot ? alpha(ACCENT, 0x90) : BORDER_SOFT);
             String id = ids[i];
             if (id != null && !id.isEmpty()) {
@@ -1128,6 +1541,28 @@ public final class IntelSheetScreen extends UiScreen {
         return r != null && mx >= r[0] && mx < r[0] + r[2] && my >= r[1] && my < r[1] + r[3];
     }
 
+    private static void drawScrollbar(Ui ui, int x, int y, int h, int scroll, int maxScroll, int color) {
+        if (maxScroll <= 0 || h <= 4) return;
+        int trackH = h - 4;
+        int barH = Math.min(trackH,
+                Math.max(12, Math.round(trackH * (h / (float) (h + maxScroll)))));
+        float ratio = Math.max(0f, Math.min(1f, scroll / (float) maxScroll));
+        int barY = y + 2 + Math.round((trackH - barH) * ratio);
+        Render2D.roundRect(ui.g, x, barY, 3, barH, 1, color);
+    }
+
+    private static void drawActionButton(Ui ui, int x, int y, int w, String label, int mx, int my,
+                                         String tipKey, String tip) {
+        boolean hot = mx >= x && mx < x + w && my >= y && my < y + 15;
+        panel(ui, x, y, w, 15, 7, hot ? alpha(ACCENT, 0x30) : alpha(ACCENT, 0x14),
+                alpha(ACCENT, hot ? 0xA0 : 0x55));
+        ui.text(label, x + 6, y + 4, ACCENT);
+        if (hot) {
+            ui.cursor(CursorTypes.POINTING_HAND);
+            ui.tooltip(tipKey, tip);
+        }
+    }
+
     // ------------------------------------------------------------------------------------------------ input
 
     @Override
@@ -1148,6 +1583,19 @@ public final class IntelSheetScreen extends UiScreen {
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
         double mx = toLocalX(event.x()), my = toLocalY(event.y());
         int ix = (int) Math.floor(mx), iy = (int) Math.floor(my);
+        if (event.button() == 0 && dossierExpanded && inside(ix, iy, expandedRect)) {
+            if (inside(ix, iy, expandedCloseRect)) {
+                closeDetail();
+            } else if (inside(ix, iy, expandedCollapseRect)) {
+                dossierExpanded = false;
+                dossierExpandedScroll = 0;
+            } else if (inside(ix, iy, expandedTeamRect) && selectedPlayer != null
+                    && BedwarsIntel.model() != null) {
+                PlayerIntel p = BedwarsIntel.model().player(selectedPlayer);
+                if (p != null && p.team != null) selectTeam(p.team);
+            }
+            return true;
+        }
         if (event.button() == 0 && inside(ix, iy, teamOverlayRect)) {
             if (inside(ix, iy, teamCloseRect)) {
                 closeDetail();
@@ -1161,9 +1609,16 @@ public final class IntelSheetScreen extends UiScreen {
             }
             return true;
         }
+        if (event.button() == 0 && inside(ix, iy, bedOverlayRect)) {
+            if (inside(ix, iy, bedCloseRect)) closeDetail();
+            return true;
+        }
         if (event.button() == 0 && inside(ix, iy, dossierRect)) {
             if (inside(ix, iy, dossierCloseRect)) {
                 closeDetail();
+            } else if (inside(ix, iy, dossierExpandRect) && selectedPlayer != null) {
+                dossierExpanded = true;
+                dossierExpandedScroll = 0;
             } else if (inside(ix, iy, dossierTeamRect) && selectedPlayer != null
                     && BedwarsIntel.model() != null) {
                 PlayerIntel p = BedwarsIntel.model().player(selectedPlayer);
@@ -1178,12 +1633,22 @@ public final class IntelSheetScreen extends UiScreen {
     public boolean mouseScrolled(double x, double y, double scrollX, double scrollY) {
         double mx = toLocalX(x), my = toLocalY(y);
         int ix = (int) Math.floor(mx), iy = (int) Math.floor(my);
+        int step = (int) Math.round(scrollY * 18);
+        if (dossierExpanded && inside(ix, iy, expandedRect)) {
+            dossierExpandedScroll = Math.max(0,
+                    Math.min(dossierExpandedMaxScroll, dossierExpandedScroll - step));
+            return true;
+        }
         if (inside(ix, iy, teamOverlayRect)) {
-            teamScroll = Math.max(0, Math.min(teamMaxScroll, teamScroll - (int) Math.round(scrollY * 18)));
+            teamScroll = Math.max(0, Math.min(teamMaxScroll, teamScroll - step));
+            return true;
+        }
+        if (inside(ix, iy, bedOverlayRect)) {
+            bedScroll = Math.max(0, Math.min(bedMaxScroll, bedScroll - step));
             return true;
         }
         if (inside(ix, iy, dossierRect)) {
-            dossierScroll = Math.max(0, Math.min(dossierMaxScroll, dossierScroll - (int) Math.round(scrollY * 18)));
+            dossierScroll = Math.max(0, Math.min(dossierMaxScroll, dossierScroll - step));
             return true;
         }
         return super.mouseScrolled(x, y, scrollX, scrollY);
@@ -1191,10 +1656,22 @@ public final class IntelSheetScreen extends UiScreen {
 
     @Override
     protected boolean onKey(int key, int modifiers) {
-        if (key == GLFW.GLFW_KEY_ESCAPE || key == GLFW.GLFW_KEY_I) {
+        if (key == GLFW.GLFW_KEY_I) {
             close();
             return true;
         }
+        if (key == GLFW.GLFW_KEY_ESCAPE) {
+            if (dossierExpanded) {
+                dossierExpanded = false;
+                dossierExpandedScroll = 0;
+            } else if (detailOpen()) {
+                closeDetail();
+            } else {
+                close();
+            }
+            return true;
+        }
+        if (dossierExpanded) return false;
         if (map != null && (key == GLFW.GLFW_KEY_F || key == GLFW.GLFW_KEY_SPACE)) {
             map.resetView();
             return true;
@@ -1243,10 +1720,14 @@ public final class IntelSheetScreen extends UiScreen {
     private record RowHit(int x, int y, int w, int h, String teamKey, String playerName, boolean fold) {
     }
 
+    private record BedHit(int x, int y, int w, int h, String team) {
+    }
+
     /** Scrollable list of team cards and their players, drawn live from the model. */
     private final class RosterView extends Widget {
         private final ScrollPanel scroll;
         private final List<RowHit> rows = new ArrayList<>();
+        private final List<BedHit> bedHits = new ArrayList<>();
 
         RosterView(int x, int y, int w, ScrollPanel scroll) {
             this.scroll = scroll;
@@ -1258,6 +1739,7 @@ public final class IntelSheetScreen extends UiScreen {
             long now = System.currentTimeMillis();
             IntelModel model = BedwarsIntel.model();
             rows.clear();
+            bedHits.clear();
             int left = x + 4, w = width - 8;
             int y = this.y + 3;
             if (model == null) {
@@ -1308,10 +1790,17 @@ public final class IntelSheetScreen extends UiScreen {
 
             int chevronX = x + w - 15;
             boolean chevronHot = mx >= chevronX - 4 && mx < chevronX + 14 && my >= y + 2 && my < y + 26;
-            if (hot) ui.tooltip("roster-team-" + key, chevronHot ? "Fold or open this team" : "Open team review");
             ui.icon(collapsed ? Icon.CHEVRON_RIGHT : Icon.CHEVRON_DOWN, chevronX, y + 10, 8,
                     chevronHot ? TEXT : MUTED);
-            int bedX = drawBedPill(ui, t, chevronX - 5, y + 6);
+            int[] bedRect = drawBedPill(ui, t, chevronX - 5, y + 6);
+            boolean bedHot = mx >= bedRect[0] && mx < bedRect[0] + bedRect[2] && my >= bedRect[1]
+                    && my < bedRect[1] + bedRect[3];
+            if (hot) {
+                if (chevronHot) ui.tooltip("roster-team-" + key, "Fold or open this team");
+                else if (bedHot) ui.tooltip("roster-bed-" + key, "Open " + t.name + " bed defence");
+                else ui.tooltip("roster-team-" + key, "Open team review");
+            }
+            int bedX = bedRect[0];
             int nameX = x + 34;
             int nameRoom = Math.max(20, bedX - nameX - 4);
             int youW = t.yours ? ui.width("YOU") + 8 : 0;
@@ -1400,8 +1889,8 @@ public final class IntelSheetScreen extends UiScreen {
             return y + Math.max(totalH, py - y + 4) + 5;
         }
 
-        /** The small bed-state badge at the right of a team header: returns its left edge. */
-        private int drawBedPill(Ui ui, TeamIntel t, int right, int y) {
+        /** The small bed-state badge at the right of a team header: returns its hit box {x, y, w, h}. */
+        private int[] drawBedPill(Ui ui, TeamIntel t, int right, int y) {
             String label;
             int color;
             if (t.bed == null) {
@@ -1428,7 +1917,8 @@ public final class IntelSheetScreen extends UiScreen {
             panel(ui, x, y, w, 13, 6, alpha(color, 0x22), alpha(color, 0x70));
             if (!label.equals("?")) Render2D.circle(ui.g, x + 7, y + 6, 2, color);
             ui.text(label, x + (label.equals("?") ? 5 : 11), y + 2, color);
-            return x;
+            bedHits.add(new BedHit(x, y, w, 13, t.name));
+            return new int[]{x, y, w, 13};
         }
 
         private void drawPlayerRow(Ui ui, PlayerIntel p, int teamColor, int x, int y, int w, long now, int mx,
@@ -1491,13 +1981,20 @@ public final class IntelSheetScreen extends UiScreen {
             }
             int textW = w - 18 - (icon.isEmpty() ? 6 : 22);
             ui.text(ui.ellipsize(gearText, Math.max(30, textW)), nameX, y + 16, MUTED);
-            if (!icon.isEmpty()) itemScaled(ui, icon, x + w - 19, y + 16, 0.8f);
+            if (!icon.isEmpty()) item(ui, icon, x + w - 18, y + 15);
             rows.add(new RowHit(x, y, w, ROW_H - 2, null, p.name, false));
         }
 
         @Override
         public boolean mouseClicked(Ui ui, double mx, double my, int button) {
             if (button != 0) return false;
+            // Bed badges sit inside team headers too: a bed click opens defence, not the team review.
+            for (int i = bedHits.size() - 1; i >= 0; i--) {
+                BedHit b = bedHits.get(i);
+                if (mx < b.x || mx >= b.x + b.w || my < b.y || my >= b.y + b.h) continue;
+                selectBed(b.team);
+                return true;
+            }
             // Fold hit boxes sit inside team headers, so test them before the header rows.
             for (int pass = 0; pass < 2; pass++) {
                 for (int i = rows.size() - 1; i >= 0; i--) {

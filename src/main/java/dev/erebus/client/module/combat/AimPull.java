@@ -17,11 +17,12 @@ import java.util.concurrent.ThreadLocalRandom;
  *
  * <p>How hard it pulls: a base speed, plus a variable part that grows with how far the target is from the crosshair,
  * never more than the cap, eased in over a moment after a new target is picked, and softened once the crosshair is on
- * them. A share of the target's own movement across the view is added (tracking), within the same cap. Two Gaussian
- * processes keep it from looking mechanical: the speed wanders around its value, and the point it aims at drifts around
- * inside the hitbox.
+ * them. A share of the target's own movement across the view is added (tracking), within the same cap. Human-like
+ * variation keeps it from looking mechanical: speed drifts slowly with focus and comes in short effort bursts, and
+ * the aim point sways on posture with quick small corrections toward its middle ({@link HumanAim}). Both keep a zero
+ * mean and the configured spread, so the pull's average speed, cap and ramp are unchanged.
  *
- * <p>One instance per user: it keeps the noise, the tracking and the sub-count remainder from frame to frame.
+ * <p>One instance per user: it keeps the variation, the tracking and the sub-count remainder from frame to frame.
  */
 final class AimPull {
     /**
@@ -37,8 +38,8 @@ final class AimPull {
     private long lastFrame = System.nanoTime();
     private long acquiredAt;
     private double carryX, carryY;
-    /** Ornstein-Uhlenbeck processes around 0 with a stationary spread of 1. */
-    private double speedNoise, pointNoiseX, pointNoiseY;
+    /** Slow drift, bursts and small corrections around 0 with a spread of about 1 (pure, see HumanAim). */
+    private final HumanAim human = new HumanAim();
     /** How fast the target crosses the view (degrees per second, smoothed), for tracking. */
     private LivingEntity trackFor;
     private boolean havePrev;
@@ -50,9 +51,7 @@ final class AimPull {
         double dt = Math.min(0.05, (now - lastFrame) / 1e9);
         lastFrame = now;
         if (dt <= 0) return 0;
-        speedNoise = ou(speedNoise, dt, t.speedSmooth());
-        pointNoiseX = ou(pointNoiseX, dt, t.pointSmooth());
-        pointNoiseY = ou(pointNoiseY, dt, t.pointSmooth());
+        human.step(dt, t.speedSmooth(), t.pointSmooth(), ThreadLocalRandom.current());
         return dt;
     }
 
@@ -110,11 +109,12 @@ final class AimPull {
                 yield clamp(eye.add(look.scale(along)), inner);
             }
         };
-        // the Gaussian drift, across the view and up and down, kept inside the hitbox
+        // the slow hand drift and small corrections, across the view and up and down, kept inside the hitbox
         if (spread > 0) {
             Vec3 right = look.cross(new Vec3(0, 1, 0));
             right = right.lengthSqr() < 1e-6 ? new Vec3(1, 0, 0) : right.normalize();
-            p = clamp(p.add(right.scale(pointNoiseX * spread * w)).add(0, pointNoiseY * spread * h / 2, 0), inner);
+            p = clamp(p.add(right.scale(human.pointX() * spread * w))
+                    .add(0, human.pointY() * spread * h / 2, 0), inner);
         }
         if (prediction > 0) {
             // their movement relative to yours moves them across your view (you strafing with them cancels out)
@@ -137,7 +137,7 @@ final class AimPull {
         // their own movement across your view, this frame: the part of the turn that keeps up with them
         double fYaw = angYaw * dt * t.tracking(), fPitch = angPitch * dt * t.tracking();
         double speed = Math.min(t.cap(), t.base() + t.variable() * dist);
-        speed *= Math.max(0, 1 + speedNoise * t.speedSpread());
+        speed *= Math.max(0, 1 + human.speed() * t.speedSpread());
         speed = Math.min(speed, t.cap());
         double ramp = t.ramp() <= 0 ? 1 : Math.min(1, (System.nanoTime() - acquiredAt) / (t.ramp() * 1e9));
         double eased = ramp * ramp * (3 - 2 * ramp);
@@ -189,11 +189,5 @@ final class AimPull {
 
     private static Vec3 clamp(Vec3 p, AABB b) {
         return new Vec3(Mth.clamp(p.x, b.minX, b.maxX), Mth.clamp(p.y, b.minY, b.maxY), Mth.clamp(p.z, b.minZ, b.maxZ));
-    }
-
-    /** One step of an Ornstein-Uhlenbeck process with spread 1 and time constant {@code tau} seconds. */
-    private static double ou(double x, double dt, double tau) {
-        double a = Math.exp(-dt / tau);
-        return x * a + Math.sqrt(1 - a * a) * ThreadLocalRandom.current().nextGaussian();
     }
 }

@@ -27,7 +27,7 @@ public record CameraProfile(
         int segments, int flicks, int tracking,
         float flickPeakP50, float flickPeakP90, float riseMs,
         float overshootChance, float overshootP50, float overshootP90, float overshootMin,
-        float correctionMs, float curveP50, float axisRatio,
+        float correctionMs, float curveP50, float curveAtP50, float bendP50, float bendAtP50, float axisRatio,
         float pauseP50, float pauseP90, float trackingSigma, float degreesPerCount,
         List<Bucket> durationVsAngle) {
 
@@ -73,6 +73,9 @@ public record CameraProfile(
      * @param peakSpeed   fastest frame, degrees per second
      * @param riseMs      time from the start to 90% of the peak speed
      * @param curve       the widest sideways bow of the path, as a fraction of the turn
+     * @param curveAt     where that widest bow falls, as a share of the turn from 0 to 1 (0.5 when straight)
+     * @param bend        strongest sideways direction of a frame against the net direction (dimensionless slope)
+     * @param bendAt      where that strongest bend falls, as a share of the turn from 0 to 1 (0.5 when straight)
      * @param overshootDeg how far past the endpoint the path went before coming back
      * @param correctionMs time from that furthest point to the end
      * @param axisRatio   pitch used over yaw used
@@ -80,8 +83,8 @@ public record CameraProfile(
      * @param noise       frame-to-frame shake about the mean movement, in degrees per frame
      */
     public record Segment(Kind kind, long startNanos, long endNanos, double angle, double netYaw, double durationMs,
-                          double peakSpeed, double riseMs, double curve, double overshootDeg, double correctionMs,
-                          double axisRatio, int reversals, double noise) {
+                          double peakSpeed, double riseMs, double curve, double curveAt, double bend, double bendAt,
+                          double overshootDeg, double correctionMs, double axisRatio, int reversals, double noise) {
     }
 
     /** Median duration of the flicks in one range of turn sizes. */
@@ -172,6 +175,9 @@ public record CameraProfile(
         double[] peaks = flicks.stream().mapToDouble(Segment::peakSpeed).sorted().toArray();
         double[] rises = flicks.stream().mapToDouble(Segment::riseMs).sorted().toArray();
         double[] curves = flicks.stream().mapToDouble(Segment::curve).sorted().toArray();
+        double[] curveAts = flicks.stream().mapToDouble(Segment::curveAt).sorted().toArray();
+        double[] bends = flicks.stream().mapToDouble(Segment::bend).sorted().toArray();
+        double[] bendAts = flicks.stream().mapToDouble(Segment::bendAt).sorted().toArray();
         double[] ratios = flicks.stream().mapToDouble(Segment::axisRatio).sorted().toArray();
         List<Segment> over = new ArrayList<>();
         for (Segment s : flicks) if (s.overshootDeg() > OVERSHOOT_DEG) over.add(s);
@@ -201,7 +207,9 @@ public record CameraProfile(
                 (float) percentile(peaks, 0.5), (float) percentile(peaks, 0.9), (float) percentile(rises, 0.5),
                 (float) over.size() / flicks.size(), (float) percentile(overs, 0.5), (float) percentile(overs, 0.9),
                 (float) overshootMin, (float) percentile(corrections, 0.5), (float) percentile(curves, 0.5),
-                (float) percentile(ratios, 0.5), (float) percentile(pauses, 0.5), (float) percentile(pauses, 0.9),
+                (float) percentile(curveAts, 0.5), (float) percentile(bends, 0.5),
+                (float) percentile(bendAts, 0.5), (float) percentile(ratios, 0.5),
+                (float) percentile(pauses, 0.5), (float) percentile(pauses, 0.9),
                 (float) percentile(shakes, 0.5), (float) percentile(perCount, 0.5),
                 buckets(flicks)));
     }
@@ -280,12 +288,16 @@ public record CameraProfile(
         double angle = Math.hypot(sumYaw, sumPitch);
         if (angle < MIN_SEGMENT_DEGREES) return null;
 
-        // the path against the straight line from its start to its end: how far it bowed, and how far past it went
+        // the path against the straight line from its start to its end: how far it bowed, where, and how far past it
         double ex = sumYaw / angle, ey = sumPitch / angle;
         double widest = 0, furthest = Double.NEGATIVE_INFINITY;
-        int furthestAt = 0;
+        int widestAt = 0, furthestAt = 0;
         for (int k = 0; k < n; k++) {
-            widest = Math.max(widest, Math.abs(pathYaw[k] * ey - pathPitch[k] * ex));
+            double sideways = Math.abs(pathYaw[k] * ey - pathPitch[k] * ex);
+            if (sideways > widest) {
+                widest = sideways;
+                widestAt = k;
+            }
             double along = pathYaw[k] * ex + pathPitch[k] * ey;
             if (along > furthest) {
                 furthest = along;
@@ -294,6 +306,19 @@ public record CameraProfile(
         }
         double overshoot = Math.max(0, furthest - angle);
         double correctionMs = overshoot > 0 ? durationMs - atMs[furthestAt] : 0;
+        // a straight turn has no bow to place: the middle leaves the shape unchanged
+        double curveAt = widest > 0 && durationMs > 0 ? atMs[widestAt] / durationMs : 0.5;
+        // the strongest sideways direction of a single frame against the net direction: the bend that makes the bow
+        double bend = 0, bendAt = 0.5, stepScale = angle / Math.max(1, n - 1);
+        for (int k = 0; k < n; k++) {
+            double alongStep = dYaw[k] * ex + dPitch[k] * ey;
+            if (alongStep <= Math.max(1e-6, stepScale * 0.25)) continue; // pauses and reversals do not bend a turn
+            double slope = Math.abs(-dYaw[k] * ey + dPitch[k] * ex) / alongStep;
+            if (slope > bend) {
+                bend = slope;
+                bendAt = durationMs > 0 ? atMs[k] / durationMs : 0.5;
+            }
+        }
 
         double rise = 0;
         if (peak > 0) {
@@ -315,7 +340,7 @@ public record CameraProfile(
 
         boolean tracking = reversals >= 2 || (angle < TRACKING_ANGLE && durationMs > TRACKING_MS);
         return new Segment(tracking ? Kind.TRACKING : Kind.FLICK, t0, frames.get(last).atNanos(), angle, sumYaw,
-                durationMs, peak, rise, widest / angle, overshoot, correctionMs,
+                durationMs, peak, rise, widest / angle, curveAt, bend, bendAt, overshoot, correctionMs,
                 Math.min(10, absPitch / Math.max(absYaw, 0.1)), reversals, noise);
     }
 
@@ -343,6 +368,9 @@ public record CameraProfile(
         o.addProperty("overshootMin", overshootMin);
         o.addProperty("correctionMs", correctionMs);
         o.addProperty("curveP50", curveP50);
+        o.addProperty("curveAtP50", curveAtP50);
+        o.addProperty("bendP50", bendP50);
+        o.addProperty("bendAtP50", bendAtP50);
         o.addProperty("axisRatio", axisRatio);
         o.addProperty("pauseP50", pauseP50);
         o.addProperty("pauseP90", pauseP90);
@@ -382,7 +410,10 @@ public record CameraProfile(
                 (float) number(o, "flickPeakP50"), (float) number(o, "flickPeakP90"), (float) number(o, "riseMs"),
                 (float) number(o, "overshootChance"), (float) number(o, "overshootP50"),
                 (float) number(o, "overshootP90"), (float) number(o, "overshootMin"),
-                (float) number(o, "correctionMs"), (float) number(o, "curveP50"), (float) number(o, "axisRatio"),
+                (float) number(o, "correctionMs"), (float) number(o, "curveP50"),
+                (float) number(o, "curveAtP50", TurnShape.DEFAULT_CURVE_PEAK),
+                (float) number(o, "bendP50", number(o, "curveP50")),
+                (float) number(o, "bendAtP50", TurnShape.DEFAULT_CURVE_PEAK), (float) number(o, "axisRatio"),
                 (float) number(o, "pauseP50"), (float) number(o, "pauseP90"), (float) number(o, "trackingSigma"),
                 (float) number(o, "degreesPerCount"), buckets);
         // a file with a version but no movement in it is not a profile this version could have built: a truncated or
@@ -392,7 +423,11 @@ public record CameraProfile(
     }
 
     private static double number(JsonObject o, String key) {
+        return number(o, key, 0);
+    }
+
+    private static double number(JsonObject o, String key, double fallback) {
         JsonElement e = o.get(key);
-        return e != null && e.isJsonPrimitive() && e.getAsJsonPrimitive().isNumber() ? e.getAsDouble() : 0;
+        return e != null && e.isJsonPrimitive() && e.getAsJsonPrimitive().isNumber() ? e.getAsDouble() : fallback;
     }
 }

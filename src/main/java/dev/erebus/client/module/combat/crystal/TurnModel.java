@@ -5,6 +5,11 @@ package dev.erebus.client.module.combat.crystal;
  * {@code min(max(θ·(1 − e^(−ease·dt)), minSpeed·dt), maxSpeed·dt)·pull} per frame, which for small frames is the
  * continuous law {@code dθ/dt = −pull·clamp(ease·θ, minSpeed, maxSpeed)}: constant top speed far out, exponential
  * easing in the middle, constant minimum speed at the end. This integrates it exactly.
+ *
+ * <p>The hand layer on top ({@code HandTurn}: a slower start, a varied peak and braking ease, and per-frame pace and
+ * path noise) is not in this law. In simulation a Crystal Aura or Anchor Sequence turn reaches a 4° tolerance within
+ * two ticks of this model at worst; Crystal Aura's turn budget has six ticks to spare for it, and Anchor Sequence
+ * waits for the crosshair to settle, so only the spot score's tick estimate stays a little optimistic.
  */
 public final class TurnModel {
     private TurnModel() {

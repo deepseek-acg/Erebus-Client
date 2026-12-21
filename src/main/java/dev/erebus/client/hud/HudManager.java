@@ -237,7 +237,9 @@ public final class HudManager {
     /** HUD layer callback, registered with Fabric's HUD element registry. */
     public void render(GuiGraphics g, DeltaTracker delta) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.options.hideGui || mc.screen instanceof HudEditorScreen || mc.getDebugOverlay().showDebugScreen()) return;
+        // the F3 screen only: showDebugScreen() is also true while a debug entry left always on (F3+B hitboxes,
+        // F3+G chunk borders, saved in debug-profile.json) is enabled, which would hide the whole HUD for good
+        if (mc.options.hideGui || mc.screen instanceof HudEditorScreen || mc.debugEntries.isOverlayVisible()) return;
         ui.begin(g);
         dev.erebus.client.Erebus.modules().renderOverlay(ui);
         int sw = g.guiWidth();

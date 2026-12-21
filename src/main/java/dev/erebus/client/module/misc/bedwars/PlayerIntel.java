@@ -1,6 +1,8 @@
 package dev.erebus.client.module.misc.bedwars;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import net.minecraft.world.phys.Vec3;
 
@@ -42,6 +44,15 @@ public final class PlayerIntel {
     public final Map<String, Integer> collectedTotals = new LinkedHashMap<>();
     /** How many times each item or upgrade was bought. */
     public final Map<String, Integer> boughtTotals = new LinkedHashMap<>();
+    /**
+     * Every purchase and pickup in arrival order: clean name, units received and when. The inventory guess compares
+     * these with what the player used and lost; a death drops every loose receipt before it.
+     */
+    public final List<Receipt> receipts = new ArrayList<>();
+
+    /** One purchase or pickup event: clean item name, how many units arrived, whether it was bought, and when. */
+    public record Receipt(String name, int units, boolean bought, long at) {
+    }
     /** How this player got their kills: cause -> count (killed, fireball, knock, shot...). */
     public final Map<String, Integer> killCauses = new LinkedHashMap<>();
     /** How this player died: cause -> count (void, fireball, killed...). */
@@ -73,6 +84,13 @@ public final class PlayerIntel {
 
     public PlayerIntel(String name) {
         this.name = name;
+    }
+
+    /** Records one purchase or pickup for the inventory guess, keeping the receipt list bounded. */
+    public void addReceipt(String name, int units, boolean bought, long now) {
+        if (name == null || name.isEmpty() || units <= 0) return;
+        receipts.add(new Receipt(name, units, bought, now));
+        if (receipts.size() > 512) receipts.remove(0);
     }
 
     /** Notes the first time this player was observed; later timestamps never move it forward. */

@@ -3,7 +3,8 @@ package dev.erebus.client.module.combat.crystal;
 /**
  * Click → visible answer delay, measured in client ticks from our own clicks (a crystal place to its spawn, an attack to
  * the crystal's removal, an obsidian click to the server's block update). The tab-list ping is coarse (a keep-alive every
- * 15 s, smoothed), so it is only the seed until real samples exist.
+ * 15 s, smoothed), so it is the seed until real samples exist, and afterwards a floor while it reads higher than the
+ * smoothed samples, so a sudden ping rise stretches timeouts at once.
  */
 public final class Latency {
     private static final int SEED_SAMPLES = 3;
@@ -16,6 +17,8 @@ public final class Latency {
     private double dev;
     private int samples;
     private double tpsFactor = 1;
+    /** A tab-list ping has been supplied since the last reset, so the live ping may floor the measurement. */
+    private boolean pingSeen;
 
     /** Back to an unseeded default (2 ticks). */
     public void reset() {
@@ -25,13 +28,17 @@ public final class Latency {
         dev = 0;
         samples = 0;
         tpsFactor = 1;
+        pingSeen = false;
     }
 
-    /** Our tab-list ping (ms). It is the estimate ({@code answer = ms/50 + 1}, {@code dev = answer/2}) until 3 samples exist. */
+    /** Our tab-list ping (ms). It is the estimate ({@code answer = ms/50 + 1}, {@code dev = answer/2}) until 3 samples
+     * exist, and afterwards it still floors the estimate while it is higher, so a sudden ping rise stretches timeouts
+     * at once instead of waiting many clicks for the smoothed samples to catch up. */
     public void seedPing(int ms) {
         if (ms < 0) return;
         seedAnswer = Math.max(1, ms / 50.0 + 1);
         seedDev = seedAnswer / 2;
+        pingSeen = true;
     }
 
     /**
@@ -52,14 +59,16 @@ public final class Latency {
         samples++;
     }
 
-    /** Smoothed ticks from a click to the server's visible answer, at least 1. */
+    /** Smoothed ticks from a click to the server's visible answer, at least 1, floored by the live tab-list ping while that is higher. */
     public double answer() {
-        return Math.max(1, samples >= SEED_SAMPLES ? answer : seedAnswer);
+        if (samples < SEED_SAMPLES) return Math.max(1, seedAnswer);
+        return Math.max(1, pingSeen ? Math.max(answer, seedAnswer) : answer);
     }
 
-    /** Smoothed mean deviation (the seed's until 3 samples exist). */
+    /** Smoothed mean deviation (the seed's until 3 samples exist, or while the live ping floors the answer). */
     public double dev() {
-        return samples >= SEED_SAMPLES ? dev : seedDev;
+        if (samples < SEED_SAMPLES) return seedDev;
+        return pingSeen && seedAnswer > answer ? seedDev : dev;
     }
 
     /** Real samples taken so far. */

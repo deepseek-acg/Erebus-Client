@@ -53,15 +53,15 @@ import net.minecraft.world.phys.Vec3;
  * The tactical map of the Bedwars Intel board. Frames every known bed, generator, player and yourself, lets the
  * reader drag to pan and scroll to zoom around the cursor, and draws the recorded world map underneath when the Map
  * module has terrain for the area. Layer chips and zoom buttons sit inside the map; hovering a marker shows its
- * details, and clicking a player opens their dossier.
+ * details, clicking a player opens their dossier, and clicking a bed opens its full defence readout.
  */
 public final class IntelMapPanel extends Widget {
     private static final int KIND_PLAYER = 0;
     private static final int KIND_BED = 1;
     private static final int KIND_GEN = 2;
 
-    /** Hover details for the screen's floating card. */
-    public record MapHover(String title, String subtitle, List<String> lines, int color, String playerName) {
+    /** Hover details for the screen's floating card; clickHint is null when the marker has no click action. */
+    public record MapHover(String title, String subtitle, List<String> lines, int color, String clickHint) {
     }
 
     private record Hit(int kind, String name, double sx, double sy, int color) {
@@ -303,10 +303,11 @@ public final class IntelMapPanel extends Widget {
             drawLabelNear(ui, IntelText.generator(m.gen, now), m.sx, m.sy, 14, m.color, TEXT, claimed, false);
         }
         for (BedMark m : beds) {
-            if (!nearView(m.sx, m.sy, 22) || isHovered(hovered, KIND_BED, m.team.name)) continue;
-            boolean out = m.team.bed != null && m.team.bed.value() == BedwarsTexts.Status.OUT;
-            String label = m.team.name + (m.alive ? " bed" : out ? " · out" : " · broken");
-            drawLabelNear(ui, label, m.sx, m.sy, 15, m.color, m.alive ? TEXT : MUTED, claimed, false);
+            if (!nearView(m.sx, m.sy, 22) || isHovered(hovered, KIND_BED, m.team.name)
+                    || isSelectedBed(m.team.name)) {
+                continue;
+            }
+            drawLabelNear(ui, bedLabel(m), m.sx, m.sy, 15, m.color, m.alive ? TEXT : MUTED, claimed, false);
         }
         boolean nameAll = players.size() <= 10;
         if (nameAll) {
@@ -345,6 +346,14 @@ public final class IntelMapPanel extends Widget {
         if (selected != null && nearView(selected.sx, selected.sy, 24)) {
             drawSelectionRing(ui, selected.sx, selected.sy, now);
             drawLabel(ui, selected.p.name, selected.sx, selected.sy - 24, ACCENT, TEXT, claimed, true);
+        }
+        String wantedBed = owner.selectedBed();
+        if (wantedBed != null) {
+            for (BedMark m : beds) {
+                if (!m.team.name.equalsIgnoreCase(wantedBed) || !nearView(m.sx, m.sy, 24)) continue;
+                drawSelectionRing(ui, m.sx, m.sy, now);
+                drawLabel(ui, bedLabel(m), m.sx, m.sy - 26, ACCENT, TEXT, claimed, true);
+            }
         }
         if (hovered != null && nearView(hovered.sx, hovered.sy, 46)) {
             int r = 14;
@@ -412,6 +421,11 @@ public final class IntelMapPanel extends Widget {
             ui.textCentered("You are mapped at " + Math.round(ownPos.x) + ", " + Math.round(ownPos.z),
                     bx + w / 2, by + h - 12, FAINT);
         }
+    }
+
+    private static String bedLabel(BedMark m) {
+        boolean out = m.team.bed != null && m.team.bed.value() == BedwarsTexts.Status.OUT;
+        return m.team.name + (m.alive ? " bed" : out ? " · out" : " · broken");
     }
 
     private void drawBedMarker(Ui ui, BedMark m) {
@@ -699,7 +713,8 @@ public final class IntelMapPanel extends Widget {
                         + (dist >= 0 ? " · " + IntelText.distance(dist) : "") + " · seen "
                         + ago(p.pos.seenAt(), now));
             }
-            return new MapHover(p.name, teamName + " · " + lifeText(p), lines, hit.color, p.name);
+            return new MapHover(p.name, teamName + " · " + lifeText(p), lines, hit.color,
+                    "Click for dossier");
         }
         if (hit.kind == KIND_BED) {
             TeamIntel t = model.team(hit.name);
@@ -733,7 +748,7 @@ public final class IntelMapPanel extends Widget {
                     lines.add("Attack read: " + advice.verdict() + " (" + advice.score() + "/100)");
                 }
             }
-            return new MapHover(t.name + " bed", state, lines, hit.color, null);
+            return new MapHover(t.name + " bed", state, lines, hit.color, "Click for full defence");
         }
         GeneratorIntel g = model.generators.get(hit.name);
         if (g == null) return null;
@@ -800,6 +815,10 @@ public final class IntelMapPanel extends Widget {
             owner.selectPlayer(hit.name);
             return;
         }
+        if (hit != null && hit.kind == KIND_BED) {
+            owner.selectBed(hit.name);
+            return;
+        }
         long now = System.currentTimeMillis();
         if (now - lastClickAt < 320 && Math.hypot(mx - lastClickX, my - lastClickY) < 6) {
             resetView();
@@ -864,6 +883,11 @@ public final class IntelMapPanel extends Widget {
         return sel != null && sel.equalsIgnoreCase(name);
     }
 
+    private boolean isSelectedBed(String name) {
+        String sel = owner.selectedBed();
+        return sel != null && sel.equalsIgnoreCase(name);
+    }
+
     private BedMark findBed(List<BedMark> beds, String teamName) {
         for (BedMark m : beds) {
             if (m.team.name.equalsIgnoreCase(teamName)) return m;
@@ -883,14 +907,8 @@ public final class IntelMapPanel extends Widget {
         return sx >= x - margin && sx <= x + width + margin && sy >= y - margin && sy <= y + height + margin;
     }
 
-    /** A one-pixel-step line in screen space, as used for links and marker pointers. */
+    /** An anti-aliased line in screen space, used for links and marker pointers. */
     private static void drawLine(GuiGraphics g, double x1, double y1, double x2, double y2, int color, int thickness) {
-        double length = Math.hypot(x2 - x1, y2 - y1);
-        int steps = (int) Math.max(1, Math.min(1200, length / 1.5));
-        for (int i = 0; i <= steps; i++) {
-            float t = i / (float) steps;
-            int px = (int) Math.round(x1 + (x2 - x1) * t), py = (int) Math.round(y1 + (y2 - y1) * t);
-            g.fill(px, py, px + thickness, py + thickness, color);
-        }
+        Render2D.line(g, x1, y1, x2, y2, color, thickness);
     }
 }

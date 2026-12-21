@@ -19,6 +19,7 @@ import dev.erebus.client.module.Module;
 import dev.erebus.client.module.ModuleManager;
 import dev.erebus.client.render.Render2D;
 import dev.erebus.client.render.brand.ErebusLogo;
+import dev.erebus.client.setting.KeybindSetting;
 import dev.erebus.client.theme.LegacyTheme;
 import dev.erebus.client.theme.Theme;
 import dev.erebus.client.util.Anim;
@@ -660,9 +661,8 @@ public final class DashboardScreen extends UiScreen {
         ui.textRight(counts, W - 10, H - 13, Colors.mulAlpha(t.dim(), 0.75f));
     }
 
-    /** CRT scanlines and a vignette over the legacy side's content. */
+    /** Soft top and bottom vignette over the legacy side's content; no pixel scanlines. */
     private void legacyOverlay(Ui ui) {
-        for (int y = 1; y < H; y += 3) ui.rect(0, y, W, 1, 0x0E000000);
         Render2D.gradientV(ui.g, 0, TOP, W, 72, Colors.withAlpha(0xFF000000, 0x20), Colors.withAlpha(0xFF000000, 0));
         Render2D.gradientV(ui.g, 0, H - 96, W, 80, Colors.withAlpha(0xFF000000, 0), Colors.withAlpha(0xFF000000, 0x2C));
     }
@@ -720,6 +720,7 @@ public final class DashboardScreen extends UiScreen {
         }
         // only when nothing has focus: Right Shift is also how people type capitals in the search box
         if (ui.focused() == null && Erebus.client().menuKeyCloses.get() && Erebus.menuKey() != null
+                && KeybindSetting.isBindable(key)
                 && KeyBindingHelper.getBoundKeyOf(Erebus.menuKey()).getValue() == key) {
             onClose();
             return true;

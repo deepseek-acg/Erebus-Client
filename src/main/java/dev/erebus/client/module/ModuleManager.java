@@ -1,5 +1,6 @@
 package dev.erebus.client.module;
 
+import dev.erebus.client.setting.KeybindSetting;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -96,10 +97,15 @@ public final class ModuleManager {
         return null;
     }
 
-    /** Toggles every module bound to {@code key}. Called for key presses while no screen is open. */
+    /**
+     * Toggles every module bound to {@code key}. Called for key presses while no screen is open. Unknown keys arrive
+     * as -1 (GLFW_KEY_UNKNOWN), the same value as an unbound keybind, so they must never be matched: that would toggle
+     * every module with no key bound at once.
+     */
     public void onKey(int key) {
+        if (!KeybindSetting.isBindable(key)) return;
         for (Module m : modules) {
-            if (m.isAvailable() && m.keybind.get() == key) m.toggle();
+            if (m.isAvailable() && m.keybind.isBound() && m.keybind.get() == key) m.toggle();
         }
     }
 

@@ -255,7 +255,9 @@ public abstract class AnchorSequence extends Module implements Debuggable {
         turnSpeed = add(new RangeSetting("Turn speed", "Camera turn speed in degrees per second. Starts at the high end and eases to the low end as it lines up.", 150, 1500, 5, 3000, 5)
                 .unit("°/s").logScale().legacy("min_speed", "max_speed"));
         easing = add(new NumberSetting("Easing", "How sharply the turn settles. Higher values snap faster. Lower values glide.", 26, 2, 50, 1));
-        curve = add(new NumberSetting("Curve", "How much the turn path bows to the side, like a hand moving a mouse.", 0.08, 0, 0.6, 0.05));
+        // 0.08 was the old default; it was off the 0.05 step grid, so loaded configs saved it back as 0.1
+        curve = add(new NumberSetting("Curve", "How much the turn path bows to the side, like a hand moving a mouse.",
+                0.18, 0, 0.6, 0.02).formerDefault(0.08, 0.1));
         overshootChance = add(new NumberSetting("Overshoot chance", "Chance for a larger turn to go slightly past the target and come back.", 0, 0, 1, 0.05));
         overshootAmount = add(new NumberSetting("Overshoot amount", "How far past the target an overshoot goes, in degrees.", 1.5, 0.5, 8, 0.5)
                 .visibleWhen(() -> overshootChance.get() > 0));
@@ -436,7 +438,8 @@ public abstract class AnchorSequence extends Module implements Debuggable {
         // a weak pull turns for longer: credit back the extra time each turning tick takes, so lowering Pull can't
         // make the sequence give up halfway through a turn (Pull 100 adds nothing)
         // only while actually turning: a settle (the crosshair on the target, the mouse back to the player) isn't a turn
-        if (MouseSim.active() && !MouseSim.returning() && !MouseSim.holdingCamera()) turnCredit += (100.0 - pull.get()) / 100.0;
+        if (MouseSim.steering()) turnCredit += 1.0; // the player's hand holds the camera: the timeout waits for it
+        else if (MouseSim.active() && !MouseSim.returning() && !MouseSim.holdingCamera()) turnCredit += (100.0 - pull.get()) / 100.0;
         if (++ticksRunning > timeout.intValue() + (int) turnCredit) {
             abort("timed out");
             return;

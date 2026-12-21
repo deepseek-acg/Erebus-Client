@@ -72,8 +72,10 @@ import java.util.function.LongSupplier;
  *
  * <p>FakeLag registers a per-owner delay source instead. Delayed packets carry their own due time, stamped when they
  * enter the queue, so a later packet can never overtake an earlier one even when the delay changes. The due-aware
- * flush sends only the FIFO head while it is due and no owner hold is allowed to block it. On overflow the gate marks
- * queued packets due and flushes in order, so a normal FakeLag stream never has bursts.
+ * flush sends due packets in FIFO order; a full hold keeps back only the packets its scope covers, so a delayed
+ * reply or other packet the hold does not cover (a keepalive reply during Blink, for example) still leaves on its
+ * due time. On overflow the gate marks queued packets due and flushes in order, so a normal FakeLag stream never
+ * has bursts.
  *
  * <p>While the real clock is in use, a single daemon scheduler wakes the gate at the next relevant due time (the due
  * time of the FIFO head, or the end of the holds that block it), so delayed packets and expired holds leave on time
@@ -172,6 +174,8 @@ public final class PacketGate {
     private static ResourceKey<Level> lastDimension;
     private static double lastX, lastY, lastZ;
     private static boolean havePos;
+    /** Generation seen at the last tick, so a teleport reset is not repeated as a large move. */
+    private static long lastTickGeneration;
 
     private PacketGate() {
     }
@@ -354,9 +358,12 @@ public final class PacketGate {
             havePos = false;
             return;
         }
+        long generationNow = generation;
         ResourceKey<Level> dimension = mc.level.dimension();
         double dx = player.getX() - lastX, dy = player.getY() - lastY, dz = player.getZ() - lastZ;
-        boolean movedFar = havePos && dx * dx + dy * dy + dz * dz > 16.0;
+        // A reset since the last tick (a server teleport or respawn) already dropped the old position's packets;
+        // checking the same jump again would drop the fresh packets sent for the new position.
+        boolean movedFar = havePos && generationNow == lastTickGeneration && teleportJump(dx, dy, dz);
         if (player != lastPlayer || dimension != lastDimension && !dimension.equals(lastDimension) || movedFar) {
             resetPreservingReplies();
         }
@@ -372,6 +379,15 @@ public final class PacketGate {
             flushDue(now);
             scheduleLocked(now);
         }
+        lastTickGeneration = generation;
+    }
+
+    /**
+     * Whether a position change in one client tick is too large for normal movement (a riptide burst stays under it)
+     * and counts as a teleport-like jump: old queued packets describe the place before the jump.
+     */
+    static boolean teleportJump(double dx, double dy, double dz) {
+        return dx * dx + dy * dy + dz * dz > 64.0;
     }
 
     /**
@@ -409,8 +425,8 @@ public final class PacketGate {
                 return true;
             }
 
-            boolean wouldOvertake = delayEligible && !delays.isEmpty() && !queue.isEmpty()
-                    && queue.peekLast().dueNanos > now;
+            // Even with the delay source gone, a packet behind an earlier delayed one must wait for it.
+            boolean wouldOvertake = delayEligible && !queue.isEmpty() && queue.peekLast().dueNanos > now;
             boolean delayQueue = delayEligible && (delayNanos > 0 || wouldOvertake);
 
             if (heldByFull || delayQueue) {
@@ -555,13 +571,14 @@ public final class PacketGate {
     }
 
     /**
-     * Sends due entries from the head of the queue, in order, while no full hold is active. When no action-only
-     * hold remains, action-held packets join the main FIFO first. Must be called with LOCK held. A later entry never
-     * jumps ahead of an earlier one that is not due.
+     * Sends due entries in queue order. When no full hold is active and no action-only hold remains, action-held
+     * packets join the main FIFO first. A full hold keeps back only the packets its scope covers: due packets it does
+     * not cover still leave on time. Must be called with LOCK held. A later entry never jumps ahead of an earlier one
+     * that is not due.
      */
     private static void flushDue(long now) {
-        if (flushing || !holds.isEmpty()) return;
-        if (actionHolds.isEmpty() && !actionQueue.isEmpty()) mergeActionQueueLocked();
+        if (flushing) return;
+        if (holds.isEmpty() && actionHolds.isEmpty() && !actionQueue.isEmpty()) mergeActionQueueLocked();
         if (queue.isEmpty()) return;
         Sender s = sender;
         if (s == null) {
@@ -571,9 +588,14 @@ public final class PacketGate {
         }
         flushing = true;
         try {
-            Held h;
-            while ((h = queue.peekFirst()) != null && h.dueNanos <= now) {
-                queue.pollFirst();
+            Iterator<Held> it = queue.iterator();
+            while (it.hasNext()) {
+                Held h = it.next();
+                if (h.dueNanos > now) break;
+                // A full hold keeps back only the packets its scope covers; a packet it does not cover would have
+                // passed straight through had it reached the gate during the hold, so it still leaves on time.
+                if (!holds.isEmpty() && heldByAnyHold(h.packet)) continue;
+                it.remove();
                 s.send(h.packet, h.listener);
             }
         } catch (RuntimeException e) {
@@ -596,14 +618,22 @@ public final class PacketGate {
 
     /**
      * Wakes the gate when the queue head can first leave: after all full holds end, after all action-only holds end
-     * when the head is an action packet waiting on them, or at the head's due time. Must be called with LOCK held.
+     * when the head is an action packet waiting on them, or at the head's due time. While a full hold is active it
+     * also wakes at the earliest due time of a queued packet that hold does not cover. Must be called with LOCK held.
      */
     private static long nextWakeLocked() {
         if (queue.isEmpty() && actionQueue.isEmpty()) return Long.MAX_VALUE;
         if (!holds.isEmpty()) {
-            long wake = Long.MIN_VALUE;
-            for (Hold h : holds.values()) wake = Math.max(wake, h.deadlineNanos());
-            return wake;
+            long holdWake = Long.MIN_VALUE;
+            for (Hold h : holds.values()) holdWake = Math.max(holdWake, h.deadlineNanos());
+            long dueWake = Long.MAX_VALUE;
+            for (Held h : queue) {
+                if (!heldByAnyHold(h.packet)) {
+                    dueWake = h.dueNanos;
+                    break;
+                }
+            }
+            return Math.min(holdWake, dueWake);
         }
         if (!actionHolds.isEmpty()) {
             long actionWake = Long.MIN_VALUE;

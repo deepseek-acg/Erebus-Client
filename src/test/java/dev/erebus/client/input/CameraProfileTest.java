@@ -212,6 +212,9 @@ class CameraProfileTest {
         assertTrue(p.riseMs() > 0);
         assertTrue(p.pauseP50() > 300 && p.pauseP50() < 500);
         assertEquals(0.15, p.degreesPerCount(), 1e-6);
+        assertEquals(0.5, p.curveAtP50(), 1e-6); // straight turns bow nowhere, so the middle is kept
+        assertEquals(0, p.bendP50(), 1e-6);
+        assertEquals(0.5, p.bendAtP50(), 1e-6);
 
         // 20 and 40 in the 15-45 bucket; 60 in 45-90; 90 and 120 in 90+
         assertEquals(2, p.durationVsAngle().get(1).count());
@@ -227,6 +230,67 @@ class CameraProfileTest {
         addTurn(f, 800, 50, 12, 1);
         CameraProfile p = CameraProfile.learn(f).orElseThrow();
         assertEquals(1, p.axisRatio(), 1e-6);
+    }
+
+    @Test
+    void theBowPeakIsWhereThePathBowsMost() {
+        List<CameraSample> f = new ArrayList<>();
+        int frames = 12;
+        for (int t = 0; t < 3; t++) {
+            double start = 20 + t * 400;
+            f.add(still(start - FRAME_MS));
+            double top = (1.0 / 3.0) * (2.0 / 3.0) * (2.0 / 3.0);
+            double prev = 0;
+            for (int i = 0; i < frames; i++) {
+                double p = (i + 1.0) / frames;
+                double at = 4 * p * (1 - p) * (1 - p) / top; // path is widest a third of the way through
+                f.add(new CameraSample(nanos(start + i * FRAME_MS), (float) (30.0 / frames),
+                        (float) (at - prev), 0.15f, false));
+                prev = at;
+            }
+        }
+        CameraProfile p = CameraProfile.learn(f).orElseThrow();
+        assertTrue(p.curveAtP50() > 0.25 && p.curveAtP50() < 0.42, "peak at " + p.curveAtP50());
+    }
+
+    @Test
+    void anOlderProfileWithoutABowPeakGetsTheDefaultOne() {
+        JsonObject json = CameraProfile.learn(fiveTurns()).orElseThrow().toJson();
+        json.remove("curveAtP50");
+        json.remove("bendP50");
+        json.remove("bendAtP50");
+        CameraProfile read = CameraProfile.fromJson(json);
+        assertNotNull(read);
+        assertEquals(TurnShape.DEFAULT_CURVE_PEAK, read.curveAtP50(), 1e-6);
+        assertEquals(0, read.bendP50(), 1e-6);
+        assertEquals(TurnShape.DEFAULT_CURVE_PEAK, read.bendAtP50(), 1e-6);
+    }
+
+    @Test
+    void theBendIsMeasuredFromTheFrameDirection() {
+        // ten yaw steps of 3 degrees, with sideways pitch steps of +1.2 early and -1.2 late (net sideways 0):
+        // the strongest sideways direction is 1.2 / 3 = 0.4, at the first of the three positive frames
+        List<CameraSample> f = new ArrayList<>();
+        f.add(still(0));
+        for (int i = 0; i < 10; i++) {
+            double pitch = i >= 2 && i <= 4 ? 1.2 : i >= 5 && i <= 7 ? -1.2 : 0;
+            f.add(new CameraSample(nanos(FRAME_MS + i * FRAME_MS), 3f, (float) pitch, 0.15f, false));
+        }
+        CameraProfile.Segment s = CameraProfile.segment(f).get(0);
+        assertEquals(0.4, s.bend(), 1e-6);
+        assertEquals(2.0 / 9.0, s.bendAt(), 0.06);
+        CameraProfile p = CameraProfile.learn(fiveTurnsFrom(30, 40, 50)).orElseThrow();
+        assertTrue(p.bendP50() >= 0);
+    }
+
+    private static List<CameraSample> fiveTurnsFrom(double... angles) {
+        List<CameraSample> f = new ArrayList<>();
+        double start = 20;
+        for (double angle : angles) {
+            addTurn(f, start, angle, 10, 0);
+            start += 300;
+        }
+        return f;
     }
 
     @Test

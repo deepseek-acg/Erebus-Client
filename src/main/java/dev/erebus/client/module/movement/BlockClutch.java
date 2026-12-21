@@ -633,6 +633,14 @@ public final class BlockClutch extends Module {
             why = null;
             return;
         }
+        // A fall of your own is only caught once it is really a fall: not while you are still on the ground (stairs,
+        // the edge before a step), and not while you are only stepping down a block, with a floor within a step below
+        // the height you left the ground at. The floor lookup follows stair collision shapes, so the lower half of a
+        // stair under the hitbox counts even though the block's upper step is above your feet.
+        if (own && BridgeMath.ownFallIsWalked(p.onGround(), leap, body, world, takeOffY)) {
+            why = null;
+            return;
+        }
         // the plan is for the flight it will steer: once it starts, the movement keys are let go
         BridgeMath.Body planned = BridgeMath.catchBody(body, letGo.get());
         // your own fall: yours to stop while steering back still can, unless the catch has to start now or never
@@ -1638,7 +1646,7 @@ public final class BlockClutch extends Module {
 
             @Override
             public double floor(double minX, double minZ, double maxX, double maxZ, double fromY, double toY) {
-                return AutoClutch.floor(AutoClutch::topOf, minX, minZ, maxX, maxZ, fromY, toY);
+                return AutoClutch.floorShape(p, minX, minZ, maxX, maxZ, fromY, toY);
             }
         };
     }

@@ -1,5 +1,7 @@
 package dev.erebus.client.module.movement;
 
+import java.util.List;
+
 /**
  * The arithmetic behind {@link AutoClutch}: where and when a fall ends, how much it will hurt, on which tick the ground
  * comes into reach of a bucket or a block, whether an ender pearl thrown now lands first, and where a wind charge
@@ -75,6 +77,64 @@ public final class ClutchMath {
          * {@code toY}; negative infinity if there is none.
          */
         double below(double minX, double minZ, double maxX, double maxZ, double fromY, double toY);
+    }
+
+    /**
+     * The highest top of collision boxes that overlaps the footprint and lies at or below {@code fromY}, or negative
+     * infinity if there is none. Each box is {@code {minX, minY, minZ, maxX, maxY, maxZ}} in world coordinates. A box
+     * whose top is above the feet does not count there, but another part of the same block can still hold the player:
+     * on the lower half of a stair, the upper step is above the feet while the lower step under the hitbox is at them.
+     */
+    public static double shapeTop(List<double[]> boxes, double minX, double minZ, double maxX, double maxZ,
+                                  double fromY) {
+        double best = Double.NEGATIVE_INFINITY;
+        for (double[] b : boxes) {
+            if (b[4] > fromY + 1.0E-6) continue;
+            if (!overlaps(b[0], b[3], minX, maxX) || !overlaps(b[2], b[5], minZ, maxZ)) continue;
+            best = Math.max(best, b[4]);
+        }
+        return best;
+    }
+
+    /** Whether a footprint span (lo..hi) meets a box span; a point footprint sits in the box it is on. */
+    private static boolean overlaps(double boxMin, double boxMax, double lo, double hi) {
+        if (hi - lo < 1.0E-7) return lo >= boxMin && lo < boxMax;
+        return boxMax > lo + 1.0E-7 && boxMin < hi - 1.0E-7;
+    }
+
+    /** The top of one block's collision shape inside a footprint, at or below the feet. */
+    @FunctionalInterface
+    public interface Tops {
+        /**
+         * Highest top of the block at (x, y, z) inside the footprint and at or below {@code fromY}; negative infinity
+         * if none of its collision shape (or water) is there.
+         */
+        double topAt(int x, int y, int z, double minX, double minZ, double maxX, double maxZ, double fromY);
+    }
+
+    /**
+     * The highest top under a footprint that lies at or below {@code fromY}, searching block layers down past
+     * {@code toY}, from the collision shapes inside the footprint ({@link Tops}). Looking at the shape parts instead of
+     * each block's single highest point keeps the lower half of a stair under the hitbox as floor when its upper step is
+     * above the feet; water counts at its surface.
+     */
+    public static double shapeFloor(Tops tops, double minX, double minZ, double maxX, double maxZ, double fromY,
+                                    double toY) {
+        int x0 = (int) Math.floor(minX), z0 = (int) Math.floor(minZ);
+        int x1 = Math.max(x0, (int) Math.floor(maxX - 1.0E-7));
+        int z1 = Math.max(z0, (int) Math.floor(maxZ - 1.0E-7));
+        double best = Double.NEGATIVE_INFINITY;
+        for (int y = (int) Math.floor(fromY); y >= (int) Math.floor(toY) - 1; y--) {
+            // a fence or wall reaches 1.5 into the block above, so once a top is that far above a layer no lower layer can beat it
+            if (best > y + 1.5) break;
+            for (int x = x0; x <= x1; x++) {
+                for (int z = z0; z <= z1; z++) {
+                    double top = tops.topAt(x, y, z, minX, minZ, maxX, maxZ, fromY);
+                    if (top <= fromY + 1.0E-6) best = Math.max(best, top);
+                }
+            }
+        }
+        return best;
     }
 
     /**

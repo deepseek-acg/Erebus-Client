@@ -103,16 +103,6 @@ public final class IntelGraphics {
         if (s != null && !s.isEmpty()) ui.g.renderItem(s, x, y);
     }
 
-    /** Draws an item icon scaled around its top-left corner. */
-    public static void itemScaled(Ui ui, ItemStack s, float x, float y, float scale) {
-        if (s == null || s.isEmpty()) return;
-        ui.g.pose().pushMatrix();
-        ui.g.pose().translate(x, y);
-        ui.g.pose().scale(scale, scale);
-        ui.g.renderItem(s, 0, 0);
-        ui.g.pose().popMatrix();
-    }
-
     /** A small panel with a hairline border. */
     public static void panel(Ui ui, int x, int y, int w, int h, int radius, int fill, int border) {
         Render2D.roundRect(ui.g, x, y, w, h, radius, fill);

@@ -33,13 +33,15 @@ public final class SheetLayout {
         out.add(new Line("Summary", COLOUR_DIM, 0, Kind.HEADING));
         ThreatRules.Score biggest = null;
         for (ThreatRules.Score s : scores) {
+            TeamIntel st = m.team(s.team());
+            if (st != null && st.yours) continue;
             if (biggest == null || s.threat() > biggest.threat()) biggest = s;
         }
-        if (biggest == null || biggest.threat() <= 0) {
+        if (biggest == null) {
             out.add(new Line("Biggest threat: none seen", COLOUR_TEXT, 0, Kind.TEXT));
         } else {
-            out.add(new Line("Biggest threat: " + biggest.team() + " (threat " + fmt(biggest.threat()) + ")",
-                    COLOUR_TEXT, 0, Kind.TEXT));
+            out.add(new Line("Biggest threat: " + biggest.team() + " (threat " + fmt(biggest.threat()) + ", "
+                    + Math.round(biggest.confidence() * 100) + "% read)", COLOUR_TEXT, 0, Kind.TEXT));
         }
         for (ThreatRules.Suggestion s : suggestions) {
             out.add(new Line(s.action() + " — " + s.reason(), COLOUR_ACCENT, 0, Kind.TEXT));

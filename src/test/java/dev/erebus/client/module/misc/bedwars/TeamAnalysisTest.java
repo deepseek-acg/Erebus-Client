@@ -134,6 +134,36 @@ class TeamAnalysisTest {
     }
 
     @Test
+    void earlyRosterGivesEvenFightBeforeWorldSightings() {
+        IntelModel m = new IntelModel();
+        m.apply(line("&aG&f Green: &a&l✓&7 YOU"), T0);
+        m.apply(line("&9B&f Blue: &a&l✓"), T0);
+        m.listed("You", "Green", T0);
+        m.seePlayer("You", "Green", leather(), new Vec3(0, 70, 0), 20f, NOW);
+        for (String n : new String[]{"Mate1", "Mate2", "Mate3"}) m.listed(n, "Green", T0);
+        for (String n : new String[]{"B1", "B2", "B3", "B4"}) m.listed(n, "Blue", T0);
+        AttackAdvice advice = TeamAnalysis.advise(m.team("Blue"), m.yourTeam(), m, NOW);
+        assertEquals("Even fight", advice.verdict(), advice.summary() + " " + advice.reasons());
+        assertTrue(advice.confidence() >= 0.35, "confidence " + advice.confidence());
+        ThreatRules.Score score = ThreatRules.score(m.team("Blue"), m.yourTeam(), BED, NOW, m.teamSize());
+        assertTrue(score.threat() >= 0.2, "early threat " + score.threat());
+        assertTrue(score.confidence() >= 0.3, "early confidence " + score.confidence());
+        TeamAssessment a = TeamAnalysis.assess(m.team("Blue"), m, NOW);
+        assertEquals(4, a.members().size(), "tab-list players are already on the roster");
+    }
+
+    @Test
+    void exactSidebarCountOnBedlessTeamSetsAliveAndKnownLife() {
+        IntelModel m = squadsMine();
+        m.apply(line("&9B&f Blue: &a1"), NOW);
+        for (String n : new String[]{"B1", "B2", "B3", "B4"}) m.listed(n, "Blue", NOW);
+        TeamAssessment a = TeamAnalysis.assess(m.team("Blue"), m, NOW);
+        assertEquals(1, a.alive());
+        assertEquals(4, a.knownLife());
+        assertEquals(4, a.capacity());
+    }
+
+    @Test
     void attackAdviceNeedsEnoughIntel() {
         IntelModel m = new IntelModel();
         m.apply(line("&aG&f Green: &a&l✓&7 YOU"), T0);
@@ -275,6 +305,6 @@ class TeamAnalysisTest {
         assertEquals(3, triples.teamSize());
         ThreatRules.Score s3 = ThreatRules.score(triples.team("Blue"), triples.yourTeam(), BED, NOW,
                 triples.teamSize());
-        assertEquals(0.30 * 2 / 3, s3.threat(), 1e-9, "triples 2 of 3 alive");
+        assertEquals(0.30 * (2 + 0.7) / 3, s3.threat(), 1e-9, "triples: two seen alive plus one listed");
     }
 }

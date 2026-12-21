@@ -12,6 +12,7 @@ import java.util.Map;
  * survival (time seen and deaths) and gear. Each part has its own confidence, unknown parts stay at a neutral prior
  * and the overall score is pulled toward that prior when little was seen. Habits are short labels backed by those
  * same numbers: "Fireball user" needs a fireball kill, "Base defender" needs repeated sightings at their own base.
+ * Every habit whose threshold is met is kept, so the full-screen player view can show all known habits.
  */
 public final class PlayerSkill {
     private static final double PRIOR = 40;
@@ -180,7 +181,6 @@ public final class PlayerSkill {
         }
         if (g != null && g.invisible()) out.add("Invisible");
         if (m.gear.known() && m.gear.score() >= 80) out.add("Well geared");
-        if (out.size() > 5) return new ArrayList<>(out.subList(0, 5));
         return out;
     }
 

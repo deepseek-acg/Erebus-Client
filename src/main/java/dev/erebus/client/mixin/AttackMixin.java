@@ -6,16 +6,19 @@ import dev.erebus.client.util.CrystalEvents;
 import net.minecraft.client.multiplayer.MultiPlayerGameMode;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.component.PiercingWeapon;
+import net.minecraft.world.phys.EntityHitResult;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Passes every entity attack on to FakeLag (which may release its queue), KnockbackDelay (which notes the charge and
- * crit, and may apply a held knockback), {@link WTap}, Hit Select, Crystal Aura and {@link AnchorAura} before the game
- * sends its attack packet, and to Crystal Aura, Auto Stun Slam, Auto Pot, Block Hit, Hit Flick, Backtrack and
- * KnockbackDelay on the way out; KnockbackDelay ends a hold last of all.
+ * Passes every entity attack (and every spear stab) on to FakeLag (which may release its queue), KnockbackDelay
+ * (which notes the charge and crit, and may apply a held knockback), {@link WTap}, Hit Select, Crystal Aura and
+ * {@link AnchorAura} before the game sends its attack packet, and to Crystal Aura, Auto Stun Slam, Auto Pot, Block
+ * Hit, Hit Flick, Backtrack and KnockbackDelay on the way out; KnockbackDelay ends a hold last of all. A spear stab
+ * sends its own packet through {@code piercingAttack} without calling {@code attack}, so a second hook covers it.
  * Backtrack runs first: when a held hit is no longer safe for the server's hit check, it releases the hold and this
  * cancels the attack before anything is sent, and {@link LocalPlayerSwingMixin} drops the arm swing that follows, so
  * none of the other callbacks run and no swing packet goes out alone. The way out is reached only once
@@ -32,12 +35,21 @@ public abstract class AttackMixin {
             return;
         }
         // Before the attack packet: Dynamic FakeLag sends its queue first so the hit isn't delayed behind it.
-        dev.erebus.client.module.combat.FakeLag.beforeAttack(player);
+        dev.erebus.client.module.combat.FakeLag.beforeAttack(player, target);
         dev.erebus.client.module.combat.KnockbackDelay.beforeAttack(player, target);
         WTap.attacked(player, target);
         if (player == net.minecraft.client.Minecraft.getInstance().player) dev.erebus.client.module.combat.HitSelect.attacked(target);
         AnchorAura.playerAttacked(player, target);
         CrystalEvents.attackStart(player, target);
+    }
+
+    @Inject(method = "piercingAttack", at = @At("HEAD"))
+    private void erebus$piercingAttack(PiercingWeapon weapon, CallbackInfo ci) {
+        // A spear stab never calls attack(): release FakeLag's queue for the entity under the crosshair instead.
+        Entity target = net.minecraft.client.Minecraft.getInstance().hitResult instanceof EntityHitResult hit
+                ? hit.getEntity() : null;
+        dev.erebus.client.module.combat.FakeLag.beforeAttack(
+                net.minecraft.client.Minecraft.getInstance().player, target);
     }
 
     @Inject(method = "attack", at = @At("TAIL"))

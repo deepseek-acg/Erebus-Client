@@ -55,21 +55,23 @@ public final class FakeLagMath {
      *
      * <ul>
      *   <li>No target in combat range: zero, so the delay drains slowly.</li>
+     *   <li>Moving away from a target in range: zero, even inside reach. Lagging then leaves the server with your
+     *       older, closer position, which hands them the hit.</li>
      *   <li>Target outside reach and you are not moving away from it: the full Delay. Lag only helps while you close
-     *       in: the opponent sees you where you were, farther away. Moving away, the old position is the closer one,
-     *       so lagging then would hand them the hit.</li>
+     *       in: the opponent sees you where you were, farther away.</li>
      *   <li>Target in reach: with {@code holdInReach} the delay stays where it is, so the opponent still sees you out
      *       of reach until your attack releases the queue; without it the delay drains as before.</li>
      * </ul>
      *
-     * @param distance eye-to-box distance to the nearest target, or a negative value for none
+     * @param distance eye-to-box distance to the nearest target, or a negative value for none; zero (your eye
+     *                 inside its box) counts as in reach
      * @param closingSpeed your speed toward the target in blocks per tick (negative while moving away)
      */
     public static double dynamicTargetMs(double distance, double reach, double closingSpeed, double currentMs,
                                          double delayMs, boolean holdInReach) {
-        if (!(distance > 0) || distance > COMBAT_RANGE || !(reach >= 0)) return 0;
-        if (distance <= reach + REACH_MARGIN) return holdInReach ? clamp(currentMs, 0, MAX_DELAY_MS) : 0;
+        if (!(distance >= 0) || distance > COMBAT_RANGE || !(reach >= 0)) return 0;
         if (closingSpeed < -RETREAT_SPEED) return 0;
+        if (distance <= reach + REACH_MARGIN) return holdInReach ? clamp(currentMs, 0, MAX_DELAY_MS) : 0;
         return clamp(delayMs, 0, MAX_DELAY_MS);
     }
 
@@ -89,8 +91,18 @@ public final class FakeLagMath {
      * linear in distance so a closing opponent is held more strongly the closer they are.
      */
     public static double repelBaseMs(double distance, double reach, double delayMs) {
+        return repelBaseMs(distance, reach, delayMs, 0);
+    }
+
+    /**
+     * Like {@link #repelBaseMs(double, double, double)}, but zero while you move away from the target: as in Dynamic,
+     * the server's older position is the closer one then, so lagging would hand them the hit.
+     */
+    public static double repelBaseMs(double distance, double reach, double delayMs, double closingSpeed) {
+        if (!(reach >= 0)) return 0;
         double nearest = reach + REACH_MARGIN;
         if (!(distance > nearest) || distance > COMBAT_RANGE) return 0;
+        if (closingSpeed < -RETREAT_SPEED) return 0;
         double span = COMBAT_RANGE - nearest;
         if (!(span > 1e-9)) return 0;
         double closeness = (COMBAT_RANGE - distance) / span;
@@ -98,13 +110,14 @@ public final class FakeLagMath {
     }
 
     /**
-     * Adds Repel's Transmission Offset as symmetric jitter in milliseconds. Offset 0 returns the base delay exactly.
-     * The result is clamped to 0..{@link #MAX_DELAY_MS}.
+     * Adds Repel's Transmission Offset as symmetric jitter in milliseconds. Offset 0 returns the base delay exactly,
+     * and a non-finite roll counts as 0.5 (no jitter). The result is clamped to 0..{@link #MAX_DELAY_MS}.
      */
     public static double withOffset(double baseMs, double offsetMs, double random01) {
         double base = clamp(baseMs, 0, MAX_DELAY_MS);
         if (!(base > 0) || !(offsetMs > 0)) return base;
-        double jitter = clamp(offsetMs, 0, MAX_OFFSET_MS) * (2.0 * clamp(random01, 0, 1) - 1.0);
+        double roll = Double.isFinite(random01) ? clamp(random01, 0, 1) : 0.5;
+        double jitter = clamp(offsetMs, 0, MAX_OFFSET_MS) * (2.0 * roll - 1.0);
         return clamp(base + jitter, 0, MAX_DELAY_MS);
     }
 

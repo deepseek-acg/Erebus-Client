@@ -101,7 +101,14 @@ public final class TeamAnalysis {
             overallSum += skill.overall() * weight;
             overallWeight += weight;
         }
-        if (out) alive = 0;
+        int exactLeft = ThreatRules.exactLeft(t, now);
+        if (out) {
+            alive = 0;
+            knownLife = capacity;
+        } else if (exactLeft >= 0) {
+            alive = Math.min(exactLeft, capacity);
+            knownLife = capacity;
+        }
         double raw = overallWeight > 0 ? overallSum / overallWeight : PRIOR;
         double confidence = members.isEmpty() ? 0 : confSum / members.size();
         double blend = Math.min(1, confidence / 0.45);
@@ -154,15 +161,23 @@ public final class TeamAnalysis {
         TeamAssessment ma = mineKnown ? assess(mine, model, now) : null;
         int mineSkill = ma == null || ma.members().isEmpty() ? 40 : ma.overall();
         int targetSkill = ta.members().isEmpty() ? 40 : ta.overall();
+        boolean mineGearKnown = gearKnown(ma);
+        boolean targetGearKnown = gearKnown(ta);
         double mineGear = gearPower(ma);
         double targetGear = gearPower(ta);
-        double mineAlive = aliveFraction(ma);
-        double targetAlive = aliveFraction(ta);
+        double gearDiff;
+        if (mineGearKnown && targetGearKnown) gearDiff = mineGear - targetGear;
+        else if (mineGearKnown) gearDiff = Math.max(0, mineGear - PRIOR) * 0.3;
+        else if (targetGearKnown) gearDiff = -Math.max(0, targetGear - PRIOR) * 0.3;
+        else gearDiff = 0;
+        double mineAlive = activeFraction(mine, ma, now);
+        double targetAlive = activeFraction(target, ta, now);
         double bedScore = 0;
         List<String> reasons = new ArrayList<>();
         reasons.add("Skill: yours " + mineSkill + " vs " + target.name + " " + targetSkill
                 + " (" + ta.tier().toLowerCase(Locale.ROOT) + ")");
-        reasons.add("Gear: yours " + Math.round(mineGear) + " vs " + target.name + " " + Math.round(targetGear));
+        reasons.add("Gear: yours " + (mineGearKnown ? Math.round(mineGear) : "?")
+                + " vs " + target.name + " " + (targetGearKnown ? Math.round(targetGear) : "?"));
         if (ta.aliveKnown() || ma != null && ma.aliveKnown()) {
             reasons.add("Alive: " + aliveText(ma) + " vs " + aliveText(ta));
         }
@@ -192,10 +207,10 @@ public final class TeamAnalysis {
             bedScore -= 5;
             reasons.add("Your bed is gone: a failed attack can end your game");
         }
-        double score = 50 + (mineSkill - targetSkill) * 0.40 + (mineGear - targetGear) * 0.35
+        double score = 50 + (mineSkill - targetSkill) * 0.40 + gearDiff * 0.35
                 + (mineAlive - targetAlive) * 12 + bedScore;
         int finalScore = (int) Math.round(Math.max(0, Math.min(100, score)));
-        double confidence = attackConfidence(ma, ta, mineKnown);
+        double confidence = attackConfidence(ma, ta, mineKnown, mine, target, now);
         if (!mineKnown || ma == null || ma.members().isEmpty()) {
             confidence = Math.min(confidence, 0.20);
             reasons.add("Your team has not been seen enough yet");
@@ -214,7 +229,7 @@ public final class TeamAnalysis {
         if (finalScore >= 68) {
             verdict = "Good attack";
             summary = "Worth attacking now";
-        } else if (finalScore >= 52) {
+        } else if (finalScore >= 48) {
             verdict = "Even fight";
             summary = "Close fight: needs an edge";
         } else if (finalScore >= 36) {
@@ -227,12 +242,35 @@ public final class TeamAnalysis {
         return new AttackAdvice(verdict, finalScore, confidence, summary, List.copyOf(compact(reasons)));
     }
 
-    private static double attackConfidence(TeamAssessment ma, TeamAssessment ta, boolean mineKnown) {
-        double mineConf = mineKnown && ma != null ? ma.confidence() : 0;
-        double conf = 0.10 + 0.40 * mineConf + 0.40 * ta.confidence();
-        if (mineKnown && ma != null && ma.knownGear() > 0) conf += 0.05;
+    private static double attackConfidence(TeamAssessment ma, TeamAssessment ta, boolean mineKnown,
+                                           TeamIntel mine, TeamIntel target, long now) {
+        double conf = 0.15;
+        if (mineKnown && ma != null) {
+            conf += 0.18 * rosterRead(mine, now, ma.capacity()) + 0.15 * ma.confidence();
+            if (ma.knownGear() > 0) conf += 0.05;
+        }
+        conf += 0.22 * rosterRead(target, now, ta.capacity()) + 0.20 * ta.confidence();
         if (ta.knownGear() > 0) conf += 0.05;
         return Math.max(0, Math.min(1, conf));
+    }
+
+    /** Share of the roster with any fresh fact (tab listing, life, gear or position); works from match start. */
+    private static double rosterRead(TeamIntel t, long now, int capacity) {
+        if (t == null) return 0;
+        int known = 0;
+        for (PlayerIntel p : t.players.values()) {
+            if (p.listed != null && p.listed.fresh(now, FRESH)
+                    || p.life != null && p.life.fresh(now, FRESH)
+                    || p.gear != null && p.gear.fresh(now, FRESH)
+                    || p.pos != null && p.pos.fresh(now, FRESH)) {
+                known++;
+            }
+        }
+        return Math.max(0, Math.min(1, known / (double) Math.max(1, capacity)));
+    }
+
+    private static boolean gearKnown(TeamAssessment a) {
+        return a != null && !a.members().isEmpty() && (a.knownGear() > 0 || a.upgrades() > 0);
     }
 
     private static double gearPower(TeamAssessment a) {
@@ -243,9 +281,20 @@ public final class TeamAnalysis {
         return Math.max(0, Math.min(100, score));
     }
 
-    private static double aliveFraction(TeamAssessment a) {
-        if (a == null || !a.aliveKnown()) return 0.5;
-        return Math.max(0, Math.min(1, a.alive() / (double) a.capacity()));
+    /** Active players as a share of capacity, using tab-list presence before anyone is seen in the world. */
+    private static double activeFraction(TeamIntel t, TeamAssessment a, long now) {
+        if (t == null || a == null) return 0.5;
+        boolean anyPresence = false;
+        for (PlayerIntel p : t.players.values()) {
+            if (p.listed != null && p.listed.fresh(now, FRESH) || p.life != null && p.life.fresh(now, FRESH)) {
+                anyPresence = true;
+                break;
+            }
+        }
+        if (!anyPresence && a.aliveKnown()) return Math.max(0, Math.min(1, a.alive() / (double) a.capacity()));
+        if (!anyPresence) return 0.5;
+        double active = ThreatRules.activeCount(t, now, a.capacity());
+        return Math.max(0, Math.min(1, active / a.capacity()));
     }
 
     private static String aliveText(TeamAssessment a) {

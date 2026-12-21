@@ -17,6 +17,8 @@ public final class TeamIntel {
     public boolean yours;
     public Fact<BedwarsTexts.Status> bed;
     public int playersLeft = -1;
+    /** When the sidebar last gave the exact players-left count, or 0 when the count is not exact. */
+    public long playersLeftAt;
     public Fact<BlockPos> bedPos;
     public Fact<BedDefence.Layers> defence;
     public String brokenBy;

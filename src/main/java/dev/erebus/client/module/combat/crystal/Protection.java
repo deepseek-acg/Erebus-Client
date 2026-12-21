@@ -30,9 +30,11 @@ import org.jetbrains.annotations.Nullable;
  * @param knockbackResistance 0..1, from the entity type's base value and its armour's modifiers
  * @param shieldUp            a blocking item is raised and past its block delay ({@code getItemBlockingWith() != null})
  * @param headYaw             the yaw the shield faces
+ * @param thorns              the worn armour carries Thorns (exact client knowledge)
  */
 public record Protection(float armor, float toughness, int epf, int resistanceAmp, @Nullable Difficulty difficulty,
-                         boolean immune, boolean totem, float knockbackResistance, boolean shieldUp, float headYaw) {
+                         boolean immune, boolean totem, float knockbackResistance, boolean shieldUp, float headYaw,
+                         boolean thorns) {
     private static final EquipmentSlot[] ARMOR = {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
 
     /**
@@ -54,7 +56,7 @@ public record Protection(float armor, float toughness, int epf, int resistanceAm
         boolean totem = e.getItemInHand(InteractionHand.MAIN_HAND).has(DataComponents.DEATH_PROTECTION)
                 || e.getItemInHand(InteractionHand.OFF_HAND).has(DataComponents.DEATH_PROTECTION);
         return new Protection(r.armor(), r.toughness(), r.protection(), resistance, r.difficulty(), immune, totem,
-                (float) knockbackResistance(e), e.getItemBlockingWith() != null, e.getYHeadRot());
+                (float) knockbackResistance(e), e.getItemBlockingWith() != null, e.getYHeadRot(), r.thorns());
     }
 
     /**
@@ -76,7 +78,7 @@ public record Protection(float armor, float toughness, int epf, int resistanceAm
 
     /** The same protection, rated as if it could be hurt (Target creative). */
     public Protection mortal() {
-        return immune ? new Protection(armor, toughness, epf, resistanceAmp, difficulty, false, totem, knockbackResistance, shieldUp, headYaw) : this;
+        return immune ? new Protection(armor, toughness, epf, resistanceAmp, difficulty, false, totem, knockbackResistance, shieldUp, headYaw, thorns) : this;
     }
 
     /**

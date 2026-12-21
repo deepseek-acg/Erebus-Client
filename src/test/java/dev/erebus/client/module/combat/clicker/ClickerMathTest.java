@@ -1,12 +1,13 @@
 package dev.erebus.client.module.combat.clicker;
 
+import dev.erebus.client.module.combat.clicker.ClickerMath.Action;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** Pure: closing speed, the ticks until someone enters reach, the click floor, and whether a click is due. */
+/** Pure: closing speed, ticks to reach, key actions, the click floor, and whether a click is due. */
 class ClickerMathTest {
     private static final double INF = Double.POSITIVE_INFINITY;
 
@@ -56,6 +57,20 @@ class ClickerMathTest {
         assertEquals(1_200_000_000L, ClickerMath.earliest(0, 1_200_000_000L, 8));
         // a hand-edited config can't produce a zero or negative speed
         assertTrue(ClickerMath.earliest(1_000_000_000L, 1_001_000_000L, 0) > 1_001_000_000L);
+    }
+
+    @Test
+    void clicksAnywhereExceptOnABlockInReach() {
+        assertEquals(Action.CLICK, ClickerMath.action(false, false, false)); // air, an entity, or a block past reach
+        assertEquals(Action.PAUSE, ClickerMath.action(true, false, false)); // block in reach: the held key breaks it
+    }
+
+    @Test
+    void clearsAPostMissLockoutWithoutStoppingABlockBreak() {
+        assertEquals(Action.LIFT, ClickerMath.action(false, true, false)); // air: clear it for the next click
+        assertEquals(Action.LIFT, ClickerMath.action(true, true, false));  // block entry: clear it once, then break
+        assertEquals(Action.PAUSE, ClickerMath.action(true, false, true)); // a break already running: leave it alone
+        assertEquals(Action.PAUSE, ClickerMath.action(true, true, true));  // even with a lockout pending
     }
 
     @Test

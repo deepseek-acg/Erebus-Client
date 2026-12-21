@@ -89,7 +89,7 @@ final class Edges {
      */
     static boolean leaves(LocalPlayer p, double dx, double dz, double depth) {
         AABB b = p.getBoundingBox();
-        double top = AutoClutch.floor(AutoClutch::topOf, b.minX + 1.0E-7 + dx, b.minZ + 1.0E-7 + dz,
+        double top = AutoClutch.floorShape(p, b.minX + 1.0E-7 + dx, b.minZ + 1.0E-7 + dz,
                 b.maxX - 1.0E-7 + dx, b.maxZ - 1.0E-7 + dz, b.minY, b.minY - depth);
         return drops(top, b.minY, depth);
     }

@@ -17,7 +17,16 @@ public final class KeybindSetting extends Setting<Integer> {
     }
 
     public boolean isBound() {
-        return value != NONE;
+        return isBindable(value);
+    }
+
+    /**
+     * Whether {@code key} can be a keybind: a GLFW key code above zero. Unknown keys arrive as -1, the same value as
+     * {@link #NONE}, so they must never be matched against unbound settings. Every key handler reads press codes the same
+     * way.
+     */
+    public static boolean isBindable(int key) {
+        return key > 0;
     }
 
     public String keyName() {
@@ -25,8 +34,14 @@ public final class KeybindSetting extends Setting<Integer> {
     }
 
     public static String keyName(int key) {
-        if (key == NONE) return "None";
+        if (!isBindable(key)) return "None";
         return InputConstants.Type.KEYSYM.getOrCreate(key).getDisplayName().getString();
+    }
+
+    /** Any key that cannot be bound is stored as {@link #NONE}, never as a negative code that could match a key press. */
+    @Override
+    protected Integer sanitize(Integer v) {
+        return v == null || !isBindable(v) ? NONE : v;
     }
 
     @Override

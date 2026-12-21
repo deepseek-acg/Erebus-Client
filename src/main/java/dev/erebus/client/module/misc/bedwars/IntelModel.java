@@ -18,8 +18,6 @@ import net.minecraft.world.phys.Vec3;
  */
 public final class IntelModel {
     private static final int MAX_EVENTS = 40;
-    private static final String[] TEAM_UPGRADES = {"sharpened", "reinforced", "trap", "heal pool", "dragon", "forge",
-            "miner", "alarm", "counter", "blindness", "mining fatigue"};
 
     /** Teams in the order their sidebar lines arrived (yours is listed first by {@link #teams()}). */
     private final Map<String, TeamIntel> teams = new LinkedHashMap<>();
@@ -54,10 +52,12 @@ public final class IntelModel {
             case NO_BED -> {
                 t.bed = new Fact<>(BedwarsTexts.Status.NO_BED, now);
                 t.playersLeft = l.playersLeft();
+                t.playersLeftAt = l.playersLeft() >= 0 ? now : 0;
             }
             case OUT -> {
                 t.bed = new Fact<>(BedwarsTexts.Status.OUT, now);
                 t.playersLeft = 0;
+                t.playersLeftAt = now;
                 for (PlayerIntel p : t.players.values()) finalDeath(p, now);
             }
         }
@@ -77,6 +77,7 @@ public final class IntelModel {
             t.brokenBy = b.by();
             t.brokenAt = now;
             t.playersLeft = 0;
+            t.playersLeftAt = 0; // the exact count comes with the next sidebar line, not from a bed break
         } else if (e instanceof BedwarsTexts.Event.Kill k) {
             PlayerIntel victim = playerOrCreate(k.victim(), now);
             victim.deaths++;
@@ -101,6 +102,7 @@ public final class IntelModel {
             TeamIntel t = teamOrCreate(out.team());
             t.bed = new Fact<>(BedwarsTexts.Status.OUT, now);
             t.playersLeft = 0;
+            t.playersLeftAt = now;
             for (PlayerIntel p : t.players.values()) finalDeath(p, now);
             for (PlayerIntel p : players.values()) {
                 if (p.team != null && p.team.equalsIgnoreCase(t.name)) finalDeath(p, now);
@@ -109,15 +111,19 @@ public final class IntelModel {
             PlayerIntel p = playerOrCreate(u.player(), now);
             p.bought.put(u.name(), new Fact<>(u.name(), now));
             ItemCatalog.Parsed parsed = ItemCatalog.parse(u.name());
-            if (!parsed.name().isEmpty()) p.boughtTotals.merge(parsed.name(), parsed.count(), Integer::sum);
+            if (!parsed.name().isEmpty()) {
+                p.boughtTotals.merge(parsed.name(), parsed.count(), Integer::sum);
+                p.addReceipt(parsed.name(), ItemCatalog.purchaseUnits(u.name()), true, now);
+            }
             TeamIntel t = p.team == null ? null : team(p.team);
-            if (t != null && looksLikeTeamUpgrade(u.name())) t.upgrades.put(u.name(), new Fact<>(u.name(), now));
+            if (t != null && ItemCatalog.isTeamUpgrade(u.name())) t.upgrades.put(u.name(), new Fact<>(u.name(), now));
         } else if (e instanceof BedwarsTexts.Event.Pickup p) {
             PlayerIntel player = playerOrCreate(p.player(), now);
             player.collected.put(p.item(), new Fact<>(p.item(), now));
             ItemCatalog.Parsed parsed = ItemCatalog.parse(p.item());
             if (!parsed.name().isEmpty()) {
                 player.collectedTotals.merge(parsed.name(), parsed.count(), Integer::sum);
+                player.addReceipt(parsed.name(), parsed.count(), false, now);
             }
         } else if (e instanceof BedwarsTexts.Event.GeneratorTier g) {
             generatorTiers.put(g.type(), new Fact<>(g.tier(), now));
@@ -127,16 +133,6 @@ public final class IntelModel {
         } else if (e instanceof BedwarsTexts.Event.Trap t) {
             if (t.byPlayer() != null) playerOrCreate(t.byPlayer(), now).trapsTriggered++;
         }
-    }
-
-    /** An "X bought Y" line is a team upgrade only for the usual upgrade names; anything else is just a purchase. */
-    private static boolean looksLikeTeamUpgrade(String name) {
-        if (name == null) return false;
-        String low = name.toLowerCase(Locale.ROOT);
-        for (String word : TEAM_UPGRADES) {
-            if (low.contains(word)) return true;
-        }
-        return false;
     }
 
     /** Records a player in the tab list and their team when the tab prefix names one. No world fact is invented. */
@@ -378,7 +374,19 @@ public final class IntelModel {
         p.seen.values().removeIf(f -> f.seenAt() < cutoff);
         p.bought.values().removeIf(f -> f.seenAt() < cutoff);
         p.collected.values().removeIf(f -> f.seenAt() < cutoff);
+        p.receipts.removeIf(r -> r.at() < cutoff && !keepsForever(r.name()));
+        if (p.receipts.isEmpty()) {
+            // no receipts left means old totals must not reappear through the legacy fallback
+            p.boughtTotals.clear();
+            p.collectedTotals.clear();
+        }
         return p.lastSeen() < cutoff;
+    }
+
+    /** Armour and tools are kept across deaths, so their receipts stay when old loose facts are pruned. */
+    private static boolean keepsForever(String name) {
+        String category = ItemCatalog.category(name);
+        return ItemCatalog.GEAR.equals(category) || ItemCatalog.TOOLS.equals(category);
     }
 
     private void finalDeath(PlayerIntel p, long now) {

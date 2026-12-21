@@ -108,9 +108,10 @@ class ThreatRulesTest {
         for (String n : new String[]{"Sam2", "Sam3", "Sam4"}) m.listed(n, "Red", NOW);
         m.seePlayer("Sam", "Red", null, null, 20f, NOW);
         Score bare = ThreatRules.score(m.team("Red"), m.yourTeam(), YOUR_BED, NOW, m.teamSize());
-        // only the alive fact is known: 1 of 4 alive is 0.30 / 4; the unknown gear adds nothing rather than a guess
-        assertEquals(0.30 / 4, bare.threat(), 1e-9);
+        // one confirmed alive plus three tab-listed players at 0.7 weight each; unknown gear adds nothing
+        assertEquals(0.30 * (1 + 3 * 0.7) / 4, bare.threat(), 1e-9);
         double bareConfidence = bare.confidence();
+        assertTrue(bareConfidence >= 0.3, "tab-list presence gives a usable early read: " + bareConfidence);
         assertTrue(bareConfidence < 0.6, "confidence " + bareConfidence);
         // seeing the same player's gear and position raises the threat and the confidence
         m.seePlayer("Sam", "Red", diamond(), new Vec3(20, 70, 20), 20f, NOW);
@@ -143,17 +144,42 @@ class ThreatRulesTest {
         List<Suggestion> s = ThreatRules.suggest(scores(m, NOW), m.yourTeam(), m, NOW);
         assertEquals("Rush Blue", s.get(0).action());
         assertTrue(s.get(0).reason().contains("wool-only bed"), s.get(0).reason());
-        assertTrue(s.get(0).reason().contains("2 of 4 alive"), s.get(0).reason());
+        assertTrue(s.get(0).reason().contains("3 of 4 alive"), s.get(0).reason());
     }
 
     @Test
     void huntBedlessTeam() {
         IntelModel m = mine();
         m.apply(line("&cR&f Red: &a1"), NOW);
-        m.seePlayer("Sam", "Red", leather(), new Vec3(10, 70, 10), 20f, NOW);
+        m.seePlayer("Sam", "Red", leather(), new Vec3(60, 70, 60), 20f, NOW);
         List<Suggestion> s = ThreatRules.suggest(scores(m, NOW), m.yourTeam(), m, NOW);
         assertEquals("Hunt Red", s.get(0).action());
         assertEquals("no bed, 1 of 1 alive", s.get(0).reason(), "a one-player roster is a solo team");
+    }
+
+    @Test
+    void exactSidebarCountOnBedlessTeamIsUsedForThreatAndHunt() {
+        IntelModel m = mine();
+        m.apply(line("&9B&f Blue: &a1"), NOW + 500);
+        for (String n : new String[]{"Sam", "Alex", "Steve", "Sam2"}) m.listed(n, "Blue", NOW + 500);
+        Score s = ThreatRules.score(m.team("Blue"), m.yourTeam(), YOUR_BED, NOW + 1000, m.teamSize());
+        assertEquals(0.30 * 1 / 4, s.threat(), 1e-9, "sidebar says 1 of 4 alive, not 4 listed");
+        List<Suggestion> su = ThreatRules.suggest(scores(m, NOW + 1000), m.yourTeam(), m, NOW + 1000);
+        assertTrue(su.stream().anyMatch(x -> x.action().equals("Hunt Blue") && x.reason().contains("1 of 4 alive")),
+                su.toString());
+    }
+
+    @Test
+    void huntCountsListedTeammateWhenAnotherIsKnownDead() {
+        IntelModel m = mine();
+        m.apply(line("&cR&f Red: &a&l✓"), NOW);
+        m.listed("Sam", "Red", NOW);
+        m.listed("Alex", "Red", NOW);
+        m.apply(new Event.BedBroken("Red", "You"), NOW + 100);
+        m.apply(new Event.Kill("Sam", "You", "killed", false), NOW + 200);
+        List<Suggestion> su = ThreatRules.suggest(scores(m, NOW + 1000), m.yourTeam(), m, NOW + 1000);
+        assertTrue(su.stream().anyMatch(x -> x.action().equals("Hunt Red") && x.reason().contains("1 of 2 alive")),
+                su.toString());
     }
 
     @Test
@@ -200,6 +226,23 @@ class ThreatRulesTest {
         m.setNextEvent(new NextEvent("Diamond II", 120), NOW);
         assertTrue(ThreatRules.suggest(scores(m, NOW), m.yourTeam(), m, NOW).stream()
                 .noneMatch(x -> x.action().equals("Upgrade")));
+    }
+
+    @Test
+    void rosterAloneGivesThreatAndAUsefulScoutFromTheFirstSeconds() {
+        IntelModel m = new IntelModel();
+        m.apply(line("&aG&f Green: &a&l✓&7 YOU"), NOW);
+        m.apply(line("&9B&f Blue: &a&l✓"), NOW);
+        m.listed("You", "Green", NOW);
+        m.seePlayer("You", "Green", leather(), new Vec3(0, 70, 0), 20f, NOW);
+        for (int i = 0; i < 4; i++) m.listed("B" + i, "Blue", NOW);
+        Score s = ThreatRules.score(m.team("Blue"), m.yourTeam(), YOUR_BED, NOW, m.teamSize());
+        assertTrue(s.threat() >= 0.20, "listed roster gives early threat: " + s.threat());
+        assertTrue(s.confidence() >= 0.3, "listed roster gives early confidence: " + s.confidence());
+        List<Suggestion> su = ThreatRules.suggest(scores(m, NOW), m.yourTeam(), m, NOW);
+        assertTrue(su.stream().anyMatch(x -> x.action().equals("Scout Blue")), su.toString());
+        assertTrue(su.stream().anyMatch(x -> x.action().equals("Scout Blue")
+                && x.reason().contains("listed")), su.toString());
     }
 
     @Test

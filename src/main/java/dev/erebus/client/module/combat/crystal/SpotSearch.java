@@ -441,6 +441,9 @@ public final class SpotSearch {
         List<Entity> ents = ents(c);
         Entity target = c.t.entity();
         boolean lift = c.t.clearing(ctx.now());
+        // A predicted opponent body on the click line is not a veto here: the view solver tries a clear point on the
+        // face first and falls back to judging the body where it really is (or will be at the click), and the click gate
+        // still uses the game's own crosshair. A center-point pre-reject dropped usable spots beside the opponent.
         if (needBlock) {
             if (!PlaceRules.obsidianUnobstructed(c.base, ents, target, engine.extraBoxes(lift ? c.t : null, tm.obs()), 0)) return Reject.BLOCKED;
             if (!lift && engine.predict(c.t, tm.obs()).box().intersects(new AABB(c.base))) return Reject.BLOCKED;
@@ -575,7 +578,7 @@ public final class SpotSearch {
         }
         double eta = bt.clickTick() + engine.latency.up() - now;
         float taken = engine.selfDamage(center, eta, extraSolid);
-        Reject self = engine.selfCheck(taken, rules);
+        Reject self = engine.selfCheck(taken, rules, engine.targetThorns(c.t, now));
         if (self != Reject.NONE) return new Rating(null, self);
 
         Kind k = effectiveKind(needBlock, standing);

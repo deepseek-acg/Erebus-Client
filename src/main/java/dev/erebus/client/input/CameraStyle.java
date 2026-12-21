@@ -16,8 +16,10 @@ import java.util.Optional;
  * {@link #forget} removes it. Only mouse movement is read: no names, chat, coordinates, server address or target.
  *
  * <p>The one seam is {@link #shaped(MouseSim.Profile)}: {@link MouseSim#aim} runs every module's turn through it, so a
- * module never has to know a style exists. The module's own two speed ends are kept exactly; only the shape between
- * them (ease, bow, overshoot) comes from the recording.
+ * module never has to know a style exists. The module's own two speed ends are kept exactly; the shape between them
+ * (ease, bend strength, where the bend turns hardest, overshoot, correction pace) comes from the recording. The
+ * bend's strength and point are kept inside the same safe bounds as {@link TurnShape}, and a recorded correction can
+ * only speed the return from an overshoot, never slow it.
  */
 public final class CameraStyle {
     /** The snappiest and the gentlest ease a recording may ask for: the turn model stays the module's. */
@@ -26,6 +28,8 @@ public final class CameraStyle {
     /** A recorded bow or overshoot past these is a wild number, not a style. */
     static final float MAX_CURVE = 0.5f;
     static final float MAX_OVERSHOOT_DEG = 8f;
+    /** Past this a record's short correction is a snap, not a hand. */
+    static final float MAX_CORRECTION_EASE = 80f;
 
     /** What was learned, or null when nothing has been recorded. */
     private static CameraProfile learned;
@@ -71,11 +75,31 @@ public final class CameraStyle {
         // sooner closes the gap sooner. Clamped to the eases the modules already use, so a wild recording cannot turn a
         // turn into a snap.
         float ease = (float) clamp(0.9 / (Math.max(style.riseMs(), 1) / 1000.0 + 0.01), MIN_EASE, MAX_EASE);
-        return new MouseSim.Profile(p.maxSpeed(), p.minSpeed(), ease,
-                (float) clamp(style.curveP50(), 0, MAX_CURVE),
+        float bend = (float) clamp(style.bendP50(), 0, MAX_CURVE);
+        float peak = bend > 0
+                ? (float) clamp(style.bendAtP50(), TurnShape.MIN_CURVE_PEAK, TurnShape.MAX_CURVE_PEAK)
+                : TurnShape.DEFAULT_CURVE_PEAK;
+        return new MouseSim.Profile(p.maxSpeed(), p.minSpeed(), ease, bend,
                 (float) clamp(style.overshootChance(), 0, 1),
                 (float) clamp(style.overshootP50(), 0, MAX_OVERSHOOT_DEG),
-                (float) clamp(style.overshootMin(), 0, 360));
+                (float) clamp(style.overshootMin(), 0, 360), peak, correctionEase(ease, style, true));
+    }
+
+    /**
+     * The ease for the return from an overshoot: the recorded correction's pace when that is quicker than the turn's
+     * own ease, otherwise the turn's own ease. It is never slower than the module's ease, so using a recorded
+     * correction cannot cost time.
+     */
+    public static float correctionEase(float mainEase) {
+        return correctionEase(mainEase, learned, enabled());
+    }
+
+    /** The mapping on its own, so it can be tested without a client. */
+    static float correctionEase(float mainEase, CameraProfile style, boolean on) {
+        if (!on || style == null) return mainEase;
+        double seconds = Math.max(style.correctionMs(), 1) / 1000.0;
+        float recorded = (float) (0.9 / (seconds + 0.02));
+        return (float) clamp(Math.max(mainEase, recorded), mainEase, MAX_CORRECTION_EASE);
     }
 
     /** The style as it goes into camera.json, or null when there is none. */

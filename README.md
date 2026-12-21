@@ -40,6 +40,11 @@ To start a development client:
 | Toggle a module from the list | Click its switch, or right-click the row |
 | Clear a keybind | Right-click the keybind button, or press Backspace while it's listening |
 
+Erebus keybinds ignore keys the window cannot name (some Fn and media keys report an unknown key), so those keys never turn
+unbound modules on or off. They also stay out of the game's debug shortcuts while the debug modifier is held or pressed
+(F3 by default): F3+B, F3+G and F3+F6 do only the game's debug action. While binding, an unknown key or a game debug
+key keeps the button listening; press Escape to cancel.
+
 ### Dashboard
 
 - **Module categories** (Combat, Movement, Render, Player, World, Basefinding, Misc) list modules on the left
@@ -378,17 +383,60 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 - **Record:** press **Start recording**, close the dashboard and turn the camera the way you normally do for a few
   seconds, then open the dashboard and press **Stop and build**. Three or more turns with at least two flicks are
   enough; a turn too small or too slow is left out, and looking through a spyglass is ignored.
-- **What it learns:** how quickly a flick gets going, how far its path bows, how often and how far you overshoot, how
-  long the correction takes, and how long you pause between turns. A profile is a handful of distributions, not a
-  recording. The pause, the correction delay and the pitch/yaw ratio are measured but not applied yet: they would
-  change a module's pacing rather than one turn's shape.
-- **What it changes:** every module's turn through the mouse now takes that shape. The turn speed range you set for the module is kept
-  exactly — the style shapes the path between its two ends and never moves either one, so Aim Lock still turns as fast
-  as you set it. What changes is the flick's easing, its bow and whether it overshoots. **Off** puts every module back on its own shape; **Delete recording** forgets the profile, removes
+- **What it learns:** how quickly a flick gets going, how far its path bows, how strongly it bends and where the bend
+  turns hardest, how often and how far you overshoot, how long the correction takes, and how long you pause between
+  turns. A profile is a handful of distributions, not a recording. The pause, pitch/yaw ratio, duration vs turn size
+  and tracking noise are still measured but not applied: they would change a module's pacing, how straight its aim
+  runs or add wobble.
+- **What it changes:** every module's turn through the mouse now takes that shape. The top of the turn speed range you
+  set for the module is never exceeded and the main exponential speed profile is unchanged apart from the hand layer
+  below, which every turn gets; the style shapes the path between the two ends, so Aim Lock still turns no faster
+  than you set it. What changes is the flick's easing, the bend's strength and where it turns hardest (starts and ends
+  straight; the recorded strength is capped and its point is kept between 25% and 36%, with later recorded peaks using
+  36%), whether it overshoots, and how fast the return from an overshoot runs when you correct faster than the
+  module's own ease. A recorded correction never slows that return: the return from an overshoot keeps the module's
+  own ease (or the record's, if faster) and skips the hand layer's braking draw. **Off** puts every module back on
+  its own shape (the hand layer below still shapes every turn); **Delete recording** forgets the profile, removes
   `camera.json` and switches the style off.
+- **Every turn has a hand behind it:** even with the style **Off**, each mouse-driven turn from rest eases in over
+  32 to 55 ms instead of leaving on the first frame at full speed, has a drawn peak of 95 to 100% of the module's top
+  speed (the waves, pulse and hesitation only lower the step, and the cap never lets it pass 100%), brakes with its
+  ease drawn 94 to 106% of the module's own, and lets its pace vary with two slow waves (drawn 2.9 to 4.5% at 1.4 to
+  3.6 Hz, and 1.5 to 2.5% at 4.5 to 9.0 Hz), a brief mid-turn hesitation (4 to 9% deep, spanning 12 to 30 ms either
+  side of a center 45 to 220 ms into the turn), and a short per-frame pulse (5% of the pace, clipped at 10% of the
+  pace, with its own time constant drawn from 14 to 28 ms). The speed layer stays light so the hand does not slow
+  crystalling: at 60 fps a hand-shaped Crystal Aura or Anchor Sequence turn of 30° or more takes on average at most a
+  quarter longer than the plain profile law. Sideways, the bow is 65 to 150% of the module's curve,
+  comes back across the straight line with a late counter-bend of 30 to 58% of the bow peaking at 66 to 82% of the
+  turn, wavers with a 15 to 30% sway at 2.0 to 4.8 Hz plus a faster second harmonic of 30 to 55% of that sway at 1.5
+  to 2.3 times its frequency, and carries a short per-frame tremor (12% of the bow, clipped at 24% of the bow, with
+  its own time constant drawn from 14 to 28 ms), so the path is an uneven S rather than one clean arc. A per-turn
+  yaw/pitch asymmetry leans the two axes opposite ways by up to 8% each, then renormalises so the step length is
+  unchanged. The sideways slope is clamped at 0.85 (about 40° off the line to the target); a zero curve stays
+  exactly straight. No frame exceeds the module's top speed, the pull is unchanged, and once stopped on target the camera
+  holds still. A turn's pace can dip under the module's floor for a moment, so a turn takes a frame or two longer
+  when fast. In the unit tests a hand-shaped Crystal Aura or Anchor Sequence turn reaches 4° within two ticks of the
+  plain profile law over 30 to 240 fps, and noisy Crystal Aura and Fireball Deflect profile turns stay within two
+  ticks at 30, 60, 144 and 240 fps.
+- **Smooth against your mouse:** your own mouse movement for the frame is counted before the aura's step, and the
+  remaining error is measured after it, so the two never overshoot each other. Movement mostly towards the target
+  lets the aura add its step; any other movement (against the target, sideways or across it) gives that frame's
+  whole step to your mouse, with no module step at all, so the camera follows your hand while you steer. The yield
+  fades smoothly over 0.2 s after you stop, so the aura resumes without a jump. If your movement crosses the target
+  in a frame, no synthetic counts are added that frame, banked fractions are dropped and yield from an earlier push
+  ends at once. Synthetic hand noise (the
+  per-frame pulse, sway and tremor) calms while
+  you are moving the mouse: fully at one mouse count per frame, fading over 0.15 s; the drawn bow, counter-bend and
+  hesitation stay. Banked fractional counts are dropped when the remaining error changes direction on an axis, so
+  the camera does not jump. A turn stopped and resumed within 180 ms and 20° of the same view keeps its hand
+  instead of starting a new one, re-shaped to the new turn's curve and bow peak (so a straight return stays
+  straight). Checked by unit tests only, not yet checked in game.
+  Crystal Aura's fixed bow is now 0.30 (was 0.18, and 0.05 before that); Anchor Aura and Safe Anchor's default Curve
+  is still 0.18 instead of the old 0.08, and a config still saved on the old Curve default (0.08, or the 0.1 it was
+  rounded to) loads as 0.18.
 - **What it keeps:** only your mouse movement. No names, chat, server address, coordinates or target are read. The
   profile is a few hundred bytes in `config/erebus/camera.json`, never leaves this computer, and is personal, so
-  **Share settings** leaves it out.
+  **Share settings** leaves it out. An older `camera.json` still loads, using defaults for fields it does not have.
 
 ## Modules
 
@@ -419,14 +467,14 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 | Auto Pot | Combat | Throws splash potions at your feet: Instant Health at a health threshold and the buffs you pick before they run out. Looks down by mouse movement, throws with use clicks, then puts the slot back and the view back onto the opponent you were facing, in about two thirds of a second for two potions; brings potions from the inventory into the hotbar. Gaussian timing and chance rolls throughout. On the 1.8 side it keeps potting while a player attacks you; the modern side stops for one. |
 | CPvP Tweaks | Combat | Two CPvP submodules. **Auto Regear** looks down, opens your inventory, moves the cursor to a regear shulker, presses your drop key on it, and closes the inventory when supplies are low in a fight while you stand on fire, so the shulker burns and spills its items. **Turtle Master** borrows your least used hotbar slot for a Turtle Master splash potion when your totems fall below a threshold, throws it looking down, and puts the original hotbar item back afterwards. Real input throughout. |
 | Safe Anchor | Combat | One press places a respawn anchor where you look, charges it, shields the blast and detonates it. Hold the key to spam anchors without a shield. Ported from Mist. |
-| Crystal Aura | Combat | Places and breaks end crystals on nearby opponents from one view per spot, predicting where the server will have them when each click lands and timing breaks around their hurt time (double pops). Remove on hit places the next crystal without waiting for the server. |
+| Crystal Aura | Combat | Places and breaks end crystals on nearby opponents from any working view per spot, predicting where the server will have them when each click lands and timing breaks around their hurt time (double pops). Remove on hit places the next crystal without waiting for the server. Manual mode places and spams crystals while you hold right-click with a sword, and Manual override makes only that manual mode work. Against an opponent wearing Thorns, a small self-damage allowance is added. |
 | Anti Crystal | Combat | Defends you from nearby enemy crystals. Places obsidian where it blocks the most blast damage, or raises a shield toward the blast when blocks cannot keep you safe. Inspired by Nyx's Ledge Guard. |
 | Fireball Deflect | Combat | Hits an incoming fireball back before it reaches you: turns the camera onto the line from the fireball towards whoever threw it and clicks attack once the fireball is in reach under the crosshair and the view the server uses for the hit is on that line. Leaves fireballs that will miss you alone; waits while a screen is open or Block Clutch has the hands; gives the camera back. Real input: the attack key and a visible camera turn. |
-| Aim Assist | Combat | Pulls your view towards the opponent you're aiming near, on top of your own mouse movement: variable speed with a cap, Gaussian speed and aim-point randomness, friend/team/bot filters, prediction and projectile drop compensation, and projectile aim that predicts the opponent's next moves from their learned habits. |
+| Aim Assist | Combat | Pulls your view towards the opponent you're aiming near, on top of your own mouse movement: variable speed with a cap, hand-like speed and aim-point variation (slow drift, effort bursts, small aim-point corrections), friend/team/bot filters, prediction and projectile drop compensation, and projectile aim that predicts the opponent's next moves from their learned habits. |
 | Aim Lock | Combat | Turns your view onto the opponent nearest your crosshair so Trigger Bot's clicks land (on the 1.8 side every click is a full hit): the first hit of a fight and every hit of a combo. It uses Trigger Bot's target filters and starts the turn within its own longer Range, preferring someone Trigger Bot can click; it stops turning once the crosshair is on them, turns again when they move off it, and never sees through walls; simulated mouse movement only. |
 | Auto Pearl | Combat | One key press: pearls to the best spot near the opponent (in reach, on the low ground or in cover), hits them as you land. On the modern side the hit can chain into Crystal Aura's hit crystal; on the 1.8 side it is a plain hit. Every throw is simulated through the world first; unsafe landings are refused; if staying put is as good, it skips the pearl and just hits. |
 | Pearl Catch | Combat | One press throws an ender pearl straight up, then a wind charge into it to teleport you to the catch. Each throw is scored for a sure catch, and the module holds back when no catch exists. |
-| Auto Hit Crystal | Combat | Watches your own ender pearls: when one lands within range of an opponent, it takes the hit at once (the weapon went in while the pearl flew, so it is out and charging), aims, waits for reach if needed, hits, and hands the hit to Crystal Aura's hit crystal (even while the aura is off). One hit per pearl it follows; a second pearl while one is in flight, or one thrown while another module has the hands, is ignored. |
+| Auto Hit Crystal | Combat | Watches your own ender pearls: when one lands within range of an opponent, it takes the hit at once (the weapon went in while the pearl flew, so it is out and charging), aims, waits for reach if needed, hits, and hands the hit to Crystal Aura's hit crystal (even while the aura is off). One hit per pearl it follows; a pearl thrown during the previous hit's crystal or while the last pearl flies is followed after that hit, while pearls from other modules (Auto Pearl, Pearl Catch) are ignored. |
 | Auto P-Crit | Combat | Lands a p-crit when an opponent's hit knocks you into the air. Clicks attack while you fall and your crosshair is on them. |
 | Auto Mace | Combat | Swings a mace for you at the end of a fall: when a smash is really coming, it turns your view onto the one you are looking at, leads their movement, and clicks attack for the smash the tick the game's own pick is on them. The mace is picked in the same input step as the click, so the smash keeps the charge and crit of what you were holding, and Drop sprint makes it a crit while you sprint. The game's attack-miss cooldown only stops the click; picking a target and the turn keep running through it. The turn is simulated mouse movement with a reaction time, a speed limit and a smooth ease in and out, and a flick of yours gives the camera back. With an elytra you fly the dive (rockets included) and it takes the wings off for the hit, puts them back on and starts you gliding again, and a Wind Burst mace is kept out for the bounces. Real input throughout; it never writes your rotation. |
 | Auto Stun Slam | Combat | Falling onto a player who holds a shield up at you: an axe hit disables the shield, and a mace smash in the same tick lands in full, from any height. Picks the axe with its number key, clicks attack twice and turns to the mace in between, then swaps back, with an adjustable success rate, reaction time and hit timing. It waits out the game's attack-miss cooldown for the axe, and a one-tick item use for the mace; an unbound hotbar key no longer blocks either. You (or Auto Mace) aim; it never turns the camera. |
@@ -440,15 +488,15 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 | Auto Shield | Combat | Raises your shield before a mace smash or an elytra mace dive lands on you, early enough for the shield's 5-tick raise and your ping, and looks at the attacker the whole time so the shield faces them when they swing. Counts a Lunge spear or an elytra closing fast from out of range. Checks that the shield is really up, pressing the use key again if the game threw it away, and only then turns you. Real use key, hotbar keys and mouse movement. |
 | Hit Select | Combat | Holds back attack clicks that would be wasted: a hit into the hurt window your own last hit opened (the server ignores an equal hit, so the click does nothing) or, on the modern side, an uncharged hit; remembers the window for each opponent; optionally lets them swing first in a new trade or waits for the sprint to come back so the hit is a sprint hit. A held click goes out the moment the hold ends, at the same opponent. Covers your clicks and the other combat modules'. Min charge is hidden on the 1.8 side; there a held click still swings the arm, and the window's edge sets the release with a measured round trip rounded down. |
 | Block Hit | Combat | Hidden until unlocked with the owner's passphrase (see [Unlocking](#backtrack)). Works the use key around your attacks: on the 1.8 side a sword blocks through the hit, and on 1.21 a shield goes up right after the hit because the game drops attack clicks while an item is in use. Manual/Lag rolls a chance per manual, Auto Clicker or Silent Aura CPS click; Auto pulses while attack is held on a valid target; Predict blocks ahead of a nearby opponent's ready hit using Maximum hurt time and ping; Lag holds the release packet for the set delay so the server keeps blocking. Never clicks attack itself. |
-| Bedwars Intel | Misc | Collects what the client sees of a BedWars1058 match (sidebar, tab list, chat, entities, beds, generator holograms): beds, defence layers, every team and player, exact worn and held items, purchases, pickups, kills, deaths, bed breaks, traps, upgrades, generators, movement and events, each with its age, for solo to squads (1–4 players per team). Key I opens a full-window command board: a zoomable tactical map with skill and attack reads on hover, a threat readout, a collapsible team and player roster, a live feed, a two-column player dossier (known inventory, resources, skill estimates, habits and evidence) and a team review with skill bars, habits, gear, resources and attack advice from your team's skill and gear. Unknown stays unknown. |
+| Bedwars Intel | Misc | Collects what the client sees of a BedWars1058 match (sidebar, tab list, chat, entities, beds, generator holograms): beds, defence layers, every team and player, exact worn and held items, purchases, pickups, kills, deaths, bed breaks, traps, upgrades, generators, movement and events, each with its age, for solo to squads (1–4 players per team). Key I opens a full-window command board: a zoomable tactical map with skill and attack reads on hover, a threat readout that uses tab-list rosters from the first seconds, a collapsible team and player roster, a live feed, a player dossier that expands to a full-screen view with all known habits and the entire best-guess inventory (received items minus worn, upgraded and lost ones, with evidence), and a team review with skill bars, habits, gear, resources and attack advice from your team's skill and gear. Click a bed marker on the map or a team's bed badge in the roster to see its full defence data layer by layer. Unknown stays unknown; the inventory is clearly marked as a guess. |
 | Bed ESP | Render | Draws boxes or corner brackets, tracers and team-coloured labels on beds through walls. When Bedwars Intel is on the label also shows how many measured defence layers have blocks in them; Enemy beds only hides your own bed (box and label). |
 | Backtrack | Combat | Hidden until unlocked with the owner's passphrase (see [Unlocking](#backtrack)). Holds the server's incoming position updates for one attacked target (including the update sent on each jump and landing) so you hit where they were a moment ago. As in Vape's docs, it holds only while the target moves away: an update that brings the target's real hitbox closer than the one on screen ends the hold and applies at once. The server's latency probes that arrive behind a held position wait with it and are answered in order, so anticheats that compensate for lag judge your hit against the position you were shown. **Single-Hit** opens its window about **Hold** before the target's hurt immunity ends (a target can't take damage again until about 500 ms after a hit), so the next hit that can count sees the target in the past; that hit flushes the window and starts Cooldown. **Ping-Adaptive** keeps a recently attacked target held by a delay of Max delay minus half your ping, clamped between Min delay and Max delay. Holds and replays the game's own packets in order; never crafts packets. **Strict real-position check** (off by default) only holds while your crosshair also hits the target's real server position and cancels hits that reach only the held one, for servers that check the real position without lag compensation. Flushes on server corrections, teleports, removal, death, respawn or disable. While a hold is active, draws a marker and label at the target's real server position. |
-| FakeLag | Combat | Hidden until unlocked with the owner's passphrase (see [Unlocking](#backtrack)). Simulates lag by delaying outgoing play packets and latency replies. **Mode**: **Latency** waits the set **Delay** on every delayed packet; **Dynamic** lags while you close in on a visible player (not creative) or hostile mob that is outside reach (with a 0.25-block margin) and inside 8 blocks, so the opponent sees you farther back than you are; it adds no delay while you move away, where lag would leave the server with your closer position. With **Release on attack** (on), your attack first sends everything waiting and then goes out itself, so the server sees you step into range and hit at once, about Delay before the opponent sees you arrive; until that attack the delay is kept inside reach. With the option off, the attack waits in line, and the opponent sees you in range just as your hit lands, so the delay gains you nothing. **Release when hit** (on) sends the queue when you take damage, so the opponent sees your knockback at once. Dynamic's delay rises by up to 50 ms per tick (400 ms in 8 ticks). A release sends what was queued in one burst, which strict anticheats may notice; **Repel** scales the delay from 0 at 8 blocks up to the full Delay just outside reach and can add **Transmission Offset** jitter (a new random target every 300 ms). Otherwise the delay moves slowly (at most 10 ms up, 50 ms for Dynamic, and 25 ms down per tick) and each packet leaves at its exact due time, so packets keep about 50 ms spacing and an attack stays in the ordered stream; Repel, and Dynamic without a target, ramp down instead of flushing. After a teleport, respawn, forced rotation or large move resets the gate, the delay restarts from zero and ramps up again, so no movement gap opens. Keepalive, pong, cookie and resource-pack replies are delayed with the stream so measured latency matches the delay, and queued replies survive a teleport, respawn or reset. Teleport acceptance, client commands and common/login/configuration packets always pass. Gameplay packets leave in order and are dropped on teleport, respawn or disconnect; a teleport drops them before the game answers it, so the position that confirms the teleport always goes out. The Vape docs do not give Dynamic/Repel formulas, offset units, ranges or defaults; those are Erebus choices here. FakeLag raises measured ping while it is delaying, which changes the value Backtrack's Ping-Adaptive mode reads. Dynamic was checked on a vanilla test server at 400 ms (about 120 ms ping); Latency and Repel were not tested in game. |
+| FakeLag | Combat | Hidden until unlocked with the owner's passphrase (see [Unlocking](#backtrack)). Simulates lag by delaying outgoing play packets and latency replies. **Mode**: **Latency** waits the set **Delay** on every delayed packet; **Dynamic** lags while you close in on the nearest visible enemy player (not creative; teammates and Friends are skipped) or, when no visible enemy player is in range, a hostile mob, outside reach (with a 0.25-block margin) and inside 8 blocks, so the opponent sees you farther back than you are; it adds no delay while you move away, even inside reach, where lag would leave the server with your closer position. With **Release on attack** (on), your attack (or a spear stab aimed at a valid target) first sends everything waiting and then goes out itself, so the server sees you step into range and hit at once, about Delay before the opponent sees you arrive; until that attack the delay is kept inside reach. Attacks on crystals, item frames, teammates and other non-combat targets keep the delay. With the option off, the attack waits in line, and the opponent sees you in range just as your hit lands, so the delay gains you nothing. **Release when hit** (on) sends the queue as soon as the server plays your hurt animation and keeps the delay at zero through the next tick, so the opponent sees your knockback at once. Dynamic's delay rises by up to 50 ms per tick (400 ms in 8 ticks). A release sends what was queued in one burst, which strict anticheats may notice; **Repel** scales the delay from 0 at 8 blocks up to the full Delay just outside reach, drops while you move away, and can add **Transmission Offset** jitter (a new random target every 300 ms). Otherwise the delay moves slowly (at most 10 ms up, 50 ms for Dynamic, and 25 ms down per tick) and each packet leaves at its exact due time, so packets keep about 50 ms spacing and an attack stays in the ordered stream; Repel, and Dynamic without a target, ramp down instead of flushing. After a teleport, respawn, forced rotation or large move resets the gate, the delay restarts from zero and ramps up again, so no movement gap opens. Keepalive, pong, cookie and resource-pack replies are delayed with the stream so measured latency matches the delay; a packet another module's hold does not cover (a keepalive reply during Blink, for example) still leaves on its due time, and queued replies survive a teleport, respawn or reset. Teleport acceptance, client commands and common/login/configuration packets always pass. Gameplay packets leave in order and are dropped on teleport, respawn or disconnect; a teleport drops them before the game answers it, so the position that confirms the teleport always goes out. The Vape docs do not give Dynamic/Repel formulas, offset units, ranges or defaults; those are Erebus choices here. FakeLag raises measured ping while it is delaying, which changes the value Backtrack's Ping-Adaptive mode reads. Dynamic's first-hit release was checked on a vanilla test server at 400 ms (about 120 ms ping), before these combat fixes; Latency, Repel and the combat fixes were not tested in game. |
 | KnockbackDelay | Combat | Hidden until unlocked with the owner's passphrase (see [Unlocking](#backtrack)). Vape's KnockbackDelay: after your hit lands it holds everything the server sends for a few seconds, so the opponent stays frozen on your screen where you hit them and you can crit them out. Those hits really land: the server takes an attack up to 3 blocks past your weapon's reach, measured to where the opponent really is, and because the anticheat's latency probes wait in the hold too, Grim judges your reach by the frozen position you see. The queue is replayed in order when the hold ends, so it looks like a lag spike. **Knockback** picks what starts a hold. **Opponent's** (default): the server confirming your hit on the target you just attacked (its damage event naming you, within 1000 ms), if the target is still in view and within 5 blocks (90° field of view). **Yours**: your own knockback arriving while a visible target is in view, so you also keep your place; **Release on hit** (on, Yours only) starts a hold only if your attack will be charged in time and ends it at your next hit, applying your knockback just before the attack so a charged sprint hit's slowdown takes 40% off it. Both need the **Chance** roll and 475 ms since the last hold started. A hold lasts **Ground Delay** (the one taking the knockback was on the ground for 3 ticks) or **Air Delay**: 0–10000 ms, 3000 ms by default. A packet replayed from a hold never starts another, so the world always catches up between holds. **The opponent's hits still land on the server during a hold**; only your view of them waits, and the hold goes on through them. So it reads what is queued and ends early: **Release below health** (8 hp; 0 is off) when the server says your health is at or below it, and no hold starts there, so you can't die without seeing it; **Knockback limit** (5) when that many velocity packets for you are waiting (a hit on you usually sends two), for anticheats that flag queued velocities ("is queueing up velocity packets (pending:6)"); **Release out of range** (on) when the target's real position, followed through its queued movement, is too far for the server to take your hits (your reach plus 2.5 blocks); and when the target dies or disappears. **Show real position** (on) draws that real position as a box during a hold, so you can see how close the real opponent is to reaching you. **Hit effects** (on): the server's answer to your hits waits in the hold too, so a hit during it is shown at once with the hurt flash and sounds when it probably counts (500 ms since your last counted hit on that target) or the no-damage sound when it doesn't. **Water Check** skips holds while you or the target are in a liquid and ends one when you enter one. The module list shows **holding** during a hold, otherwise how many hits it has delayed. A login, respawn or configuration switch replays the queue first; a disconnect drops it; keepalives never wait. A config from 0.9.58 or earlier that still has the old defaults (Yours, 500 ms) moves to Opponent's and 3000 ms; Release when hittable is gone. |
 | Hit Flick | Combat | Hidden until unlocked with the owner's passphrase (see [Unlocking](#backtrack)). Flicks off and back onto a target during an attack to alter the knockback angle: starts from your own click on a valid target and from Silent Aura when it is ready to click with the target under the crosshair. Uses real simulated mouse movement and the game's attack key; the flicked view is kept for the tick whose movement packet carries it, the return finishes inside one frame, and the attack packet leaves before the returned-rotation movement packet so the server throws the hit along the flicked yaw. No outgoing packet is ever held; Blink is kept only as a legacy setting. Has target filters, angle, chance, delay, random offset, strafe invert, Select hits, Blink and item limits. |
 | Blink | Combat | Hidden until unlocked with the owner's passphrase (see [Unlocking](#backtrack)). Chokes the packets you send while enabled, so others see you stand still and then jump to where you are when it lets go (Vape's Blink). **Direction**: **Outgoing Only** chokes what you send and you still see the world move; **Bi-directional** also holds what the server sends, so the world around you freezes until Blink lets go and then catches up in order. **Type**: **All** holds every play packet but keepalive replies (movement, actions, tick ends, slot changes, containers, chat and latency replies), so the server sees one lag spike; **Movement Only** holds only position packets, so attacks, clicks and chat still go out from the position the server last saw, which anticheats flag. **Breadcrumbs** draws the path from where Blink started to where you are, and a box where the server still has you. **Spawn Fake** shows a copy of you, visible only to you, at that spot. **Auto Send** lets everything go once **Send Threshold** outgoing packets wait (default 60), then keeps blinking from there. Turning it off sends everything in order. A server teleport, respawn or world change drops what was held and Blink starts again from where you are; leaving the world turns it off. Checked in game on a vanilla server: the server kept the start position while the client walked 2.8 blocks and took the new position on release with no movement warning; All held chat until release while Movement Only let it through; Bi-directional held incoming chat until release; Auto Send at 20 released in steps. Not tested against an anticheat. |
 | Silent Aura | Combat | A 360° aim assist, triggerbot and autoclicker that never moves your view: Aim Assist's pull, the same code and settings, reaching opponents on any side (Max angle 360° by default) and Extra swing distance past your reach, turning your player while the camera stays where you look (`HeldView`). Clicks are the game's own attack key. Target filters and modes, Prediction, Aim Assist's speed and randomness settings, cone and aim point, Auto, Trigger or CPS clicking that is Trigger Bot's and Auto Clicker's (the same code and settings), plus Select first hit, Ignore activation click, Shield check and a mace smash bypass, Break blocks pause, Disable on death, Show target colors and item limits. Hands off a ready click to Hit Flick, integrates CPS clicks with Block Hit, and leaves shields/smashes to Shield Breaker, Auto Stun Slam and Auto Mace. |
-| Auto Clicker | Combat | Clicks attack for you while you hold left click, at a click speed that wanders between two values with Gaussian jitter on every gap; only clicks while the game's crosshair is on an entity, so it never spends your charge or the game's post-miss pause, leaves block breaking to the game and stands down while Trigger Bot has a target (with Pause for Trigger Bot on). Preemptive (on) holds a click for an opponent who is still closing in, so it goes out the tick they come into reach with the weapon left charging. On the **legacy side** it clicks for a 1.8 server, where every click is a full hit. Silent Aura's CPS mode clicks with the same rhythm and settings (`ClickRhythm`). |
+| Auto Clicker | Combat | Clicks attack for you while you hold left click, at a click speed that wanders between two values with Gaussian jitter on every gap. It clicks even when no opponent is in reach, so it is already running when someone enters range; only a block inside reach pauses it, leaving that block to the key you hold. It clears the game's post-miss pause itself, and stands down while Trigger Bot has a target (with Pause for Trigger Bot on). Preemptive (on) holds a click for an opponent who is still closing in, so it goes out on the first tick they are in reach that the game can click on them. **Realistic mode** (off) makes a long hold drift the click speed down and adds random slow and fast periods, with the drift, frequency, length and strength all adjustable. On the **legacy side** it clicks for a 1.8 server, where every click is a full hit. Silent Aura's CPS mode clicks with the same rhythm and CPS settings (`ClickRhythm`); Realistic mode is Auto Clicker's only. |
 | Anchor Aura | Combat | Runs the same sequence by itself at whichever nearby spot hurts an opponent most, never inside anyone's hitbox and never at a spot that could kill you. Steps aside when you draw a weapon (until your hit) and while Safe Anchor is working from a held key. Ported from Mist. |
 
 Map, Stash ESP, Player Blocks, Old Chunks and Logout Spots are ported from Nyx and adapted to
@@ -478,9 +526,10 @@ standard deviation. The noise is cut off at 2.5 standard deviations, so a time n
   40 ms, and sent from the next frame that reaches that moment, so it lands between ticks. A tick's input always goes
   out in order and before the next tick. Closing the inventory first sends whatever is still waiting.
 
-The camera's turns are unchanged: they already run frame by frame at the module's turn speed, and Camera style shapes
-them. Give-up timeouts, search intervals and planning limits (Max flight, Reach wait) are left alone too: they decide
-when a module stops trying, not when it acts.
+The camera's turns keep their timing: they already run frame by frame at the module's turn speed, and Camera style
+and the hand-shaped bow change their path without lowering a speed limit; simulations show the same or fewer frames
+to arrive. Give-up timeouts, search intervals and planning limits (Max flight, Reach wait) are left alone too: they
+decide when a module stops trying, not when it acts.
 
 ### Performance
 
@@ -647,13 +696,25 @@ hotbar, synthetic mouse movement for the camera, the use key to place and the at
 Every click is made only while the game's own crosshair is on the block or crystal it is for (never on
 nothing, never on anything else), and never more than one use or attack in a tick.
 
-**One spot, one view.** It works one spot at a time: an obsidian or bedrock base next to the
-opponent. The view aims a hair above the base's top face. While the base is still air the ray lands on
+**One spot, any working view.** It works one spot at a time: an obsidian or bedrock base next to the
+opponent. A solved view aims a hair above the base's top face: while the base is still air the ray lands on
 the block underneath (the click places obsidian), once the block is there it lands on the block (the
 click places a crystal), and with a crystal standing there the crystal takes the ray first (the click
-breaks it). So the camera turns once, and place → break → place goes on from the same view with no
-turning in between. A crystal on the spot is never walked away from: if the spot has to be given up
-while one of ours stands there (or a place or break is still on its way), that crystal is broken first.
+breaks it). The camera is not locked to that one point: any view whose crosshair makes the next click
+works — any point on the face the obsidian goes on, any face of a replaceable base cell, or another solid
+face that opens into the same base cell; any face of the base for a crystal; or anywhere on the crystal to
+break it. Any working view clicks at once, including when your own mouse brought it there or a turn is
+still on its way: the click is never held back for the camera. Once the crosshair can act, the aura adopts
+that view and counts it for the settle time instead of pulling back to the solved point. A turn still on
+its way only stops on a view that also makes the next click of the spot's cycle (a base's top face for a
+crystal, or the crystal with the base behind it for a break): from any other working view the click goes
+out, and the turn keeps moving to the solved cycle view while the crystal answer is in flight, so repeated
+crystals do not turn between the crystal box and the base every time. So place → break → place can go on from one view
+with no turning, or from wherever the camera already works. Turns use the same
+hand-shaped mouse motion as every other module: slower out of rest, bowed and over-corrected, with a
+slight sway and a per-frame tremor. A crystal on the spot is never walked away from: if the spot has
+to be given up while one of ours stands there (or a place or break is still on its way), that crystal
+is broken first.
 
 **Hit-crystalling (After a hit, the default).** For a moment after you hit someone with a weapon
 (**Hit window**, 15 ticks) it works on that opponent only. Only a hit that reaches them counts: one their
@@ -678,11 +739,44 @@ crystal can use it too. In testing, the first crystal broke about 5
 ticks after the sword hit on an obsidian floor, and against an opponent strafing at 120 ms ping the
 first crystal click was refused in 3 fights of 24, where 0.9.11 had it refused in every one.
 
+**Manual mode and Manual override.** **Manual mode** (off) lets you drive Crystal Aura yourself: while you
+hold right-click with a sword in your own hand, it runs as if **Activation** were **Always**, under your
+normal targeting and damage rules. The brief hotbar swap to obsidian or a crystal still counts as the sword
+in your hand. An existing obsidian or bedrock base or a crystal is used and crystals are placed and broken
+repeatedly; if the best spot has neither and **Place obsidian** allows it, it places obsidian and then a
+crystal, within **Obsidian limit**. With no opponent in range, holding right-click still works: it picks a
+reachable spot near you (existing bases and standing crystals first, then a new obsidian cell if
+**Place obsidian** allows it and **Obsidian limit** and your hotbar give a block), preferring the least turn from
+your view (ignoring **Max turn**, so it works whichever way you look), and keeps placing and breaking crystals
+there while you hold right-click. **Max self damage** and **Anti suicide** do not apply to that target-less spot:
+a base in reach is close to you, so those limits refused most or all bases beside you, often including the
+obsidian you just placed; the blast can hurt or kill you. Spots chosen on an opponent keep those limits. The spot ends when you let go of
+right-click or when an opponent comes into range (the normal target search takes over), and the name shows
+"manual". Normal activation still runs when you are not holding right-click.
+**Pause on use key** is skipped while manual mode is driving; all other pauses apply, and spots chosen on an
+opponent keep all damage and self-damage safety rules. The right-click must be physically held (another module's synthetic key hold does not
+trigger it). While manual mode drives, Crystal Aura holds back the game's own right-click use: it clears the
+use key's down state while the button is still held and drops the click queued by the press that started the
+hold, so the game does not repeat the use key between the aura's clicks and cannot start an offhand item or
+place an obsidian block or crystal outside the aura's clicks. It leaves the use key alone while an item use is
+already in progress (for example eating or shielding) and while another module holds the hands (Auto Shield,
+Crystal Guard).
+**Manual override** (off) makes only manual mode work: normal activation and chained hit crystals (Auto
+Pearl, Auto Hit Crystal) are ignored, and Crystal Aura runs only while you hold right-click with a sword.
+Turning it on also enables manual behaviour, so Manual mode does not need to be on separately. With override
+on, Auto Pearl and Auto Hit Crystal do not chain a hit crystal and say "manual override is on (only manual
+mode works)" in chat; Auto Pearl also does not plan its landing around a chained crystal. When you are not
+holding right-click it shows "manual: hold right-click with a sword". Checked by unit tests only, not yet
+checked in game.
+
 **Standing down for your own hit.** Switching to a sword, axe, spear, trident or mace yourself (by its
 number key or the scroll wheel) makes it stop at once: the camera and the hotbar go back to you, and it
 stays out of the way until you hit someone with it, so drawing your weapon for a hit isn't fought by its
-turn or its crystal slot. The crystal that follows your hit is its again; a crystal it had already placed
-is left where it stands. It also ends if you put the weapon away, or after three seconds without a hit.
+turn or its crystal slot. It only stands down when the opponent is within 5 blocks of you and less than a
+block above you: if the opponent is more than 5 blocks away, a block or more above, or there is no opponent in
+range, it keeps crystalling instead of waiting for a hit, and it resumes at once when the opponent moves out of
+that zone (or the weapon is put away, or three seconds pass without a hit). Manual mode never stands down. The
+crystal that follows your hit is its again; a crystal it had already placed is left where it stands.
 **Wait for your hit** turns it off for players who would rather it kept working while they hold a weapon.
 
 **Sharing the hands.** When another module takes the controls for a moment mid-fight (Auto Totem
@@ -758,48 +852,79 @@ the server first shows the opponent moving, before anything has been clicked for
 chosen from the hit's knockback alone, and a strafe or a W-tap can change where they go. Right after a
 hit it rates more spots in full than at other times (the hit's search is the one everything rests on),
 and it judges a view of a spot by where the opponent will be at the click, not where they stand now.
-If the opponent steps between the camera and the spot, it looks for another view of the same spot at
-once.
+The view solver first looks for a view clear of every predicted body in the lag and key smear, but those
+predicted bodies are a preference, not a veto: if none is clear it asks again judging the opponent where
+they will actually be at the click (or where they are now, for a click going out now or next tick), so a
+workable view of a base under or beside them is never thrown away at ping. If the chosen face of a new
+obsidian has no view, another solid face opening into the same base cell is tried, and once the block is
+down the crystal's view is solved again instead of keeping a view that was only for placing the block.
+If the opponent steps between the camera and the spot, it looks for another view of the same spot at once.
+While a place click is in flight the spot is not rated again: the crystal is already placed on the
+server, and rating it again would count a second place and its ping answer and could let the spot go
+before the crystal appears.
 
 **Remove on hit, and ghosts.** With **Remove on hit** on (default), a crystal you hit is taken out of
 your own world as soon as the attack packet is sent, so the next crystal is placed in that same tick
 instead of a round trip later. The game handles a tick's attack click before its use click, both on
 the crosshair it picked at the start of the tick, so once the crystal is out the crosshair is picked
 again and use is clicked: the server gets the break and then the place, in order. This needs Settle
-time 0 and no hotbar swap between the two (crystals in your offhand, or the break made with the
-crystals in hand); otherwise the place goes out the next tick. Nothing extra is sent; it only changes
-what your game shows. A crystal then comes as fast as the server shows you the last one: in a test with
-no added lag (on a loaded test machine, so the server answered in 1 to 2 ticks) 64 crystals went in
-about 6 seconds, about 11 a second where 2 a second had been the most; at 50 ms round trip, 8 to 9 a
-second. If the
+time 0. Crystals in your offhand with a passive main-hand item, or already in your main hand, need no hotbar
+swap. With crystals only in your hotbar and a main hand that can break a crystal, the aura makes the break with
+the crystal stack itself (a crystal breaks on any positive hit), so the use click places the next one from the
+same hand in that tick; with Settle time above 0, Remove on hit off, or a crystal stack that cannot break
+(Weakness), the place goes out the next tick. Nothing extra is sent; it only changes what your game shows. A
+crystal then comes as fast as the server shows you the last one, up to one every tick (20 a second) when the
+server answers by the next tick. Break reaction for a crystal our own place click made is counted from that
+place click, so it runs while the crystal is on its way instead of adding to the wait. The camera is also
+re-solved and turned to the spot after your own movement each tick, from the eye you will have when the next
+tick picks the crosshair, so a player knocked about by a blast (or walking and strafing) is aimed at from
+where they really are instead of from a tick earlier, and the break and its same-tick place no longer lose a
+tick to a stale aim. In a test with no added
+lag (on a loaded test machine, so the server answered in 1 to 2 ticks) 64 crystals went in about 6 seconds,
+about 11 a second where 2 a second had been the most; at 50 ms round trip, 8 to 9 a second. If the
 server didn't break it after all (a ghost: the hit was refused, or the crystal can't be hurt), it
 isn't sent again on its own, so the aura puts it back in your world once the server's answer is
 overdue, breaks it again, and if it ghosts a second time leaves that spot alone for a while. A crystal
 found standing on its base when that answer is overdue is taken as the answer: the module goes on
-from it and neither puts the old one back nor counts a failed break. If
+from it and neither puts the old one back nor counts a failed break. An overdue ghost on the base whose
+replacement place is still on its way is left hidden until the place is answered, so a slow answer at ping
+is not taken for a failed break. If
 crystals keep coming back (a second one within 10 s), Remove on hit pauses for 30 s with a message.
 Nothing is put back during a lag spike, when the answers are only late.
 
 **Latency.** Waiting times come from measuring your own clicks: the time from a place click to the
-crystal appearing, from a break to its removal, and from an obsidian click to the server's update. Until
-there are a few measurements, your tab-list ping is used. Timeouts grow with jitter, and with the
+crystal appearing, from a break to its removal, and from an obsidian click to the server's update.
+A turn's timeout waits while your own mouse is steering the camera (the camera follows your hand and the
+aura adds no step), so aiming away does not make it drop the spot as unreachable. Anchor Aura and Safe
+Anchor's sequence timeout also waits then, and in **Keep view** your mouse movement on the held view
+counts as steering too. Until
+there are a few measurements, your tab-list ping is used. Afterwards your current tab-list ping still
+floors the estimate and its spread while it is higher, so a sudden ping rise stretches timeouts at once
+instead of waiting for the smoothed measurements to catch up. Timeouts grow with jitter, and with the
 server's tick rate when it lags (read from its time packets). It pauses with "server not responding"
 if the server goes quiet, and for a moment after a teleport or setback.
 
 **Safety.**
 
 - Self damage is estimated at where you are and where you're moving, and checked again right before
-  every break: a crystal that has become unsafe is never broken.
+  every break: a crystal that has become unsafe is never broken. It does not apply to Manual mode's
+  target-less spot with no opponent in range (see Manual mode).
 - **Max self damage** caps it. With **Anti suicide**, nothing is placed or broken that could take you
   within **Safety margin** of dying (a totem in your hand doesn't count), or knock you over the void.
+  Against an opponent wearing Thorns, Max self damage allows 2 more half-hearts and Safety margin is
+  1 half-heart smaller (never below zero), because their Thorns already hurts you when your hit opens the
+  aura. A blast that could kill you is still refused. Neither limit applies to Manual mode's target-less
+  spot with no opponent in range, which can hurt or kill you.
 - With Weakness it works out from the item's damage and your effects whether your hand can still
   break a crystal, and switches to one that can (**Anti weakness**); if nothing can, it says so.
-- It pauses (and gives the mouse back) while you eat or use an item, hold the use key, mine, hold a
-  spear, use Freecam, have a menu open, or (by default) hold something other than a weapon, an end
-  crystal, a totem or nothing. Your own clicks and hotbar keys always go first: its click waits a tick.
+- It pauses (and gives the mouse back) while you eat or use an item, hold the use key (not while
+  Manual mode is driving with right-click and a sword), mine, hold a spear, use Freecam, have a menu open, or
+  (by default) hold something other than a weapon, an end crystal, a totem or nothing. Your own clicks and hotbar keys always go first: its click waits a tick.
 - Flicking the mouse away from the spot (net, over 150 ms, more than **Yield above**) makes it let go
   and stay out of the way briefly. Following the opponent or turning towards the spot doesn't count,
-  and while a hit's crystals are still going out it doesn't yield at all.
+  while a hit's crystals are still going out it doesn't yield at all, and while a crystal of ours is in
+  flight or standing armed a flick does not drop it unbroken (the camera still follows your hand every
+  frame); once the cycle is between crystals a flick releases the spot as before.
 - It shares the hands with the other combat modules (Auto Totem and the anchor modules can take over;
   it never takes over from them), and with crystals in the offhand it places without leaving your
   weapon. **Swap back** and **Look back** happen half a second after it stops (**Look back speed** 150–600 °/s
@@ -821,11 +946,12 @@ where your player faces, and the server sees every turn as usual: only your scre
 | Group | Settings |
 | --- | --- |
 | Activation | **Activation** (After a hit; or Always, Hold key), **Hold key**, **Hit window** (15 ticks), **Require weapon** (on), **Pause on use key** (on), **Yield to mouse** (on), **Yield above** (15°) |
+| Manual | **Manual mode** (off: hold right-click with a sword to place obsidian and a crystal, or keep placing and breaking crystals on an existing base, and with no opponent in range spam crystals on a nearby base or new block without self-damage and anti-suicide limits, alongside normal activation), **Manual override** (off: only manual mode works; normal activation and chained hit crystals are ignored; also enables manual behaviour) |
 | Targeting | **Target range** (8), **Priority** (Closest; or Lowest health, Most damage), **Ignore naked** (off), **Ignore names**, **Target mobs** (off), **Target creative** (off) |
-| Damage | **Min damage** (6), **Hole min damage** (2: against an opponent in a 1×1 hole or surround whom your hit has in the air, when lower than Min damage), **Max self damage** (10), **Anti suicide** (on), **Safety margin** (2), **Lethal override** (on: a spot that kills or pops them may be under Min damage) |
+| Damage | **Min damage** (6), **Hole min damage** (2: against an opponent in a 1×1 hole or surround whom your hit has in the air, when lower than Min damage), **Max self damage** (10), **Anti suicide** (on), **Safety margin** (2) (the first two do not apply to Manual mode with no opponent in range), **Lethal override** (on: a spot that kills or pops them may be under Min damage) |
 | Spot | **Switch if better by** (5), **Max turn** (75°: new spots needing a bigger turn are skipped), **Place obsidian** (After a hit: one block for the opponent you hit, and a block whenever no existing obsidian or bedrock gives a usable spot; Never; When needed: also when a new block would do clearly better than the existing ones), **Obsidian limit** (3 per 10 s for blocks it places on its own; the hit's block isn't counted) |
 | Breaking | **Break** (Any: also crystals already standing near them; Own), **Anti weakness** (on), **Break attempts** (3), **Remove on hit** (on) |
-| Timing | **Speed** (Normal): one setting for how fast it crystals, which sets the four below. Gentle (break reaction 1–2, settle 1, turn 150–1200°/s, holds for hurt time), Normal (0–1, 0, 200–1800, holds), Fast (0, 0, 300–2600, holds), Max (0, 0, 400–3000, breaks every crystal at once). Changing one of the four by hand shows Custom. **Speed up key** / **Speed down key** (unbound) step the preset without the dashboard. **Break reaction** (0–1 ticks, random each time), **Settle time** (0; 1 is gentler on strict anticheats such as NoCheatPlus), **Wait out hurt time** (on; off breaks every crystal at once: more crystals, a little less damage each) |
+| Timing | **Speed** (Normal): one setting for how fast it crystals, which sets the four below. Gentle (break reaction 1–2, settle 1, turn 150–1200°/s, holds for hurt time), Normal (0–1, 0, 200–1800, holds), Fast (0, 0, 300–2600, holds), Max (0, 0, 400–3000, breaks every crystal at once). Changing one of the four by hand shows Custom. **Speed up key** / **Speed down key** (unbound) step the preset without the dashboard. **Break reaction** (0–1 ticks, random each time; for a crystal our own place click made, counted from that click so it overlaps the server's answer), **Settle time** (0; 1 is gentler on strict anticheats such as NoCheatPlus), **Wait out hurt time** (on; off breaks every crystal at once: more crystals, a little less damage each) |
 | Camera | **Turn speed** (200–1800°/s, starting fast and easing in), **Aim point** (Nearest; or Center, Random), **Pull** (100%), **Keep view** (off), **Look back** (off) |
 | Items | **Prefer offhand** (on), **Swap back** (on), **Switch back to pearl** (off), **Pearl back beyond** (5 blocks; 0 always goes to the pearl) |
 | Render | **Show target** (on), **Crystal color**, **Obsidian color**, **Better visuals**, **Tag size** |
@@ -980,12 +1106,14 @@ why. With no suitable weapon it says so instead of punching. **Target mobs** let
 The early weapon is left alone while you use an item or hold the use key (another throw) or the attack key
 (mining, fighting), and while Trigger Bot has someone in its sights (its click would spend the charge); it
 goes back if the pearl lands with nobody in range.
-One hit per pearl it follows; a pearl already in the air when it is switched on, one thrown while another
-module has the hands (Auto Pearl or Pearl Catch), or a second pearl thrown while one is still being followed is
-left alone. It keeps listening after the hit, and Crystal Aura keeps the hands for the crystal when it can take
-the hit; **Swap back** returns your slot if the module gives up before the hit, and a weapon that came out
-early goes back if the pearl lands with nobody in range. A pearl that lands in the same tick it leaves your
-hand can be missed.
+One hit per pearl it follows; a pearl already in the air when it is switched on, one Auto Pearl Catch owns, or one
+thrown while another module has the hands (Auto Pearl) is left alone. A pearl thrown while the previous hit's
+crystal is still running, or while the last pearl is still in flight, is followed once that hit is done: the
+next landed pearl takes the hands back from Crystal Aura's chained hit and hits, then chains its own crystal.
+It keeps listening after the hit, and Crystal Aura keeps the hands for the crystal when it can take the hit;
+**Swap back** returns your slot if the module gives up before the hit, and a weapon that came out early goes
+back if the pearl lands with nobody in range. A pearl that lands in the same tick it leaves your hand can be
+missed.
 
 ### Anti Crystal
 
@@ -1091,10 +1219,12 @@ It never holds the camera, and it steps aside while another module is turning it
 - **Tracking** (default 50%). On top of the pull, it turns with the opponent as they cross your view (a strafe, a
   knockback), at this share of their own movement across your screen, so the pull doesn't always trail a moving
   target. It eases in with Ramp up and stays under the Speed cap.
-- **Gaussian.** The speed wanders around its value as a smooth Gaussian process
-  (Ornstein–Uhlenbeck): **Speed spread** is its standard deviation, **Speed smoothness** how slowly
-  it drifts. The point it aims at drifts inside the hitbox the same way (**Point spread**, **Point
-  smoothness**), so it doesn't track one fixed pixel.
+- **Hand-like variation.** The pull speed wanders around its value in three layers: a slow focus drift,
+  everyday effort and short bursts near the 2 Hz rhythm of human tracking corrections. **Speed spread** is the
+  size of that variation, **Speed smoothness** how quickly its layers move. The aim point sways inside the
+  hitbox on slow posture drift and now and then makes a quick small correction back toward its middle (**Point
+  spread**, **Point smoothness**), so it doesn't track one fixed pixel. Both layers have a mean of zero, so the
+  pull's average speed, ramp and cap do not change.
 - **Aim at.** The point of the hitbox nearest your crosshair (most natural), or head, chest, body or
   legs. **Prediction** leads a moving target by a few ticks of their movement relative to yours (you strafing
   alongside them cancels out), to cover ping.
@@ -1342,14 +1472,19 @@ armour is kept with the time it was seen. Movement samples track walking, sprint
 roam area; health samples and near-base time feed survival reads. Teams of 1, 2, 3 or 4 players are supported: the
 board reads the arena team size from the largest roster it has seen (Solo, Doubles, Triples, Squads) and every
 threat, life and attack calculation uses that capacity. Every fact keeps the time it was last seen; a player out of
-view keeps the last gear and position seen with their age. Nothing is guessed: lines that don't match the known
-formats are ignored, and an unknown value shows `?`.
+view keeps the last gear and position seen with their age. Facts are never invented: lines that don't match the known
+formats are ignored, and an unknown value shows `?`. The player inventory is the one labelled estimate: it compares
+what the player received (purchases and pickups, with standard block pack sizes as a guess when chat gives no count)
+with what they used (worn armour and equipped swords outside the carried inventory, lower gear tiers replaced by a
+better tier, permanent tools, and loose items lost on a death). Held stacks are not treated as consumed; the exact
+Held slots show what is in each hand right now. A final kill clears the carried guess.
 
 **How to open the sheet:** turn **Bedwars Intel** on in the module list, then press **I** in game (closed, with no
 other screen open). The key is "Open Bedwars sheet": change it in the Dashboard under Client → Keybinds, or in
-Minecraft's Controls screen under the Erebus category. The sheet closes on I, on Escape, and by itself when Fireball
-Deflect or Anti Void needs the camera. It needs the module on, because the module is what collects the data; with
-the module off, pressing I shows a short message saying so.
+Minecraft's Controls screen under the Erebus category. The sheet closes on I and on Escape; Escape first closes any
+open dossier, full-screen player view, team review or bed defence. It also closes by itself when Fireball Deflect or
+Anti Void needs the camera. It needs the module on, because the module is what collects the data; with the module
+off, pressing I shows a short message saying so.
 
 **Close to BedWars1058.** The parser takes the small differences other setups use: any letter case, optional
 `BED DESTRUCTION >` / `TEAM ELIMINATED >` prefixes, "broken" or "destroyed", "shot"/"shoot", "slain", "fireballed",
@@ -1360,8 +1495,9 @@ A player's team is found from any word of the tab prefix, and beds are matched t
 A server with another language or very different texts still shows nothing from those lines rather than a guess.
 
 Press **I** (**Open Bedwars sheet**, rebindable) while the module is on to open the live board, which fills the
-whole window and redraws every frame. It closes on I or Escape, and closes itself when **Fireball Deflect** sees a
-fireball on course to hit you or **Anti Void** needs the camera.
+whole window and redraws every frame. It closes on I and on Escape; Escape first closes any open dossier, full-screen
+player view, team review or bed defence. It also closes itself when **Fireball Deflect** sees a fireball on course
+to hit you or **Anti Void** needs the camera.
 
 - **Header and footer.** The header shows whether a match is live or the board is waiting, the mode (Solo,
   Doubles, Triples or Squads once known), the next sidebar event with its countdown, and counts of teams, known
@@ -1374,25 +1510,42 @@ fireball on course to hit you or **Anti Void** needs the camera.
   it is drawn underneath; otherwise the map uses a blueprint grid. Drag to pan, scroll to zoom around the cursor, use
   the **+** and **-** buttons, and press **F**, Space or double-click to fit everything again. Layer chips switch
   **Beds**, **Generators**, **Players** and **Grid** on and off. Hover a marker for a detail card: a player card shows
-  their skill read and top habit; a bed card shows an attack read. Click a player on the map to open their dossier.
-- **Threat readout.** The top of the right column shows the biggest enemy threat with its score and confidence,
-  then 1 to 3 suggested actions with reasons (Defend, Rush, Hunt, Upgrade, Scout), using the arena team size and the
-  attack advice for the target.
+  their skill read and top habit; a bed card shows its state, layers, coordinates and attack read, and says a click
+  opens the full defence. Click a player on the map to open their dossier; click a bed to open its full defence
+  readout.
+- **Threat readout.** The top of the right column always shows the biggest enemy threat with its score and percent
+  read, plus at least one suggested action at every board size: up to 3 with reasons (Defend, Rush, Hunt, Upgrade,
+  Scout <team>), using the arena team size and attack advice. Tab-list players count as likely active from the first
+  seconds (at reduced weight), a bedless team's sidebar players-left count is exact while fresh, and an even early
+  roster reads as an Even fight with a concrete Scout target instead of hiding behind "Scout first".
 - **Team and player roster.** The right column lists your team first, then every other team in sidebar order. Each
   team card header shows its colour, bed state (standing, broken, players left, or out), threat score and bar,
   measured bed defence layers, seen player count and confidence. Click the header to open the team review; click
   its chevron to fold or unfold. Each player row shows life state, last-seen age, armour, sword, health, held item
   icon and item name, or says when only a tab-list name, chat activity or no gear was seen. Your own row is in your
-  team. Click a row to open its dossier. The roster scrolls with the mouse wheel or its scrollbar.
+  team. Click a row to open its dossier. Click a team's bed badge to open its bed defence. The roster scrolls with
+  the mouse wheel or its scrollbar.
 - **Dossier.** Opens over the map for any clicked player (or yourself), in two columns on wide windows: health bar,
   six equipment slots with the exact helmet, chestplate, leggings, boots and both held items, gear summary with
   enchantments, a confidence-weighted skill read (overall score, tier, gather, fight, bridge, survive and gear bars
   with the reasons behind them), habits, evidence, K / FK / D / beds / traps record, and last coordinates, distance
-  from you and sighting age. The right column holds the full known inventory: resources and every equipped, held,
-  tool, combat, seen, bought and picked-up item with counts and ages, in a scrollable list. A finally killed player
-  loses carried items but keeps their purchase, pickup and seen-item history, stats and last position. A **View
-  team** button opens that player's team review. Hover an equipment slot for its item name. Close with its X, or
-  open another player's dossier.
+  from you and sighting age. The right column holds the **inventory guess**: resources, blocks, gear, tools, combat
+  items and other carried items estimated from what the player received minus what they wore, equipped, replaced or
+  lost on a death; every row starts with the estimated count and says what the guess is based on (for example
+  "received 3, 1 equipped" or "bought 16"). Equipped and held slots stay exact. **Expand** opens a full-screen view of
+  the same player covering the whole window, with health, equipment, gear, every skill bar, all known habits (no
+  five-habit cap), all evidence, stats, place and every inventory-guess row with no six-row limit, in one scrollable
+  page; **Collapse**, Escape or its X returns to the compact dossier or closes it. The compact view shows the first
+  three habits, a count of the rest, and a pointer to **Expand** for all. A final kill clears the guess and keeps
+  stats and last position. A **View team** button opens that player's team review. Hover an equipment slot for its
+  item name. Inventory icons are drawn at native size, and board panels, borders and map lines are smooth and
+  anti-aliased. Close with its X, or open another player's dossier.
+- **Bed defence.** Click a bed on the tactical map (including your own) or a team's bed badge in the roster to open
+  its full measured defence over the map. It shows its state, who broke it and when, its coordinates and sighting age,
+  how many layers were measured and how many have blocks, total blocks, gaps and cells with a fill bar, material
+  totals, and every layer with its own block and gap counts, fill bar and each block type with its icon and count. A
+  bed whose defence was not measured yet says so; a broken bed keeps its last measured defence with a note. Scroll
+  with the mouse wheel; close with X, Escape or another selection.
 - **Team review.** Opens over the map from any team header or the dossier's **View team** button: team skill score
   and tier with confidence, bars for gather, fight, bridge, survive and gear, habits, strengths and weaknesses, and
   a scrollable column with an attack advice card for enemy teams (Good attack, Even fight, Risky, Avoid, Scout first
@@ -1404,12 +1557,13 @@ fireball on course to hit you or **Anti Void** needs the camera.
   outs, purchases, pickups, generator upgrades and traps.
 
 - **Settings.** **Scan radius** (128 blocks), **Defence depth** (4 layers), **Forget after** (0 = never, minutes).
-- **State.** The unit tests cover the text parsing and its variants, the model, team colours, gear and defence,
-  item catalog, player inventory, skill estimates and habits, team review and attack advice, 1 to 4 player team sizes,
-  threat and suggestions, map fitting and zoom, event wording and the close rules. The board layout, map zoom and fit,
-  roster clicks, dossier, team review and hover card were checked in a development client with sample data earlier;
-  the deep dossier and team review are pending a visual check. The collector and board have not yet been checked in a
-  real BedWars1058 match on the test rig.
+- **State.** The unit tests cover the text parsing and its variants, the model, team colours, gear and defence and
+  the full defence report, item catalog, the inventory guess, skill estimates and the full habit list, team review and
+  attack advice, early threat from tab-list rosters, 1 to 4 player team sizes, threat and suggestions, map fitting and
+  zoom, event wording and the close rules. The board layout, map zoom and fit, roster clicks, dossier, team review
+  and hover card were checked in a development client with sample data earlier; the inventory guess, early threat
+  readout, full-screen player view, bed defence overlay and smooth shape/line rendering are pending a visual check.
+  The collector and board have not yet been checked in a real BedWars1058 match on the test rig.
 
 ## Bed ESP
 
@@ -1909,12 +2063,13 @@ Clicks attack for you while your crosshair is on an opponent inside a distance r
   speed; a wider 2.5–3 band can take 0–40), Click gap 2. Let go of sprint: sprinting can't crit. A full hit only goes
   out when the weapon is charged, so it can't crit someone who walks through the band while you're recharging: keep
   the weapon charged or widen the band. The entry click is always a hit, so Early chance only shapes the clicks after
-  it. For "as soon as they're within 3 and keep clicking as they close in", set the low end of Distance to 0. Leave
-  Auto Clicker on for a narrow band: it only clicks while the crosshair is on an entity, so it never spends the
-  charge between hits.
+  it. For "as soon as they're within 3 and keep clicking as they close in", set the low end of Distance to 0. With a
+  narrow band, turn Auto Clicker off: it clicks at air outside Trigger Bot's target and resets the weapon's charge
+  before the opponent enters the band.
 - **With Auto Clicker.** Auto Clicker's clicks pause while Trigger Bot has a target (its **Pause for Trigger Bot**,
-  on by default), so a spam click never cuts a charged hit short. Away from a target it doesn't click at all, so the
-  weapon stays charged for the hit that ends the approach. With both on, Trigger Bot takes the hits that count.
+  on by default), so a spam click never cuts a charged hit short. Outside a target it keeps clicking at air, which
+  can reset the weapon's charge and start the game's 10-tick pause before someone enters range. Turn one off when
+  you want Trigger Bot's charged hit at the end of an approach.
 
 ## Aim Lock
 
@@ -2611,7 +2766,10 @@ it under where you're flying, before you're below it.
   for as long as a catch a few ticks later would still work: it starts on the last tick it safely can, a diagonal jump
   off a lone block into open air included. **Own falls** sets
   which ones it catches: **Void** (only into the void, the default),
-  **Void and drops** (also drops of Min fall), or **Off** (only knocks).
+  **Void and drops** (also drops of Min fall), or **Off** (only knocks). Walking down stairs is left alone: the
+  floor lookup follows a stair's lower step under your feet even when the block's upper step is above them, and an own
+  fall is not caught while you are still on the ground or only stepping down a block (a floor within one block below
+  the height you left).
 - **Jumps off the edge.** With **Own falls** on, a jump with no movement key held, whose whole arc would come down in
   the void and that no key you could press in the air would bring back, is caught as it takes off, with the whole jump
   to place its blocks, so it can put a run under you rather than a block at the last tick. A jump with a movement key
@@ -2864,35 +3022,40 @@ Presses attack for you while you hold left click, at a click speed that doesn't 
   standard deviation by default). Neither side of a rhythm gap runs away: no two rhythm clicks are closer than one
   click at the high end of the range, and clicks land on game ticks (at most one every 50 ms), so the rate never
   goes above it. The module list shows the speed it is clicking at.
+- **Realistic mode** (off by default, *"idk why you would use this"*): a long hold gets tiring and the speed wanders
+  on its own. After **Drift after** seconds (4 by default) of continuous clicking, the click speed falls by **Drift**
+  CPS for every further second (0.8 by default), up to **Max drift** (4 CPS) and never below 1 CPS; letting go of the
+  button, pausing the clicker or opening a menu starts the hold fresh. On top of that, a random slow or fast period
+  can start after **Phase frequency** seconds (2 by default; the wait after a period varies from half to one and a
+  half times that). It moves the speed target by half to all of **Phase drift** (25% of the set speed, never above
+  the CPS high end, never below 1 CPS) for **Phase length** seconds (1.5 by default, varying by a quarter either
+  way), slowing down unless **Fast chance** (35% by default) rolls a speed-up. The module list shows the speed after
+  both. Silent Aura's CPS mode does not have Realistic mode.
 - **It starts before they're in reach.** **Preemptive** (on) watches the opponents closing on your crosshair, even
-  outside reach: when one is about to arrive, a click is held for them, and it goes out on the first tick they are
-  in reach. That tick is the first hit of the fight, with the weapon left charging the whole approach (the clicker
-  itself never spends it on the way in; your own swing or another module's click would), instead of the rhythm's
-  next turn up to a gap later. It goes out at once even if that is only a tick after the last click: the set speed
-  is a floor between rhythm clicks, not on the hit already waiting for them, and clicks land on ticks, so the
-  fastest it can ever go is one attack a tick (20 CPS), the slider's own maximum. The module list names whoever is
-  closing (`closing · Steve 0.8s`) and shows `armed` once the click is held for them. **Look ahead** (300 ms) is how
-  early it starts, up to a second; a sprint-jumping player closes about 0.35 blocks a tick, so the default covers a
-  run at you from over two blocks outside reach. Someone strafing or backing away never counts: only a shrinking gap
-  does, and the crosshair has to be on the line of them, so the click it holds is one that lands. Nothing is swung
-  at the air to get ready: a click at nothing would reset your charge and start the game's 10-tick pause, which is
-  what loses that first hit.
-- **The first click of a hold is immediate.** Turning it on while already holding left click, or bringing the
-  crosshair back onto someone, clicks at once instead of a whole gap later; a press of your own isn't answered with
-  a second click, because the game clicks for that press.
-- **Only while the crosshair is on someone.** A click at a block or at nothing did nothing useful (holding left
-  click already breaks blocks), and a swing at nothing still reset your weapon's charge and started the game's
-  10-tick pause, which is what made the next real hit late. Now a click only goes out when the game's own
-  crosshair is on an entity, so the weapon stays charged until the crosshair lands on the opponent and the game's
-  pause is never started between hits. Block breaking is still the key you hold, so you can leave the clicker on
-  while you mine.
+  outside reach: when one is about to arrive, a click is held for them, so it goes out on the first tick they are
+  in reach that the game can click on them, whatever the rhythm and the set speed say. (The ordinary rhythm keeps
+  clicking at air until then.) The set speed is a floor between rhythm clicks, not on the hit already waiting for
+  them, and clicks land on ticks, so the fastest it can ever go is one attack a tick (20 CPS), the slider's own
+  maximum. The module list names whoever
+  is closing (`closing · Steve 0.8s`) and shows `armed` once the click is held for them. **Look ahead** (300 ms) is
+  how early it starts, up to a second; a sprint-jumping player closes about 0.35 blocks a tick, so the default covers
+  a run at you from over two blocks outside reach. Someone strafing or backing away never counts: only a shrinking
+  gap does, and the crosshair has to be on the line of them, so the click it holds is one that lands.
+- **The first click of a hold is immediate.** Turning it on while already holding left click, or clicking after a
+  pause, clicks at once instead of a whole gap later; a press of your own isn't answered with a second click,
+  because the game clicks for that press.
+- **Clicks wherever you are not looking at a block in reach.** It keeps clicking at nothing or at someone out of
+  reach, so it is already running when a target enters range instead of starting only when the crosshair lands on
+  them. A block inside reach pauses it: holding left click already breaks that block, and an extra click would only
+  do what the held key does. Blocks past your reach do not stop it.
 - **It never gets stuck in the game's attack lockout.** In survival a swing at nothing locks your attacks for 10
   ticks, and a menu that was open locks them until you let go of the button; with the button held neither clears
   early, so clicks into it are thrown away (on a server, where opponents slip out of the crosshair, that held the
   real rate to about 2 clicks a second, and closing chat or the inventory with the button down stopped it
   altogether). A finger clicking fast lets go between clicks and never sees either, so when the lockout is on and
-  the crosshair is on someone, it lets go of the attack key for one tick, the game clears it, and the next click is
-  not lost.
+  you are not looking at a block inside reach, it lets go of the attack key for one tick, the game clears it, and
+  the next click is not lost. A lockout still on when you look at a block is cleared once before the break starts, so
+  the held key starts breaking on the next tick; a break already running is never interrupted.
 - **It works with Trigger Bot.** **Pause for Trigger Bot** (on by default) makes it stand down while Trigger Bot has
   someone in its sights, so Trigger Bot's charged hit lands instead of being cut short by a spam click; the module
   list says `trigger bot` while it waits. With both on, Trigger Bot handles the hits that count and Auto Clicker
