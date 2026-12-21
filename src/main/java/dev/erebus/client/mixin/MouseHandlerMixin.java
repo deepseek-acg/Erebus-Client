@@ -71,7 +71,8 @@ public abstract class MouseHandlerMixin {
         net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
         boolean inGame = mc.screen == null && mc.mouseHandler.isMouseGrabbed();
         if (inGame) MouseSim.noteUserMovement(accumulatedDX, accumulatedDY);
-        if (dev.erebus.client.input.HeldView.engaged()) {
+        boolean heldView = dev.erebus.client.input.HeldView.engaged();
+        if (heldView) {
             // a module holds your view: your movement turns the view (and, during the catch-up, your player too), and
             // Aim Assist stays out of it
             if (dev.erebus.client.input.HeldView.frame(accumulatedDX, accumulatedDY, inGame)) {
@@ -87,7 +88,17 @@ public abstract class MouseHandlerMixin {
                 }
                 return;
             }
-        } else if (!MouseSim.active()) { // nothing is turning the camera: Aim Assist may add its pull to the player's own movement
+        }
+        // your hand on the mouse, however little of it may count below
+        boolean moved = accumulatedDX != 0 || accumulatedDY != 0;
+        if (inGame && !heldView) {
+            // a module may let only a share of your own movement count; everything below reckons with what is left,
+            // as that is what the game will apply
+            double[] mine = MouseSim.sharedHand(accumulatedDX, accumulatedDY);
+            accumulatedDX = mine[0];
+            accumulatedDY = mine[1];
+        }
+        if (!MouseSim.active()) { // nothing is turning the camera: Aim Assist may add its pull to your own movement
             double[] a = dev.erebus.client.module.combat.AimAssist.frameDelta(accumulatedDX, accumulatedDY);
             if (a != null) {
                 accumulatedDX += a[0];
@@ -95,14 +106,16 @@ public abstract class MouseHandlerMixin {
             }
             return;
         }
-        if (MouseSim.returning() && (accumulatedDX != 0 || accumulatedDY != 0)) { // the player took the mouse back
+        if (MouseSim.returning() && moved) { // the player took the mouse back
             MouseSim.stop();
             return;
         }
         boolean held = MouseSim.holdingCamera();
-        // the player's own counts for this frame go in too, unless the camera is held and they are being discarded:
-        // the synthetic step is measured after them so the two never overshoot each other
-        double[] d = MouseSim.frameDelta(held ? 0 : accumulatedDX, held ? 0 : accumulatedDY);
+        // the player's own counts for this frame go in too: the synthetic step is measured after them so the two never
+        // overshoot each other
+        double[] pending = MouseSim.pendingHand(accumulatedDX, accumulatedDY, held,
+                dev.erebus.client.input.HeldView.syncing());
+        double[] d = MouseSim.frameDelta(pending[0], pending[1]);
         if (d == null) return;
         // check again: if the held turn stopped inside frameDelta (arrival, stale turn), this frame's own movement
         // was not counted in the step and belongs to the player again instead of being dropped

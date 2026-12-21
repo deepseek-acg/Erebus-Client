@@ -239,19 +239,6 @@ public final class CrystalEngine {
     }
 
     /**
-     * Whether a crystal would fit on {@code base} once an obsidian block clicked into that cell lands: the same rules
-     * as {@link #crystalFitsNow}, with the base's own block not there yet. Manual mode's target-less spam uses it to
-     * check a new cell before placing obsidian in it.
-     */
-    public boolean crystalFitsPlanned(BlockPos base, @Nullable TargetTrack t, int clickTick) {
-        if (mc.level == null) return false;
-        if (!PlaceRules.crystalFits(mc.level, base, entities(), t == null ? null : t.entity(), null, extraBoxes(t, clickTick), true)) {
-            return false;
-        }
-        return t == null || targetClears(base, t, clickTick);
-    }
-
-    /**
      * Whether the opponent's own body is out of the crystal's space when a click at {@code clickTick} arrives: every box
      * it may hold either side of the arrival counts ({@link #targetBoxes}), so a spot the search picks and the cycle's
      * click gate both judge the same bodies. The space is the block column the game checks, widened by how fast they

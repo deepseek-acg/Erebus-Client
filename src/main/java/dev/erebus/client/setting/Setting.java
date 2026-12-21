@@ -83,4 +83,12 @@ public abstract class Setting<T> {
     public abstract JsonElement toJson();
 
     public abstract void fromJson(JsonElement json);
+
+    /**
+     * Loads a value from a saved config or a share. {@code version} is the settings version that wrote it (0 when none
+     * was written): a setting whose default has changed since moves a value nobody picked to the new one.
+     */
+    public void fromSaved(JsonElement json, int version) {
+        fromJson(json);
+    }
 }

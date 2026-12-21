@@ -28,6 +28,8 @@ public final class RangeSetting extends Setting<RangeSetting.Range> {
     private boolean legacyExact;
     /** The range this setting started at before its default changed, or null. */
     private Range formerDefault;
+    /** The settings version the default changed in. */
+    private int defaultChangedIn;
     private Range formattedFor;
     private String formatted;
 
@@ -69,8 +71,12 @@ public final class RangeSetting extends Setting<RangeSetting.Range> {
     /**
      * The default this setting had before it changed. Every setting is saved, chosen or not, so a config would keep
      * the old default forever; a saved range that is exactly the old default was never picked, and loads as the new.
+     *
+     * @param changedIn the settings version ({@code ConfigManager.SETTINGS_VERSION}) that brought the new default. Only
+     *                  a config older than it is moved: in a later one the old range was picked by hand, and stays
      */
-    public RangeSetting formerDefault(double low, double high) {
+    public RangeSetting formerDefault(int changedIn, double low, double high) {
+        this.defaultChangedIn = changedIn;
         this.formerDefault = new Range(low, high);
         return this;
     }
@@ -188,16 +194,28 @@ public final class RangeSetting extends Setting<RangeSetting.Range> {
             set(Math.abs(v - snap(defaultValue.low())) < 1e-9 ? defaultValue : new Range(v, v));
             return;
         }
-        if (!json.isJsonArray()) return;
-        JsonArray a = json.getAsJsonArray();
-        if (a.size() < 2 || !isNumber(a.get(0)) || !isNumber(a.get(1))) return;
-        Range saved = new Range(a.get(0).getAsDouble(), a.get(1).getAsDouble());
-        if (formerDefault != null && Math.abs(saved.low() - formerDefault.low()) < 1e-9
+        Range saved = savedRange(json);
+        if (saved != null) set(saved);
+    }
+
+    @Override
+    public void fromSaved(JsonElement json, int version) {
+        Range saved = savedRange(json);
+        if (version < defaultChangedIn && formerDefault != null && saved != null
+                && Math.abs(saved.low() - formerDefault.low()) < 1e-9
                 && Math.abs(saved.high() - formerDefault.high()) < 1e-9) {
-            set(defaultValue);
+            reset();
             return;
         }
-        set(saved);
+        fromJson(json);
+    }
+
+    /** The range a config holds as two numbers, or null when it holds something else. */
+    private static Range savedRange(JsonElement json) {
+        if (json == null || !json.isJsonArray()) return null;
+        JsonArray a = json.getAsJsonArray();
+        if (a.size() < 2 || !isNumber(a.get(0)) || !isNumber(a.get(1))) return null;
+        return new Range(a.get(0).getAsDouble(), a.get(1).getAsDouble());
     }
 
     /** Loads the values of the two sliders this range replaced, when the config still has them. */

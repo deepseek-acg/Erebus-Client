@@ -31,6 +31,14 @@ public final class ConfigManager {
     private static final Logger LOG = LoggerFactory.getLogger("Erebus");
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
+    /**
+     * The version of the settings this build writes. Raise it by one when a default changes and the setting names its
+     * {@code formerDefault}: a config with a lower version, or none, still holds defaults nobody picked.
+     */
+    static final int SETTINGS_VERSION = 1;
+    /** Written with every group of settings, so a share or a single module's settings carry it along. */
+    static final String SETTINGS_VERSION_KEY = "settings_version";
+
     final Path dir = FabricLoader.getInstance().getConfigDir().resolve("erebus");
 
     public void load() {
@@ -214,14 +222,16 @@ public final class ConfigManager {
 
     static JsonObject saveSettings(List<? extends Setting<?>> settings) {
         JsonObject o = new JsonObject();
+        o.addProperty(SETTINGS_VERSION_KEY, SETTINGS_VERSION);
         for (Setting<?> s : settings) o.add(s.id, s.toJson());
         return o;
     }
 
     static void loadSettings(List<? extends Setting<?>> settings, JsonObject o) {
+        int version = num(o, SETTINGS_VERSION_KEY, 0); // up to 0.9.64 none was written
         for (Setting<?> s : settings) {
             if (o.has(s.id)) {
-                s.fromJson(o.get(s.id));
+                s.fromSaved(o.get(s.id), version);
             } else if (s instanceof RangeSetting r) {
                 r.fromLegacy(o); // a config from before the two sliders became one range
             }

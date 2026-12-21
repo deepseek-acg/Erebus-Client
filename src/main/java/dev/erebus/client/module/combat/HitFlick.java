@@ -44,7 +44,7 @@ import java.util.function.Supplier;
  * attack key. The sequence uses packet order rather than a crafted rotation. The player first turns to the target's
  * view plus the configured angle; once that view has settled, the module keeps the flicked view for that whole tick,
  * so the game's movement packet at the end of the tick carries it to the server. Only at the end of that tick does
- * the return to the target start, with a fast profile that finishes inside a frame. On the next tick the attack is
+ * the return to the target start, with a fast profile that finishes before the next one. On that tick the attack is
  * clicked before the tick's movement packet is sent: the server receives the flicked yaw movement packet, then the
  * attack packet, then the returned-rotation movement packet. The hit lands on the target, and its knockback is thrown
  * along the flicked angle.
@@ -52,7 +52,7 @@ import java.util.function.Supplier;
  * <p>No outgoing packet is ever held. Earlier versions had a Blink option that held every outgoing packet (movement
  * included) during the flick; on Intave that pauses the movement stream and shows up as a blink, timer or combat-lag
  * flag. The order above is now always kept by when the return turn starts, so Blink is a hidden legacy setting with
- * no packet effect. The return turn is still a fast one-frame snap back to the target, which is inherent to sending the
+ * no packet effect. The return turn is still a fast snap back to the target, which is inherent to sending the
  * attack before the returned rotation; if the return is not complete when the next tick starts, the flick is dropped.
  *
  * <p>A flick started from your own click takes that click. If the flick is dropped before its attack goes out (the
@@ -81,6 +81,19 @@ public final class HitFlick extends Module {
     private static final int RETURN_TIMEOUT_TICKS = 1;
     /** The queued click is handled in the same tick's key step; this is only a safety bound. */
     private static final int ATTACK_TIMEOUT_TICKS = 1;
+    /**
+     * The flick away: one to a few ticks at up to 50 degrees per tick, with a slight bow, so the turn is not a single
+     * tick snap. It must still finish well inside the flick timeout.
+     */
+    public static final MouseSim.Profile AWAY_TURN =
+            new MouseSim.Profile(1000f, 80f, 80f, 0.05f, 0f, 0f, 1e9f).promptly();
+    /**
+     * The return: it has to be on the target before the next tick, or the flick is dropped, so the ease is steep enough
+     * that only the 6000 degrees a second limit it. At an ease of 30 the step was held to the gap left, and 20 of the
+     * default 90 degrees were still open when the tick came.
+     */
+    public static final MouseSim.Profile RETURN_TURN =
+            new MouseSim.Profile(6000f, 600f, 600f, 0f, 0f, 0f, 1e9f).promptly();
 
     private final BoolSetting players;
     private final BoolSetting mobs;
@@ -127,9 +140,6 @@ public final class HitFlick extends Module {
     private boolean passClick;
     private long lastFlickAt;
     private String why;
-
-    private MouseSim.Profile awayProfile;
-    private MouseSim.Profile returnProfile;
 
     public HitFlick() {
         super("Hit Flick", "Flicks off and back onto a target during an attack to alter the knockback angle. Works with "
@@ -298,11 +308,11 @@ public final class HitFlick extends Module {
                 if (MouseSim.settled() && MouseSim.aimingAt(flickYaw, flickPitch)) {
                     // Keep this view for the rest of the tick. The movement packet sent at the end of this tick then
                     // carries the flicked yaw; onTick starts the return only after that packet is gone.
-                    MouseSim.aim(flickYaw, flickPitch, awayProfile(), true);
+                    MouseSim.aim(flickYaw, flickPitch, AWAY_TURN, true);
                     flickSettled = true;
                 } else {
                     flickSettled = false;
-                    MouseSim.aim(flickYaw, flickPitch, awayProfile(), true);
+                    MouseSim.aim(flickYaw, flickPitch, AWAY_TURN, true);
                 }
             }
             case RETURNING -> {
@@ -331,7 +341,7 @@ public final class HitFlick extends Module {
                     abort("hit select");
                     return;
                 }
-                MouseSim.aim(returnYaw, returnPitch, returnProfile(), true);
+                MouseSim.aim(returnYaw, returnPitch, RETURN_TURN, true);
                 if (!InputSim.click(mc.options.keyAttack)) {
                     abort("bind attack");
                     return;
@@ -409,7 +419,7 @@ public final class HitFlick extends Module {
         // No PacketGate hold: the flick order comes from when the return turn starts, not from choking the stream.
         // Release defensively in case a legacy hold is still registered for this owner.
         PacketGate.release(this);
-        MouseSim.aim(flickYaw, flickPitch, awayProfile(), true);
+        MouseSim.aim(flickYaw, flickPitch, AWAY_TURN, true);
         return true;
     }
 
@@ -424,7 +434,7 @@ public final class HitFlick extends Module {
         stageTicks = 0;
         flickSettled = false;
         why = "returning";
-        MouseSim.aim(returnYaw, returnPitch, returnProfile(), true);
+        MouseSim.aim(returnYaw, returnPitch, RETURN_TURN, true);
     }
 
     /** The current aim point, clamped inside the target's hitbox. */
@@ -449,24 +459,6 @@ public final class HitFlick extends Module {
         double[] led = HitFlickMath.leadPoint(base.x, base.y, base.z, delta.x, delta.y, delta.z,
                 box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ);
         return new Vec3(led[0], led[1], led[2]);
-    }
-
-    /**
-     * The flick away: one to a few ticks at up to 50 degrees per tick, with a slight bow, so the turn is not a single
-     * tick snap. It must still finish well inside the flick timeout.
-     */
-    private MouseSim.Profile awayProfile() {
-        if (awayProfile == null) awayProfile = new MouseSim.Profile(1000f, 80f, 80f, 0.05f, 0f, 0f, 1e9f);
-        return awayProfile;
-    }
-
-    /**
-     * The return: 6000 degrees a second finishes any turn of up to 180 degrees inside one frame, even at a low frame
-     * rate, so the returned rotation cannot reach the server before the attack packet.
-     */
-    private MouseSim.Profile returnProfile() {
-        if (returnProfile == null) returnProfile = new MouseSim.Profile(6000f, 600f, 30f, 0f, 0f, 0f, 1e9f);
-        return returnProfile;
     }
 
     // =====================================================================================================
@@ -509,11 +501,11 @@ public final class HitFlick extends Module {
                     MouseSim.stop();
                 } else {
                     // Give the camera back where it was before the flick, without holding it: the player can move on.
-                    MouseSim.aim(originalYaw, originalPitch, returnProfile(), false);
+                    MouseSim.aim(originalYaw, originalPitch, RETURN_TURN, false);
                 }
             } else if (!MouseSim.active() && away) {
                 // The turn was stopped under us (or timed out): put the camera back rather than leave it flicked.
-                MouseSim.aim(originalYaw, originalPitch, returnProfile(), false);
+                MouseSim.aim(originalYaw, originalPitch, RETURN_TURN, false);
             }
         }
         stage = Stage.IDLE;

@@ -313,7 +313,7 @@ public final class SpotSearch {
     private Timing timing(Cand c, SearchContext ctx, @Nullable EndCrystal standing, boolean needBlock) {
         Rules rules = ctx.rules();
         int now = ctx.now();
-        int turnT = TurnModel.ticks(c.turn, TURN_TOLERANCE, rules.turnMaxSpeed(), rules.turnMinSpeed(), TURN_EASE, rules.pull());
+        int turnT = TurnModel.ticks(c.turn, TURN_TOLERANCE, rules.turnMaxSpeed(), rules.turnMinSpeed(), TURN_EASE);
         int answer = (int) Math.ceil(engine.latency.answer());
         int react = Math.max(0, rules.reactLow());
         int ready = now + turnT;

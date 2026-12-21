@@ -272,11 +272,11 @@ public final class AutoPot extends Module {
 
         group("Throwing");
         switchPause = add(new RangeSetting("Switch pause", "Extra delay after selecting a potion slot before throwing, "
-                + "in milliseconds.", 0, 40, 0, 500, 5).unit(" ms").formerDefault(50, 110));
+                + "in milliseconds.", 0, 40, 0, 500, 5).unit(" ms").formerDefault(1, 50, 110));
         throwGap = add(new RangeSetting("Throw gap", "Delay between potions in one go, in milliseconds.", 0, 50, 0, 600, 5)
-                .unit(" ms").formerDefault(60, 140));
+                .unit(" ms").formerDefault(1, 60, 140));
         returnPause = add(new RangeSetting("Return pause", "Delay after the last throw before looking back, in milliseconds.",
-                0, 50, 0, 800, 5).unit(" ms").formerDefault(40, 120));
+                0, 50, 0, 800, 5).unit(" ms").formerDefault(1, 40, 120));
         sneakOverBlocks = add(new BoolSetting("Sneak over usable blocks", "Hold sneak when looking at a usable block so the "
                 + "potion is thrown instead of using the block.", true));
 

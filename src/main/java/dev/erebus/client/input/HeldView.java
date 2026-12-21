@@ -51,8 +51,6 @@ public final class HeldView {
     private static long heldAt;
     private static long syncNanos;
     private static long lastFrame;
-    /** When the player's own mouse last moved the held view, nanoseconds; 0 when none has since the hold ended. */
-    private static long manualAt;
     // the target the catch-up last gave MouseSim, to tell its own turn from another module's
     private static float aimedYaw;
     private static float aimedPitch;
@@ -118,15 +116,6 @@ public final class HeldView {
         return viewPitch;
     }
 
-    /**
-     * Whether the player's own mouse moved the held view in the last 120 ms. In Keep view the mouse handler gives
-     * those counts to the held view instead of the player's yaw, so a turn's timeout must wait for this as it does for
-     * ordinary steering ({@link MouseSim#steering}).
-     */
-    public static boolean steering() {
-        return state != State.OFF && manualAt != 0 && System.nanoTime() - manualAt <= 120_000_000L;
-    }
-
     /** Once per client tick, at its start: lets go of a hold nobody renewed, and ends it when it can't go on. */
     public static void tick() {
         ticks++;
@@ -160,7 +149,6 @@ public final class HeldView {
         // gap the turn has to close is the one before it (aiming at the view after it closed it twice, a step past)
         float beforeYaw = viewYaw, beforePitch = viewPitch;
         double per = MouseSim.degreesPerCount();
-        if (inGame && (dx != 0 || dy != 0)) manualAt = now;
         if (inGame) {
             viewYaw += (float) (dx * per * (mc.options.invertMouseX().get() ? -1 : 1));
             viewPitch = Mth.clamp(viewPitch + (float) (dy * per * (mc.options.invertMouseY().get() ? -1 : 1)), -90f, 90f);
@@ -201,6 +189,7 @@ public final class HeldView {
         float low = Math.min(syncBaseSpeed, top);
         MouseSim.aim(aimedYaw, aimedPitch,
                 new MouseSim.Profile(top, low, profile.ease(), profile.curve(), 0f, 0f, 1e9f), false);
+        MouseSim.retime(top, low); // while the gap stands still the turn would keep the speeds of its first frame
         aimed = true;
         return false;
     }
@@ -218,7 +207,6 @@ public final class HeldView {
         stopOwnTurn();
         state = State.OFF;
         owner = null;
-        manualAt = 0;
     }
 
     private static void stopOwnTurn() {

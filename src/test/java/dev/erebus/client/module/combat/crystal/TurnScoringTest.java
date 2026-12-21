@@ -9,15 +9,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class TurnScoringTest {
     @Test
     void turnTicks() {
-        assertEquals(0, TurnModel.ticks(3, 4, 1800, 200, 30, 1));
-        int t30 = TurnModel.ticks(30, 4, 1800, 200, 30, 1);
+        assertEquals(0, TurnModel.ticks(3, 4, 1800, 200, 30));
+        int t30 = TurnModel.ticks(30, 4, 1800, 200, 30);
         assertTrue(t30 >= 2 && t30 <= 3, "30° took " + t30);
-        int half = TurnModel.ticks(30, 4, 1800, 200, 30, 0.5);
-        assertTrue(Math.abs(half - 2 * t30) <= 1, "pull 0.5 took " + half);
-        assertEquals(half, TurnModel.ticks(30, 4, 1800, 200, 30, 50)); // a percentage
         int last = 0;
         for (int a = 5; a <= 180; a += 5) {
-            int t = TurnModel.ticks(a, 4, 1800, 200, 30, 1);
+            int t = TurnModel.ticks(a, 4, 1800, 200, 30);
             assertTrue(t >= last);
             last = t;
         }

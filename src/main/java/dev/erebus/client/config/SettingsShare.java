@@ -345,13 +345,16 @@ public final class SettingsShare {
 
     /**
      * Whether applying {@code in} over {@code mine} would change anything: only what {@code in} has counts, so a share
-     * from an older version, without the newer settings, isn't "different" for lacking them.
+     * from an older version, without the newer settings, isn't "different" for lacking them, nor for the version of the
+     * settings it was written with.
      */
     static boolean differs(JsonElement in, JsonElement mine) {
         if (mine == null) return true;
         if (in.isJsonObject() && mine.isJsonObject()) {
             JsonObject a = in.getAsJsonObject(), b = mine.getAsJsonObject();
-            for (String k : a.keySet()) if (differs(a.get(k), b.get(k))) return true;
+            for (String k : a.keySet()) {
+                if (!k.equals(ConfigManager.SETTINGS_VERSION_KEY) && differs(a.get(k), b.get(k))) return true;
+            }
             return false;
         }
         if (in.isJsonPrimitive() && mine.isJsonPrimitive() && in.getAsJsonPrimitive().isNumber() && mine.getAsJsonPrimitive().isNumber()) {

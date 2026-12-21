@@ -110,18 +110,18 @@ class RangeSettingTest {
 
     @Test
     void aSavedFormerDefaultLoadsAsTheNewOne() {
-        RangeSetting s = new RangeSetting("Gap", "", 0, 50, 0, 600, 5).formerDefault(60, 140);
+        RangeSetting s = new RangeSetting("Gap", "", 0, 50, 0, 600, 5).formerDefault(1, 60, 140);
         com.google.gson.JsonArray a = new com.google.gson.JsonArray();
         a.add(60);
         a.add(140);
-        s.fromJson(a);
+        s.fromSaved(a, 0);
         assertEquals(0, s.low(), 1e-9);
         assertEquals(50, s.high(), 1e-9);
         // anything else was picked, and stays
         com.google.gson.JsonArray b = new com.google.gson.JsonArray();
         b.add(60);
         b.add(145);
-        s.fromJson(b);
+        s.fromSaved(b, 0);
         assertEquals(60, s.low(), 1e-9);
         assertEquals(145, s.high(), 1e-9);
     }

@@ -1136,11 +1136,12 @@ public final class BlockClutch extends Module {
 
     /**
      * A flick, not a glide: most of the gap closed in the first tick ({@link #EASE}), as a player clutching does, with
-     * no overshoot to come back from. The slow glide of an aim assist took four ticks to look down at the bridge and
-     * three more between blocks, and a sprint hit's flight is past the bridge by then.
+     * no overshoot to come back from, and prompt, so it takes the ticks {@link #turnTicks} plans. The slow
+     * glide of an aim assist took four ticks to look down at the bridge and three more between blocks, and a sprint
+     * hit's flight is past the bridge by then.
      */
     private MouseSim.Profile turnProfile(float top) {
-        return new MouseSim.Profile(top, turnSpeed.lowFloat(), EASE, 0.05f, 0f, 0f, 1e9f);
+        return new MouseSim.Profile(top, turnSpeed.lowFloat(), EASE, 0.05f, 0f, 0f, 1e9f).promptly();
     }
 
     /**

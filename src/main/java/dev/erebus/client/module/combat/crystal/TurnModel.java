@@ -2,8 +2,8 @@ package dev.erebus.client.module.combat.crystal;
 
 /**
  * How long MouseSim takes to close a turn. {@code MouseSim.frameDelta} moves
- * {@code min(max(θ·(1 − e^(−ease·dt)), minSpeed·dt), maxSpeed·dt)·pull} per frame, which for small frames is the
- * continuous law {@code dθ/dt = −pull·clamp(ease·θ, minSpeed, maxSpeed)}: constant top speed far out, exponential
+ * {@code min(max(θ·(1 − e^(−ease·dt)), minSpeed·dt), maxSpeed·dt)} per frame, which for small frames is the
+ * continuous law {@code dθ/dt = −clamp(ease·θ, minSpeed, maxSpeed)}: constant top speed far out, exponential
  * easing in the middle, constant minimum speed at the end. This integrates it exactly.
  *
  * <p>The hand layer on top ({@code HandTurn}: a slower start, a varied peak and braking ease, and per-frame pace and
@@ -17,12 +17,10 @@ public final class TurnModel {
 
     /**
      * Client ticks ({@code ceil(seconds·20)}) from {@code angleDeg} down to {@code toleranceDeg}; 0 when
-     * {@code angleDeg ≤ toleranceDeg}. {@code pull} is a fraction (a value above 1 is read as a percentage).
+     * {@code angleDeg ≤ toleranceDeg}. The player's own mouse movement is not in it.
      */
-    public static int ticks(double angleDeg, double toleranceDeg, double maxSpeed, double minSpeed, double ease, double pull) {
+    public static int ticks(double angleDeg, double toleranceDeg, double maxSpeed, double minSpeed, double ease) {
         if (!(angleDeg > toleranceDeg)) return 0;
-        if (pull > 1) pull /= 100;
-        pull = Math.max(0.01, Math.min(1, pull));
         maxSpeed = Math.max(1e-3, maxSpeed);
         minSpeed = Math.max(1e-3, Math.min(minSpeed, maxSpeed));
         ease = Math.max(1e-3, ease);
@@ -40,6 +38,6 @@ public final class TurnModel {
             a = to;
         }
         if (a > tol) t += (a - tol) / minSpeed;
-        return (int) Math.ceil(t / pull * 20 - 1e-9);
+        return (int) Math.ceil(t * 20 - 1e-9);
     }
 }

@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -67,7 +68,7 @@ class CameraStyleTest {
     }
 
     /** A profile with the fields the shaping reads, for the cases a recording would be slow to produce. */
-    private static CameraProfile style(double riseMs, double curve, double chance, double overshoot, double overshootMin) {
+    static CameraProfile style(double riseMs, double curve, double chance, double overshoot, double overshootMin) {
         return new CameraProfile(5, 5, 0, 800, 1200, (float) riseMs, (float) chance, (float) overshoot,
                 (float) overshoot, (float) overshootMin, 40, (float) curve, 0.5f, (float) curve, 0.3f, 0.4f, 300, 500,
                 0.1f, 0.15f, List.of());
@@ -152,6 +153,19 @@ class CameraStyleTest {
         assertSame(returning, MouseSim.profileFor(returning, requested, false)); // a retarget mid-return keeps the ease
         assertSame(requested, MouseSim.profileFor(returning, requested, true));
         assertSame(returning, returning.correcting());
+    }
+
+    @Test
+    void aPromptTurnKeepsItsDeadlineInARecordedStyle() {
+        MouseSim.Profile prompt = MODULE.promptly();
+        assertTrue(prompt.prompt() && prompt.correcting().prompt() && prompt.withSpeeds(1, 1).prompt());
+        CameraStyle.load(style(120, 0.4, 1, 5, 0).toJson()); // slower than the module, and always overshooting
+        assertFalse(CameraStyle.shaped(MODULE, true).prompt());
+        MouseSim.Profile shaped = CameraStyle.shaped(prompt, true);
+        assertTrue(shaped.prompt());
+        assertEquals(0.4f, shaped.curve(), 1e-6f, "the bow is still the player's");
+        assertTrue(CameraStyle.shaped(MODULE, true).ease() < MODULE.ease() && shaped.ease() >= MODULE.ease());
+        assertEquals(0, shaped.overshootChance(), 0);
     }
 
     @Test

@@ -458,8 +458,9 @@ public final class FireballDeflect extends Module {
         return ((dev.erebus.client.mixin.MinecraftAccess) mc).erebus$missTime() <= 0;
     }
 
+    /** The turn onto the fireball: prompt, as it starts at the last moment that still works. */
     private MouseSim.Profile profile() {
-        return new MouseSim.Profile(turnSpeed.highFloat(), turnSpeed.lowFloat(), 16f, 0.06f, 0f, 0f, 1e9f);
+        return new MouseSim.Profile(turnSpeed.highFloat(), turnSpeed.lowFloat(), 16f, 0.06f, 0f, 0f, 1e9f).promptly();
     }
 
     @Override

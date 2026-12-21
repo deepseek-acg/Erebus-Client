@@ -78,6 +78,9 @@ public final class BridgeMath {
      * at most {@code max} degrees per second. The frames of one tick compound to {@code 1 - e^(-ease/20)} of the gap
      * per tick at any frame rate; the speed limits add up per tick the same way. The turn is counted until the
      * crosshair is on the face, not on its middle: {@code tol} is how far off the middle that still is.
+     *
+     * <p>This is the law of a {@code MouseSim.Profile.promptly()} turn. Any other turn also gets the hand's slower
+     * start and can land up to two ticks later than this says.
      */
     public static int turnTicks(double angle, double tol, double ease, double min, double max) {
         if (angle <= tol) return 0;
