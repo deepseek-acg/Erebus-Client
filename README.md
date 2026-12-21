@@ -475,7 +475,7 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 | Auto Pot | Combat | Throws splash potions at your feet: Instant Health at a health threshold and the buffs you pick before they run out. Looks down by mouse movement, throws with use clicks, then puts the slot back and the view back onto the opponent you were facing, in about two thirds of a second for two potions; brings potions from the inventory into the hotbar. Gaussian timing and chance rolls throughout. On the 1.8 side it keeps potting while a player attacks you; the modern side stops for one. |
 | CPvP Tweaks | Combat | Two CPvP submodules. **Auto Regear** looks down, opens your inventory, moves the cursor to a regear shulker, presses your drop key on it, and closes the inventory when supplies are low in a fight while you stand on fire, so the shulker burns and spills its items. **Turtle Master** borrows your least used hotbar slot for a Turtle Master splash potion when your totems fall below a threshold, throws it looking down, and puts the original hotbar item back afterwards. Real input throughout. |
 | Safe Anchor | Combat | One press places a respawn anchor where you look, charges it, shields the blast and detonates it. Hold the key to spam anchors without a shield. Ported from Mist. |
-| Crystal Aura | Combat | Places and breaks end crystals on nearby opponents from any working view per spot, predicting where the server will have them when each click lands and timing breaks around their hurt time (double pops). Remove on hit places the next crystal without waiting for the server. Manual mode places and spams crystals while you hold right-click with a sword, and Manual override makes only that manual mode work. Against an opponent wearing Thorns, a small self-damage allowance is added. |
+| Crystal Aura | Combat | Places and breaks end crystals on nearby opponents from any working view per spot, predicting where the server will have them when each click lands and timing breaks around their hurt time (double pops). Remove on hit places the next crystal without waiting for the server. Manual mode spams crystals where your own crosshair is while you hold right-click with a sword, without targeting or turning your camera, and Manual override makes only that manual mode work. Against an opponent wearing Thorns, a small self-damage allowance is added. |
 | Anti Crystal | Combat | Defends you from nearby enemy crystals. Places obsidian where it blocks the most blast damage, or raises a shield toward the blast when blocks cannot keep you safe. Inspired by Nyx's Ledge Guard. |
 | Fireball Deflect | Combat | Hits an incoming fireball back before it reaches you: turns the camera onto the line from the fireball towards whoever threw it and clicks attack once the fireball is in reach under the crosshair and the view the server uses for the hit is on that line. Leaves fireballs that will miss you alone; waits while a screen is open or Block Clutch has the hands; gives the camera back. Real input: the attack key and a visible camera turn. |
 | Aim Assist | Combat | Pulls your view towards the opponent you're aiming near, on top of your own mouse movement: variable speed with a cap, hand-like speed and aim-point variation (slow drift, effort bursts, small aim-point corrections), friend/team/bot filters, prediction and projectile drop compensation, and projectile aim that predicts the opponent's next moves from their learned habits. |
@@ -747,35 +747,39 @@ crystal can use it too. In testing, the first crystal broke about 5
 ticks after the sword hit on an obsidian floor, and against an opponent strafing at 120 ms ping the
 first crystal click was refused in 3 fights of 24, where 0.9.11 had it refused in every one.
 
-**Manual mode and Manual override.** **Manual mode** (off) lets you drive Crystal Aura yourself: while you
-hold right-click with a sword in your own hand, it runs as if **Activation** were **Always**, under your
-normal targeting and damage rules. The brief hotbar swap to obsidian or a crystal still counts as the sword
-in your hand. An existing obsidian or bedrock base or a crystal is used and crystals are placed and broken
-repeatedly; if the best spot has neither and **Place obsidian** allows it, it places obsidian and then a
-crystal, within **Obsidian limit**. With no opponent in range, holding right-click still works: it picks a
-reachable spot near you (existing bases and standing crystals first, then a new obsidian cell if
-**Place obsidian** allows it and **Obsidian limit** and your hotbar give a block), preferring the least turn from
-your view (ignoring **Max turn**, so it works whichever way you look), and keeps placing and breaking crystals
-there while you hold right-click. **Max self damage** and **Anti suicide** do not apply to that target-less spot:
-a base in reach is close to you, so those limits refused most or all bases beside you, often including the
-obsidian you just placed; the blast can hurt or kill you. Spots chosen on an opponent keep those limits. The spot ends when you let go of
-right-click or when an opponent comes into range (the normal target search takes over), and the name shows
-"manual". Normal activation still runs when you are not holding right-click.
-**Pause on use key** is skipped while manual mode is driving; all other pauses apply, and spots chosen on an
-opponent keep all damage and self-damage safety rules. The right-click must be physically held (another module's synthetic key hold does not
-trigger it). While manual mode drives, Crystal Aura holds back the game's own right-click use: it clears the
-use key's down state while the button is still held and drops the click queued by the press that started the
-hold, so the game does not repeat the use key between the aura's clicks and cannot start an offhand item or
-place an obsidian block or crystal outside the aura's clicks. It leaves the use key alone while an item use is
-already in progress (for example eating or shielding) and while another module holds the hands (Auto Shield,
-Crystal Guard).
+**Manual mode and Manual override.** With **Manual mode** (off), holding right-click with a sword spams
+crystals where your own crosshair is. It does not target anyone and never turns, slows or holds your camera:
+you aim, it clicks. Each tick it looks at what is under your crosshair, within the game's own reach:
+
+- a crystal is broken, after **Break reaction**
+- obsidian or bedrock with room for a crystal gets one
+- any other block gets obsidian on the face you look at, if it fits there. So your own blasts don't scatter
+  obsidian around, this waits until your crosshair has been off every base for 5 ticks since the last click
+- anything else is left alone
+
+**Remove on hit** still puts the next crystal down in the tick of the break, and **Anti weakness** and
+**Prefer offhand** apply. The damage limits, **Place obsidian**, **Obsidian limit**, **Settle time**, **Break**,
+**Break attempts** and **Pause on use key** do not: **your own crystals can hurt or kill you**. The other pauses
+(a menu, using an item, "server not responding") still hold its clicks.
+
+It starts when your crosshair is on a crystal or a block and you carry crystals. A block with a right-click of
+its own (a chest, a door) never starts it, and a block that isn't obsidian or bedrock only does if you carry
+obsidian. It ends when you let go of right-click, change from the sword to something else, open a menu or run
+out of crystals (it still tries to break the last one it placed). Your own hotbar slot comes back at once,
+whatever **Swap back** says, or as soon as the menu closes or another module lets go of the hands. If Crystal
+Aura was working a spot by itself, it lets go of it first, and it carries on by its **Activation** afterwards.
+The name shows "manual".
+
+Only while it runs is the game's own right-click held back, so whenever Manual mode has nothing to do with your
+right-click, chests, food and shields work as usual. The key itself is not touched, so **Use Item** on Toggle
+is not flipped and the key can't stay stuck behind a menu. The right-click must be physically held: another
+module holding the key does not trigger it.
+
 **Manual override** (off) makes only manual mode work: normal activation and chained hit crystals (Auto
-Pearl, Auto Hit Crystal) are ignored, and Crystal Aura runs only while you hold right-click with a sword.
-Turning it on also enables manual behaviour, so Manual mode does not need to be on separately. With override
-on, Auto Pearl and Auto Hit Crystal do not chain a hit crystal and say "manual override is on (only manual
-mode works)" in chat; Auto Pearl also does not plan its landing around a chained crystal. When you are not
-holding right-click it shows "manual: hold right-click with a sword". Checked by unit tests only, not yet
-checked in game.
+Pearl, Auto Hit Crystal) are ignored. It turns on what Manual mode does by itself, so Manual mode does not need
+to be on too. Auto Pearl and Auto Hit Crystal then do not chain a hit crystal and say "manual override is on
+(only manual mode works)" in chat, and Auto Pearl does not plan its landing around one. When you are not holding
+right-click it shows "manual: hold right-click with a sword". Checked by unit tests only, not tried in game yet.
 
 **Standing down for your own hit.** Switching to a sword, axe, spear, trident or mace yourself (by its
 number key or the scroll wheel) makes it stop at once: the camera and the hotbar go back to you, and it
@@ -911,18 +915,18 @@ if the server goes quiet, and for a moment after a teleport or setback.
 **Safety.**
 
 - Self damage is estimated at where you are and where you're moving, and checked again right before
-  every break: a crystal that has become unsafe is never broken. It does not apply to Manual mode's
-  target-less spot with no opponent in range (see Manual mode).
+  every break: a crystal that has become unsafe is never broken. Manual mode has no such
+  check (see Manual mode).
 - **Max self damage** caps it. With **Anti suicide**, nothing is placed or broken that could take you
   within **Safety margin** of dying (a totem in your hand doesn't count), or knock you over the void.
   Against an opponent wearing Thorns, Max self damage allows 2 more half-hearts and Safety margin is
   1 half-heart smaller (never below zero), because their Thorns already hurts you when your hit opens the
-  aura. A blast that could kill you is still refused. Neither limit applies to Manual mode's target-less
-  spot with no opponent in range, which can hurt or kill you.
+  aura. A blast that could kill you is still refused. Neither limit applies to Manual mode, whose
+  crystals can hurt or kill you.
 - With Weakness it works out from the item's damage and your effects whether your hand can still
   break a crystal, and switches to one that can (**Anti weakness**); if nothing can, it says so.
-- It pauses (and gives the mouse back) while you eat or use an item, hold the use key (not while
-  Manual mode is driving with right-click and a sword), mine, hold a spear, use Freecam, have a menu open, or
+- It pauses (and gives the mouse back) while you eat or use an item, hold the use key (Manual mode
+  runs on it instead), mine, hold a spear, use Freecam, have a menu open, or
   (by default) hold something other than a weapon, an end crystal, a totem or nothing. Your own clicks and hotbar keys always go first: its click waits a tick.
 - Flicking the mouse away from the spot (net, over 150 ms, more than **Yield above**) makes it let go
   and stay out of the way briefly. Following the opponent or turning towards the spot doesn't count,
@@ -956,9 +960,9 @@ where your player faces, and the server sees every turn as usual: only your scre
 | Group | Settings |
 | --- | --- |
 | Activation | **Activation** (After a hit; or Always, Hold key), **Hold key**, **Hit window** (15 ticks), **Require weapon** (on), **Pause on use key** (on), **Yield to mouse** (on), **Yield above** (15°) |
-| Manual | **Manual mode** (off: hold right-click with a sword to place obsidian and a crystal, or keep placing and breaking crystals on an existing base, and with no opponent in range spam crystals on a nearby base or new block without self-damage and anti-suicide limits, alongside normal activation), **Manual override** (off: only manual mode works; normal activation and chained hit crystals are ignored; also enables manual behaviour) |
+| Manual | **Manual mode** (off: hold right-click with a sword to spam crystals where your own crosshair is, with obsidian first where there is no base; no targeting, no camera movement, no damage limits), **Manual override** (off: only manual mode works; normal activation and chained hit crystals are ignored; also turns on what Manual mode does) |
 | Targeting | **Target range** (8), **Priority** (Closest; or Lowest health, Most damage), **Ignore naked** (off), **Ignore names**, **Target mobs** (off), **Target creative** (off) |
-| Damage | **Min damage** (6), **Hole min damage** (2: against an opponent in a 1×1 hole or surround whom your hit has in the air, when lower than Min damage), **Max self damage** (10), **Anti suicide** (on), **Safety margin** (2) (the first two do not apply to Manual mode with no opponent in range), **Lethal override** (on: a spot that kills or pops them may be under Min damage) |
+| Damage | **Min damage** (6), **Hole min damage** (2: against an opponent in a 1×1 hole or surround whom your hit has in the air, when lower than Min damage), **Max self damage** (10), **Anti suicide** (on), **Safety margin** (2) (none of these apply to Manual mode), **Lethal override** (on: a spot that kills or pops them may be under Min damage) |
 | Spot | **Switch if better by** (5), **Max turn** (75°: new spots needing a bigger turn are skipped), **Place obsidian** (After a hit: one block for the opponent you hit, and a block whenever no existing obsidian or bedrock gives a usable spot; Never; When needed: also when a new block would do clearly better than the existing ones), **Obsidian limit** (3 per 10 s for blocks it places on its own; the hit's block isn't counted) |
 | Breaking | **Break** (Any: also crystals already standing near them; Own), **Anti weakness** (on), **Break attempts** (3), **Remove on hit** (on) |
 | Timing | **Speed** (Normal): one setting for how fast it crystals, which sets the four below. Gentle (break reaction 1–2, settle 1, turn 150–1200°/s, holds for hurt time), Normal (0–1, 0, 200–1800, holds), Fast (0, 0, 300–2600, holds), Max (0, 0, 400–3000, breaks every crystal at once). Changing one of the four by hand shows Custom. **Speed up key** / **Speed down key** (unbound) step the preset without the dashboard. **Break reaction** (0–1 ticks, random each time; for a crystal our own place click made, counted from that click so it overlaps the server's answer), **Settle time** (0; 1 is gentler on strict anticheats such as NoCheatPlus), **Wait out hurt time** (on; off breaks every crystal at once: more crystals, a little less damage each) |
