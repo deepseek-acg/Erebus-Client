@@ -13,14 +13,14 @@ Paper server with a 1.8-combat plugin and its own anticheat that only stops move
 
 ## 1. Where things stand
 
-- **Released:** 0.9.63 (GitHub release `v0.9.63`): the predictive bow / crossbow / trident aim in Aim Assist, with its
-  review fixes (bridging targets, teleports, habits learned whatever you hold, start state from arrivals).
-- **Pushed, not released:** commit `e5009f2` on branch `claude/youthful-pasteur-1gkv60`, "Bow aim: no lead while a
-  track settles after a short teleport". It fixes 0.9.63's known issue (after a 6 to 9 block pearl or setback the
-  fallback aim swung past the landing for two ticks). 851 unit tests pass; **not yet checked on the test server**.
-  The release notes already have a `### Next` bullet for it.
-- **Open PR:** <https://github.com/deepseek-acg/Erebus-Client/pull/61> (draft, "Release 0.9.63: smarter bow aim fixes
-  and docs"), head `e5009f2` plus whatever commit added this handoff folder. Merging is the user's call, never yours.
+- **Released:** 0.9.64 (GitHub release `v0.9.64`, commit `86b1c6e`): Crystal Aura manual mode and manual override,
+  every-tick crystal spam with hotbar crystals, aiming that follows movement, hand-shaped camera turns that yield to
+  your mouse, Realistic Auto Clicker, plus Fireball Deflect, Anti Void, Bedwars Intel, Bed ESP, Auto Clutch, FakeLag,
+  Block Clutch and Auto Hit Crystal changes and the 0.9.63 bow aim follow-up. The 0.9.63 release (`v0.9.63`) was the
+  predictive bow / crossbow / trident aim in Aim Assist with its review fixes.
+- **Open PR:** <https://github.com/deepseek-acg/Erebus-Client/pull/61> (draft, "Release 0.9.64: Crystal Aura manual
+  mode, crystal spam, camera and Bedwars Intel"), head `claude/youthful-pasteur-1gkv60`. Merging is the user's call,
+  never yours.
 - **Fireball Deflect: half done, NOT in the repository's history.** Its commits only existed in the old container, so
   they are saved here as a patch series: `docs/superpowers/handoff/fireball-deflect-wip.mbox` (5 commits, based on
   `bb933c9`, applies cleanly on `e5009f2` with `git am -3`; with it applied, `./gradlew test --offline` gave 879 tests,
@@ -80,13 +80,14 @@ Paper server with a 1.8-combat plugin and its own anticheat that only stops move
   results where there are any.
 
 **Release process (only when the user asks)**
-1. Bump `mod_version` in `gradle.properties` (next is **0.9.64**).
-2. Rename the top `### Next` in `.github/release-notes.md` to `### New in 0.9.64`.
+1. Bump `mod_version` in `gradle.properties` (next is **0.9.65**).
+2. Rename the top `### Next` in `.github/release-notes.md` to `### New in 0.9.65`.
 3. `./gradlew clean build --offline`, then regenerate `build/loom-cache/argFiles` with
    `DISPLAY= timeout 300 ./gradlew runClient --offline -q` (it fails without a display but writes the arg files).
-4. Commit "Release 0.9.64", push.
+4. Commit "Release 0.9.65", push.
 5. `gh api -X POST repos/deepseek-acg/Erebus-Client/actions/workflows/release.yml/dispatches -f ref=<branch>`
-6. Check `gh api repos/deepseek-acg/Erebus-Client/releases/latest` shows the tag and `erebus-0.9.64.jar`.
+6. Check `gh api repos/deepseek-acg/Erebus-Client/releases/latest` shows the tag and `erebus-0.9.65.jar`; the
+   release body holds the header and that version's section only.
 7. Update the open PR's title and body.
 
 ## 3. How the previous agent worked (keep doing it this way)
