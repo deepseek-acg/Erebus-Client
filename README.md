@@ -950,9 +950,11 @@ if the server goes quiet, and for a moment after a teleport or setback.
   and stay out of the way briefly. Following the opponent or turning towards the spot doesn't count,
   and while a hit's crystals are still going out it doesn't yield at all. The camera is yours from the
   flick on: the aura stops turning it and all of your mouse movement counts. If a crystal of ours is in flight
-  or standing armed, the aura still breaks it when your crosshair is on it and lets go right after, or lets go
-  without it when that doesn't happen in time. The flick is measured from your hand and not from the camera,
-  so it counts at any **Pull**.
+  or standing armed, the aura still breaks it when your crosshair is on it, without waiting for their hurt time,
+  and lets go right after. Once it could be broken but has been off your crosshair for two ticks, the aura lets go
+  and leaves it standing. While the aura is already finishing its last crystal for another reason (the hit window is
+  over, the hold key is released), a flick is not looked at. The flick is measured from your hand and not
+  from the camera, so it counts at any **Pull**.
 - **Pull** (70%) is how much of your own mouse movement is held back while the aura works a spot; it does not
   change turn speed. At 100% your mouse does not move the camera until the aura lets go, at 5% 95% of your
   movement counts, and at 0% all of it does. The moment you flick away (**Yield to mouse**) or the aura lets go

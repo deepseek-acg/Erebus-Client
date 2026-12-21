@@ -1489,7 +1489,7 @@ public final class CrystalAura extends Module implements Debuggable {
             cooldown--;
             return;
         }
-        if (mouseYield.rests()) return;
+        if (mouseYield.rests(ticks)) return;
         if (InputLock.heldByOther(this)) {
             info = "waiting: " + InputLock.holderName() + " has the controls";
             return;
@@ -1693,7 +1693,7 @@ public final class CrystalAura extends Module implements Debuggable {
             // given to them here and now (see aim and holdHand). A crystal of ours in flight or standing armed is
             // still broken if their crosshair is on it, and then the spot is let go of. Only that one: with a crystal
             // every tick there is never a tick between two, and waiting for one would keep the spot for good.
-            mouseYield.flick();
+            mouseYield.flick(ticks);
             if (MouseSim.active()) MouseSim.stop();
             info = "yielding to your mouse";
             enterFinish();
@@ -2284,14 +2284,19 @@ public final class CrystalAura extends Module implements Debuggable {
             freezeClocks(); // the break is pending; the no-click budget must not take the spot meanwhile
             return;
         }
+        if (mouseYield.givesUp(cameraCanAct())) { // they flicked away from it, and nothing turns back to it
+            release(null, 0);
+            return;
+        }
         // A crystal being finished keeps the hurt-time hold too. The hit window usually closes while the second crystal
         // of a hit is armed, and breaking it then put its blast inside the first one's hurt time, where it did nothing:
-        // the double pop was lost every time. An opponent who is gone has no hurt time worth waiting for.
+        // the double pop was lost every time. An opponent who is gone has no hurt time worth waiting for, and after a
+        // flick away the player wants the hands back now.
         pendingAttackF = 0;
         if (!finishing || !targetGone(spot.target().entity())) {
             BreakTiming bt = engine.breakTiming(spot, context());
             pendingAttackF = bt.blast().f();
-            if (bt.clickTick() > ticks && holdTicks < HURT_HOLD_MAX) {
+            if (bt.clickTick() > ticks && holdTicks < HURT_HOLD_MAX && !mouseYield.pending()) {
                 // inside their hurt time this blast would add little: hold it until the window is over
                 if (holdTicks == 0) dbg("hold", "ticks", bt.clickTick() - ticks);
                 // the break is timed to the tick: be on the crystal when the hold ends, not start turning then
@@ -2756,7 +2761,7 @@ public final class CrystalAura extends Module implements Debuggable {
     /**
      * The activation window closed, or the player flicked away from the spot (Yield to mouse): a crystal of ours still
      * in progress is finished first, never left standing on purpose. After a flick that happens without turning the
-     * camera, so the crystal stays if their crosshair doesn't come across it in time.
+     * camera, so a crystal their crosshair has left is given up after a moment ({@link MouseYield#givesUp}).
      */
     private void enterFinish() {
         if (cycle == Cycle.ARMED || cycle == Cycle.PLACE_SENT || cycle == Cycle.BREAK_SENT) {

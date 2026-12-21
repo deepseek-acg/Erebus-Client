@@ -5,7 +5,8 @@ package dev.erebus.client.module.combat.crystal;
  * the crystal's removal, an obsidian click to the server's block update). The tab-list ping is coarse (a keep-alive every
  * 15 s, smoothed), so it is the seed until real samples exist. Afterwards it only stretches {@link #timeout} while it
  * reads higher than the samples, so a sudden ping rise doesn't look like a refusal. The estimate itself stays with the
- * samples: predictions and hurt times are reckoned from it, and one lag spike keeps the tab-list ping high for a minute.
+ * samples: predictions and hurt times are reckoned from it, and one lag spike keeps the tab-list ping high for about a
+ * minute.
  */
 public final class Latency {
     private static final int SEED_SAMPLES = 3;

@@ -2,40 +2,63 @@ package dev.erebus.client.module.combat.crystal;
 
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** Pure: a flick is remembered until the aura takes its next spot, and keeps it out of the way for a moment. */
+/** Pure: a flick is remembered while the last crystal is finished, ends that soon, and is followed by a short rest. */
 class MouseYieldTest {
-    /** Idle ticks the aura stays out of the way. */
-    private static int rest(MouseYield y) {
-        int n = 0;
-        while (y.rests()) n++;
-        return n;
-    }
-
     @Test
     void nothingIsPendingWithoutAFlick() {
         MouseYield y = new MouseYield();
         assertFalse(y.pending());
-        assertFalse(y.rests());
+        assertFalse(y.rests(0));
     }
 
     @Test
-    void aFlickStaysPendingHoweverLongTheCrystalTakes() {
+    void theRestRunsFromTheFlickHoweverLongTheCrystalTook() {
         MouseYield y = new MouseYield();
-        y.flick();
-        // nothing counts down while the crystal in progress is seen through: only idle ticks ask rests()
-        for (int tick = 0; tick < 50; tick++) assertTrue(y.pending());
-        assertEquals(MouseYield.PAUSE, rest(y), "the full pause starts once the spot is let go of");
+        y.flick(100);
+        assertTrue(y.rests(101));
+        assertTrue(y.rests(100 + MouseYield.PAUSE), "asked for the first time only now: the spot was let go of late");
+        assertFalse(y.rests(101 + MouseYield.PAUSE), "a late release adds no rest of its own");
+    }
+
+    @Test
+    void aCrystalTheCrosshairLeftIsGivenUpOnTheSecondTick() {
+        MouseYield y = new MouseYield();
+        y.flick(100);
+        assertFalse(y.givesUp(false), "one tick for a crosshair that is still crossing it");
+        assertTrue(y.givesUp(false));
+    }
+
+    @Test
+    void aCrystalUnderTheCrosshairIsNotGivenUp() {
+        MouseYield y = new MouseYield();
+        y.flick(100);
+        for (int i = 0; i < 5; i++) assertFalse(y.givesUp(true));
+        assertFalse(y.givesUp(false));
+        assertTrue(y.givesUp(false));
+    }
+
+    @Test
+    void withoutAFlickNoCrystalIsGivenUp() {
+        MouseYield y = new MouseYield();
+        for (int i = 0; i < 5; i++) assertFalse(y.givesUp(false));
+    }
+
+    @Test
+    void everyFlickStartsItsOwnCount() {
+        MouseYield y = new MouseYield();
+        y.flick(100);
+        y.givesUp(false);
+        y.flick(200);
+        assertFalse(y.givesUp(false));
     }
 
     @Test
     void theNextSpotIsTurnedToAgain() {
         MouseYield y = new MouseYield();
-        y.flick();
-        rest(y);
+        y.flick(100);
         y.newSpot();
         assertFalse(y.pending());
     }
@@ -43,9 +66,9 @@ class MouseYieldTest {
     @Test
     void aWeaponHitEndsItAtOnce() {
         MouseYield y = new MouseYield();
-        y.flick();
+        y.flick(100);
         y.clear();
         assertFalse(y.pending());
-        assertFalse(y.rests());
+        assertFalse(y.rests(101));
     }
 }
