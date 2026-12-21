@@ -23,6 +23,7 @@ public final class Modules {
         modules.register(new dev.erebus.client.module.render.Freecam());
         modules.register(new dev.erebus.client.module.render.Fullbright());
         modules.register(new dev.erebus.client.module.render.PlayerESP());
+        modules.register(new dev.erebus.client.module.render.BedESP());
         modules.register(new dev.erebus.client.module.render.Trajectory());
         modules.register(new dev.erebus.client.module.render.XRay());
         modules.register(new dev.erebus.client.module.combat.AutoSafeAnchor());
@@ -30,6 +31,9 @@ public final class Modules {
         modules.register(new dev.erebus.client.module.movement.BlockClutch()); // before Auto Clutch: staying on the bridge beats any landing
         modules.register(new dev.erebus.client.module.movement.AutoBridge()); // after Block Clutch: its bridge guard gives way to it
         modules.register(new dev.erebus.client.module.movement.AutoClutch()); // first of the defences: a fall that would kill can't wait for the hands
+        modules.register(new dev.erebus.client.module.movement.AntiVoid()); // after Auto Clutch, before the pearl catchers: only when nothing else saves the fall
+        // after Block Clutch and Auto Clutch: a fall rescue claims the hands first in a tick
+        modules.register(new dev.erebus.client.module.combat.FireballDeflect());
         modules.register(new dev.erebus.client.module.combat.CrystalGuard()); // before Crystal Aura: a defence claims the hands first
         modules.register(new dev.erebus.client.module.combat.AutoShield()); // a defence too: it claims the hands before the attacking modules
         modules.register(new dev.erebus.client.module.combat.CrystalAura());
@@ -61,6 +65,7 @@ public final class Modules {
         modules.register(new dev.erebus.client.module.combat.WindJump()); // after Jump Reset: both tap the jump key, this one for a wind charge
         modules.register(new dev.erebus.client.module.combat.AutoClicker()); // after Trigger Bot, so its pause reads this tick's target
         modules.register(new dev.erebus.client.module.combat.SpearSwap()); // after the click modules: it sees every attack click queued this tick
+        modules.register(new dev.erebus.client.module.misc.BedwarsIntel()); // reads scoreboard, chat and world only
         modules.register(new dev.erebus.client.module.player.XpOptimizer());
         modules.register(new dev.erebus.client.module.movement.AutoSprint());
         modules.register(new dev.erebus.client.module.movement.ElytraFly()); // after the click modules: while it flies it holds the camera

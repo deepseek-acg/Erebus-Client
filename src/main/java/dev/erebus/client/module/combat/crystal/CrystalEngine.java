@@ -51,6 +51,7 @@ public final class CrystalEngine {
     private final Map<TargetTrack, Map<Integer, List<AABB>>> extraCache = new IdentityHashMap<>();
     // the target's own boxes alone (no ghosts), likewise; the crystal-box check asks for them too
     private final Map<TargetTrack, Map<Integer, List<AABB>>> bodyCache = new IdentityHashMap<>();
+    private final ThornsMemory thornsMemory = new ThornsMemory();
     private List<AABB> phantomsCache;
     private int phantomsVersion;
 
@@ -67,6 +68,7 @@ public final class CrystalEngine {
         self = null;
         floor = null;
         level = null;
+        thornsMemory.clear();
     }
 
     /** Start of a pre-tick: newTick on caches, seed the ping, drop tracks of entities that are gone, update the rest. */
@@ -89,6 +91,7 @@ public final class CrystalEngine {
             if (info != null) latency.seedPing(info.getLatency());
         }
         latency.tpsFactor(20.0 / clock.tps());
+        thornsMemory.expire(now);
         tracks.values().removeIf(t -> t.entity().isRemoved() || t.entity().level() != level || !t.entity().isAlive());
         // every tracked target every tick: a fresh hurt shows as invulnerableTime == 20 for one tick only
         for (TargetTrack t : tracks.values()) t.update(now, latency);
@@ -193,17 +196,32 @@ public final class CrystalEngine {
     }
 
     /**
+     * The player just took Thorns damage from {@code wearer} at client tick {@code tick}: remember that player as a
+     * Thorns wearer for a while, so the allowance still applies when the server hides the armour's enchantments.
+     */
+    public void noteThorns(@Nullable Entity wearer, int tick) {
+        if (wearer != null) thornsMemory.note(wearer.getUUID(), tick);
+    }
+
+    /**
+     * Whether this target has Thorns: their armour shows it, or their Thorns recently damaged us. Only that target gets
+     * the allowance, never anyone else in the same fight.
+     */
+    public boolean targetThorns(TargetTrack t, int now) {
+        if (t.protection().thorns()) return true;
+        return thornsMemory.active(t.entity().getUUID(), now);
+    }
+
+    /**
      * §2.6 refusal for this taken value under rules: VOID (infinite), COULD_KILL_YOU (Anti suicide and
      * {@code taken + margin ≥ health + absorption}; a totem in our hand doesn't relax it), SELF_DAMAGE
-     * ({@code taken > Max self damage}), or NONE.
+     * ({@code taken > Max self damage}), or NONE. A target with Thorns gets the small allowance of
+     * {@link SelfDamage#check}.
      */
-    public Reject selfCheck(float taken, Rules rules) {
-        if (Float.isInfinite(taken) || Float.isNaN(taken)) return Reject.VOID;
+    public Reject selfCheck(float taken, Rules rules, boolean targetThorns) {
         LocalPlayer p = mc.player;
         float hp = p == null ? 0 : p.getHealth() + p.getAbsorptionAmount();
-        if (rules.antiSuicide() && taken + rules.safetyMargin() >= hp) return Reject.COULD_KILL_YOU;
-        if (taken > rules.maxSelfDamage()) return Reject.SELF_DAMAGE;
-        return Reject.NONE;
+        return SelfDamage.check(taken, hp, rules, targetThorns);
     }
 
     /**
@@ -215,6 +233,19 @@ public final class CrystalEngine {
     public boolean crystalFitsNow(BlockPos base, @Nullable TargetTrack t, int clickTick) {
         if (mc.level == null) return false;
         if (!PlaceRules.crystalFits(mc.level, base, entities(), t == null ? null : t.entity(), null, extraBoxes(t, clickTick), false)) {
+            return false;
+        }
+        return t == null || targetClears(base, t, clickTick);
+    }
+
+    /**
+     * Whether a crystal would fit on {@code base} once an obsidian block clicked into that cell lands: the same rules
+     * as {@link #crystalFitsNow}, with the base's own block not there yet. Manual mode's target-less spam uses it to
+     * check a new cell before placing obsidian in it.
+     */
+    public boolean crystalFitsPlanned(BlockPos base, @Nullable TargetTrack t, int clickTick) {
+        if (mc.level == null) return false;
+        if (!PlaceRules.crystalFits(mc.level, base, entities(), t == null ? null : t.entity(), null, extraBoxes(t, clickTick), true)) {
             return false;
         }
         return t == null || targetClears(base, t, clickTick);
@@ -284,9 +315,11 @@ public final class CrystalEngine {
      * {@link #lagTicks} ticks before the arrival to as many after, each with its keys after our hit's knock held, let go
      * or turned back (a strafing player strafes on through the flight, or spams the other way: about a tenth of a block a
      * move either way, {@link TargetTrack#inputX}). Memoised for the tick (the predictions are too); the list returned
-     * is shared and must not be modified.
+     * is shared and must not be modified. Crystal Aura also passes it to the view solver, which prefers a click line
+     * clear of every body the server may still have there; if no view is clear of all of them it falls back to judging
+     * the body where it really is (or will be at the click), so these boxes are a preference, not a veto.
      */
-    List<AABB> targetBoxes(TargetTrack t, int clickTick) {
+    public List<AABB> targetBoxes(TargetTrack t, int clickTick) {
         t.update(now, latency);
         return bodyCache.computeIfAbsent(t, k -> new HashMap<>()).computeIfAbsent(clickTick, c -> {
             int lag = lagTicks(t);

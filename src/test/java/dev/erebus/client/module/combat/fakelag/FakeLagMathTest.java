@@ -27,7 +27,11 @@ class FakeLagMathTest {
     @Test
     void dynamicKeepsItsDelayInReachUntilReleasedWhenAsked() {
         assertEquals(320, FakeLagMath.dynamicTargetMs(3.0, 3.0, 0.2, 320, 400, true), 1e-9);
-        assertEquals(320, FakeLagMath.dynamicTargetMs(3.25, 3.0, -0.3, 320, 400, true), 1e-9, "reach margin");
+        assertEquals(320, FakeLagMath.dynamicTargetMs(3.25, 3.0, 0.0, 320, 400, true), 1e-9, "reach margin");
+        assertEquals(320, FakeLagMath.dynamicTargetMs(0.0, 3.0, 0.2, 320, 400, true), 1e-9, "eye inside the box");
+        assertEquals(0, FakeLagMath.dynamicTargetMs(0.0, 3.0, 0.2, 320, 400, false), 1e-9);
+        assertEquals(0, FakeLagMath.dynamicTargetMs(3.25, 3.0, -0.3, 320, 400, true), 1e-9, "moving away drops it");
+        assertEquals(0, FakeLagMath.dynamicTargetMs(0.0, 3.0, -0.3, 320, 400, true), 1e-9, "retreat in the box");
         assertEquals(0, FakeLagMath.dynamicTargetMs(3.0, 3.0, 0.2, 320, 400, false), 1e-9);
     }
 
@@ -72,10 +76,21 @@ class FakeLagMathTest {
     }
 
     @Test
+    void repelDropsWhileMovingAwayAndRejectsBadReach() {
+        assertEquals(50, FakeLagMath.repelBaseMs(5.625, 3.0, 100, 0.2), 1e-9);
+        assertEquals(50, FakeLagMath.repelBaseMs(5.625, 3.0, 100, -0.04), 1e-9, "small drift");
+        assertEquals(0, FakeLagMath.repelBaseMs(5.625, 3.0, 100, -0.06), 1e-9, "retreat");
+        assertEquals(0, FakeLagMath.repelBaseMs(5.0, -1.0, 100), 1e-9, "bad reach");
+        assertEquals(0, FakeLagMath.repelBaseMs(7.5, 7.75, 100), 1e-9, "inside a large reach");
+        assertEquals(0, FakeLagMath.dynamicTargetMs(5.0, -1.0, 0.2, 0, 400, true), 1e-9, "bad reach");
+    }
+
+    @Test
     void transmissionOffsetIsZeroAndExactWhenOff() {
         assertEquals(100, FakeLagMath.withOffset(100, 0, 0.0), 1e-9);
         assertEquals(100, FakeLagMath.withOffset(100, 0, 1.0), 1e-9);
         assertEquals(100, FakeLagMath.withOffset(100, 0, 0.37), 1e-9);
+        assertEquals(100, FakeLagMath.withOffset(100, 20, Double.NaN), 1e-9, "bad roll is neutral");
     }
 
     @Test

@@ -599,6 +599,79 @@ class PacketGateTest {
         assertTrue(PacketGate.holding(owner));
     }
 
+    @Test
+    void delayedPacketNotCoveredByAHoldStillLeavesOnTime() {
+        long[] now = {0L};
+        PacketGate.setClockForTests(() -> now[0]);
+        Object delayer = new Object();
+        Object holder = new Object();
+        PacketGate.setDelay(delayer, () -> 100_000_000L);
+        PacketGate.hold(holder, 1_000_000_000L, false, PacketGate.Scope.MOVEMENT);
+        Packet<?> move = movement();
+        Packet<?> keepAlive = new ServerboundKeepAlivePacket(7L);
+        assertTrue(PacketGate.submit(move, null, sender));
+        assertTrue(PacketGate.submit(keepAlive, null, sender));
+        assertEquals(2, PacketGate.pending());
+        now[0] = 100_000_000L;
+        assertFalse(PacketGate.submit(passThrough(1), null, sender));
+        assertEquals(List.of(keepAlive), sent, "the hold only covers movement");
+        assertEquals(1, PacketGate.pending());
+        PacketGate.release(holder);
+        assertEquals(List.of(keepAlive, move), sent);
+        assertEquals(0, PacketGate.pending());
+    }
+
+    @Test
+    void delayedPacketNotCoveredByAHoldFlushesOnScheduler() throws Exception {
+        CountDownLatch done = new CountDownLatch(1);
+        List<Packet<?>> wire = new CopyOnWriteArrayList<>();
+        PacketGate.Sender async = (packet, listener) -> {
+            wire.add(packet);
+            done.countDown();
+        };
+        Object delayer = new Object();
+        Object holder = new Object();
+        PacketGate.setDelay(delayer, () -> 25_000_000L);
+        PacketGate.hold(holder, 1_000_000_000L, false, PacketGate.Scope.MOVEMENT);
+        Packet<?> move = movement();
+        Packet<?> pong = new ServerboundPongPacket(4);
+        assertTrue(PacketGate.submit(move, null, async));
+        assertTrue(PacketGate.submit(pong, null, async));
+        assertTrue(done.await(2, TimeUnit.SECONDS));
+        assertEquals(List.of(pong), wire);
+        PacketGate.release(holder);
+        assertEquals(List.of(pong, move), wire);
+        assertEquals(0, PacketGate.pending());
+    }
+
+    @Test
+    void clearingADelaySourceDoesNotLetANewerPacketOvertake() {
+        long[] now = {0L};
+        PacketGate.setClockForTests(() -> now[0]);
+        Object owner = new Object();
+        PacketGate.setDelay(owner, () -> 100_000_000L);
+        Packet<?> first = swing(InteractionHand.MAIN_HAND);
+        assertTrue(PacketGate.submit(first, null, sender));
+        now[0] = 10_000_000L;
+        PacketGate.clearDelay(owner);
+        Packet<?> second = swing(InteractionHand.OFF_HAND);
+        assertTrue(PacketGate.submit(second, null, sender));
+        assertEquals(2, PacketGate.pending());
+        assertEquals(0, sent.size());
+        now[0] = 100_000_000L;
+        assertFalse(PacketGate.submit(passThrough(7), null, sender));
+        assertEquals(List.of(first, second), sent);
+        assertEquals(0, PacketGate.pending());
+    }
+
+    @Test
+    void onlyJumpsPastEightBlocksCountAsATeleportMove() {
+        assertFalse(PacketGate.teleportJump(4.5, 0, 0));
+        assertFalse(PacketGate.teleportJump(8.0, 0, 0));
+        assertTrue(PacketGate.teleportJump(8.01, 0, 0));
+        assertTrue(PacketGate.teleportJump(5, 5, 5));
+    }
+
     private static Packet<?> action() {
         return new ServerboundPlayerActionPacket(ServerboundPlayerActionPacket.Action.RELEASE_USE_ITEM,
                 BlockPos.ZERO, Direction.DOWN);

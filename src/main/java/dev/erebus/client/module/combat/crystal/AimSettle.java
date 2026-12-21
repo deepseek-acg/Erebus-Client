@@ -3,12 +3,13 @@ package dev.erebus.client.module.combat.crystal;
 import net.minecraft.util.Mth;
 
 /**
- * Counts ticks the camera has been settled on a spot's view, independent of the player's own mouse movement.
+ * Counts ticks the camera has been settled on a view that can make the next click, independent of the player's own
+ * mouse movement.
  *
  * <p>The click gate used to read a whole-player stillness counter. Someone tracking an opponent moves the mouse every
  * tick, so that counter was almost always zero: every click waited an extra tick, and while the mouse kept moving the
  * aura could stall at the last degree of a turn even though the camera was already on the spot. This counts the camera
- * being at the view instead, which is what the settle time is for.
+ * being on a working view instead, which is what the settle time is for.
  *
  * <p>The settle is there so the server already has the view a click is made from. A click goes out in the game's key
  * step, before the same tick's movement packet carries the rotation (MC Minecraft.java:1820 handleKeybinds, then

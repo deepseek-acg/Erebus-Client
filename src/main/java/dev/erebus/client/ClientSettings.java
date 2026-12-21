@@ -32,7 +32,9 @@ public final class ClientSettings {
     /** Off: the modules turn the camera their own way. Recorded: the shape of the player's own turns. */
     public final ModeSetting cameraStyle = new ModeSetting("Camera style",
             "Off: each module turns the camera its own way. Recorded: turns follow the shape of your own mouse movement, "
-            + "such as flick speed, curve and overshoot, within the module's turn speed range. Record a style on the Client page first.",
+            + "such as flick speed, bow strength and bend point within safe bounds, overshoot and correction pace, "
+            + "within the module's turn speed range. A recorded correction can speed the return from an overshoot, "
+            + "never slow it. Record a style on the Client page first.",
             "Off", "Off", "Recorded").personal();
 
     // ---- Timing: the sub-tick jitter on every module's and macro's timings (see input.Jitter)

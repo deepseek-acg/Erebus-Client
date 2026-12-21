@@ -267,8 +267,9 @@ public final class AutoPearl extends Module {
             case "Cover" -> PearlPlanner.Goal.COVER;
             default -> PearlPlanner.Goal.AUTO;
         };
-        boolean chainable = chain.get() && !LegacyMode.active() && hasItem(Items.END_CRYSTAL); // no crystals in 1.8
-        float[] limits = chainable ? CrystalAura.chainLimits() : null; // the chained hit crystal is held to the aura's own limits
+        // no crystals in 1.8; Manual override refuses chained hit crystals, so do not plan landings around one
+        boolean chainable = chain.get() && !LegacyMode.active() && hasItem(Items.END_CRYSTAL) && CrystalAura.chainingAllowed();
+        float[] limits = chainable ? CrystalAura.chainLimits(target) : null; // the chained hit crystal is held to the aura's own limits
         float minCrystal = limits != null ? limits[0] : 4, maxSelf = limits != null ? limits[1] : 20;
         boolean avoid = avoidCrystals.get() && !LegacyMode.active(); // no crystals in 1.8
         return new PearlPlanner.Options(g, maxFlight.intValue(), minHealth.floatValue(), avoid,

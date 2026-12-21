@@ -23,6 +23,7 @@ import dev.erebus.client.module.world.MapModule;
 import dev.erebus.client.notify.Notifications;
 import dev.erebus.client.render.Render2D;
 import dev.erebus.client.render.font.Icon;
+import dev.erebus.client.setting.KeybindSetting;
 import dev.erebus.client.util.Anim;
 import dev.erebus.client.util.Colors;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
@@ -564,8 +565,8 @@ public final class WorldMapScreen extends UiScreen {
             int px = Math.round(s[0]), py = Math.round(s[1]);
             Render2D.roundRectBorder(g, px - 7, py - 7, 14, 14, 7, 0xB0000000);
             Render2D.roundRectBorder(g, px - 6, py - 6, 12, 12, 6, ElytraPlan.GOAL_COLOR);
-            g.fill(px - 4, py, px + 5, py + 1, ElytraPlan.GOAL_COLOR);
-            g.fill(px, py - 4, px + 1, py + 5, ElytraPlan.GOAL_COLOR);
+            Render2D.line(g, px - 4, py + 0.5, px + 5, py + 0.5, ElytraPlan.GOAL_COLOR, 1.5);
+            Render2D.line(g, px + 0.5, py - 4, px + 0.5, py + 5, ElytraPlan.GOAL_COLOR, 1.5);
         }
         g.disableScissor();
     }
@@ -622,22 +623,16 @@ public final class WorldMapScreen extends UiScreen {
         return right < -2 || left > mapW() + 2 || bottom < TOP - 2 || top > TOP + mapH() + 2;
     }
 
-    /** A line in screen space, as whole pixels: two-pixel steps are plenty at map scales. */
+    /** An anti-aliased line in screen space, used for routes and sweep lanes. */
     private static void line(GuiGraphics g, float x1, float y1, float x2, float y2, int color, int thickness) {
-        double length = Math.hypot(x2 - x1, y2 - y1);
-        int steps = (int) Math.max(1, Math.min(2000, length / 2));
-        for (int i = 0; i <= steps; i++) {
-            float t = i / (float) steps;
-            int px = Math.round(x1 + (x2 - x1) * t), py = Math.round(y1 + (y2 - y1) * t);
-            g.fill(px, py, px + thickness, py + thickness, color);
-        }
+        Render2D.line(g, x1, y1, x2, y2, color, thickness);
     }
 
-    /** A small square marker with a dark edge, legible over bright and dark terrain alike. */
+    /** A round marker with a dark edge, legible over bright and dark terrain alike. */
     private static void marker(GuiGraphics g, float sx, float sy, int color, int r) {
         int px = Math.round(sx), py = Math.round(sy);
-        g.fill(px - r - 1, py - r - 1, px + r + 1, py + r + 1, 0xB0000000);
-        g.fill(px - r, py - r, px + r, py + r, color);
+        Render2D.circle(g, px, py, r + 1, 0xB0000000);
+        Render2D.circle(g, px, py, r, color);
     }
 
     // ------------------------------------------------------------------------------------------------ navigation
@@ -785,7 +780,9 @@ public final class WorldMapScreen extends UiScreen {
             return true;
         }
         var mapKey = Erebus.mapKey();
-        if (mapKey != null && KeyBindingHelper.getBoundKeyOf(mapKey).getValue() == key && System.currentTimeMillis() - openedAt > 250) {
+        if (mapKey != null && KeybindSetting.isBindable(key)
+                && KeyBindingHelper.getBoundKeyOf(mapKey).getValue() == key
+                && System.currentTimeMillis() - openedAt > 250) {
             onClose();
             return true;
         }

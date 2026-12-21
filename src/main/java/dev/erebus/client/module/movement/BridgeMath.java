@@ -287,6 +287,33 @@ public final class BridgeMath {
         return leftGround && !knocked && vy > 0.02 && !inWater && !inLava && !onClimbable && !passenger;
     }
 
+    /** How far below the height the player left the ground a lower step may be: one block, with a little room. */
+    public static final double STEP_DOWN = 1.05;
+
+    /**
+     * Whether the player is only stepping down a block: off the ground, no more than one step below the height they
+     * left it at, with a floor within that step under their hitbox. Walking down stairs, or off one block onto the next
+     * step, is their own movement and not a fall to catch. A jump has risen above its take-off height, and a walk or
+     * jump off a bridge over the void has nothing below it within that step, so neither is held back by this.
+     */
+    public static boolean stepsDown(Body b, World w, double takeOffY) {
+        if (b.onGround() || Double.isNaN(takeOffY)) return false;
+        double drop = takeOffY - b.y();
+        if (drop < -0.05 || drop > STEP_DOWN) return false;
+        double hw = b.halfWidth();
+        double top = w.floor(b.x() - hw, b.z() - hw, b.x() + hw, b.z() + hw, b.y(), takeOffY - STEP_DOWN);
+        return top != Double.NEGATIVE_INFINITY && top < takeOffY - 0.05;
+    }
+
+    /**
+     * Whether a fall of your own is still only walking, so it must not be caught yet: on the ground (no fall has begun),
+     * or off it but only stepping down within one block ({@link #stepsDown}). A leap is never held back here: a jump
+     * off an edge is caught at take-off when its arc comes down in the void.
+     */
+    public static boolean ownFallIsWalked(boolean onGround, boolean leap, Body b, World w, double takeOffY) {
+        return !leap && (onGround || stepsDown(b, w, takeOffY));
+    }
+
     /** The body with nothing pressed: the flight once the movement keys are let go. */
     public static Body coast(Body b) {
         if (b.ax() == 0 && b.az() == 0) return b;

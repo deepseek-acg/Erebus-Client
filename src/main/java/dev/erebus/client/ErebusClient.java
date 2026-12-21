@@ -34,6 +34,9 @@ public final class ErebusClient implements ClientModInitializer {
         KeyMapping map = KeyBindingHelper.registerKeyBinding(new KeyMapping(
                 "key.erebus.open_map", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_M, category));
         Erebus.setMapKey(map);
+        KeyMapping sheet = KeyBindingHelper.registerKeyBinding(new KeyMapping(
+                "key.erebus.open_bedwars_sheet", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_I, category));
+        Erebus.setSheetKey(sheet);
 
         HudElementRegistry.attachElementBefore(VanillaHudElements.CHAT, Erebus.id("hud"), Erebus.hud()::render);
 
@@ -79,6 +82,17 @@ public final class ErebusClient implements ClientModInitializer {
             }
             while (map.consumeClick()) {
                 if (mc.screen == null) MapModule.openFullMap();
+            }
+            while (sheet.consumeClick()) {
+                if (mc.screen != null) continue;
+                if (dev.erebus.client.module.misc.BedwarsIntel.model() != null) {
+                    mc.setScreen(new dev.erebus.client.gui.bedwars.IntelSheetScreen());
+                } else if (mc.player != null) {
+                    mc.player.displayClientMessage(net.minecraft.network.chat.Component.literal(
+                            "Bedwars Intel is off: turn it on in the module list (Dashboard or Right Shift) "
+                                    + "to open the sheet."),
+                            true);
+                }
             }
         });
         ClientLifecycleEvents.CLIENT_STOPPING.register(mc -> {

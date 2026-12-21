@@ -35,6 +35,30 @@ class ClutchMathTest {
         assertNull(ClutchMath.land(0, 5, 0, 0, -1, 0, G, HW, 0, false, ClutchMath.Floor.NONE, 200));
     }
 
+    /**
+     * A stair block has a full-width lower half and an upper step over only part of it. On the lower half the block's
+     * highest point is above the feet, but the lower step is still floor under the footprint.
+     */
+    @Test
+    void aStairHoldsTheFootprintOnItsLowerHalf() {
+        java.util.List<double[]> stair = java.util.List.of(
+                new double[]{10, 63, 10, 11, 63.5, 11},
+                new double[]{10, 63.5, 10, 11, 64, 10.5});
+        // over the lower half only (z 10.6..11), feet at 63.5
+        assertEquals(63.5, ClutchMath.shapeTop(stair, 10.2, 10.6, 10.8, 11.0, 63.5), 1e-9);
+        // over the upper step with the feet at 64: its top counts
+        assertEquals(64, ClutchMath.shapeTop(stair, 10.2, 10.0, 10.8, 10.4, 64), 1e-9);
+        // over the upper step with the feet still at 63.5: only the lower half is floor there
+        assertEquals(63.5, ClutchMath.shapeTop(stair, 10.2, 10.0, 10.8, 10.4, 63.5), 1e-9);
+        // a footprint beside the block, or feet below the stair, has no floor from it
+        assertEquals(Double.NEGATIVE_INFINITY, ClutchMath.shapeTop(stair, 11.1, 10.6, 11.7, 11.0, 63.5));
+        assertEquals(Double.NEGATIVE_INFINITY, ClutchMath.shapeTop(stair, 10.2, 10.6, 10.8, 11.0, 63.4));
+        // the shared floor lookup finds the stair block at its own layer and returns the lower step's top
+        assertEquals(63.5, ClutchMath.shapeFloor((x, y, z, fx0, fz0, fx1, fz1, fromY) ->
+                x == 10 && z == 10 && y == 63 ? ClutchMath.shapeTop(stair, fx0, fz0, fx1, fz1, fromY)
+                        : Double.NEGATIVE_INFINITY, 10.2, 10.6, 10.8, 11.0, 63.5, 60), 1e-9);
+    }
+
     /** Rising first counts nothing until the way down. */
     @Test
     void jumpCountsOnlyTheWayDown() {

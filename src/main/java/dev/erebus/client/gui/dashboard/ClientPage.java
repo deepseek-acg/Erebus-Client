@@ -113,11 +113,13 @@ public final class ClientPage extends Page {
 
         py = SettingsBuilder.section(pane, "Camera style", px, py + 8, pw);
         py = SettingsBuilder.row(pane, Erebus.client().cameraStyle, px, py, pw, DashboardScreen.W, DashboardScreen.H, screen::rebuild);
-        py = screen.paragraph(pane, px, py + 2, pw, "Record your mouse for a few seconds and modules will shape their turns "
-                + "like yours: how quickly a flick starts, how far it curves and how often it overshoots. Each module keeps its "
-                + "turn speed range. The style only changes the path between its two ends. Aim Assist works through your mouse "
-                + "input, so it is unaffected. Only mouse movement is read, never names, chat or coordinates. The profile stays "
-                + "in config/erebus/camera.json on this computer and is left out of Share settings.");
+        py = screen.paragraph(pane, px, py + 2, pw, "Record your mouse for a few seconds and modules will shape their "
+                + "turns like yours: how quickly a flick starts, how far and where it bends within safe bounds, how "
+                + "often it overshoots and how quickly you correct. Each module keeps its turn speed range and a "
+                + "correction is never slower than the module's own ease. Aim Assist keeps its own pull, with "
+                + "hand-like drift, short effort bursts and small aim corrections at the same speed and spread settings. "
+                + "Only mouse movement is read, never names, chat or coordinates. The profile stays in "
+                + "config/erebus/camera.json on this computer and is left out of Share settings.");
         py = cameraRecording(pane, px, py, pw);
 
         py = SettingsBuilder.section(pane, "Timing", px, py + 8, pw);
@@ -128,7 +130,8 @@ public final class ClientPage extends Page {
                 + "moves also fall at random points between ticks, in order and before the next tick.");
 
         py = SettingsBuilder.section(pane, "Keybinds", px, py, pw);
-        for (Object[] kb : new Object[][]{{"Open menu", Erebus.menuKey()}, {"Open map", Erebus.mapKey()}}) {
+        for (Object[] kb : new Object[][]{{"Open menu", Erebus.menuKey()}, {"Open map", Erebus.mapKey()},
+                {"Open Bedwars sheet", Erebus.sheetKey()}}) {
             KeyMapping mapping = (KeyMapping) kb[1];
             screen.label(pane, px, py, pw - 110, SettingsBuilder.ROW, (String) kb[0]);
             pane.add(new KeybindButton(px + pw - 96, py + 1, 96, 16,

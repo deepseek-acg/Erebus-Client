@@ -4,17 +4,21 @@ import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
 import dev.erebus.client.input.Jitter;
 import dev.erebus.client.module.combat.clicker.ClickerMath;
+import dev.erebus.client.module.combat.clicker.ClickerRealism;
+import dev.erebus.client.module.combat.clicker.RealisticPace;
 import dev.erebus.client.setting.NumberSetting;
 import dev.erebus.client.setting.RangeSetting;
 import net.minecraft.client.Minecraft;
 
-import java.util.function.BooleanSupplier;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 
 /**
  * Auto Clicker's click rhythm, shared with Silent Aura's CPS mode: a click speed that wanders between the two ends of
  * the CPS range, Gaussian jitter on every gap, and the finger lift that clears the game's attack lockout. Both modules
- * use the same code and the same settings ({@link Knobs}), so a CPS set in one clicks the same way in the other.
+ * use the same code and the same CPS settings ({@link Knobs}), so a CPS set in one clicks the same way in the other.
+ * Realistic mode belongs to Auto Clicker only: the module passes its switch and values in, and Silent Aura has none.
  *
  * <p>No two clicks are closer than one click at the high end of the range, and the schedule runs on its own timeline
  * rather than from the tick a click went out on, so the rate averages out at the set speed. A pause longer than
@@ -44,17 +48,31 @@ final class ClickRhythm {
     }
 
     private final Knobs knobs;
+    /** Whether Realistic mode is on, or null for a rhythm without it (Silent Aura). */
+    private final BooleanSupplier realisticOn;
+    /** Realistic mode's values, read before each gap (null with {@link #realisticOn}). */
+    private final Supplier<RealisticPace.Config> realisticConfig;
+    /** Realistic mode's hold and its slow or fast periods. */
+    private final RealisticPace pace = new RealisticPace();
     /** When the next click is due (0 = not started), when the speed picks its next value, and where it is heading. */
     private long nextClick;
     private long nextDrift;
     private long lastClick;
     private double cps;
     private double targetCps;
+    /** The speed the last gap ran at, after Realistic mode (for the module list). */
+    private double speed;
     /** Whether the attack key was let go of for a tick to clear the game's miss lockout (pressed again next tick). */
     private boolean released;
 
     ClickRhythm(Knobs knobs) {
+        this(knobs, null, null);
+    }
+
+    ClickRhythm(Knobs knobs, BooleanSupplier realisticOn, Supplier<RealisticPace.Config> realisticConfig) {
         this.knobs = knobs;
+        this.realisticOn = realisticOn;
+        this.realisticConfig = realisticConfig;
     }
 
     /** Starts over: no rhythm and no speed yet. The key itself is {@link #putBack put back} separately. */
@@ -64,17 +82,21 @@ final class ClickRhythm {
         nextDrift = 0;
         cps = 0;
         targetCps = 0;
+        speed = 0;
+        pace.reset();
     }
 
     /** Not clicking right now: the next click is the first of a new run, which goes out at once. */
     void stop() {
         nextClick = 0;
+        pace.reset();
     }
 
     /** Forgets the last click too, for a world change: there is nothing from the last world to keep a gap from. */
     void forgetLast() {
         lastClick = 0;
         nextClick = 0;
+        pace.reset();
     }
 
     /** Whether a rhythm is running (a click has been scheduled). */
@@ -82,9 +104,9 @@ final class ClickRhythm {
         return nextClick != 0;
     }
 
-    /** The current speed, for the module list. */
+    /** The current speed, after Realistic mode, for the module list. */
     double cps() {
-        return cps;
+        return speed;
     }
 
     /** Your own press went down this tick, and the game clicks for it: the next click comes one gap later. */
@@ -98,7 +120,10 @@ final class ClickRhythm {
      * and goes out whatever the rhythm says (see {@link ClickerMath#dueNow}).
      */
     boolean due(long now, boolean loaded) {
-        if (nextClick != 0 && now - nextClick > PAUSE) nextClick = now; // stalled for a while: start fresh, no backlog
+        if (nextClick != 0 && now - nextClick > PAUSE) {
+            nextClick = now; // stalled for a while: start fresh, no backlog, and a new hold
+            pace.reset();
+        }
         long floor = ClickerMath.earliest(lastClick, now, knobs.cps.high());
         if (ClickerMath.dueNow(loaded, nextClick, now, floor)) return true;
         if (nextClick == 0) nextClick = floor; // the first click waits for the speed's floor
@@ -118,6 +143,8 @@ final class ClickRhythm {
 
     /**
      * The gap before the next click: a speed that drifts between the two ends of the CPS range, plus Gaussian jitter.
+     * With Realistic mode on, the target also moves with the current slow or fast period and the gap runs at the speed
+     * left after the long hold's fatigue drop.
      */
     private long gapNanos(long now) {
         ThreadLocalRandom r = ThreadLocalRandom.current();
@@ -127,8 +154,17 @@ final class ClickRhythm {
             targetCps = lo + r.nextDouble() * (hi - lo);
             nextDrift = now + (long) (knobs.drift.get() * (0.6 + 0.8 * r.nextDouble()) * 1e9);
         }
-        cps += (targetCps - cps) * 0.25;
-        double base = 1000.0 / cps; // ms per click at the current speed
+        boolean real = realisticOn != null && realisticOn.getAsBoolean();
+        double target = targetCps;
+        double fatigue = 0;
+        if (real) {
+            RealisticPace.Config config = realisticConfig.get();
+            target = pace.target(now, targetCps, hi, config, r);
+            fatigue = pace.fatigueCps(now, config);
+        }
+        cps += (target - cps) * 0.25;
+        speed = real ? ClickerRealism.speed(cps, fatigue) : cps;
+        double base = 1000.0 / speed; // ms per click at the current speed
         // the client-wide sub-tick jitter on the gap, then the module's own on top
         double ms = Jitter.ms(base) + r.nextGaussian() * knobs.jitter.get();
         ms = Math.max(1000.0 / hi, Math.min(base * 2.5, ms)); // no faster than the high end, no wild pause either
@@ -139,17 +175,22 @@ final class ClickRhythm {
     // The finger lift
     // =====================================================================================================
 
+    /** Whether the game's attack lockout is on right now (a swing at nothing, or a menu held the button). */
+    boolean locked() {
+        return ((dev.erebus.client.mixin.MinecraftAccess) mc).erebus$missTime() > 0;
+    }
+
     /**
      * Clears the game's attack lockout the way a finger does, by letting go of the button. A swing at nothing locks
      * attacks for 10 ticks, and a menu that was open locks them until the button is released; held down, neither
      * clears early, so every click into it is thrown away. A human clicking fast releases the button between clicks
      * and never sees either, so for one tick the key goes up and the game clears the lockout itself
-     * ({@code Minecraft.continueAttack} zeroes it when the key is up). Only call it with the crosshair on an entity,
-     * so it never lets go of a block break. True when the key was let go of this tick.
+     * ({@code Minecraft.continueAttack} zeroes it when the key is up). Only call it when not on a block inside reach,
+     * or on arrival at one before a break has started, so it never lets go of a block break. True when the key was let
+     * go of this tick.
      */
     boolean lift() {
-        int lock = ((dev.erebus.client.mixin.MinecraftAccess) mc).erebus$missTime();
-        if (lock <= 0) return false;
+        if (!locked()) return false;
         mc.options.keyAttack.setDown(false); // this tick's attack step sees the button up and clears the lockout
         released = true;
         return true;

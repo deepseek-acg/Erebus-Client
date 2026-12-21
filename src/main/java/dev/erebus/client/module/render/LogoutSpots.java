@@ -16,9 +16,11 @@ import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -26,7 +28,12 @@ import java.util.UUID;
  * tag (name, health, how long ago). The marker goes away when they come back online. Ported from Nyx.
  */
 public final class LogoutSpots extends Module {
-    private record Snap(String name, AABB box, float health, ResourceKey<Level> dim, int tick) {
+    private static final class Snap {
+        String name;
+        AABB box;
+        float health;
+        ResourceKey<Level> dim;
+        int tick;
     }
 
     private record Spot(UUID id, String name, AABB box, float health, ResourceKey<Level> dim, long time) {
@@ -40,6 +47,7 @@ public final class LogoutSpots extends Module {
     private static final int COLOR = 0xFFFF9A2E;
 
     private final Map<UUID, Snap> seen = new HashMap<>();
+    private final Set<UUID> present = new HashSet<>();
     private final Map<UUID, Snap> gone = new HashMap<>(); // vanished from view: waiting to see if they left the server
     private final List<Spot> spots = new ArrayList<>();
     private Object lastConnection;
@@ -56,6 +64,7 @@ public final class LogoutSpots extends Module {
     protected void onEnable() {
         seen.clear();
         gone.clear();
+        present.clear();
     }
 
     @Override
@@ -68,23 +77,39 @@ public final class LogoutSpots extends Module {
             spots.clear();
             seen.clear();
             gone.clear();
+            present.clear();
         }
         ClientLevel level = mc.level;
         var dim = level.dimension();
 
-        Map<UUID, Snap> now = new HashMap<>();
+        present.clear();
         for (Player p : level.players()) {
             if (p == mc.player) continue;
-            now.put(p.getUUID(), new Snap(p.getName().getString(), p.getBoundingBox(), p.getHealth() + p.getAbsorptionAmount(), dim, tick));
+            UUID id = p.getUUID();
+            present.add(id);
+            Snap s = seen.get(id);
+            if (s == null) {
+                s = new Snap();
+                seen.put(id, s);
+            }
+            s.name = p.getName().getString();
+            s.box = p.getBoundingBox();
+            s.health = p.getHealth() + p.getAbsorptionAmount();
+            s.dim = dim;
+            s.tick = tick;
         }
         // Players that just disappeared from view
-        for (var e : seen.entrySet()) {
-            if (!now.containsKey(e.getKey()) && e.getValue().dim == dim) gone.put(e.getKey(), e.getValue());
+        for (Iterator<Map.Entry<UUID, Snap>> it = seen.entrySet().iterator(); it.hasNext(); ) {
+            var e = it.next();
+            if (!present.contains(e.getKey())) {
+                if (e.getValue().dim == dim) gone.put(e.getKey(), e.getValue());
+                it.remove();
+            }
         }
         // Did they leave the server (gone from the player list)? Give the list update a couple of seconds to arrive.
         for (Iterator<Map.Entry<UUID, Snap>> it = gone.entrySet().iterator(); it.hasNext(); ) {
             var e = it.next();
-            if (now.containsKey(e.getKey())) { it.remove(); continue; }
+            if (present.contains(e.getKey())) { it.remove(); continue; }
             if (mc.getConnection().getPlayerInfo(e.getKey()) == null) {
                 Snap s = e.getValue();
                 spots.removeIf(sp -> sp.id.equals(e.getKey()));
@@ -99,8 +124,6 @@ public final class LogoutSpots extends Module {
                 it.remove(); // still online: they just walked or teleported out of range
             }
         }
-        seen.clear();
-        seen.putAll(now);
         info = spots.isEmpty() ? null : String.valueOf(spots.size());
 
         // Back online: remove their spot

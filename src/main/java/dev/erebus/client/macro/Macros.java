@@ -15,6 +15,7 @@ import dev.erebus.client.input.Jitter;
 import dev.erebus.client.module.Module;
 import dev.erebus.client.notify.Notifications;
 import dev.erebus.client.setting.BoolSetting;
+import dev.erebus.client.setting.KeybindSetting;
 import dev.erebus.client.setting.NumberSetting;
 import dev.erebus.client.setting.Setting;
 import dev.erebus.client.util.Pops;
@@ -378,7 +379,7 @@ public final class Macros {
 
     /** Called for a key press while playing (no screen open): runs every macro bound to that key. */
     public static void onKey(int key) {
-        if (mc.player == null || mc.level == null || key == dev.erebus.client.setting.KeybindSetting.NONE) return;
+        if (mc.player == null || mc.level == null || !KeybindSetting.isBindable(key)) return;
         for (Macro m : new ArrayList<>(MACROS)) {
             if (m.enabled && m.key == key && (m.trigger == null || m.trigger == Macro.Trigger.KEY)) start(m);
         }
@@ -980,7 +981,7 @@ public final class Macros {
         if (m.name == null) m.name = "Macro";
         m.name = text(m.name.trim(), Macro.NAME_MAX); // control characters would break the list rows and toasts
         if (m.name.isEmpty()) m.name = "Macro";
-        if (m.key < dev.erebus.client.setting.KeybindSetting.NONE) m.key = dev.erebus.client.setting.KeybindSetting.NONE;
+        if (!KeybindSetting.isBindable(m.key)) m.key = KeybindSetting.NONE;
         if (m.trigger == null) m.trigger = Macro.Trigger.KEY;
         m.triggerText = text(m.triggerText, 32);
         double tv = Double.isFinite(m.triggerValue) ? m.triggerValue : 20;

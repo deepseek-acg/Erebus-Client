@@ -1,6 +1,7 @@
 package dev.erebus.client.mixin;
 
 import dev.erebus.client.module.combat.AutoPCrit;
+import dev.erebus.client.util.CrystalEvents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.network.protocol.game.ClientboundDamageEventPacket;
@@ -15,7 +16,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 /**
  * Passes the player's own knockback on to {@link AutoPCrit}, Jump Reset, Auto Clutch and Block Clutch, after the client
  * has applied it; explosions that pushed the player on to Auto Clutch and Block Clutch; and the player's damage on to
- * Auto Clutch and Block Clutch, which tell a hit's knockback from the motion the server also sends after fall damage.
+ * Auto Clutch and Block Clutch, which tell a hit's knockback from the motion the server also sends after fall damage,
+ * and to Crystal Aura, which remembers a target whose Thorns hurt the player.
  */
 @Mixin(ClientPacketListener.class)
 public abstract class KnockbackMixin {
@@ -36,8 +38,10 @@ public abstract class KnockbackMixin {
     private void erebus$damage(ClientboundDamageEventPacket packet, CallbackInfo ci) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || mc.player == null || packet.entityId() != mc.player.getId()) return;
-        dev.erebus.client.module.movement.BlockClutch.hurt(packet.getSource(mc.level));
-        dev.erebus.client.module.movement.AutoClutch.hurt(packet.getSource(mc.level));
+        var source = packet.getSource(mc.level);
+        dev.erebus.client.module.movement.BlockClutch.hurt(source);
+        dev.erebus.client.module.movement.AutoClutch.hurt(source);
+        CrystalEvents.damaged(source);
     }
 
     @Inject(method = "handleExplosion", at = @At("RETURN"))

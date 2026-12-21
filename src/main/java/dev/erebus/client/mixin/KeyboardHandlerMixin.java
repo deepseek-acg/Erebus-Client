@@ -25,6 +25,14 @@ public abstract class KeyboardHandlerMixin {
     private void erebus$onKeyPress(long window, int action, KeyEvent event, CallbackInfo ci) {
         Minecraft mc = Minecraft.getInstance();
         if (action == GLFW.GLFW_PRESS && mc.screen == null && window == mc.getWindow().handle()) {
+            var options = mc.options;
+            boolean debugDown = options != null
+                    && (options.keyDebugModifier.isDown() || options.keyDebugOverlay.isDown());
+            boolean debugKey = options != null
+                    && (options.keyDebugModifier.matches(event) || options.keyDebugOverlay.matches(event));
+            // unknown keys (some Fn and media keys arrive as -1, the unbound value) and the game's debug combos are not
+            // Erebus keybinds; debug combos must never toggle modules, macros or sets behind the debug action
+            if (!dev.erebus.client.input.KeyGuard.dispatch(event.key(), debugDown, debugKey)) return;
             Erebus.modules().onKey(event.key());
             dev.erebus.client.macro.Macros.onKey(event.key()); // the player's own macros, on their own keys
             dev.erebus.client.sets.ModuleSets.onKey(event.key()); // the module sets' cycle key and each set's own key

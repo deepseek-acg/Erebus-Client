@@ -5,8 +5,8 @@ import net.minecraft.client.gui.GuiGraphics;
 
 /**
  * Low-level 2D shape drawing. Shapes are snapped to whole screen pixels and curved edges are blended over one
- * pixel, so they stay crisp and smooth at fractional GUI scales. {@link Shape2D} declines poses it cannot snap
- * (rotated, skewed, very small), and the older scanline rendering below takes over for those.
+ * pixel, so they stay crisp and smooth at fractional GUI scales. Rotated, skewed or tiny poses use feathered
+ * geometry instead of scanlines, so every edge stays smooth. Lines use the same anti-aliased geometry at any angle.
  */
 public final class Render2D {
     private Render2D() {
@@ -28,11 +28,13 @@ public final class Render2D {
             rect(g, x, y, w, h, left);
             return;
         }
-        if (Shape2D.gradientH(g, x, y, w, h, left, right)) return;
-        for (int i = 0; i < w; i++) {
-            float t = w == 1 ? 0f : i / (float) (w - 1);
-            g.fill(x + i, y, x + i + 1, y + h, Colors.lerp(left, right, t));
-        }
+        Shape2D.gradientH(g, x, y, w, h, left, right);
+    }
+
+    /** Anti-aliased line in GUI coordinates: solid core with a one-screen-pixel feathered edge on both sides. */
+    public static void line(GuiGraphics g, double x1, double y1, double x2, double y2, int color, double thickness) {
+        if (Colors.alpha(color) == 0) return;
+        Shape2D.line(g, x1, y1, x2, y2, color, thickness);
     }
 
     /** 1px rectangle outline. */
@@ -64,46 +66,13 @@ public final class Render2D {
     /** Filled rounded rectangle. {@code roundTop}/{@code roundBottom} choose which corners are rounded. */
     public static void roundRect(GuiGraphics g, int x, int y, int w, int h, int r, int color, boolean roundTop, boolean roundBottom) {
         if (w <= 0 || h <= 0 || Colors.alpha(color) == 0) return;
-        if (Shape2D.roundRect(g, x, y, w, h, r, color, roundTop, roundBottom)) return;
-        r = Math.max(0, Math.min(r, Math.min(w, h) / 2));
-        if (r == 0) {
-            rect(g, x, y, w, h, color);
-            return;
-        }
-        int top = roundTop ? r : 0;
-        int bottom = roundBottom ? r : 0;
-        rect(g, x, y + top, w, h - top - bottom, color);
-        for (int i = 0; i < r; i++) {
-            int inset = cornerInset(r, i);
-            if (roundTop) rect(g, x + inset, y + i, w - inset * 2, 1, color);
-            if (roundBottom) rect(g, x + inset, y + h - 1 - i, w - inset * 2, 1, color);
-        }
+        Shape2D.roundRect(g, x, y, w, h, r, color, roundTop, roundBottom);
     }
 
     /** 1px rounded border that does not overdraw the interior, so it works on translucent panels. */
     public static void roundRectBorder(GuiGraphics g, int x, int y, int w, int h, int r, int color) {
         if (w <= 1 || h <= 1 || Colors.alpha(color) == 0) return;
-        if (Shape2D.roundBorder(g, x, y, w, h, r, color)) return;
-        r = Math.max(0, Math.min(r, Math.min(w, h) / 2));
-        if (r == 0) {
-            outline(g, x, y, w, h, color);
-            return;
-        }
-        rect(g, x + r, y, w - r * 2, 1, color);
-        rect(g, x + r, y + h - 1, w - r * 2, 1, color);
-        rect(g, x, y + r, 1, h - r * 2, color);
-        rect(g, x + w - 1, y + r, 1, h - r * 2, color);
-        int prev = r;
-        for (int i = 0; i < r; i++) {
-            int start = cornerInset(r, i);
-            int end = Math.max(start, prev - 1);
-            int len = end - start + 1;
-            rect(g, x + start, y + i, len, 1, color);
-            rect(g, x + w - 1 - end, y + i, len, 1, color);
-            rect(g, x + start, y + h - 1 - i, len, 1, color);
-            rect(g, x + w - 1 - end, y + h - 1 - i, len, 1, color);
-            prev = start;
-        }
+        Shape2D.roundBorder(g, x, y, w, h, r, color);
     }
 
     /** Soft drop shadow made of stacked translucent rounded rectangles. */
@@ -131,9 +100,4 @@ public final class Render2D {
         }
     }
 
-    private static int cornerInset(int r, int row) {
-        double dy = r - row - 0.5;
-        double dx = Math.sqrt(Math.max(0.0, (double) r * r - dy * dy));
-        return (int) Math.round(r - dx);
-    }
 }

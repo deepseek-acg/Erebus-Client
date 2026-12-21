@@ -108,6 +108,15 @@ public final class GhostTracker {
         return out;
     }
 
+    /**
+     * Whether an overdue ghost must keep waiting because its base is the spot being worked and the place click that
+     * replaced it is still on its way. Putting the old crystal back then would make the spot break it again before
+     * the server's new crystal arrives, at ping, and count a failed break that landed. Pure, for tests.
+     */
+    public static boolean waitsForPlace(Pending p, BlockPos workingBase, boolean placeInFlight) {
+        return placeInFlight && p != null && workingBase != null && p.base().equals(workingBase);
+    }
+
     /** What to do with a ghost whose answer is overdue ({@link #expired}). */
     public enum Expiry {
         /** A crystal now stands on its base: the server has the base and the old crystal is gone. */

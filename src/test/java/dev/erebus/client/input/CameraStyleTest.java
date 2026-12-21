@@ -69,7 +69,14 @@ class CameraStyleTest {
     /** A profile with the fields the shaping reads, for the cases a recording would be slow to produce. */
     private static CameraProfile style(double riseMs, double curve, double chance, double overshoot, double overshootMin) {
         return new CameraProfile(5, 5, 0, 800, 1200, (float) riseMs, (float) chance, (float) overshoot,
-                (float) overshoot, (float) overshootMin, 40, (float) curve, 0.4f, 300, 500, 0.1f, 0.15f, List.of());
+                (float) overshoot, (float) overshootMin, 40, (float) curve, 0.5f, (float) curve, 0.3f, 0.4f, 300, 500,
+                0.1f, 0.15f, List.of());
+    }
+
+    /** A style with a chosen bend peak and correction time, for the two shapes that come from them. */
+    private static CameraProfile styleWith(double bendAt, double correctionMs) {
+        return new CameraProfile(5, 5, 0, 800, 1200, 60, 0.1f, 2, 2, 20, (float) correctionMs, 0.12f, 0.5f,
+                0.12f, (float) bendAt, 0.4f, 300, 500, 0.1f, 0.15f, List.of());
     }
 
     @Test
@@ -97,9 +104,54 @@ class CameraStyleTest {
         CameraStyle.load(style(60, 0.12, 0.4, 1.5, 30).toJson());
         MouseSim.Profile shaped = CameraStyle.shaped(MODULE, true);
         assertEquals(0.12f, shaped.curve(), 1e-6f);
+        assertEquals(0.3f, shaped.curvePeak(), 1e-6f);
         assertEquals(0.4f, shaped.overshootChance(), 1e-6f);
         assertEquals(1.5f, shaped.overshootDeg(), 1e-6f);
         assertEquals(30f, shaped.overshootMin(), 1e-6f);
+    }
+
+    @Test
+    void theBendPeaksWhereTheRecordedBendDidWithinSafeBounds() {
+        CameraStyle.load(styleWith(0.3, 40).toJson());
+        assertEquals(0.3f, CameraStyle.shaped(MODULE, true).curvePeak(), 1e-6f);
+        CameraStyle.load(styleWith(0.9, 40).toJson());
+        assertEquals(TurnShape.MAX_CURVE_PEAK, CameraStyle.shaped(MODULE, true).curvePeak(), 1e-6f);
+        CameraStyle.load(styleWith(0.01, 40).toJson());
+        assertEquals(TurnShape.MIN_CURVE_PEAK, CameraStyle.shaped(MODULE, true).curvePeak(), 1e-6f);
+    }
+
+    @Test
+    void aRecordedCorrectionCanSpeedTheReturnButNeverSlowIt() {
+        CameraProfile quick = styleWith(0.36, 30);
+        CameraProfile slow = styleWith(0.36, 1500);
+        assertTrue(CameraStyle.correctionEase(14f, quick, true) > 14f);
+        assertEquals(14f, CameraStyle.correctionEase(14f, slow, true), 1e-6f);
+        assertEquals(14f, CameraStyle.correctionEase(14f, quick, false), 1e-6f);
+        assertEquals(14f, CameraStyle.correctionEase(14f, null, true), 1e-6f);
+        CameraStyle.load(quick.toJson());
+        MouseSim.Profile shaped = CameraStyle.shaped(MODULE, true);
+        assertTrue(shaped.correctionEase() > shaped.ease());
+        assertEquals(shaped.correctionEase(), shaped.correcting().ease(), 1e-6f);
+        CameraStyle.load(slow.toJson());
+        shaped = CameraStyle.shaped(MODULE, true);
+        assertEquals(shaped.ease(), shaped.correctionEase(), 1e-6f);
+        assertSame(shaped, shaped.correcting());
+    }
+
+    @Test
+    void aRunningTurnKeepsItsQuickerCorrectionProfileAcrossAimCalls() {
+        MouseSim.Profile requested = new MouseSim.Profile(900, 25, 12, 0.1f, 1f, 2, 10, 0.36f, 30f);
+        MouseSim.Profile first = MouseSim.profileFor(null, requested, true);
+        assertSame(requested, first);
+        MouseSim.Profile returning = first.correcting();
+        assertEquals(30f, returning.ease(), 1e-6f);
+        assertEquals(900f, returning.maxSpeed(), 1e-6f); // speed ends, bow and overshoot stay the turn's own
+        assertEquals(25f, returning.minSpeed(), 1e-6f);
+        assertEquals(0.1f, returning.curve(), 1e-6f);
+        assertEquals(1f, returning.overshootChance(), 1e-6f);
+        assertSame(returning, MouseSim.profileFor(returning, requested, false)); // a retarget mid-return keeps the ease
+        assertSame(requested, MouseSim.profileFor(returning, requested, true));
+        assertSame(returning, returning.correcting());
     }
 
     @Test
@@ -174,7 +226,8 @@ class CameraStyleTest {
         MouseSim.Profile shaped = CameraStyle.shaped(MODULE, true);
         assertEquals(900f, shaped.maxSpeed(), 0f);
         assertEquals(25f, shaped.minSpeed(), 0f);
-        assertEquals(learned.curveP50(), shaped.curve(), 1e-6f);
+        assertEquals(learned.bendP50(), shaped.curve(), 1e-6f);
+        assertEquals(TurnShape.DEFAULT_CURVE_PEAK, shaped.curvePeak(), 1e-6f);
         assertEquals(learned.overshootChance(), shaped.overshootChance(), 1e-6f);
         assertEquals(learned.overshootP50(), shaped.overshootDeg(), 1e-6f);
         assertEquals(learned.overshootMin(), shaped.overshootMin(), 1e-6f);

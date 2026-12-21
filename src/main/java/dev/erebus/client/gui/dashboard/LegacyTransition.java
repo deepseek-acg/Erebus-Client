@@ -10,7 +10,8 @@ import dev.erebus.client.util.Colors;
  * The cinematic that carries the dashboard between its modern and legacy sides.
  *
  * <p>It is one continuous shot rather than a screen fade: the window squeezes shut behind letterbox bars with lit
- * edges, the picture breaks into scanlines and a couple of torn bands, and at the narrowest point the frame cuts to a
+ * edges, the picture darkens and breaks into a couple of thin torn bands, and at the narrowest point the frame cuts
+ * to a
  * title card — the Erebus sigil and wordmark, then the side being entered — before the slit opens again on the other
  * side. The dashboard flips its theme and pages exactly at the cut, so the change is never seen half-done.
  *
@@ -114,10 +115,9 @@ final class LegacyTransition {
             ui.rect(0, slitBottom - 1, w, 1, ui.fade(Colors.mulAlpha(gold, 0.9f)));
         }
 
-        // scanlines and a rolling bright line over the whole window: the picture is being read, not just covered
-        for (int y = 1; y < h; y += 3) {
-            ui.rect(0, y, w, 1, Colors.withAlpha(0xFF000000, Math.round(34 * close)));
-        }
+        // soft dark veil and a rolling glow over the whole window: the picture is being read, not just covered
+        Render2D.gradientV(ui.g, 0, 0, w, h, Colors.withAlpha(0xFF000000, Math.round(18 * close)),
+                Colors.withAlpha(0xFF000000, Math.round(8 * close)));
         int roll = (int) ((t * 3.7f) % 1f * h);
         Render2D.gradientV(ui.g, 0, Math.max(0, roll - 26), w, 26, Colors.withAlpha(accent, 0), Colors.mulAlpha(accent, 0.10f * close));
         ui.rect(0, roll, w, 1, ui.fade(Colors.mulAlpha(accent, 0.45f * close)));
@@ -130,15 +130,6 @@ final class LegacyTransition {
                 int ox = Math.round((float) Math.sin(t * 41f + i * 2.3f) * 46f * close);
                 int color = i == 1 ? gold : accent;
                 ui.rect(Math.max(0, ox), by, w - Math.abs(ox), bh, Colors.withAlpha(color, Math.round(80 * close)));
-            }
-        }
-
-        // grain: fixed once the clock is known, so it shivers instead of boiling
-        if (close > 0.08f) {
-            for (int i = 0; i < 38; i++) {
-                int gx = Math.round(frac(i * 0.7548777f + t * 0.31f) * w);
-                int gy = Math.round(frac(i * 0.5698403f + t * 0.83f) * h);
-                ui.rect(gx, gy, 1, 1, Colors.withAlpha(accent, Math.round(26 * close)));
             }
         }
 
@@ -190,7 +181,4 @@ final class LegacyTransition {
         return Math.max(0f, Math.min(1f, v));
     }
 
-    private static float frac(float v) {
-        return v - (float) Math.floor(v);
-    }
 }

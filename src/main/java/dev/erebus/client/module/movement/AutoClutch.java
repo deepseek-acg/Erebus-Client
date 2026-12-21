@@ -49,6 +49,7 @@ import net.minecraft.world.level.block.SlimeBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
@@ -56,6 +57,8 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ThreadLocalRandom;
 
@@ -1064,6 +1067,48 @@ public final class AutoClutch extends Module {
             if (best != Double.NEGATIVE_INFINITY) return best;
         }
         return Double.NEGATIVE_INFINITY;
+    }
+
+    /**
+     * {@link #floor} for a player's footprint, taking each block's collision shape as it lies inside the footprint
+     * instead of its single highest point. On the lower half of a stair the upper step is above the feet, so asking for
+     * the block's top and skipping it when that is above the feet made the stair under the hitbox vanish: a walk down a
+     * floating staircase was forecast as a fall into the void. Water counts at its surface, as in {@link #topOf}.
+     */
+    static double floorShape(LocalPlayer p, double minX, double minZ, double maxX, double maxZ, double fromY,
+                             double toY) {
+        CollisionContext ctx = CollisionContext.of(p);
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        return ClutchMath.shapeFloor((x, y, z, fx0, fz0, fx1, fz1, feet) -> {
+            pos.set(x, y, z);
+            BlockState state = mc.level.getBlockState(pos);
+            VoxelShape shape = state.getCollisionShape(mc.level, pos, ctx);
+            double top = Double.NEGATIVE_INFINITY;
+            if (!shape.isEmpty()) {
+                if (Block.isShapeFullBlock(shape)) {
+                    if (y + 1 <= feet + 1.0E-6) top = y + 1;
+                } else {
+                    top = shapeTop(shape, x, y, z, fx0, fz0, fx1, fz1, feet);
+                }
+            }
+            FluidState fluid = state.getFluidState();
+            if (fluid.is(FluidTags.WATER)) {
+                double water = y + fluid.getHeight(mc.level, pos);
+                if (water <= feet + 1.0E-6) top = Math.max(top, water);
+            }
+            return top;
+        }, minX, minZ, maxX, maxZ, fromY, toY);
+    }
+
+    /** Top of one block's collision shape inside the footprint: its parts, not its highest point. */
+    private static double shapeTop(VoxelShape shape, int x, int y, int z, double minX, double minZ, double maxX,
+                                   double maxZ, double fromY) {
+        List<AABB> parts = shape.toAabbs();
+        List<double[]> boxes = new ArrayList<>(parts.size());
+        for (AABB b : parts) {
+            boxes.add(new double[]{x + b.minX, y + b.minY, z + b.minZ, x + b.maxX, y + b.maxY, z + b.maxZ});
+        }
+        return ClutchMath.shapeTop(boxes, minX, minZ, maxX, maxZ, fromY);
     }
 
     /** The block the landing is on: the one under the middle of the hitbox if it holds you up, else another under it. */

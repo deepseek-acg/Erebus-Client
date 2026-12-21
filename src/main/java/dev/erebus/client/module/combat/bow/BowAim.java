@@ -9,17 +9,25 @@ import dev.erebus.client.module.combat.crystal.TargetTrack;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.multiplayer.PlayerInfo;
+import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Pose;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
 
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.ToDoubleFunction;
 
 /**
  * Feeds the bow prediction from the world: for each opponent near enough to shoot at, the server-side positions
@@ -49,6 +57,9 @@ public final class BowAim {
     private static final int STILL_TICKS = 3;
     /** The arrow leaves 0.1 below the eye (MC AbstractArrow's owner constructor). */
     private static final double SPAWN_DROP = 0.1;
+
+    /** Players learned from at most, nearest first (see {@link #nearest}). */
+    private static final int MAX_TRACKED = 8;
 
     /** Ticks a solved aim is still held against: past this a fresh draw starts clean. */
     static final int HOLD_TICKS = 3;
@@ -127,20 +138,31 @@ public final class BowAim {
     }
 
     /**
+     * The players worth learning from: the {@link #MAX_TRACKED} nearest of {@code candidates} within {@code range}
+     * blocks, nearest first. Habits take many seconds to learn, so they are learned whatever the shooter holds; the
+     * cap keeps that per-tick cost bounded in a crowded fight.
+     */
+    public static <T> List<T> nearest(Collection<T> candidates, ToDoubleFunction<? super T> distanceSq,
+                                      double range) {
+        List<T> in = new ArrayList<>();
+        for (T c : candidates) if (distanceSq.applyAsDouble(c) <= range * range) in.add(c);
+        in.sort(Comparator.comparingDouble(distanceSq));
+        return in.size() > MAX_TRACKED ? new ArrayList<>(in.subList(0, MAX_TRACKED)) : in;
+    }
+
+    /**
      * The shot at {@code t} from a shooter whose eye is at {@code eye}, launching at {@code speed} blocks a tick while
      * moving by {@code shooterMotion} a tick (y only when airborne, as the caller passes it). Cached for the client
      * tick and target, since the inputs only change per tick. {@code launchDelay} is the ticks from this solve to the
      * shot leaving, beyond the round trip: a release is sent before the tick's rotation, so the server shoots from the
      * previous tick's rotation (2 ticks), while a use packet carries its own rotation (1 tick); it is added to the
-     * lead. Null when {@code t} has not been tracked long enough
-     * (under 3 samples) or no candidate aim is reachable.
+     * lead. Null when {@code t} has not been tracked long enough (under 3 samples) or no candidate aim is reachable.
      */
-    public Intercept.Result solve(LivingEntity t, Vec3 eye, double speed, Vec3 shooterMotion,
-                                  int launchDelay) {
+    public Intercept.Result solve(LivingEntity t, Vec3 eye, double speed, Vec3 shooterMotion, int launchDelay) {
         Tracked tr = tracked.get(t.getId());
         if (tr == null || tr.track.entity() != t || tr.motion.size() < MIN_SAMPLES) return null;
         if (tr.solvedAt == now && tr.solvedSpeed == speed && tr.solvedDelay == launchDelay) return tr.result;
-        Sample c = tr.motion.get(0), b = tr.motion.get(1);
+        Sample c = tr.motion.arrival(0), prev = tr.motion.arrival(1);
         // the newest sample may be a tick old while the next position is on its way: it is where the paths start, so
         // that tick is lead like the round trip
         int lead = lead((int) Math.round(latency.rtt()), now - c.tick(), launchDelay);
@@ -150,7 +172,8 @@ public final class BowAim {
         int horizon = Math.min(MAX_HORIZON, lead + flight + HORIZON_SLACK);
         Level lv = t.level();
         if (floor == null) floor = PlaceRules.floor(lv);
-        List<Futures.Path> paths = Futures.roll(state(b, c), c.yaw(), tr.habits, floor, horizon);
+        FlightModel.Floor ground = rollFloor(floor, c, bridgingBlock(t.getMainHandItem()));
+        List<Futures.Path> paths = Futures.roll(state(prev, c), c.yaw(), tr.habits, ground, horizon);
         Intercept.Result r = Intercept.solve(paths, sx, sy, sz, speed, shooterMotion.x, shooterMotion.y,
                 shooterMotion.z, lead, (from, to) -> blocked(lv, from, to),
                 heldAim(tr.lastAim, tr.lastAimAt, now));
@@ -164,6 +187,19 @@ public final class BowAim {
         }
         tr.paths = paths;
         return r;
+    }
+
+    /**
+     * Whether {@code t}'s track started again after a teleport and has too few samples to solve: its client-side
+     * glide to the new spot is not a velocity, so a fallback aim should not lead it.
+     */
+    public boolean settling(LivingEntity t) {
+        Tracked tr = tracked.get(t.getId());
+        return tr != null && tr.track.entity() == t && settling(tr.motion);
+    }
+
+    static boolean settling(MotionTrack m) {
+        return m.restartedByTeleport() && m.size() < MIN_SAMPLES;
     }
 
     /** The previous aim to hold against, or null when none was solved within {@link #HOLD_TICKS} ticks. */
@@ -228,14 +264,84 @@ public final class BowAim {
     }
 
     /**
-     * The state after the newest sample: the move b → c was its velocity before drag, and the drag is picked from the
-     * ground state before that move, as {@link FlightModel#step} does; the keys' push is left to the roll-out.
+     * The state after the newest arrival {@code c}, built from the span since the arrival before it, {@code prev},
+     * as {@link InputGuess} reads spans: the filled ticks between them are a straight line taking {@code c}'s flags,
+     * so they say nothing of their own. The velocity is the span's last move times the drag {@link FlightModel#step}
+     * picks from the ground state before that move; the keys' push is left to the roll-out.
+     * <ul>
+     * <li>A one-tick span is that move, with {@code prev}'s ground state.</li>
+     * <li>A longer span that starts in the air (a landing one too: a hopper stands for one tick, the landing one) had
+     * every move begin in the air: its mean move times air drag.</li>
+     * <li>One on the ground at both ends: its mean move times ground drag.</li>
+     * <li>A take-off span (ground, then air) holds the take-off move, with the jump boost and the full ground push,
+     * which the span's mean would carry into the air: the take-off leaves on its first tick, its move {@code m0}
+     * loses ground drag {@code g}, and the air moves after it hold about level (air push and air drag balance at
+     * walking and sprinting speeds), so the last move is {@code m0 g} of a span summing to {@code m0 (1 + (n-1) g)};
+     * then air drag.</li>
+     * </ul>
+     * The air's rise is the last move of the arc through the span ({@code m_k = (m_(k-1) - 0.08) * 0.98}), not its
+     * mean, which runs about 0.04 a tick high on a jump.
      */
-    static FlightModel.State state(Sample b, Sample c) {
-        double h = b.onGround() ? FlightModel.GROUND_DRAG_H : FlightModel.AIR_DRAG_H;
-        double vy = c.onGround() ? 0 : (c.y() - b.y() - FlightModel.GRAVITY) * FlightModel.AIR_DRAG_Y;
-        return new FlightModel.State(c.x(), c.y(), c.z(), (c.x() - b.x()) * h, vy, (c.z() - b.z()) * h,
-                c.onGround());
+    static FlightModel.State state(Sample prev, Sample c) {
+        int n = Math.max(1, c.tick() - prev.tick());
+        double dx = c.x() - prev.x(), dz = c.z() - prev.z();
+        double share; // the last move's share of the span's whole move
+        double h;
+        if (n == 1 || !prev.onGround() || c.onGround()) {
+            share = 1.0 / n;
+            h = prev.onGround() ? FlightModel.GROUND_DRAG_H : FlightModel.AIR_DRAG_H;
+        } else {
+            share = FlightModel.GROUND_DRAG_H / (1 + (n - 1) * FlightModel.GROUND_DRAG_H);
+            h = FlightModel.AIR_DRAG_H;
+        }
+        double vy = c.onGround() ? 0 : (lastRise((c.y() - prev.y()) / n, n) - FlightModel.GRAVITY)
+                * FlightModel.AIR_DRAG_Y;
+        return new FlightModel.State(c.x(), c.y(), c.z(), dx * share * h, vy, dz * share * h, c.onGround());
+    }
+
+    /**
+     * The last of {@code n} airborne vertical moves whose mean is {@code mean}. Each move is {@code (m - g) * d} of
+     * the one before, so {@code m_k - C = (m_0 - C) * d^k} around the fall speed {@code C = -g d / (1 - d)}; the
+     * mean pins {@code m_0}, and the last move follows.
+     */
+    private static double lastRise(double mean, int n) {
+        double d = FlightModel.AIR_DRAG_Y;
+        double terminal = -FlightModel.GRAVITY * d / (1 - d);
+        double sum = 0, pow = 1;
+        for (int k = 0; k < n; k++) {
+            sum += pow;
+            pow *= d;
+        }
+        return terminal + (mean - terminal) * n * (pow / d) / sum;
+    }
+
+    /**
+     * The floor the futures of a target last seen at {@code c} roll out on. A target standing on the ground with a
+     * full block in its main hand is taken to be bridging: it places the next block under itself as it walks, so the
+     * floor is extended at its feet height for the whole horizon (higher ground still counts); rolled out on today's
+     * blocks, every path of a bridger walks off the end of the bridge and falls. Otherwise the floor is unchanged.
+     */
+    static FlightModel.Floor rollFloor(FlightModel.Floor floor, Sample c, boolean holdsBlock) {
+        if (!holdsBlock || !c.onGround()) return floor;
+        double level = c.y();
+        return new FlightModel.Floor() {
+            @Override
+            public double below(double x, double y, double z) {
+                double top = floor.below(x, y, z);
+                return level <= y + 1e-3 ? Math.max(top, level) : top;
+            }
+
+            @Override
+            public double[] slide(double x, double y, double z, double dx, double dz) {
+                return floor.slide(x, y, z, dx, dz);
+            }
+        };
+    }
+
+    /** Whether {@code s} is a block a bridger builds with: one whose collision shape is a full cube. */
+    private static boolean bridgingBlock(ItemStack s) {
+        return s.getItem() instanceof BlockItem bi && bi.getBlock().defaultBlockState()
+                .isCollisionShapeFullBlock(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
     }
 
     /** Whether a block's collision shape lies on the straight line between the two points. */

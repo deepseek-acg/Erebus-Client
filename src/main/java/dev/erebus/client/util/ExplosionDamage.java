@@ -27,7 +27,7 @@ import net.minecraft.world.phys.Vec3;
  * Ported from Mist's DamageUtil; enchantment levels are read from the armor rather than assumed.
  *
  * <p>Everything about a target that doesn't change from one blast to the next - armor, toughness, Resistance,
- * Protection points and the difficulty - is bundled into a {@link Reduction} once, so a spot search that tests
+ * Protection points, whether the armour has Thorns and the difficulty - is bundled into a {@link Reduction} once, so a spot search that tests
  * hundreds of blocks against the same target doesn't read four armor stacks and the enchantment registry each time.
  * The remaining cost is the ray sampling itself, which is why cheaper callers check {@link #maxDamage} first.
  */
@@ -44,16 +44,18 @@ public final class ExplosionDamage {
 
     /**
      * The part of the damage formula that only depends on the target: the difficulty scaling and the armor,
-     * Resistance and Protection reductions. Build it once per target and reuse it for every candidate spot.
+     * Resistance and Protection reductions, plus whether the worn armour carries Thorns. Build it once per target and
+     * reuse it for every candidate spot.
      */
-    public record Reduction(float armor, float toughness, float resistance, int protection, Difficulty difficulty) {
+    public record Reduction(float armor, float toughness, float resistance, int protection, boolean thorns, Difficulty difficulty) {
         static Reduction of(LivingEntity target) {
             Minecraft mc = Minecraft.getInstance();
             MobEffectInstance res = target.getEffect(MobEffects.RESISTANCE);
             float resistance = res == null ? 1f : Math.max(0f, 1 - (res.getAmplifier() + 1) * 0.2f);
             Difficulty difficulty = target instanceof Player && mc.level != null ? mc.level.getDifficulty() : null;
+            EnchantScan scan = scanArmor(target, mc);
             return new Reduction(target.getArmorValue(), (float) target.getAttributeValue(Attributes.ARMOR_TOUGHNESS),
-                    resistance, protectionPoints(target, mc), difficulty);
+                    resistance, scan.protection(), scan.thorns(), difficulty);
         }
 
         /** Damage after difficulty, armor, Resistance and Protection. */
@@ -171,30 +173,40 @@ public final class ExplosionDamage {
         return reduction.apply((float) ((impact * impact + impact) / 2.0 * 7.0 * radius + 1));
     }
 
-    /** Enchantment protection points against explosions: Protection 1 per level, Blast Protection 2 per level. */
-    private static int protectionPoints(LivingEntity target, Minecraft mc) {
+    /** What one pass over the worn armour finds: Protection points against explosions and whether it has Thorns. */
+    private record EnchantScan(int protection, boolean thorns) {
+    }
+
+    /**
+     * One pass over the four armour stacks. Protection points: Protection 1 per level, Blast Protection 2 per level;
+     * an opponent's armor that glints but shows no protection is assumed Protection IV (the server hid which
+     * enchantment); never for your own armor, where guessing high would under-rate self damage (Anti suicide, Max self
+     * damage) for Mending-only gear. Thorns counts only as an enchantment the client can read: a bare glint can be
+     * Mending or Protection, and a Thorns hit that really lands is remembered by Crystal Aura as a fallback.
+     */
+    private static EnchantScan scanArmor(LivingEntity target, Minecraft mc) {
         cacheEnchants(mc);
         int points = 0;
+        boolean hasThorns = false;
         for (EquipmentSlot slot : ARMOR) {
             ItemStack stack = target.getItemBySlot(slot);
             if (stack.isEmpty()) continue;
             int known = 0;
             if (protection != null) known += EnchantmentHelper.getItemEnchantmentLevel(protection, stack);
             if (blastProtection != null) known += EnchantmentHelper.getItemEnchantmentLevel(blastProtection, stack) * 2;
-            // an opponent's armor that glints but shows no protection: the server hid which enchantment, so assume
-            // Protection IV, the common case. Never for your own armor: the client knows it exactly, and guessing high
-            // there under-rates self damage (Anti suicide, Max self damage) for Mending-only gear.
+            if (thornsEnchant != null && EnchantmentHelper.getItemEnchantmentLevel(thornsEnchant, stack) > 0) hasThorns = true;
             if (known == 0 && target != mc.player && (stack.isEnchanted() || stack.hasFoil())) known = 4;
             points += known;
         }
-        return points;
+        return new EnchantScan(points, hasThorns);
     }
 
-    // the two enchantments the armor is checked for, per registry: looking them up is not free and they never
+    // the enchantments the armor is checked for, per registry: looking them up is not free and they never
     // change while a level is loaded, so a spot search looking at hundreds of blocks resolves them once
     private static Object enchantSource;
     private static Holder<Enchantment> protection;
     private static Holder<Enchantment> blastProtection;
+    private static Holder<Enchantment> thornsEnchant;
 
     private static void cacheEnchants(Minecraft mc) {
         if (mc.level == null) return;
@@ -204,12 +216,15 @@ public final class ExplosionDamage {
             var lookup = mc.level.registryAccess().lookupOrThrow(Registries.ENCHANTMENT);
             Holder<Enchantment> prot = lookup.getOrThrow(Enchantments.PROTECTION);
             Holder<Enchantment> blast = lookup.getOrThrow(Enchantments.BLAST_PROTECTION);
+            Holder<Enchantment> th = lookup.getOrThrow(Enchantments.THORNS);
             protection = prot;
             blastProtection = blast;
+            thornsEnchant = th;
             enchantSource = source;
         } catch (Exception e) { // a datapack without them: remember it for this level instead of retrying every ray
             protection = null;
             blastProtection = null;
+            thornsEnchant = null;
             enchantSource = source;
         }
     }

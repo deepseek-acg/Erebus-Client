@@ -27,16 +27,17 @@ import java.util.Set;
  * Your own pearls, turned into hit crystals. When a pearl you threw by hand lands with an opponent close, this takes
  * the hands for one hit — a weapon swapped in, the camera turned onto them, a charged click — and tells Crystal Aura
  * the hit is going out in the same tick, so its whole hit crystal (obsidian, crystal, timed break) runs with its own
- * settings, even while the aura is off. One hit per pearl it follows; a pearl thrown while one is already in flight is
- * left alone. The hands go back as soon as the hit is sent.
+ * settings, even while the aura is off. One hit per pearl it follows. A pearl thrown while the previous hit's crystal
+ * is running, or while the followed pearl is still in flight, is followed once the current hit finishes. The hands go
+ * back as soon as the hit is sent, and the next landed pearl takes them back from Crystal Aura's chained hit.
  *
  * <p>The landing is read on the tick it happens (the teleport's jump, or standing on the pearl's spot), not a tick
  * later, and the weapon comes out while the pearl is still flying so it has charged by the time you land: the click
  * can go out on the first tick after the landing, instead of two or three.
  *
- * <p>Only pearls this module saw appear are followed: one already in the air when it is switched on, or one thrown
- * while another module has the hands (Auto Pearl), is never taken over. Real input only: the hotbar key, the attack
- * key and the game's own attack step.
+ * <p>Only pearls this module saw appear are followed: one already in the air when it is switched on, one Auto Pearl
+ * Catch owns, or one thrown while another module has the hands (Auto Pearl) is never taken over. Real input only: the
+ * hotbar key, the attack key and the game's own attack step.
  */
 public final class AutoHitCrystal extends Module {
     private enum Stage { IDLE, FLYING, ENGAGE }
@@ -151,6 +152,7 @@ public final class AutoHitCrystal extends Module {
             seen.clear();
             level = mc.level;
             abort();
+            snapshotPearls(); // pearls already in this world are not new triggers
             lastPos = mc.player.position();
             return;
         }
@@ -199,11 +201,19 @@ public final class AutoHitCrystal extends Module {
 
     /** A new pearl of ours arms the module; everything already seen never does. */
     private void watch() {
+        boolean auraHands = CrystalAura.holdsHands();
         for (ThrownEnderpearl e : ownPearls()) {
-            if (!seen.add(e.getId())) continue;
-            if (e.isRemoved()) continue;
-            // another module driving the hands threw it (Auto Pearl), or it is a catch pearl on its way: leave it alone
-            if (InputLock.heldByOther(this) || CrystalAura.chaining() || AutoPearlCatch.ownsPearl(e.getId())) continue;
+            if (seen.contains(e.getId())) continue;
+            if (e.isRemoved()) {
+                seen.add(e.getId());
+                continue;
+            }
+            // Auto Pearl Catch owns its catch pearl; another module holding the hands threw a pearl of its own (Auto
+            // Pearl). Crystal Aura's chained hit holds the hands after our last hit, and the next pearl is still ours.
+            boolean follow = AutoHitRules.followNewPearl(AutoPearlCatch.ownsPearl(e.getId()),
+                    InputLock.heldByOther(this), auraHands);
+            seen.add(e.getId());
+            if (!follow) continue;
             stage = Stage.FLYING;
             stageTick = ticks;
             pearlId = e.getId();
@@ -264,7 +274,9 @@ public final class AutoHitCrystal extends Module {
      * an item in use (eating, blocking) or the use key held (a second pearl) leave the slot alone.
      */
     private void preSwap() {
-        if (!weaponEarly.get() || handBack || InputLock.heldByOther(this) || CrystalAura.chaining()) return;
+        // Crystal Aura's chained hit only blocks the early weapon while the aura actually holds the hands (below); with
+        // its hands free the next pearl can still charge its weapon during the flight.
+        if (!weaponEarly.get() || handBack || InputLock.heldByOther(this)) return;
         // a few ticks in, not at once: holding use keeps throwing, and a second tap on its own delay still goes out
         if (ticks - stageTick < 4) return;
         if (mc.screen != null || !mc.mouseHandler.isMouseGrabbed() || mc.player.isUsingItem() || mc.player.isHandsBusy()) return;
@@ -297,8 +309,10 @@ public final class AutoHitCrystal extends Module {
     }
 
     private void land() {
-        // the pearl was thrown into a fight someone else is already driving: not ours to take
-        if (InputLock.heldByOther(this) || CrystalAura.chaining()) {
+        // Pearls from other modules are ignored when they appear. Crystal Aura holding the hands for the hit crystal
+        // after the previous hit is our own chain: this pearl is the player's next hit and takes them back.
+        boolean auraHands = CrystalAura.holdsHands();
+        if (!AutoHitRules.canStart(InputLock.heldByOther(this), auraHands)) {
             undoPreSwap();
             resetIdle();
             return;
@@ -315,9 +329,12 @@ public final class AutoHitCrystal extends Module {
             return;
         }
         if (!InputLock.tryClaim(this)) {
-            undoPreSwap();
-            resetIdle();
-            return;
+            if (!CrystalAura.holdsHands()) {
+                undoPreSwap();
+                resetIdle();
+                return;
+            }
+            InputLock.take(this); // the next hit takes the hands back from Crystal Aura's chained hit
         }
         // a weapon put in hand during the flight already recorded the slot you had: keep that record
         if (originalSlot < 0) originalSlot = InputSim.selectedSlot();
@@ -336,6 +353,9 @@ public final class AutoHitCrystal extends Module {
     // =====================================================================================================
 
     private void engage() {
+        // an earlier click or slot pick is queued for this tick (Crystal Aura's last click before it pauses): let it go
+        // out under the hand it was queued for, and start next tick instead of swapping the slot under it
+        if (InputSim.clickOrSlotQueued()) return;
         if (!targetValid()) {
             fail("the opponent is gone");
             return;
@@ -380,11 +400,8 @@ public final class AutoHitCrystal extends Module {
             fail("the attack key has no bind"); // don't arm the aura for a hit that can't go out
             return;
         }
-        if (CrystalAura.chaining()) { // someone else's hit crystal already has them: this hit would only spend the charge
-            InputLock.release(this);
-            resetIdle();
-            return;
-        }
+        // The chain may still be live from the previous hit: chain() retargets it for this hit and extends the window,
+        // and the aura pauses its old spot while this module holds the hands.
         String why = CrystalAura.chain(target); // before the click: it has to be listening when the attack goes out
         if (why != null) chat("hit without the crystal: " + why);
         if (!InputSim.click(mc.options.keyAttack)) {
@@ -436,8 +453,8 @@ public final class AutoHitCrystal extends Module {
         landedTick = -1;
         stageTick = ticks;
         info = null;
-        // a pearl already in the air now (a second throw, or this one just landing) is not a new trigger
-        snapshotPearls();
+        // The pearl just handled is already in seen. A later pearl still in the air stays unseen so the next watch()
+        // follows it; pearls that predate enable or a world change are snapshotted there.
     }
 
     // =====================================================================================================
@@ -506,6 +523,8 @@ public final class AutoHitCrystal extends Module {
     private boolean handsReady() {
         if (mc.screen != null || !mc.mouseHandler.isMouseGrabbed()) return false;
         if (mc.player.isUsingItem() || mc.player.isHandsBusy()) return false;
+        // another module's click or slot pick queued for this tick would share the click or change the hand under it
+        if (InputSim.clickOrSlotQueued()) return false;
         // the game drops an attack click right after a swing at nothing
         return ((dev.erebus.client.mixin.MinecraftAccess) mc).erebus$missTime() <= 0;
     }
