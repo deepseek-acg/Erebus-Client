@@ -1520,9 +1520,10 @@ public final class CrystalAura extends Module implements Debuggable {
         // not while a hit's crystals are still going out: following the opponent up is the player's aim, not a flick
         // away from the spot, and the follow-up crystal is due within a few ticks
         if (!finishing && yieldToMouse.get() && !MouseSim.returning() && !hitWindowOpen() && flickedAway(view != null ? view : Crosshair.viewTo(topOf(spot.base())))) {
-            // the camera already yields to the player's own mouse frame by frame. While a crystal of ours is in
-            // flight or standing armed, keep the spot so the flick does not drop it unbroken (at ping the answer can
-            // take a few ticks); once the cycle is between crystals a flick releases the spot as before.
+            // the player's own movement is added to the turn but does not stop it, so letting go of the spot is what
+            // gives them the camera. While a crystal of ours is in flight or standing armed, keep the spot so
+            // the flick does not drop it unbroken (at ping the answer can take a few ticks); once the cycle is between
+            // crystals a flick releases the spot as before.
             if (cycle != Cycle.ARMED && cycle != Cycle.PLACE_SENT && cycle != Cycle.BREAK_SENT) {
                 yieldTicks = YIELD_PAUSE;
                 info = "yielding to your mouse";

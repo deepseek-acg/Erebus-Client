@@ -422,16 +422,22 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
   at the plain profile law from the first frame, without the slower start, the uneven pace and the hesitation, because
   the two ticks those can cost are all the time a catch has. They still bow. With a recorded style on they take its
   bow and a quicker ease, never a slower one or an overshoot. The look back after a catch has the hand's pace again.
-  In the unit tests such a turn lands within the ticks Block Clutch plans for it at 60, 144 and 240 fps.
-- **Smooth against your mouse:** your own mouse movement is added to a module's turn and never slows it down: whichever
-  way you move the mouse, the turn goes on at its full step and lands on time. Your movement for the frame is counted
-  before the module's step and the remaining error is measured after it, so the two never overshoot each other. If your
-  movement crosses the target in a frame, no synthetic counts are added that frame and banked fractions are dropped.
-  Synthetic hand noise (the per-frame pulse, sway and tremor) calms while you are moving the mouse: fully at one mouse count per frame, fading over 0.15 s; the drawn bow, counter-bend and
-  hesitation stay. Banked fractional counts are dropped when the remaining error changes direction on an axis, so
+  In the unit tests such a turn lands within the ticks Block Clutch plans for it at 60, 144 and 240 fps when it gets
+  every frame of those ticks. In game the first tick can be a frame short, so at a low frame rate a tight first turn
+  can still land a tick later.
+- **Smooth against your mouse:** a module's turn adds its full step every frame whichever way you move the mouse, and
+  your own movement is added on top. Pulling away from the target therefore still delays the turn, and as a turn slows
+  down near its target, a steady pull away can keep it from landing. Your movement for the frame is counted before the
+  module's step and the remaining error is measured after it, so the two never overshoot each other. If your movement
+  crosses the target in a frame, no synthetic counts are added that frame and banked fractions are dropped. Synthetic
+  hand noise (the per-frame pulse, sway and tremor) calms while you are moving the mouse: fully at one mouse count per
+  frame, fading over 0.15 s; the drawn bow, counter-bend and hesitation stay. Banked fractional counts are dropped when
+  the remaining error changes direction on an axis, so
   the camera does not jump. A turn stopped and resumed within 180 ms and 20° of the same view keeps its hand
   instead of starting a new one, re-shaped to the new turn's curve and bow peak (so a straight return stays
-  straight). Checked by unit tests only, not yet checked in game.
+  straight). On a local test server at Speed Max with the mouse moving, Crystal Aura made about 18 crystals a second on
+  average, against about 12.5 in 0.9.64 and 17.5 in 0.9.63; with a still mouse about 20 in all three. The rest is
+  checked by unit tests only.
   Crystal Aura's fixed bow is now 0.30 (was 0.18, and 0.05 before that); Anchor Aura and Safe Anchor's default Curve
   is still 0.18 instead of the old 0.08, and a config still saved on the old Curve default (0.08, or the 0.1 it was
   rounded to) loads as 0.18.
@@ -920,8 +926,8 @@ if the server goes quiet, and for a moment after a teleport or setback.
 - Flicking the mouse away from the spot (net, over 150 ms, more than **Yield above**) makes it let go
   and stay out of the way briefly. Following the opponent or turning towards the spot doesn't count,
   while a hit's crystals are still going out it doesn't yield at all, and while a crystal of ours is in
-  flight or standing armed a flick does not drop it unbroken (the camera still follows your hand every
-  frame); once the cycle is between crystals a flick releases the spot as before.
+  flight or standing armed a flick does not drop it unbroken (the turn goes on, with your movement
+  added to it); once the cycle is between crystals a flick releases the spot as before.
 - It shares the hands with the other combat modules (Auto Totem and the anchor modules can take over;
   it never takes over from them), and with crystals in the offhand it places without leaving your
   weapon. **Swap back** and **Look back** happen half a second after it stops (**Look back speed** 150–600 °/s

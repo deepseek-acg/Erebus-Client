@@ -7,8 +7,9 @@ import net.minecraft.util.Mth;
  * movement of the same frame. Pure apart from the little it carries from frame to frame (the banked fraction of a
  * count, the last error's signs and how busy the player's hand is), so the whole step can be tested without a client.
  *
- * <p>The player's movement never makes the step smaller by its direction: a turn finishes on time however the mouse is
- * moved. It is only counted first, so the two never overshoot the target together.
+ * <p>The player's movement never makes the step smaller by its direction: the turn adds its full step every frame, and
+ * the movement is added to it. It is only counted first, so the two never overshoot the target together. Pulling
+ * away from the target therefore still delays the turn; {@link MouseSim#handShare} is what limits that.
  */
 final class TurnStep {
     /**
