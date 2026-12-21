@@ -788,8 +788,10 @@ stays out of the way until you hit someone with it, so drawing your weapon for a
 turn or its crystal slot. It only stands down when the opponent is within 5 blocks of you and less than a
 block above you: if the opponent is more than 5 blocks away, a block or more above, or there is no opponent in
 range, it keeps crystalling instead of waiting for a hit, and it resumes at once when the opponent moves out of
-that zone (or the weapon is put away, or three seconds pass without a hit). Manual mode never stands down. The
-crystal that follows your hit is its again; a crystal it had already placed is left where it stands.
+that zone (or the weapon is put away, or three seconds pass without a hit). The opponent meant is the one whose
+spot it is working, or the one you hit last while the **Hit window** is open, or else the nearest.
+Manual mode never stands down. The crystal that follows your hit is its again; a crystal it had already
+placed is left where it stands.
 **Wait for your hit** turns it off for players who would rather it kept working while they hold a weapon.
 
 **Sharing the hands.** When another module takes the controls for a moment mid-fight (Auto Totem
@@ -865,8 +867,9 @@ the server first shows the opponent moving, before anything has been clicked for
 chosen from the hit's knockback alone, and a strafe or a W-tap can change where they go. Right after a
 hit it rates more spots in full than at other times (the hit's search is the one everything rests on),
 and it judges a view of a spot by where the opponent will be at the click, not where they stand now.
-The view solver first looks for a view clear of every predicted body in the lag and key smear, but those
-predicted bodies are a preference, not a veto: if none is clear it asks again judging the opponent where
+The view solver first looks for a view clear of every predicted body in the lag and key smear and, for a click
+going out now or next tick, of the body as your game draws it, which is what your crosshair meets. Those
+bodies are a preference, not a veto: if none is clear it asks again judging the opponent where
 they will actually be at the click (or where they are now, for a click going out now or next tick), so a
 workable view of a base under or beside them is never thrown away at ping. If the chosen face of a new
 obsidian has no view, another solid face opening into the same base cell is tried, and once the block is
@@ -911,18 +914,19 @@ join and then stays, so with next to no ping some joins had every answer arrive 
 was seen a tick late, and the 20 crystals a second fell to about 16 or less. With **Line up ticks** on (default),
 the aura times its own crystals' answers, and when many come late it lets your game's tick start up to 47 ms
 later, spread over about a quarter of a second. Whether that helps also depends on how long the server's own
-tick takes, so the next ten seconds of crystals are a test: if more than a few are still late, the shift is
-taken back and there is no other try until you change world (or, in single player, pause). Shifts are at least
-10 seconds apart, and usually there is only one. It is for very low ping: single player, or a server with up to
-about 17 ms at 60 fps and 25 ms at 144 fps, less when its ticks are slow; otherwise nothing is shifted. On a server
+tick takes, so after a shift it keeps checking, each time over at least ten seconds and at least 40 answers: if
+more than a few are still late, the shift is taken back and there is no other try until you change
+world (or, in single player, pause). Shifts are at least 10 seconds apart, and usually there is only
+one. It is for very low ping: single player, or a server with up to about 17 ms at 60 fps and 25 ms at 144 fps, less
+when its ticks are slow; otherwise nothing is shifted. On a server
 it first waits until the tab list has a measured ping, a minute or two after you join or change dimension; a ping
 that stays at 0 only counts in your local network. Your game never runs faster, and nothing extra is sent.
 
 **Latency.** Waiting times come from measuring your own clicks: the time from a place click to the
 crystal appearing, from a break to its removal, and from an obsidian click to the server's update.
-Until there are a few measurements, your tab-list ping is used. Afterwards your current tab-list ping still
-floors the estimate and its spread while it is higher, so a sudden ping rise stretches timeouts at once
-instead of waiting for the smoothed measurements to catch up. Timeouts grow with jitter, and with the
+Until there are a few measurements, your tab-list ping is used. Afterwards predictions and hurt times go by the
+measurements alone, and your current tab-list ping only makes it wait longer for an answer while it is higher,
+so a sudden ping rise is not taken for a refusal. Timeouts grow with jitter, and with the
 server's tick rate when it lags (read from its time packets). It pauses with "server not responding"
 if the server goes quiet, and for a moment after a teleport or setback.
 
@@ -944,13 +948,16 @@ if the server goes quiet, and for a moment after a teleport or setback.
   (by default) hold something other than a weapon, an end crystal, a totem or nothing. Your own clicks and hotbar keys always go first: its click waits a tick.
 - Flicking the mouse away from the spot (net, over 150 ms, more than **Yield above**) makes it let go
   and stay out of the way briefly. Following the opponent or turning towards the spot doesn't count,
-  and while a hit's crystals are still going out it doesn't yield at all. A crystal of ours in flight or
-  standing armed is broken first, and then it lets go. The flick is measured from your hand and not from
-  the camera, so it counts at any **Pull**.
+  and while a hit's crystals are still going out it doesn't yield at all. The camera is yours from the
+  flick on: the aura stops turning it and all of your mouse movement counts. If a crystal of ours is in flight
+  or standing armed, the aura still breaks it when your crosshair is on it and lets go right after, or lets go
+  without it when that doesn't happen in time. The flick is measured from your hand and not from the camera,
+  so it counts at any **Pull**.
 - **Pull** (70%) is how much of your own mouse movement is held back while the aura works a spot; it does not
   change turn speed. At 100% your mouse does not move the camera until the aura lets go, at 5% 95% of your
-  movement counts, and at 0% all of it does. The moment the aura lets go of the spot, pauses, is switched off
-  or loses the hands to another module, all of your movement counts again. With **Keep view** your mouse turns
+  movement counts, and at 0% all of it does. The moment you flick away (**Yield to mouse**) or the aura lets go
+  of the spot, pauses, is switched off or loses the hands to another module, all of your movement counts again. With
+  **Keep view** your mouse turns
   your screen as always and Pull does nothing. A config last saved by 0.9.64 or older with Pull on its old
   default (100%) loads as 70%, once.
 - It shares the hands with the other combat modules (Auto Totem and the anchor modules can take over;

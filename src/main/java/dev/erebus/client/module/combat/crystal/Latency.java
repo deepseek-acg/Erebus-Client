@@ -3,8 +3,9 @@ package dev.erebus.client.module.combat.crystal;
 /**
  * Click → visible answer delay, measured in client ticks from our own clicks (a crystal place to its spawn, an attack to
  * the crystal's removal, an obsidian click to the server's block update). The tab-list ping is coarse (a keep-alive every
- * 15 s, smoothed), so it is the seed until real samples exist, and afterwards a floor while it reads higher than the
- * smoothed samples, so a sudden ping rise stretches timeouts at once.
+ * 15 s, smoothed), so it is the seed until real samples exist. Afterwards it only stretches {@link #timeout} while it
+ * reads higher than the samples, so a sudden ping rise doesn't look like a refusal. The estimate itself stays with the
+ * samples: predictions and hurt times are reckoned from it, and one lag spike keeps the tab-list ping high for a minute.
  */
 public final class Latency {
     private static final int SEED_SAMPLES = 3;
@@ -17,7 +18,7 @@ public final class Latency {
     private double dev;
     private int samples;
     private double tpsFactor = 1;
-    /** A tab-list ping has been supplied since the last reset, so the live ping may floor the measurement. */
+    /** A tab-list ping has been supplied since the last reset, so the live ping may stretch the timeout. */
     private boolean pingSeen;
 
     /** Back to an unseeded default (2 ticks). */
@@ -31,9 +32,11 @@ public final class Latency {
         pingSeen = false;
     }
 
-    /** Our tab-list ping (ms). It is the estimate ({@code answer = ms/50 + 1}, {@code dev = answer/2}) until 3 samples
-     * exist, and afterwards it still floors the estimate while it is higher, so a sudden ping rise stretches timeouts
-     * at once instead of waiting many clicks for the smoothed samples to catch up. */
+    /**
+     * Our tab-list ping (ms). It is the estimate ({@code answer = ms/50 + 1}, {@code dev = answer/2}) until 3 samples
+     * exist, and afterwards it stretches {@link #timeout} while it is higher, at once instead of after the many clicks
+     * the smoothed samples need to catch up.
+     */
     public void seedPing(int ms) {
         if (ms < 0) return;
         seedAnswer = Math.max(1, ms / 50.0 + 1);
@@ -59,16 +62,14 @@ public final class Latency {
         samples++;
     }
 
-    /** Smoothed ticks from a click to the server's visible answer, at least 1, floored by the live tab-list ping while that is higher. */
+    /** Smoothed ticks from a click to the server's visible answer, at least 1 (the seed's until 3 samples exist). */
     public double answer() {
-        if (samples < SEED_SAMPLES) return Math.max(1, seedAnswer);
-        return Math.max(1, pingSeen ? Math.max(answer, seedAnswer) : answer);
+        return Math.max(1, samples < SEED_SAMPLES ? seedAnswer : answer);
     }
 
-    /** Smoothed mean deviation (the seed's until 3 samples exist, or while the live ping floors the answer). */
+    /** Smoothed mean deviation (the seed's until 3 samples exist). */
     public double dev() {
-        if (samples < SEED_SAMPLES) return seedDev;
-        return pingSeen && seedAnswer > answer ? seedDev : dev;
+        return samples < SEED_SAMPLES ? seedDev : dev;
     }
 
     /** Real samples taken so far. */
@@ -86,9 +87,15 @@ public final class Latency {
         return rtt() / 2;
     }
 
-    /** {@code clamp(ceil(answer + 4·dev) + 2, 3, 40) × tpsFactor}, rounded up (a deviation that has decayed to a hair doesn't add a tick). */
+    /**
+     * {@code clamp(ceil(answer + 4·dev) + 2, 3, 40) × tpsFactor}, rounded up (a deviation that has decayed to a hair
+     * doesn't add a tick). While the live tab-list ping reads higher than the samples, its answer and deviation count
+     * here: waiting too long for a lost answer costs less than taking a late one for a refusal.
+     */
     public int timeout() {
-        int base = Math.max(3, Math.min(40, (int) Math.ceil(answer() + 4 * dev() - 1e-3) + 2));
+        boolean pingHigher = pingSeen && seedAnswer > answer();
+        double wait = pingHigher ? seedAnswer + 4 * seedDev : answer() + 4 * dev();
+        int base = Math.max(3, Math.min(40, (int) Math.ceil(wait - 1e-3) + 2));
         return (int) Math.ceil(base * tpsFactor);
     }
 

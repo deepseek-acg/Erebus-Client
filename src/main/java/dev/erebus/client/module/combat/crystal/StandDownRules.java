@@ -1,5 +1,7 @@
 package dev.erebus.client.module.combat.crystal;
 
+import java.util.function.Supplier;
+
 /**
  * When drawing a weapon makes Crystal Aura stand down for the player's own hit, as plain rules so they can be tested
  * without a client. The stop is only for drawing a weapon to hit an opponent the weapon can reach: within
@@ -27,5 +29,21 @@ public final class StandDownRules {
     public static boolean standDownFor(double distance, double above) {
         if (Double.isNaN(distance) || Double.isNaN(above)) return false;
         return distance <= RANGE && above < ABOVE;
+    }
+
+    /**
+     * Who a weapon draw is for: the opponent of the spot being worked, else the one hit last while the hit window is
+     * open, else the nearest. After the window the last hit says nothing any more: that opponent may be far off, or
+     * behind the one the weapon is being drawn for.
+     *
+     * @param spot    the worked spot's opponent, or null
+     * @param hit     the opponent hit last, or null
+     * @param hitOpen whether the hit window is still open
+     * @param nearest finds the nearest opponent (null for none); only asked when the others don't answer it
+     */
+    public static <T> T drawFor(T spot, T hit, boolean hitOpen, Supplier<T> nearest) {
+        if (spot != null) return spot;
+        if (hit != null && hitOpen) return hit;
+        return nearest.get();
     }
 }

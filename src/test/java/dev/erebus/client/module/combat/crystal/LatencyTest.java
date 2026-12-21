@@ -34,23 +34,39 @@ class LatencyTest {
     }
 
     @Test
-    void livePingRaisesTheEstimateBeforeSamplesCatchUp() {
+    void livePingOnlyStretchesTheTimeout() {
         Latency l = new Latency();
         l.seedPing(0);
         for (int i = 0; i < 60; i++) l.sample(1);
         assertEquals(1, l.answer(), 0.01);
         assertEquals(3, l.timeout());
-        // the ping jumps to 100 ms (3 ticks): the estimate and the timeout follow at once, not after many clicks
+        // the ping jumps to 100 ms (3 ticks): the timeout follows at once, not after many clicks
         l.seedPing(100);
-        assertEquals(3, l.answer(), 1e-9);
-        assertEquals(1.5, l.dev(), 1e-9);
         assertEquals(11, l.timeout()); // ceil(3 + 4*1.5) + 2
-        // a single slow sample does not hide the live ping: the floor is still 3 until the samples pass it
-        l.sample(2);
-        assertEquals(3, l.answer(), 1e-9);
-        // the ping comes back down: the measured samples are used again
+        // the clicks themselves were still answered in one tick, and that is what predictions are timed by
+        assertEquals(1, l.answer(), 0.01);
+        assertEquals(0, l.dev(), 0.01);
+        assertEquals(0.5, l.rtt(), 0.01);
+        assertEquals(0.25, l.up(), 0.01);
+        // the ping comes back down: the timeout is the measured one again
         l.seedPing(0);
-        assertTrue(l.answer() < 1.2);
+        assertEquals(3, l.timeout());
+    }
+
+    @Test
+    void aPingAHairAboveTheSamplesDoesNotAddSpread() {
+        Latency l = new Latency();
+        for (int i = 0; i < 60; i++) l.sample(3);
+        l.seedPing(101); // 3.02 ticks: its guessed spread of 1.5 would hold every click back a tick longer
+        assertEquals(3, l.answer(), 0.01);
+        assertEquals(0, l.dev(), 0.01);
+    }
+
+    @Test
+    void theTimeoutIsNotFlooredBeforeAPingIsKnown() {
+        Latency l = new Latency();
+        for (int i = 0; i < 60; i++) l.sample(1);
+        assertEquals(3, l.timeout());
     }
 
     @Test
