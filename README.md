@@ -1217,8 +1217,8 @@ from the fireball towards whoever threw it (a hit sends the fireball along the h
 clicked once the fireball is in reach (the vanilla entity interaction range, 3 blocks) under the crosshair and the view
 the server applies the hit with (the one sent at the end of the previous tick) is **On-line tolerance** close to that
 line. The server is a tick to three ahead of the fireball you see, plus your ping, so the click does not wait for the
-line when it would come too late: a direct hit waits as long as a click may still land, a near miss is clicked off the
-line as soon as it is in reach. The camera is only taken when the turn has to start, and never for a fireball that can't
+line when it would come too late: in the last ticks a click can still land it goes out off the line, a near miss on the
+last tick a click is sure to land, a direct hit only on the last tick one still may. The camera is only taken when the turn has to start, and never for a fireball that can't
 be clicked: one that stays out of reach (a blast 5 or more blocks in front of you), one behind a wall all the while, or
 a near miss the turn would be too late for. A view that would burst the fireball on a block within 3 blocks of you is
 raised a little if it can be. A screen, Block Clutch, Freecam or another module's hands drop the turn; the camera goes
@@ -1242,8 +1242,12 @@ back afterwards (**Return view**; moving the mouse cancels it).
 - **Camera.** **Turn speed** (600–900 °/s by default).
 
 **Rig results** (Paper 1.21.11, Grim 2.3.75 and NoCheatPlus; the Tester on real input through a lag proxy; fireballs
-summoned 12 blocks away with `Motion 1.0` = BedWars-like and `Motion 0.1` = ghast-like). Measured before **Near
-misses** and its earlier clicks were added; those have not been tried in game yet:
+summoned 12 blocks away with `Motion 1.0` = BedWars-like and `Motion 0.1` = ghast-like). The runs with ping were made
+before **Near misses** and its earlier clicks were added; those have not been measured with ping yet:
+- Near misses, on a local server without added ping, explosion power 3, at both speeds and one or two runs per case: all
+  8 harmful fireballs were hit back (direct from the front and from behind, bursts 2 blocks to the right, 2 in front, 2
+  behind and 3 to the side, fly-bys 2 to the side and 2 above). The 2 harmless ones (a burst 6 in front, a fly-by 6 to
+  the side) were left alone, without a camera turn.
 - Fireballs that miss, 20 of 20: no camera turn (0.0°). Your own fire charge at your feet, 5 of 5: no turn, not hit.
 - At about 190 ms ping (20 trials each): BedWars-like 12 blocks 0/20, ghast-like 12 blocks 0/20, BedWars-like 2.5
   blocks 1/20. The camera turned (0.6–0.9°) and went back every time. 6-block ghast-like 3/3 and 2.5-block ghast-like

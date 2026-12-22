@@ -13,9 +13,9 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Flies the fireballs of the in-game test rig (flat ground at y -60, explosion power 3, 12 blocks away) past the
- * deflect's rules tick by tick, with a camera that turns 30 degrees a tick, and pins when the click goes out. In game
- * the blasts among them were never clicked: the click was kept for the tick before the forecast burst, and by then
- * the fireball was gone.
+ * deflect's rules tick by tick, with a camera that turns 30 degrees a tick, and pins when the click goes out. The server
+ * is one to three ticks ahead of the fireball the client sees, so a click kept for the last tick before the forecast
+ * burst comes too late: the fireball is already gone there.
  */
 class DeflectReplayTest {
     private static final double GROUND = -60, REACH = 3, BLAST = 6, TURN_PER_TICK = 30;

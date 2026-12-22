@@ -24,8 +24,8 @@ public final class DeflectStages {
     static final int TURN_MARGIN_TICKS = 3;
     /**
      * How many ticks the server is ahead of the fireball you see when your click gets there, without any ping: 1 to 3,
-     * by how your tick and the server's happen to line up. Seen on a local server: a fireball was last there on the
-     * client two ticks before its forecast burst, so a click kept for the tick before the burst never went out.
+     * by how your tick and the server's happen to line up. A click kept for the last tick before the forecast burst
+     * therefore comes when the fireball has already burst on the server.
      */
     static final int LEAD_LEAST = 1, LEAD_MOST = 3;
     /** The part of the measured round trip that is the wait for the server's tick, already in the lead: half a tick. */
