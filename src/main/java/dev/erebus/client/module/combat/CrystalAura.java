@@ -953,10 +953,7 @@ public final class CrystalAura extends Module implements Debuggable {
             ourSlot = -1;
             originalSlot = -1;
         }
-        if (AutoSafeAnchor.spammingAnchors()) {
-            yieldToSafeAnchor();
-            return;
-        }
+        if (AutoSafeAnchor.spammingAnchors() && yieldToSafeAnchor()) return;
         if (manualTick()) return;
         if (mode != Mode.IDLE && !InputLock.tryClaim(this)) {
             // another module has the hands for a moment (Auto Totem's swap, Anti D-Tap's totem, Auto Pot's heal):
@@ -2804,15 +2801,23 @@ public final class CrystalAura extends Module implements Debuggable {
 
     /**
      * Safe Anchor's key is held: its anchors go where the player looks, and nothing may turn their camera or change
-     * their slot, also in the gaps between two anchors when the hands are free. The spot is let go, with no look back,
-     * and the search goes on once the key is up.
+     * their slot, also in the gaps between two anchors when the hands are free. The spot is let go of as after a flick
+     * of the mouse ({@link MouseYield}), with no look back: a crystal of ours still in progress is broken if their
+     * crosshair is on it, as no anchor could go down through it, and left if it isn't.
+     *
+     * @return true when there is nothing left to finish, and the aura sits this tick out
      */
-    private void yieldToSafeAnchor() {
-        if (mode != Mode.IDLE) release(null, 0);
+    private boolean yieldToSafeAnchor() {
         if (manualOn) endManual();
         MouseSim.stopReturn(this);
         lookPending = false; // the view is wherever the player has turned to by then
+        if (mode != Mode.IDLE && !mouseYield.pending()) {
+            mouseYield.flick(ticks);
+            if (ownTurn()) MouseSim.stop();
+            enterFinish();
+        }
         info = "yielding to Safe Anchor";
+        return mode == Mode.IDLE;
     }
 
     /** Another module took the input over: stop without touching the slot, and give the mouse back. */
