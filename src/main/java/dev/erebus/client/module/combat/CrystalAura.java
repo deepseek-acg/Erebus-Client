@@ -2284,7 +2284,9 @@ public final class CrystalAura extends Module implements Debuggable {
             freezeClocks(); // the break is pending; the no-click budget must not take the spot meanwhile
             return;
         }
-        if (mouseYield.givesUp(cameraCanAct())) { // they flicked away from it, and nothing turns back to it
+        // they flicked away from it, and nothing turns back to it. Paused ticks don't count: no click could go out in
+        // them, wherever the crosshair is
+        if (!paused && mouseYield.givesUp(cameraCanAct())) {
             release(null, 0);
             return;
         }
