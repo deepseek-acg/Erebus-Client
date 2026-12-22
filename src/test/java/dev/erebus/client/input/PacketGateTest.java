@@ -91,12 +91,14 @@ class PacketGateTest {
 
     @Test
     void expiredHoldFlushesOnNextSendEvenWithoutRelease() {
+        long[] now = {0L}; // with real time, a slow machine takes longer than the hold to reach the next line
+        PacketGate.setClockForTests(() -> now[0]);
         Object owner = new Object();
         Packet<?> held = swing(InteractionHand.MAIN_HAND);
         Packet<?> next = swing(InteractionHand.OFF_HAND);
         PacketGate.hold(owner, 1_000_000L, false);
         assertTrue(PacketGate.submit(held, null, sender));
-        sleep(3);
+        now[0] = 1_000_000L;
         // the next send expires the stale hold, flushes held first, and then passes itself through
         assertFalse(PacketGate.submit(next, null, sender));
         assertEquals(List.of(held), sent);
@@ -552,7 +554,7 @@ class PacketGateTest {
         };
         Object owner = new Object();
         Packet<?> action = action();
-        PacketGate.holdActionOnly(owner, 30_000_000L);
+        PacketGate.holdActionOnly(owner, 300_000_000L);
         assertTrue(PacketGate.submit(action, null, async));
         assertEquals(1, PacketGate.pending());
         assertTrue(done.await(2, TimeUnit.SECONDS));
@@ -569,7 +571,7 @@ class PacketGateTest {
             done.countDown();
         };
         Object owner = new Object();
-        PacketGate.setDelay(owner, () -> 25_000_000L);
+        PacketGate.setDelay(owner, () -> 250_000_000L);
         Packet<?> move = movement();
         assertTrue(PacketGate.submit(move, null, async));
         assertEquals(1, PacketGate.pending());
@@ -651,7 +653,7 @@ class PacketGateTest {
         };
         Object delayer = new Object();
         Object holder = new Object();
-        PacketGate.setDelay(delayer, () -> 25_000_000L);
+        PacketGate.setDelay(delayer, () -> 250_000_000L);
         PacketGate.hold(holder, 1_000_000_000L, false, PacketGate.Scope.MOVEMENT);
         Packet<?> move = movement();
         Packet<?> pong = new ServerboundPongPacket(4);
@@ -707,13 +709,5 @@ class PacketGateTest {
 
     private static Packet<?> passThrough(int teleportId) {
         return new ServerboundAcceptTeleportationPacket(teleportId);
-    }
-
-    private static void sleep(long millis) {
-        try {
-            Thread.sleep(millis);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
     }
 }
