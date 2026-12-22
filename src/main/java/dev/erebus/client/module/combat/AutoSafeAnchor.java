@@ -83,11 +83,13 @@ public final class AutoSafeAnchor extends AnchorSequence {
 
     /**
      * Whether a held key is spamming anchors: the camera is the player's alone then, also between two anchors, when
-     * nobody has the hands. Crystal Aura stays out of it. Not true yet for a press that may still be a tap.
+     * nobody has the hands. Crystal Aura stays out of it. A press that may still be a tap counts only between two
+     * tries: while its anchor is worked the hands are ours, and a tap is no reason for the aura to leave its spot.
      */
     public static boolean spammingAnchors() {
         AutoSafeAnchor a = instance;
-        return a != null && a.isEnabled() && a.press.kind() == KeyPress.Kind.HOLD;
+        if (a == null || !a.isEnabled()) return false;
+        return a.press.kind() == KeyPress.Kind.HOLD || a.mayBeSpam() && !a.sequenceActive();
     }
 
     @Override
