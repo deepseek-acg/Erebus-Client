@@ -94,11 +94,11 @@ public final class HitSelect extends Module {
     private int bufferedTarget = -1;
 
     public HitSelect() {
-        super("Hit Select", "Holds back attack clicks that would be wasted, such as hits into your own hurt window or "
-                + "uncharged hits. Optionally waits for the opponent's hit or for sprint before swinging.", Category.COMBAT);
+        super("Hit Select", "Holds back clicks that wouldn't do anything, so you only hit when it counts. Can also "
+                + "let your opponent hit first.", Category.COMBAT);
         group("Wasted hits");
-        skipHurt = add(new BoolSetting("Skip hurt targets", "Hold hits while the target is still in the hurt window your last full "
-                + "hit opened. A full hit would be ignored there. Other hurt sources are not held.", true));
+        skipHurt = add(new BoolSetting("Skip hurt targets", "Hold hits while your last one still protects the target, "
+                + "since the server would ignore them.", true));
         releaseEarly = add(new NumberSetting("Release early", "Release the hit this many ticks before the server's hurt window "
                 + "ends.", 0, 0, 5, 1).unit(" ticks").visibleWhen(skipHurt::get));
         countPing = add(new BoolSetting("Count your ping", "Adjust the release for your ping so the hit lands as the window "
@@ -113,8 +113,8 @@ public final class HitSelect extends Module {
         counterRange = add(new NumberSetting("Counter range", "Only wait for the opponent's hit while they are this close.",
                 3.6, 2, 6, 0.1).unit(" blocks").visibleWhen(letThemFirst::get));
         group("Timing");
-        sprintHits = add(new BoolSetting("Wait for sprint", "Hold hits while moving forward and not sprinting until sprint returns, "
-                + "so the hit knocks back further.", false));
+        sprintHits = add(new BoolSetting("Wait for sprint", "Hold hits until you're sprinting again, so they deal "
+                + "more knockback.", false));
         group("Limits");
         allowCrits = add(new BoolSetting("Always allow crits", "Always allow charged falling crits, unless your previous hit was "
                 + "also a crit.", true));
@@ -130,7 +130,7 @@ public final class HitSelect extends Module {
 
     @Override
     public String modernOnly() {
-        return "Clicker does this on the 1.8 side, with Skip wasted clicks.";
+        return "Left Clicker does this on the 1.8 side, with Skip wasted clicks.";
     }
 
     @Override

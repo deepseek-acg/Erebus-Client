@@ -263,7 +263,7 @@ public final class WorldMapScreen extends UiScreen {
         if (tab == 0) {
             if (finds.isEmpty()) {
                 list.add(new dev.erebus.client.gui.widget.TextBlock(sx + 10, ry + 4, side() - 22,
-                        "Nothing found yet. Turn on Stash ESP and Player Blocks under Basefinding. Structures you pass are detected automatically.",
+                        "Nothing found yet. Turn on Storage ESP and Player Blocks under Basefinding. Structures you pass are detected automatically.",
                         dev.erebus.client.gui.widget.TextBlock.Tone.DIM));
             }
             for (MapStore.Mark m : finds) {

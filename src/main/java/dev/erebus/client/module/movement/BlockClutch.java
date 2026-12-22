@@ -104,7 +104,7 @@ public final class BlockClutch extends Module {
     private static final int TIMEOUT = 120;
     /** Ticks a step may be late, a normal one included, before the catch plans again from where the player is. */
     private static final int STEP_GRACE = 1;
-    /** Ticks the catch keeps trying a block no run can be planned for before it lets go for Auto Clutch. */
+    /** Ticks the catch keeps trying a block no run can be planned for before it lets go for Auto MLG. */
     private static final int STALL_LIMIT = 4;
     /** How fast the turn closes the gap (MouseSim's ease): 30 closes about 78% of it each tick, as Pearl Catch does. */
     private static final float EASE = 30f;
@@ -204,7 +204,7 @@ public final class BlockClutch extends Module {
     /** Knocks (a hit's motion, a blast) counted as they arrive; {@link #knocksHandled}: how many a decision saw. */
     private int knocks;
     private int knocksHandled;
-    /** The player's tick count when a wind charge of their own (or Auto Clutch's) was last on cooldown: -1 for none. */
+    /** The player's tick count when a wind charge of their own (or Auto MLG's) was last on cooldown: -1 for none. */
     private int ownChargeAt = -1;
     /** The tick of the last block's click, for {@link #SETTLE}. */
     private int lastClickAt = Integer.MIN_VALUE / 2;
@@ -231,44 +231,40 @@ public final class BlockClutch extends Module {
     private final Long2ByteOpenHashMap cells = new Long2ByteOpenHashMap();
 
     public BlockClutch() {
-        super("Block Clutch", "Catches you on blocks when you are knocked off a bridge or jump into the void. It turns "
-                + "around and places blocks out from the bridge under your flight, one per tick, and lands you safely inside "
-                + "them. Uses real key, mouse and use input.", Category.MOVEMENT);
+        super("Block Clutch", "Saves you by placing blocks under you when you get knocked off a bridge or jump into "
+                + "the void.", Category.MOVEMENT);
         instance = this;
         group("When");
         minFall = add(new NumberSetting("Min fall", "Minimum fall length in blocks (the void always counts). Falls of 4 "
                 + "or more blocks hurt.", 6, 4, 40, 1).unit(" blocks"));
-        ownFalls = add(new ModeSetting("Own falls", "Falls you caused yourself, like walking or jumping off an edge: caught "
-                + "only once nothing you press (letting go, pushing back) could still save you, so jumps you steer are "
-                + "left alone. Void: only the void. "
-                + "Void and drops: also drops of Min fall. Off: only knockbacks.", "Void", "Void", "Void and drops", "Off"));
+        ownFalls = add(new ModeSetting("Own falls", "Whether to save you when you walk or jump off yourself. Void: "
+                + "only over the void. Void and drops: also over drops of at least Min fall. Off: only when you get "
+                + "knocked off. Waits until you can't save yourself anymore.",
+                "Void", "Void", "Void and drops", "Off"));
         group("Placing");
         maxBlocks = add(new NumberSetting("Max blocks", "Maximum blocks one catch can place. Six covers Knockback II "
                 + "with room to spare.", 6, 1, 8, 1));
-        spare = add(new BoolSetting("Spare block", "Place up to two extra blocks past the planned run when you would stop "
-                + "close to the edge, so a longer landing still stops on blocks.", true));
+        spare = add(new BoolSetting("Spare block", "Place up to two extra blocks if you'd land close to the edge.",
+                true));
         letGo = add(new BoolSetting("Let go of movement", "Release your movement keys while it places, so you follow the "
                 + "planned path.", true));
-        bridgeGuard = add(new ModeSetting("Bridge guard", "Hold you at the edge of a bridge over a drop of Min fall or more "
-                + "by crouching only when your next step would leave it. The crouch keeps your speed, so a "
-                + "hop chained off the edge still carries its momentum. Always: on "
-                + "everywhere. After catches: on for Guard for seconds after a catch. Off: never.", "Always", "Always", "After catches", "Off"));
+        bridgeGuard = add(new ModeSetting("Bridge guard", "Sneaks for you so you can't walk off a bridge. Always: all "
+                + "the time. After catches: only for a moment after a save. Off: never.",
+                "Always", "Always", "After catches", "Off"));
         guardFor = add(new NumberSetting("Guard for", "How long the bridge guard stays active after a catch. Used only "
                 + "with After catches.", 3, 0, 10, 0.5).unit(" s").visibleWhen(() -> bridgeGuard.is("After catches")));
         group("Camera");
-        turnSpeed = add(new RangeSetting("Turn speed", "Speed of the turn toward the bridge, in degrees per second. Starts "
-                + "at the high end and eases to the low end.", 300, 2400, 60, 3600, 10).unit("°/s").logScale());
-        keepView = add(new BoolSetting("Keep view", "Keep your screen where you look while your player turns to place blocks. "
-                + "Your mouse still moves the view, and your player turns back to it naturally once the catch ends.",
+        turnSpeed = add(new RangeSetting("Turn speed", "How fast to turn to the bridge, in degrees per second. It "
+                + "starts fast and slows down as it lines up.", 300, 2400, 60, 3600, 10).unit("°/s").logScale());
+        keepView = add(new BoolSetting("Keep view", "Keep your screen where you're looking while your player turns to "
+                + "place blocks.",
                 false));
         lookBack = add(new BoolSetting("Look back", "Return to your original view afterwards.", true)
                 .visibleWhen(() -> !keepView.get()));
         swapBack = add(new BoolSetting("Swap back", "Return to your original hotbar slot afterwards.", true));
         group("Troubleshooting");
-        logCatches = add(new BoolSetting("Log catches", "Write what it sees and decides for each knock to the game log "
-                + "(logs/latest.log): your motion, the forecast, why no block could be placed, the blocks around "
-                + "you and your settings. Turn it on, play until it misses, and send the log with your report. Off by "
-                + "default.",
+        logCatches = add(new BoolSetting("Log catches", "Write what it does to logs/latest.log. Turn this on and send "
+                + "the log if you want to report a missed save.",
                 false));
     }
 
@@ -282,7 +278,7 @@ public final class BlockClutch extends Module {
         ClutchSettings.migrate(saved);
     }
 
-    /** Whether it is catching a fall now: Auto Clutch waits for it. */
+    /** Whether it is catching a fall now: Auto MLG waits for it. */
     public static boolean catching() {
         BlockClutch m = instance;
         return m != null && m.isEnabled() && m.active;
@@ -656,7 +652,7 @@ public final class BlockClutch extends Module {
         // the plan is for the flight it will steer: once it starts, the movement keys are let go
         BridgeMath.Body planned = BridgeMath.catchBody(body, letGo.get());
         // your own fall: yours to stop while steering back still can, unless the catch has to start now or never
-        // crouched on the ground (or Auto Bridge working the crouch key), vanilla's edge back-off keeps you on: the
+        // crouched on the ground (or Scaffold working the crouch key), vanilla's edge back-off keeps you on: the
         // forecast doesn't know that
         // steering yourself: the fall stays yours for as long as you could still save it, and after that for as long
         // as a catch would still work a few ticks from now (laterTurnTicks): it starts on the last tick it safely can
@@ -701,7 +697,7 @@ public final class BlockClutch extends Module {
                 }
                 finish(false, false);
             }
-            // lost on the way down: the view and slot stay where they got to, for another try or Auto Clutch, instead
+            // lost on the way down: the view and slot stay where they got to, for another try or Auto MLG, instead
             // of turning back up for nothing
             // only a run above the take-off was left: say so, instead of looking like a plain failure. That takes a
             // second whole plan, so it is asked only now and then: a long fall out of reach planned twice every tick,
@@ -743,7 +739,7 @@ public final class BlockClutch extends Module {
      * from where the player really is, before the run falls behind. The first run is kept for what a new plan misses:
      * once the knock has lifted the player into the air, a fresh plan can be shorter or missing, and dropping the run
      * there is how a catch came up short. If no new run and no rest of this one can be timed, the block is kept for a
-     * few ticks (a block a tick late may still catch), then the hands go back for Auto Clutch.
+     * few ticks (a block a tick late may still catch), then the hands go back for Auto MLG.
      */
     private void followRun(LocalPlayer p, int slot, BridgeMath.Body planned, BridgeMath.World world, double okFall,
                            boolean down) {
@@ -755,7 +751,7 @@ public final class BlockClutch extends Module {
         }
         if (!world.support(s.sx(), s.sy(), s.sz())) {
             // the block before this one never went in (a click the game refused): try that one again, and after a few
-            // ticks with the first support still missing let the fall go to Auto Clutch
+            // ticks with the first support still missing let the fall go to Auto MLG
             if (nextStep > 0) {
                 nextStep--;
             } else if (++stalled > STALL_LIMIT) {
@@ -802,7 +798,7 @@ public final class BlockClutch extends Module {
         if (++stalled > STALL_LIMIT) giveUpRun(down);
     }
 
-    /** Lets the fall go after a run can no longer be placed: Auto Clutch can plan the rest with water or charges. */
+    /** Lets the fall go after a run can no longer be placed: Auto MLG can plan the rest with water or charges. */
     private void giveUpRun(boolean down) {
         why = "out of reach";
         if (ownCatch && !down) {
@@ -888,7 +884,7 @@ public final class BlockClutch extends Module {
     }
 
     /**
-     * Takes the hands: when they are free, or over the void from anyone but Auto Totem, Auto Clutch, a pearl catch or
+     * Takes the hands: when they are free, or over the void from anyone but Auto Totem, Auto MLG, a pearl catch or
      * Anti Void.
      */
     private boolean claim(boolean deadly) {
@@ -1182,7 +1178,7 @@ public final class BlockClutch extends Module {
     /**
      * The bridge guard: crouch on a tick your next step on the ground would go off an edge with a drop of Min fall below,
      * so vanilla's edge back-off stops you on the block; crouch as you hold it otherwise. It is on always, or for a
-     * while after a catch, by the setting, and never while jumping (crouching doesn't stop a jump), while Auto Bridge
+     * while after a catch, by the setting, and never while jumping (crouching doesn't stop a jump), while Scaffold
      * works the crouch key, or while another module has the hands. Off a short drop (ordinary ground) it never acts.
      *
      * <p>It crouches on the ground ticks between hops too: the crouch only clips that tick's step at the edge and keeps
@@ -1193,7 +1189,7 @@ public final class BlockClutch extends Module {
      */
     private void guardEdge(LocalPlayer p) {
         if (guardUntil >= 0 && p.tickCount > guardUntil) guardUntil = -1;
-        if (AutoBridge.steering()) { // Auto Bridge works the crouch key now
+        if (AutoBridge.steering()) { // Scaffold works the crouch key now
             guarding = false;
             return;
         }
@@ -1209,7 +1205,7 @@ public final class BlockClutch extends Module {
         }
     }
 
-    /** Whether the bridge guard would crouch here now, leaving Auto Bridge's crouch out of it. */
+    /** Whether the bridge guard would crouch here now, leaving Scaffold's crouch out of it. */
     private boolean guardWants(LocalPlayer p) {
         if (active || mc.screen != null || Freecam.active() != null || InputLock.heldByOther(this) || !guardOn(p)
                 || !p.onGround() || mc.options.keyJump.isDown() || !steady(p) || InputSim.sneakHeldPhysically()) {
@@ -1226,7 +1222,7 @@ public final class BlockClutch extends Module {
         return seen != null && Edges.leaves(p, seen[0], seen[1], depth);
     }
 
-    /** Whether the bridge guard keeps the edge here: Auto Bridge hands a crouch it is giving up over to it. */
+    /** Whether the bridge guard keeps the edge here: Scaffold hands a crouch it is giving up over to it. */
     static boolean guardHolds(LocalPlayer p) {
         BlockClutch m = instance;
         if (m == null || !m.isEnabled()) return false;

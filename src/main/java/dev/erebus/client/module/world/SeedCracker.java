@@ -60,35 +60,31 @@ public final class SeedCracker extends Module {
     private int attemptedWith = -1;
 
     public SeedCracker() {
-        super("Seed Cracker", "Works out the world seed from structures you find, including desert pyramids, jungle temples, "
-                + "swamp huts, igloos, villages, pillager outposts, mineshafts, buried treasure and End pillars. Also supports "
-                + "Spigot and Paper servers with custom structure salts.", Category.WORLD);
+        super("Seed Cracker", "Works out the seed of the world from the structures you find. Works on Spigot and "
+                + "Paper servers too, even with custom structure salts.", Category.WORLD);
         group("Collect");
         pyramids = add(new BoolSetting("Desert pyramids", "Record desert pyramids.", true));
         jungleTemples = add(new BoolSetting("Jungle temples", "Record jungle temples.", true));
         swampHuts = add(new BoolSetting("Swamp huts", "Record swamp huts.", true));
-        igloos = add(new BoolSetting("Igloos", "Record igloos by matching their layout against the game's igloo template at the "
-                + "start chunk position.", true));
-        villages = add(new BoolSetting("Villages", "Record villages from their meeting point (bell, well or fountain) using the game's "
-                + "village templates. Each one gives less than a temple, but villages are common.", true));
-        outposts = add(new BoolSetting("Pillager outposts", "Record pillager outposts from their watchtower using the game's outpost "
-                + "template. Worth about as much as a temple, plus a small bonus from the extra 1-in-5 roll.", true));
-        mineshafts = add(new BoolSetting("Mineshafts", "Record mineshafts from their start room, whose corner sits 2 blocks into the "
-                + "start chunk. Read from chunks the server sends, so you don't need to go underground. They are common and follow "
-                + "the same rule since 1.12.", true));
-        endPillars = add(new BoolSetting("End pillars", "Read the obsidian pillars around the main island in the End, using the "
-                + "bedrock on top or the pillar width under the island. Together they are worth about two temples.", true));
-        treasure = add(new BoolSetting("Buried treasure", "Record buried treasure chests under sand, which speeds up cracking. Any "
-                + "that turn out to be player chests are ignored automatically.", true));
+        igloos = add(new BoolSetting("Igloos", "Use igloos.", true));
+        villages = add(new BoolSetting("Villages", "Use villages. They tell you less than a temple, but they're a lot "
+                + "more common.", true));
+        outposts = add(new BoolSetting("Pillager outposts", "Use pillager outposts. Worth about as much as a temple.",
+                true));
+        mineshafts = add(new BoolSetting("Mineshafts", "Use mineshafts. You don't have to go underground for these.",
+                true));
+        endPillars = add(new BoolSetting("End pillars", "Use the obsidian pillars in the End. Together they're worth "
+                + "about two temples.", true));
+        treasure = add(new BoolSetting("Buried treasure", "Use buried treasure. Chests placed by players are ignored.",
+                true));
         group("Cracking");
         autoCrack = add(new BoolSetting("Crack automatically", "Start cracking as soon as enough structures are recorded.", true));
         announce = add(new BoolSetting("Chat messages", "Notify when a structure is recorded and when the seed is found.", true));
-        tolerate = add(new BoolSetting("Allow misreads", "If no seed fits every structure, accept one that fits all but up to 3 "
-                + "structures (checked against the server's hashed seed) and ignore the rest. Needs a few more structures than an "
-                + "exact fit.", true));
-        customSalts = add(new BoolSetting("Custom structure salts", "If no seed fits with vanilla structure salts, try again with a "
-                + "separate salt for each structure type (Spigot/Paper seed-village, seed-desert and similar settings). Needs End "
-                + "pillars plus mineshafts, villages, igloos or outposts. Works out each salt too, so predicted structures stay accurate.",
+        tolerate = add(new BoolSetting("Allow misreads", "Accept a seed even if up to 3 structures don't fit it. "
+                + "Needs a few more structures than usual.", true));
+        customSalts = add(new BoolSetting("Custom structure salts", "Also try custom structure salts, which some "
+                + "Spigot and Paper servers use. Needs the End pillars and a few mineshafts, villages, igloos or "
+                + "outposts.",
                 true));
         knownSeed = add(new dev.erebus.client.setting.TextSetting("Known seed", "Enter a known server seed to use it for map "
                 + "predictions instead of cracking. Leave blank to crack it.", "", 24));

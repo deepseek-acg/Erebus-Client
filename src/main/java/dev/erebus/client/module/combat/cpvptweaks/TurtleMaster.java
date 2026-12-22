@@ -59,11 +59,10 @@ final class TurtleMaster extends CPvPSubmodule {
 
     TurtleMaster(CPvPTweaks parent) {
         super(parent);
-        toggle = parent.addSub(new BoolSetting("Turtle Master", "When your totems fall below the threshold, use a "
-                + "Turtle Master splash potion from your hotbar or inventory, borrowing your least used hotbar slot and "
-                + "putting it back afterwards.", true));
-        totemsBelow = parent.addSub(new NumberSetting("Totems below", "Use Turtle Master when your totems (inventory "
-                + "and offhand) are below this. 0 turns this submodule off.", 1, 0, 10, 1).visibleWhen(toggle::get));
+        toggle = parent.addSub(new BoolSetting("Turtle Master", "Throw a Turtle Master potion when you're low on "
+                + "totems. Takes one from your inventory if it has to, and puts your hotbar back afterwards.", true));
+        totemsBelow = parent.addSub(new NumberSetting("Totems below", "Use a Turtle Master potion when you have fewer "
+                + "totems than this. 0 turns it off.", 1, 0, 10, 1).visibleWhen(toggle::get));
         triggerDelay = parent.addSub(new RangeSetting("Trigger delay", "Reaction time before using Turtle Master, in "
                 + "milliseconds.", 40, 120, 0, 500, 5).unit(" ms").visibleWhen(toggle::get));
     }

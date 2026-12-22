@@ -134,15 +134,13 @@ public final class FireballDeflect extends Module {
     }
 
     public FireballDeflect() {
-        super("Fireball Deflect", "Hits incoming fireballs back before they reach you, sent towards whoever threw "
-                + "them, with a real camera turn and attack click.", Category.COMBAT);
+        super("Anti Fireball", "Hits fireballs back at whoever threw them before they reach you.", Category.COMBAT);
         instance = this;
         group("Trigger");
-        nearMisses = add(new BoolSetting("Near misses", "Also hit back fireballs that will burst close enough to "
-                + "push you, or fly past within reach.", true));
-        dangerRadius = add(new NumberSetting("Danger radius", "How far a fireball's blast reaches: one that bursts "
-                + "within this many blocks of your feet counts. It is twice the explosion power: 6 for BedWars1058's "
-                + "fireballs, 2 for a ghast's.", 6.0, 0.5, 8, 0.5).unit(" blocks").formerDefault(2, 3));
+        nearMisses = add(new BoolSetting("Near misses", "Also hit fireballs that would land close enough to push you "
+                + "or fly right past you.", true));
+        dangerRadius = add(new NumberSetting("Danger radius", "How far a fireball's explosion reaches. Use 6 for "
+                + "BedWars1058 and 2 for ghasts.", 6.0, 0.5, 8, 0.5).unit(" blocks").formerDefault(2, 3));
         dangerRadius.visibleWhen(nearMisses::get);
         lookahead = add(new NumberSetting("Max lookahead", "How many ticks ahead each fireball's flight is "
                 + "forecast.", 30, 10, 60, 1).unit(" ticks"));
@@ -154,10 +152,15 @@ public final class FireballDeflect extends Module {
                 + "uses may be when the click goes out.", 8, 2, 30, 1).unit("°"));
 
         group("Camera");
-        turnSpeed = add(new RangeSetting("Turn speed", "Camera turn speed in degrees per second. Starts at the high "
-                + "end and eases to the low end as it lines up.", 600, 900, 50, 3000, 10).unit("°/s").logScale());
+        turnSpeed = add(new RangeSetting("Turn speed", "How fast the camera turns, in degrees per second. It starts "
+                + "fast and slows down as it lines up.", 600, 900, 50, 3000, 10).unit("°/s").logScale());
         returnView = add(new BoolSetting("Return view", "Turn back to your original view afterwards. Moving the "
                 + "mouse cancels it.", true));
+    }
+
+    @Override
+    public String[] formerNames() {
+        return new String[]{"Fireball Deflect"};
     }
 
     /** Whether it holds the hands now, turning onto or hitting a fireball: the Bedwars Intel sheet closes for it. */

@@ -37,7 +37,7 @@ import java.util.concurrent.ThreadLocalRandom;
 public final class SwordBlock extends LegacyModule {
     private static SwordBlock instance;
 
-    /** Ticks after a click of yours in which you still count as fighting, with no Clicker to tell. */
+    /** Ticks after a click of yours in which you still count as fighting, with no Left Clicker to tell. */
     private static final int CLICKING = 12;
     /** How recently a player has to have hit you for Only in trades. */
     private static final int TRADE = 30;
@@ -60,19 +60,25 @@ public final class SwordBlock extends LegacyModule {
     private String why;
 
     public SwordBlock() {
-        super("Sword Block", "Blocks with your sword between hits and lowers it in time for the next one. Works only where "
-                + "the server lets swords block. You move slowly while blocking.");
+        super("Auto Block", "Blocks with your sword between your hits. Only works on servers that allow sword "
+                + "blocking, and slows you down while you block.");
         instance = this;
-        mode = add(new ModeSetting("After a hit", "Tap: block for a few ticks. Until next hit: block until your next hit "
-                + "counts. Nothing: only while you hold the use key.", "Tap", "Tap", "Until next hit", "Nothing"));
+        mode = add(new ModeSetting("After a hit", "Tap: block for a few ticks. Until next hit: block until you can "
+                + "hurt them again. Nothing: only block while you hold right click.",
+                "Tap", "Tap", "Until next hit", "Nothing"));
         length = add(new RangeSetting("Tap length", "How long a tap lasts.", 2, 4, 1, 8, 1).unit(" ticks")
                 .visibleWhen(() -> mode.is("Tap")));
         chance = add(new NumberSetting("Chance", "Chance to block after a hit.", 100, 0, 100, 5).unit("%")
                 .visibleWhen(() -> !mode.is("Nothing")));
-        trades = add(new BoolSetting("Only in trades", "Only block after a hit if a player hit you in the last 1.5 "
-                + "seconds. Otherwise you would slow down for nothing.", true).visibleWhen(() -> !mode.is("Nothing")));
-        alwaysTry = add(new BoolSetting("Always try", "Press use even if the server has not marked your sword as able to "
-                + "block. For servers that put a shield in your offhand when you right-click.", false));
+        trades = add(new BoolSetting("Only in trades", "Only block if someone hit you in the last 1.5 seconds, so you "
+                + "don't slow yourself down for nothing.", true).visibleWhen(() -> !mode.is("Nothing")));
+        alwaysTry = add(new BoolSetting("Always try", "Block even if the server doesn't say your sword can. Use this "
+                + "on servers that give you a shield when you right click with a sword.", false));
+    }
+
+    @Override
+    public String[] formerNames() {
+        return new String[]{"Sword Block"};
     }
 
     /** Whether the sword is up, or still coming down. */

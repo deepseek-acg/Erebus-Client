@@ -71,9 +71,15 @@ public final class ModuleManager {
         for (Module m : modules) {
             if (!m.isAvailable() || !onSide(m, legacy)) continue;
             if (m.name.toLowerCase(Locale.ROOT).contains(q) || m.category.label.toLowerCase(Locale.ROOT).contains(q)
-                    || m.description.toLowerCase(Locale.ROOT).contains(q)) out.add(m);
+                    || m.description.toLowerCase(Locale.ROOT).contains(q) || formerly(m, q)) out.add(m);
         }
         return out;
+    }
+
+    /** Whether a name the module had before a rename contains {@code q} (lowercase), so an old name still finds it. */
+    private static boolean formerly(Module m, String q) {
+        for (String former : m.formerNames()) if (former.toLowerCase(Locale.ROOT).contains(q)) return true;
+        return false;
     }
 
     public List<Module> enabled() {

@@ -146,31 +146,47 @@ public final class AntiDTap extends Module {
     private long seenPopAt;
 
     public AntiDTap() {
-        super("Anti D-Tap", "Keeps a totem in a chosen hotbar slot and switches to it when a crystal blast could hurt you, restocking the slot when it is safe. With an offhand totem, it still switches for blasts that would pop it so the offhand totem stays for the next crystal.",
+        super("Auto Double Hand",
+                "Switches to a totem in your hotbar when a crystal is about to hurt you, which helps you "
+                + "survive double taps. Restocks the slot when it's safe.",
                 Category.COMBAT);
         group("Totem");
-        slotSetting = add(new NumberSetting("Totem slot", "Hotbar slot (1-9) reserved for a totem. The module switches to this slot when danger is detected.", 9, 1, 9, 1));
-        stock = add(new BoolSetting("Keep it stocked", "Move a totem from your inventory into that slot when it is empty or holds another item. Turn off if Auto Totem already keeps the slot stocked.", true));
-        stockOnlySafe = add(new BoolSetting("Only when safe", "Only restock while standing still on the ground with no players within 12 blocks, and only when no crystal threat is active.", true).visibleWhen(stock::get));
+        slotSetting = add(new NumberSetting("Totem slot", "The hotbar slot your totem goes in.", 9, 1, 9, 1));
+        stock = add(new BoolSetting("Keep it stocked", "Refill the slot with a totem from your inventory. Turn this "
+                + "off if Auto Totem already does it for you.", true));
+        stockOnlySafe = add(new BoolSetting("Only when safe", "Only refill while you're standing still with nobody "
+                + "within 12 blocks and no crystals around.", true).visibleWhen(stock::get));
 
         group("Trigger");
-        dangerDamage = add(new NumberSetting("Danger damage", "Minimum blast damage to you (after armor) that triggers a switch. Lethal blasts always trigger. With an offhand totem, only blasts that would pop it trigger a switch.", 8, 1, 36, 0.5));
-        opponentReach = add(new NumberSetting("Opponent reach", "How far from a crystal or base an opponent can still use it, in blocks. Slightly above vanilla reach. The blast radius plus this sets the opponent search range.", 5, 3, 6.5, 0.1).unit(" blocks"));
-        aimingOnly = add(new BoolSetting("Only when they aim at it", "Only count a base the opponent is looking at, which placing a crystal requires. Off: count any base they can reach, which reacts earlier but holds the totem longer.",
+        dangerDamage = add(new NumberSetting("Danger damage", "How much damage a crystal has to deal before you "
+                + "switch. Crystals that would kill you always count. With a totem in your offhand, only ones that "
+                + "would pop it count.", 8, 1, 36, 0.5));
+        opponentReach = add(new NumberSetting("Opponent reach", "How far from a crystal or base an opponent can still "
+                + "use it.", 5, 3, 6.5, 0.1).unit(" blocks"));
+        aimingOnly = add(new BoolSetting("Only when they aim at it", "Only count blocks your opponent is looking at. "
+                + "Turning this off reacts earlier, but makes you hold the totem longer.",
                 true));
-        takeOver = add(new BoolSetting("Take over", "Take control from other modules when a blast could kill you. Never takes control from Auto Totem or Auto Pot, and non-lethal blasts wait for other modules to finish.",
+        takeOver = add(new BoolSetting("Take over", "Take over from other modules when a crystal could kill you. "
+                + "Never interrupts Auto Totem or Auto Pot.",
                 true));
         ignoreNames = add(new TextSetting("Ignore names", "Player names that never count as a threat, separated by commas.", "", 256).personal());
 
         group("Timing");
-        react = add(new RangeSetting("React", "Reaction time before switching, drawn from this range. An already placed crystal skips the delay.", 0, 50, 0, 300, 5).unit(" ms"));
-        holdAfter = add(new RangeSetting("Switch back after", "Ticks to keep the totem after the danger passes, drawn from this range. Helps against a follow-up crystal.", 2, 6, 0, 20, 1)
+        react = add(new RangeSetting("React", "How long it takes to react before switching. Crystals that are already "
+                + "placed skip this.", 0, 50, 0, 300, 5).unit(" ms"));
+        holdAfter = add(new RangeSetting("Switch back after", "How long to keep holding the totem after the danger is "
+                + "gone. Helps against a second crystal.", 2, 6, 0, 20, 1)
                 .unit(" ticks"));
 
         group("Inventory");
         openPause = add(new RangeSetting("Open pause", "Pause after opening the inventory before the cursor moves.", 30, 90, 0, 500, 5).unit(" ms"));
         cursorTime = add(new NumberSetting("Cursor time", "Time for the cursor to reach the totem, in milliseconds.", 80, 0, 400, 10).unit(" ms"));
         closePause = add(new RangeSetting("Close pause", "Pause after pressing the hotbar key before closing the inventory.", 40, 110, 0, 500, 5).unit(" ms"));
+    }
+
+    @Override
+    public String[] formerNames() {
+        return new String[]{"Anti D-Tap"};
     }
 
     // =====================================================================================================

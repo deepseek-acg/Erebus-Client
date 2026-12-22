@@ -12,7 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-/** Key to the basefinding colours, with how many of each are around. Shown while Stash ESP or Player Blocks is on. */
+/** Key to the basefinding colours, with how many of each are around. Shown while Storage ESP or Player Blocks is on. */
 public final class FinderLegendElement extends HudElement {
     private record Row(String label, int color, int count) {
     }
@@ -23,7 +23,7 @@ public final class FinderLegendElement extends HudElement {
     private static final int LINE = 11;
 
     public FinderLegendElement() {
-        super("legend", "Finder legend", "Color key for Stash ESP and Player Blocks, with current counts.", true,
+        super("legend", "Finder legend", "Color key for Storage ESP and Player Blocks, with current counts.", true,
                 HAnchor.RIGHT, VAnchor.CENTER, 4, 0);
     }
 

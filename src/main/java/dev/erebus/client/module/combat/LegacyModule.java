@@ -18,7 +18,8 @@ import java.util.List;
 /**
  * A combat module of the legacy (1.8) side: built around the ten ticks after a hit in which an equal hit does nothing,
  * and only there while that side is open (see {@link #legacyOnly()}). The set shares the hands through
- * {@link InputLock}: Heal and Rod take them for a slot of their own, and Clicker and Sword Block wait meanwhile.
+ * {@link InputLock}: Auto Heal and Auto Rod take them for a slot of their own, and Left Clicker and Auto Block wait
+ * meanwhile.
  *
  * <p>Each one hears about your hits and the knockback you take from here, so what counts as a hit is decided once.
  */

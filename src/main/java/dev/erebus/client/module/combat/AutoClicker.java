@@ -68,8 +68,7 @@ public final class AutoClicker extends Module {
     private Approach armed;
 
     public AutoClicker() {
-        super("Auto Clicker", "Clicks attack for you while you hold left click, even with no target in reach. Click "
-                + "speed drifts within the range, and it only holds back while your crosshair is on a block in reach.",
+        super("Auto Clicker", "Clicks for you while you hold left click.",
                 Category.COMBAT);
         group("Clicking");
         add(knobs.cps.legacy("min_cps", "max_cps"));
@@ -84,8 +83,8 @@ public final class AutoClicker extends Module {
                 + "after.", 0.8, 0, 5, 0.1).unit(" CPS/s").visibleWhen(realistic::get));
         NumberSetting maxDrift = add(new NumberSetting("Max drift", "The most CPS a long hold can take off the click "
                 + "speed.", 4, 0, 12, 0.5).unit(" CPS").visibleWhen(realistic::get));
-        NumberSetting phaseEvery = add(new NumberSetting("Phase frequency", "How often a random slow or fast period "
-                + "starts: seconds from the end of one period to the start of the next.", 2, 0.5, 20, 0.5)
+        NumberSetting phaseEvery = add(new NumberSetting("Phase frequency", "How many seconds to wait between random "
+                + "slow or fast periods.", 2, 0.5, 20, 0.5)
                 .unit(" s").visibleWhen(realistic::get));
         NumberSetting phaseLength = add(new NumberSetting("Phase length", "How long each slow or fast period lasts.",
                 1.5, 0.2, 15, 0.1).unit(" s").visibleWhen(realistic::get));
@@ -97,8 +96,8 @@ public final class AutoClicker extends Module {
                 phaseEvery.get(), phaseLength.get(), phaseAmount.get() / 100.0, fastChance.get() / 100.0);
         rhythm = new ClickRhythm(knobs, realistic::get, realisticConfig);
         group("Preemptive");
-        preemptive = add(new BoolSetting("Preemptive", "Start on an opponent before they enter reach: the click is "
-                + "kept for them instead of swung at the air, and goes out as soon as they can be hit.", true));
+        preemptive = add(new BoolSetting("Preemptive", "Wait for opponents who are about to walk into your reach "
+                + "instead of swinging at the air, so your hit lands as soon as it can.", true));
         lookAhead = add(new NumberSetting("Look ahead", "How long before an opponent enters reach to prepare the click.",
                 300, 0, 1000, 10).unit(" ms").visibleWhen(preemptive::get));
         group("Trigger Bot");
@@ -107,7 +106,7 @@ public final class AutoClicker extends Module {
 
     @Override
     public String modernOnly() {
-        return "Clicker does this on the 1.8 side.";
+        return "Left Clicker does this on the 1.8 side.";
     }
 
     @Override

@@ -94,33 +94,27 @@ public final class FakeLag extends Module {
     private final LongSupplier nextDelay = () -> currentDelayNanos;
 
     public FakeLag() {
-        super("FakeLag", "Simulates lag by adding a smooth delay to outgoing play packets and latency replies. "
-                + "Latency adds a constant delay; Dynamic lags while you close in on a target and lets go when you "
-                + "attack, so your hit lands before they see you arrive; Repel "
-                + "scales the delay to keep an opponent away and adds slowly drifting Transmission Offset jitter.",
+        super("FakeLag", "Delays your packets so you appear further back on your opponent's screen, giving you the "
+                + "first hit.",
                 Category.COMBAT);
         instance = this;
         hide();
         group("General");
-        mode = add(new ModeSetting("Mode", "How packets are delayed. Latency: a constant delay. Dynamic: the full "
-                + "delay while you close in on a target outside your reach, released when you attack. Repel: delay "
-                + "grows as a target gets closer outside your reach, with slowly drifting Transmission Offset jitter.",
+        mode = add(new ModeSetting("Mode", "Latency: a constant delay. Dynamic: lags while you walk up to someone and "
+                + "lets go as you attack. Repel: lags more the closer they get.",
                 "Latency",
                 "Latency", "Dynamic", "Repel"));
         delay = add(new NumberSetting("Delay", "How long (in milliseconds) to wait before sending a delayed packet.",
                 100, 0, 1000, 10).unit(" ms"));
-        transmissionOffset = add(new NumberSetting("Transmission Offset", "Jitter range around Repel's delay, in "
-                + "milliseconds. A new random target is picked every 300 ms and the delay drifts toward it slowly, "
-                + "so timing varies without bursts. The Vape docs list this under Repel and give no unit; "
-                + "milliseconds is an Erebus choice.", 20, 0, 200, 5).unit(" ms")
+        transmissionOffset = add(new NumberSetting("Transmission Offset", "How much the delay of Repel drifts up and "
+                + "down, in milliseconds.", 20, 0, 200, 5).unit(" ms")
                 .visibleWhen(() -> mode.is("Repel")));
-        releaseOnAttack = add(new BoolSetting("Release on attack", "Dynamic: your attack first sends everything "
-                + "waiting, then goes out itself, so the server sees you step into range and hit at once, before the "
-                + "opponent sees you arrive. The delay is kept inside reach until then. Off: the attack waits in line "
-                + "like everything else, which gives the opponent the same timing as you.", true)
+        releaseOnAttack = add(new BoolSetting("Release on attack", "Dynamic: send everything as you attack, so your "
+                + "hit lands before your opponent sees you coming. Turning this off gives them the same delay you "
+                + "have.", true)
                 .visibleWhen(() -> mode.is("Dynamic")));
-        releaseWhenHit = add(new BoolSetting("Release when hit", "Dynamic: taking damage sends everything waiting, "
-                + "so the opponent sees your knockback at once instead of you still standing in their reach.", true)
+        releaseWhenHit = add(new BoolSetting("Release when hit", "Dynamic: send everything when you take damage, so "
+                + "you don't stand still in your opponent's reach.", true)
                 .visibleWhen(() -> mode.is("Dynamic")));
     }
 

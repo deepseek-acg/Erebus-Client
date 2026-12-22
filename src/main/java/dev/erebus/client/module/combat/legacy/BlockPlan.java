@@ -1,6 +1,6 @@
 package dev.erebus.client.module.combat.legacy;
 
-/** When Sword Block's sword is up, free of game state so it can be tested. */
+/** When Auto Block's sword is up, free of game state so it can be tested. */
 public final class BlockPlan {
     /** Ticks before a hit counts at which the sword has to be coming down: the game drops a click made while it is up. */
     private static final int LOWER_AT = 1;

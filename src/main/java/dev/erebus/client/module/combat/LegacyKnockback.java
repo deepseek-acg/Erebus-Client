@@ -38,13 +38,18 @@ public final class LegacyKnockback extends LegacyModule {
     private int jumps, hits;
 
     public LegacyKnockback() {
-        super("Knockback", "Jumps as a hit's knockback arrives, which cancels about half of it while you sprint toward the "
-                + "attacker. Can also jump as you land when you were hit in the air.");
+        super("Velocity", "Reduces the knockback you take by jumping as you get hit. Works while you sprint at your "
+                + "opponent, and only presses jump, so your packets aren't touched.");
         chance = add(new NumberSetting("Chance", "Chance to jump for a hit.", 100, 0, 100, 5).unit("%"));
         delay = add(new RangeSetting("Delay", "Ticks after the knockback before jumping. 0 takes off the most.", 0, 0, 0,
                 3, 1).unit(" ticks"));
         landing = add(new BoolSetting("Jump when you land", "If the hit caught you in the air, jump on the tick you touch "
                 + "down.", true));
+    }
+
+    @Override
+    public String[] formerNames() {
+        return new String[]{"Knockback"};
     }
 
     @Override

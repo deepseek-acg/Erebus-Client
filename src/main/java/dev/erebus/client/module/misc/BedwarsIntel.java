@@ -80,8 +80,8 @@ public final class BedwarsIntel extends Module {
     private final Set<BlockPos> rescan = new LinkedHashSet<>();
 
     public BedwarsIntel() {
-        super("Bedwars Intel", "Gathers what the client sees of a BedWars1058 match (sidebar, chat, players, beds, "
-                + "generators) and shows it as a live sheet with each team's threat and suggested moves.",
+        super("Bedwars Intel", "Keeps track of every team in your BedWars game and shows you their players, beds, how "
+                + "dangerous they are and what to do next, all on one screen.",
                 Category.MISC);
         instance = this;
         group("Scan");

@@ -78,7 +78,8 @@ public final class AutoHitCrystal extends Module {
     private final Set<Integer> seen = new HashSet<>();
 
     public AutoHitCrystal() {
-        super("Auto Hit Crystal", "After one of your ender pearls lands near an opponent, this switches to a weapon, aims, and lands a charged hit. It then chains into Crystal Aura's hit crystal even when Crystal Aura is off.",
+        super("Auto Hit Crystal", "Hits your opponent after you pearl to them, then follows up with a hit crystal. "
+                + "Works even with Crystal Aura off.",
                 Category.COMBAT);
         group("Trigger");
         range = add(new NumberSetting("Range", "How close an opponent must be when your pearl lands, in blocks.",
@@ -89,11 +90,13 @@ public final class AutoHitCrystal extends Module {
         weapon = add(new ModeSetting("Weapon", "Weapon to hit with. Keep: only hit with the weapon already in hand.",
                 "Sword", "Sword", "Axe", "Any", "Keep"));
         waitCharge = add(new BoolSetting("Wait for charge", "Only hit with a charged weapon, for full damage and a crit while falling.", true));
-        weaponEarly = add(new BoolSetting("Weapon early", "Draw the weapon a few ticks into the pearl's flight so it is already charging when you land, letting a quick second press throw another pearl. Off: draw it after landing. Skipped when Trigger Bot has a target, which would spend the charge.", true));
+        weaponEarly = add(new BoolSetting("Weapon early", "Take out your weapon while the pearl is still flying, so "
+                + "it's charged by the time you land. Skipped while Trigger Bot has a target.", true));
         reachWait = add(new NumberSetting("Reach wait", "Ticks to wait for the opponent to come into reach after landing.", 20, 5, 60, 1).unit(" ticks"));
 
         group("Camera");
-        turnSpeed = add(new RangeSetting("Turn speed", "Camera turn speed in degrees per second. Starts at the high end and eases to the low end as it lines up.", 400, 2000, 50, 3000, 10).unit("°/s").logScale());
+        turnSpeed = add(new RangeSetting("Turn speed", "How fast the camera turns, in degrees per second. It starts "
+                + "fast and slows down as it lines up.", 400, 2000, 50, 3000, 10).unit("°/s").logScale());
 
         group("Items");
         swapBack = add(new BoolSetting("Swap back", "Return to your previous slot if the hit is cancelled before it lands.", true));

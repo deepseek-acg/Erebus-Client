@@ -29,12 +29,10 @@ public final class AutoSprint extends Module {
     private String why;
 
     public AutoSprint() {
-        super("Auto Sprint", "Holds the sprint key whenever the game allows sprinting. Works with toggle sprint. After a "
-                + "sprint hit, W Tap still resets your sprint for the next hit.", Category.MOVEMENT);
-        swim = add(new BoolSetting("Swim", "Also hold sprint in water to start swimming. Off: release it in water, though "
-                + "swimming already in progress continues.", true));
-        saveFood = add(new NumberSetting("Save food at", "Stop starting sprints at or below this food level. 6 is the "
-                + "game's minimum to sprint, so higher values save more food.", 6, 6, 20, 1));
+        super("Auto Sprint", "Sprints for you, so you never have to hold the key.", Category.MOVEMENT);
+        swim = add(new BoolSetting("Swim", "Also sprint in water, so you start swimming.", true));
+        saveFood = add(new NumberSetting("Save food at", "Stop sprinting at this food level to save food. You can't "
+                + "sprint at 6 or below anyway.", 6, 6, 20, 1));
         instance = this;
     }
 

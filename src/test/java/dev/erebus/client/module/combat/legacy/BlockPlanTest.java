@@ -5,7 +5,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** Pure: when Sword Block's sword is up. */
+/** Pure: when Auto Block's sword is up. */
 class BlockPlanTest {
     @Test
     void comesDownATickBeforeTheHitThatCounts() {

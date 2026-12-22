@@ -78,12 +78,11 @@ public final class TriggerBot extends Module {
     private String why;
 
     public TriggerBot() {
-        super("Trigger Bot", "Attacks automatically while your crosshair is on an opponent in range. Clicks come after a "
-                + "reaction time, with optional miss and early-swing chances.",
+        super("Trigger Bot", "Attacks for you whenever your crosshair is on an opponent.",
                 Category.COMBAT);
         group("Trigger");
-        distance = add(new RangeSetting("Distance", "Range where Trigger Bot clicks, measured from your eyes to the target's "
-                + "hitbox. Someone entering the range under your crosshair is clicked at once.",
+        distance = add(new RangeSetting("Distance", "How close an opponent has to be. Anyone who walks into range "
+                + "under your crosshair gets hit right away.",
                 0, 3, 0, 12, 0.1).unit(" blocks").legacy("min_distance", "max_distance"));
         add(knobs.missChance);
         add(knobs.earlyChance);
@@ -124,7 +123,7 @@ public final class TriggerBot extends Module {
 
     @Override
     public String modernOnly() {
-        return "Clicker does this on the 1.8 side, with Click while set to Aiming at them.";
+        return "Left Clicker does this on the 1.8 side, with Click while set to Aiming at them.";
     }
 
     @Override
@@ -335,7 +334,7 @@ public final class TriggerBot extends Module {
         return rules != null && rules.mobs.get();
     }
 
-    /** The opponent Trigger Bot, or Clicker on the legacy side, is clicking at right now (its live target), or null. */
+    /** The opponent Trigger Bot, or Left Clicker on the legacy side, is clicking at right now (its live target), or null. */
     public static LivingEntity aimTarget() {
         TriggerBot bot = instance;
         if (LegacyMode.active()) return LegacyClicker.aimTarget();
@@ -351,7 +350,7 @@ public final class TriggerBot extends Module {
         TriggerBot bot = instance;
         if (bot == null || mc.player == null) return false;
         double d = reachTo(le);
-        if (LegacyMode.active()) return d <= mc.player.entityInteractionRange(); // Clicker clicks anywhere in reach
+        if (LegacyMode.active()) return d <= mc.player.entityInteractionRange(); // it clicks anywhere in reach
         return d >= bot.distance.low() && d <= bot.distance.high();
     }
 

@@ -51,8 +51,8 @@ public final class ShieldBreaker extends Module {
     private String why;
 
     public ShieldBreaker() {
-        super("Shield Breaker", "Swaps to an axe when the player you are aiming at raises a shield, hits once to disable "
-                + "it, and swaps back.", Category.COMBAT);
+        super("Shield Breaker", "Disables your opponent's shield with an axe from your hotbar, then swaps back.",
+                Category.COMBAT);
         reaction = add(new RangeSetting("Reaction", "Reaction time between seeing the shield and starting the swap.", 60, 140,
                 0, 400, 5).unit(" ms"));
         swapBack = add(new BoolSetting("Swap back", "Return to your previous slot after the hit.", true));

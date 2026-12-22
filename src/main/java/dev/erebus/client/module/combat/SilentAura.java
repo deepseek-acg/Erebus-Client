@@ -174,9 +174,8 @@ public final class SilentAura extends Module {
     private long breakDelayNanos;
 
     public SilentAura() {
-        super("Silent Aura", "A 360 degree aim assist, triggerbot and autoclicker that never moves your view: it turns "
-                + "to opponents on any side, clicks when the crosshair is on them, and leaves your screen where you "
-                + "look. Optional Block Hit and Hit Flick integration.", Category.COMBAT);
+        super("Silent Aura", "Attacks opponents all around you without moving your screen. Think of it as Aim Assist, "
+                + "Trigger Bot and Auto Clicker in one.", Category.COMBAT);
 
         group("Targets");
         players = add(new BoolSetting("Players", "Target other players.", true));
@@ -186,36 +185,34 @@ public final class SilentAura extends Module {
         ignoreNaked = add(new BoolSetting("Ignore naked", "Skip players wearing no armor.", false));
         ignoreWalls = add(new BoolSetting("Ignore behind walls", "Only target opponents you can see.", true));
         friends = add(new TextSetting("Friends", "Player names to never target, separated by commas.", "", 256).personal());
-        ignoreTeam = add(new BoolSetting("Ignore teammates", "Skip teammates, as recognized under "
-                + "Teams on the Client page: a shared leather dye, a matching trimmed set or a scoreboard team.",
+        ignoreTeam = add(new BoolSetting("Ignore teammates", "Skip your teammates. You can choose how teams are "
+                + "recognized under Teams on the Client page.",
                 true));
         ignoreCreative = add(new BoolSetting("Ignore creative", "Skip players in creative mode.", true));
         ignoreBots = add(new BoolSetting("Ignore bots", "Skip players not shown in the tab list, such as NPCs and bots.", true));
 
         group("Aim");
-        maxAngle = add(new NumberSetting("Max angle", "Full cone around your real crosshair view in which targets are "
-                + "considered. A target must be within half of it from the view. 360 covers every direction, behind "
-                + "you included.", 360, 1, 360, 1).unit("°"));
+        maxAngle = add(new NumberSetting("Max angle", "How wide an area in front of you it looks for targets in. 360 "
+                + "includes everyone, even behind you.", 360, 1, 360, 1).unit("°"));
         targetMode = add(new ModeSetting("Target mode", "How to choose between several valid targets.",
                 "Distance", "Distance", "Yaw", "Armor", "Threat", "Health"));
-        aimAt = add(new ModeSetting("Aim at", "Where on the target to aim. Nearest: the point of the hitbox nearest "
-                + "where your player already looks, the shortest turn.", "Nearest", "Nearest", "Head", "Chest", "Body",
+        aimAt = add(new ModeSetting("Aim at", "Where on the target to aim. Nearest: the closest part of their hitbox, "
+                + "which is the smallest turn.", "Nearest", "Nearest", "Head", "Chest", "Body",
                 "Legs"));
-        extraSwingDistance = add(new NumberSetting("Extra swing distance", "Start tracking a target this far beyond "
-                + "your real attack reach, so a turn toward someone behind you is done by the time they are in reach. "
-                + "Clicks still only go out when the crosshair raycast is on them in reach.",
+        extraSwingDistance = add(new NumberSetting("Extra swing distance", "Start turning to targets this far outside "
+                + "your reach, so you're already facing them when they get close. It still only hits within your "
+                + "normal reach.",
                 2.0, 0, 3, 0.1).unit(" blocks"));
-        prediction = add(new NumberSetting("Prediction", "Lead a moving target by this many ticks of its movement "
-                + "relative to yours, so the aim stays on a strafing opponent instead of trailing behind. The lead "
-                + "stays on their hitbox, which is what the attack checks.", 1.0, 0, 4, 0.5).unit(" ticks"));
+        prediction = add(new NumberSetting("Prediction", "Aim this many ticks ahead of a moving target, which helps "
+                + "against strafing.", 1.0, 0, 4, 0.5).unit(" ticks"));
 
         group("Speed");
         baseSpeed = add(new NumberSetting("Base speed", "Turn speed when the crosshair is on the target, as in Aim "
                 + "Assist.", 30, 0, 300, 1).unit("°/s"));
         variableSpeed = add(new NumberSetting("Variable speed", "Extra turn speed for each degree the target is away "
                 + "from where your player looks.", 3, 0, 30, 0.1).unit("°/s per °"));
-        speedCap = add(new NumberSetting("Speed cap", "Maximum turn speed. Higher than Aim Assist's by default: a "
-                + "target behind you is half a circle away.", SilentAuraSettings.DEFAULT_CAP, 5, 1500, 5).unit("°/s"));
+        speedCap = add(new NumberSetting("Speed cap", "The fastest it can turn. Higher than in Aim Assist by default, "
+                + "since targets can be right behind you.", SilentAuraSettings.DEFAULT_CAP, 5, 1500, 5).unit("°/s"));
         rampUp = add(new NumberSetting("Ramp up", "Time to ease in the turn after picking a target.", 200, 0, 1500, 25)
                 .unit(" ms"));
         tracking = add(new NumberSetting("Tracking", "How much the turn follows a target moving across the view. Still "
@@ -236,10 +233,8 @@ public final class SilentAura extends Module {
                 .unit(" ms"));
 
         group("Clicking");
-        clickMode = add(new ModeSetting("Click mode", "How to click while the crosshair is on the target. Trigger "
-                + "clicks the way Trigger Bot does, with its settings below: a hit waits for the attack bar. CPS "
-                + "clicks the way Auto Clicker does, on a rhythm from the CPS range. Auto uses Trigger on the modern "
-                + "side and CPS on the legacy (1.8) side, where there is no cooldown to wait for.", "Auto", "Auto",
+        clickMode = add(new ModeSetting("Click mode", "Trigger: waits for the attack bar like Trigger Bot. CPS: spams "
+                + "clicks like Auto Clicker. Auto: Trigger on the modern side and CPS on the 1.8 side.", "Auto", "Auto",
                 "Trigger", "CPS"));
         rhythmKnobs = new ClickRhythm.Knobs(() -> !clickMode.is("Trigger"));
         rhythm = new ClickRhythm(rhythmKnobs);
@@ -264,11 +259,11 @@ public final class SilentAura extends Module {
         add(shotKnobs.hitBackFirst);
         selectFirstHit = add(new BoolSetting("Select first hit", "Wait until the target has hit you before attacking "
                 + "them.", false).visibleWhen(() -> !clickMode.is("CPS")));
-        shieldCheck = add(new BoolSetting("Shield check", "Do not attack players who are actively shielding, unless "
-                + "Shield Breaker or a stun slam can take the shield down first.", false)
+        shieldCheck = add(new BoolSetting("Shield check", "Don't attack players who are shielding, unless Shield "
+                + "Breaker or Auto Stun Slam can break the shield first.", false)
                 .visibleWhen(() -> !clickMode.is("CPS")));
-        ignoreActivationClick = add(new BoolSetting("Ignore activation click", "Hold back the first manual click that "
-                + "activates the aura, unless the target is already under the crosshair and the attack is ready.",
+        ignoreActivationClick = add(new BoolSetting("Ignore activation click", "Ignore the click that activates the "
+                + "aura, unless you're already aiming at the target and your attack is ready.",
                 false).visibleWhen(() -> !clickMode.is("CPS") && requireMouseDown.get()));
 
         group("Timing");
@@ -277,8 +272,8 @@ public final class SilentAura extends Module {
         add(shotKnobs.clickGap);
 
         group("Blocks");
-        breakBlocks = add(new BoolSetting("Break blocks", "Pause the aura while you break a block, so the silent turn "
-                + "does not pull your crosshair off it.", false));
+        breakBlocks = add(new BoolSetting("Break blocks", "Pause while you're breaking a block, so you don't lose "
+                + "your progress.", false));
         breakBlocksDelay = add(new RangeSetting("Break blocks delay", "Random delay before the aura pauses after a "
                 + "block break starts.", 0, 100, 0, 2000, 10).unit(" ms").visibleWhen(breakBlocks::get));
         breakBlocksWhitelist = add(new BoolSetting("Break blocks whitelist", "Only pause for blocks when the held item "
@@ -301,8 +296,8 @@ public final class SilentAura extends Module {
 
         group("Items");
         limitItems = add(new BoolSetting("Limit to items", "Only aim and click while holding an allowed item.", false));
-        allowedItems = add(new TextSetting("Allowed items", "Items the aura may work with, separated by commas. Words "
-                + "like swords, axes or blocks, or exact item ids.", "swords", 256).visibleWhen(limitItems::get));
+        allowedItems = add(new TextSetting("Allowed items", "The items it works with, separated by commas. You can "
+                + "use groups like swords, axes or blocks, or item ids.", "swords", 256).visibleWhen(limitItems::get));
 
         instance = this;
     }

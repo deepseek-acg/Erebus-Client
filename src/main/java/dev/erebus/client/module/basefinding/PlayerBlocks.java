@@ -38,7 +38,7 @@ import java.util.function.Predicate;
  * them (not near a natural structure, not natural for the biome). Ported from Nyx.
  */
 public final class PlayerBlocks extends Module {
-    /** One loud color for everything a player placed, so it stands out from Stash ESP and the world. */
+    /** One loud color for everything a player placed, so it stands out from Storage ESP and the world. */
     public static final int PLACED_COLOR = 0xFFFF00FF;
 
     private static final Set<Block> STRONG = new HashSet<>();
@@ -69,28 +69,28 @@ public final class PlayerBlocks extends Module {
     private int structureCount;
 
     public PlayerBlocks() {
-        super("Player Blocks", "Highlights blocks that never generate naturally, so everything it shows was placed by a player. Its "
-                + "placed-block counts also help Stash ESP tell bases from stashes.", Category.BASEFINDING);
+        super("Player Blocks", "Highlights blocks that never generate naturally, so anything it shows was placed by a "
+                + "player.", Category.BASEFINDING);
         group("Find");
-        wrongDimension = add(new BoolSetting("Wrong-dimension blocks", "Flag blocks that only generate in another dimension, such as end "
-                + "stone, purpur and end rods outside the End, or nether bricks outside the Nether.", true));
+        wrongDimension = add(new BoolSetting("Wrong-dimension blocks", "Show blocks from another dimension, like end "
+                + "stone in the overworld or nether bricks outside the Nether.", true));
         minPerChunk = add(new NumberSetting("Min per chunk", "Ignore chunks with fewer flagged blocks than this, filtering out stray ones.", 1, 1, 20, 1));
         for (Type t : Type.values()) {
             if (t == Type.NaturalStructures || t == Type.BuildingMaterials || t == Type.Custom) continue;
             typeOn.put(t, add(new BoolSetting(t.label, "Include " + t.label.toLowerCase() + " in the scan.", true)));
         }
         group("Building materials");
-        common = add(new BoolSetting("Building materials", "Also flag common building blocks such as planks, glass, wool, stone bricks, "
-                + "cobblestone, torches, beds and doors when they are not part of a natural structure or the biome.", true));
+        common = add(new BoolSetting("Building materials", "Also show common building blocks like planks, glass, wool "
+                + "and stone bricks, unless they belong to a natural structure or biome.", true));
         commonMin = add(new NumberSetting("Materials per chunk", "Minimum building-material blocks in a chunk before they are shown.",
                 4, 1, 20, 1).visibleWhen(common::get));
-        structureCheck = add(new BoolSetting("Skip structures", "Ignore building materials near natural structures such as villages, "
-                + "strongholds, mineshafts, temples, ancient cities, trial chambers, outposts, mansions and bastions.", true)
+        structureCheck = add(new BoolSetting("Skip structures", "Ignore building materials near villages, "
+                + "strongholds, mineshafts and other natural structures.", true)
                 .visibleWhen(common::get));
-        biomeCheck = add(new BoolSetting("Check biome", "Ignore materials that spawn naturally in the local biome, such as snow and ice "
-                + "in cold biomes, terracotta in badlands, prismarine in oceans and wood on beaches.", true).visibleWhen(common::get));
-        showStructures = add(new BoolSetting("Show structures", "Outline the blocks that revealed a natural structure in gray, so you can "
-                + "see why an area is ignored.", false).visibleWhen(common::get));
+        biomeCheck = add(new BoolSetting("Check biome", "Ignore materials that belong in the biome you're in, like "
+                + "ice in cold biomes or terracotta in badlands.", true).visibleWhen(common::get));
+        showStructures = add(new BoolSetting("Show structures", "Outline the blocks that gave away a natural "
+                + "structure in gray, so you can see why an area is ignored.", false).visibleWhen(common::get));
         group("Render");
         fill = add(new BoolSetting("Fill", "Also shade the inside of each box.", false));
         maxShown = add(new NumberSetting("Max shown", "Draw only this many blocks, nearest first, to keep the frame rate smooth.", 400, 50, 1500, 50));
@@ -203,7 +203,7 @@ public final class PlayerBlocks extends Module {
         return out;
     }
 
-    /** Player-placed blocks currently shown in the square of chunks around (cx, cz), used by Stash ESP's base alerts. */
+    /** Player-placed blocks currently shown in the square of chunks around (cx, cz), used by Storage ESP's base alerts. */
     public List<BlockPos> placedIn(int cx, int cz, int r) {
         List<BlockPos> out = new ArrayList<>();
         for (int dx = -r; dx <= r; dx++) {

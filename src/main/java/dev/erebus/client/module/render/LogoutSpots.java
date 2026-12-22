@@ -41,8 +41,8 @@ public final class LogoutSpots extends Module {
 
     private final BoolSetting notify = add(new BoolSetting("Chat messages", "Notify when someone logs out near you and when they return.", true));
     private final BoolSetting tracers = add(new BoolSetting("Tracers", "Draw a line to each logout spot.", false));
-    private final NumberSetting maxAge = add(new NumberSetting("Forget after", "Remove spots after this many minutes. 0 keeps them until "
-            + "the player returns or you leave the server.", 0, 0, 120, 5).unit(" min"));
+    private final NumberSetting maxAge = add(new NumberSetting("Forget after", "Remove spots after this many minutes. "
+            + "0 keeps them until the player comes back or you leave.", 0, 0, 120, 5).unit(" min"));
 
     private static final int COLOR = 0xFFFF9A2E;
 
@@ -54,8 +54,8 @@ public final class LogoutSpots extends Module {
     private int tick;
 
     public LogoutSpots() {
-        super("Logout Spots", "Marks where players were standing when they logged out, with their name, health and time "
-                + "since logout.", Category.RENDER);
+        super("Logout Spots", "Shows you where players logged out, how much health they had and how long ago it was.",
+                Category.RENDER);
         addVisuals("Shows a ghost of the player where they logged out, with a halo.");
         addTagSize();
     }

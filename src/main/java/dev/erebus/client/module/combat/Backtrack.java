@@ -167,21 +167,19 @@ public final class Backtrack extends Module {
     private static final long ARM_TIMEOUT_NANOS = BacktrackMath.msToNanos(1500);
 
     public Backtrack() {
-        super("Backtrack", "Holds the server's updates for one attacked target so you can hit where they were a "
-                + "moment ago. Single-Hit gives one follow-up hit per window; Ping-Adaptive scales the hold to your "
-                + "measured ping.", Category.COMBAT);
+        super("Backtrack", "Lets you hit players where they were a moment ago by delaying their movement on your "
+                + "screen.", Category.COMBAT);
         instance = this;
         hide();
         group("General");
-        mode = add(new ModeSetting("Mode", "How the hold is started and kept. Single-Hit: an attack opens one window "
-                + "for the next hit. Ping-Adaptive: a recently attacked target stays held by a ping-scaled delay.",
+        mode = add(new ModeSetting("Mode", "Single-Hit: each attack gives you one window for your next hit. "
+                + "Ping-Adaptive: keeps the target delayed while you fight, based on your ping.",
                 "Single-Hit", "Single-Hit", "Ping-Adaptive"));
         range = add(new NumberSetting("Range", "How far from your eyes to the target's hitbox a hold may start or "
                 + "continue.", 4.0, 1.0, 8.0, 0.1).unit(" blocks"));
-        requireHittable = add(new BoolSetting("Strict real-position check",
-                "Off by default. Hold the target only while a hit on its real server position would also land, and "
-                + "cancel hits that reach only the held position. Only for servers that check hits against the real "
-                + "position without lag compensation: with it on, Backtrack can only help hits you would land anyway.",
+        requireHittable = add(new BoolSetting("Strict real-position check", "Only hold a target while your hits would "
+                + "also reach their real position. Meant for servers that check hits without lag compensation. Makes "
+                + "Backtrack a lot weaker, so leave it off if you're unsure.",
                 false));
 
         group("Targets");
@@ -191,16 +189,15 @@ public final class Backtrack extends Module {
         ignoreInvisible = add(new BoolSetting("Ignore invisible", "Skip invisible targets.", true));
         friends = add(new TextSetting("Friends", "Player names to never backtrack, separated by commas.", "", 256)
                 .personal());
-        ignoreTeam = add(new BoolSetting("Ignore teammates", "Skip teammates, as recognized under "
-                + "Teams on the Client page: a shared leather dye, a matching trimmed set or a scoreboard team.",
+        ignoreTeam = add(new BoolSetting("Ignore teammates", "Skip your teammates. You can choose how teams are "
+                + "recognized under Teams on the Client page.",
                 true));
         ignoreCreative = add(new BoolSetting("Ignore creative", "Skip players in creative mode.", true));
         ignoreBots = add(new BoolSetting("Ignore bots", "Skip players not shown in the tab list, such as NPCs and bots.",
                 true));
 
         group("Single-Hit");
-        hold = add(new NumberSetting("Hold", "How far in the past the target is shown when your next hit can land. "
-                + "The hold starts this long before the target's hurt immunity ends and lasts this long after it.",
+        hold = add(new NumberSetting("Hold", "How far back in time the target is held when your next hit can land.",
                 150, 50, 300, 10).unit(" ms").visibleWhen(() -> mode.is("Single-Hit")));
         cooldown = add(new NumberSetting("Cooldown", "Wait after a Single-Hit window ends before another can start.",
                 250, 0, 2000, 25).unit(" ms").visibleWhen(() -> mode.is("Single-Hit")));

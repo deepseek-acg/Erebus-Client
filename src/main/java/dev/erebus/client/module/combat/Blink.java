@@ -73,16 +73,15 @@ public final class Blink extends Module {
     private long gateGeneration;
 
     public Blink() {
-        super("Blink", "Chokes the packets you send to the server while enabled, so you look like you are teleporting "
-                + "around. Everything held goes out in order when you turn it off.", Category.COMBAT);
+        super("Blink", "Holds back your packets while it's on, so you stand still for everyone else and then teleport "
+                + "to where you really are.", Category.COMBAT);
         hide();
         group("General");
-        direction = add(new ModeSetting("Direction", "Outgoing Only: only choke outgoing packets; you see your "
-                + "opponents move, they do not see you. Bi-directional: also hold incoming packets; you see no server "
-                + "updates around you until Blink lets go.", "Outgoing Only", "Outgoing Only", "Bi-directional"));
-        type = add(new ModeSetting("Type", "All: choke every packet (movement, actions, chat, latency replies; "
-                + "keepalives still pass). Movement Only: choke only movement. Attacks and clicks then go out from "
-                + "your old position, which anticheats flag.", "All", "All", "Movement Only"));
+        direction = add(new ModeSetting("Direction", "Outgoing Only: other players stop seeing you move, but you "
+                + "still see them. Bi-directional: you stop seeing them move as well.",
+                "Outgoing Only", "Outgoing Only", "Bi-directional"));
+        type = add(new ModeSetting("Type", "All: holds every packet. Movement Only: only holds your movement, so your "
+                + "hits come from your old position. Anticheats will flag that.", "All", "All", "Movement Only"));
         group("Visuals");
         breadcrumbs = add(new BoolSetting("Breadcrumbs", "Draw the path from where you were when Blink started to "
                 + "where you are now.", true));

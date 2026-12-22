@@ -50,8 +50,8 @@ public final class AutoPCrit extends Module {
     private boolean clicked;
 
     public AutoPCrit() {
-        super("Auto P-Crit", "Lands a p-crit when an opponent's hit knocks you into the air. Clicks attack while you fall "
-                + "and your crosshair is on them.", Category.COMBAT);
+        super("Auto P-Crit", "Lands a crit on your way down after an opponent knocks you into the air. You still have "
+                + "to aim.", Category.COMBAT);
         group("P-Crit");
         chance = add(new NumberSetting("Chance", "Chance to try for a p-crit after each knock-up.", 100, 0, 100, 1).unit("%"));
         maxDistance = add(new NumberSetting("Max distance", "Maximum target distance for a p-crit, in blocks.", 3, 0.5, 6, 0.1)

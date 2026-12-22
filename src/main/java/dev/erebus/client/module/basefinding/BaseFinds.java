@@ -25,7 +25,7 @@ import java.util.Locale;
 import java.util.Set;
 
 /**
- * Bases and stashes found by Stash ESP (with Player Blocks), shared with the map.
+ * Bases and stashes found by Storage ESP (with Player Blocks), shared with the map.
  *
  * <p>Each find shows a toast, posts a chat line, is written to erebus/finds.txt and is marked on the map. From the
  * map's Finds list you can highlight any base, stash or structure in the world: a gold box around what was found,

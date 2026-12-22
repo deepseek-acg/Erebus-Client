@@ -23,7 +23,7 @@ import java.util.concurrent.ThreadLocalRandom;
  * hit ({@link ComboPlan#tapOver}).
  *
  * <p>Only while you hold W yourself, and it only ever takes away from what you hold: let go of W and it is done. It never
- * steps back where there is no ground behind you. With Sword Block's sword up it leaves the keys alone, as blocking
+ * steps back where there is no ground behind you. With Auto Block's sword up it leaves the keys alone, as blocking
  * slows you down already, and puts the sprint back after it.
  */
 public final class LegacyCombo extends LegacyModule {
@@ -46,15 +46,21 @@ public final class LegacyCombo extends LegacyModule {
     private boolean forward, back, sneak, sprint;
 
     public LegacyCombo() {
-        super("Combo", "After a hit that counts, taps W, S or sneak to reset your sprint and keep your opponent at the edge "
-                + "of your reach. Only while you hold W.");
-        with = add(new ModeSetting("Tap", "W: let go of W. S: step back. Sneak: sneak for a moment. By distance: step back "
-                + "when they are very close, otherwise let go of W.", "By distance", "By distance", "W", "S", "Sneak"));
+        super("Sprint Reset", "Resets your sprint after your hits by tapping W, S or sneak, so you deal more "
+                + "knockback and keep your opponent at the edge of your reach.");
+        with = add(new ModeSetting("Tap", "W: let go of W. S: step back. Sneak: sneak for a moment. By distance: step "
+                + "back if they're very close, otherwise let go of W.",
+                "By distance", "By distance", "W", "S", "Sneak"));
         delay = add(new RangeSetting("Delay", "Ticks between the hit and the tap.", 0, 1, 0, 5, 1).unit(" ticks"));
-        length = add(new RangeSetting("Length", "How long a tap lasts. The low end is every tap; it goes on up to the high "
-                + "end while they are closer than Keep away.", 1, 5, 1, 8, 1).unit(" ticks"));
-        keep = add(new NumberSetting("Keep away", "How far from you they should be when the tap ends, from your eyes to "
-                + "their hitbox. Your reach is 3 blocks.", 2.6, 0, 3, 0.1).unit(" blocks"));
+        length = add(new RangeSetting("Length", "How long to tap for. Goes up to the high end while they're closer "
+                + "than Keep away.", 1, 5, 1, 8, 1).unit(" ticks"));
+        keep = add(new NumberSetting("Keep away",
+                "How far away you want to keep them. Your reach is 3 blocks.", 2.6, 0, 3, 0.1).unit(" blocks"));
+    }
+
+    @Override
+    public String[] formerNames() {
+        return new String[]{"Combo"};
     }
 
     @Override

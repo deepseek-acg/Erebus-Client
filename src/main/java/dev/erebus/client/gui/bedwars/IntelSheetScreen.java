@@ -82,7 +82,7 @@ import org.lwjgl.glfw.GLFW;
  * them: gear, held items, purchases, pickups, kills and where they were last seen; the dossier can expand to a
  * full-screen view with every known habit and the entire known inventory. Clicking a bed on the map or a team's bed
  * badge in the roster shows its full measured defence layer by layer. The board closes on the key that opens it (I
- * unless rebound), on Esc after any open detail closes, and by itself when Fireball Deflect or Anti Void needs the
+ * unless rebound), on Esc after any open detail closes, and by itself when Anti Fireball or Anti Void needs the
  * camera or the collector is turned off.
  */
 public final class IntelSheetScreen extends UiScreen {

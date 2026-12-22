@@ -59,15 +59,15 @@ final class TriggerShots {
 
         /** The settings, shown only while {@code shown} says so. */
         Knobs(BooleanSupplier shown) {
-            missChance = new NumberSetting("Miss chance", "Chance to roll a click as a miss, swinging beside the "
-                    + "target. A miss is skipped if your aim stays on them.", 0, 0, 100, 1).unit("%")
+            missChance = new NumberSetting("Miss chance",
+                    "The percentage chance that a click misses on purpose.", 0, 0, 100, 1).unit("%")
                     .visibleWhen(shown);
             earlyChance = new NumberSetting("Early chance", "Chance to swing early, usually before the weapon is fully "
                     + "charged.", 0, 0, 100, 1).unit("%").visibleWhen(shown);
             missCone = new NumberSetting("Miss cone", "How far off the target's hitbox counts as a miss, in degrees.",
                     8, 2, 40, 1).unit("°").visibleWhen(shown);
-            waitForCrit = new BoolSetting("Wait for crit", "Hold a click in the air until you are falling and charged, "
-                    + "so it lands as a critical hit.", true).visibleWhen(shown);
+            waitForCrit = new BoolSetting("Wait for crit", "Wait until you're falling and charged when you're in the "
+                    + "air, so you land a crit.", true).visibleWhen(shown);
             critWait = new NumberSetting("Crit wait", "Maximum time to hold a click for a crit.", 8, 2, 40, 1)
                     .unit(" ticks").visibleWhen(() -> shown.getAsBoolean() && waitForCrit.get());
             hitBackFirst = new BoolSetting("Hit back first", "Never wait for a crit while another player is hitting "

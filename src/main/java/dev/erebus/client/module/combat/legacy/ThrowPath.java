@@ -8,7 +8,7 @@ import java.util.function.IntFunction;
 
 /**
  * The flight of a fishing hook, snowball or egg thrown along the view, step for step as the game does it (without its
- * small random spread), so Rod only throws one that hits. Free of game state so it can be tested.
+ * small random spread), so Auto Rod only throws one that hits. Free of game state so it can be tested.
  */
 public final class ThrowPath {
     private static final double GRAVITY = 0.03;

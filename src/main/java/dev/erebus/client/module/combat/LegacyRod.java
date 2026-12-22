@@ -40,8 +40,8 @@ import java.util.function.Predicate;
  * ({@link ThrowPath}), with no block in the way, and not while your last hit still protects them on arrival. A rod is
  * held until its hook has had time to arrive, since putting it away takes the hook back; the others go at once.
  *
- * <p>Who it throws at follows Clicker's Targets settings. Your own slot pick stops it, and so does an attack press at
- * someone in reach: the sword is back in hand for that click.
+ * <p>Who it throws at follows Left Clicker's Targets settings. Your own slot pick stops it, and so does an attack press
+ * at someone in reach: the sword is back in hand for that click.
  */
 public final class LegacyRod extends LegacyModule {
     /** The longest flight worth starting, in ticks: past this they have moved somewhere else. */
@@ -81,8 +81,8 @@ public final class LegacyRod extends LegacyModule {
     }
 
     public LegacyRod() {
-        super("Rod", "Throws a fishing rod, snowball or egg at an opponent just out of reach to start or continue a combo, "
-                + "then goes back to your sword. Only throws when your aim would hit, and never moves your camera.");
+        super("Auto Rod", "Throws a rod, snowball or egg at opponents just out of reach to start or extend a combo, "
+                + "then goes back to your sword. You still have to aim.");
         starts = add(new BoolSetting("Start combos", "Throw at an opponent you haven't hit in the last 1.5 seconds.", true));
         extend = add(new BoolSetting("Extend combos", "Throw at an opponent you just hit who was knocked out of reach.",
                 true));
@@ -96,6 +96,11 @@ public final class LegacyRod extends LegacyModule {
         snowballs = add(new BoolSetting("Snowballs", "Throw snowballs. On some BedWars servers they spawn a silverfish.",
                 true));
         eggs = add(new BoolSetting("Eggs", "Throw eggs. On some BedWars servers they build a bridge.", false));
+    }
+
+    @Override
+    public String[] formerNames() {
+        return new String[]{"Rod"};
     }
 
     @Override

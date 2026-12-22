@@ -125,7 +125,7 @@ class BridgeMathTest {
         assertEquals(-1, blind.minTurn);
     }
 
-    /** In the air the flight is Auto Clutch's, and over nothing it never lands. */
+    /** In the air the flight is Auto MLG's, and over nothing it never lands. */
     @Test
     void flightMatchesTheClutchForecast() {
         Blocks ground = new Blocks();
@@ -709,7 +709,7 @@ class BridgeMathTest {
         assertNotNull(BridgeMath.plan(b, w, NOW, 4, 1.5, REACH, 40, 200), "but blocks still can");
     }
 
-    /** A knock that only a run one level up can catch: that run is left out, for Auto Clutch, not placed too high. */
+    /** A knock that only a run one level up can catch: that run is left out, for Auto MLG, not placed too high. */
     @Test
     void aRaisedRunIsLeftOut() {
         assertTrue(BridgeMath.raised(BridgeMath.plan(hit(0, 0.5, 0.7), bridge(), NOW, 5, 1.5, REACH, 40, 200, true), 64),

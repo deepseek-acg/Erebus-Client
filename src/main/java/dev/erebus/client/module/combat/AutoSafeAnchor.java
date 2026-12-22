@@ -47,22 +47,23 @@ public final class AutoSafeAnchor extends AnchorSequence {
     private final Set<String> warned = new HashSet<>();
 
     public AutoSafeAnchor() {
-        super("Safe Anchor", "With one key press, places a respawn anchor where you look, charges it, shields the "
-                + "blast, and detonates it. Holding the key spams anchors where you look, without a shield or Anti "
-                + "suicide protection and without moving your camera.", Category.COMBAT);
+        super("Safe Anchor", "Places, charges, shields and blows up a respawn anchor with a single key press. Hold "
+                + "the key to spam anchors without a shield, but be careful, as those can kill you.", Category.COMBAT);
         group("General");
         useExisting = add(new BoolSetting("Use existing", "If you look at an anchor that is already there, charge and detonate it.", true));
-        spamWhileHeld = add(new BoolSetting("Spam while held", "Hold the key to keep placing and detonating anchors "
-                + "where you look, with no shield, Anti suicide ignored and your camera left alone. A tap still runs "
-                + "one shielded, checked anchor. The blasts can kill you.", true));
-        heldAfter = add(new NumberSetting("Held after", "How long the key must be down to count as held. The first "
-                + "anchor is placed and charged at once, but waits this long, or until you let go, before it is "
-                + "detonated or shielded.", 200, 100, 500, 10).unit(" ms").visibleWhen(spamWhileHeld::get));
-        repeatWhileHeld = add(new BoolSetting("Repeat while held", "Run safe, shielded sequences continuously while the key is held instead of one per press.", false).visibleWhen(() -> !spamWhileHeld.get()));
+        spamWhileHeld = add(new BoolSetting("Spam while held", "Hold the key to spam anchors wherever you look. This "
+                + "places no shield, ignores Anti suicide and never moves your camera, so the blasts can kill you. "
+                + "Tapping the key still places one safe anchor.", true));
+        heldAfter = add(new NumberSetting("Held after", "How long you have to hold the key before it starts to spam.",
+                200, 100, 500, 10).unit(" ms").visibleWhen(spamWhileHeld::get));
+        repeatWhileHeld = add(new BoolSetting("Repeat while held", "Keep placing safe, shielded anchors for as long "
+                + "as you hold the key.", false).visibleWhen(() -> !spamWhileHeld.get()));
         repeatDelay = add(new NumberSetting("Repeat delay", "Ticks between anchors while the key is held.", 2, 0, 40, 1)
                 .visibleWhen(() -> spamWhileHeld.get() || repeatWhileHeld.get()));
-        yieldToMouse = add(new BoolSetting("Yield to mouse", "Flick away from the spot to release it immediately, with no look back. Spam while held always goes where you look, with this on or off.", true));
-        yieldAmount = add(new NumberSetting("Yield above", "How far you must turn away from the spot within 150 ms to release it. Turning toward the spot does not count.", 20, 5, 90, 1).unit("°").visibleWhen(yieldToMouse::get));
+        yieldToMouse = add(new BoolSetting("Yield to mouse",
+                "Flick your mouse away from the spot to cancel it.", true));
+        yieldAmount = add(new NumberSetting("Yield above", "How far you have to flick away to cancel, in degrees.",
+                20, 5, 90, 1).unit("°").visibleWhen(yieldToMouse::get));
         addSequenceSettings();
         instance = this;
     }

@@ -146,23 +146,22 @@ public final class LightFinder extends Module {
     private static LightFinder instance;
 
     public LightFinder() {
-        super("Light Finder", "Finds player-made lights and lit areas underground or indoors while ignoring natural light and "
-                + "structures. Flags lit furnaces, beacons, portals and lights above the Nether roof, and alerts you when new "
-                + "lights appear nearby.", Category.BASEFINDING);
+        super("Light Finder", "Finds torches, lamps and lit areas left behind by players while ignoring natural "
+                + "light. Great for spotting hidden bases underground.", Category.BASEFINDING);
         group("Light");
-        minLight = add(new NumberSetting("Min light", "Block light level (0 to 15) needed to count as lit. A torch emits 14, dropping "
-                + "by one per block.", 10, 1, 15, 1));
-        outdoors = add(new BoolSetting("Count outdoors", "Also count lit areas open to the sky. Off: only underground or under a roof, "
-                + "where light is a stronger sign of a base.", false));
-        minSources = add(new NumberSetting("Min lights per chunk", "Player-made lights needed to mark a chunk. Beacons, lit furnaces "
-                + "and portals count as several.", 3, 1, 50, 1));
+        minLight = add(new NumberSetting("Min light", "How bright a spot has to be to count as lit, from 0 to 15. A "
+                + "torch is 14 and drops by one per block.", 10, 1, 15, 1));
+        outdoors = add(new BoolSetting("Count outdoors", "Also count lit areas under the open sky. Lights underground "
+                + "or under a roof are a better sign of a base.", false));
+        minSources = add(new NumberSetting("Min lights per chunk", "How many lights placed by players a chunk needs "
+                + "to be marked. Beacons, lit furnaces and portals count as several.", 3, 1, 50, 1));
         minLit = add(new NumberSetting("Min lit blocks per chunk", "Unexplained lit blocks needed to mark a chunk, even when few lights "
                 + "are present.", 60, 5, 2000, 5));
         group("Kinds");
         for (Kind k : Kind.values()) kindOn.put(k, add(new BoolSetting(k.title, true)));
         group("Filters");
-        structures = add(new BoolSetting("Ignore structures", "Ignore torches, lanterns, campfires, candles, copper bulbs and sea lanterns "
-                + "near natural structures such as villages, strongholds, trial chambers, ancient cities, bastions and End cities.",
+        structures = add(new BoolSetting("Ignore structures", "Ignore lights that are part of villages, strongholds, "
+                + "trial chambers and other natural structures.",
                 true));
         spawnRadius = add(new NumberSetting("Ignore near spawn", "Skip everything within this many blocks of 0, 0. Set to 0 to turn off.",
                 0, 0, 20000, 100).unit(" blocks"));
@@ -170,13 +169,13 @@ public final class LightFinder extends Module {
         highwayWidth = add(new NumberSetting("Highway width", "How far on either side of a highway to skip.", 8, 1, 64, 1).unit(" blocks")
                 .visibleWhen(highways::get));
         group("Alerts");
-        alerts = add(new BoolSetting("Alerts", "Alert when an area looks lived in: many lights, a large lit area, a lit furnace or "
-                + "lights above the Nether roof. Marked on the map.", true));
+        alerts = add(new BoolSetting("Alerts", "Alerts you when an area looks lived in, like many lights in one "
+                + "place, a lit furnace or lights above the Nether roof. Also marks it on the map.", true));
         alertLights = add(new NumberSetting("Alert lights", "Player-made lights needed for an area alert.", 12, 2, 200, 1)
                 .visibleWhen(alerts::get));
         alertLit = add(new NumberSetting("Alert lit blocks", "Unexplained lit blocks needed for an area alert.", 400, 20, 20000, 20).visibleWhen(alerts::get));
-        freshAlerts = add(new BoolSetting("New light alerts", "Alert when a light is placed or a furnace is lit in a loaded chunk, "
-                + "unless it is close to you.", true));
+        freshAlerts = add(new BoolSetting("New light alerts", "Alerts you when someone places a light or lights a "
+                + "furnace nearby, unless it's right next to you.", true));
         logFinds = add(new BoolSetting("Log to file", "Write alerts to .minecraft/erebus/finds.txt.", true));
         group("Show");
         showSources = add(new BoolSetting("Show lights", "Outline player-made lights in marked chunks, colored by kind.", true));

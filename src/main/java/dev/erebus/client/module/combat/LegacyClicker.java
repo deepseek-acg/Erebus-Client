@@ -81,12 +81,12 @@ public final class LegacyClicker extends LegacyModule {
     private String why;
 
     public LegacyClicker() {
-        super("Clicker", "Clicks for you in 1.8 fights. The hit goes out the moment your opponent can be hurt again, and "
-                + "clicks that would do nothing only swing your arm.");
+        super("Left Clicker", "Clicks for you in 1.8 fights, with every hit timed for the moment your opponent can be "
+                + "hurt again. Works best together with Sprint Reset.");
         instance = this;
         group("Clicking");
-        start = add(new ModeSetting("Click while", "Holding attack: only while you hold left click. Aiming at them: by "
-                + "itself while your crosshair is on an opponent in reach.", "Holding attack", "Holding attack",
+        start = add(new ModeSetting("Click while", "Holding attack: only while you hold left click. Aiming at them: "
+                + "whenever your crosshair is on an opponent in reach.", "Holding attack", "Holding attack",
                 "Aiming at them"));
         reaction = add(new RangeSetting("Reaction", "Delay before the first click on a new opponent.", 0, 60, 0, 500, 5)
                 .unit(" ms").visibleWhen(this::byAim));
@@ -96,15 +96,15 @@ public final class LegacyClicker extends LegacyModule {
         add(knobs.jitter);
         add(knobs.drift);
         group("Hits");
-        timeHits = add(new BoolSetting("Time the hit", "Click on the first tick your opponent can be hurt again instead of "
-                + "waiting for the next click of the rhythm.", true));
-        skipWasted = add(new BoolSetting("Skip wasted clicks", "While your last hit still protects your opponent, clicks "
-                + "only swing your arm, so they don't slow you down. This includes your own clicks. Crits still go out.",
+        timeHits = add(new BoolSetting("Time the hit", "Click the moment your opponent can be hurt again instead of "
+                + "keeping a steady rhythm.", true));
+        skipWasted = add(new BoolSetting("Skip wasted clicks", "Only swing your arm when a hit wouldn't count, so you "
+                + "don't slow yourself down. This also applies to your own clicks. Crits still go through.",
                 true));
-        spareClick = add(new BoolSetting("Spare click", "Let one more click through right after a hit until the server "
-                + "answers, in case the hit was too early.", true).visibleWhen(skipWasted::get));
+        spareClick = add(new BoolSetting("Spare click", "Allow one more click right after a hit, in case the server "
+                + "missed the first one.", true).visibleWhen(skipWasted::get));
         group("First hit");
-        preemptive = add(new BoolSetting("Preemptive", "Keep the click for an opponent who is about to enter your reach "
+        preemptive = add(new BoolSetting("Preemptive", "Wait for opponents who are about to walk into your reach "
                 + "instead of swinging at the air.", true));
         lookAhead = add(new NumberSetting("Look ahead", "How long before an opponent enters reach to keep the click.",
                 300, 0, 1000, 10).unit(" ms").visibleWhen(preemptive::get));
@@ -115,6 +115,11 @@ public final class LegacyClicker extends LegacyModule {
         add(targets.ignoreInvisible);
         add(targets.ignoreBots);
         add(targets.ignoreCreative);
+    }
+
+    @Override
+    public String[] formerNames() {
+        return new String[]{"Clicker"};
     }
 
     private boolean byAim() {
@@ -158,7 +163,7 @@ public final class LegacyClicker extends LegacyModule {
         return rhythm.running() ? String.format(Locale.ROOT, "%.1f cps", rhythm.cps()) : null;
     }
 
-    /** Whether it is on and clicking, or about to: what Sword Block lowers the sword for. */
+    /** Whether it is on and clicking, or about to: what Auto Block lowers the sword for. */
     static boolean engaged() {
         LegacyClicker m = instance;
         return m != null && m.isEnabled() && LegacyMode.active() && m.target != null;

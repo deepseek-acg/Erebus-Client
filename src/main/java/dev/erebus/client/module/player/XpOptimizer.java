@@ -72,31 +72,31 @@ public final class XpOptimizer extends Module {
     private long lastThrow;
 
     public XpOptimizer() {
-        super("Auto Mend", "Throws experience bottles to repair your mending gear. It switches to bottles, looks down "
-                + "and uses a natural click rhythm, and can stop before wasting a bottle.", Category.PLAYER);
+        super("Auto Mend", "Throws XP bottles to repair your gear, and can stop before it wastes any.",
+                Category.PLAYER);
         group("When");
-        activation = add(new ModeSetting("Activation", "Hold use: works while you hold right-click with bottles and "
-                + "suppresses the game's repeat. While enabled: switches to bottles, looks down and throws, then turns off "
-                + "when repaired if Stop when repaired is on.", "Hold use", "Hold use", "While enabled"));
-        onlyLookingDown = add(new BoolSetting("Only looking down", "With Hold use, only take over while looking down so bottles "
-                + "thrown at other targets are left alone.", true).visibleWhen(() -> activation.is("Hold use")));
-        lookDown = add(new BoolSetting("Look down", "With While enabled, look straight down before throwing and return to "
-                + "your view afterwards.", true).visibleWhen(() -> activation.is("While enabled")));
-        turnSpeed = add(new RangeSetting("Turn speed", "Speed of the look down and back, in degrees per second. Starts at "
-                + "the high end and eases to the low end.", 25, 900, 5, 3000, 5).unit("°/s").logScale()
+        activation = add(new ModeSetting("Activation", "Hold use: works while you hold right click with XP bottles. "
+                + "While enabled: takes out the bottles, looks down and throws by itself.",
+                "Hold use", "Hold use", "While enabled"));
+        onlyLookingDown = add(new BoolSetting("Only looking down", "Hold use: only work while you're looking down, so "
+                + "you can still throw bottles at other things.", true).visibleWhen(() -> activation.is("Hold use")));
+        lookDown = add(new BoolSetting("Look down", "While enabled: look straight down before throwing, then back up.",
+                true).visibleWhen(() -> activation.is("While enabled")));
+        turnSpeed = add(new RangeSetting("Turn speed", "How fast to look down and back up, in degrees per second. It "
+                + "starts fast and slows down at the end.", 25, 900, 5, 3000, 5).unit("°/s").logScale()
                 .visibleWhen(() -> activation.is("While enabled") && lookDown.get()));
-        autoSwitch = add(new BoolSetting("Switch to bottles", "With While enabled, select bottles from your hotbar and "
-                + "return to your previous slot afterwards.", true).visibleWhen(() -> activation.is("While enabled")));
+        autoSwitch = add(new BoolSetting("Switch to bottles", "While enabled: switch to your XP bottles, then back "
+                + "when it's done.", true).visibleWhen(() -> activation.is("While enabled")));
 
         group("Repair");
-        stopWhenRepaired = add(new BoolSetting("Stop when repaired", "Stop throwing once the XP in the air and on the ground "
-                + "covers what your mending gear still needs. With Hold use, holding right-click longer throws nothing more.", true));
+        stopWhenRepaired = add(new BoolSetting("Stop when repaired", "Stop once the XP you've already thrown is "
+                + "enough to repair everything.", true));
         extraBottles = add(new NumberSetting("Extra bottles", "Throw this many more bottles than the estimate (each gives "
                 + "3-11 XP, 7 on average).", 0, 0, 8, 1).visibleWhen(stopWhenRepaired::get));
 
         group("Clicking");
-        cpsRange = add(new RangeSetting("CPS", "Click speed range in clicks per second. The speed wanders between both ends. "
-                + "Drag either end to change them.", 9, 13, 1, 20, 0.5).legacy("min_cps", "max_cps"));
+        cpsRange = add(new RangeSetting("CPS", "How many times to click per second. The speed moves around between "
+                + "both ends.", 9, 13, 1, 20, 0.5).legacy("min_cps", "max_cps"));
         jitter = add(new NumberSetting("Jitter", "Random variation added to each gap between clicks, as a standard "
                 + "deviation.", 16, 0, 60, 1).unit("ms"));
         drift = add(new NumberSetting("Speed change", "How often the click speed picks a new target to drift toward.", 0.9, 0.2, 3, 0.1)

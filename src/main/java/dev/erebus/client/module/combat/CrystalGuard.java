@@ -162,36 +162,43 @@ public final class CrystalGuard extends Module {
     private net.minecraft.client.player.LocalPlayer seenPlayer;
 
     public CrystalGuard() {
-        super("Anti Crystal", "Protects you from nearby enemy crystal blasts. It places obsidian where it blocks the most damage, or raises a shield toward the blast when blocks cannot keep you safe.", Category.COMBAT);
+        super("Anti Crystal", "Protects you from enemy crystals by placing obsidian in the way, or by raising your "
+                + "shield when blocks aren't enough.", Category.COMBAT);
         group("General");
-        respond = add(new ModeSetting("Respond with", "Auto: use obsidian when it can protect you, otherwise use a shield. Or allow only one response.",
+        respond = add(new ModeSetting("Respond with", "Auto: obsidian if it can protect you, otherwise your shield. "
+                + "You can also pick just one of them.",
                 "Auto", "Auto", "Obsidian", "Shield"));
-        dangerDamage = add(new NumberSetting("Danger damage", "Minimum crystal blast damage to you (after armor) that triggers a defense. Lethal blasts always count.", 8, 1, 36, 0.5));
+        dangerDamage = add(new NumberSetting("Danger damage", "How much damage a crystal has to deal before it "
+                + "protects you. Crystals that could kill you always count.", 8, 1, 36, 0.5));
         targetRange = add(new NumberSetting("Opponent range", "Only count opponents within this distance, in blocks.", 10, 4, 16, 0.5));
         enemyReach = add(new NumberSetting("Opponent reach", "How far from their eyes an opponent can place or hit a crystal, in blocks.", 5, 3, 6.5, 0.1));
-        assumeObsidian = add(new BoolSetting("Assume obsidian", "Also count spots where the opponent would need to place obsidian first. Off: only existing obsidian, bedrock, and standing crystals.", true));
-        onlyArmed = add(new BoolSetting("Only armed opponents",
-                "Only count opponents holding end crystals or obsidian for "
-                + "spots without a standing crystal. Standing crystals always count.", true).defaultFlipped(3));
-        takeOver = add(new BoolSetting("Take over when lethal",
-                "Take control from other modules when a standing crystal could "
-                + "kill you and you hold no totem. Off: wait for them to finish.", true));
+        assumeObsidian = add(new BoolSetting("Assume obsidian", "Also protect you from spots where your opponent "
+                + "would have to place obsidian first.", true));
+        onlyArmed = add(new BoolSetting("Only armed opponents", "Ignore opponents who aren't holding crystals or "
+                + "obsidian. Crystals that are already placed always count.", true).defaultFlipped(3));
+        takeOver = add(new BoolSetting("Take over when lethal", "Take over from other modules when a placed crystal "
+                + "could kill you and you're not holding a totem.", true));
         ignoreNames = add(new TextSetting("Ignore names", "Player names that never count as a threat, separated by commas.", "", 256).personal());
 
         group("Obsidian");
-        stillTime = add(new NumberSetting("Still time", "Only place obsidian after standing still on the ground for this many ticks. Blocks placed while moving protect where you were.", 4, 0, 20, 1));
+        stillTime = add(new NumberSetting("Still time", "Only place obsidian after you've stood still for this many "
+                + "ticks.", 4, 0, 20, 1));
         maxBlocks = add(new NumberSetting("Max blocks", "Maximum obsidian placed for one danger at one spot. Moving on resets the limit.", 6, 1, 12, 1));
         placeDelay = add(new NumberSetting("Place delay", "Ticks between blocks.", 1, 0, 10, 1));
         randomExtra = add(new NumberSetting("Random extra", "Maximum random extra ticks added to each placement delay.", 1, 0, 5, 1));
 
         group("Shield");
-        shieldWhen = add(new ModeSetting("Shield for", "Placed crystal: only a standing crystal. Lethal: also lethal spots that obsidian cannot fix. Any danger: every dangerous spot that obsidian cannot fix.",
+        shieldWhen = add(new ModeSetting("Shield for", "Placed crystal: only for crystals that are already there. "
+                + "Lethal: also for spots that could kill you. Any danger: for every dangerous spot. Obsidian is "
+                + "always tried first.",
                 "Lethal", "Placed crystal", "Lethal", "Any danger"));
-        faceDanger = add(new BoolSetting("Face danger", "Turn toward the blast so the shield blocks it. Shields only block attacks within 90 degrees of where you face.", true));
+        faceDanger = add(new BoolSetting("Face danger", "Turn to the blast, since shields only block what's in front "
+                + "of you.", true));
         releaseDelay = add(new NumberSetting("Release delay", "Ticks to keep the shield raised after the danger passes.", 10, 0, 60, 1));
 
         group("Input");
-        turnSpeed = add(new RangeSetting("Turn speed", "Camera turn speed in degrees per second. Starts at the high end and eases to the low end as it lines up.", 25, 900, 5, 3000, 5).unit("°/s").logScale().legacyNumber());
+        turnSpeed = add(new RangeSetting("Turn speed", "How fast the camera turns, in degrees per second. It starts "
+                + "fast and slows down as it lines up.", 25, 900, 5, 3000, 5).unit("°/s").logScale().legacyNumber());
         settleTicks = add(new NumberSetting("Settle time", "Ticks the camera must be steady before clicking, so the server receives the view first.", 1, 0, 5, 1));
         swapDelay = add(new NumberSetting("Swap delay", "Ticks between selecting the obsidian slot and clicking.", 1, 0, 5, 1));
         swapBack = add(new BoolSetting("Swap back", "Return to your previous slot afterward.", true));

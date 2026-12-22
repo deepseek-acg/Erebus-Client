@@ -75,23 +75,23 @@ public final class LegacyHeal extends LegacyModule {
     /** The view before the look down, and where it goes meanwhile. */
     private float startYaw, startPitch, aimYaw, aimPitch;
     private boolean turned, using, started;
-    /** Whether it holds the hands only for Sword Block to lower the sword. */
+    /** Whether it holds the hands only for Auto Block to lower the sword. */
     private boolean lowering;
     /** Your attack press that the meal swallowed: sent on the next tick. */
     private boolean owed;
     private String why;
 
     public LegacyHeal() {
-        super("Heal", "Heals with golden heads, splash potions, golden apples and drinkable potions from your hotbar when "
-                + "there is a gap in the fight. Attacking or switching slots stops it.");
+        super("Auto Heal", "Heals you with golden heads, golden apples and potions when there's a gap in the fight. "
+                + "Attacking or switching slots cancels it.");
         instance = this;
         health = add(new NumberSetting("Health", "Heal at or below this health in half hearts (20 is full).", 12, 1, 39, 1));
         emergency = add(new NumberSetting("Emergency", "At or below this health in half hearts, heal without waiting for a "
                 + "gap. 0 always waits.", 6, 0, 39, 1));
         throwRoom = add(new NumberSetting("Room to throw", "How far the nearest opponent must be before throwing a splash "
                 + "potion.", 3.5, 0, 16, 0.5).unit(" blocks"));
-        eatRoom = add(new NumberSetting("Room to eat", "How far the nearest opponent must be before eating or drinking, "
-                + "which takes 1.6 seconds and slows you down.", 6, 0, 32, 0.5).unit(" blocks"));
+        eatRoom = add(new NumberSetting("Room to eat", "How far away opponents have to be before you eat or drink, "
+                + "since it takes 1.6 seconds and slows you down.", 6, 0, 32, 0.5).unit(" blocks"));
         group("Items");
         heads = add(new BoolSetting("Golden heads", "Use player heads named Golden Head. They work with one click, so they "
                 + "don't need a gap.", true));
@@ -101,6 +101,11 @@ public final class LegacyHeal extends LegacyModule {
         enchanted = add(new BoolSetting("Enchanted apples", "Also eat enchanted golden apples.", false)
                 .visibleWhen(apples::get));
         drinks = add(new BoolSetting("Drinkable potions", "Drink potions of healing or regeneration.", true));
+    }
+
+    @Override
+    public String[] formerNames() {
+        return new String[]{"Heal"};
     }
 
     /** Whether healing is this module's job right now, so Auto Pot leaves it alone. */
@@ -216,7 +221,7 @@ public final class LegacyHeal extends LegacyModule {
             return;
         }
         if (!InputLock.tryClaim(this)) return;
-        if (blocking) { // Sword Block lowers it once the hands are taken, and lets go of the use key: start after that
+        if (blocking) { // Auto Block lowers it once the hands are taken, and lets go of the use key: start after that
             lowering = true;
             return;
         }

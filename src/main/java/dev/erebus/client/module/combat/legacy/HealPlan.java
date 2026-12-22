@@ -1,6 +1,6 @@
 package dev.erebus.client.module.combat.legacy;
 
-/** Which healing Heal uses and when there is room for it, free of game state so it can be tested. */
+/** Which healing Auto Heal uses and when there is room for it, free of game state so it can be tested. */
 public final class HealPlan {
     /** What to heal with, quickest first. */
     public enum Way { NONE, HEAD, SPLASH, APPLE, DRINK }

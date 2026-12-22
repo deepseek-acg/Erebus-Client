@@ -114,45 +114,45 @@ public final class ElytraFly extends Module {
     private boolean wornDown;
 
     public ElytraFly() {
-        super("Elytra Fly", "Flies your elytra to a goal, along a path or over an area marked on the map, using fireworks "
-                + "from your hotbar to hold speed and height. Plan the route on the map (M), then start the flight.",
+        super("Elytra Fly", "Flies your elytra for you to a goal, along a path or over an area you marked on the map "
+                + "(M). Uses the fireworks in your hotbar.",
                 Category.MOVEMENT);
 
         group("Flight plan");
-        mode = add(new ModeSetting("Fly to", "What to fly. Goal: the goal set on the map. Path: the lines drawn on the map, "
-                + "in order. Area: back and forth between the two corners marked on the map.", GOAL, GOAL, PATH, AREA));
-        lanesAlong = add(new ModeSetting("Area lanes", "Direction of the lanes over the area. East-west steps north-south, "
-                + "and vice versa. The sweep starts at the corner nearest you.", "East-west", "East-west",
+        mode = add(new ModeSetting("Fly to", "Goal: fly to the goal on the map. Path: follow the lines you drew. "
+                + "Area: sweep back and forth over the area you marked.", GOAL, GOAL, PATH, AREA));
+        lanesAlong = add(new ModeSetting("Area lanes", "Which direction to fly the lanes in when sweeping an area.",
+                "East-west", "East-west",
                 "North-south").visibleWhen(() -> mode.is(AREA)));
-        laneSpacing = add(new NumberSetting("Lane spacing", "Distance between lanes. Wider covers ground faster with more "
-                + "gaps. 8 or less is a proper search.", 32, 4, 128, 4).unit(" blocks")
+        laneSpacing = add(new NumberSetting("Lane spacing", "How far apart the lanes are. Wider is faster but leaves "
+                + "gaps. Use 8 or less for a proper search.", 32, 4, 128, 4).unit(" blocks")
                 .visibleWhen(() -> mode.is(AREA)));
 
         group("How it flies");
-        clearance = add(new NumberSetting("Height above the map", "How high above the recorded ground it flies. Higher clears "
-                + "hills and trees. Lower keeps the flight close to the ground.", 24, 2, 200, 2).unit(" blocks"));
-        followTerrain = add(new BoolSetting("Over the hills", "Raise the flight over ground that rises ahead, as far as "
-                + "loaded chunks show, so a hill doesn't end the trip.", true));
-        lookahead = add(new NumberSetting("Look ahead", "How far along the route it aims instead of the next point. Higher "
-                + "rounds corners smoothly. Lower hugs the line.", 24, 2, 128, 2).unit(" blocks"));
+        clearance = add(new NumberSetting("Height above the map", "How high to fly above the ground on the map. Go "
+                + "higher to clear hills and trees.", 24, 2, 200, 2).unit(" blocks"));
+        followTerrain = add(new BoolSetting("Over the hills", "Fly higher when the ground ahead rises, so you don't "
+                + "crash into a hill.", true));
+        lookahead = add(new NumberSetting("Look ahead", "How far ahead on the route to aim. Higher values take "
+                + "corners more smoothly, lower values stick to the line.", 24, 2, 128, 2).unit(" blocks"));
         arriveWithin = add(new NumberSetting("Arrive within", "Distance from the end that counts as arrived.", 6, 1, 64, 1)
                 .unit(" blocks"));
-        repeat = add(new BoolSetting("Go round again", "Restart the route when it ends: the area is swept again from the "
-                + "first lane, or the path is flown again from its first point.", false).visibleWhen(() -> !mode.is(GOAL)));
+        repeat = add(new BoolSetting("Go round again",
+                "Start the route again when you reach the end.", false).visibleWhen(() -> !mode.is(GOAL)));
         landAtEnd = add(new BoolSetting("Land at the end", "Come down and land where the route ends instead of stopping in "
                 + "the air.", true));
-        takeOff = add(new BoolSetting("Take off for me", "Jump twice, once on the ground and once in the air, to start "
-                + "gliding. Off: waits until you start gliding yourself.", true));
-        glideTrim = add(new NumberSetting("Glide trim", "Pitch offset on top of the aim. Positive noses down for speed. "
-                + "Negative noses up for height.", 0, -10, 10, 1).unit("°"));
+        takeOff = add(new BoolSetting("Take off for me", "Jumps twice to start gliding for you. Turning this off "
+                + "waits until you do it yourself.", true));
+        glideTrim = add(new NumberSetting("Glide trim", "Tilts your aim while gliding. Positive goes down for more "
+                + "speed, negative goes up for more height.", 0, -10, 10, 1).unit("°"));
         maxPitch = add(new NumberSetting("Max pitch", "Steepest nose angle it will use, up or down.", 40, 10, 80, 5)
                 .unit("°"));
 
         group("Rockets");
-        rockets = add(new BoolSetting("Use fireworks", "Use firework rockets from your hotbar to keep speed up and climb. "
-                + "Off: pure gliding, which always loses height.", true));
-        rocketBelow = add(new NumberSetting("Rocket under", "Fire a rocket when your speed falls below this. A level glide "
-                + "holds near 30 m/s but keeps sinking. A rocket restores speed to about 33 m/s.", 22, 5, 40, 1).unit(" m/s")
+        rockets = add(new BoolSetting("Use fireworks", "Use fireworks from your hotbar to keep up your speed and "
+                + "climb. Without them you'll always lose height.", true));
+        rocketBelow = add(new NumberSetting("Rocket under", "Use a rocket when you get slower than this. Gliding "
+                + "holds about 30 m/s.", 22, 5, 40, 1).unit(" m/s")
                 .visibleWhen(rockets::get));
         rocketClimb = add(new BoolSetting("Rocket to climb", "Also fire while the route still has height to gain, even if "
                 + "your speed is fine.", true).visibleWhen(rockets::get));
@@ -160,17 +160,17 @@ public final class ElytraFly extends Module {
                 + "the boosts don't stack.", 10, 2, 100, 1).unit(" ticks").visibleWhen(rockets::get));
 
         group("Camera");
-        turnSpeed = add(new RangeSetting("Turn speed", "Speed of the camera turn, in degrees per second. Starts at the high "
-                + "end and eases to the low end. Lower feels more manual. Higher feels sharper.", 50, 480, 5, 3000, 5)
+        turnSpeed = add(new RangeSetting("Turn speed", "How fast the camera turns, in degrees per second. Lower looks "
+                + "more natural, higher is sharper.", 50, 480, 5, 3000, 5)
                 .unit("°/s").logScale().legacyNumber());
-        smoothing = add(new NumberSetting("Smoothing", "How quickly the view settles onto its target direction. Lower "
-                + "glides in. Higher follows the route closely.", 12, 2, 30, 1));
+        smoothing = add(new NumberSetting("Smoothing", "How quickly your view follows the route. Lower is smoother, "
+                + "higher sticks closer to it.", 12, 2, 30, 1));
         curve = add(new NumberSetting("Curve", "How far a turn bows sideways before settling onto the line.",
                 0.08, 0, 0.4, 0.02));
 
         group("You're in charge");
-        stopOnMouse = add(new BoolSetting("Moving the mouse takes over", "A mouse flick of your own stops the flight and "
-                + "returns the camera. Off: the flight continues through your mouse movement.", true));
+        stopOnMouse = add(new BoolSetting("Moving the mouse takes over", "Flick your mouse to stop the flight and "
+                + "take over.", true));
 
         addVisuals("Draws the planned route and its current aim point in the world.");
     }

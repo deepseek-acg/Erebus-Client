@@ -210,9 +210,8 @@ public final class AutoPot extends Module {
     private String why;
 
     public AutoPot() {
-        super("Auto Pot", "Throws splash potions at your feet to heal and refresh buffs. On modern servers it does nothing "
-                + "while a player is attacking you. On 1.8 it keeps potting under pressure. Restores your view and slot, and "
-                + "can restock potions from your inventory.", Category.COMBAT);
+        super("Auto Pot", "Throws splash potions at your feet to heal you and keep your buffs up. Can also refill "
+                + "your hotbar from your inventory.", Category.COMBAT);
 
         group("Healing");
         heal = add(new BoolSetting("Heal", "Throw Instant Health potions when health drops to the threshold.", true));
@@ -229,8 +228,8 @@ public final class AutoPot extends Module {
                 .visibleWhen(heal::get));
         healChance = add(new NumberSetting("Heal chance", "Chance to heal each time it is needed. Missed rolls retry after Recheck.",
                 100, 1, 100, 1).unit("%").visibleWhen(heal::get));
-        takeOver = add(new NumberSetting("Take over below", "Health at or below which it takes over other modules' hands "
-                + "(never Auto Totem). 0 always waits.",
+        takeOver = add(new NumberSetting("Take over below", "Take over from other modules when your health is this "
+                + "low. Never interrupts Auto Totem. 0 always waits.",
                 6, 0, 20, 1).visibleWhen(heal::get));
 
         group("Buffs");
@@ -254,8 +253,9 @@ public final class AutoPot extends Module {
                 100, 1, 100, 1).unit("%").visibleWhen(buffs::get));
         buffsTogether = add(new BoolSetting("Buffs together", "Also throw buffs due within 15 seconds in the same look down.",
                 true).visibleWhen(buffs::get));
-        withHits = add(new BoolSetting("Time with your hits", "Refresh running buffs just after your next hit while your "
-                + "weapon recharges. Expired buffs go immediately.", true).visibleWhen(() -> !LegacyMode.active()));
+        withHits = add(new BoolSetting("Time with your hits", "Refresh your buffs right after a hit while your weapon "
+                + "recharges. Buffs that ran out are thrown right away.",
+                true).visibleWhen(() -> !LegacyMode.active()));
         onlyNearPlayers = add(new BoolSetting("Only near players", "Only refresh buffs while another player is nearby. "
                 + "Healing is unaffected.", false).visibleWhen(buffs::get));
         playerRange = add(new NumberSetting("Player range", "Player detection distance in blocks.", 16, 4, 64, 1)
@@ -281,8 +281,8 @@ public final class AutoPot extends Module {
                 .unit(" ms").formerDefault(1, 60, 140));
         returnPause = add(new RangeSetting("Return pause", "Delay after the last throw before looking back, in milliseconds.",
                 0, 50, 0, 800, 5).unit(" ms").formerDefault(1, 40, 120));
-        sneakOverBlocks = add(new BoolSetting("Sneak over usable blocks", "Hold sneak when looking at a usable block so the "
-                + "potion is thrown instead of using the block.", true));
+        sneakOverBlocks = add(new BoolSetting("Sneak over usable blocks", "Sneak when you're looking at something "
+                + "like a chest, so you throw the potion instead of opening it.", true));
 
         group("Camera");
         pitch = add(new NumberSetting("Look down", "Pitch to look down to in degrees (90 is straight down).", 89, 60, 90, 0.5)
@@ -304,8 +304,8 @@ public final class AutoPot extends Module {
         swapBack = add(new BoolSetting("Swap back", "Return to your previous hotbar slot afterwards.", true));
 
         group("Refill");
-        refill = add(new ModeSetting("Refill", "When needed: restock a due potion from the inventory. Keep stocked: also "
-                + "keep common potions stocked. Off: use only what is in the hotbar.", "When needed",
+        refill = add(new ModeSetting("Refill", "When needed: take a potion from your inventory when you need it. Keep "
+                + "stocked: keep your hotbar full. Off: only use what's in your hotbar.", "When needed",
                 "When needed", "Keep stocked", "Off"));
         refillSlot = add(new NumberSetting("Refill slot", "Hotbar slot (1-9) to restock into. 0 uses only empty slots.",
                 0, 0, 9, 1)
@@ -678,7 +678,7 @@ public final class AutoPot extends Module {
 
     /** Whether healing is due: on, below the (jittered) threshold, and the last potion has landed and shown. */
     private boolean healNeeded() {
-        if (!heal.get() || LegacyHeal.handles()) return false; // Heal picks the moment on the 1.8 side
+        if (!heal.get() || LegacyHeal.handles()) return false; // Auto Heal picks the moment on the 1.8 side
         if (rolledHealth < 0) rolledHealth = health.get() + ThreadLocalRandom.current().nextGaussian() * healthJitter.get();
         double threshold = Math.max(1, Math.min(health.max, rolledHealth));
         if (hp() > threshold) return false;

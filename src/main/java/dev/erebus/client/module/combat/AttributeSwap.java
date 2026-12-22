@@ -62,13 +62,18 @@ public final class AttributeSwap extends Module {
     private String why;
 
     public AttributeSwap() {
-        super("Attribute Swap", "While its key is held, your next attack clicks with a Lunge spear instead of your weapon, "
-                + "then swaps back. Holding the key alone does nothing.", Category.COMBAT);
+        super("Lunge Swap", "While you hold the key, your next hit uses a Lunge spear from your hotbar and then "
+                + "swaps back to your weapon.", Category.COMBAT);
         group("Swap");
         holdKey = add(new KeybindSetting("Only while holding", "Only swap while this key is held. The module's own keybind "
                 + "still toggles it.", KeybindSetting.NONE));
         backAfter = add(new NumberSetting("Swap back after", "Ticks after the jab before returning to your previous slot.",
                 1, 1, 10, 1).unit(" ticks"));
+    }
+
+    @Override
+    public String[] formerNames() {
+        return new String[]{"Attribute Swap"};
     }
 
     @Override

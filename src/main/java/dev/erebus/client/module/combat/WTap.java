@@ -74,7 +74,7 @@ public final class WTap extends Module {
     private int restoreTicks;
 
     public WTap() {
-        super("W Tap", "Taps W after your hit to reset sprint, so your next hit gets sprint knockback.",
+        super("W Tap", "Resets your sprint after a hit, so your next one deals more knockback.",
                 Category.COMBAT);
         group("Timing");
         tapChance = add(new NumberSetting("Tap chance", "Chance to tap on a hit.", 60, 0, 100, 5).unit("%"));
@@ -124,7 +124,7 @@ public final class WTap extends Module {
 
     @Override
     public String modernOnly() {
-        return "Combo does this on the 1.8 side.";
+        return "Sprint Reset does this on the 1.8 side.";
     }
 
     @Override

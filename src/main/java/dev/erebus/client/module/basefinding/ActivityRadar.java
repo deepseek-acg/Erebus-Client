@@ -150,20 +150,20 @@ public final class ActivityRadar extends Module {
     private static ActivityRadar instance;
 
     public ActivityRadar() {
-        super("Activity Radar", "Reveals nearby activity through blocks, from running machines and opening chests to blocks broken or "
-                + "placed. Also gives bearings to withers, dragon deaths and End portals across the dimension, and alerts you when "
-                + "someone is working nearby.", Category.BASEFINDING);
+        super("Activity Radar", "Shows you what's going on around you through walls, like running machines, opening "
+                + "chests and blocks being broken or placed. Also points you towards withers, dragon deaths and End "
+                + "portals anywhere in the dimension.", Category.BASEFINDING);
         group("Listen for");
         machines = add(new BoolSetting("Machines", "Dispensers, droppers, pistons, crafters, spawners and note blocks within 64 blocks.", true));
-        redstone = add(new BoolSetting("Redstone", "Any redstone change in loaded chunks, including rails, repeaters, comparators, "
-                + "lamps, observers, hoppers and redstone wire.", true));
-        people = add(new BoolSetting("People", "Chests, barrels and shulkers opening, doors, trapdoors and gates, levers, buttons "
-                + "and workstations, and blocks being broken.", true));
-        building = add(new BoolSetting("Building", "Player-placed blocks that do not generate naturally, such as planks, glass, "
-                + "obsidian and building stone.", true));
+        redstone = add(new BoolSetting("Redstone", "Any redstone that changes near you, like rails, repeaters, lamps, "
+                + "observers and hoppers.", true));
+        people = add(new BoolSetting("People", "Opened chests, barrels and shulkers, used doors, levers, buttons and "
+                + "workstations, and blocks being broken.", true));
+        building = add(new BoolSetting("Building", "Blocks placed by players that don't generate naturally, like "
+                + "planks, glass and obsidian.", true));
         minecarts = add(new BoolSetting("Minecarts", "Empty minecarts that start moving.", true));
-        globals = add(new BoolSetting("Global events", "Withers, dragon deaths and End portals anywhere in the dimension. A repeated "
-                + "event, such as a wither farm, is located where its bearings cross.", true));
+        globals = add(new BoolSetting("Global events", "Withers, dragon deaths and End portals anywhere in the "
+                + "dimension. If something keeps repeating, like a wither farm, it works out where it is.", true));
         ignoreNear = add(new NumberSetting("Ignore near you", "Skip your own activity within this many blocks.", 6, 0, 32, 1)
                 .unit(" blocks"));
         memory = add(new NumberSetting("Remember", "How long activity stays visible.", 90, 10, 600, 10).unit(" s"));

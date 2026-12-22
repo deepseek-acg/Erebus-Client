@@ -1,6 +1,6 @@
 package dev.erebus.client.module.combat.legacy;
 
-/** How long Combo's tap lasts, free of game state so it can be tested. */
+/** How long Sprint Reset's tap lasts, free of game state so it can be tested. */
 public final class ComboPlan {
     /** Ticks before the next hit counts that the forward key has to be down again, so the sprint is back for it. */
     private static final int SPRINT_LEAD = 2;

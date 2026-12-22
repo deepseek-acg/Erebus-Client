@@ -11,8 +11,8 @@ import net.minecraft.world.entity.player.Player;
 
 /**
  * Who a click may be for: the target settings of the side's own clicking module, Trigger Bot on the modern side and
- * Clicker on the legacy one. The modules that share these rules (Aim Lock, Auto P-Crit, Rod and others) ask the side
- * that is open ({@link #current()}), so a rule is never set on a page the open side doesn't show.
+ * Left Clicker on the legacy one. The modules that share these rules (Aim Lock, Auto P-Crit, Auto Rod and others) ask
+ * the side that is open ({@link #current()}), so a rule is never set on a page the open side doesn't show.
  */
 final class TargetFilter {
     private static final Minecraft mc = Minecraft.getInstance();
@@ -29,9 +29,8 @@ final class TargetFilter {
     TargetFilter(boolean legacySide) {
         mobs = new BoolSetting("Target mobs", "Also target hostile mobs.", false);
         friends = new TextSetting("Friends", "Player names to never click for, separated by commas.", "", 256).personal();
-        ignoreTeam = new BoolSetting("Ignore teammates", "Skip teammates, as recognized under Teams on "
-                + "the Client page: a shared leather dye, a matching trimmed set or a scoreboard team. Name colors are "
-                + "ignored because servers often color names by rank.", true);
+        ignoreTeam = new BoolSetting("Ignore teammates", "Skip your teammates. You can choose how teams are "
+                + "recognized under Teams on the Client page.", true);
         ignoreInvisible = new BoolSetting("Ignore invisible", "Skip invisible players.", false);
         ignoreBots = new BoolSetting("Ignore bots", "Skip players not shown in the tab list, such as NPCs and bots.", true);
         ignoreCreative = new BoolSetting("Ignore creative", "Skip players in creative mode.", true);
