@@ -172,7 +172,7 @@ public final class Ui {
     }
 
     /** Width of {@code s} drawn with {@code extra} units of space after every character but the last. */
-    private int widthSpaced(String s, int extra) {
+    public int widthSpaced(String s, int extra) {
         int w = 0;
         for (int i = 0; i < s.length(); i++) {
             w += Text.width(String.valueOf(s.charAt(i)), false);
@@ -194,6 +194,17 @@ public final class Ui {
             cx += Text.width(ch, false) + extra;
         }
         return cx - x - (s.isEmpty() ? 0 : extra);
+    }
+
+    /**
+     * {@link #textSpaced} within {@code room}: a label too wide for it is drawn without the extra space, and cut off
+     * only if that doesn't fit either.
+     */
+    public int textSpacedIn(String s, int x, int y, int color, int extra, int room) {
+        if (widthSpaced(s, extra) <= room) return textSpaced(s, x, y, color, extra);
+        String shown = ellipsize(s, Math.max(0, room));
+        text(shown, x, y, color);
+        return width(shown);
     }
 
     /** Draws text with each character colored along a gradient; kerning is kept by measuring prefixes. */

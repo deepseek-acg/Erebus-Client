@@ -24,8 +24,8 @@ import java.util.Optional;
 
 /**
  * Lets {@link Velocity} take its share off the player's knockback, then passes on what was applied: a hit's to
- * {@link AutoPCrit}, Jump Reset, Velocity, Auto MLG, Block Clutch and Anti Void, an explosion's push to Auto MLG, Block
- * Clutch and Anti Void. The player's damage goes to Auto MLG, Block Clutch and Velocity, which tell a hit's knockback
+ * {@link AutoPCrit}, Velocity, Auto MLG, Block Clutch and Anti Void, an explosion's push to Auto MLG, Block Clutch and
+ * Anti Void. The player's damage goes to Auto MLG, Block Clutch and Velocity, which tell a hit's knockback
  * from the motion the server also sends after fall damage, and to Crystal Aura, which remembers a target whose Thorns
  * hurt the player.
  */
@@ -54,7 +54,6 @@ public abstract class KnockbackMixin {
         if (e == mc.player && !Velocity.dropped()) {
             Vec3 motion = mc.player.getDeltaMovement(); // what was applied, which Velocity may have made less
             AutoPCrit.knockedUp(motion);
-            dev.erebus.client.module.combat.JumpReset.knocked(motion);
             Velocity.knocked(motion);
             dev.erebus.client.module.movement.AutoClutch.motion(motion);
             dev.erebus.client.module.movement.BlockClutch.moved();

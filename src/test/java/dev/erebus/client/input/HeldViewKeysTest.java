@@ -2,6 +2,7 @@ package dev.erebus.client.input;
 
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -66,5 +67,19 @@ class HeldViewKeysTest {
                 }
             }
         }
+    }
+
+    /** A heading lasts for the tick it was asked for: the keys are read once the tick count has gone up by one. */
+    @Test
+    void aHeadingLastsOneTick() {
+        HeldViewKeys.headingOver();
+        assertFalse(HeldViewKeys.fresh(0));
+        HeldViewKeys.headingAt = 100;
+        assertTrue(HeldViewKeys.fresh(100));
+        assertTrue(HeldViewKeys.fresh(101));
+        assertFalse(HeldViewKeys.fresh(102));
+        assertFalse(HeldViewKeys.fresh(0), "a respawn starts the count again");
+        HeldViewKeys.headingOver();
+        assertFalse(HeldViewKeys.fresh(100));
     }
 }

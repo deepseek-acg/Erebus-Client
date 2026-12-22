@@ -13,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class MenuStateTest {
     @BeforeEach
     void empty() {
-        MenuState.load(new JsonObject());
+        MenuState.load(new JsonObject(), n -> n);
     }
 
     @Test
@@ -25,11 +25,11 @@ class MenuStateTest {
         MenuState.spot("combat", 40, 60);
         JsonObject saved = MenuState.save();
 
-        MenuState.load(new JsonObject());
+        MenuState.load(new JsonObject(), n -> n);
         assertFalse(MenuState.favorite("Crystal Aura"));
         assertFalse(MenuState.moved());
 
-        MenuState.load(saved);
+        MenuState.load(saved, n -> n);
         assertTrue(MenuState.favorite("Crystal Aura"));
         assertFalse(MenuState.favorite("Auto Totem"));
         assertTrue(MenuState.folded("combat:Defense"));
@@ -41,9 +41,17 @@ class MenuStateTest {
     @Test
     void aBrokenFileIsReadAsFarAsItGoes() {
         MenuState.load(JsonParser.parseString("{\"favorites\":[\"Blink\",{}],\"folded\":3,"
-                + "\"panels\":{\"a\":{\"x\":\"no\",\"y\":1},\"b\":[],\"c\":{\"x\":5,\"y\":6}}}").getAsJsonObject());
+                + "\"panels\":{\"a\":{\"x\":\"no\",\"y\":1},\"b\":[],\"c\":{\"x\":5,\"y\":6}}}").getAsJsonObject(), n -> n);
         assertTrue(MenuState.favorite("Blink"));
         assertNull(MenuState.spot("a"));
         assertEquals(new MenuState.Spot(5, 6), MenuState.spot("c"));
+    }
+
+    @Test
+    void aStarredModuleFollowsItsRename() {
+        JsonObject o = JsonParser.parseString("{\"favorites\":[\"Jump Reset\",\"Velocity\"]}").getAsJsonObject();
+        MenuState.load(o, n -> n.equals("Jump Reset") ? "Velocity" : n);
+        assertTrue(MenuState.favorite("Velocity"));
+        assertFalse(MenuState.favorite("Jump Reset"));
     }
 }

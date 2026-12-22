@@ -26,15 +26,14 @@ import java.util.concurrent.ThreadLocalRandom;
  * tick a hit's knockback arrives, facing the opponent, cancels about half of its 0.4. The game handles the knockback
  * before the tick, so a jump pressed then goes out on that very tick. In a 1.8 combo the next hit often catches you off
  * the ground, where no jump is possible: with Jump when you land on, the jump comes on the tick you touch down instead,
- * which stops the slide back and closes the gap again. It only jumps while you sprint into the hit, as any other jump
- * sends you further, and leaves the jump to Jump Reset while that module is on.
+ * which stops the slide back and closes the gap again. Any other jump only lifts you, so you fly further (measured
+ * standing still: 2.13 blocks instead of 1.99), so by default it only jumps while you sprint into the hit. This was a
+ * module of its own, Jump Reset, whose saved settings load here ({@code CombatRules.mergeJumpReset}).
  *
  * <p><b>Packet</b> applies only a share of the knockback the server sends (see {@link #knock} and {@link #blast}). The
  * server knows how far a hit should have moved you, so it is offered only once the packet modules are unlocked.
  */
 public final class Velocity extends Module {
-    /** The weakest push that counts as a hit's knockback (blocks a tick). */
-    private static final double WEAKEST = 0.15;
     /** How long a jump waits for you to land: a hit's own arc takes about ten ticks. */
     private static final int LAND_WITHIN = 12;
 
@@ -53,6 +52,9 @@ public final class Velocity extends Module {
     private final NumberSetting chance;
     private final RangeSetting delay;
     private final BoolSetting landing;
+    private final BoolSetting playersOnly;
+    private final BoolSetting onlyWhenHelps;
+    private final NumberSetting minKnockback;
 
     private Vec3 knock = Vec3.ZERO;
     /** Ticks until the jump, or -1 for none; ticks left to wait for the ground; whether the key is down for a jump. */
@@ -71,10 +73,11 @@ public final class Velocity extends Module {
     private boolean dropped;
 
     public Velocity() {
-        super("Velocity", "Reduces the knockback you take when you get hit.", Category.COMBAT);
+        super("Velocity", "Reduces the knockback you take when you get hit. Jumps as the hit lands, which works while "
+                + "you sprint at your opponent.", Category.COMBAT);
         instance = this;
-        mode = add(new ModeSetting("Mode", "How to take less knockback. Jump reset: jump as you get hit, which works "
-                + "while you sprint at your opponent.", JUMP, JUMP, PACKET).lock(PACKET, () -> unlocked));
+        mode = add(new ModeSetting("Mode", "How to take less knockback. Jump reset jumps as you get hit. Packet takes "
+                + "it off the knockback itself.", JUMP, JUMP, PACKET).lock(PACKET, () -> unlocked));
         horizontal = add(new NumberSetting("Horizontal", "How much sideways knockback to take.", 0, 0, 100, 1).unit("%")
                 .visibleWhen(this::packet));
         vertical = add(new NumberSetting("Vertical", "How much upward knockback to take.", 0, 0, 100, 1).unit("%")
@@ -84,6 +87,12 @@ public final class Velocity extends Module {
                 3, 1).unit(" ticks").visibleWhen(() -> !packet()));
         landing = add(new BoolSetting("Jump when you land", "If the hit caught you in the air, jump on the tick you touch "
                 + "down.", true).visibleWhen(() -> !packet()));
+        playersOnly = add(new BoolSetting("Players only", "Only react to hits from players.", true)
+                .visibleWhen(() -> !packet()));
+        onlyWhenHelps = add(new BoolSetting("Only when it helps", "Only jump while you sprint at the attacker. Other "
+                + "jumps can send you even further.", true).visibleWhen(() -> !packet()));
+        minKnockback = add(new NumberSetting("Min knockback", "Ignore knockback weaker than this, in blocks per tick.",
+                0.15, 0.05, 1, 0.05).visibleWhen(() -> !packet()));
         hitsOnly = add(new BoolSetting("Only from hits", "Leave other pushes alone, such as launch pads and your own mace "
                 + "bounces.", true).visibleWhen(this::packet));
         explosions = add(new BoolSetting("Explosions", "Also take less knockback from crystals, anchors and TNT. Wind "
@@ -169,7 +178,7 @@ public final class Velocity extends Module {
 
     @Override
     public String[] formerNames() {
-        return new String[]{"Knockback"};
+        return new String[]{"Knockback", "Jump Reset"};
     }
 
     @Override
@@ -197,14 +206,13 @@ public final class Velocity extends Module {
     /** Called by the knockback hook when the server sets your motion, before the tick that applies it. */
     public static void knocked(Vec3 motion) {
         Velocity m = running();
-        if (m != null && !m.packet() && motion.horizontalDistance() >= WEAKEST) m.plan(motion);
+        if (m != null && !m.packet() && motion.horizontalDistance() >= m.minKnockback.get()) m.plan(motion);
     }
 
     /** Gets a jump ready for this knockback, now or for when you land. */
     private void plan(Vec3 motion) {
         dueIn = -1;
         landWait = 0;
-        if (JumpReset.on()) return; // the modern side's own module is answering this one
         hits++;
         if (!rolls()) return;
         knock = motion;
@@ -244,13 +252,14 @@ public final class Velocity extends Module {
         jumps++;
     }
 
-    /** Whether a jump now works against the knockback: from the ground, after a player's hit, sprinting into it. */
+    /** Whether a jump now is a reset: from the ground, after the right kind of hit, and sprinting into it. */
     private boolean helps() {
         if (InputLock.heldByOther(this) || BlockClutch.holdsMovementKeys()) return false;
         if (!mc.player.onGround() || mc.player.isInWater() || mc.player.isInLava() || mc.player.onClimbable()
                 || mc.player.isPassenger() || mc.player.getAbilities().flying) return false;
-        if (!mc.player.isSprinting() || !mc.options.keyUp.isDown()) return false;
-        if (!LegacyModule.hurtByPlayerWithin(LAND_WITHIN)) return false;
+        if (playersOnly.get() && !LegacyModule.hurtByPlayerWithin(LAND_WITHIN)) return false;
+        if (!onlyWhenHelps.get()) return true;
+        if (!mc.player.isSprinting() || !mc.options.keyUp.isDown()) return false; // no sprint jump, no push back
         Vec3 look = mc.player.getViewVector(1f);
         return KnockPlan.facingInto(look.x, look.z, knock.x, knock.z);
     }

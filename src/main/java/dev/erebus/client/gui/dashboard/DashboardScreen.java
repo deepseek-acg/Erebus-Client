@@ -362,8 +362,7 @@ public final class DashboardScreen extends UiScreen {
                 int tx = x + 10;
                 if (active) tx += ui.text(">", tx, Ui.centerY(y, height), ui.theme.accent2()) + 3;
                 int room = badgeX - (badge == null ? 0 : badgeW + 6) - tx;
-                // letterspacing adds a pixel after every letter but the last: leave room for it too
-                ui.textSpaced(ui.ellipsize(label, Math.max(0, room - (label.length() - 1))), tx, Ui.centerY(y, height), lc, 1);
+                ui.textSpacedIn(label, tx, Ui.centerY(y, height), lc, 1, room);
                 if (badge != null) ui.textRight(badge, badgeX, Ui.centerY(y, height) + 1, Colors.mulAlpha(ui.theme.dim(), 0.8f));
                 return;
             }
@@ -681,9 +680,9 @@ public final class DashboardScreen extends UiScreen {
         ErebusLogo.lockup(ui.g, 14, TOP * 0.5f, 26, 11f,
                 t.accent(), t.accent2(), t.accent(), t.accent2(), ui.alpha,
                 Minecraft.getInstance().getWindow().getGuiScale() * frameScale());
-        int tagX = W - 180;
-        ui.rect(tagX, by - 6, 46, 12, Colors.withAlpha(t.accent2(), 0x1C));
-        ui.border(tagX, by - 6, 46, 12, 0, Colors.withAlpha(t.accent2(), 0x88));
+        int tagW = ui.widthSpaced("LEGACY", 1) + 12, tagX = W - 134 - tagW;
+        ui.rect(tagX, by - 6, tagW, 12, Colors.withAlpha(t.accent2(), 0x1C));
+        ui.border(tagX, by - 6, tagW, 12, 0, Colors.withAlpha(t.accent2(), 0x88));
         ui.textSpaced("LEGACY", tagX + 6, by - 4, t.accent2(), 1);
 
         // the status strip: what side this is and what is running on it
@@ -723,7 +722,8 @@ public final class DashboardScreen extends UiScreen {
             ui.rect(x, y, width, height, Colors.lerp(ui.theme.tile(), Colors.withAlpha(accent, 0x24), hv));
             ui.border(x, y, width, height, 0, Colors.lerp(ui.theme.surfaceBorder(), accent, 0.5f + hv * 0.4f));
             ui.rect(x, y, 3, height, accent);
-            ui.textSpaced(legacy ? "MODERN MODE" : "LEGACY MODE", x + 9, y + 6, ui.theme.text(), 1);
+            ui.textSpacedIn(legacy ? "MODERN MODE" : "LEGACY MODE", x + 9, y + 6, ui.theme.text(), 1,
+                    width - 15 - 9 - 4);
             ui.text(legacy ? "back to 1.9+ combat" : "1.8 combat side", x + 9, y + 17,
                     Colors.mulAlpha(ui.theme.dim(), 0.9f));
             // on the title line, clear of the subtitle that runs under it

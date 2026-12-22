@@ -8,6 +8,7 @@ import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.UnaryOperator;
 
 /**
  * How the player arranged the menus, saved in menu.json: the favorite modules, and where the dropdown menu's panels
@@ -75,12 +76,17 @@ public final class MenuState {
         return o;
     }
 
-    /** Reads what {@link #save} wrote, leaving out whatever a hand-edited file got wrong. */
-    public static void load(JsonObject o) {
+    /**
+     * Reads what {@link #save} wrote, leaving out whatever a hand-edited file got wrong. {@code current} gives the name
+     * a module goes by now, for one that was starred under an older name.
+     */
+    public static void load(JsonObject o, UnaryOperator<String> current) {
         FAVORITES.clear();
         FOLDED.clear();
         SPOTS.clear();
-        strings(o.get("favorites"), FAVORITES);
+        Set<String> starred = new LinkedHashSet<>();
+        strings(o.get("favorites"), starred);
+        for (String name : starred) FAVORITES.add(current.apply(name));
         strings(o.get("folded"), FOLDED);
         if (!(o.get("panels") instanceof JsonObject panels)) return;
         for (Map.Entry<String, JsonElement> e : panels.entrySet()) {

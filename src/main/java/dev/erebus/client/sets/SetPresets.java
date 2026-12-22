@@ -31,7 +31,7 @@ public final class SetPresets {
     }
 
     /** The melee modules every sword or axe gamemode uses. */
-    private static final List<String> MELEE = List.of("Trigger Bot", "Aim Assist", "W Tap", "Jump Reset", "Hit Select");
+    private static final List<String> MELEE = List.of("Trigger Bot", "Aim Assist", "W Tap", "Velocity", "Hit Select");
 
     private static List<String> melee(String... more) {
         List<String> l = new ArrayList<>(List.of(more));
@@ -54,7 +54,7 @@ public final class SetPresets {
                     EnumSet.of(SWORD, AXE, SHIELD, TOTEM, PEARL, GAPPLE, XP, NETHERITE, BUFF_SPLASH)),
             new Preset("mace", "Mace",
                     List.of("Auto Mace", "Auto Stun Slam", "Shield Breaker", "Auto Shield", "Wind Jump", "Auto Totem", "Aim Assist",
-                            "Hit Select", "Jump Reset"),
+                            "Hit Select", "Velocity"),
                     EnumSet.of(MACE, WIND_CHARGE, AXE, SHIELD, SWORD, TOTEM, PEARL, ELYTRA)),
             // no kit: a 1.8 fight looks like Sword by its items, and which side to be on isn't for a kit to decide
             new Preset("legacy", "1.8", List.of("Auto Clicker (1.8)", "Sprint Reset", "Auto Block", "Velocity", "Auto Rod",

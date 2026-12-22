@@ -41,6 +41,12 @@ public final class ModeSetting extends Setting<String> {
         return modes.stream().filter(m -> !locked(m)).toList();
     }
 
+    /** With one mode on offer there is nothing to pick: a control that ignores every click is not shown. */
+    @Override
+    public boolean isVisible() {
+        return super.isVisible() && modes().size() > 1;
+    }
+
     /** The mode in effect: the chosen one, or the default while that one is locked. */
     @Override
     public String get() {

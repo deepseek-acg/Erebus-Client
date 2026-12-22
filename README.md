@@ -287,13 +287,13 @@ set: turning them on is using them.
   | Set | Modules |
   | --- | --- |
   | Crystal | Crystal Aura, Anti Crystal, Auto Hit Crystal, Anchor Aura, Auto Totem, Anti D-Tap |
-  | Sword | Auto P-Crit and the melee five: Trigger Bot, Aim Assist, W Tap, Jump Reset, Hit Select |
+  | Sword | Auto P-Crit and the melee five: Trigger Bot, Aim Assist, W Tap, Velocity, Hit Select |
   | Axe | Shield Breaker and the melee five |
   | UHC | Shield Breaker, Auto P-Crit and the melee five |
   | Pot | Auto Pot and the melee five |
   | Neth Pot | Auto Pot, Auto Totem and the melee five |
   | SMP | Shield Breaker, Auto Shield, Auto Totem, Auto Pot and the melee five |
-  | Mace | Auto Mace, Auto Stun Slam, Shield Breaker, Auto Shield, Wind Jump, Auto Totem, Aim Assist, Hit Select, Jump Reset |
+  | Mace | Auto Mace, Auto Stun Slam, Shield Breaker, Auto Shield, Wind Jump, Auto Totem, Aim Assist, Hit Select, Velocity |
   | 1.8 | Auto Clicker, Sprint Reset, Auto Block, Velocity, Auto Rod, Auto Heal, Aim Assist (for the 1.8 side; no kit picks it by itself) |
 - **Your own sets.** **New set from modules on** starts one with the modules on right now (and the kit items those
   modules use); **New empty set** starts blank. Name a set in its **Name** field (up to 32 characters, each name
@@ -516,7 +516,6 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 | Wind Jump | Combat | Jumps right before your wind charge goes off, which launches you much higher. Throw it at your feet while you're on the ground. |
 | Trigger Bot | Combat | Attacks for you whenever your crosshair is on an opponent. |
 | W Tap | Combat | Resets your sprint after a hit, so your next one deals more knockback. |
-| Jump Reset | Combat | Jumps when you get hit to reduce your knockback. Works while you sprint at your opponent. |
 | Shield Breaker | Combat | Disables your opponent's shield with an axe from your hotbar, then swaps back. |
 | Auto Shield | Combat | Raises your shield when someone is about to mace you or dive at you with an elytra, and turns you to face them. |
 | Hit Select | Combat | Holds back clicks that wouldn't do anything, so you only hit when it counts. Can also let your opponent hit first. |
@@ -533,7 +532,7 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 | Auto Clicker (1.8) | Combat | 1.8 side, where it is listed as plain Auto Clicker. Clicks for you in 1.8 fights, with every hit timed for the moment your opponent can be hurt again. Works best together with Sprint Reset. |
 | Sprint Reset | Combat | 1.8 side. Resets your sprint after your hits by tapping W, S or sneak, so you deal more knockback and keep your opponent at the edge of your reach. |
 | Auto Block | Combat | 1.8 side. Blocks with your sword between your hits. Only works on servers that allow sword blocking, and slows you down while you block. |
-| Velocity | Combat | Reduces the knockback you take when you get hit, by jumping as the hit lands. A second mode that takes it off the knockback itself is hidden until unlocked with the owner's passphrase (see [Unlocking](#backtrack)). |
+| Velocity | Combat | Reduces the knockback you take when you get hit. Jumps as the hit lands, which works while you sprint at your opponent. A second mode that takes it off the knockback itself is hidden until unlocked with the owner's passphrase (see [Unlocking](#backtrack)). |
 | Auto Rod | Combat | 1.8 side. Throws a rod, snowball or egg at opponents just out of reach to start or extend a combo, then goes back to your sword. You still have to aim. |
 | Auto Heal | Combat | 1.8 side. Heals you with golden heads, golden apples and potions when there's a gap in the fight. Attacking or switching slots cancels it. |
 | Anchor Aura | Combat | Places, charges and blows up respawn anchors on nearby opponents while shielding you from the blast. |
@@ -2447,23 +2446,6 @@ and on the ground; a hit in the air leaves your movement alone.
   S (Block Clutch gives the keys back itself). The module list shows `queued` while it waits, and `tap` or `s tap` while
   W is up.
 
-## Jump Reset
-
-Presses jump on the tick a hit's knockback reaches you while you're on the ground, the way players time a jump to take
-less knockback. The game handles the knockback before the tick, so the jump goes out on the same tick.
-
-- **Why it only jumps sometimes.** What takes the knockback off is the sprint jump: jumping while you sprint pushes you
-  0.2 blocks a tick the way you face, and facing the attacker that cancels about half of a hit's 0.4. Any other jump
-  only lifts you higher, so you fly further: in testing, standing still, a jump-reset hit sent the player 2.13 blocks
-  instead of 1.99. **Only when it helps** (on) therefore jumps only while you're sprinting forward and facing into the
-  knockback (within 60 degrees).
-- **Chance** (default 100%) per knockback, and **Delay** (default 0–0 ticks): 0 is the same tick, the strongest
-  reset; a random 0–1 looks less perfect but a late jump resets less.
-- **Players only** (on) ignores mobs, explosions and arrows; **Min knockback** (default 0.15) ignores nudges.
-- The jump key is held for one tick and let go, unless you're holding it yourself. It does not jump while another
-  module has the hands or Block Clutch is steering the movement keys. The module list shows jumps out of knockbacks seen
-  (`3/5`).
-
 ## Wind Jump
 
 Jumps on the tick before one of your wind charges bursts, so the jump and the blast launch you together: the blast's
@@ -2937,29 +2919,26 @@ it under where you're flying, before you're below it.
   **Own falls** on it is caught as you take off (see below). A walk off an edge is left to you: on the ground pressing back stops you in a
   tick or two, and once you're off it the block under the edge can't go in any more (the **Bridge guard** stops the
   step itself when it is on). While you hold a movement key, the fall stays yours for as long as anything you could
-  press would still save it, so a diagonal hop or a strafe you're about to correct isn't cut short, and after that
-  for as long as a catch a few ticks later would still work: it starts on the last tick it safely can, a diagonal jump
-  off a lone block into open air included. **Own falls** sets
-  which ones it catches: **Void** (only into the void, the default),
+  press would still land you somewhere (a ladder, vines or a cobweb count), so a diagonal hop or a strafe you're about
+  to correct isn't cut short. **Own falls** sets which ones it catches: **Void** (only into the void, the default),
   **Void and drops** (also drops of Min fall), or **Off** (only knocks). Walking down stairs is left alone: the
   floor lookup follows a stair's lower step under your feet even when the block's upper step is above them, and an own
   fall is not caught while you are still on the ground or only stepping down a block (a floor within one block below
   the height you left).
-- **Jumps off the edge.** With **Own falls** on, a jump with no movement key held, whose whole arc would come down in
-  the void and that no key you could press in the air would bring back, is caught as it takes off, with the whole jump
-  to place its blocks, so it can put a run under you rather than a block at the last tick. A jump with a movement key
-  held is never taken over at take-off: you may be steering it somewhere (a diagonal jump off a lone block, a hop along
-  the bridge, a pearl or a clutch of your own), so it keeps your keys, your view and your momentum until the last tick a
-  catch still works, and is caught from there. If the jump key is
-  missed (a buffered jump, a key a tick late), the first tick in the air gives the motion the game really left: 0.3332
-  up, after the 0.42 impulse is spent. The catch starts from that when the arc would come down in the void. It only
-  acts when the jump would come down in the void (or, with **Void and drops**, after a fall of Min fall). A jump along
-  the bridge, or in place, lands on it as usual and starts nothing. A jump that flies over the run comes down nearer its last
-  block's edge, because a block can only go in once your eye is past its face; the **Spare block** goes under you while
-  you slide (the bridge guard holds you if it can't).
+- **Jumps you can't make.** **Catch timing** sets when a jump of your own is caught once nothing you press would land it:
+  - **Right away** (default) starts at once and places blocks one by one as you go, level with where you jumped. There is
+    time to spare for each block, and you usually keep your speed.
+  - **Last moment** leaves the jump alone for as long as a catch still works, then places everything in one go.
+
+  Right away still waits for the last moment while you are placing by hand, hold a pearl or a wind charge, or wear an
+  elytra, because then the jump may be going somewhere. A jump with no movement key held is caught as it takes off when its
+  whole arc comes down in the void. A jump along the bridge, in place, or one that makes it across starts nothing. A jump
+  that flies over the run comes down nearer its last block's edge, because a block can only go in once your eye is past its
+  face; the **Spare block** goes under you while you slide (the bridge guard holds you if it can't).
 - **The flight.** Every tick after a knock or a jump off an edge it follows you the way the game moves you: gravity and drag in the air, the block's slipperiness on the tick the hit
   lands while you're still standing, and the slide along the ground after a landing until you stop. A knock that
-  doesn't lift you, which slides you slowly off the edge and straight down beside it, is followed too.
+  doesn't lift you, which slides you slowly off the edge and straight down beside it, is followed too. Walls count: a
+  jump that comes up just short hits the side of the far platform and drops down it, so it is caught.
 - **The run of blocks.** It looks for the empty cells whose tops you'll pass down through, and the shortest run of
   blocks (at most **Max blocks**, 6) from something solid out to one of them. A block can only be placed on a face your
   eye is outside of, since the crosshair can't reach a face from behind it, so the run is timed to your flight. You
@@ -2967,7 +2946,9 @@ it under where you're flying, before you're below it.
   each must be in reach, and you have to stop on the last with at least 0.15 of your hitbox over it. A landing on the
   last few hundredths of a block slides off it. Of the runs that land, it takes the fewest that leave **0.45 of a
   block of room** in front of you: any small step, slide or late key press afterwards still stops on blocks. Runs with
-  less room only win when nothing better fits in Max blocks. A plain hit takes you about 2.5 blocks out (2 or 3 blocks),
+  less room only win when nothing better fits in Max blocks. It also prefers a run whose last block is down a few ticks
+  before you land to a shorter one that has to go in all at once, and one at your own height to one a block lower.
+  A plain hit takes you about 2.5 blocks out (2 or 3 blocks),
   a sprint hit or Knockback I about 4 (4, or 5 with a spare).
 - **Spare block** (on). The last block of a run goes in as soon as your eye is past the face it goes on, so it often
   ends up just behind you, and you come to rest near its far edge. When you would stop with less than 0.45 of a block
@@ -2982,15 +2963,18 @@ it under where you're flying, before you're below it.
   already look (kept 0.2 inside its edges), from where your eye will be on the next tick: flying out, the view to the
   face gets flatter every tick, and one worked out from where you are now passes under the bridge. The plan times each
   block by how long that turn really takes at your **Turn speed**. The use click goes when the crosshair is on that
-  face, once a tick, and right after it the camera heads for the next block's face, so a run goes down a block a tick. The block's slot is picked with its number key on the
+  face, once a tick, and right after it the camera heads for the next block's face, so a run can go down a block a tick
+  when it has to. The block's slot is picked with its number key on the
   tick of the click only, so a tick with no click queues no slot press for another module to meet. Bridge blocks that
   open or react to a click (chests, crafting tables, note blocks, respawn anchors) aren't placed on.
 - **The blocks.** A full solid block from your hotbar: the one in hand first, then the biggest stack. Not sand, gravel
   or concrete powder (they fall), slime or ice (you'd bounce or slide off), magma or TNT.
 - **Your keys.** **Let go of movement** (on) lets go of the movement keys while it places, so you fly the way it
   planned. Once the last block is down, the keys, camera and slot (**Look back**, **Swap back**) go back as soon as the keys you're holding
-  would still land you on the new blocks, and at the latest when you touch down. Keys go back as you hold them, even if
-  another module had let one go: W Tap, Jump Reset, Wind Jump and Auto Mace leave the movement and jump keys alone while
+  would still land you on the new blocks, and at the latest when you touch down. While the camera turns back, W still
+  means the way you were
+  looking, not the way the camera faces at that moment. Keys go back as you hold them, even if
+  another module had let one go: W Tap, Velocity, Wind Jump and Auto Mace leave the movement and jump keys alone while
   a catch or its keys-up save runs. The slot pick is a number key; the swap back turns the wheel at once, so a module
   that runs later in the same tick reads the right slot and its own pick is not queued beside it. Keys you hold work
   straight away; you don't have to press them again. It comes down at the height you left the ground at: a run one
@@ -3030,7 +3014,7 @@ it under where you're flying, before you're below it.
 - **With the other modules.** Auto Pot's low-health takeover, Crystal Guard's lethal takeover and Anti D-Tap's
   lethal takeover leave an active catch alone, so none of them can stop it halfway through the fall. Auto Totem can
   still take the hands for a totem swap: Block Clutch waits a few ticks for the swap and goes on with the fall if it is
-  still on. W Tap, Jump Reset, Wind Jump and Auto Mace leave the movement and jump keys to the catch and to the keys-up
+  still on. W Tap, Velocity, Wind Jump and Auto Mace leave the movement and jump keys to the catch and to the keys-up
   save (Auto Mace also drops a glide it was about to start and gives the jump key back as held later), so they cannot
   push the player off the planned flight.
 
@@ -3086,6 +3070,19 @@ faster: a plan on a lone block took up to 190 ms of the game's tick before, whic
 | three chained diagonal sprint hops across a 15 × 15 platform, off its edge | 2 of 2: no crouch or catch during the hops, the last one caught on 3 blocks |
 | sprint jump off the bridge, keys held | 3 of 3 caught |
 | walking off the edge, keys held | held at the edge by the guard |
+
+Since walls count and jumps are caught right away, in singleplayer without lag. Sprint jumps with W, sprint and jump held,
+taken off from different spots before the edge, over the void. "Before" is the version without the change:
+
+| Move | Before | Now |
+| --- | --- | --- |
+| 4-block gap, far side 3 blocks deep | 2 of 10 caught | 5 of 5 |
+| 5-block gap | 20 of 20 | 7 of 7 |
+| 4 and 5-block gaps, diagonally | not run | 10 of 10 |
+| 2 and 3-block gaps | not run | 12 of 12 landed by themselves, nothing placed |
+| knocked off at 0.6 to 1.1 blocks a tick, into the open or towards a far side 5 blocks away | not run | 10 of 10, 2 to 5 blocks |
+| 5-block gap, **Last moment** | not run | 6 of 6 |
+| 5-block gap and knocks with **Keep view** | not run | 8 of 8 |
 
 ## Scaffold
 
@@ -3243,17 +3240,29 @@ Presses attack for you while you hold left click, at a click speed that doesn't 
 
 ## Velocity
 
-Takes less knockback from the hits you get, on both sides. **Mode** picks how:
+Takes less knockback from the hits you get, on both sides. It has two modes, but **Mode** only shows once the packet modules
+are unlocked (see [Unlocking](#backtrack)); until then Velocity is a jump reset.
 
-- **Jump reset** (default) jumps on the tick the knockback arrives, which takes off the most while you sprint at your
-  opponent. **Delay** waits a tick or more first, **Jump when you land** makes up for a hit that caught you in the air. It
-  only presses your jump key. With the Jump Reset module on as well, Jump Reset does the jumping.
+- **Jump reset** (default) presses jump on the tick a hit's knockback reaches you, the way players time it by hand. The game
+  handles the knockback before the tick, so the jump goes out on the same tick.
+  - **Why it only jumps sometimes.** What takes the knockback off is the sprint jump: jumping while you sprint pushes you
+    0.2 blocks a tick the way you face, and facing the attacker that cancels about half of a hit's 0.4. Any other jump
+    only lifts you higher, so you fly further: in testing, standing still, a jump-reset hit sent the player 2.13 blocks
+    instead of 1.99. **Only when it helps** (on) therefore jumps only while you're sprinting forward and facing into the
+    knockback (within 60 degrees).
+  - **Delay** (default 0 ticks) waits first; 0 takes off the most. **Jump when you land** (on) makes up for a hit that
+    caught you in the air.
+  - **Players only** (on) ignores mobs, explosions and arrows; **Min knockback** (default 0.15) ignores nudges.
+  - The jump key is held for one tick and let go, unless you're holding it yourself. It does not jump while another module
+    has the hands or Block Clutch is steering the movement keys. The module list shows jumps out of knockbacks seen
+    (`3/5`).
 - **Packet** changes the knockback the server sends before your game applies it. **Horizontal** and **Vertical** are how
   much of it you still take (0% each by default, where you keep moving as you were), **Only from hits** leaves launch
   pads and the like alone, and **Explosions** does the same to crystals, anchors and TNT. A wind charge always pushes you
   as usual. The server knows how far you should have moved, so an anticheat that checks velocity will notice. That is why
-  this mode is hidden with the packet modules: it can only be picked once they are unlocked (see
-  [Unlocking](#backtrack)), and a saved Packet mode plays as Jump reset until then.
+  this mode is hidden with the packet modules. A saved Packet mode plays as Jump reset until they are unlocked.
+
+Jump Reset used to be a module of its own. Its settings, key, module sets and macros carry over to Velocity.
 
 **Chance** is rolled once per hit in both modes. **Measured** in singleplayer: a hit that pushes you back 1.99 blocks
 does so by 0 at 0%, and by 1.00 at 50% Horizontal. Packet mode was not tried on a server with an anticheat.
@@ -3290,8 +3299,8 @@ nothing. The dashboard's **Legacy mode** button opens this side. It has six comb
 - **Auto Block** blocks with a real right-click after your hit and lowers the sword a tick before the next one. It only
   works where the server lets swords block. Servers that put a shield in your offhand instead need **Always try**. You
   move slowly while blocking, so by default it only blocks when a player hit you in the last 1.5 seconds.
-- **[Velocity](#velocity)** takes the place of Jump Reset. It jumps on the tick a hit's knockback arrives, and can jump as
-  you land if the hit caught you in the air. This one is on the modern side too.
+- **[Velocity](#velocity)** jumps on the tick a hit's knockback arrives, and can jump as you land if the hit caught you in
+  the air. This one is on the modern side too.
 - **Auto Rod** throws a fishing rod, snowball or egg (**Items**) at someone just out of reach, then goes back to your
   sword. It never moves your camera: it throws only when the flight along your aim would hit, and only at someone who
   has moved steadily for a moment. **Throw key** throws right away wherever you look.

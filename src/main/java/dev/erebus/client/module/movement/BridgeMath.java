@@ -70,6 +70,11 @@ public final class BridgeMath {
         default double slide(int axis, double[] box, double by) {
             return by;
         }
+
+        /** The height below which there is nothing to land on, so a flight need not be followed any further. */
+        default double bottom() {
+            return Double.NEGATIVE_INFINITY;
+        }
     }
 
     /**
@@ -257,6 +262,9 @@ public final class BridgeMath {
                 }
             }
             path[i] = new double[]{x, y, z};
+            if (vy < 0 && y < w.bottom()) {
+                return new Flight(java.util.Arrays.copyOf(path, i + 1), -1, Math.max(worst, fall), touch);
+            }
             vx *= drag;
             vz *= drag;
             vy = (vy - b.gravity()) * DRAG;
@@ -291,9 +299,10 @@ public final class BridgeMath {
 
     /**
      * The best run of at most {@code maxBlocks} that catches the player with a fall under {@code okFall}. A run that
-     * leaves {@link #GOOD_MARGIN} to spare beats any run that doesn't, however many blocks it takes, since a landing
-     * short of that is one the player can step or slide off; of those, the fewest blocks, then the shortest fall, then
-     * the earliest landing. With none that good, the one that leaves the most room. Null if no run lands.
+     * leaves {@link #FAIR_MARGIN} to spare beats any run that doesn't, however many blocks it takes, since a landing
+     * short of that is one the player can step or slide off; of those, more room up to {@link #GOOD_MARGIN},
+     * the fewest blocks and the shortest fall (see {@link #LOWER}), then the earliest landing. With none that good, the one that leaves the most room. Null if no
+     * run lands.
      *
      * @param horizon how many ticks of the flight to look for cells under
      * @param reach   block reach from the eye, to the nearest point of the face each block is clicked on
@@ -404,24 +413,25 @@ public final class BridgeMath {
             List<List<int[]>> found = runs(w, cx, cy, cz, maxBlocks);
             if (stats != null && found.isEmpty()) stats.noRun++;
             for (List<int[]> run : found) {
-                if (stats != null) stats.runs++;
-                Plan p = time(b, w, turn, turns, run, reach, maxTicks, now);
-                if (p == null) continue;
-                if (p.flight().fall() >= okFall) {
-                    if (stats != null) stats.fall++;
-                    continue;
+                Plan p = consider(run, b, w, turn, turns, okFall, reach, maxTicks, takeOffY, now);
+                if (p != null) {
+                    double score = score(p, b, w);
+                    if (score < bestScore) {
+                        bestScore = score;
+                        best = p;
+                    }
                 }
-                // a run above the take-off is often below the player by the time its first block can go in, so it is
-                // too high to land on: leave it out, and let Auto MLG have the fall instead
-                if (raised(p, takeOffY)) {
-                    if (stats != null) stats.raised++;
-                    continue;
-                }
-                if (stats != null) stats.timed++;
-                double score = score(p, b, w);
-                if (score < bestScore) {
-                    bestScore = score;
-                    best = p;
+                // the shortest run can stop just short of where the slide after the landing ends, or leave too little
+                // room there: the same run, a block or two longer, is one of its own to choose from
+                if (p == null ? !turns.edge : !spare || margin(p.flight(), b, w, p.steps()) >= GOOD_MARGIN) continue;
+                for (List<int[]> longer : longer(run, b, w, maxBlocks)) {
+                    Plan q = consider(longer, b, w, turn, turns, okFall, reach, maxTicks, takeOffY, now);
+                    if (q == null || tooLate(q)) continue;
+                    double score = score(q, b, w);
+                    if (score < bestScore) {
+                        bestScore = score;
+                        best = q;
+                    }
                 }
             }
         }
@@ -429,6 +439,53 @@ public final class BridgeMath {
             best = widen(best, b, w, turn, turns, okFall, reach, maxTicks, maxBlocks);
         }
         return best;
+    }
+
+    /** A run timed and checked, or null if it can't go down in time, lands too hard or is above the take-off. */
+    private static Plan consider(List<int[]> run, Body b, World w, Turn turn, Memo turns, double okFall, double reach,
+                                 int maxTicks, double takeOffY, Flight now) {
+        Stats stats = turns.stats;
+        if (stats != null) stats.runs++;
+        Plan p = time(b, w, turn, turns, run, reach, maxTicks, now);
+        if (p == null) return null;
+        if (p.flight().fall() >= okFall) {
+            if (stats != null) stats.fall++;
+            return null;
+        }
+        // a run above the take-off is often below the player by the time its first block can go in, so it is too high
+        // to land on: leave it out, and let Auto MLG have the fall instead
+        if (raised(p, takeOffY)) {
+            if (stats != null) stats.raised++;
+            return null;
+        }
+        if (stats != null) stats.timed++;
+        return p;
+    }
+
+    /**
+     * The run with one and with two blocks more on its end, the way the body is moving (each flat axis it moves along
+     * at all, the main one first), within {@code maxBlocks}.
+     */
+    static List<List<int[]>> longer(List<int[]> run, Body b, World w, int maxBlocks) {
+        List<List<int[]>> out = new ArrayList<>();
+        double speed = Math.hypot(b.vx(), b.vz());
+        if (speed < 1.0E-3) return out;
+        int[][] ways = {{(int) Math.signum(b.vx()), 0}, {0, (int) Math.signum(b.vz())}};
+        double[] share = {Math.abs(b.vx()) / speed, Math.abs(b.vz()) / speed};
+        int main = share[0] >= share[1] ? 0 : 1;
+        for (int k : new int[]{main, 1 - main}) {
+            if (share[k] < 0.3) continue;
+            List<int[]> more = run;
+            for (int i = 0; i < MAX_SPARES && more.size() < maxBlocks; i++) {
+                int[] end = more.get(more.size() - 1);
+                int x = end[0] + ways[k][0], y = end[1], z = end[2] + ways[k][1];
+                if (!w.empty(x, y, z) || more.stream().anyMatch(c -> c[0] == x && c[1] == y && c[2] == z)) break;
+                more = new ArrayList<>(more);
+                more.add(new int[]{x, y, z, end[0], end[1], end[2], faceTowards(ways[k][0], 0, ways[k][1])});
+                out.add(more);
+            }
+        }
+        return out;
     }
 
     /**
@@ -447,15 +504,39 @@ public final class BridgeMath {
     }
 
     /**
-     * How good a run is: lower is better. Any run that leaves {@link #GOOD_MARGIN} beats any that doesn't, however many
-     * blocks it takes; among those, the fewest blocks, then the shortest fall, then the earliest landing. A run without
-     * that much room is rated by the room it does leave, then by its blocks.
+     * How good a run is: lower is better. Any run that leaves {@link #FAIR_MARGIN} beats any that doesn't, however many
+     * blocks it takes; among those, room short of {@link #GOOD_MARGIN} costs up to about two blocks; then the fewest
+     * blocks, where landing a block lower counts for a little more than one block placed ({@link #LOWER}), and about as
+     * much for each tick the block landed on goes in too close to the landing ({@link #SLACK}: a burst at the very end
+     * is lost with one late click); then the earliest landing. A run without that much room is rated by the room it
+     * does leave, then by its blocks.
      */
     private static double score(Plan p, Body b, World w) {
         double m = margin(p.flight(), b, w, p.steps());
         double fall = p.flight().fall(), land = p.flight().land();
-        if (m >= GOOD_MARGIN) return p.steps().size() * 1000 + fall * 10 + land;
+        double tight = 1000 * Math.max(0, SLACK - slack(p, b));
+        if (m >= FAIR_MARGIN) {
+            return p.steps().size() * 1000 + fall * LOWER + tight + (GOOD_MARGIN - m) * SHORT_OF_ROOM + land;
+        }
         return 1_000_000 - m * 1000 + p.steps().size() + fall * 0.01;
+    }
+
+    /** Ticks the block landed on should be down before the feet get there: a click a tick or two late still lands. */
+    private static final int SLACK = 3;
+
+    /** How many ticks before touching down the first block under the feet there goes in, up to {@link #SLACK}. */
+    static int slack(Plan p, Body b) {
+        int touch = p.flight().touch();
+        if (touch <= 0) return SLACK;
+        double[] at = p.flight().at(touch - 1); // the sideways part of the last move comes after the landing
+        double y = p.flight().at(touch)[1], hw = b.halfWidth();
+        int first = Integer.MAX_VALUE;
+        for (Step s : p.steps()) {
+            if (Math.abs(s.y() + 1 - y) > 1.0E-6 || at[0] - hw >= s.x() + 1 || at[0] + hw <= s.x()
+                    || at[2] - hw >= s.z() + 1 || at[2] + hw <= s.z()) continue;
+            first = Math.min(first, s.tick());
+        }
+        return first == Integer.MAX_VALUE ? SLACK : Math.min(SLACK, touch - first);
     }
 
     /**
@@ -477,6 +558,16 @@ public final class BridgeMath {
      * missed or a small nudge drops them into the void.
      */
     public static final double GOOD_MARGIN = 0.45;
+    /**
+     * What a landing one block lower costs, against 1000 for a block placed. Landed level you can go on (or jump on to
+     * the far side), two blocks down you are stuck; and the blocks of a level run go in one after the other as you fly
+     * over them, while those of a lower one all wait for the end of the fall, with nothing left to try after them.
+     */
+    private static final double LOWER = 1100;
+    /** Room that will do if it must: a spare block after the landing and the bridge guard see to the rest. */
+    private static final double FAIR_MARGIN = 0.15;
+    /** What each block of room short of {@link #GOOD_MARGIN} costs, against 1000 for a block placed. */
+    private static final double SHORT_OF_ROOM = 7000;
     /** Ticks after touching down a spare block may still go in. */
     public static final int SPARE_TICKS = 3;
     /** Blocks the spare step may add, one at a time, while each leaves more room. */
@@ -560,9 +651,7 @@ public final class BridgeMath {
             // timed along the flight with the run down: the same as the free one until it lands, then the slide on it
             Plan q = time(b, w, turn, turns, more, reach, maxTicks, p.flight());
             if (q == null || q.flight().fall() >= okFall) continue;
-            // during the first ticks of the slide at the latest: the eye only gets past the last block's outer face as
-            // the player slides out over its edge, and Block Clutch hands everything back soon after touching down
-            if (q.steps().get(q.steps().size() - 1).tick() > Math.max(0, q.flight().touch()) + SPARE_TICKS) continue;
+            if (tooLate(q)) continue;
             double m = margin(q.flight(), b, w, q.steps());
             if (m >= bestMargin) {
                 bestMargin = m;
@@ -570,6 +659,15 @@ public final class BridgeMath {
             }
         }
         return best;
+    }
+
+    /**
+     * Whether the last block would go in later than the first ticks of the slide: the eye only gets past the last
+     * block's outer face as the player slides out over its edge, and Block Clutch hands everything back soon after
+     * touching down.
+     */
+    private static boolean tooLate(Plan p) {
+        return p.steps().get(p.steps().size() - 1).tick() > Math.max(0, p.flight().touch()) + SPARE_TICKS;
     }
 
     /**
@@ -768,6 +866,7 @@ public final class BridgeMath {
             memo.turns.put(key, t0);
         }
         Stats stats = memo.stats;
+        memo.edge = false;
         if (stats != null && t0 >= 0 && (stats.minTurn < 0 || t0 < stats.minTurn)) stats.minTurn = t0;
         if (t0 < 0) {
             if (stats != null) stats.turnOut++;
@@ -809,6 +908,7 @@ public final class BridgeMath {
         }
         Flight f = memo.flight(b, w, steps, maxTicks, false);
         if (!holds(f, b, w, steps)) {
+            memo.edge = true;
             if (stats != null) stats.edge++;
             return null;
         }
@@ -878,6 +978,8 @@ public final class BridgeMath {
         final Map<Long, Integer> turns = new HashMap<>();
         /** Where a plan counts why runs were left out, or null. */
         final Stats stats;
+        /** Whether the run timed last could go down but does not hold the player where they come to rest. */
+        boolean edge;
 
         Memo() {
             this(null);

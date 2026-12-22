@@ -16,7 +16,6 @@ import dev.erebus.client.module.combat.teams.Teams;
 import dev.erebus.client.module.misc.bedwars.BedwarsTexts;
 import dev.erebus.client.module.movement.antivoid.DeferRules;
 import dev.erebus.client.module.movement.antivoid.FallWatch;
-import dev.erebus.client.module.movement.antivoid.Footing;
 import dev.erebus.client.module.movement.antivoid.PlanBudget;
 import dev.erebus.client.module.movement.antivoid.ThrowReceipt;
 import dev.erebus.client.module.movement.antivoid.VoidFall;
@@ -59,13 +58,10 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
-import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
-import net.minecraft.world.phys.shapes.CollisionContext;
-import net.minecraft.world.phys.shapes.VoxelShape;
 
 /**
  * Saves a fall into the void with an ender pearl. Each tick in the air the fall is forecast with the game's own air
@@ -317,7 +313,7 @@ public final class AntiVoid extends Module {
         boolean airborne = !p.onGround() && !p.isInWater() && !p.isInLava() && !p.onClimbable() && !p.isDeadOrDying()
                 && !p.isPassenger() && BlockClutch.fallsHurt(p) && !inCobweb(p) && Freecam.active() == null;
         long began = System.nanoTime();
-        VoidFall.Terrain terrain = terrain(p);
+        VoidFall.Terrain terrain = LevelFooting.of(p);
         BridgeMath.Body coast = body(p, 0, 0);
         if (phase == Phase.AIM) { // the movement keys are up: the fall is the one without them
             VoidFall.Result fall = airborne ? FallWatch.underWay(coast, held(p, coast, startYaw,
@@ -691,69 +687,6 @@ public final class AntiVoid extends Module {
 
     private static int axis(KeyMapping plus, KeyMapping minus, Predicate<KeyMapping> down) {
         return (down.test(plus) ? 1 : 0) - (down.test(minus) ? 1 : 0);
-    }
-
-    /** Everything a fall comes down on, slabs, stairs, carpet and water too, and the sides it is stopped by. */
-    private static VoidFall.Terrain terrain(LocalPlayer p) {
-        ClutchMath.Tops tops = AutoClutch.tops(p);
-        CollisionContext ctx = CollisionContext.of(p);
-        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
-        return new Footing(new Footing.Blocks() {
-            private VoxelShape shape(int x, int y, int z) {
-                return mc.level.getBlockState(pos.set(x, y, z)).getCollisionShape(mc.level, pos, ctx);
-            }
-
-            @Override
-            public double topAt(int x, int y, int z, double minX, double minZ, double maxX, double maxZ,
-                                double fromY) {
-                return tops.topAt(x, y, z, minX, minZ, maxX, maxZ, fromY);
-            }
-
-            @Override
-            public boolean covers(int x, int y, int z, double minX, double minZ, double maxX, double maxZ,
-                                  double from, double to) {
-                VoxelShape shape = shape(x, y, z);
-                if (shape.isEmpty()) return false;
-                AABB part = new AABB(minX - x, from - y, minZ - z, maxX - x, to - y, maxZ - z);
-                for (AABB box : shape.toAabbs()) {
-                    if (box.minY < part.maxY && box.maxY > part.minY && box.minX <= part.minX && box.maxX >= part.maxX
-                            && box.minZ <= part.minZ && box.maxZ >= part.maxZ) return true;
-                }
-                return false;
-            }
-
-            @Override
-            public double slide(int x, int y, int z, int axis, double[] box, double by) {
-                VoxelShape shape = shape(x, y, z);
-                if (shape.isEmpty()) return by;
-                return shape.collide(Direction.Axis.VALUES[axis], new AABB(box[0] - x, box[1] - y, box[2] - z,
-                        box[3] - x, box[4] - y, box[5] - z), by);
-            }
-
-            @Override
-            public boolean nothing(double minX, double minZ, double maxX, double maxZ, double fromY, double toY) {
-                return onlyAir(minX, minZ, maxX, maxZ, fromY, toY);
-            }
-        });
-    }
-
-    /**
-     * Whether the chunk sections here, and a block below, hold nothing at all: true for nearly all of a fall over the
-     * void, and far cheaper to ask than every block in reach.
-     */
-    private static boolean onlyAir(double minX, double minZ, double maxX, double maxZ, double fromY, double toY) {
-        int low = Math.max(Mth.floor(toY) - 1, mc.level.getMinY()) >> 4;
-        int high = Math.min(Mth.floor(fromY), mc.level.getMaxY()) >> 4;
-        for (int x = Mth.floor(minX) >> 4; x <= Mth.floor(maxX) >> 4; x++) {
-            for (int z = Mth.floor(minZ) >> 4; z <= Mth.floor(maxZ) >> 4; z++) {
-                LevelChunk chunk = mc.level.getChunkSource().getChunk(x, z, false);
-                if (chunk == null) continue;
-                for (int y = low; y <= high; y++) {
-                    if (!chunk.getSection(chunk.getSectionIndexFromSectionY(y)).hasOnlyAir()) return false;
-                }
-            }
-        }
-        return true;
     }
 
     /** Whether the sidebar shows a BedWars game, or did a moment ago (servers swap the sidebar for other pages). */

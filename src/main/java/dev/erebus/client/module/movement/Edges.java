@@ -1,6 +1,5 @@
 package dev.erebus.client.module.movement;
 
-import dev.erebus.client.input.HeldView;
 import dev.erebus.client.input.HeldViewKeys;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
@@ -79,7 +78,7 @@ final class Edges {
         var o = Minecraft.getInstance().options;
         Vec3 v = p.getDeltaMovement();
         double[] a = push(impulse(o.keyUp.isDown(), o.keyDown.isDown()), impulse(o.keyLeft.isDown(),
-                o.keyRight.isDown()), HeldView.yaw(), groundSpeed(p));
+                o.keyRight.isDown()), HeldViewKeys.yaw(), groundSpeed(p));
         return new double[]{(v.x + a[0]) * MARGIN, (v.z + a[1]) * MARGIN};
     }
 

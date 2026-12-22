@@ -30,8 +30,7 @@ public final class ModuleCatalog {
         fill(ModuleGroup.KNOCKBACK);
         put("W Tap", Icon.KEY_W);
         put("Sprint Reset", Icon.RESET);
-        put("Jump Reset", Icon.JUMP);
-        put("Velocity", Icon.GAUGE);
+        put("Velocity", Icon.JUMP);
 
         fill(ModuleGroup.CRYSTALS);
         put("Crystal Aura", Icon.CRYSTAL);
