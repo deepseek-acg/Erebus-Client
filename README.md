@@ -2780,19 +2780,22 @@ Saves a fall into the void with an ender pearl. Each tick in the air it forecast
 physics. When the fall ends in the void it looks for the throw that has you standing again soonest: it goes through the
 ground around you from the nearest outwards, works out a flat and a high throw to each block top, and flies the
 promising ones through the world. In the small test world below, the throw was found on the tick the void was seen or
-the next one; how long it takes on a real map has not been measured (**Log throws** writes it down).
+the next one (noted in the first runs); how long it takes on a real map has not been measured (**Log throws** writes it
+down).
 
 - **What counts as a landing.** The pearl comes down on a standable block (a sturdy top with two free blocks above)
   before the void kills you, and you come to rest there: the server puts you where the pearl was a tick before it hit,
   and you keep the speed of your fall. A pearl against the side of an island puts you beside it and you fall on, so that
-  is no landing, unless there is ground less than 8 blocks below. Throws that work however the pearl scatters go first.
-  The earliest wins; within 5 ticks of it, the one nearer where you last stood on safe ground and further from players
-  who are not your teammates. That is often the platform you just left.
+  is no landing, unless there is ground less than 8 blocks below. Pearls are not aimed at floors made only of bottom
+  slabs, stairs, carpet, thick snow, farmland or dirt paths; one bare full block among them in reach is enough. Throws
+  that work however the pearl scatters go first. The earliest wins; within 5 ticks of it, the one nearer where you last
+  stood on safe ground and further from players who are not your teammates. That is often the platform you just left.
 - **What counts as a void fall.** A fall that the keys you hold don't land on anything: slabs, stairs, carpet, chests
   and water count as floor too, but the side of an island doesn't. A block is ground only with room to stand on it, and
   a wall stops you in the forecast as it does in the game. Your own jump is left alone until you are below the height
-  you jumped from. Nothing is done in creative, while gliding, with Slow Falling or Levitation, in a cobweb, or in
-  Freecam.
+  you jumped from. **A drop onto ground is a landing even when it is deep enough to kill you:** while the keys you hold
+  bring you down on something, Anti Void does nothing. Auto Clutch is the module for that. Nothing is done in creative,
+  while gliding, with Slow Falling or Levitation, in a cobweb, or in Freecam.
 - **With an elytra on** (one that isn't worn out) no pearl is thrown at all, as you may be about to open it. If you
   don't open it, Anti Void does not save you.
 - **You and Block Clutch first.** The throw waits while Block Clutch is catching the fall or still has a save to come,
@@ -2821,36 +2824,42 @@ the next one; how long it takes on a real map has not been measured (**Log throw
 - **Settings.** **Void kill height** (-1, what BedWars1058 uses: counts only while the sidebar shows a BedWars game, and
   stands for the bottom of the world anywhere else, and on a map you have stood below it on; any other height counts
   everywhere), **Pearl range** (40 ticks of flight), **Turn speed** (700-1000 deg/s), **Swap back** (on), **Plan
-  budget** (2 ms), **Log throws** (off).
+  budget** (2 ms), **Log throws** (off). Plan budget is for one search: a tick usually keeps to it, one that also looks
+  for a throw that lasts longer can take half as much again, and the tick a throw starts on up to two and a half times
+  as much. The forecast of the fall comes on top, and the first fall after starting the game costs more (see below).
 
-**Rig results** (a local vanilla server; a 5 x 5 platform and a 7 x 7 island at the same height over open void, 14
-blocks apart unless noted; default settings). This was a test world with islands one block thick: no real map, no
-anticheat and no real BedWars sidebar. The last column was measured with the rules above on waiting, the elytra and
-where an early click may go, the others before them:
+**Rig results.** A local vanilla server with a simple test world: a 5 x 5 platform and a 7 x 7 island at the same height
+over open void, 14 blocks apart unless noted, default settings. No anticheat, no real map and no real BedWars sidebar,
+and only a few falls of each kind.
 
-| Fall | No added ping | About 90 ms ping | About 90 ms ping, newer rules |
-| --- | --- | --- | --- |
-| Walked off the edge, W held for 0.9 s | 2 of 2 saved | 2 of 2 | 2 of 2 |
-| Hit off the edge | 3 of 3 | 2 of 2 | 2 of 2 |
-| Blown off the edge (explosion power 3) | 3 of 3 | 3 of 3 | 2 of 2 |
-| Over the void with only the island to land on (14 or 25 blocks away, or 6 facing away) | 6 of 6 | 4 of 4 | 5 of 5 |
+The version described here, one run with about 90 ms of ping added, platform and island 21 blocks thick:
 
-- Each fall took one pearl. The throw was found on the tick the void was seen or the next, and clicked 2 to 6 ticks
-  later.
-- Sprint jumps over 3 and 4 blocks that landed: no pearl in 5 of 5, before and with the newer rules. Jumps that fell
-  short took a pearl each, and were saved.
-- With the newer rules it cost 0.8 ms a tick on average (147 ticks), more than 3 ms on 7 of them, and 15.2 ms at worst,
-  on the first tick after the game was started. Not measured again since walls count (see below).
-- With Block Clutch, Auto Clutch and Fireball Deflect on too: 2 of 2 hits were saved by Block Clutch pushing back and 5
-  of 5 blasts were hit back by Fireball Deflect, without a pearl; 3 of 3 walks off the edge, which Block Clutch leaves
-  to you, were saved by a pearl.
+| Fall | Result |
+| --- | --- |
+| Sprint jump over 5 blocks, W held, that came up short against the island's side | 3 of 3 saved |
+| Walked off, hit off, blown off (explosion power 3), hit off while pushing back | 2 of 2 saved, each |
+| Over the void with only the island to land on (14 and 25 blocks away) | 3 of 3 saved |
+| Walked off with W held onto an island 24 lower, then off that | 2 of 2: no pearl for the first drop, then saved |
+| Sprint jumps over 3 and 4 blocks that landed | no pearl in 5 of 5 |
 
-With thick islands it went wrong in game: a jump that came up short against the side of an island 21 blocks thick got no
-pearl in 2 of 2, while a walk and a hit off a platform as thick were saved, 2 of 2. That sides are no ground, and that
-the movement keys are not let go of for you, are changes made after that. They are checked by unit tests only, which
-play whole falls beside islands 1, 12, 20 and 60 blocks thick: walks, hits, blasts and jumps, drops the player lands on
-a lower island by letting go or pushing back, knocks backwards while facing another island, a Block Clutch that never
-catches.
+- One more sprint jump that fell short was saved.
+- **What it cost:** 1.3 ms a tick on average (75 ticks), more than 3 ms on 4 of them, and 15.6 ms at worst, in the first
+  fall after the game was started.
+
+Earlier versions, on islands one block thick:
+
+- **Before the rules on waiting for you:** 14 of 14 falls saved without added ping and 11 of 11 with about 90 ms (walks,
+  hits and blasts off the edge, and falls with only the island to land on). That is the only run without added ping.
+  The throw was clicked 2 to 6 ticks after it was found.
+- **With those rules**, about 90 ms: 11 of 11 saved, and no pearl for 5 of 5 jumps that landed.
+- Each fall took one pearl in both. How many each took was not noted for the run above.
+- **With Block Clutch, Auto Clutch and Fireball Deflect on too** (the first of these versions): 2 of 2 hits were saved
+  by Block Clutch pushing back and 5 of 5 blasts were hit back by Fireball Deflect, without a pearl; 3 of 3 walks off
+  the edge, which Block Clutch leaves to you, were saved by a pearl.
+
+Unit tests also play whole falls beside islands 1, 12, 20 and 60 blocks thick: walks, hits, blasts and jumps, drops the
+player lands on a lower island by letting go or pushing back, knocks backwards while facing another island, a Block
+Clutch that never catches.
 
 ## Block Clutch
 

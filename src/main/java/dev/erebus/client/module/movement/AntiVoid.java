@@ -165,8 +165,9 @@ public final class AntiVoid extends Module {
         turnSpeed = add(new RangeSetting("Turn speed", "Camera turn speed in degrees per second. Starts at the high "
                 + "end and eases to the low end as it lines up.", 700, 1000, 100, 1500, 10).unit("°/s"));
         swapBack = add(new BoolSetting("Swap back", "Put the slot you held before the throw back afterwards.", true));
-        planBudget = add(new NumberSetting("Plan budget", "How long the pearl search may run each tick, in "
-                + "milliseconds. A tick that also looks for a throw that lasts longer may take half as much again.",
+        planBudget = add(new NumberSetting("Plan budget", "How long one pearl search may run in a tick, in "
+                + "milliseconds. A tick that also looks for a throw that lasts longer can take half as much again, "
+                + "and the tick a throw starts on up to two and a half times as much.",
                 2, 0.5, 5, 0.5).unit(" ms"));
         group("Troubleshooting");
         logThrows = add(new BoolSetting("Log throws", "Write what it sees and decides for each fall to the game log "
