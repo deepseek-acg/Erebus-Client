@@ -151,6 +151,7 @@ The **Terminal** page (under Client in the sidebar) is a command line for lookin
     shows the newest lines with how many ticks ago each happened; a line repeated tick after tick is shown once
     with its count. Up to 400 lines are kept, in memory only, and none are recorded while it's off.
   - `clear` empties the counters and the recording.
+- **Easter eggs:** there are a few. They aren't in `help`.
 - **Read-only to the world:** commands read the game and change Erebus's own state. None of them sends anything to
   the server or acts in the world.
 
@@ -3273,8 +3274,8 @@ holds and replays the server's own position packets about that target and never 
   list, search, keybinds, macros and terminal completion until they are unlocked with the owner's passphrase, typed in
   the terminal after the hidden `unlock` command. The jar holds only a slow, salted hash of the passphrase (PBKDF2,
   600,000 iterations, in `terminal/UnlockKey`), so reading the code or the jar does not give it away. A wrong or
-  missing passphrase gets exactly the answer a name that isn't a command gets, the passphrase is shown as `••••••••`
-  in the terminal, and the line is kept out of the history. The right one prints a responsibility notice and unlocks
+  missing passphrase is refused without saying what the command does, the passphrase is shown as `••••••••` in the
+  terminal, and the line is kept out of the history. The right one prints a responsibility notice and unlocks
   every hidden module for the current game session; type it again after a restart. Saved settings and keybinds stay in
   the config while a module is hidden. This stops anyone who doesn't know the passphrase, by accident or by reading
   the source; someone who changes the code and builds their own jar can take any check out, which no check inside the

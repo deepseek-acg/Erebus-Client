@@ -106,11 +106,11 @@ public final class Terminal {
         if (line.isEmpty()) return;
         if (!secret && (HISTORY.isEmpty() || !HISTORY.get(HISTORY.size() - 1).equals(line))) HISTORY.add(line);
         while (HISTORY.size() > MAX_HISTORY) HISTORY.remove(0);
+        Out out = new Out();
         if (c == null) {
-            unknown(name);
+            if (!EasterEggs.answer(line, out)) unknown(name);
             return;
         }
-        Out out = new Out();
         try {
             c.run.run(new Args(rest), out);
         } catch (Args.Problem p) {
@@ -122,8 +122,8 @@ public final class Terminal {
         }
     }
 
-    /** The answer to a name that isn't a command, also given by a hidden command that won't run for this input. */
-    static void unknown(String name) {
+    /** The answer to a name that isn't a command. */
+    private static void unknown(String name) {
         List<String> names = new ArrayList<>();
         for (Command visible : COMMANDS) {
             if (visible.hidden) continue;
