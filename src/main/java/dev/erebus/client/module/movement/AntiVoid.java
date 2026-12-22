@@ -17,9 +17,11 @@ import dev.erebus.client.module.misc.bedwars.BedwarsTexts;
 import dev.erebus.client.module.movement.antivoid.DeferRules;
 import dev.erebus.client.module.movement.antivoid.FallWatch;
 import dev.erebus.client.module.movement.antivoid.Footing;
+import dev.erebus.client.module.movement.antivoid.ThrowReceipt;
 import dev.erebus.client.module.movement.antivoid.VoidFall;
 import dev.erebus.client.module.movement.antivoid.VoidPearlPlanner;
 import dev.erebus.client.module.movement.antivoid.VoidPearlPlanner.Landing;
+import dev.erebus.client.module.movement.antivoid.VoidPearlPlanner.Sight;
 import dev.erebus.client.module.movement.antivoid.VoidRules;
 import dev.erebus.client.module.movement.antivoid.VoidSave;
 import dev.erebus.client.module.render.Freecam;
@@ -85,6 +87,8 @@ public final class AntiVoid extends Module {
     private static final int MAX_FALL_TICKS = 240;
     /** Ticks between the use click and the swap back: the server takes the click first. */
     private static final int SWAP_BACK_TICKS = 2;
+    /** Ticks past the ping in which the server's answer to a click still counts as on time. */
+    private static final int ANSWER_SLACK = 4;
     /** Ticks after landing in which a movement key held all along stays up, so it can't walk you off again. */
     private static final int SETTLE_TICKS = 10;
     /** The longest the movement keys are held up for one throw. */
@@ -135,6 +139,12 @@ public final class AntiVoid extends Module {
     private int aimTicks;
     private int thrownTicks;
     private int pearlsBefore;
+    private final ThrowReceipt receipt = new ThrowReceipt();
+    /**
+     * The server cancelled a throw of this fall. The cooldown shown is then not the server's, which takes the next
+     * click at once, and views on a block are left out, as they are what it cancels.
+     */
+    private boolean refused;
     private float startYaw;
     private float startPitch;
     private int originalSlot = -1;
@@ -220,6 +230,8 @@ public final class AntiVoid extends Module {
         save.clear();
         phase = Phase.IDLE;
         holdOff = 0;
+        receipt.clear();
+        refused = false;
         voidAhead = false;
         ownJump = false;
         wasOnGround = false;
@@ -260,6 +272,7 @@ public final class AntiVoid extends Module {
             release(false);
             if (aiming) giveKeysBack(); // a pearl already thrown still needs you to keep still
         }
+        checkThrow(p);
         if (phase == Phase.THROWN) {
             thrown(p);
             if (phase != Phase.AIM) return;
@@ -270,6 +283,17 @@ public final class AntiVoid extends Module {
                     p.getDeltaMovement().y, p.getDeltaMovement().z);
             logged = why;
         }
+    }
+
+    /** Looks out for the server cancelling the last throw: then the next one can go out at once. */
+    private void checkThrow(LocalPlayer p) {
+        if (!receipt.pending() || !receipt.cancelled(p.getInventory().countItem(Items.ENDER_PEARL),
+                !pearlsInFlight(p).isEmpty())) return;
+        log("the server cancelled the throw, trying again");
+        refused = true;
+        holdOff = 0;
+        save.clear();
+        if (phase == Phase.THROWN) phase = Phase.AIM;
     }
 
     /** Notes where you last stood, and whether you left it with a jump of your own. */
@@ -316,6 +340,7 @@ public final class AntiVoid extends Module {
         why = null;
         if (!airborne) {
             voidAhead = false;
+            refused = false;
             save.clear();
             return;
         }
@@ -324,7 +349,7 @@ public final class AntiVoid extends Module {
                 KeyMapping::isDown), terrain, killY, MAX_FALL_TICKS, deadlyFall(p),
                 p.isSprinting() ? AIR_PUSH_SPRINTING : AIR_PUSH, VoidRules.inOwnJump(ownJump, p.getY(), takeOffY),
                 ElytraFly.hasWings(p), slot >= 0,
-                slot >= 0 && p.getCooldowns().isOnCooldown(p.getInventory().getItem(slot)), mc.screen != null,
+                slot >= 0 && coolingDown(p, p.getInventory().getItem(slot)), mc.screen != null,
                 BlockClutch.saving(), Ping.ticks(2), budget()), (fall, delay) -> planner(p, fall, terrain, delay), save,
                 now -> pearlOnItsWay(p, now));
         voidAhead = call.ahead();
@@ -341,6 +366,11 @@ public final class AntiVoid extends Module {
         }
         start(p, slot, call.plan());
         aim(p, call.now(), call.fall());
+    }
+
+    /** Whether the server would refuse this pearl for its cooldown. */
+    private boolean coolingDown(LocalPlayer p, ItemStack pearl) {
+        return !refused && p.getCooldowns().isOnCooldown(pearl);
     }
 
     /** The fall distance from which coming down would kill you, with no armor counted. */
@@ -383,15 +413,17 @@ public final class AntiVoid extends Module {
         phase = Phase.AIM;
         aimTicks = 0;
         thrownTicks = 0;
-        startYaw = p.getYRot();
-        startPitch = p.getXRot();
+        if (!refused || !MouseSim.returning()) { // else the view is still on its way back from the first throw
+            startYaw = p.getYRot();
+            startPitch = p.getXRot();
+        }
         originalSlot = InputSim.playerSlot(); // yours, not the blocks Block Clutch had picked
         ourSlot = slot;
         why = "throwing";
         liftKeys();
-        log("throw to %.1f,%.0f,%.1f view=%.0f,%.0f from %.0f,%.0f turn=%d flight=%d sure=%b slot=%d", l.x(), l.y(),
-                l.z(), Mth.wrapDegrees(l.yaw()), l.pitch(), Mth.wrapDegrees(startYaw), startPitch, l.turn(), l.ticks(),
-                l.sure(), slot + 1);
+        log("throw to %.1f,%.0f,%.1f view=%.0f,%.0f from %.0f,%.0f turn=%d flight=%d %s slot=%d", l.x(), l.y(), l.z(),
+                Mth.wrapDegrees(l.yaw()), l.pitch(), Mth.wrapDegrees(startYaw), startPitch, l.turn(), l.ticks(),
+                merits(l), slot + 1);
     }
 
     /**
@@ -404,7 +436,7 @@ public final class AntiVoid extends Module {
         aimTicks++;
         holdClicksBack();
         ItemStack pearl = p.getInventory().getItem(ourSlot);
-        if (!pearl.is(Items.ENDER_PEARL) || p.getCooldowns().isOnCooldown(pearl)) {
+        if (!pearl.is(Items.ENDER_PEARL) || coolingDown(p, pearl)) {
             log("throw dropped: no pearl to throw in slot %d", ourSlot + 1);
             drop();
             return;
@@ -437,12 +469,19 @@ public final class AntiVoid extends Module {
         pearlsBefore = p.getInventory().countItem(Items.ENDER_PEARL);
         if (!InputSim.click(mc.options.keyUse)) return;
         Landing l = now.check(p.getYRot(), p.getXRot());
+        receipt.clicked(pearlsBefore, Ping.ticks(2) + ANSWER_SLACK);
         phase = Phase.THROWN;
         thrownTicks = 0;
         why = "thrown";
         holdOff = (l == null ? 0 : l.ticks()) + Ping.ticks(2) + 2;
-        log("click after %d ticks, view=%.1f,%.1f lands in %d, %s", aimTicks, Mth.wrapDegrees(p.getYRot()),
-                p.getXRot(), l == null ? -1 : l.ticks(), ends(fall));
+        log("click after %d ticks, view=%.1f,%.1f lands in %d, %s, %s", aimTicks, Mth.wrapDegrees(p.getYRot()),
+                p.getXRot(), l == null ? -1 : l.ticks(), l == null ? "no landing" : merits(l), ends(fall));
+    }
+
+    /** How good a throw is, for the log: its odds, its room, and what its view is on. */
+    private static String merits(Landing l) {
+        return String.format(Locale.ROOT, "odds=%d/%d room=%d/%d %s", l.odds(), VoidPearlPlanner.SAMPLES, l.room(),
+                VoidPearlPlanner.ROOM, l.clear() ? "clear view" : "view on a block");
     }
 
     /** The ticks after the click: tries again if the game dropped it, else gives slot and view back. */
@@ -491,16 +530,19 @@ public final class AntiVoid extends Module {
      * the server has had time to show it.
      */
     private boolean pearlOnItsWay(LocalPlayer p, VoidPearlPlanner now) {
-        boolean seen = false;
-        for (ThrownEnderpearl e : mc.level.getEntitiesOfClass(ThrownEnderpearl.class,
-                p.getBoundingBox().inflate(PEARL_SEARCH), e -> e.getOwner() == p)) {
-            seen = true;
+        List<ThrownEnderpearl> flying = pearlsInFlight(p);
+        for (ThrownEnderpearl e : flying) {
             Vec3 v = e.getDeltaMovement();
             PearlPhysics.Flight f = PearlPhysics.fly(e.getX(), e.getY(), e.getZ(), new double[]{v.x, v.y, v.z},
                     MAX_FALL_TICKS, world(), false);
             if (now.saves(f, 0)) return true;
         }
-        return !seen && holdOff > 0;
+        return flying.isEmpty() && holdOff > 0;
+    }
+
+    private static List<ThrownEnderpearl> pearlsInFlight(LocalPlayer p) {
+        return mc.level.getEntitiesOfClass(ThrownEnderpearl.class, p.getBoundingBox().inflate(PEARL_SEARCH),
+                e -> e.getOwner() == p);
     }
 
     // =====================================================================================================
@@ -613,7 +655,22 @@ public final class AntiVoid extends Module {
         // the camera moves in the frames between ticks: a view asked for now is there turnTicks ticks from now
         return new VoidPearlPlanner(s, (toYaw, toPitch) -> BridgeMath.turnTicks(
                 Math.hypot(Mth.wrapDegrees(toYaw - yaw), toPitch - pitch), 1, shape.ease(), shape.minSpeed(),
-                shape.maxSpeed()), world(), new Ground(), terrain, killY, delay);
+                shape.maxSpeed()), views(p), world(), new Ground(), terrain, killY, delay);
+    }
+
+    /**
+     * What is under the crosshair of a view, by the outlines of the blocks within block reach: the ray the game picks
+     * the crosshair's block with, and the one Paper tells a click on a block from a click in the air by.
+     */
+    private VoidPearlPlanner.Views views(LocalPlayer p) {
+        double reach = p.blockInteractionRange();
+        return (x, y, z, yaw, pitch) -> {
+            Vec3 eye = new Vec3(x, y, z);
+            BlockHitResult hit = mc.level.clip(new ClipContext(eye, eye.add(Vec3.directionFromRotation(pitch, yaw)
+                    .scale(reach)), ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, p));
+            if (hit.getType() != HitResult.Type.BLOCK) return Sight.CLEAR;
+            return refused || AutoPot.clickable(mc.level.getBlockState(hit.getBlockPos())) ? Sight.USED : Sight.BLOCK;
+        };
     }
 
     /** You with this push of the movement keys. */

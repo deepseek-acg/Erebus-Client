@@ -19,7 +19,7 @@ class VoidPearlPlannerTest {
     /** You standing still in the air with {@code ticksToVoid} ticks left; the turn takes {@code leadTicks}. */
     private record Case(VoidPearlPlanner.Setup setup, int leadTicks) {
         VoidPearlPlanner in(VoidWorld w) {
-            return new VoidPearlPlanner(setup, (yaw, pitch) -> leadTicks, w, w, w, -128);
+            return new VoidPearlPlanner(setup, (yaw, pitch) -> leadTicks, w, w, w, w, -128);
         }
     }
 
@@ -144,8 +144,8 @@ class VoidPearlPlannerTest {
         for (int t = 0; t <= 60; t++) path[t] = new double[]{0.5, 70 - 0.5 * t, 0.5};
         VoidPearlPlanner.Setup s = new VoidPearlPlanner.Setup(path, new double[]{0.5, 70.5, 0.5}, 1.62, 0.08, 60,
                 HOME_X, HOME_Z, List.of(), 40);
-        VoidPearlPlanner now = new VoidPearlPlanner(s, (yaw, pitch) -> 0, w, w, w, -128);
-        VoidPearlPlanner late = new VoidPearlPlanner(s, (yaw, pitch) -> 5, w, w, w, -128);
+        VoidPearlPlanner now = new VoidPearlPlanner(s, (yaw, pitch) -> 0, w, w, w, w, -128);
+        VoidPearlPlanner late = new VoidPearlPlanner(s, (yaw, pitch) -> 5, w, w, w, w, -128);
         now.step(Long.MAX_VALUE);
         late.step(Long.MAX_VALUE);
         assertNotNull(now.best());
@@ -206,5 +206,118 @@ class VoidPearlPlannerTest {
         assertTrue(new VoidSave().aim(last, yaw, only.pitch(), Long.MAX_VALUE).click());
         VoidPearlPlanner early = setup(60, 1, HOME_X, HOME_Z, List.of()).in(w);
         assertFalse(new VoidSave().aim(early, yaw, only.pitch(), Long.MAX_VALUE).click());
+    }
+
+    /** The island's near edge is the soonest landing, a few blocks in there is room for a speed that is a move off. */
+    @Test
+    void theSpotWithMoreRoomOfTheSameGroundWins() {
+        VoidWorld w = new VoidWorld().island(12, 34, -3, 4, 70);
+        VoidPearlPlanner p = falling(60, 0.3).in(w);
+        p.step(Long.MAX_VALUE);
+        Landing l = p.best(), soonest = at(p, 13.5), deep = at(p, 22.5);
+        assertTrue(soonest.sure() && l.room() > soonest.room(), "room " + l.room() + " and " + soonest.room());
+        assertTrue(l.time() > soonest.time() && l.time() <= soonest.time() + VoidPearlPlanner.DEEPER_TICKS,
+                l + " and " + soonest);
+        // further in there would be more, but it takes too long
+        assertTrue(deep.room() > l.room() && deep.time() > soonest.time() + VoidPearlPlanner.DEEPER_TICKS,
+                deep + " and " + l);
+        // with an enemy a few blocks in, no room is worth going near him
+        double[] enemy = {21.5, 70, 0.5};
+        Landing wary = plan(falling(60, 0.3, List.of(enemy)), w);
+        assertTrue(wary.sure() && Math.hypot(wary.x() - enemy[0], wary.z() - enemy[2]) > 6, "planned " + wary);
+        // ground narrower than the error of a lost move: the best there is
+        assertNotNull(plan(falling(60, 0.3), new VoidWorld().island(12, 14, -3, 4, 70)));
+    }
+
+    /** A throw that will do is given at once, and the next tick goes on searching for a spot with more room. */
+    @Test
+    void theSearchGoesOnForMoreRoomOnceAThrowIsKnown() {
+        VoidWorld w = new VoidWorld().island(12, 34, -3, 4, 70);
+        VoidPearlPlanner.Setup s = falling(60, 0.3).setup();
+        VoidPearlPlanner now = falling(60, 0.3).in(w);
+        while (now.best() == null || !now.best().good()) now.step(0);
+        VoidSave save = new VoidSave();
+        Landing known = save.plan(now, 0);
+        assertTrue(known.good() && !now.finished());
+        VoidPearlPlanner next = new Case(new VoidPearlPlanner.Setup(Arrays.copyOfRange(s.path(), 1, 61), s.path()[0],
+                1.62, 0.08, 59, HOME_X, HOME_Z, List.of(), 40), 0).in(w);
+        assertTrue(save.plan(next, Long.MAX_VALUE).room() > next.again(known, 0).room());
+    }
+
+    private static Landing at(VoidPearlPlanner p, double x) {
+        return p.again(new Landing(0, 0, x, 70, 0.5, 0, 0, 0, true, 0), 0);
+    }
+
+    @Test
+    void roomDoesNotTakeYouToOtherGround() {
+        // a ledge three deep, and right behind it across a gap an island with all the room there is
+        VoidWorld w = new VoidWorld().island(12, 15, -3, 4, 70).island(16, 30, -3, 4, 70);
+        VoidPearlPlanner p = falling(60, 0.3).in(w);
+        p.step(Long.MAX_VALUE);
+        assertTrue(p.best().x() < 15 && !p.best().roomy(), "planned " + p.best());
+    }
+
+    /** On its way to the planned view the camera passes others that land for sure, but only just. */
+    @Test
+    void theClickDuringTheTurnNeedsTheRoomOfThePlannedLanding() {
+        VoidWorld w = new VoidWorld().island(12, 24, -3, 4, 70);
+        VoidPearlPlanner p = new VoidPearlPlanner(falling(60, 0.1).setup(), (yaw, pitch) -> 1, w, w, w, w, -128);
+        p.step(Long.MAX_VALUE);
+        Landing planned = p.best();
+        int close = 0;
+        for (float pitch = planned.pitch(); pitch < planned.pitch() + 15; pitch += 0.1f) {
+            Landing here = p.check(planned.yaw(), pitch);
+            if (here == null || !here.good() || VoidSave.off(planned, planned.yaw(), pitch) < 1) continue;
+            if (here.room() < planned.room()) close++;
+            assertEquals(here.room() >= planned.room() && here.time() <= planned.time(),
+                    new VoidSave().aim(p, planned.yaw(), pitch, Long.MAX_VALUE).click(),
+                    "at " + here + " planned " + planned);
+        }
+        assertTrue(close > 0, "no view too close to the edge was tried");
+    }
+
+    /** Right above the ground everything soon is a view on it: a high throw does it unless there is no time for one. */
+    @Test
+    void aBlockInReachIsAimedAtOnlyWithNoClearViewInTime() {
+        VoidWorld w = new VoidWorld().island(-1, 12, -1, 2, 68);
+        Landing l = plan(setup(60, 0, HOME_X, HOME_Z, List.of()), w);
+        assertTrue(l.good(), "planned " + l);
+        Landing soon = plan(setup(60, 0, HOME_X, HOME_Z, List.of(), 3), w);
+        assertTrue(soon.sure() && !soon.clear(), "planned " + soon);
+        // it may be all there is: given, but not before the search is done
+        VoidSave save = new VoidSave();
+        assertEquals(soon, save.plan(setup(60, 0, HOME_X, HOME_Z, List.of(), 3).in(w), Long.MAX_VALUE));
+        assertFalse(givenWhileSearching(setup(60, 0, HOME_X, HOME_Z, List.of(), 3).in(w)));
+    }
+
+    @Test
+    void aBlockThatWouldTakeTheClickIsNeverAimedAt() {
+        VoidWorld open = new VoidWorld().island(-1, 2, -1, 2, 68);
+        VoidWorld chest = new VoidWorld().island(-1, 2, -1, 2, 68).chest(0, 68, 0);
+        Case c = setup(60, 0, HOME_X, HOME_Z, List.of(), 6);
+        assertNotNull(c.in(open).check(0, 85));
+        assertNull(c.in(chest).check(0, 85));
+        VoidPearlPlanner p = c.in(chest);
+        p.step(Long.MAX_VALUE);
+        Landing l = p.best();
+        assertTrue(l == null || chest.along(0.5, EYE, 0.5, l.yaw(), l.pitch()) != VoidPearlPlanner.Sight.USED);
+    }
+
+    /** You falling at {@code speed} blocks a tick past the height of the ground. */
+    private static Case falling(int ticksToVoid, double speed) {
+        return falling(ticksToVoid, speed, List.of());
+    }
+
+    private static Case falling(int ticksToVoid, double speed, List<double[]> enemies) {
+        double[][] path = new double[ticksToVoid + 1][];
+        double y = EYE - 1.62, v = -speed;
+        for (int t = 0; t <= ticksToVoid; t++) {
+            path[t] = new double[]{0.5, y, 0.5};
+            y += v;
+            v = (v - 0.08) * 0.98;
+        }
+        double[] before = {0.5, EYE - 1.62 + speed / 0.98 - 0.08, 0.5};
+        return new Case(new VoidPearlPlanner.Setup(path, before, 1.62, 0.08, ticksToVoid, HOME_X, HOME_Z, enemies,
+                40), 0);
     }
 }

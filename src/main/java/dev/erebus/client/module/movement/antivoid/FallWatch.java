@@ -95,12 +95,12 @@ public final class FallWatch {
         Landing plan = l.havePearl() ? save.plan(now, l.budget()) : null;
         boolean others = ahead && plan != null && (fall.lands() || l.clutch()
                 || VoidFall.reaches(l.coast(), l.terrain(), l.killY(), l.maxTicks(), l.push()));
-        boolean unsure = ahead && plan != null && !plan.sure();
+        boolean unsure = ahead && plan != null && !plan.good();
         // While you still come down alive with the keys let go of by then, a throw begun later loses nothing. And while
         // only throws that may miss are known, a search that isn't done may find better ground lower down.
         boolean later = others && (fallFrom(l, MARGIN_TICKS).survived(l.deadly()) || unsure && save.searching())
                 || (others || unsure) && save.landsLater(delay -> planners.of(fallFrom(l, delay), delay), MARGIN_TICKS,
-                        others ? plan.odds() : plan.odds() + 1,
+                        others ? plan.worth() : plan.worth() + 1,
                         Math.max(l.budget() / 2, l.budget() - (System.nanoTime() - start)));
         DeferRules.Decision d = DeferRules.decide(ahead, l.havePearl(), l.onCooldown(), l.screenOpen(), l.clutch(),
                 others || unsure, later, plan != null);

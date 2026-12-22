@@ -2790,6 +2790,14 @@ down).
   slabs, stairs, carpet, thick snow, farmland or dirt paths; one bare full block among them in reach is enough. Throws
   that work however the pearl scatters go first. The earliest wins; within 5 ticks of it, the one nearer where you last
   stood on safe ground and further from players who are not your teammates. That is often the platform you just left.
+- **Not on the edge.** Of the ground chosen, the pearl goes to the spot with the most room, up to 4 ticks later than the
+  soonest one: a server that has lost or not yet read one of your moves gives the pearl a different speed, and it then
+  comes down blocks shorter or further. On small islands, or once you fall fast, no spot is safe from a lost move.
+- **Not at a block in front of you.** Servers count a pearl thrown with the crosshair on a block within reach as a click
+  on that block, and some anticheats (NoCheatPlus) cancel it. So the throw goes along a view clear of blocks, over a
+  plain block only when no clear view is likely to save you, and never over one a click would use (a chest, a bed, a
+  door). If the server cancels a throw all the same, the next one goes out as soon as the pearl is back in your slot,
+  without waiting for the cooldown shown, which the server then doesn't have.
 - **What counts as a void fall.** A fall that the keys you hold don't land on anything: slabs, stairs, carpet, chests
   and water count as floor too, but the side of an island doesn't. A block is ground only with room to stand on it, and
   a wall stops you in the forecast as it does in the game. Your own jump is left alone until you are below the height
@@ -2806,17 +2814,18 @@ down).
   few ticks into the fall; a lower island stays in reach for longer. Then Anti Void takes the hands, from any module
   but Auto Totem, Auto Clutch and Auto Pearl Catch. A fall that neither the keys nor Block Clutch could save is thrown
   on the tick the search finds a throw, for a jump of your own once you are below where you jumped. When that throw may
-  miss, depending on how the pearl scatters, it waits as long as a surer one is known for 3 ticks later.
+  miss, depending on how the pearl scatters, or has a block under the crosshair, it waits as long as a better one is
+  known for 3 ticks later.
 - **The keys stay yours** up to the throw. When only letting go of a key would land you, that is your move: Anti Void
   does not do it for you, it throws the pearl while one still lands.
 - **The throw** is real input: the number key picks the pearl, the camera turns (**Turn speed**), and the use key is
-  clicked on the first tick the view as it is does what was planned: the ground chosen, or some as soon, as safe and no
-  further from where you stood. Another island the turn sweeps over doesn't count. The throw is planned from where you
-  will be after the turn and worked out again every tick on the way. From the start of the turn until you stand again
-  your movement keys are held up; one you never let go of stays up for half a second more, so it can't walk you off
-  again. Right-click and attack are held up until the click. The slot (**Swap back**) and the view go back 2 ticks after
-  it. If the game drops the click, it is tried again. While a pearl of yours is in the air that will land you, no second
-  one is thrown. Only pearls in the hotbar are used, not one in the off hand.
+  clicked on the first tick the view as it is does what was planned: the ground chosen, or some as soon, as safe, with
+  as much room and no further from where you stood. Another island the turn sweeps over doesn't count. The throw is
+  planned from where you will be after the turn and worked out again every tick on the way. From the start of the turn
+  until you stand again your movement keys are held up; one you never let go of stays up for half a second more, so it
+  can't walk you off again. Right-click and attack are held up until the click. The slot (**Swap back**) and the view go
+  back 2 ticks after it. If the game drops the click, it is tried again. While a pearl of yours is in the air that will
+  land you, no second one is thrown. Only pearls in the hotbar are used, not one in the off hand.
 - **Why nothing is thrown** is in the module list: `no pearl`, `pearl cooldown`, `pearl in flight`, `screen open`,
   `hands busy`, `planning`, `no landing`, `waiting for clutch`, `you can still land`, `a surer throw is coming`,
   `wearing an elytra`. **Log throws** writes the forecast, the throw and the click of every fall to the game log, and
@@ -2832,7 +2841,8 @@ down).
 over open void, 14 blocks apart unless noted, default settings. No anticheat, no real map and no real BedWars sidebar,
 and only a few falls of each kind.
 
-The version described here, one run with about 90 ms of ping added, platform and island 21 blocks thick:
+The version before the two rules above on edges and on blocks in front of you, one run with about 90 ms of ping added,
+platform and island 21 blocks thick. Those two rules have been checked by unit tests only:
 
 | Fall | Result |
 | --- | --- |
@@ -2857,9 +2867,9 @@ Earlier versions, on islands one block thick:
   by Block Clutch pushing back and 5 of 5 blasts were hit back by Fireball Deflect, without a pearl; 3 of 3 walks off
   the edge, which Block Clutch leaves to you, were saved by a pearl.
 
-Unit tests also play whole falls beside islands 1, 12, 20 and 60 blocks thick: walks, hits, blasts and jumps, drops the
-player lands on a lower island by letting go or pushing back, knocks backwards while facing another island, a Block
-Clutch that never catches.
+Unit tests also play whole falls beside islands 1, 12, 20 and 60 blocks thick: walks, hits, blasts and jumps, servers
+that throw the pearl with the speed of another move or cancel a throw, drops the player lands on a lower island by
+letting go or pushing back, knocks backwards while facing another island, a Block Clutch that never catches.
 
 ## Block Clutch
 

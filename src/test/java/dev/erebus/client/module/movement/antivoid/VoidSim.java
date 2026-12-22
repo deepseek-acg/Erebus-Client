@@ -4,6 +4,7 @@ import dev.erebus.client.module.combat.pearl.PearlPhysics;
 import dev.erebus.client.module.movement.BridgeMath;
 import dev.erebus.client.module.movement.antivoid.VoidPearlPlanner.Landing;
 import dev.erebus.client.module.movement.antivoid.VoidPearlPlanner.Setup;
+import dev.erebus.client.module.movement.antivoid.VoidPearlPlanner.Sight;
 import java.util.List;
 
 /**
@@ -112,11 +113,28 @@ final class VoidSim {
         return w >= 180 ? w - 360 : w < -180 ? w + 360 : w;
     }
 
-    /** A player off the ground: where, how fast, and where he was a tick ago. */
+    /** What the server takes for the player's last move: that, the one before it, the one after it, or two at once. */
+    enum Heard { EXACT, OLDER, NEWER, TWO }
+
+    /** Ticks after which a server that cancels a click has given the pearl back. */
+    private static final int ANSWER = 2;
+
+    /** A player off the ground: where, how fast, and where he was a tick ago and the tick before. */
     static final class Player {
         final VoidWorld world;
         double x, y, z, vx, vy, vz;
-        double[] before;
+        double[] before, earlier;
+        Heard heard = Heard.EXACT;
+        /** How the pearl scatters: along the throw's side and up, in parts of the spread at its worst. */
+        double[] spread = {0.5, -0.5};
+        /** Whether the server cancels a pearl thrown with the crosshair on a block. */
+        boolean cancelsOnBlocks;
+        /** From this eye height up there is a block right in front of him, whatever way he looks. */
+        double blockedFrom = Double.POSITIVE_INFINITY;
+        /** How many throws the server cancels whatever the view. */
+        int cancels;
+        /** Whether it has done so in this fall. */
+        private boolean refused;
         boolean ownJump, wings;
         double fallen;
         /** Ticks from the start in which Block Clutch says it is saving him. */
@@ -133,6 +151,8 @@ final class VoidSim {
             this.vy = vy;
             this.vz = vz;
             before = new double[]{x - vx, y - vy, z - vz};
+            earlier = new double[]{before[0] - vx / BridgeMath.AIR_DRAG, before[1] - vy / BridgeMath.DRAG - GRAVITY,
+                    before[2] - vz / BridgeMath.AIR_DRAG};
         }
 
         BridgeMath.Body body(double push) {
@@ -143,6 +163,7 @@ final class VoidSim {
         /** One tick of the game; false once the player is on the ground. */
         boolean move(double push) {
             BridgeMath.Flight f = BridgeMath.fly(body(push), VoidFall.world(world, KILL), List.of(), 1);
+            earlier = before;
             before = new double[]{x, y, z};
             double[] to = f.at(1);
             vx = left(vx, to[0] - x) * BridgeMath.AIR_DRAG;
@@ -160,9 +181,24 @@ final class VoidSim {
             return Math.abs(speed - moved) > 1.0E-9 ? 0 : speed;
         }
 
+        /** The move the server throws the pearl with. */
+        private double[] heard() {
+            return switch (heard) {
+                case EXACT -> new double[]{x - before[0], y - before[1], z - before[2]};
+                case OLDER -> new double[]{before[0] - earlier[0], before[1] - earlier[1], before[2] - earlier[2]};
+                case NEWER -> new double[]{vx, vy, vz};
+                case TWO -> new double[]{x - earlier[0], y - earlier[1], z - earlier[2]};
+            };
+        }
+
+        Sight sight(double ex, double ey, double ez, float yaw, float pitch) {
+            Sight seen = ey >= blockedFrom ? Sight.BLOCK : world.along(ex, ey, ez, yaw, pitch);
+            return seen == Sight.BLOCK && refused ? Sight.USED : seen;
+        }
+
         VoidPearlPlanner planner(Camera view, VoidFall.Result fall, int delay) {
             Setup s = new Setup(fall.path(), before, EYE, GRAVITY, fall.ticks(), 300.5, 0.5, enemies, 40);
-            return new VoidPearlPlanner(s, view::ticks, world, world, world, KILL, delay);
+            return new VoidPearlPlanner(s, view::ticks, this::sight, world, world, world, KILL, delay);
         }
     }
 
@@ -176,9 +212,11 @@ final class VoidSim {
      * @param stands  whether the player ends up standing
      * @param restY   the height he stands at
      * @param restZ   where he stands
+     * @param sight   what was under the crosshair at the click
+     * @param refused whether the server cancelled a throw before it
      */
     record Run(int start, int thrown, Landing planned, PearlPhysics.Flight pearl, boolean stands, double restY,
-               double restZ) {
+               double restZ, Sight sight, boolean refused) {
     }
 
     /** Plays a fall for up to {@code maxTicks}; the player has {@code keys} held until a throw takes them. */
@@ -187,8 +225,11 @@ final class VoidSim {
         int start = -1;
         Landing planned = null;
         boolean aiming = false;
+        int answer = -1;
         for (int tick = 0; tick < maxTicks && p.y > KILL; tick++) {
-            double push = aiming ? 0 : keys.push(tick, p);
+            if (tick == answer) p.refused = true;
+            boolean waiting = tick < answer;
+            double push = aiming || waiting ? 0 : keys.push(tick, p);
             VoidSave.Aim aim = null;
             if (aiming) {
                 VoidFall.Result fall = FallWatch.underWay(p.body(0), p.body(keys.push(tick, p)), p.world, KILL,
@@ -203,7 +244,7 @@ final class VoidSim {
             } else {
                 FallWatch.Call c = FallWatch.judge(new FallWatch.Look(p.body(0), p.body(push), p.world, KILL, MAX_TICKS,
                         DEADLY, SPRINT, VoidRules.inOwnJump(p.ownJump, p.y, TOP), p.wings, true, false, false,
-                        tick < p.clutchFor, 2, BUDGET), (f, delay) -> p.planner(view, f, delay), save, now -> false);
+                        tick < p.clutchFor, 2, BUDGET), (f, delay) -> p.planner(view, f, delay), save, now -> waiting);
                 if (c.act() == DeferRules.Act.THROW) {
                     aiming = true;
                     if (start < 0) start = tick;
@@ -212,17 +253,27 @@ final class VoidSim {
                     aim = save.aim(c.now(), view.yaw(), view.pitch(), BUDGET);
                 }
             }
-            if (aim != null && aim.click()) return thrown(p, start, tick, planned, view.yaw(), view.pitch());
+            if (aim != null && aim.click()) {
+                boolean clear = p.sight(p.x, p.y + EYE, p.z, view.yaw(), view.pitch()) == Sight.CLEAR;
+                if (p.cancels-- <= 0 && (clear || !p.cancelsOnBlocks)) {
+                    return thrown(p, start, tick, planned, view.yaw(), view.pitch());
+                }
+                answer = tick + ANSWER;
+                aiming = false;
+                save.clear();
+                aim = null;
+            }
             if (aim != null && aim.at() != null) view.toward(aim.at());
-            if (!p.move(push)) return new Run(start, -1, planned, null, true, p.y, p.z);
+            if (!p.move(push)) return new Run(start, -1, planned, null, true, p.y, p.z, null, p.refused);
         }
-        return new Run(start, -1, planned, null, false, p.y, p.z);
+        return new Run(start, -1, planned, null, false, p.y, p.z, null, p.refused);
     }
 
     /** The server's side: the pearl from the player's place with his last move, then him where it puts him. */
     private static Run thrown(Player p, int start, int tick, Landing planned, float yaw, float pitch) {
-        double[] v = PearlPhysics.launch(yaw, pitch, 0.5, -0.5, p.x - p.before[0], p.y - p.before[1],
-                p.z - p.before[2], false);
+        Sight sight = p.sight(p.x, p.y + EYE, p.z, yaw, pitch);
+        double[] move = p.heard();
+        double[] v = PearlPhysics.launch(yaw, pitch, p.spread[0], p.spread[1], move[0], move[1], move[2], false);
         PearlPhysics.Flight f = PearlPhysics.fly(p.x, p.y + EYE - 0.1, p.z, v, 80, p.world, false);
         boolean alive = true;
         for (int i = 0; i < f.ticks(); i++) {
@@ -236,6 +287,6 @@ final class VoidSim {
         p.z = f.landZ();
         BridgeMath.Flight rest = BridgeMath.fly(p.body(0), VoidFall.world(p.world, KILL), List.of(), 60);
         double[] at = rest.at(rest.lands() ? rest.land() : 0);
-        return new Run(start, tick, planned, f, inTime && rest.lands(), at[1], at[2]);
+        return new Run(start, tick, planned, f, inTime && rest.lands(), at[1], at[2], sight, p.refused);
     }
 }

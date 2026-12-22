@@ -69,6 +69,23 @@ class FallWatchTest {
         return FallWatch.underWay(p.body(0), p.body(push), w, KILL, VoidSim.MAX_TICKS, VoidSim.DEADLY);
     }
 
+    /** Falling past the edge with a block in front of him, and no key that saves him: a moment later it is gone. */
+    @Test
+    void aThrowAtABlockWaitsForAClearView() {
+        for (boolean blocked : new boolean[]{true, false}) {
+            VoidWorld w = new VoidWorld(20).island(290, 311, -18, 3, TOP);
+            Player p = new Player(w, 300.5, -0.4, 5, 0, -0.3, 0.3);
+            if (blocked) p.blockedFrom = p.y + VoidSim.EYE - 0.5;
+            VoidSim.Camera view = VoidSim.fixed(180, 0);
+            FallWatch.Call c = FallWatch.judge(new FallWatch.Look(p.body(0), p.body(0), w, KILL, VoidSim.MAX_TICKS,
+                    VoidSim.DEADLY, SPRINT, false, false, true, false, false, false, 0, VoidSim.BUDGET),
+                    (fall, delay) -> p.planner(view, fall, delay), new VoidSave(), now -> false);
+            assertTrue(c.plan().sure());
+            assertEquals(!blocked, c.plan().clear());
+            assertEquals(blocked ? Act.WAIT : Act.THROW, c.act());
+        }
+    }
+
     /** Knocked off his island facing another one: until the search is done that one is not taken. */
     @Test
     void noOtherGroundIsClickedWhileTheSearchRuns() {

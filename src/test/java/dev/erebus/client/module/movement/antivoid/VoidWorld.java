@@ -12,8 +12,11 @@ import java.util.TreeSet;
  * meets it block by block, as it does the game's level ({@code AutoClutch.tops}): an island 20 deep is 20 blocks with a
  * top each.
  */
-final class VoidWorld implements PearlPhysics.World, VoidFall.Ground, VoidFall.Terrain {
+final class VoidWorld implements PearlPhysics.World, VoidFall.Ground, VoidFall.Terrain,
+        VoidPearlPlanner.Views {
     private final List<double[]> boxes = new ArrayList<>();
+    /** The parts a use click goes to: chests, beds. */
+    private final List<double[]> used = new ArrayList<>();
     private final Set<List<Integer>> stand = new HashSet<>();
     private final TreeSet<Integer> levels = new TreeSet<>();
     private final int depth;
@@ -44,6 +47,32 @@ final class VoidWorld implements PearlPhysics.World, VoidFall.Ground, VoidFall.T
     VoidWorld part(double x0, double y0, double z0, double x1, double y1, double z1) {
         boxes.add(new double[]{x0, y0, z0, x1, y1, z1});
         return this;
+    }
+
+    /** A part a use click opens, as a chest. */
+    VoidWorld chest(int x, int y, int z) {
+        part(x, y, z, x + 1, y + 1, z + 1);
+        used.add(boxes.getLast());
+        return this;
+    }
+
+    /** The block interaction range of a player in survival. */
+    private static final double REACH = 4.5;
+
+    @Override
+    public VoidPearlPlanner.Sight along(double x, double y, double z, float yaw, float pitch) {
+        double[] to = PearlPhysics.look(yaw, pitch);
+        double[] first = null;
+        double at = 2;
+        for (double[] b : boxes) {
+            double f = PearlPhysics.segmentBox(x, y, z, to[0] * REACH, to[1] * REACH, to[2] * REACH, b[0], b[1], b[2],
+                    b[3], b[4], b[5]);
+            if (f < 0 || f >= at) continue;
+            at = f;
+            first = b;
+        }
+        return first == null ? VoidPearlPlanner.Sight.CLEAR
+                : used.contains(first) ? VoidPearlPlanner.Sight.USED : VoidPearlPlanner.Sight.BLOCK;
     }
 
     @Override

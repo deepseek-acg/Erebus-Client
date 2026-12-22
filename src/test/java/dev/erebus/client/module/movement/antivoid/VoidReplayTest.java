@@ -9,6 +9,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.erebus.client.module.movement.antivoid.VoidPearlPlanner.Sight;
+import dev.erebus.client.module.movement.antivoid.VoidSim.Heard;
 import dev.erebus.client.module.movement.antivoid.VoidSim.Keys;
 import dev.erebus.client.module.movement.antivoid.VoidSim.Player;
 import dev.erebus.client.module.movement.antivoid.VoidSim.Run;
@@ -269,6 +271,62 @@ class VoidReplayTest {
         Run r = VoidSim.play(new Player(rig(), 300.5, 0.4, 3.4, 0, 0.3136, 0.8), Keys.NONE, turning(180, 10), 60);
         saved(r);
         assertEquals(0, r.start());
+    }
+
+    /** Every way the pearl may scatter, at a speed that is a move of the fall off: {up, vy, vz, yaw, z}. */
+    @ParameterizedTest
+    @CsvSource({"0, -0.0784, 0.2, 0, 3.31, false", "0, -0.0784, 0.12, 90, 3.31, false",
+            "0.4, 0.3136, 0.36, 0, 3.31, false", "0.4, 0.4, 0.36, 180, 3.31, false",
+            "9, -0.0784, 0, 90, 0.5, true", "9, -0.0784, 0.1, 180, 0.5, true"})
+    void aServerWithTheSpeedOfAnotherMoveStillLandsHim(double up, double vy, double vz, float yaw, double z,
+                                                       boolean pulled) {
+        for (Heard heard : Heard.values()) {
+            for (double[] spread : new double[][]{{0, 0}, {-1, -1}, {1, -1}, {-1, 1}, {1, 1}}) {
+                VoidWorld w = new VoidWorld(depth()).island(297, 304, 17, 24, TOP);
+                Player p = new Player(pulled ? w : w.island(290, 311, -18, 3, TOP), 300.5, up, z, 0, vy, vz);
+                p.heard = heard;
+                p.spread = spread;
+                Run r = VoidSim.play(p, Keys.NONE, turning(yaw, 0), 150);
+                assertTrue(r.stands() && r.restY() == TOP, heard + ", planned " + r.planned() + ": " + r.pearl());
+            }
+        }
+    }
+
+    /** The floor pulled away 16.5 blocks before the island, his back to it: near its middle, not on its edge. */
+    @Test
+    void theLandingIsWellInFromTheEdge() {
+        VoidWorld w = new VoidWorld(depth()).island(297, 304, 17, 24, TOP);
+        Run r = VoidSim.play(new Player(w, 300.5, 9, 0.5, 0, -0.0784, 0), Keys.NONE, turning(180, 0), 150);
+        saved(r);
+        assertTrue(r.restZ() > 18, "came to rest at z " + r.restZ());
+    }
+
+    /** Hit or walked off with the view near the edge he left: a pearl thrown at a block in reach may be cancelled. */
+    @ParameterizedTest
+    @CsvSource({"0.4, 0.4, 0.25, 90, 30", "0.4, 0.3136, 0.25, 180, 0", "0.4, 0.4, 0.36, 180, 30",
+            "0.4, 0.2, 0.5, 180, 30", "0.6, 0.8, 1.0, 180, 30", "0, -0.0784, 0.12, 180, 30"})
+    void theThrowGoesAlongAViewWithNoBlockInReach(double up, double vy, double vz, float yaw, float pitch) {
+        for (int half : new int[]{1, 2, 10}) {
+            VoidWorld w = new VoidWorld(depth()).island(300 - half, 301 + half, 2 - 2 * half, 3, TOP);
+            Player p = new Player(w, 300.5, up, 3.31, 0, vy, vz);
+            p.cancelsOnBlocks = true;
+            Run r = VoidSim.play(p, Keys.NONE, turning(yaw, pitch), 150);
+            saved(r);
+            assertEquals(Sight.CLEAR, r.sight());
+            assertFalse(r.refused(), "the first throw was cancelled");
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"0, -0.0784, 0.2, 0", "0.4, 0.3136, 0.36, 180", "0.6, 0.5, 0.55, 90"})
+    void aCancelledThrowIsMadeAgainAtOnce(double up, double vy, double vz, float yaw) {
+        VoidWorld w = new VoidWorld(depth()).island(290, 311, -18, 3, TOP);
+        Player p = new Player(w, 300.5, up, 3.31, 0, vy, vz);
+        p.cancels = 1;
+        Run r = VoidSim.play(p, Keys.NONE, turning(yaw, 10), 150);
+        saved(r);
+        assertTrue(r.refused());
+        assertEquals(Sight.CLEAR, r.sight());
     }
 
     @Test
