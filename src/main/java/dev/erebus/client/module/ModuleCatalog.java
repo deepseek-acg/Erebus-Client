@@ -43,7 +43,7 @@ public final class ModuleCatalog {
         put("Auto Mace", Icon.MACE);
         put("Auto Stun Slam", Icon.SLAM);
         put("Shield Breaker", Icon.SHIELD_SPLIT);
-        put("Lunge Swap", Icon.SPEAR);
+        put("Attribute Swap", Icon.SPEAR);
         put("Spear Swap", Icon.SWAP);
         put("Wind Jump", Icon.WIND);
 

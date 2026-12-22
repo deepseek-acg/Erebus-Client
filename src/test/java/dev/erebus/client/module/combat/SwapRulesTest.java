@@ -11,11 +11,24 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class SwapRulesTest {
     @Test
     void aSpearNeedsTheWholeBar() {
-        assertTrue(SwapRules.fullBar(1));
-        assertFalse(SwapRules.fullBar(0.999999));
+        assertTrue(SwapRules.charged(1, 1));
+        assertFalse(SwapRules.charged(0.999999, 1));
         // the HUD's half-tick value shows 12.5/12.5 as 1.0 a half tick early; the game's check sees 12/12.5 = 0.96
-        assertFalse(SwapRules.fullBar(0.96));
-        assertFalse(SwapRules.fullBar(0));
+        assertFalse(SwapRules.charged(0.96, 1));
+        assertFalse(SwapRules.charged(0, 1));
+    }
+
+    @Test
+    void anItemWithoutAMinimumSwapsAtAnyCharge() {
+        assertTrue(SwapRules.charged(0, 0)); // a mace
+        assertTrue(SwapRules.charged(0.4, 0));
+    }
+
+    @Test
+    void theHighestLevelIsPicked() {
+        assertEquals(-1, SwapRules.best(new int[9]));
+        assertEquals(3, SwapRules.best(new int[]{0, 1, 0, 4, 4, 0, 2, 0, 0})); // the first of equal ones
+        assertEquals(8, SwapRules.best(new int[]{0, 0, 0, 0, 0, 0, 0, 0, 1}));
     }
 
     @Test

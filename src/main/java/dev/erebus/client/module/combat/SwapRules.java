@@ -1,7 +1,7 @@
 package dev.erebus.client.module.combat;
 
 /**
- * The rules behind a lunge swap, kept apart from the module so they can be tested without a game.
+ * The rules behind an attribute swap, kept apart from the module so they can be tested without a game.
  *
  * <p>Two of them are not obvious, and both come from the game's own code:
  *
@@ -20,12 +20,22 @@ public final class SwapRules {
     }
 
     /**
-     * Whether the bar is full, exactly as the game's minimum-charge check sees it: the integer attack ticker over the
-     * item's delay, with no partial tick. The module has to ask with {@code getAttackStrengthScale(0)}, not the
-     * half-tick value the HUD shows, or a bar a fraction short is counted as full and the click is dropped.
+     * Whether the bar is enough for an item with this minimum attack charge (a whole bar for a spear, 0 for an item
+     * without one), exactly as the game's check sees it: the integer attack ticker over the item's delay, with no
+     * partial tick. The module has to ask with {@code getAttackStrengthScale(0)}, not the half-tick value the HUD shows,
+     * or a bar a fraction short is counted as full and the click is dropped.
      */
-    public static boolean fullBar(double bar) {
-        return bar >= 1;
+    public static boolean charged(double bar, double minimum) {
+        return bar >= minimum;
+    }
+
+    /** The slot with the highest level, the first of equal ones, or -1 when none has any. */
+    public static int best(int[] levels) {
+        int best = -1;
+        for (int i = 0; i < levels.length; i++) {
+            if (levels[i] > 0 && (best < 0 || levels[i] > levels[best])) best = i;
+        }
+        return best;
     }
 
     /**

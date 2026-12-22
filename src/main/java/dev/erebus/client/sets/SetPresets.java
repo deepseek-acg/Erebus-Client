@@ -84,7 +84,7 @@ public final class SetPresets {
             Map.entry("Shield Breaker", EnumSet.of(AXE)),
             Map.entry("Auto Shield", EnumSet.of(SHIELD)),
             Map.entry("Wind Jump", EnumSet.of(WIND_CHARGE)),
-            Map.entry("Lunge Swap", EnumSet.of(SPEAR)),
+            Map.entry("Attribute Swap", EnumSet.of(SPEAR)),
             Map.entry("Auto Mend", EnumSet.of(XP)),
             Map.entry("Elytra Fly", EnumSet.of(ELYTRA)));
 

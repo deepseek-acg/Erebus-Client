@@ -33,7 +33,7 @@ import java.util.List;
  * <p>Only combat is different on the legacy side. Modules that need something a 1.8 server doesn't have are kept off
  * and out of its list as well (see {@link Module#modernOnly()}): Shield Breaker, Auto Stun Slam, Crystal Aura,
  * Anti Crystal, Pearl Catch, Auto Hit Crystal, Anchor Aura, Safe Anchor, Auto Totem, Anti D-Tap, Auto Shield,
- * Auto Mace, Wind Jump, Lunge Swap and Spear Swap. Whatever of the other side was on is remembered, and will
+ * Auto Mace, Wind Jump, Attribute Swap and Spear Swap. Whatever of the other side was on is remembered, and will
  * switch back on when that side is opened again; a saved config that has it on keeps it on for that too.
  * Movement, render, player, world and basefinding modules are the same modules on both sides and are never touched.
  */

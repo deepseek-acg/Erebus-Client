@@ -511,7 +511,7 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 | Auto P-Crit | Combat | Lands a crit on your way down after an opponent knocks you into the air. You still have to aim. |
 | Auto Mace | Combat | Smashes your target with a mace at the end of a fall. Handles the aim, the mace swap and elytra dives for you. |
 | Auto Stun Slam | Combat | Breaks your opponent's shield with an axe and smashes them with a mace in the same tick while you fall. You aim, it handles the swaps and clicks. |
-| Lunge Swap | Combat | While you hold the key, your next hit uses a Lunge spear from your hotbar and then swaps back to your weapon. |
+| Attribute Swap | Combat | While you hold the key, your next hit uses another item from your hotbar and then swaps back. Dash with a Lunge spear, get through armor with a Breach mace, or pick any slot. |
 | Spear Swap | Combat | Gives you extra reach by using a spear from your hotbar for hits your weapon can't reach. You keep your weapon's damage and enchantments. |
 | Wind Jump | Combat | Jumps right before your wind charge goes off, which launches you much higher. Throw it at your feet while you're on the ground. |
 | Trigger Bot | Combat | Attacks for you whenever your crosshair is on an opponent. |
@@ -537,9 +537,9 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 | Auto Heal | Combat | 1.8 side. Heals you with golden heads, golden apples and potions when there's a gap in the fight. Attacking or switching slots cancels it. |
 | Anchor Aura | Combat | Places, charges and blows up respawn anchors on nearby opponents while shielding you from the blast. |
 
-Some modules were renamed in 0.9.66: Auto Clutch is Auto MLG, Auto Bridge is Scaffold, Stash ESP is Storage ESP,
-Attribute Swap is Lunge Swap and Fireball Deflect is Anti Fireball. Anti D-Tap was called Auto Double Hand in that
-version. Saved settings, keybinds, module sets, macros and shared settings follow, and the old names still work in the
+Some modules were renamed in 0.9.66: Auto Clutch is Auto MLG, Auto Bridge is Scaffold, Stash ESP is Storage ESP
+and Fireball Deflect is Anti Fireball. In that version only, Attribute Swap was called Lunge Swap and Anti D-Tap was
+called Auto Double Hand. Saved settings, keybinds, module sets, macros and shared settings follow, and the old names still work in the
 search box and the terminal.
 
 Map, Storage ESP, Player Blocks, Old Chunks and Logout Spots are ported from Nyx and adapted to
@@ -591,7 +591,7 @@ test. The HUD's module list is rebuilt once a tick instead of every frame.
 ## Combat modules and simulated input
 
 Safe Anchor, Anchor Aura, Crystal Aura, Anti Crystal, Auto Pearl, Pearl Catch, Auto Hit Crystal, Auto Pot, CPvP Tweaks,
-Anti D-Tap, Aim Assist, Trigger Bot, Auto P-Crit, Auto Mace, Auto Stun Slam, Auto Shield, Lunge Swap,
+Anti D-Tap, Aim Assist, Trigger Bot, Auto P-Crit, Auto Mace, Auto Stun Slam, Auto Shield, Attribute Swap,
 Spear Swap, Wind Jump, W Tap, Auto Clicker, Hit Select, Block Hit, Hit Flick, Silent Aura, Auto Sprint, Auto MLG, Block
 Clutch and Scaffold never build interactions or packets themselves. Almost everything they do is simulated input that
 the game then handles exactly like a player's:
@@ -1169,7 +1169,7 @@ catches the charge in mid-air and you are teleported to where the pearl was. Pre
   press failed with "the camera couldn't line up the throw" (4 of 15 presses while sprinting in a test, more at some
   sensitivities). Both now use one rule, each axis within half a count, the closest whole counts can get: 15 of 15
   sprinting, 6 of 6 sprint-jumping and 3 of 3 strafing threw both. The same wait held up Auto Pearl, Trigger Bot,
-  Lunge Swap and Auto P-Crit ("camera busy") after a turn of theirs or another module's.
+  Attribute Swap and Auto P-Crit ("camera busy") after a turn of theirs or another module's.
 - **Refused throws.** The line is checked against blocks and entities. A pearl thrown into the floor or into a player
   or mob, or one that lands before the charge can catch it, is refused with a message instead of spending the charge.
   The solve is for air; a pearl in water is not modelled.
@@ -2333,38 +2333,50 @@ rotation.
   Range you saved before stays as it was. The module list shows the target and its estimated smash damage, or why it is idle.
 - **A 1.21 weapon.** The legacy side has no mace, so the module isn't part of it.
 
-## Lunge Swap
+## Attribute Swap
 
-Turns your own attack click into a spear jab for movement. While you hold its key, left-clicking picks your Lunge
-spear by its number key for that one click, so the click is a jab: the server resolves it with the spear, Lunge dashes
-you forward, and your slot goes back after **Swap back after** (1 tick). Holding the key does nothing on its own.
+Makes your own attack click with another item from your hotbar. While you hold its key, left-clicking picks that item by
+its number key for that one click, and your slot goes back after **Swap back after** (1 tick). The game only updates your
+weapon's stats a tick later, so the hit keeps the damage and the charge of the weapon you were holding and gets the
+enchantments of the item it swaps to. Holding the key does nothing on its own.
 
-- **Only while holding.** Set a key and it only swaps while that key is held; holding it does nothing until you
-  left-click. Unbound by default, which means every attack click of yours becomes a jab while the module is on. The
-  key is the control: while it is held, a left click at a block is a lunge too. Its own keybind still turns it on and
-  off.
-- **No target.** A spear does not need anything under the crosshair: the game checks the main-hand item for
-  `piercing_weapon` before it looks at what you are aiming at, so the jab and its Lunge go out at nothing, and the dash
-  is the movement. The module never aims or turns the camera.
-- **The bar.** The game drops an attack click below the item's minimum charge, and a spear's is a full bar, so the
-  module only swaps when the bar you built on the item in your hand is full. That is the bar the jab goes out with:
+- **Swap to** picks the item:
+  - **Lunge spear** (default) turns the click into a spear jab, and Lunge dashes you forward (about 3 blocks at Lunge III;
+    the game doesn't lunge when you're low on food). It needs no target: the game checks the item in your hand for
+    `piercing_weapon` before it looks at what you're aiming at. While the key is held, a left click at a block is a lunge
+    too.
+  - **Breach mace** makes the hit with your weapon's damage and the mace's Breach, which gets through armor. If you're
+    falling far enough, it is a smash too.
+  - **Slot** uses whatever is in the hotbar slot you pick with **Slot**, for example a Knockback or Fire Aspect sword. A
+    spear in it jabs, with or without Lunge.
+
+  With more than one Lunge spear or Breach mace in your hotbar it takes the highest level. With the right item already in
+  your hand nothing is swapped.
+- **Only on hits.** Anything but a spear is only swapped to when your click would hit a player or a mob, so you don't mine
+  with your mace.
+- **Only while holding.** Set a key and it only swaps while that key is held. Unbound by default, which means every
+  attack click of yours swaps while the module is on. Its own keybind still turns it on and off.
+- **The bar.** The game drops an attack click below the item's minimum charge, and a spear's is a full bar, so for a spear
+  the module only swaps when the bar you built on the item in your hand is full. That is the bar the jab goes out with:
   the hotbar key and the attack are handled in the same input step, and the item's attack speed only changes on the
-  next player tick. A sword, an axe or an empty hand fills the bar faster than a spear, which is the point of the
-  swap. A click below a full bar is silently dropped, so the module waits rather than spending the swap.
-- **Safe by construction.** The slot goes back after a jab that has already been computed, and the game sends the
-  carried-slot change before the attack packet, so putting the slot back cannot change the jab.
+  next player tick. A mace or a sword has no minimum and swaps at any charge, but a half-charged hit is still a weak one.
+- **Swapping back.** The game sends the slot change before the attack, so by the time your slot goes back the hit has
+  already been worked out.
 - **With the other modules.** It takes the hands for the tick of the swap and the swap back, waits while another
   module holds them, an item is in use, a screen is open, the camera is still turning or the game is ignoring attack
-  clicks after a miss, and it never clicks for you. It also ignores clicks a macro or another module makes: only your
-  own attack click swaps. The module list shows the number of swaps, or why it is waiting (the charge, the hands,
-  riding, gliding, water).
+  clicks after a miss, and it never clicks or aims for you. It also ignores clicks a macro or another module makes
+  (Trigger Bot, Auto Clicker): only your own attack click swaps. The module list shows the number of swaps, or why it is
+  waiting (the charge, the hands, no item to swap to, and for a lunge riding, gliding or water).
 - **With Spear Swap.** With Spear Swap on, a click that would hit someone with your weapon, at its own reach or at the
-  spear's, stays that hit, and only a click that reaches nobody becomes the jab: lunge in, then hit with your weapon.
-  Before 0.9.30 this module, which runs first, took every full-bar click for a jab, so Spear Swap never got one. In a
-  test with both on, clicks at 3.9 blocks were sword hits (a dash into the target before), and clicks at 7 blocks still
-  lunged about 3 blocks.
+  spear's, stays that hit, and only a click that reaches nobody becomes the jab: lunge in, then hit with your weapon. In a
+  test with both on, clicks at 3.9 blocks were sword hits, and clicks at 7 blocks still lunged about 3 blocks. With
+  **Breach mace** or **Slot**, hits at your weapon's own reach are Attribute Swap's and hits only the spear reaches are
+  Spear Swap's.
 - **A game bug.** Attribute swapping is not a designed mechanic, and some servers patch it or treat it as cheating;
   the module says so on its page.
+
+**Measured** in singleplayer with real clicks, a full charge and a mob in full netherite armor: a Sharpness V netherite
+sword did 2.3 damage, a Breach IV mace 4.8, and the sword swapped to that mace 6.4.
 
 ## Spear Swap
 
@@ -2388,7 +2400,7 @@ input step as the click, so your weapon hits whoever the spear found.
   (off), only a sword, an axe, a mace or a trident. Never a friend or teammate (Trigger Bot's list), never in creative,
   a menu, Freecam, while an item is in use or in the game's cooldown after a miss (where the click would be dropped and
   the spear left in hand), or while another module has the hands. Your weapon's number key has to be bound. With
-  Lunge Swap on too, a click that reaches someone is left to this module, and one that reaches nobody is its lunge.
+  Attribute Swap on too, a click that reaches someone is left to this module, and one that reaches nobody is its lunge.
 - **Real input.** The spear is picked the way the scroll wheel does it: the wheel sets the slot the moment it turns,
   before the pick, where a number key is only handled after it. The weapon comes back by its number key, and the click
   is your own.
