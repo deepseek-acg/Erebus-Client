@@ -16,6 +16,7 @@ import dev.erebus.client.module.combat.teams.Teams;
 import dev.erebus.client.module.misc.bedwars.BedwarsTexts;
 import dev.erebus.client.module.movement.antivoid.DeferRules;
 import dev.erebus.client.module.movement.antivoid.FallWatch;
+import dev.erebus.client.module.movement.antivoid.Footing;
 import dev.erebus.client.module.movement.antivoid.VoidFall;
 import dev.erebus.client.module.movement.antivoid.VoidPearlPlanner;
 import dev.erebus.client.module.movement.antivoid.VoidPearlPlanner.Landing;
@@ -31,6 +32,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.function.Predicate;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
@@ -39,6 +41,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.golem.IronGolem;
 import net.minecraft.world.entity.animal.golem.SnowGolem;
 import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
@@ -53,10 +56,13 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.phys.shapes.VoxelShape;
 
 /**
  * Saves a fall into the void with an ender pearl. Each tick in the air the fall is forecast with the game's own air
@@ -288,9 +294,11 @@ public final class AntiVoid extends Module {
         boolean airborne = !p.onGround() && !p.isInWater() && !p.isInLava() && !p.onClimbable() && !p.isDeadOrDying()
                 && !p.isPassenger() && BlockClutch.fallsHurt(p) && !inCobweb(p) && Freecam.active() == null;
         long began = System.nanoTime();
-        ClutchMath.Floor floor = floor(p);
+        VoidFall.Terrain terrain = terrain(p);
+        BridgeMath.Body coast = body(p, 0, 0);
         if (phase == Phase.AIM) { // the movement keys are up: the fall is the one without them
-            VoidFall.Result fall = airborne ? VoidFall.forecast(body(p, 0, 0), floor, killY, MAX_FALL_TICKS) : null;
+            VoidFall.Result fall = airborne ? FallWatch.underWay(coast, held(p, coast, startYaw,
+                    InputSim::heldPhysically), terrain, killY, MAX_FALL_TICKS, deadlyFall(p)) : null;
             voidAhead = fall != null;
             if (fall == null) {
                 log("throw dropped: the fall lands");
@@ -299,7 +307,7 @@ public final class AntiVoid extends Module {
                 save.clear();
                 return;
             }
-            aim(p, planner(p, fall, floor, 0), fall);
+            aim(p, planner(p, fall, terrain, 0), fall);
             logCost(began);
             return;
         }
@@ -311,24 +319,20 @@ public final class AntiVoid extends Module {
             return;
         }
         int slot = pearlSlot(p);
-        BridgeMath.Body coast = body(p, 0, 0);
-        FallWatch.Call call = FallWatch.judge(new FallWatch.Look(coast, held(p, coast), floor, killY, MAX_FALL_TICKS,
+        FallWatch.Call call = FallWatch.judge(new FallWatch.Look(coast, held(p, coast, p.getYRot(),
+                KeyMapping::isDown), terrain, killY, MAX_FALL_TICKS, deadlyFall(p),
                 p.isSprinting() ? AIR_PUSH_SPRINTING : AIR_PUSH, VoidRules.inOwnJump(ownJump, p.getY(), takeOffY),
                 ElytraFly.hasWings(p), slot >= 0,
                 slot >= 0 && p.getCooldowns().isOnCooldown(p.getInventory().getItem(slot)), mc.screen != null,
-                BlockClutch.saving(), Ping.ticks(2), budget()), (fall, delay) -> planner(p, fall, floor, delay), save,
+                BlockClutch.saving(), Ping.ticks(2), budget()), (fall, delay) -> planner(p, fall, terrain, delay), save,
                 now -> pearlOnItsWay(p, now));
         voidAhead = call.ahead();
         why = call.why();
         if (voidAhead && !wasAhead) {
-            log("void in %d ticks, kills below %.0f, pos=%.2f,%.2f,%.2f", call.fall().ticksToVoid(), killY, p.getX(),
+            log("a fall into the void, kills below %.0f, %s, pos=%.2f,%.2f,%.2f", killY, ends(call.fall()), p.getX(),
                     p.getY(), p.getZ());
         }
         if (call.now() != null || call.act() != DeferRules.Act.NONE) logCost(began);
-        if (call.act() == DeferRules.Act.LET_GO && keysUp.isEmpty()) {
-            log("lets go of the movement keys: the fall lands without them");
-            liftKeys();
-        }
         if (call.act() != DeferRules.Act.THROW) return;
         if (!claim()) {
             why = "hands busy";
@@ -336,6 +340,16 @@ public final class AntiVoid extends Module {
         }
         start(p, slot, call.plan());
         aim(p, call.now(), call.fall());
+    }
+
+    /** The fall distance from which coming down would kill you, with no armor counted. */
+    private static double deadlyFall(LocalPlayer p) {
+        return p.getAttributeValue(Attributes.SAFE_FALL_DISTANCE) + p.getHealth() + p.getAbsorptionAmount();
+    }
+
+    /** How a fall with the movement keys up goes on, for the log. */
+    private static String ends(VoidFall.Result fall) {
+        return fall.lands() ? "lands with the keys up" : "void in " + fall.ticks() + " ticks";
     }
 
     /** Logs what this tick's search cost, and all of the module's work on the fall with it. */
@@ -399,7 +413,7 @@ public final class AntiVoid extends Module {
         if (aim.at() == null && !aim.click()) {
             // hands and camera stay: the search goes on from where you are
             if (!save.hopeless()) return;
-            log("throw dropped: nothing in reach any more after %d ticks, void in %d", aimTicks, fall.ticksToVoid());
+            log("throw dropped: nothing in reach any more after %d ticks, %s", aimTicks, ends(fall));
             drop();
             why = "no landing";
             return;
@@ -426,8 +440,8 @@ public final class AntiVoid extends Module {
         thrownTicks = 0;
         why = "thrown";
         holdOff = (l == null ? 0 : l.ticks()) + Ping.ticks(2) + 2;
-        log("click after %d ticks, view=%.1f,%.1f lands in %d, void in %d", aimTicks, Mth.wrapDegrees(p.getYRot()),
-                p.getXRot(), l == null ? -1 : l.ticks(), fall.ticksToVoid());
+        log("click after %d ticks, view=%.1f,%.1f lands in %d, %s", aimTicks, Mth.wrapDegrees(p.getYRot()),
+                p.getXRot(), l == null ? -1 : l.ticks(), ends(fall));
     }
 
     /** The ticks after the click: tries again if the game dropped it, else gives slot and view back. */
@@ -590,15 +604,15 @@ public final class AntiVoid extends Module {
         return (long) (planBudget.get() * 1_000_000.0);
     }
 
-    private VoidPearlPlanner planner(LocalPlayer p, VoidFall.Result fall, ClutchMath.Floor floor, int delay) {
+    private VoidPearlPlanner planner(LocalPlayer p, VoidFall.Result fall, VoidFall.Terrain terrain, int delay) {
         VoidPearlPlanner.Setup s = new VoidPearlPlanner.Setup(fall.path(), new double[]{p.xo, p.yo, p.zo},
-                p.getEyeHeight(), p.getGravity(), fall.ticksToVoid(), homeX, homeZ, enemies(p), pearlRange.intValue());
+                p.getEyeHeight(), p.getGravity(), fall.ticks(), homeX, homeZ, enemies(p), pearlRange.intValue());
         MouseSim.Profile shape = CameraStyle.shaped(profile());
         float yaw = p.getYRot(), pitch = p.getXRot();
         // the camera moves in the frames between ticks: a view asked for now is there turnTicks ticks from now
         return new VoidPearlPlanner(s, (toYaw, toPitch) -> BridgeMath.turnTicks(
                 Math.hypot(Mth.wrapDegrees(toYaw - yaw), toPitch - pitch), 1, shape.ease(), shape.minSpeed(),
-                shape.maxSpeed()), world(), new Ground(), floor, killY, delay);
+                shape.maxSpeed()), world(), new Ground(), terrain, killY, delay);
     }
 
     /** You with this push of the movement keys. */
@@ -608,23 +622,61 @@ public final class AntiVoid extends Module {
                 p.getBbHeight(), p.getEyeHeight(), p.fallDistance, false, BridgeMath.GROUND_DRAG, ax, az);
     }
 
-    /** You with the movement keys as they are now held on to. */
-    private static BridgeMath.Body held(LocalPlayer p, BridgeMath.Body coast) {
+    /** You holding on to the movement keys that are down now, as the game has them or as your fingers do. */
+    private static BridgeMath.Body held(LocalPlayer p, BridgeMath.Body coast, float yaw, Predicate<KeyMapping> down) {
         var o = mc.options;
-        int[] k = HeldViewKeys.effective(p, axis(o.keyUp, o.keyDown), axis(o.keyLeft, o.keyRight));
+        int[] k = HeldViewKeys.effective(p, axis(o.keyUp, o.keyDown, down), axis(o.keyLeft, o.keyRight, down));
         if (k[0] == 0 && k[1] == 0) return coast;
-        double[] a = Edges.push(k[0], k[1], p.getYRot(), p.isSprinting() ? AIR_PUSH_SPRINTING : AIR_PUSH);
+        double[] a = Edges.push(k[0], k[1], yaw, p.isSprinting() ? AIR_PUSH_SPRINTING : AIR_PUSH);
         return body(p, a[0], a[1]);
     }
 
-    private static int axis(KeyMapping plus, KeyMapping minus) {
-        return (plus.isDown() ? 1 : 0) - (minus.isDown() ? 1 : 0);
+    private static int axis(KeyMapping plus, KeyMapping minus, Predicate<KeyMapping> down) {
+        return (down.test(plus) ? 1 : 0) - (down.test(minus) ? 1 : 0);
     }
 
-    /** Everything a fall comes down on: slabs, stairs, carpet and water too. */
-    private static ClutchMath.Floor floor(LocalPlayer p) {
-        return (minX, minZ, maxX, maxZ, fromY, toY) -> onlyAir(minX, minZ, maxX, maxZ, fromY, toY)
-                ? Double.NEGATIVE_INFINITY : AutoClutch.floorShape(p, minX, minZ, maxX, maxZ, fromY, toY);
+    /** Everything a fall comes down on, slabs, stairs, carpet and water too, and the sides it is stopped by. */
+    private static VoidFall.Terrain terrain(LocalPlayer p) {
+        ClutchMath.Tops tops = AutoClutch.tops(p);
+        CollisionContext ctx = CollisionContext.of(p);
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        return new Footing(new Footing.Blocks() {
+            private VoxelShape shape(int x, int y, int z) {
+                return mc.level.getBlockState(pos.set(x, y, z)).getCollisionShape(mc.level, pos, ctx);
+            }
+
+            @Override
+            public double topAt(int x, int y, int z, double minX, double minZ, double maxX, double maxZ,
+                                double fromY) {
+                return tops.topAt(x, y, z, minX, minZ, maxX, maxZ, fromY);
+            }
+
+            @Override
+            public boolean covers(int x, int y, int z, double minX, double minZ, double maxX, double maxZ,
+                                  double from, double to) {
+                VoxelShape shape = shape(x, y, z);
+                if (shape.isEmpty()) return false;
+                AABB part = new AABB(minX - x, from - y, minZ - z, maxX - x, to - y, maxZ - z);
+                for (AABB box : shape.toAabbs()) {
+                    if (box.minY < part.maxY && box.maxY > part.minY && box.minX <= part.minX && box.maxX >= part.maxX
+                            && box.minZ <= part.minZ && box.maxZ >= part.maxZ) return true;
+                }
+                return false;
+            }
+
+            @Override
+            public double slide(int x, int y, int z, int axis, double[] box, double by) {
+                VoxelShape shape = shape(x, y, z);
+                if (shape.isEmpty()) return by;
+                return shape.collide(Direction.Axis.VALUES[axis], new AABB(box[0] - x, box[1] - y, box[2] - z,
+                        box[3] - x, box[4] - y, box[5] - z), by);
+            }
+
+            @Override
+            public boolean nothing(double minX, double minZ, double maxX, double maxZ, double fromY, double toY) {
+                return onlyAir(minX, minZ, maxX, maxZ, fromY, toY);
+            }
+        });
     }
 
     /**

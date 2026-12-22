@@ -2,7 +2,6 @@ package dev.erebus.client.module.movement.antivoid;
 
 import dev.erebus.client.module.combat.pearl.PearlPhysics;
 import dev.erebus.client.module.movement.BridgeMath;
-import dev.erebus.client.module.movement.ClutchMath;
 import dev.erebus.client.module.movement.antivoid.VoidPearlPlanner.Landing;
 import java.util.List;
 import java.util.function.IntFunction;
@@ -46,6 +45,7 @@ public final class VoidSave {
      * has to look for one. A landing that isn't sure is only given once the search has nothing better.
      */
     public Landing plan(VoidPearlPlanner now, long budgetNanos) {
+        long start = System.nanoTime();
         searchAge++;
         Landing held = target == null ? null : now.again(target, 0);
         if (held != null && held.sure()) return target = held;
@@ -55,7 +55,7 @@ public final class VoidSave {
         if (found == null && search != now && search.best() != null) {
             // it took more than a tick, and what it found is out of reach by now: look again from here
             begin(now);
-            found = look(now, budgetNanos);
+            found = look(now, budgetNanos - (System.nanoTime() - start));
         }
         if (found != null && (held == null || found.odds() > held.odds())) held = found;
         return target = held;
@@ -79,25 +79,30 @@ public final class VoidSave {
         searchAge = 0;
     }
 
-    /** Goes on with the search, and gives what it has found as a throw from here, if it is ready and still reaches. */
+    /**
+     * Goes on with the search, and gives what it has found as a throw from here, if that still reaches. One that isn't
+     * sure waits for the search to finish, but not until it is out of reach.
+     */
     private Landing look(VoidPearlPlanner now, long budgetNanos) {
         run(search, budgetNanos);
         Landing best = search.best();
-        if (best == null || !best.sure() && !search.finished()) return null;
-        return search == now ? best : now.again(best, 0);
+        if (best == null) return null;
+        Landing from = search == now ? best : now.again(best, 0);
+        if (from == null || best.sure() || search.finished()) return from;
+        return inReach(now, best, 1, from.odds()) ? null : from;
     }
 
     /**
      * Whether waiting is safe: a throw begun {@code margin} ticks from now would still land you, on whatever ground,
-     * with odds no worse than the one planned now. Of the grounds known the soonest is often the first to get out of
-     * reach (the edge you just left), so another that lasts longer is looked for before that. A search that isn't done
-     * in time counts as no.
+     * with {@code odds} or better. Of the grounds known the soonest is often the first to get out of reach (the edge
+     * you just left), so another that lasts longer is looked for before that. While that search isn't done nobody
+     * knows whether there is any: the wait goes on for the tick that is to spare, and then the throw that is known
+     * goes out.
      *
      * @param from the planner for a throw that begins this many ticks from now
      */
-    public boolean landsLater(IntFunction<VoidPearlPlanner> from, int margin, long budgetNanos) {
+    public boolean landsLater(IntFunction<VoidPearlPlanner> from, int margin, int odds, long budgetNanos) {
         if (target == null) return false;
-        int odds = target.odds();
         VoidPearlPlanner soon = from.apply(margin);
         if (inReach(soon, target, margin, odds) || inReach(soon, later, margin, odds)) {
             int ahead = margin + LOOK_AHEAD;
@@ -113,16 +118,6 @@ public final class VoidSave {
         if (lookLater(soon, margin, odds, budgetNanos)) return true;
         // a search still under way gets the tick that is to spare, no more
         return !laterSearch.finished() && inReach(from.apply(margin - 1), target, margin - 1, odds);
-    }
-
-    /**
-     * Whether a throw begun {@code delay} ticks from now would land you for sure, for a fall that needs none yet.
-     *
-     * @param from the planner for a throw that begins then
-     */
-    public boolean landsFrom(VoidPearlPlanner from, int delay, long budgetNanos) {
-        return inReach(from, later, delay, VoidPearlPlanner.SAMPLES)
-                || lookLater(from, delay, VoidPearlPlanner.SAMPLES, budgetNanos);
     }
 
     private static boolean inReach(VoidPearlPlanner from, Landing l, int delay, int odds) {
@@ -150,16 +145,25 @@ public final class VoidSave {
      * One tick of the turn. The click goes out on the first tick the view as it is does what the planned throw was
      * chosen for ({@link VoidPearlPlanner#asGood}), whether or not the camera has arrived. A planned throw that isn't
      * sure goes out once the camera has arrived. Any other landing the view happens to be on is only taken when none is
-     * planned any more.
+     * planned any more: once the search has looked everywhere, or on the last tick that view lands you.
      */
     public Aim aim(VoidPearlPlanner now, float yaw, float pitch, long budgetNanos) {
         Landing next = plan(now, budgetNanos);
         Landing here = now.check(yaw, pitch);
-        boolean click = here != null && (next == null || here.sure() && now.asGood(here, next)
-                || off(next, yaw, pitch) <= (next.sure() ? ARRIVED : AIM_SLACK)
-                // all but there and nearly as good, and a tick later it would be worse
-                || next.turn() == 0 && here.odds() >= next.odds() - 1 && !inReach(now, next, 1, here.odds()));
-        return new Aim(next, click);
+        return new Aim(next, here != null && clicks(now, here, next, yaw, pitch));
+    }
+
+    /** Whether to click with the view that lands you {@code here}, while {@code next} is planned (null for nothing). */
+    private boolean clicks(VoidPearlPlanner now, Landing here, Landing next, float yaw, float pitch) {
+        if (next == null) return hopeless() || !inReach(now, here, 1, here.odds());
+        // a view that may miss is taken only if the planned throw would not do better a tick later
+        if (now.asGood(here, next) && (here.sure() || !inReach(now, next, 1, here.odds()))) return true;
+        if (off(next, yaw, pitch) <= (next.sure() ? ARRIVED : AIM_SLACK)) {
+            // a hair off a throw that only just lands, or there a tick early: wait while the throw is as good later
+            return here.odds() >= next.odds() || next.turn() == 0 && !inReach(now, next, 1, next.odds());
+        }
+        // all but there and nearly as good, and a tick later it would be worse
+        return next.turn() == 0 && here.odds() >= next.odds() - 1 && !inReach(now, next, 1, here.odds());
     }
 
     /**
@@ -179,8 +183,24 @@ public final class VoidSave {
                 return false;
             }
         };
-        ClutchMath.Floor floor = (minX, minZ, maxX, maxZ, fromY, toY) ->
-                fromY >= 0 && minX < 20 && maxX > -20 ? 0 : Double.NEGATIVE_INFINITY;
+        VoidFall.Terrain floor = new Footing(new Footing.Blocks() {
+            @Override
+            public double topAt(int x, int y, int z, double minX, double minZ, double maxX, double maxZ,
+                                double fromY) {
+                return y < 0 && Math.abs(x) < 20 && y + 1 <= fromY ? y + 1 : Double.NEGATIVE_INFINITY;
+            }
+
+            @Override
+            public boolean covers(int x, int y, int z, double minX, double minZ, double maxX, double maxZ,
+                                  double from, double to) {
+                return y < 0 && Math.abs(x) < 20;
+            }
+
+            @Override
+            public double slide(int x, int y, int z, int axis, double[] box, double by) {
+                return by;
+            }
+        });
         for (int i = 0; i < WARM_UPS; i++) {
             BridgeMath.Body b = new BridgeMath.Body(21 + i % 9, 1, 0, 0.3, 0.3, 0, 0.08, 0.3, BridgeMath.HEIGHT, 1.62,
                     0, false, BridgeMath.GROUND_DRAG, 0, 0);
@@ -188,7 +208,7 @@ public final class VoidSave {
             VoidFall.reaches(b, floor, -64, 200, 0.02);
             if (fall == null) continue;
             VoidPearlPlanner.Setup s = new VoidPearlPlanner.Setup(fall.path(), new double[]{b.x() - 0.3, 0.7, 0}, 1.62,
-                    0.08, fall.ticksToVoid(), 19, 0, List.of(), VoidPearlPlanner.DEFAULT_MAX_FLIGHT);
+                    0.08, fall.ticks(), 19, 0, List.of(), VoidPearlPlanner.DEFAULT_MAX_FLIGHT);
             int turn = i % 5;
             VoidPearlPlanner p = new VoidPearlPlanner(s, (yaw, pitch) -> turn, air,
                     (x, y, z) -> y == -1 && Math.abs(x) < 20 && Math.abs(z) < 20, floor, -64);
@@ -199,6 +219,11 @@ public final class VoidSave {
     /** Whether the last search looked everywhere and found nothing. */
     public boolean hopeless() {
         return target == null && search != null && search.finished() && search.best() == null;
+    }
+
+    /** Whether the search for a throw has ground left to look at. */
+    public boolean searching() {
+        return search != null && !search.finished();
     }
 
     /** Whether a throw is known or being looked for. */

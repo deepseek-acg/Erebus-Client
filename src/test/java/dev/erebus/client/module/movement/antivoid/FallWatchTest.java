@@ -4,6 +4,9 @@ import static dev.erebus.client.module.movement.antivoid.VoidSim.KILL;
 import static dev.erebus.client.module.movement.antivoid.VoidSim.SPRINT;
 import static dev.erebus.client.module.movement.antivoid.VoidSim.TOP;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.erebus.client.module.movement.antivoid.DeferRules.Act;
@@ -23,8 +26,9 @@ class FallWatchTest {
     private FallWatch.Call judge(double push, int spare, boolean pearlFlying) {
         Player p = new Player(HOME, 300.5, 0.4, 3.4, 0, 0.3136, 0.36);
         VoidSim.Camera view = VoidSim.turning(180, 10);
-        return FallWatch.judge(new FallWatch.Look(p.body(0), p.body(push), HOME, KILL, VoidSim.MAX_TICKS, SPRINT, false,
-                false, true, false, false, true, spare, VoidSim.BUDGET), (fall, delay) -> {
+        return FallWatch.judge(new FallWatch.Look(p.body(0), p.body(push), HOME, KILL, VoidSim.MAX_TICKS,
+                VoidSim.DEADLY, SPRINT, false, false, true, false, false, true, spare,
+                VoidSim.BUDGET), (fall, delay) -> {
             falls.put(delay, fall);
             return p.planner(view, fall, delay);
         }, new VoidSave(), now -> pearlFlying);
@@ -48,5 +52,60 @@ class FallWatchTest {
         FallWatch.Call c = judge(0, 0, true);
         assertEquals(Act.NONE, c.act());
         assertEquals("pearl in flight", c.why());
+    }
+
+    @Test
+    void aThrowUnderWayStopsOnlyWhenHeLandsWithTheKeysHeHoldsToo() {
+        VoidWorld low = new VoidWorld(20).island(298, 303, 5, 10, TOP - 10), lower = new VoidWorld(20)
+                .island(298, 303, 5, 10, TOP - 30);
+        Player p = new Player(low, 300.5, 0, 6, 0, -0.0784, 0.1);
+        assertNull(underWay(p, low, 0));
+        assertNotNull(underWay(p, low, 0.1), "the held key would carry him past it");
+        assertNotNull(underWay(p, lower, 0), "coming down there would kill him");
+        assertTrue(underWay(p, low, 0.1).ticks() > underWay(p, lower, 0).ticks(), "a landing he survives ends nothing");
+    }
+
+    private static VoidFall.Result underWay(Player p, VoidWorld w, double push) {
+        return FallWatch.underWay(p.body(0), p.body(push), w, KILL, VoidSim.MAX_TICKS, VoidSim.DEADLY);
+    }
+
+    /** Knocked off his island facing another one: until the search is done that one is not taken. */
+    @Test
+    void noOtherGroundIsClickedWhileTheSearchRuns() {
+        VoidWorld other = new VoidWorld().island(297, 304, 12, 20, TOP);
+        Player p = new Player(other, 300.5, 0.4, 3.4, 0, 0.3136, 0.3);
+        VoidFall.Result fall = VoidFall.follow(p.body(0), 0, other, KILL, VoidSim.MAX_TICKS);
+        VoidPearlPlanner search = p.planner(VoidSim.fixed(0, 0), fall, 0);
+        search.step(Long.MAX_VALUE);
+        float yaw = search.best().yaw(), pitch = search.best().pitch();
+        p = new Player(other.island(298, 303, -2, 3, TOP), 300.5, 0.4, 3.4, 0, 0.3136, 0.3);
+        VoidPearlPlanner now = p.planner(VoidSim.fixed(0, 0), fall, 0);
+        assertNotNull(now.check(yaw, pitch), "the view does land him");
+        VoidSave.Aim aim = new VoidSave().aim(now, yaw, pitch, 0);
+        assertNull(aim.at());
+        assertFalse(aim.click());
+    }
+
+    /** Near the void, one block to throw to: the throw may miss, and until all ground is seen there may be better. */
+    @Test
+    void aSearchThatIsNotDoneIsNoReasonToTakeAThrowThatMayMiss() {
+        int seen = 0;
+        VoidWorld w = new VoidWorld().island(300, 301, 8, 9, (int) KILL + 6).island(290, 311, 40, 60, (int) KILL + 1);
+        for (int at = 0; at < 400; at++) {
+            double above = 3 + at / 20;
+            Player p = new Player(w, 300.5, KILL - TOP + above, 10 + at % 20 * 0.5, 0, -0.6, 0);
+            VoidSim.Camera view = VoidSim.turning(0, 10);
+            VoidSave save = new VoidSave();
+            FallWatch.Call c = FallWatch.judge(new FallWatch.Look(p.body(0), p.body(0), w, KILL, VoidSim.MAX_TICKS,
+                    VoidSim.DEADLY, SPRINT, false, false, true, false, false, true, 0, 0), (fall, delay) -> {
+                VoidPearlPlanner search = p.planner(view, fall, delay);
+                while (search.best() == null && !search.step(0)) ; // it has just found the first throw
+                return search;
+            }, save, now -> false);
+            if (!save.searching() || c.plan() == null || c.plan().sure()) continue;
+            seen++;
+            assertEquals(Act.WAIT, c.act(), above + " above the void, " + c.plan());
+        }
+        assertTrue(seen > 0);
     }
 }

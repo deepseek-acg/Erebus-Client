@@ -2,12 +2,13 @@ package dev.erebus.client.module.movement.antivoid;
 
 import dev.erebus.client.module.movement.BridgeMath;
 import dev.erebus.client.module.movement.ClutchMath;
-import java.util.List;
+import java.util.Arrays;
 
 /**
  * Forecasts your own fall: where the feet go tick by tick with the game's air physics ({@link BridgeMath#fly}), and how
  * many ticks are left before they pass the height that kills you. A fall that comes down on anything first is no void
- * fall: any collision shape counts, so slabs, stairs, carpet, farmland, chests and beds do, and water does too.
+ * fall: any collision shape counts, so slabs, stairs, carpet, farmland, chests and beds do, and water does too. The
+ * side of an island is no ground: it stops you, and you fall on along it ({@link Footing}).
  */
 public final class VoidFall {
     /** Half sides of rectangles that fill a circle of radius 1. */
@@ -32,45 +33,61 @@ public final class VoidFall {
         }
     }
 
-    /**
-     * A void fall: {@code ticksToVoid} is the first tick the feet are below the kill height; {@code path[t]} is where
-     * the feet are after {@code t} ticks as {x, y, z}, the start first.
-     */
-    public record Result(int ticksToVoid, double[][] path) {
+    /** What a fall meets: the tops you can come down on, and the sides and ceilings that stop you. */
+    public interface Terrain extends ClutchMath.Floor {
+        /** How far of {@code by} the box gets along the axis (see {@link BridgeMath.World#slide}). */
+        double slide(int axis, double[] box, double by);
     }
 
     /**
-     * The fall of this body with its own push (the keys it holds, or none) until the feet pass {@code killY}. Null when
-     * it comes down on something above that height first, or is still falling after {@code maxTicks}.
+     * A fall: {@code path[t]} is where the feet are after {@code t} ticks as {x, y, z}, the start first.
+     *
+     * @param ticks the tick it ends on: the first with the feet below the kill height, or the one you come down on
+     * @param lands whether it ends on something, not in the void
+     * @param fall  the fall distance by then, which is what a landing hurts by
      */
-    public static Result forecast(BridgeMath.Body b, ClutchMath.Floor floor, double killY, int maxTicks) {
+    public record Result(int ticks, double[][] path, boolean lands, double fall) {
+        /** The same fall taken to end this many ticks sooner. */
+        Result sooner(int by) {
+            return new Result(ticks - by, path, lands, fall);
+        }
+
+        /** Whether it comes down on something from less than {@code deadly} blocks. */
+        boolean survived(double deadly) {
+            return lands && fall < deadly;
+        }
+
+        /** This landing with you standing there for {@code more} ticks, as nothing ends for you with it. */
+        Result standing(int more) {
+            double[][] out = Arrays.copyOf(path, ticks + 1 + more);
+            Arrays.fill(out, ticks + 1, out.length, path[ticks]);
+            return new Result(ticks + more, out, true, fall);
+        }
+    }
+
+    /**
+     * The void fall of this body with its own push (the keys it holds, or none) until the feet pass {@code killY}. Null
+     * when it comes down on something above that height first, or is still falling after {@code maxTicks}.
+     */
+    public static Result forecast(BridgeMath.Body b, Terrain terrain, double killY, int maxTicks) {
+        Result r = follow(b, maxTicks, terrain, killY, maxTicks);
+        return r == null || r.lands() ? null : r;
+    }
+
+    /**
+     * The fall when the keys this body holds are let go of after {@code keyTicks} more ticks, up to where it comes down
+     * or passes {@code killY}. Null when it does neither within {@code maxTicks}.
+     */
+    public static Result follow(BridgeMath.Body b, int keyTicks, Terrain terrain, double killY, int maxTicks) {
         int ticks = ticksTo(b, killY, maxTicks);
         if (ticks < 0) return null;
-        BridgeMath.Flight f = BridgeMath.fly(b, world(floor, killY), List.of(), ticks);
-        return f.touch() >= 0 ? null : new Result(ticks, f.path());
-    }
-
-    /**
-     * The fall when the keys this body holds are let go of after {@code keyTicks} more ticks: what a throw that starts
-     * then is made from. Null as for {@link #forecast(BridgeMath.Body, ClutchMath.Floor, double, int)}.
-     */
-    public static Result forecast(BridgeMath.Body b, int keyTicks, ClutchMath.Floor floor, double killY,
-                                  int maxTicks) {
-        if (keyTicks <= 0 || b.ax() == 0 && b.az() == 0) {
-            return forecast(BridgeMath.coast(b), floor, killY, maxTicks);
-        }
-        BridgeMath.Flight held = BridgeMath.fly(b, world(floor, killY), List.of(), keyTicks);
-        if (held.touch() >= 0) return null;
-        double[] at = held.path()[keyTicks], before = held.path()[keyTicks - 1];
-        BridgeMath.Body then = new BridgeMath.Body(at[0], at[1], at[2], (at[0] - before[0]) * BridgeMath.AIR_DRAG,
-                (at[1] - before[1] - b.gravity()) * BridgeMath.DRAG, (at[2] - before[2]) * BridgeMath.AIR_DRAG,
-                b.gravity(), b.halfWidth(), b.height(), b.eye(), b.fallSoFar(), false, b.groundDrag(), 0, 0);
-        Result rest = forecast(then, floor, killY, maxTicks - keyTicks);
-        if (rest == null) return null;
-        double[][] path = new double[keyTicks + rest.path().length][];
-        System.arraycopy(held.path(), 0, path, 0, keyTicks);
-        System.arraycopy(rest.path(), 0, path, keyTicks, rest.path().length);
-        return new Result(keyTicks + rest.ticksToVoid(), path);
+        BridgeMath.Flight f = BridgeMath.fly(b, world(terrain, killY), ticks, keyTicks);
+        boolean lands = f.touch() >= 0;
+        if (lands) ticks = f.touch();
+        else while (ticks > 1 && f.path()[ticks - 1][1] < killY) ticks--; // a ceiling turned the way up short
+        double fall = b.fallSoFar();
+        for (int i = 1; i <= ticks; i++) fall += Math.max(0, f.path()[i - 1][1] - f.path()[i][1]);
+        return new Result(ticks, Arrays.copyOf(f.path(), ticks + 1), lands, fall);
     }
 
     /**
@@ -79,8 +96,8 @@ public final class VoidFall {
      * reaches every place inside a circle around the fall without keys, and the circle grows with each tick; so the
      * ground in that circle at the height you pass is all that has to be looked for. Walls in between are not seen.
      */
-    public static boolean reaches(BridgeMath.Body b, ClutchMath.Floor floor, double killY, int maxTicks, double push) {
-        BridgeMath.World world = world(floor, killY);
+    public static boolean reaches(BridgeMath.Body b, Terrain terrain, double killY, int maxTicks, double push) {
+        BridgeMath.World world = world(terrain, killY);
         double x = b.x(), y = b.y(), z = b.z(), vx = b.vx(), vy = b.vy(), vz = b.vz();
         double reach = 0, spread = 0;
         for (int tick = 1; tick <= maxTicks; tick++) {
@@ -128,8 +145,8 @@ public final class VoidFall {
         return -1;
     }
 
-    /** The world as a falling body meets it: only its floors, and none that lie below the kill height. */
-    static BridgeMath.World world(ClutchMath.Floor floor, double killY) {
+    /** The world as a falling body meets it: its floors, but none that lie below the kill height, and its walls. */
+    static BridgeMath.World world(Terrain terrain, double killY) {
         return new BridgeMath.World() {
             @Override
             public boolean empty(int x, int y, int z) {
@@ -143,8 +160,13 @@ public final class VoidFall {
 
             @Override
             public double floor(double minX, double minZ, double maxX, double maxZ, double fromY, double toY) {
-                double top = floor.below(minX, minZ, maxX, maxZ, fromY, toY);
+                double top = terrain.below(minX, minZ, maxX, maxZ, fromY, toY);
                 return top < killY ? Double.NEGATIVE_INFINITY : top;
+            }
+
+            @Override
+            public double slide(int axis, double[] box, double by) {
+                return terrain.slide(axis, box, by);
             }
         };
     }

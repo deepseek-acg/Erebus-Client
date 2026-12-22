@@ -1,24 +1,38 @@
 package dev.erebus.client.module.movement.antivoid;
 
 import dev.erebus.client.module.combat.pearl.PearlPhysics;
-import dev.erebus.client.module.movement.ClutchMath;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
 
-/** A test world of boxes: full-block islands pearls may land on, and parts such as slabs that only stop a fall. */
-final class VoidWorld implements PearlPhysics.World, VoidFall.Ground, ClutchMath.Floor {
+/**
+ * A test world of boxes: full-block islands pearls may land on, and parts such as slabs that only stop a fall. A fall
+ * meets it block by block, as it does the game's level ({@code AutoClutch.tops}): an island 20 deep is 20 blocks with a
+ * top each.
+ */
+final class VoidWorld implements PearlPhysics.World, VoidFall.Ground, VoidFall.Terrain {
     private final List<double[]> boxes = new ArrayList<>();
     private final Set<List<Integer>> stand = new HashSet<>();
     private final TreeSet<Integer> levels = new TreeSet<>();
+    private final int depth;
+    private final Footing footing = new Footing(new Cells());
     /** How often the world was asked what a pearl's move hits: what a search costs in the game. */
     int hits;
 
+    VoidWorld() {
+        this(1);
+    }
+
+    /** A world whose islands are {@code depth} blocks deep. */
+    VoidWorld(int depth) {
+        this.depth = depth;
+    }
+
     /** An island whose top is at y = top, from block x0..x1-1 and z0..z1-1. */
     VoidWorld island(int x0, int x1, int z0, int z1, int top) {
-        part(x0, top - 1, z0, x1, top, z1);
+        part(x0, top - depth, z0, x1, top, z1);
         levels.add(top - 1);
         for (int x = x0; x < x1; x++) {
             for (int z = z0; z < z1; z++) stand.add(List.of(x, top - 1, z));
@@ -59,11 +73,64 @@ final class VoidWorld implements PearlPhysics.World, VoidFall.Ground, ClutchMath
 
     @Override
     public boolean standable(int x, int y, int z) {
-        return stand.contains(List.of(x, y, z));
+        if (!stand.contains(List.of(x, y, z))) return false;
+        for (double[] b : boxes) {
+            if (b[0] < x + 1 && b[3] > x && b[2] < z + 1 && b[5] > z && b[1] < y + 3 && b[4] > y + 1) return false;
+        }
+        return true;
     }
 
     @Override
     public double below(double minX, double minZ, double maxX, double maxZ, double fromY, double toY) {
-        return ClutchMath.shapeTop(boxes, minX, minZ, maxX, maxZ, fromY);
+        return footing.below(minX, minZ, maxX, maxZ, fromY, toY);
+    }
+
+    @Override
+    public double slide(int axis, double[] box, double by) {
+        return footing.slide(axis, box, by);
+    }
+
+    /** The boxes cut up into blocks. */
+    private final class Cells implements Footing.Blocks {
+        @Override
+        public double topAt(int x, int y, int z, double minX, double minZ, double maxX, double maxZ, double fromY) {
+            double best = Double.NEGATIVE_INFINITY;
+            for (double[] b : boxes) {
+                if (b[1] >= y + 1 || b[4] <= y || b[0] >= Math.min(maxX, x + 1) || b[3] <= Math.max(minX, x)
+                        || b[2] >= Math.min(maxZ, z + 1) || b[5] <= Math.max(minZ, z)) continue;
+                double top = Math.min(b[4], y + 1);
+                if (top <= fromY + 1.0E-6) best = Math.max(best, top);
+            }
+            return best;
+        }
+
+        @Override
+        public boolean covers(int x, int y, int z, double minX, double minZ, double maxX, double maxZ, double from,
+                              double to) {
+            for (double[] b : boxes) {
+                if (Math.max(b[1], y) < Math.min(to, y + 1) && Math.min(b[4], y + 1) > Math.max(from, y)
+                        && b[0] <= minX && b[3] >= maxX && b[2] <= minZ && b[5] >= maxZ) return true;
+            }
+            return false;
+        }
+
+        @Override
+        public double slide(int x, int y, int z, int axis, double[] box, double by) {
+            int[] at = {x, y, z};
+            double left = by;
+            for (double[] b : boxes) {
+                boolean beside = true;
+                for (int a = 0; a < 3; a++) {
+                    double lo = Math.max(b[a], at[a]), hi = Math.min(b[a + 3], at[a] + 1);
+                    if (hi <= lo) beside = false;
+                    else if (a != axis && (hi <= box[a] + 1.0E-7 || lo >= box[a + 3] - 1.0E-7)) beside = false;
+                }
+                if (!beside) continue;
+                double gap = by > 0 ? Math.max(b[axis], at[axis]) - box[axis + 3]
+                        : box[axis] - Math.min(b[axis + 3], at[axis] + 1);
+                if (gap >= -1.0E-7 && gap < Math.abs(left)) left = Math.signum(by) * Math.max(gap, 0);
+            }
+            return left;
+        }
     }
 }

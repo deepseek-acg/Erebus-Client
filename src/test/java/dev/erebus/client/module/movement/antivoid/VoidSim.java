@@ -18,6 +18,8 @@ final class VoidSim {
     /** Push of the keys in the air, a tick, as the game scales them: W sprinting, and W or S walking. */
     static final double SPRINT = 0.0255, WALK = 0.0196;
     static final int MAX_TICKS = 240;
+    /** The fall that kills a player at full health. */
+    static final double DEADLY = 23;
     /** Room for a slow test machine: what a search costs is pinned in VoidPearlPlannerTest, by counting. */
     static final long BUDGET = 10_000_000_000L;
 
@@ -116,6 +118,7 @@ final class VoidSim {
         double x, y, z, vx, vy, vz;
         double[] before;
         boolean ownJump, wings;
+        double fallen;
         /** Ticks from the start in which Block Clutch says it is saving him. */
         int clutchFor;
         List<double[]> enemies = List.of();
@@ -133,7 +136,7 @@ final class VoidSim {
         }
 
         BridgeMath.Body body(double push) {
-            return new BridgeMath.Body(x, y, z, vx, vy, vz, GRAVITY, 0.3, 1.8, EYE, 0, false,
+            return new BridgeMath.Body(x, y, z, vx, vy, vz, GRAVITY, 0.3, 1.8, EYE, fallen, false,
                     BridgeMath.GROUND_DRAG, 0, push);
         }
 
@@ -142,17 +145,23 @@ final class VoidSim {
             BridgeMath.Flight f = BridgeMath.fly(body(push), VoidFall.world(world, KILL), List.of(), 1);
             before = new double[]{x, y, z};
             double[] to = f.at(1);
+            vx = left(vx, to[0] - x) * BridgeMath.AIR_DRAG;
+            vz = left(vz + push, to[2] - z) * BridgeMath.AIR_DRAG;
+            fallen += Math.max(0, y - to[1]);
+            vy = (left(vy, to[1] - y) - GRAVITY) * BridgeMath.DRAG;
             x = to[0];
             y = to[1];
             z = to[2];
-            vx *= BridgeMath.AIR_DRAG;
-            vz = (vz + push) * BridgeMath.AIR_DRAG;
-            vy = (vy - GRAVITY) * BridgeMath.DRAG;
             return f.touch() < 0;
         }
 
+        /** The speed that is left of a move that got this far: what stops it takes all of it. */
+        private static double left(double speed, double moved) {
+            return Math.abs(speed - moved) > 1.0E-9 ? 0 : speed;
+        }
+
         VoidPearlPlanner planner(Camera view, VoidFall.Result fall, int delay) {
-            Setup s = new Setup(fall.path(), before, EYE, GRAVITY, fall.ticksToVoid(), 300.5, 0.5, enemies, 40);
+            Setup s = new Setup(fall.path(), before, EYE, GRAVITY, fall.ticks(), 300.5, 0.5, enemies, 40);
             return new VoidPearlPlanner(s, view::ticks, world, world, world, KILL, delay);
         }
     }
@@ -160,9 +169,9 @@ final class VoidSim {
     /**
      * How a fall went.
      *
-     * @param start   the tick the throw started on (-1: none)
+     * @param start   the tick the first throw started on (-1: none)
      * @param thrown  the tick of the click (-1: none)
-     * @param planned the throw chosen at the start
+     * @param planned the throw chosen at the start of the last one
      * @param pearl   the pearl's flight as the server has it
      * @param stands  whether the player ends up standing
      * @param restY   the height he stands at
@@ -177,22 +186,27 @@ final class VoidSim {
         VoidSave save = new VoidSave();
         int start = -1;
         Landing planned = null;
-        boolean letGo = false;
+        boolean aiming = false;
         for (int tick = 0; tick < maxTicks && p.y > KILL; tick++) {
-            double push = start < 0 && !letGo ? keys.push(tick, p) : 0;
+            double push = aiming ? 0 : keys.push(tick, p);
             VoidSave.Aim aim = null;
-            if (start >= 0) {
-                VoidFall.Result fall = VoidFall.forecast(p.body(0), p.world, KILL, MAX_TICKS);
+            if (aiming) {
+                VoidFall.Result fall = FallWatch.underWay(p.body(0), p.body(keys.push(tick, p)), p.world, KILL,
+                        MAX_TICKS, DEADLY);
                 if (fall != null) aim = save.aim(p.planner(view, fall, 0), view.yaw(), view.pitch(), BUDGET);
+                if (fall == null || aim.at() == null && !aim.click() && save.hopeless()) { // given up, the keys are his
+                    aiming = false;
+                    save.clear();
+                    aim = null;
+                    push = keys.push(tick, p);
+                }
             } else {
                 FallWatch.Call c = FallWatch.judge(new FallWatch.Look(p.body(0), p.body(push), p.world, KILL, MAX_TICKS,
-                        SPRINT, VoidRules.inOwnJump(p.ownJump, p.y, TOP), p.wings, true, false, false,
+                        DEADLY, SPRINT, VoidRules.inOwnJump(p.ownJump, p.y, TOP), p.wings, true, false, false,
                         tick < p.clutchFor, 2, BUDGET), (f, delay) -> p.planner(view, f, delay), save, now -> false);
-                if (c.act() == DeferRules.Act.LET_GO) {
-                    letGo = true;
-                    push = 0;
-                } else if (c.act() == DeferRules.Act.THROW) {
-                    start = tick;
+                if (c.act() == DeferRules.Act.THROW) {
+                    aiming = true;
+                    if (start < 0) start = tick;
                     planned = c.plan();
                     push = 0;
                     aim = save.aim(c.now(), view.yaw(), view.pitch(), BUDGET);
@@ -210,10 +224,13 @@ final class VoidSim {
         double[] v = PearlPhysics.launch(yaw, pitch, 0.5, -0.5, p.x - p.before[0], p.y - p.before[1],
                 p.z - p.before[2], false);
         PearlPhysics.Flight f = PearlPhysics.fly(p.x, p.y + EYE - 0.1, p.z, v, 80, p.world, false);
+        boolean alive = true;
         for (int i = 0; i < f.ticks(); i++) {
-            if (!p.move(0)) throw new AssertionError("fell on something before the pearl landed");
+            if (p.move(0)) continue;
+            alive = p.fallen < DEADLY; // down before the pearl is: it fetches him from there
+            break;
         }
-        boolean inTime = f.landed() && p.y > KILL;
+        boolean inTime = f.landed() && alive && p.y > KILL;
         p.x = f.landX();
         p.y = f.landY();
         p.z = f.landZ();

@@ -2,7 +2,6 @@ package dev.erebus.client.module.movement.antivoid;
 
 import dev.erebus.client.module.combat.pearl.PearlPhysics;
 import dev.erebus.client.module.movement.BridgeMath;
-import dev.erebus.client.module.movement.ClutchMath;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -18,9 +17,10 @@ import java.util.PriorityQueue;
  * {@link PearlPhysics}, and the search ends as soon as nothing further out can be sooner.
  *
  * <p>A landing counts when it comes before the void and you would come to rest there: the server puts you where the
- * pearl was on the tick before it hit, and you keep the speed of your fall. One that also does with the pearl's random
- * spread at its worst is {@link Landing#sure}, and beats any that doesn't; with none of those, the best odds win. Among
- * equals the earliest wins; within {@value #TIE_TICKS} ticks of it the one nearer your last safe ground and further
+ * pearl was on the tick before it hit, and you keep the speed of your fall. So a pearl against the side of an island
+ * puts you beside it, and you fall on. One that also does with the pearl's random spread at its worst is
+ * {@link Landing#sure}, and beats any that doesn't; with none of those, the best odds win. Among equals the earliest
+ * wins; within {@value #TIE_TICKS} ticks of it the one nearer your last safe ground and further
  * from enemy players. The work is split by {@link #step(long)}, and {@link #best()} is the best so far.
  */
 public final class VoidPearlPlanner {
@@ -38,6 +38,11 @@ public final class VoidPearlPlanner {
     private static final int MAX_RISE = 36;
     /** Ticks after the teleport in which you have to come to rest. */
     private static final int REST_TICKS = 30;
+    /**
+     * How far you may drop from where the pearl puts you, in blocks: beside an island you fall on, and what is far
+     * below is no landing. The game forgets the fall before it.
+     */
+    private static final double MAX_DROP = 8;
     /**
      * How much worse a landing may be by its side score, in blocks further from home, and still do for the planned one:
      * another spot of the same ground, but not another island.
@@ -63,6 +68,8 @@ public final class VoidPearlPlanner {
         }
     }
 
+    /** Columns looked through in one piece of the search. */
+    private static final int COLUMNS = 16;
     /** Rounds in which the turn a view needs and the place it is thrown from are made to agree. */
     private static final int TURN_ROUNDS = 6;
 
@@ -95,7 +102,8 @@ public final class VoidPearlPlanner {
      * @param before      the feet one tick ago: a pearl takes on your last move, not the speed of your next
      * @param eye         eye height above the feet
      * @param gravity     your own fall's gravity
-     * @param ticksToVoid the tick of the path the void kills you on
+     * @param ticksToVoid the tick of the path the void kills you on, or on which you come down on something: the pearl
+     *                    has to have landed you before either
      * @param homeX       where you last stood on safe ground
      * @param enemies     the feet of the players who are not your teammates
      * @param maxFlight   the longest pearl flight to consider, in ticks
@@ -123,19 +131,19 @@ public final class VoidPearlPlanner {
 
     /** A search for throws whose turn starts now. */
     public VoidPearlPlanner(Setup s, Turn turn, PearlPhysics.World world, VoidFall.Ground ground,
-                            ClutchMath.Floor floor, double killY) {
-        this(s, turn, world, ground, floor, killY, 0);
+                            VoidFall.Terrain terrain, double killY) {
+        this(s, turn, world, ground, terrain, killY, 0);
     }
 
     /** A search for throws whose turn starts {@code delay} ticks from now: what waiting that long would leave. */
     public VoidPearlPlanner(Setup s, Turn turn, PearlPhysics.World world, VoidFall.Ground ground,
-                            ClutchMath.Floor floor, double killY, int delay) {
+                            VoidFall.Terrain terrain, double killY, int delay) {
         this.s = s;
         this.delay = delay;
         this.turn = turn;
         this.world = world;
         this.ground = ground;
-        this.floor = VoidFall.world(floor, killY);
+        this.floor = VoidFall.world(terrain, killY);
         this.killY = killY;
         double[] now = s.path()[0];
         midX = (int) Math.floor(now[0]);
@@ -155,7 +163,7 @@ public final class VoidPearlPlanner {
         return done;
     }
 
-    /** One piece of the search: a column of blocks looked through, or a throw flown. */
+    /** One piece of the search: a few columns of blocks looked through, or a throw flown. */
     private void advance() {
         // a throw that lands sooner than anything a ring still to come can offer is flown before looking further out
         boolean flyNow = !open.isEmpty() && (ring > lastRing || open.peek().time() <= soonest(ring));
@@ -163,7 +171,8 @@ public final class VoidPearlPlanner {
             fly(open.poll());
         } else if (ring <= lastRing && (best == null || !best.sure()
                 || soonest(ring) <= earliest(SAMPLES) + TIE_TICKS)) {
-            column();
+            int in = ring; // nearly all columns are empty: looking at the clock after each would take as long again
+            for (int i = 0; i < COLUMNS && ring == in; i++) column();
         } else if (!open.isEmpty()) {
             fly(open.poll());
         } else {
@@ -307,7 +316,7 @@ public final class VoidPearlPlanner {
         if (!f.landed() || at >= s.ticksToVoid() || at >= s.path().length) return false;
         BridgeMath.Body b = arriving(f, at);
         BridgeMath.Flight rest = BridgeMath.fly(b, floor, List.of(), REST_TICKS);
-        return rest.lands();
+        return rest.lands() && rest.fall() < MAX_DROP;
     }
 
     /**
@@ -410,10 +419,12 @@ public final class VoidPearlPlanner {
         return BridgeMath.holds(BridgeMath.fly(b, floor, List.of(), REST_TICKS), b, floor, List.of());
     }
 
-    /** You where the pearl puts you on tick {@code at}, with the speed your fall has by then: a teleport keeps it. */
+    /** You where the pearl puts you on tick {@code at}, with the speed your fall goes on with: a teleport keeps it. */
     private BridgeMath.Body arriving(PearlPhysics.Flight f, int at) {
         double[] v = move(at);
-        return new BridgeMath.Body(f.landX(), f.landY(), f.landZ(), v[0], v[1], v[2], s.gravity(), 0.3,
+        boolean down = at + 1 < s.path().length && s.path()[at + 1][1] == s.path()[at][1]; // that took the fall's speed
+        return new BridgeMath.Body(f.landX(), f.landY(), f.landZ(), v[0] * BridgeMath.AIR_DRAG,
+                ((down ? 0 : v[1]) - s.gravity()) * BridgeMath.DRAG, v[2] * BridgeMath.AIR_DRAG, s.gravity(), 0.3,
                 BridgeMath.HEIGHT, s.eye(), 0, false, BridgeMath.GROUND_DRAG, 0, 0);
     }
 

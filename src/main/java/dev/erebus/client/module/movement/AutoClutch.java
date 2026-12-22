@@ -1083,9 +1083,14 @@ public final class AutoClutch extends Module {
      */
     static double floorShape(LocalPlayer p, double minX, double minZ, double maxX, double maxZ, double fromY,
                              double toY) {
+        return ClutchMath.shapeFloor(tops(p), minX, minZ, maxX, maxZ, fromY, toY);
+    }
+
+    /** The tops of the level's blocks as this player comes down on them, water at its surface. */
+    static ClutchMath.Tops tops(LocalPlayer p) {
         CollisionContext ctx = CollisionContext.of(p);
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
-        return ClutchMath.shapeFloor((x, y, z, fx0, fz0, fx1, fz1, feet) -> {
+        return (x, y, z, fx0, fz0, fx1, fz1, feet) -> {
             pos.set(x, y, z);
             BlockState state = mc.level.getBlockState(pos);
             VoxelShape shape = state.getCollisionShape(mc.level, pos, ctx);
@@ -1103,7 +1108,7 @@ public final class AutoClutch extends Module {
                 if (water <= feet + 1.0E-6) top = Math.max(top, water);
             }
             return top;
-        }, minX, minZ, maxX, maxZ, fromY, toY);
+        };
     }
 
     /** Top of one block's collision shape inside the footprint: its parts, not its highest point. */

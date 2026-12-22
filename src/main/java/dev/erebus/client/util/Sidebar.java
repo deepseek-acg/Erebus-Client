@@ -11,6 +11,11 @@ import net.minecraft.world.scores.Scoreboard;
 
 /** The scoreboard at the right edge of the screen, as text. */
 public final class Sidebar {
+    /** As {@code Gui} has them: at most 15 lines, the highest score first and equal ones by name. */
+    private static final int LINES = 15;
+    private static final Comparator<PlayerScoreEntry> ORDER = Comparator.comparingInt(PlayerScoreEntry::value)
+            .reversed().thenComparing(PlayerScoreEntry::owner, String.CASE_INSENSITIVE_ORDER);
+
     private Sidebar() {
     }
 
@@ -23,9 +28,10 @@ public final class Sidebar {
         Objective sidebar = board.getDisplayObjective(DisplaySlot.SIDEBAR);
         if (sidebar == null) return List.of();
         List<PlayerScoreEntry> entries = new ArrayList<>(board.listPlayerScores(sidebar));
-        entries.sort(Comparator.comparingInt(PlayerScoreEntry::value).reversed());
-        List<String> out = new ArrayList<>(entries.size());
-        for (PlayerScoreEntry e : entries) {
+        entries.removeIf(PlayerScoreEntry::isHidden);
+        entries.sort(ORDER);
+        List<String> out = new ArrayList<>(LINES);
+        for (PlayerScoreEntry e : entries.subList(0, Math.min(LINES, entries.size()))) {
             out.add(PlayerTeam.formatNameForTeam(board.getPlayersTeam(e.owner()), e.ownerName()).getString());
         }
         return out;

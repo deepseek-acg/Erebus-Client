@@ -1,6 +1,7 @@
 package dev.erebus.client.module.movement.antivoid;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -154,5 +155,56 @@ class VoidPearlPlannerTest {
         // aimed at again with the turn starting later, or not at all once it no longer reaches
         assertNotNull(now.again(now.best(), 2));
         assertNull(now.again(now.best(), 50));
+    }
+
+    @Test
+    void aPearlAgainstTheSideOfAnIslandIsNoLanding() {
+        VoidWorld thick = new VoidWorld(20).island(12, 17, -3, 3, 70);
+        VoidPearlPlanner p = setup(60, 0, HOME_X, HOME_Z, List.of()).in(thick);
+        Landing top = plan(setup(60, 0, HOME_X, HOME_Z, List.of()), thick);
+        assertNotNull(p.check(top.yaw(), top.pitch()));
+        assertNull(p.check(-90, 20), "beside the island you fall on");
+        // a ledge just below catches you there, one far below does not
+        assertNotNull(setup(60, 0, HOME_X, HOME_Z, List.of()).in(new VoidWorld(20).island(12, 17, -3, 3, 70)
+                .part(9, 61, -3, 12, 62, 3)).check(-90, 20));
+        assertNull(setup(60, 0, HOME_X, HOME_Z, List.of()).in(new VoidWorld(20).island(12, 17, -3, 3, 70)
+                .part(9, 53, -3, 12, 54, 3)).check(-90, 20));
+    }
+
+    /** One block to land on, so no throw is sure: the search goes on for a better one while there is time. */
+    @Test
+    void anUnsureThrowDoesNotWaitForTheSearchPastItsLastTick() {
+        VoidWorld w = new VoidWorld().island(12, 13, 0, 1, 70);
+        Landing only = plan(setup(60, 0, HOME_X, HOME_Z, List.of()), w);
+        assertTrue(only != null && !only.sure());
+        assertTrue(givenWhileSearching(setup(only.ticks() + 1, 0, HOME_X, HOME_Z, List.of()).in(w)));
+        assertFalse(givenWhileSearching(setup(60, 0, HOME_X, HOME_Z, List.of()).in(w)));
+    }
+
+    private static boolean givenWhileSearching(VoidPearlPlanner now) {
+        VoidSave save = new VoidSave();
+        while (!now.finished()) {
+            if (save.plan(now, 0) != null && !now.finished()) return true;
+        }
+        return false;
+    }
+
+    /** Off the planned view, on one that may miss just as much: worth a click only on the last tick. */
+    @Test
+    void aViewThatMayMissIsTakenOnlyWhenThePlannedThrowIsNoBetterLater() {
+        VoidWorld w = new VoidWorld().island(12, 13, 0, 1, 70);
+        Landing only = plan(setup(60, 1, HOME_X, HOME_Z, List.of()), w);
+        VoidPearlPlanner last = setup(only.ticks() + 2, 1, HOME_X, HOME_Z, List.of()).in(w);
+        float yaw = only.yaw();
+        for (float off = 1.1f; yaw == only.yaw() && off < 6; off += 0.1f) {
+            for (float side : new float[]{-off, off}) {
+                Landing here = last.check(only.yaw() + side, only.pitch());
+                if (here != null && here.odds() >= only.odds()) yaw = only.yaw() + side;
+            }
+        }
+        assertTrue(yaw != only.yaw() && !last.check(yaw, only.pitch()).sure());
+        assertTrue(new VoidSave().aim(last, yaw, only.pitch(), Long.MAX_VALUE).click());
+        VoidPearlPlanner early = setup(60, 1, HOME_X, HOME_Z, List.of()).in(w);
+        assertFalse(new VoidSave().aim(early, yaw, only.pitch(), Long.MAX_VALUE).click());
     }
 }

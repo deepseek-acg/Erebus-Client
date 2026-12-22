@@ -10,11 +10,7 @@ package dev.erebus.client.module.movement.antivoid;
  * the reason is kept for the module list.
  */
 public final class DeferRules {
-    /** LET_GO: no pearl, only the movement keys up until you stand, as the fall lands without them. */
-    public enum Act { WAIT, THROW, LET_GO, NONE }
-
-    /** The reason for waiting while a movement key could still save you. */
-    static final String CAN_LAND = "you can still land";
+    public enum Act { WAIT, THROW, NONE }
 
     /** What to do this tick, with the reason shown in the module list (null when there is nothing to say). */
     public record Decision(Act act, String why) {
@@ -43,7 +39,7 @@ public final class DeferRules {
         if (onCooldown) return new Decision(Act.NONE, "pearl cooldown");
         if (!planReady) return new Decision(Act.WAIT, "planning");
         if (clutch && landsLater) return new Decision(Act.WAIT, "waiting for clutch");
-        if (steerable && landsLater) return new Decision(Act.WAIT, CAN_LAND);
+        if (steerable && landsLater) return new Decision(Act.WAIT, "you can still land");
         return new Decision(Act.THROW, null);
     }
 }
