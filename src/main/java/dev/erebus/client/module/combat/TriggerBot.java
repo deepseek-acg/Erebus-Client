@@ -42,20 +42,12 @@ import java.util.Set;
  * random time; someone entering the distance range with the crosshair on them is clicked at once, with no
  * reaction wait.
  *
- * <p>On the legacy (1.8) side the charge is full and the server has no cooldown, but a normal hit into a half-second
- * hurt window you opened is ignored while the window is still running when the click arrives. Such a hit is held until
- * the window has no more ticks left than your round trip, and then goes out on the first tick it can land: the window,
- * not the reaction time, sets that click. The low end of the round trip is measured from your own actions and rounded
- * down, so an estimate that is wrong leaves the click a tick late (it still lands) rather than early (it does nothing). A window opened by fire or someone else is not held: a full hit can
- * be stronger and land. A falling crit goes out unless the strongest hit in the window was also a crit, and an early
- * swing is held out of your own window too (a weak hit there does nothing).
- *
  * <p>With Wait for crit on, a hit or an early swing that could land is also held while the player is in the air and
  * the game could still count a crit: the click waits for the falling part of the jump and for the weapon to charge (the
  * game's own rule), so it lands as a crit instead of a weak hit on the way up. Misses are never held. A crit that
  * cannot happen this airtime (water, climbing, sprinting, blindness, riding or creative flight) does not hold the click.
- * Sprinting can't crit, so let go of sprint before you jump (on the legacy side it can: a 1.8 server's crit has no sprint
- * rule); the hold gives up after 2 s without a crit (levitation), and riding doesn't hold at all.
+ * Sprinting can't crit, so let go of sprint before you jump; the hold gives up after 2 s without a crit (levitation),
+ * and riding doesn't hold at all.
  *
  * <p>The shot rolls, holds and timing live in {@link TriggerShots}, which Silent Aura's Trigger mode clicks with too,
  * with the same settings; this module adds its own target pick (whoever the crosshair is on) and range.
@@ -162,9 +154,9 @@ public final class TriggerBot extends Module {
         LivingEntity t = shots.target();
         if (t != null) {
             String s = String.format(Locale.ROOT, "%s %.1fm", t.getName().getString(), reachTo(t));
-            return LegacyMode.mark(shots.holdingCrit() || shots.waitingForCharge() ? s + " · crit" : s);
+            return shots.holdingCrit() || shots.waitingForCharge() ? s + " · crit" : s;
         }
-        return LegacyMode.mark(why);
+        return why;
     }
 
     // =====================================================================================================

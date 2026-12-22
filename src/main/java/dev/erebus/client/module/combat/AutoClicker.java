@@ -1,6 +1,5 @@
 package dev.erebus.client.module.combat;
 
-import dev.erebus.client.LegacyMode;
 import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
 import dev.erebus.client.module.Category;
@@ -40,11 +39,6 @@ import java.util.function.Supplier;
  * button held), it lets go of the attack key for one tick, the way a finger does between clicks, so the game clears
  * the lockout and the next click is not thrown away. A lockout still on when the crosshair is on a block is cleared
  * first too, so the held key does not wait it out.
- *
- * <p>On the client's legacy side (see {@link LegacyMode}) it clicks for a server that fights the 1.8 way: the attack
- * cooldown the client shows locally doesn't exist there, so every click counts as a full hit and the modules that
- * wait for the charge stop waiting. This clicker never waited for it either way: it is 1.8-style spam clicking by
- * design. Which side the client is on is chosen in the dashboard, not here.
  *
  * <p>Realistic mode (off by default) makes a long hold tiring and adds random slow and fast periods. After Drift after
  * seconds of continuous clicking the speed loses Drift CPS for every further second, up to Max drift. A slow or fast
@@ -140,7 +134,7 @@ public final class AutoClicker extends Module {
         String s = a != null ? String.format(Locale.ROOT, "armed · %s %.2fs", a.name(), a.ticks() * 0.05)
                 : why != null ? why
                 : !rhythm.running() ? null : String.format(Locale.ROOT, "%.1f cps", rhythm.cps());
-        return LegacyMode.mark(s); // the side is client-wide: show it in the module list while it is on
+        return s;
     }
 
     @Override
@@ -260,8 +254,7 @@ public final class AutoClicker extends Module {
     /** Sends one click and schedules the next. */
     private void click(long now, boolean onEntity) {
         // Block Hit's chance is rolled for this click before the attack goes out, so its block is already up. Only for
-        // a click that can hit someone: on the 1.8 side a block for every swing at air would slow your approach, and
-        // the game would drop the first real click, made while the sword is still in use.
+        // a click that can hit someone: a block for every swing at air would slow your approach.
         if (onEntity) BlockHit.beforeAttackClick();
         if (!InputSim.click(mc.options.keyAttack)) {
             stop("bind attack");

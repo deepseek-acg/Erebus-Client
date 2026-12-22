@@ -18,16 +18,6 @@ class LegacyCombatTest {
     }
 
     @Test
-    void aLegacyTapFollowsOnlyAHitThatCanLand() {
-        assertFalse(LegacyCombat.tapsAfterHit(true, 5, 2, false, true, false)); // your equal normal hit is ignored
-        assertTrue(LegacyCombat.tapsAfterHit(true, 5, 2, false, false, false)); // fire or someone else: it can land
-        assertTrue(LegacyCombat.tapsAfterHit(true, 2, 2, false, true, false)); // window ends by arrival
-        assertTrue(LegacyCombat.tapsAfterHit(true, 5, 2, true, true, false)); // a crit beats your normal hit
-        assertFalse(LegacyCombat.tapsAfterHit(true, 5, 2, true, true, true)); // equal crits: no reset
-        assertTrue(LegacyCombat.tapsAfterHit(false, 5, 2, false, true, false));
-    }
-
-    @Test
     void theLegacyPingRoundsDownSoTheEdgeClickIsNeverEarly() {
         assertEquals(0, LegacyCombat.pingTicks(0));
         assertEquals(1, LegacyCombat.pingTicks(99)); // one tick, not two: an early click is wasted

@@ -4,7 +4,7 @@ import dev.erebus.client.module.combat.select.SelectMath;
 
 /**
  * The 1.8 rules shared by the legacy side's combat modules, kept pure so they can be tested: when a normal hit is
- * wasted in a hurt window, when a hit is worth a W tap, whether pot PvP keeps going under attack, and how the round
+ * wasted in a hurt window, how long until one counts again, whether pot PvP keeps going under attack, and how the round
  * trip becomes the hurt window's edge. They differ from the modern side: a 1.8 hit has no charge, an ignored equal hit
  * does not reset the sprint, and pot PvP is fought while taking hits.
  */
@@ -21,17 +21,6 @@ public final class LegacyCombat {
                                          boolean ownWindow, boolean ownCrit) {
         return legacy && ownWindow && !(crit && !ownCrit)
                 && SelectMath.stillHurt(hurtTime, SelectMath.allowance(0, pingTicks, true));
-    }
-
-    /**
-     * Whether a 1.8 hit should tap W: a hit into a window you opened is ignored unless it is a stronger crit, so that
-     * one is skipped; a window from fire or someone else is left alone, since the hit can land. A crit is stronger only
-     * when the strongest hit in the window was not also a crit.
-     */
-    public static boolean tapsAfterHit(boolean legacy, int hurtTime, int pingTicks, boolean crit,
-                                       boolean ownWindow, boolean ownCrit) {
-        if (!legacy || !ownWindow) return true;
-        return !SelectMath.stillHurt(hurtTime, SelectMath.allowance(0, pingTicks, true)) || crit && !ownCrit;
     }
 
     /** How long a hurt window lasts, in ticks: a hit no stronger than the one that opened it does nothing meanwhile. */

@@ -21,19 +21,19 @@ import java.util.List;
  * through a protocol translator, or a modern one that runs 1.8 combat). The charge the client shows is only a local
  * thing then: a click that waited for it spent time a 1.8 player would have spent clicking, and all the damage was on
  * the server's side anyway. On the legacy side every module that waits for the charge reads it as full
- * ({@link #charge(Player)}), so Trigger Bot, Auto P-Crit, Hit Select, W Tap and Auto Pearl click on their own timing
- * instead of the client's. The side also follows 1.8 hit rules: Hit Select and Trigger Bot hold a normal hit out of a
- * hurt window they opened that would still be running when the click arrives, then let it go at the window's edge with
- * the low end of the round trip measured and rounded down (a click a tick early does nothing, one a tick late still
- * lands), a held
- * click still swings the arm, W Tap taps every sprint hit that can land, and Auto Pot keeps potting under pressure (see
- * {@link dev.erebus.client.module.combat.legacy.LegacyCombat}).
+ * ({@link #charge(Player)}), so Silent Aura, Auto P-Crit and Auto Pearl click on their own timing instead of the
+ * client's.
+ *
+ * <p>Fighting there has its own modules, built around the ten ticks after a hit in which an equal one does nothing:
+ * Clicker, Sword Block, Combo, Knockback, Rod and Heal (see {@link dev.erebus.client.module.combat.LegacyModule}). They
+ * exist only on this side, and the modules they stand in for only on the modern one: Auto Clicker, Trigger Bot, Hit
+ * Select, W Tap and Jump Reset. Auto Pot is on both, and keeps potting under pressure here.
  *
  * <p>Only combat is different on the legacy side. Modules that need something a 1.8 server doesn't have are kept off
- * and out of its list while it is on (see {@link Module#modernOnly()}): Shield Breaker, Auto Stun Slam, Crystal Aura,
+ * and out of its list as well (see {@link Module#modernOnly()}): Shield Breaker, Auto Stun Slam, Crystal Aura,
  * Anti Crystal, Pearl Catch, Auto Hit Crystal, Anchor Aura, Safe Anchor, Auto Totem, Anti D-Tap, Auto Shield,
- * Auto Mace, Wind Jump, Attribute Swap and Spear Swap. The ones that were on are remembered, and
- * switch back on when the modern side is opened again; a saved config that has them on keeps them on for that too.
+ * Auto Mace, Wind Jump, Attribute Swap and Spear Swap. Whatever of the other side was on is remembered, and will
+ * switch back on when that side is opened again; a saved config that has it on keeps it on for that too.
  * Movement, render, player, world and basefinding modules are the same modules on both sides and are never touched.
  */
 public final class LegacyMode {
@@ -74,12 +74,6 @@ public final class LegacyMode {
         String modern = module.modernOnly(), old = module.legacyOnly();
         return CombatRules.blocked(legacy, module.category == Category.COMBAT, modern != null, old != null)
                 ? legacy ? modern : old : null;
-    }
-
-    /** A module-list status with the side's name in front while it is on, so the side is visible in game. */
-    public static String mark(String status) {
-        if (!active()) return status;
-        return status == null ? "legacy" : "legacy · " + status;
     }
 
     /**

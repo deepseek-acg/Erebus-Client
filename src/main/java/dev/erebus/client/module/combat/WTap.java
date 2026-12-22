@@ -6,13 +6,10 @@ import dev.erebus.client.input.InputSim;
 import dev.erebus.client.input.Jitter;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
-import dev.erebus.client.module.combat.legacy.LegacyCombat;
-import dev.erebus.client.module.combat.legacy.LegacyHitMemory;
 import dev.erebus.client.module.movement.BlockClutch;
 import dev.erebus.client.module.render.Freecam;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.NumberSetting;
-import dev.erebus.client.util.Ping;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -26,12 +23,9 @@ import java.util.concurrent.ThreadLocalRandom;
  *
  * <p>A tap moves the module through one {@link Phase} at a time: a hit queues it, W goes up after the delay, down
  * again after the hold, and the sprint is put back for a couple of ticks. A tap already on its way is not postponed
- * by more hits, and the next one only rolls once it has finished. On the modern side Tap chance decides whether a hit
- * taps at all: a person doesn't reset their sprint on every click, and each tap costs a moment of movement. On the
- * legacy (1.8) side every grounded sprint hit that can land taps: a 1.8 sprint hit stops your sprint, and a missed reset costs
- * the next hit's knockback. A normal hit into a hurt window that is still running when the click arrives is ignored and
- * does not reset the sprint, so that hit is skipped; a window from fire or someone else still taps. A crit there is
- * stronger and taps, unless your last hit in the window was also a crit. The timing is real input, adjusted with Gaussian
+ * by more hits, and the next one only rolls once it has finished. Tap chance decides whether a hit
+ * taps at all: a person doesn't reset their sprint on every click, and each tap costs a moment of movement. (On the
+ * legacy side {@link LegacyCombo} does this job by the hurt window.) The timing is real input, adjusted with Gaussian
  * jitter: the delay after the hit and the time W is held up are each given one standard deviation of noise, and the
  * tap only takes effect on game ticks. If you let go of W while it taps, it doesn't press it back; turning it off puts
  * W back if you're still holding it.
@@ -80,11 +74,10 @@ public final class WTap extends Module {
     private int restoreTicks;
 
     public WTap() {
-        super("W Tap", "Taps W after your hit to reset sprint, so your next hit gets sprint knockback. On 1.8, every "
-                + "grounded sprint hit taps.", Category.COMBAT);
+        super("W Tap", "Taps W after your hit to reset sprint, so your next hit gets sprint knockback.",
+                Category.COMBAT);
         group("Timing");
-        tapChance = add(new NumberSetting("Tap chance", "Chance to tap on a hit. In 1.8 every grounded sprint hit taps.",
-                60, 0, 100, 5).unit("%").visibleWhen(() -> !LegacyMode.active()));
+        tapChance = add(new NumberSetting("Tap chance", "Chance to tap on a hit.", 60, 0, 100, 5).unit("%"));
         tapDelay = add(new NumberSetting("Tap delay", "Delay after the hit before releasing W.", 100, 0, 500, 5).unit(" ms"));
         tapHold = add(new NumberSetting("Tap hold", "How long W stays released, which resets sprint.", 50, 10, 200, 5).unit(" ms"));
         jitter = add(new NumberSetting("Jitter", "Random timing variation added to the delay and hold.", 15, 0, 100, 1)
@@ -114,19 +107,12 @@ public final class WTap extends Module {
         // only a grounded sprint hit with W held (this runs before the hit, while the sprint is still on)
         if (!m.ready() || !m.canLift() || !mc.player.isSprinting()) return;
         // only a full hit's knockback is what a tap resets for: Auto Clicker's spam clicks would otherwise tap W
-        // every few ticks and just slow you down (this runs before the hit resets the charge). A 1.8 server has no
-        // charge at all, so this always passes there; the hurt-window check below decides whether the hit lands.
+        // every few ticks and just slow you down (this runs before the hit resets the charge)
         if (LegacyMode.charge(player) <= 0.9f) return;
         // one tap at a time: a tap on its way is never postponed, and the next roll only happens once it has finished,
         // so the chance sets the real tap rate and not just how many clicks start one
         if (m.phase != Phase.IDLE) return;
-        if (LegacyMode.active()) {
-            LivingEntity le = (LivingEntity) target;
-            LegacyHitMemory.Last own = LegacyHitMemory.ownWindow(le);
-            // 1.8: only a hit that lands resets the sprint; a hit into your own equal window is ignored
-            if (!LegacyCombat.tapsAfterHit(true, le.hurtTime, LegacyCombat.pingTicks(Ping.lowMs()), HitSelect.critNow(),
-                    own != null, own != null && own.crit())) return;
-        } else if (m.tapChance.get() < 100 && ThreadLocalRandom.current().nextDouble() * 100 >= m.tapChance.get()) {
+        if (m.tapChance.get() < 100 && ThreadLocalRandom.current().nextDouble() * 100 >= m.tapChance.get()) {
             // not every hit taps: no hand resets a sprint on every click, and each tap costs a moment of movement
             return;
         }
