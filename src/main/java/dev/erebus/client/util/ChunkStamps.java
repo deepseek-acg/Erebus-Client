@@ -6,7 +6,7 @@ import net.minecraft.world.level.ChunkPos;
 
 /**
  * When each loaded chunk last changed: its blocks, its light, or it (re)loading. The world scanners (X-Ray, Player
- * Blocks, Stash ESP, Light Finder) sweep the chunks around you over and over so they notice changes; with this they
+ * Blocks, Storage ESP, Light Finder) sweep the chunks around you over and over so they notice changes; with this they
  * skip the ones nothing has happened to since they last looked, instead of reading every block again.
  *
  * <p>Every change takes a new stamp from one counter, so a stamp is never reused: a chunk that unloads and loads again

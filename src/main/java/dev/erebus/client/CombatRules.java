@@ -37,16 +37,16 @@ public final class CombatRules {
     }
 
     /**
-     * Whether a module is ruled out right now: the legacy side is on, and it is a <em>combat</em> module that needs
-     * something a 1.8 server doesn't have. Movement, render and the rest are never ruled out by the side.
+     * Whether a module is ruled out right now: it is a <em>combat</em> module that belongs to the other side only.
+     * Movement, render and the rest are never ruled out by the side.
      */
-    public static boolean blocked(boolean legacy, boolean combat, boolean modernOnly) {
-        return legacy && combat && modernOnly;
+    public static boolean blocked(boolean legacy, boolean combat, boolean modernOnly, boolean legacyOnly) {
+        return combat && (legacy ? modernOnly : legacyOnly);
     }
 
     /** Whether a saved on/off is kept for later instead of applied now: it is on, and the side rules the module out. */
-    public static boolean keepOff(boolean legacy, boolean savedOn, boolean combat, boolean modernOnly) {
-        return savedOn && blocked(legacy, combat, modernOnly);
+    public static boolean keepOff(boolean savedOn, boolean blocked) {
+        return savedOn && blocked;
     }
 
     /**

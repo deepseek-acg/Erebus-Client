@@ -41,7 +41,7 @@ public final class SetPresets {
 
     public static final List<Preset> ALL = List.of(
             new Preset("crystal", "Crystal",
-                    List.of("Crystal Aura", "Anti Crystal", "Auto Hit Crystal", "Anchor Aura", "Auto Totem", "Anti D-Tap"),
+                    List.of("Crystal Aura", "Anti Crystal", "Auto Hit Crystal", "Anchor Aura", "Auto Totem", "Auto Double Hand"),
                     EnumSet.of(CRYSTAL, OBSIDIAN, ANCHOR, GLOWSTONE, TOTEM, PEARL, XP, GAPPLE, NETHERITE)),
             new Preset("sword", "Sword", melee("Auto P-Crit"), EnumSet.of(SWORD)),
             new Preset("axe", "Axe", melee("Shield Breaker"), EnumSet.of(AXE, SHIELD, SWORD, BOW)),
@@ -55,7 +55,11 @@ public final class SetPresets {
             new Preset("mace", "Mace",
                     List.of("Auto Mace", "Auto Stun Slam", "Shield Breaker", "Auto Shield", "Wind Jump", "Auto Totem", "Aim Assist",
                             "Hit Select", "Jump Reset"),
-                    EnumSet.of(MACE, WIND_CHARGE, AXE, SHIELD, SWORD, TOTEM, PEARL, ELYTRA)));
+                    EnumSet.of(MACE, WIND_CHARGE, AXE, SHIELD, SWORD, TOTEM, PEARL, ELYTRA)),
+            // no kit: a 1.8 fight looks like Sword by its items, and which side to be on isn't for a kit to decide
+            new Preset("legacy", "1.8", List.of("Left Clicker", "Sprint Reset", "Auto Block", "Velocity", "Auto Rod",
+                    "Auto Heal", "Aim Assist"),
+                    EnumSet.noneOf(Material.class)));
 
     /** The default set with this id, or null. */
     public static Preset byId(String id) {
@@ -71,7 +75,7 @@ public final class SetPresets {
             Map.entry("Anchor Aura", EnumSet.of(ANCHOR, GLOWSTONE)),
             Map.entry("Safe Anchor", EnumSet.of(ANCHOR, GLOWSTONE)),
             Map.entry("Auto Totem", EnumSet.of(TOTEM)),
-            Map.entry("Anti D-Tap", EnumSet.of(TOTEM)),
+            Map.entry("Auto Double Hand", EnumSet.of(TOTEM)),
             Map.entry("Auto Pot", EnumSet.of(HEAL_SPLASH)),
             Map.entry("Auto Pearl", EnumSet.of(PEARL)),
             Map.entry("Pearl Catch", EnumSet.of(PEARL, WIND_CHARGE)),
@@ -80,7 +84,7 @@ public final class SetPresets {
             Map.entry("Shield Breaker", EnumSet.of(AXE)),
             Map.entry("Auto Shield", EnumSet.of(SHIELD)),
             Map.entry("Wind Jump", EnumSet.of(WIND_CHARGE)),
-            Map.entry("Attribute Swap", EnumSet.of(SPEAR)),
+            Map.entry("Lunge Swap", EnumSet.of(SPEAR)),
             Map.entry("Auto Mend", EnumSet.of(XP)),
             Map.entry("Elytra Fly", EnumSet.of(ELYTRA)));
 

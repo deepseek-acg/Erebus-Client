@@ -1,6 +1,7 @@
 package dev.erebus.client.module.combat;
 
 import dev.erebus.client.Erebus;
+import dev.erebus.client.LegacyMode;
 import dev.erebus.client.input.Crosshair;
 import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.MouseSim;
@@ -52,8 +53,8 @@ public final class AimLock extends Module {
     private float profileLow;
 
     public AimLock() {
-        super("Aim Lock", "Locks your aim onto the opponent nearest your crosshair so Trigger Bot's clicks land. Turns again " +
-                "when they move off and never targets through walls.", Category.COMBAT);
+        super("Aim Lock", "Locks onto the opponent closest to your crosshair, but never through walls. Made to be "
+                + "used with Trigger Bot, or with Left Clicker on the 1.8 side.", Category.COMBAT);
         group("Targets");
         range = add(new NumberSetting("Range", "Maximum target distance, in blocks.", 6, 1, 12, 0.1)
                 .unit(" blocks"));
@@ -146,8 +147,9 @@ public final class AimLock extends Module {
         if (withTrigger.get()) {
             var modules = Erebus.modules();
             TriggerBot bot = modules == null ? null : modules.get(TriggerBot.class);
-            if (bot == null || !bot.isEnabled()) {
-                why = "trigger bot off";
+            boolean legacy = LegacyMode.active(); // Left Clicker is the one that clicks there
+            if (legacy ? !LegacyClicker.on() : bot == null || !bot.isEnabled()) {
+                why = legacy ? "clicker off" : "trigger bot off";
                 return false;
             }
         }

@@ -1,6 +1,5 @@
 package dev.erebus.client.module.combat;
 
-import dev.erebus.client.module.combat.teams.TeamMath;
 import dev.erebus.client.module.combat.teams.Teams;
 import dev.erebus.client.LegacyMode;
 import dev.erebus.client.input.InputLock;
@@ -11,7 +10,6 @@ import dev.erebus.client.module.Module;
 import dev.erebus.client.module.render.Freecam;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.RangeSetting;
-import dev.erebus.client.setting.TextSetting;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.monster.Enemy;
@@ -44,20 +42,12 @@ import java.util.Set;
  * random time; someone entering the distance range with the crosshair on them is clicked at once, with no
  * reaction wait.
  *
- * <p>On the legacy (1.8) side the charge is full and the server has no cooldown, but a normal hit into a half-second
- * hurt window you opened is ignored while the window is still running when the click arrives. Such a hit is held until
- * the window has no more ticks left than your round trip, and then goes out on the first tick it can land: the window,
- * not the reaction time, sets that click. The low end of the round trip is measured from your own actions and rounded
- * down, so an estimate that is wrong leaves the click a tick late (it still lands) rather than early (it does nothing). A window opened by fire or someone else is not held: a full hit can
- * be stronger and land. A falling crit goes out unless the strongest hit in the window was also a crit, and an early
- * swing is held out of your own window too (a weak hit there does nothing).
- *
  * <p>With Wait for crit on, a hit or an early swing that could land is also held while the player is in the air and
  * the game could still count a crit: the click waits for the falling part of the jump and for the weapon to charge (the
  * game's own rule), so it lands as a crit instead of a weak hit on the way up. Misses are never held. A crit that
  * cannot happen this airtime (water, climbing, sprinting, blindness, riding or creative flight) does not hold the click.
- * Sprinting can't crit, so let go of sprint before you jump (on the legacy side it can: a 1.8 server's crit has no sprint
- * rule); the hold gives up after 2 s without a crit (levitation), and riding doesn't hold at all.
+ * Sprinting can't crit, so let go of sprint before you jump; the hold gives up after 2 s without a crit (levitation),
+ * and riding doesn't hold at all.
  *
  * <p>The shot rolls, holds and timing live in {@link TriggerShots}, which Silent Aura's Trigger mode clicks with too,
  * with the same settings; this module adds its own target pick (whoever the crosshair is on) and range.
@@ -68,12 +58,7 @@ public final class TriggerBot extends Module {
     private final RangeSetting distance;
     private final TriggerShots.Knobs knobs = new TriggerShots.Knobs(() -> true);
     private final BoolSetting weaponsOnly;
-    private final BoolSetting mobs;
-    private final TextSetting friends;
-    private final BoolSetting ignoreTeam;
-    private final BoolSetting ignoreInvisible;
-    private final BoolSetting ignoreBots;
-    private final BoolSetting ignoreCreative;
+    private final TargetFilter targets = new TargetFilter(false);
 
     /** Whose clicks are rolled, and how: the shot engine Silent Aura's Trigger mode shares. */
     private final TriggerShots shots;
@@ -93,12 +78,11 @@ public final class TriggerBot extends Module {
     private String why;
 
     public TriggerBot() {
-        super("Trigger Bot", "Attacks automatically while your crosshair is on an opponent in range. Clicks come after a "
-                + "reaction time, with optional miss and early-swing chances.",
+        super("Trigger Bot", "Attacks for you whenever your crosshair is on an opponent.",
                 Category.COMBAT);
         group("Trigger");
-        distance = add(new RangeSetting("Distance", "Range where Trigger Bot clicks, measured from your eyes to the target's "
-                + "hitbox. Someone entering the range under your crosshair is clicked at once.",
+        distance = add(new RangeSetting("Distance", "How close an opponent has to be. Anyone who walks into range "
+                + "under your crosshair gets hit right away.",
                 0, 3, 0, 12, 0.1).unit(" blocks").legacy("min_distance", "max_distance"));
         add(knobs.missChance);
         add(knobs.earlyChance);
@@ -113,14 +97,12 @@ public final class TriggerBot extends Module {
         group("Weapon");
         weaponsOnly = add(new BoolSetting("Weapon only", "Only click while holding a sword, axe, spear, mace or trident.", true));
         group("Targets");
-        mobs = add(new BoolSetting("Target mobs", "Also target hostile mobs.", false));
-        friends = add(new TextSetting("Friends", "Player names to never click for, separated by commas.", "", 256).personal());
-        ignoreTeam = add(new BoolSetting("Ignore teammates", "Skip teammates, as recognized under Teams on "
-                + "the Client page: a shared leather dye, a matching trimmed set or a scoreboard team. Name colors are "
-                + "ignored because servers often color names by rank.", true));
-        ignoreInvisible = add(new BoolSetting("Ignore invisible", "Skip invisible players.", false));
-        ignoreBots = add(new BoolSetting("Ignore bots", "Skip players not shown in the tab list, such as NPCs and bots.", true));
-        ignoreCreative = add(new BoolSetting("Ignore creative", "Skip players in creative mode.", true));
+        add(targets.mobs);
+        add(targets.friends);
+        add(targets.ignoreTeam);
+        add(targets.ignoreInvisible);
+        add(targets.ignoreBots);
+        add(targets.ignoreCreative);
         shots = new TriggerShots(knobs, distance::high);
         instance = this;
     }
@@ -137,6 +119,11 @@ public final class TriggerBot extends Module {
         LivingEntity t = bot == null ? null : bot.shots.target();
         return bot != null && bot.isEnabled() && t != null && t.isAlive() && t.level() == mc.level
                 && mc.player != null && mc.player.tickCount >= bot.targetTick && mc.player.tickCount - bot.targetTick <= 1;
+    }
+
+    @Override
+    public String modernOnly() {
+        return "Left Clicker does this on the 1.8 side, with Click while set to Aiming at them.";
     }
 
     @Override
@@ -166,9 +153,9 @@ public final class TriggerBot extends Module {
         LivingEntity t = shots.target();
         if (t != null) {
             String s = String.format(Locale.ROOT, "%s %.1fm", t.getName().getString(), reachTo(t));
-            return LegacyMode.mark(shots.holdingCrit() || shots.waitingForCharge() ? s + " · crit" : s);
+            return shots.holdingCrit() || shots.waitingForCharge() ? s + " · crit" : s;
         }
-        return LegacyMode.mark(why);
+        return why;
     }
 
     // =====================================================================================================
@@ -329,48 +316,41 @@ public final class TriggerBot extends Module {
      * so a friend under the crosshair is never p-critted either.
      */
     public static boolean spared(Player p) {
-        TriggerBot bot = instance;
-        if (mc.player == null) return false;
-        if (Teams.mate(p)) return true;
-        if (bot == null) return false;
-        if (Targets.named(bot.friends.get(), p)) return true;
-        return false;
+        return mc.player != null && (Teams.mate(p) || TargetFilter.friend(p));
     }
 
     /**
-     * Whether the module's own filters skip this opponent right now (no distance, no walls): Aim Lock uses the
+     * Whether the open side's target filters skip this opponent right now (no distance, no walls): Aim Lock uses the
      * same rules, so the two never disagree on who is a target.
      */
     public static boolean filtered(LivingEntity le) {
-        TriggerBot bot = instance;
-        if (bot == null || mc.player == null) return false;
-        if (le instanceof Player p) {
-            if (Targets.named(bot.friends.get(), p)) return true;
-            if (bot.ignoreCreative.get() && p.isCreative()) return true;
-            if (bot.ignoreBots.get() && mc.getConnection() != null && mc.getConnection().getPlayerInfo(p.getUUID()) == null) return true;
-            if (bot.ignoreTeam.get() && Teams.mate(p)) return true;
-        }
-        return bot.ignoreInvisible.get() && le.isInvisibleTo(mc.player);
+        TargetFilter rules = TargetFilter.current();
+        return rules != null && mc.player != null && rules.skips(le);
     }
 
     /** Whether Target mobs is on, so Aim Lock aims at the same kinds of opponents the module clicks. */
     public static boolean targetsMobs() {
-        TriggerBot bot = instance;
-        return bot != null && bot.mobs.get();
+        TargetFilter rules = TargetFilter.current();
+        return rules != null && rules.mobs.get();
     }
 
-    /** The opponent the module is clicking at right now (its live target), or null. */
+    /** The opponent Trigger Bot, or Left Clicker on the legacy side, is clicking at right now (its live target), or null. */
     public static LivingEntity aimTarget() {
         TriggerBot bot = instance;
+        if (LegacyMode.active()) return LegacyClicker.aimTarget();
         LivingEntity t = bot == null ? null : bot.shots.target();
         return bot != null && bot.isEnabled() && t != null && t.isAlive() ? t : null;
     }
 
-    /** Whether this opponent is inside the module's Distance range right now, so a click could land on them. */
+    /**
+     * Whether this opponent is inside the module's Distance range right now (in reach on the legacy side), so a click
+     * could land on them.
+     */
     public static boolean clickable(LivingEntity le) {
         TriggerBot bot = instance;
         if (bot == null || mc.player == null) return false;
         double d = reachTo(le);
+        if (LegacyMode.active()) return d <= mc.player.entityInteractionRange(); // it clicks anywhere in reach
         return d >= bot.distance.low() && d <= bot.distance.high();
     }
 
@@ -381,7 +361,7 @@ public final class TriggerBot extends Module {
 
     private boolean valid(LivingEntity le, double lo, double hi) {
         if (!le.isAlive() || le.isDeadOrDying() || le.isRemoved() || le.isSpectator()) return false;
-        if (!(le instanceof Player) && !(mobs.get() && le instanceof Enemy)) return false;
+        if (!(le instanceof Player) && !(targets.mobs.get() && le instanceof Enemy)) return false;
         double dist = reachTo(le);
         if (dist < lo || dist > hi) return false;
         return !filtered(le); // the same skips Aim Lock uses, so the two never disagree on who is a target
@@ -394,17 +374,10 @@ public final class TriggerBot extends Module {
 
     /** Why someone under the crosshair isn't a target, for the module list. */
     private String skipWhy(LivingEntity le) {
-        if (!(le instanceof Player p)) return mobs.get() && le instanceof Enemy ? "out of range" : "not a player";
+        if (!(le instanceof Player p)) return targets.mobs.get() && le instanceof Enemy ? "out of range" : "not a player";
         double dist = reachTo(le);
         if (dist < distance.low() || dist > distance.high()) return String.format(Locale.ROOT, "%.1fm out of range", dist);
-        if (Targets.named(friends.get(), p)) return "friend";
-        if (ignoreCreative.get() && p.isCreative()) return "creative";
-        if (ignoreBots.get() && mc.getConnection() != null && mc.getConnection().getPlayerInfo(p.getUUID()) == null) return "not in tab (bot?)";
-        if (ignoreTeam.get()) {
-            TeamMath.Reason team = Teams.reason(p);
-            if (team != TeamMath.Reason.NONE) return "teammate (" + team.text + ")";
-        }
-        if (ignoreInvisible.get() && le.isInvisibleTo(mc.player)) return "invisible";
-        return "crosshair busy";
+        String skip = targets.why(le);
+        return skip == null ? "crosshair busy" : skip;
     }
 }

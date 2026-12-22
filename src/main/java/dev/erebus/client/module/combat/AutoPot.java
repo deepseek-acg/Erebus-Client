@@ -7,6 +7,7 @@ import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
 import dev.erebus.client.input.Jitter;
 import dev.erebus.client.input.MouseSim;
+import dev.erebus.client.input.PlayerActs;
 import dev.erebus.client.input.SlotGuard;
 import dev.erebus.client.mixin.ContainerScreenAccess;
 import dev.erebus.client.module.Category;
@@ -173,6 +174,8 @@ public final class AutoPot extends Module {
      * below Take over): then the use key is let go even while an item is in use. Decided when the go is planned.
      */
     private boolean interruptUse;
+    /** What the player does by hand meanwhile: their own slot pick ends a go. */
+    private final PlayerActs.Watch hands = new PlayerActs.Watch();
     /** The player pressed a number key while the inventory was held: that slot is where they want to end up. */
     private boolean pickOwed;
     private boolean deferred;
@@ -207,9 +210,8 @@ public final class AutoPot extends Module {
     private String why;
 
     public AutoPot() {
-        super("Auto Pot", "Throws splash potions at your feet to heal and refresh buffs. On modern servers it does nothing "
-                + "while a player is attacking you. On 1.8 it keeps potting under pressure. Restores your view and slot, and "
-                + "can restock potions from your inventory.", Category.COMBAT);
+        super("Auto Pot", "Throws splash potions at your feet to heal you and keep your buffs up. Can also refill "
+                + "your hotbar from your inventory.", Category.COMBAT);
 
         group("Healing");
         heal = add(new BoolSetting("Heal", "Throw Instant Health potions when health drops to the threshold.", true));
@@ -226,8 +228,8 @@ public final class AutoPot extends Module {
                 .visibleWhen(heal::get));
         healChance = add(new NumberSetting("Heal chance", "Chance to heal each time it is needed. Missed rolls retry after Recheck.",
                 100, 1, 100, 1).unit("%").visibleWhen(heal::get));
-        takeOver = add(new NumberSetting("Take over below", "Health at or below which it takes over other modules' hands "
-                + "(never Auto Totem). 0 always waits.",
+        takeOver = add(new NumberSetting("Take over below", "Take over from other modules when your health is this "
+                + "low. Never interrupts Auto Totem. 0 always waits.",
                 6, 0, 20, 1).visibleWhen(heal::get));
 
         group("Buffs");
@@ -251,8 +253,9 @@ public final class AutoPot extends Module {
                 100, 1, 100, 1).unit("%").visibleWhen(buffs::get));
         buffsTogether = add(new BoolSetting("Buffs together", "Also throw buffs due within 15 seconds in the same look down.",
                 true).visibleWhen(buffs::get));
-        withHits = add(new BoolSetting("Time with your hits", "Refresh running buffs just after your next hit while your "
-                + "weapon recharges. Expired buffs go immediately.", true).visibleWhen(() -> !LegacyMode.active()));
+        withHits = add(new BoolSetting("Time with your hits", "Refresh your buffs right after a hit while your weapon "
+                + "recharges. Buffs that ran out are thrown right away.",
+                true).visibleWhen(() -> !LegacyMode.active()));
         onlyNearPlayers = add(new BoolSetting("Only near players", "Only refresh buffs while another player is nearby. "
                 + "Healing is unaffected.", false).visibleWhen(buffs::get));
         playerRange = add(new NumberSetting("Player range", "Player detection distance in blocks.", 16, 4, 64, 1)
@@ -278,8 +281,8 @@ public final class AutoPot extends Module {
                 .unit(" ms").formerDefault(1, 60, 140));
         returnPause = add(new RangeSetting("Return pause", "Delay after the last throw before looking back, in milliseconds.",
                 0, 50, 0, 800, 5).unit(" ms").formerDefault(1, 40, 120));
-        sneakOverBlocks = add(new BoolSetting("Sneak over usable blocks", "Hold sneak when looking at a usable block so the "
-                + "potion is thrown instead of using the block.", true));
+        sneakOverBlocks = add(new BoolSetting("Sneak over usable blocks", "Sneak when you're looking at something "
+                + "like a chest, so you throw the potion instead of opening it.", true));
 
         group("Camera");
         pitch = add(new NumberSetting("Look down", "Pitch to look down to in degrees (90 is straight down).", 89, 60, 90, 0.5)
@@ -301,8 +304,8 @@ public final class AutoPot extends Module {
         swapBack = add(new BoolSetting("Swap back", "Return to your previous hotbar slot afterwards.", true));
 
         group("Refill");
-        refill = add(new ModeSetting("Refill", "When needed: restock a due potion from the inventory. Keep stocked: also "
-                + "keep common potions stocked. Off: use only what is in the hotbar.", "When needed",
+        refill = add(new ModeSetting("Refill", "When needed: take a potion from your inventory when you need it. Keep "
+                + "stocked: keep your hotbar full. Off: only use what's in your hotbar.", "When needed",
                 "When needed", "Keep stocked", "Off"));
         refillSlot = add(new NumberSetting("Refill slot", "Hotbar slot (1-9) to restock into. 0 uses only empty slots.",
                 0, 0, 9, 1)
@@ -341,6 +344,7 @@ public final class AutoPot extends Module {
         why = null;
         ourSlot = -1;
         backTo = null;
+        hands.reset();
         // the last hit is kept across a toggle: enabling in a fight still counts it (see playerAttacking)
     }
 
@@ -358,11 +362,6 @@ public final class AutoPot extends Module {
         return why != null ? s + " · " + why : s;
     }
 
-    @Override
-    public String warning() {
-        return DEVELOPMENT_NOTE;
-    }
-
     // =====================================================================================================
     // Each tick
     // =====================================================================================================
@@ -375,8 +374,25 @@ public final class AutoPot extends Module {
             pending = false;
             return;
         }
+        hands.poll();
+        if (mc.player.isDeadOrDying()) {
+            if (phase != Phase.IDLE) finish(false);
+            pending = false;
+            deferred = false;
+            return;
+        }
         if (phase != Phase.IDLE && InputLock.lost(this)) { // another module took the hands: it handles slot and view now
             abandon();
+            return;
+        }
+        if (phase != Phase.IDLE && mc.screen == null && hands.picked()) {
+            // the player reached for something else (a pearl, their sword): their pick stands, and it isn't undone by
+            // the swap back or by the next potion. Their key is only handled later this tick, so the slot held now
+            // still looks like ours
+            originalSlot = -1;
+            finish(true);
+            cooldownUntil = Math.max(cooldownUntil, System.currentTimeMillis() + PICK_PAUSE);
+            why = "you switched slots";
             return;
         }
         boolean attacked = playerAttacking();
@@ -414,6 +430,19 @@ public final class AutoPot extends Module {
 
     // ---- deciding
 
+    /** How long the hands stay the player's after they pick a slot of their own mid-go (ms). */
+    private static final long PICK_PAUSE = 1000;
+    /** How far below the feet a thrown potion still finds ground near enough to splash you (blocks). */
+    private static final double GROUND_BELOW = 6;
+
+    /** Why a potion thrown at your feet now would break too far from you to work, or null. */
+    private static String wasted() {
+        if (mc.player.isFallFlying()) return "gliding";
+        if (mc.player.onGround()) return null;
+        var below = mc.player.getBoundingBox().expandTowards(0, -GROUND_BELOW, 0);
+        return mc.level.noCollision(mc.player, below) ? "nothing below" : null;
+    }
+
     private void idle() {
         why = null;
         if (deferred) { // the hands were taken a tick early to stop another module's queued click (see below)
@@ -440,6 +469,17 @@ public final class AutoPot extends Module {
             why = "in the air";
             return;
         }
+        String wasted = stock ? null : wasted();
+        if (wasted != null) {
+            why = wasted;
+            return;
+        }
+        boolean urgent = healNeed && takeOver.get() > 0 && hp() <= takeOver.get();
+        String work = PlayerActs.work();
+        if (work != null && !urgent) { // it takes the camera and the slot: not off a block half mined, or a bridge edge
+            why = work;
+            return;
+        }
         if (!pending) { // just noticed: roll the chance, then wait out a reaction time
             double chance = healNeed ? healChance.get() : stock ? 100 : buffChance.get();
             if (ThreadLocalRandom.current().nextDouble() * 100 >= chance) {
@@ -450,7 +490,6 @@ public final class AutoPot extends Module {
             pending = true;
             actAt = now + Math.round(gaussMs(reaction));
         }
-        boolean urgent = healNeed && takeOver.get() > 0 && hp() <= takeOver.get();
         if (now < actAt && !urgent) return;
         if (!healNeed && !stock && waitForHit(due)) {
             why = "after your hit";
@@ -639,7 +678,7 @@ public final class AutoPot extends Module {
 
     /** Whether healing is due: on, below the (jittered) threshold, and the last potion has landed and shown. */
     private boolean healNeeded() {
-        if (!heal.get()) return false;
+        if (!heal.get() || LegacyHeal.handles()) return false; // Auto Heal picks the moment on the 1.8 side
         if (rolledHealth < 0) rolledHealth = health.get() + ThreadLocalRandom.current().nextGaussian() * healthJitter.get();
         double threshold = Math.max(1, Math.min(health.max, rolledHealth));
         if (hp() > threshold) return false;
@@ -1131,7 +1170,7 @@ public final class AutoPot extends Module {
         // for; any other go leaves it alone and waits for you to stop
         if (mc.player != null && mc.player.isUsingItem() && !interruptUse) return;
         if (mc.options.keyUse.isDown()) {
-            mc.options.keyUse.setDown(false);
+            InputSim.setKey(mc.options.keyUse, false);
             useHeldBack = true;
         }
     }
@@ -1139,7 +1178,7 @@ public final class AutoPot extends Module {
     private void restoreUse() {
         if (!useHeldBack) return;
         useHeldBack = false;
-        if (mc.screen == null) mc.options.keyUse.setDown(InputSim.heldPhysically(mc.options.keyUse));
+        InputSim.handBack(mc.options.keyUse);
     }
 
     // =====================================================================================================

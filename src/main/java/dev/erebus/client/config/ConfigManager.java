@@ -35,7 +35,7 @@ public final class ConfigManager {
      * The version of the settings this build writes. Raise it by one when a default changes and the setting names its
      * {@code formerDefault}: a config with a lower version, or none, still holds defaults nobody picked.
      */
-    static final int SETTINGS_VERSION = 2;
+    static final int SETTINGS_VERSION = 3;
     /** Written with every group of settings, so a share or a single module's settings carry it along. */
     static final String SETTINGS_VERSION_KEY = "settings_version";
 

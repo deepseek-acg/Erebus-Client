@@ -78,8 +78,8 @@ public final class MapModule extends Module {
     private int orderAt, orderCx = Integer.MIN_VALUE, orderCz, orderR;
 
     public MapModule() {
-        super("Map", "Records every chunk you load on each server and marks structures, bases and stashes. Open the full "
-                + "map with M, or use the Minimap HUD element.", Category.WORLD, true);
+        super("Map", "Maps everywhere you go and marks structures, bases and stashes for you. Press M to open it, or "
+                + "add the Minimap from the HUD page.", Category.WORLD, true);
         group("Recording");
         scanSpeed = add(new NumberSetting("Chunks per tick", "Loaded chunks mapped per tick. Higher fills the map faster.",
                 6, 1, 30, 1));
@@ -87,16 +87,16 @@ public final class MapModule extends Module {
         group("On the map");
         showBases = add(new BoolSetting("Bases", "Show bases found by the basefinding modules as gold rings.", true));
         showStashes = add(new BoolSetting("Stashes", "Show stashes found by the basefinding modules as pink rings.", true));
-        showStorage = add(new BoolSetting("Storage blocks", "Show every chest, shulker, barrel and other container Stash ESP has seen "
-                + "as small dots when zoomed in.", true));
-        showSpawners = add(new BoolSetting("Spawners", "Show mob and trial spawners, such as dungeons, mineshafts and trial "
-                + "chambers, as red diamonds.", true));
+        showStorage = add(new BoolSetting("Storage blocks", "Show every chest, shulker, barrel and other container "
+                + "Storage ESP has seen when you zoom in.", true));
+        showSpawners = add(new BoolSetting("Spawners", "Show spawners from dungeons, mineshafts and trial chambers as "
+                + "red diamonds.", true));
         showStructures = add(new BoolSetting("Structures", "Show structures recognized from their blocks. See the Structures "
                 + "section below.", true));
         showPlayers = add(new BoolSetting("Players", "Show other players you can see as red dots.", true));
         showWaypoints = add(new BoolSetting("Waypoints", "Show your waypoints as flags. Add them from the full map.", true));
-        autoExplore = add(new BoolSetting("Auto mark explored", "After a few seconds at a stash, base or structure, mark it explored "
-                + "so it turns gray and stops alerting you.", true));
+        autoExplore = add(new BoolSetting("Auto mark explored", "Mark a base, stash or structure as explored after "
+                + "you've been there for a few seconds. It turns gray and stops alerting you.", true));
         hideExplored = add(new BoolSetting("Hide explored", "Hide explored stashes, bases and structures instead of turning them gray.", false));
 
         group("Waypoints in the world");
@@ -129,9 +129,9 @@ public final class MapModule extends Module {
         announce = add(new BoolSetting("Announce in chat", "Notify when a new structure is found.", true));
 
         group("Predicted structures");
-        showPredicted = add(new BoolSetting("Show predicted", "Show where structures generate based on the world seed, using the "
-                + "game's generation code, as outlined markers. Needs the seed from singleplayer, Seed Cracker or Known seed. "
-                + "Only accurate for vanilla world generation.", false));
+        showPredicted = add(new BoolSetting("Show predicted", "Show where structures should be based on the world "
+                + "seed. You need the seed for this, either from Seed Cracker or by entering it under Known seed. "
+                + "Doesn't work with custom world generation.", false));
         for (var k : dev.erebus.client.seed.StructurePredictor.Kind.values()) {
             boolean on = switch (k) {
                 case RUINED_PORTAL, SHIPWRECK, OCEAN_RUIN, TRAIL_RUINS, IGLOO -> false;
@@ -253,7 +253,7 @@ public final class MapModule extends Module {
         orderR = r;
     }
 
-    /** From Stash ESP: what it currently sees in one chunk. */
+    /** From Storage ESP: what it currently sees in one chunk. */
     public static void stashChunk(int cx, int cz, List<MapStore.Mark> found) {
         MapModule m = get();
         if (m == null || !m.isEnabled() || !MapStore.ready()) return;

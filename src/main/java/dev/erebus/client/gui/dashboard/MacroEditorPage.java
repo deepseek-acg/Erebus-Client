@@ -113,7 +113,6 @@ public final class MacroEditorPage extends Page {
         py = screen.paragraph(pane, px, py, pw, "The editor opens fullscreen as a step list, a node graph or, in ELI5 "
                 + "mode, snap-together blocks. Macros save to config/erebus/macros.json and can be copied to the clipboard or "
                 + "a file.");
-        py = screen.warning(pane, px, py, pw, Module.DEVELOPMENT_NOTE);
         pane.add(new Button(px, py, Math.min(pw, 170), 22, "Open editor", Button.Style.PRIMARY,
                 () -> screen.openMacroEditor(selected)).icon(Icon.GRID));
         py += 30;

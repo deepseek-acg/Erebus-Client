@@ -132,25 +132,25 @@ public final class AutoStunSlam extends Module {
     private String why;
 
     public AutoStunSlam() {
-        super("Auto Stun Slam", "Breaks a raised shield with an axe hit and follows with a mace smash in the same tick "
-                + "while falling. You aim. It handles the hotbar swaps and clicks.",
+        super("Auto Stun Slam", "Breaks your opponent's shield with an axe and smashes them with a mace in the same "
+                + "tick while you fall. You aim, it handles the swaps and clicks.",
                 Category.COMBAT);
         group("Chance and timing");
         successRate = add(new NumberSetting("Success rate", "Chance to attempt the slam on each fall, rolled once per "
                 + "player.", 100, 0, 100, 1).unit("%"));
         reaction = add(new RangeSetting("Reaction", "Reaction time between seeing the raised shield and hitting with the "
                 + "axe.", 0, 50, 0, 300, 5).unit(" ms"));
-        timing = add(new ModeSetting("Hit timing", "Early swings as soon as the slam fits. Late waits for the last tick "
-                + "that still leaves room for the mace.", "Early", "Early", "Late"));
-        maceGap = add(new NumberSetting("Mace gap", "Ticks between the axe hit and the mace hit. 0 hits both in the same "
-                + "tick. Higher waits and picks the mace by its hotbar key.", 0, 0, 4, 1).unit(" ticks"));
+        timing = add(new ModeSetting("Hit timing", "Early: swing as soon as there's time for both hits. Late: wait "
+                + "for the last moment that works.", "Early", "Early", "Late"));
+        maceGap = add(new NumberSetting("Mace gap", "How many ticks to wait between the axe and the mace. 0 hits with "
+                + "both in the same tick.", 0, 0, 4, 1).unit(" ticks"));
         minFall = add(new NumberSetting("Min fall", "Minimum fall distance behind the mace hit.", 2, 1.5, 20, 0.5)
                 .unit(" blocks"));
         group("Fast dives");
-        spearReach = add(new BoolSetting("Spear reach", "Use a spear from your hotbar for extra reach on fast dives. "
-                + "Disable on servers that reject hits beyond the held item's reach.", true));
-        axeAlone = add(new BoolSetting("Axe alone", "Still hit with the axe when the fall is too short for both hits. "
-                + "The shield stays disabled for 5 seconds.", true));
+        spearReach = add(new BoolSetting("Spear reach", "Use a spear from your hotbar for more reach on fast dives. "
+                + "Turn this off on servers that don't allow the extra reach.", true));
+        axeAlone = add(new BoolSetting("Axe alone", "Still hit with the axe if you can't fit both hits in. Disables "
+                + "their shield for 5 seconds.", true));
         group("Hands");
         swapBack = add(new BoolSetting("Swap back", "Return to your previous slot after the mace hit.", true));
         backDelay = add(new RangeSetting("Swap back after", "Ticks after the mace hit before returning to your slot.",

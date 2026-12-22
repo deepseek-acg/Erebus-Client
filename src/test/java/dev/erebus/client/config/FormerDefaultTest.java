@@ -9,6 +9,7 @@ import dev.erebus.client.module.combat.AutoSafeAnchor;
 import dev.erebus.client.module.combat.CrystalAura;
 import dev.erebus.client.module.combat.FireballDeflect;
 import dev.erebus.client.module.movement.AntiVoid;
+import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.NumberSetting;
 import dev.erebus.client.setting.RangeSetting;
 import dev.erebus.client.setting.Setting;
@@ -72,6 +73,19 @@ class FormerDefaultTest {
         assertEquals(40, pull.get(), 1e-9);
         assertEquals(0.3, curve.get(), 1e-9);
         assertEquals(new RangeSetting.Range(60, 145), gap.get());
+    }
+
+    @Test
+    void aSwitchWhoseDefaultFlippedMovesOnceToo() {
+        BoolSetting armed = new BoolSetting("Armed", "", true).defaultFlipped(3);
+        for (int version = 0; version < 5; version++) {
+            JsonObject o = new JsonObject();
+            o.addProperty(ConfigManager.SETTINGS_VERSION_KEY, version);
+            o.addProperty("armed", false);
+            armed.set(true);
+            ConfigManager.loadSettings(List.of(armed), o);
+            assertEquals(version < 3, armed.get(), "version " + version);
+        }
     }
 
     @Test

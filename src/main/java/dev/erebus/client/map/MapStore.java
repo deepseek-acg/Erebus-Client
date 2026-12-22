@@ -457,7 +457,7 @@ public final class MapStore {
         return before - alerts.size();
     }
 
-    /** What Stash ESP found in one chunk (replaces what we had there; empty list = nothing there now). */
+    /** What Storage ESP found in one chunk (replaces what we had there; empty list = nothing there now). */
     public static void setDots(long chunk, List<Mark> found) {
         if (context == null) return;
         List<Mark> old = dots.get(chunk);

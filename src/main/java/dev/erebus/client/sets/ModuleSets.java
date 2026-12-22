@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import dev.erebus.client.Erebus;
+import dev.erebus.client.LegacyMode;
 import dev.erebus.client.module.Module;
 import dev.erebus.client.notify.Notifications;
 import dev.erebus.client.setting.BoolSetting;
@@ -117,6 +118,10 @@ public final class ModuleSets {
             String key = m.name.toLowerCase(Locale.ROOT);
             boolean in = wanted.contains(key);
             if (!in && !managed.contains(key)) continue;
+            if (LegacyMode.blocked(m) != null) { // of the other side (modern or legacy): it follows the set there
+                m.loadEnabled(in);
+                continue;
+            }
             if (m.isEnabled() == in) {
                 if (in) on++;
                 continue;
@@ -127,7 +132,7 @@ public final class ModuleSets {
                 if (in) on++;
                 else off++;
             } else if (in) {
-                refused.add(m.name); // the legacy side rules it out, or it turned itself back off
+                refused.add(m.name); // it turned itself back off
             }
         }
         active = s.name;

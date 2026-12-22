@@ -19,6 +19,7 @@ import dev.erebus.client.sets.Material;
 import dev.erebus.client.sets.ModuleSet;
 import dev.erebus.client.sets.ModuleSets;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -175,8 +176,8 @@ public final class ModuleSetsPage extends Page {
         // which modules are on while it's active, by category
         py = SettingsBuilder.section(pane, "Modules", px, py + 4, pw);
         for (Category c : Category.values()) {
-            List<Module> mods = Erebus.modules().byCategory(c, false);
-            mods.removeIf(m -> !ModuleSets.selectable(m));
+            List<Module> mods = new ArrayList<>(Erebus.modules().all()); // both sides': a set can hold modules of each
+            mods.removeIf(m -> m.category != c || !ModuleSets.selectable(m));
             if (mods.isEmpty()) continue;
             final int top = py;
             pane.add(new Drawable(px, top, pw, 12, (ui, self, mx, my) -> ui.text(c.label, self.x, self.y + 1, ui.theme.accent())));

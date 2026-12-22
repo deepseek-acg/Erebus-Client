@@ -67,8 +67,8 @@ public final class BedESP extends Module {
     private net.minecraft.client.multiplayer.ClientLevel level;
 
     public BedESP() {
-        super("Bed ESP", "Draws boxes, tracers and team-coloured labels on beds through walls, with how many defence "
-                + "layers surround each bed when Bedwars Intel is on.", Category.RENDER);
+        super("Bed ESP", "Shows beds through walls in their team's color. With Bedwars Intel on, you can also see how "
+                + "many layers of defense they have.", Category.RENDER);
         group("Beds");
         box = add(new ModeSetting("Box", "Full box, just the corners, or none.", "Box", "Box", "Corners", "None"));
         fill = add(new NumberSetting("Fill", "Opacity of the box fill. 0 leaves only the outline.", 40, 0, 160, 5)

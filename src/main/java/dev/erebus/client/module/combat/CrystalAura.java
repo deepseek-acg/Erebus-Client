@@ -339,8 +339,6 @@ public final class CrystalAura extends Module implements Debuggable {
     /** Crystals we put back ourselves: one seen again on its base is not the answer to a place click. */
     private final LinkedHashSet<Integer> restoredIds = new LinkedHashSet<>();
     private int removeOnHitSuspendedUntil = -1;
-    /** When the server's last time packet came in (-1: none yet). A long gap is a lag spike, not a refused break. */
-    private int lastTimePacketTick = -1;
 
     // ---- input ----
     private int originalSlot = -1;
@@ -408,17 +406,18 @@ public final class CrystalAura extends Module implements Debuggable {
     private int blastTick = -1;
 
     public CrystalAura() {
-        super("Crystal Aura", "Places and breaks end crystals on nearby opponents, timing breaks for their hurt time and "
-                + "aiming from any working view per spot.", Category.COMBAT);
+        super("Crystal Aura", "Places and blows up end crystals near your opponents, timed for the moment they can "
+                + "take damage again.", Category.COMBAT);
         group("Activation");
-        activation = add(new ModeSetting("Activation", "After a hit: run briefly on the opponent you hit. Always: run "
-                + "whenever a good spot exists. Hold key: run while the key is held.", "After a hit", "After a hit", "Always", "Hold key"));
+        activation = add(new ModeSetting("Activation", "After a hit: only runs on someone you just hit. Always: runs "
+                + "whenever there's a good spot. Hold key: runs while you hold the key.",
+                "After a hit", "After a hit", "Always", "Hold key"));
         holdKey = add(new KeybindSetting("Hold key", "Key to hold to activate Crystal Aura.", KeybindSetting.NONE).visibleWhen(() -> activation.is("Hold key")));
         hitWindow = add(new NumberSetting("Hit window", "Ticks after a weapon hit to keep working on that opponent.", 15, 3, 60, 1));
         requireWeapon = add(new BoolSetting("Require weapon", "Only run with a weapon, pickaxe, crystal, totem, or empty "
                 + "hand.", true));
-        waitForHit = add(new BoolSetting("Wait for your hit", "Pause when you switch to a weapon yourself until you land a hit "
-                + "with it, when an opponent is within 5 blocks and less than a block above you.", true));
+        waitForHit = add(new BoolSetting("Wait for your hit", "Pause when you switch to a weapon until you land a hit "
+                + "with it. Only applies when an opponent is close and not above you.", true));
         pauseOnUse = add(new BoolSetting("Pause on use key", "Pause while you hold the use key. Does not apply to "
                 + "Manual mode.", true));
         yieldToMouse = add(new BoolSetting("Yield to mouse", "A quick mouse flick away from the spot releases it and gives "
@@ -428,37 +427,35 @@ public final class CrystalAura extends Module implements Debuggable {
                 .visibleWhen(yieldToMouse::get));
 
         group("Manual");
-        manualMode = add(new BoolSetting("Manual mode", "While you hold right-click with a sword, spam crystals "
-                + "where your own crosshair is: break the crystal under it, place one on obsidian or bedrock, and put "
-                + "obsidian on another block first. It never targets or turns your camera, and no damage or obsidian "
-                + "limit applies, so your own crystals can kill you. With crystals and obsidian in your hotbar, any "
-                + "ordinary block in reach starts it, and an offhand shield does not go up while it runs.", false));
-        manualOverride = add(new BoolSetting("Manual override", "Only manual mode works: normal activation and chained hit "
-                + "crystals are ignored. Turning this on also turns on what Manual mode does.", false));
+        manualMode = add(new BoolSetting("Manual mode", "Hold right click with a sword to spam crystals wherever you "
+                + "look. Places obsidian first if there isn't any. It never targets anyone or moves your camera, and "
+                + "there's no damage limit, so your own crystals can kill you.", false));
+        manualOverride = add(new BoolSetting("Manual override", "Only use Manual mode and turn off everything else "
+                + "Crystal Aura does.", false));
 
         group("Targeting");
         targetRange = add(new NumberSetting("Target range", "Maximum distance to target an opponent, in blocks.", 8, 2, 12, 0.5));
-        priority = add(new ModeSetting("Priority", "Target order when several opponents are in range. The opponent you just "
-                + "hit always comes first.",
+        priority = add(new ModeSetting("Priority", "Who to target first when there are several opponents. The one you "
+                + "just hit always comes first.",
                 "Closest", "Closest", "Lowest health", "Most damage"));
         ignoreNaked = add(new BoolSetting("Ignore naked", "Skip players wearing no armor.", false));
         ignoreNames = add(new TextSetting("Ignore names", "Players to never target, separated by commas.", "", 256).personal());
         targetMobs = add(new BoolSetting("Target mobs", "Also target hostile mobs.", false));
-        targetCreative = add(new BoolSetting("Target creative", "Also target creative players. They cannot be hurt, so damage "
-                + "is estimated as if they could.", false));
+        targetCreative = add(new BoolSetting("Target creative", "Also target players in creative mode. You can't hurt "
+                + "them, so this is only useful for testing.", false));
 
         group("Damage");
         minDamage = add(new NumberSetting("Min damage", "Minimum damage in half hearts for a spot, counting armor and hurt "
                 + "time.", 6, 0, 36, 0.5));
         holeMinDamage = add(new NumberSetting("Hole min damage", "Lower minimum damage in half hearts against a surrounded "
                 + "opponent during your knock-up.", 2, 0, 36, 0.5));
-        maxSelfDamage = add(new NumberSetting("Max self damage", "Maximum damage in half hearts a crystal may deal to you. "
-                + "Against an opponent wearing Thorns it allows 2 more half-hearts. Does not apply to Manual mode.",
+        maxSelfDamage = add(new NumberSetting("Max self damage", "The most damage a crystal can deal to you, in half "
+                + "hearts. Allows 2 more against opponents with Thorns. Doesn't apply to Manual mode.",
                 10, 0, 36, 0.5));
-        antiSuicide = add(new BoolSetting("Anti suicide", "Never place or break a crystal that could kill you or knock you "
-                + "into the void. Does not apply to Manual mode.", true));
-        safetyMargin = add(new NumberSetting("Safety margin", "Extra health to keep above the estimated damage, in half hearts. "
-                + "Against an opponent wearing Thorns it is 1 half-heart smaller.",
+        antiSuicide = add(new BoolSetting("Anti suicide", "Never place or break a crystal that could kill you or "
+                + "knock you into the void. Doesn't apply to Manual mode.", true));
+        safetyMargin = add(new NumberSetting("Safety margin", "Extra health to keep on top of the estimated damage, "
+                + "in half hearts. 1 lower against opponents with Thorns.",
                 2, 0, 10, 0.5).visibleWhen(antiSuicide::get));
         lethalOverride = add(new BoolSetting("Lethal override", "Use a spot that would kill or pop the opponent even below Min "
                 + "damage.", true));
@@ -467,8 +464,9 @@ public final class CrystalAura extends Module implements Debuggable {
         switchGain = add(new NumberSetting("Switch if better by", "Minimum damage advantage needed to move to a new spot.",
                 5, 0, 20, 0.5));
         maxTurn = add(new NumberSetting("Max turn", "Skip spots that require turning more than this many degrees.", 75, 15, 180, 5));
-        obsidianMode = add(new ModeSetting("Place obsidian", "When to place obsidian. Never uses existing blocks only. After "
-                + "a hit places for your target and as a fallback. When needed also places when a new block is clearly better.", "After a hit", "Never", "After a hit", "When needed"));
+        obsidianMode = add(new ModeSetting("Place obsidian", "Never: only use blocks that are already there. After a "
+                + "hit: place obsidian for the opponent you hit, or if there's no other spot. When needed: also place "
+                + "it when that spot is clearly better.", "After a hit", "Never", "After a hit", "When needed"));
         obsidianLimit = add(new NumberSetting("Obsidian limit", "Maximum obsidian blocks placed per 10 seconds by automatic "
                 + "placement.", 3, 1, 10, 1).visibleWhen(() -> !obsidianMode.is("Never")));
 
@@ -477,37 +475,37 @@ public final class CrystalAura extends Module implements Debuggable {
                 + "near the opponent.", "Any", "Own", "Any"));
         antiWeakness = add(new BoolSetting("Anti weakness", "With Weakness, switch to an item that can still break crystals.", true));
         breakAttempts = add(new NumberSetting("Break attempts", "Maximum hits on one crystal before giving up.", 3, 1, 6, 1));
-        removeOnHit = add(new BoolSetting("Remove on hit", "Remove a crystal from your client as soon as your hit is sent, so "
-                + "the next one can be placed without waiting. If the server does not break it, it comes back.", true));
+        removeOnHit = add(new BoolSetting("Remove on hit", "Hide a crystal as soon as you hit it, so you can place "
+                + "the next one without waiting. It comes back if the server didn't break it.", true));
 
         group("Timing");
-        speed = add(new ModeSetting("Speed", "Sets break timing, settle time, hurt-time waiting and turn speed together. "
-                + "Gentle is the safest preset and Max is the fastest.",
+        speed = add(new ModeSetting("Speed", "Sets the timings below all at once. Gentle is the safest and Max is the "
+                + "fastest.",
                 "Normal", speedModes())).onChange(this::applySpeed);
         speedUpKey = add(new KeybindSetting("Speed up key", "Key to step Speed one preset faster. Unbound by default.", KeybindSetting.NONE));
         speedDownKey = add(new KeybindSetting("Speed down key", "Key to step Speed one preset slower. Unbound by default.", KeybindSetting.NONE));
-        breakReaction = add(new RangeSetting("Break reaction", "Ticks after a crystal appears before breaking it, chosen from "
-                + "this range. For a crystal our own place click made, counted from that click.", 0, 1, 0, 10, 1).unit(" ticks").legacy("break_delay", "break_delay")).onChange(v -> speedEdited());
-        settleTicks = add(new NumberSetting("Settle time", "Ticks the camera must settle on the spot before clicking. 0 clicks "
-                + "as soon as the crosshair is on it.", 0, 0, 5, 0))
+        breakReaction = add(new RangeSetting("Break reaction", "How many ticks to wait before breaking a crystal "
+                + "after it appears. For your own crystals this counts from your click.",
+                0, 1, 0, 10, 1).unit(" ticks").legacy("break_delay", "break_delay")).onChange(v -> speedEdited());
+        settleTicks = add(new NumberSetting("Settle time", "How many ticks to aim at the spot before clicking. 0 "
+                + "clicks right away.", 0, 0, 5, 0))
                 .onChange(v -> speedEdited());
-        waitOutHurt = add(new BoolSetting("Wait out hurt time", "Hold a break until the opponent's hurt time ends when breaking "
-                + "sooner would do much less damage.", true)).onChange(v -> speedEdited());
-        lineUpTicks = add(new BoolSetting("Line up ticks", "At very low ping, shift your game's tick by a few "
-                + "milliseconds when the server's answers to your crystals keep arriving just after it instead of "
-                + "before. A shift that does not help is taken back.", true));
+        waitOutHurt = add(new BoolSetting("Wait out hurt time", "Wait until your opponent can take damage again if "
+                + "breaking the crystal now would do much less.", true)).onChange(v -> speedEdited());
+        lineUpTicks = add(new BoolSetting("Line up ticks", "Lines up your game's ticks with the server at very low "
+                + "ping, so you don't lose crystals to bad timing. Undone if it doesn't help.", true));
 
         group("Camera");
         turnSpeed = add(new RangeSetting("Turn speed", "Camera turn speed in degrees per second, from low to high end.",
                 200, 1800, 5, 3000, 5)
                 .unit("°/s").logScale().legacy("min_speed", "max_speed")).onChange(v -> speedEdited());
         aimPoint = add(new ModeSetting("Aim point", "Where to aim on the block or crystal: nearest point, center, or random.", "Nearest", "Nearest", "Center", "Random"));
-        pull = add(new NumberSetting("Pull", "How much of your own mouse movement is held back while the aura works a "
-                + "spot, in percent. It does not change turn speed. At 100 your mouse does not move the camera until "
-                + "the aura lets go; at low values you can steer against it.", 70, 0, 100, 1).unit("%")
+        pull = add(new NumberSetting("Pull", "How much of your own mouse movement is blocked while the aura works a "
+                + "spot. At 100% you can't move the camera until it lets go. Doesn't change how fast it turns.",
+                70, 0, 100, 1).unit("%")
                 .formerDefault(1, 100));
-        keepView = add(new BoolSetting("Keep view", "Keep your screen on your view while the aura turns your player, then "
-                + "ease back when it releases. Your keys follow your view.", false));
+        keepView = add(new BoolSetting("Keep view", "Keep your screen where you're looking while the aura turns your "
+                + "player. You still walk the way you're looking.", false));
         lookBack = add(new BoolSetting("Look back", "Turn back to where you looked half a second after stopping. Moving the "
                 + "mouse cancels it.", false)
                 .visibleWhen(() -> !keepView.get()));
@@ -515,8 +513,8 @@ public final class CrystalAura extends Module implements Debuggable {
         group("Items");
         preferOffhand = add(new BoolSetting("Prefer offhand", "Place crystals from your offhand without switching away from your weapon.", true));
         swapBack = add(new BoolSetting("Swap back", "Return to your hotbar slot half a second after stopping.", true));
-        pearlBack = add(new BoolSetting("Switch back to pearl", "After stopping, switch to your pearl slot if the opponent has "
-                + "moved far enough away from the blast and from you.", false));
+        pearlBack = add(new BoolSetting("Switch back to pearl", "Switch to your pearls when it's done if your "
+                + "opponent got away.", false));
         pearlBackRange = add(new NumberSetting("Pearl back beyond", "Distance in blocks before switching back to your pearl slot. 0 "
                 + "always switches.", 5, 0, 16, 0.5)
                 .unit(" blocks").visibleWhen(pearlBack::get));
@@ -574,7 +572,11 @@ public final class CrystalAura extends Module implements Debuggable {
             public void time(long gameTime) {
                 if (!isEnabled()) return;
                 engine.clock.onTimePacket(gameTime, packetTick());
-                lastTimePacketTick = packetTick();
+            }
+
+            @Override
+            public void heard() {
+                if (isEnabled()) engine.clock.onHeard(packetTick());
             }
 
             @Override
@@ -723,7 +725,6 @@ public final class CrystalAura extends Module implements Debuggable {
         engine.reset();
         engine.ghosts.clear();
         restoredIds.clear();
-        lastTimePacketTick = -1;
         obsOpen = false;
         mode = Mode.IDLE;
         spot = null;
@@ -957,7 +958,7 @@ public final class CrystalAura extends Module implements Debuggable {
         if (anchors && yieldToSafeAnchor()) return;
         if (!anchors && manualTick()) return;
         if (mode != Mode.IDLE && !InputLock.tryClaim(this)) {
-            // another module has the hands for a moment (Auto Totem's swap, Anti D-Tap's totem, Auto Pot's heal):
+            // another module has the hands for a moment (Auto Totem's swap, Auto Double Hand's totem, Auto Pot's heal):
             // keep the spot and its clocks instead of throwing the engagement away with a cooldown. A hit's second
             // crystal is due within a few ticks, and a fresh search after the wait is usually too late for it. Only
             // a holder that never lets go costs the spot. The aura's own turn is stopped, but a turn the holder has
@@ -1132,13 +1133,11 @@ public final class CrystalAura extends Module implements Debuggable {
     }
 
     /**
-     * No time packet for well over the usual 20 server ticks: the server (or the connection) has stalled, and every
-     * answer is late. Shorter stalls can't be told apart from a quiet server this way.
+     * Nothing from the server for longer than its usual time packets leave between them: it (or the connection) has
+     * stalled, and every answer is late. Shorter stalls can't be told apart from a quiet server this way.
      */
     private boolean serverStalled() {
-        if (lastTimePacketTick < 0) return false;
-        double factor = 20.0 / Math.max(1.0, engine.clock.tps());
-        return ticks - lastTimePacketTick > 20 * factor + 10;
+        return engine.clock.overdue(ticks);
     }
 
     /**

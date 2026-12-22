@@ -92,9 +92,7 @@ public final class BlockHit extends Module {
     private String why;
 
     public BlockHit() {
-        super("Block Hit", "Blocks around your attacks. On 1.8 a sword blocks through the hit; on 1.21 a shield goes "
-                + "up right after the hit and holds the hands until it is down, because the game drops attack clicks "
-                + "while a shield is in use. Works with manual clicks, Auto Clicker and Silent Aura's CPS mode on 1.8.",
+        super("Block Hit", "Blocks around your hits, with your sword on 1.8 and with your shield on 1.21.",
                 Category.COMBAT);
         instance = this;
         hide();
@@ -102,19 +100,19 @@ public final class BlockHit extends Module {
         mode = new ModeSetting("Mode", "How the block is timed.", "Manual", "Manual", "Auto", "Predict", "Lag");
         chance = add(new NumberSetting("Chance", "Chance for a manual or module click to be a block hit.", 70, 0, 100, 1)
                 .unit("%").visibleWhen(() -> mode.is("Manual") || mode.is("Lag")));
-        requireMouseDown = add(new BoolSetting("Require mouse down", "Only block while you hold the use key yourself. "
-                + "On 1.21 the shield goes up after the hit, so this applies to 1.8 only.",
+        requireMouseDown = add(new BoolSetting("Require mouse down", "Only block while you hold right click. This "
+                + "only applies to 1.8.",
                 true).visibleWhen(() -> mode.is("Manual") || mode.is("Lag")));
         add(mode);
         group("Lag");
-        lagDelay = add(new NumberSetting("Delay", "How long outgoing use and item action packets are held after the "
-                + "block is released, so the server keeps the block up. Movement and attacks are not held.",
+        lagDelay = add(new NumberSetting("Delay", "How long your packets are held after the block, so the server "
+                + "keeps it up. Your movement and attacks aren't held.",
                 50, 0, 500, 10).unit(" ms").visibleWhen(() -> mode.is("Lag")));
         group("Predict");
         predictMaxHurt = add(new NumberSetting("Maximum hurt time", "How far ahead an incoming hit is looked for.",
                 50, 0, 200, 5).unit(" ms").visibleWhen(() -> mode.is("Predict")));
-        predictIncludePing = add(new BoolSetting("Include ping", "Add your measured round trip to the lead, so the "
-                + "block is up when the hit reaches the server.", true).visibleWhen(() -> mode.is("Predict")));
+        predictIncludePing = add(new BoolSetting("Include ping", "Block earlier based on your ping, so your block is "
+                + "up in time on the server.", true).visibleWhen(() -> mode.is("Predict")));
         predictHoldAfter = add(new NumberSetting("Hold after", "Ticks the block stays up after the threat is gone.",
                 2, 0, 10, 1).unit(" ticks").visibleWhen(() -> mode.is("Predict")));
     }

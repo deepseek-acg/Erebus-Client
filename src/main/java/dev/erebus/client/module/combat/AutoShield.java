@@ -166,17 +166,17 @@ public final class AutoShield extends Module {
     private static AutoShield instance;
 
     public AutoShield() {
-        super("Auto Shield", "Raises your shield when a mace smash or elytra dive is about to hit you. Accounts for the "
-                + "shield's raise time and your ping, and turns you toward the attacker.", Category.COMBAT);
+        super("Auto Shield", "Raises your shield when someone is about to mace you or dive at you with an elytra, and "
+                + "turns you to face them.", Category.COMBAT);
         instance = this;
         group("Threats");
-        anyFaller = add(new BoolSetting("Any faller", "Shield against anyone falling toward you, even without a mace in "
-                + "hand. A mace can be swapped in on the hit.", true));
-        minFall = add(new NumberSetting("Min fall", "Minimum fall distance for someone without a mace to trigger the shield. "
-                + "Normal jumps stay below this.", 4, 1.5, 20, 0.5).unit(" blocks").visibleWhen(anyFaller::get));
+        anyFaller = add(new BoolSetting("Any faller", "Also shield against people falling at you without a mace in "
+                + "their hand, since they can swap to one.", true));
+        minFall = add(new NumberSetting("Min fall", "How far someone without a mace has to fall before you shield. "
+                + "Normal jumps don't count.", 4, 1.5, 20, 0.5).unit(" blocks").visibleWhen(anyFaller::get));
         gliders = add(new BoolSetting("Gliders", "Also shield against players diving at you with an elytra.", true));
-        fastApproach = add(new BoolSetting("Fast approaches", "Shield against players who could reach you with a smash soon, "
-                + "such as a spear lunge or an elytra flyer heading your way.", true));
+        fastApproach = add(new BoolSetting("Fast approaches", "Shield against players who could reach you with a "
+                + "smash soon, like someone lunging or flying at you.", true));
         group("Timing");
         extraLead = add(new NumberSetting("Extra lead", "Extra ticks to raise the shield earlier, beyond the raise time and "
                 + "ping.", 1, 0, 6, 1).unit(" ticks"));
@@ -191,18 +191,18 @@ public final class AutoShield extends Module {
                 .unit("°/s").logScale().visibleWhen(faceAttacker::get));
         useHotbarShield = add(new BoolSetting("Hotbar shield", "Use a shield from your hotbar when your offhand is empty.",
                 true));
-        interrupt = add(new BoolSetting("Interrupt items", "Stop drawing a bow or charging a trident to raise the shield. "
-                + "Eating and drinking are never interrupted.", true));
+        interrupt = add(new BoolSetting("Interrupt items", "Stop drawing your bow or charging your trident to shield. "
+                + "Never interrupts eating or drinking.", true));
         swapBack = add(new BoolSetting("Swap back", "Return to your previous slot when the shield goes down.", true));
-        yieldToSwaps = add(new BoolSetting("Stand down on swap", "Lower the shield when you switch slots yourself, then keep it "
-                + "down briefly so you can use a pearl, wind charge or weapon.", true));
-        yieldToHits = add(new BoolSetting("Clicks lower it", "Clicking attack lowers a shield raised for a possible smash. A "
-                + "confirmed smash keeps the shield up.", true));
-        standDown = add(new NumberSetting("Stand down for", "How long the shield stays down after a slot switch or a click "
-                + "lowers a possible-smash shield.", 30, 5, 100, 1).unit(" ticks")
+        yieldToSwaps = add(new BoolSetting("Stand down on swap", "Lower your shield for a moment when you switch "
+                + "slots, so you can use a pearl or your weapon.", true));
+        yieldToHits = add(new BoolSetting("Clicks lower it", "Attacking lowers your shield, unless a smash is "
+                + "definitely coming.", true));
+        standDown = add(new NumberSetting("Stand down for", "How long the shield stays down after you switch slots or "
+                + "attack.", 30, 5, 100, 1).unit(" ticks")
                 .visibleWhen(() -> yieldToSwaps.get() || yieldToHits.get()));
-        yieldToSmash = add(new BoolSetting("Yield to your smash", "Keep the shield down while Auto Mace is about to smash, so "
-                + "it does not catch your own attack.", true));
+        yieldToSmash = add(new BoolSetting("Yield to your smash", "Keep your shield down while Auto Mace is about to "
+                + "smash, so it doesn't block your own hit.", true));
     }
 
     @Override
@@ -604,7 +604,7 @@ public final class AutoShield extends Module {
             // the game's own input step send the release; acting on the player here would send it outside that input.
             // The press waits up to two ticks so the release goes first and the key is not pressed into the item
             // (eating and drinking never come here: free() waits).
-            if (mc.options.keyUse.isDown()) mc.options.keyUse.setDown(false);
+            if (mc.options.keyUse.isDown()) InputSim.setKey(mc.options.keyUse, false);
             pressedUse = true; // the key is ours to give back, even if the player was holding it for the bow
             releaseWait = 2;
         } else {
@@ -633,7 +633,7 @@ public final class AutoShield extends Module {
             releaseWait--;
             if (mc.player.isUsingItem() && !usingShield()) {
                 if (releaseWait > 0) {
-                    if (mc.options.keyUse.isDown()) mc.options.keyUse.setDown(false);
+                    if (mc.options.keyUse.isDown()) InputSim.setKey(mc.options.keyUse, false);
                     return; // the game has not let the other item go yet: give it another tick
                 }
                 // it did not let go in two ticks: no shield this time, and the hands go back
@@ -651,7 +651,7 @@ public final class AutoShield extends Module {
             // item use was just let go. Holding the key down after that never starts the shield, and the camera turned
             // for nothing: press it again instead, letting go first so the game counts a new click, two ticks apart.
             if (pressedAt < 0 || mc.player.tickCount - pressedAt >= 2) {
-                if (mc.options.keyUse.isDown()) mc.options.keyUse.setDown(false);
+                if (mc.options.keyUse.isDown()) InputSim.setKey(mc.options.keyUse, false);
                 // a real click, not only the key down: the game starts an item use from the key's click count, and a key
                 // already held has none. The click puts the key back down, so the shield stays up once it starts.
                 InputSim.click(mc.options.keyUse);
@@ -670,7 +670,7 @@ public final class AutoShield extends Module {
         } else {
             waitingSince = -1; // it is up: a later disable gets a fresh raise window
             if (!mc.options.keyUse.isDown()) {
-                mc.options.keyUse.setDown(true);
+                InputSim.setKey(mc.options.keyUse, true);
                 pressedUse = true;
             }
         }
@@ -705,7 +705,7 @@ public final class AutoShield extends Module {
      * player picked their own), and the hands free.
      */
     private void lower(boolean restoreSlot) {
-        if (pressedUse && mc.options != null) mc.options.keyUse.setDown(InputSim.heldPhysically(mc.options.keyUse));
+        if (pressedUse && mc.options != null) InputSim.handBack(mc.options.keyUse);
         pressedUse = false;
         if (shielding && MouseSim.active() && !MouseSim.returning()) MouseSim.stop();
         if (restoreSlot && swapBack.get() && originalSlot >= 0 && ourSlot >= 0 && mc.player != null && mc.screen == null

@@ -126,8 +126,7 @@ public final class AimAssist extends Module {
     private int ticks;
 
     public AimAssist() {
-        super("Aim Assist", "Pulls your aim toward nearby opponents without taking over the mouse. Speed, smoothing and "
-                + "randomness are adjustable.", Category.COMBAT);
+        super("Aim Assist", "Helps you aim at nearby opponents without taking over your mouse.", Category.COMBAT);
         group("Targets");
         range = add(new NumberSetting("Range", "Maximum targeting distance for melee, in blocks.", 5.0, 1, 12, 0.1).unit(" blocks"));
         fov = add(new NumberSetting("FOV", "Only help with opponents inside this cone around your crosshair.",
@@ -136,16 +135,15 @@ public final class AimAssist extends Module {
                 "Crosshair", "Crosshair", "Distance", "Health"));
         mobs = add(new BoolSetting("Target mobs", "Also target hostile mobs.", false));
         friends = add(new TextSetting("Friends", "Player names to ignore, separated by commas.", "", 256).personal());
-        ignoreTeam = add(new BoolSetting("Ignore teammates", "Skip teammates, as recognized under Teams on "
-                + "the Client page: a shared leather dye, a matching trimmed set or a scoreboard team. Name colors are "
-                + "ignored because servers often color names by rank.", true));
+        ignoreTeam = add(new BoolSetting("Ignore teammates", "Skip your teammates. You can choose how teams are "
+                + "recognized under Teams on the Client page.", true));
         ignoreInvisible = add(new BoolSetting("Ignore invisible", "Skip invisible players.", false));
         ignoreBots = add(new BoolSetting("Ignore bots", "Skip players not shown in the tab list, such as NPCs and bots.", true));
         ignoreCreative = add(new BoolSetting("Ignore creative", "Skip players in creative mode.", true));
         ignoreNaked = add(new BoolSetting("Ignore naked", "Skip players wearing no armor.", false));
         throughWalls = add(new BoolSetting("Through walls", "Also pull toward opponents behind blocks.", false));
-        sticky = add(new BoolSetting("Sticky target", "Keep the same target while they stay in or just outside the cone, instead of "
-                + "switching with your crosshair.", true));
+        sticky = add(new BoolSetting("Sticky target", "Stay on the same target while they're around your crosshair "
+                + "instead of switching.", true));
         switchDelay = add(new NumberSetting("Switch delay", "Minimum time between target switches.", 250, 0, 2000, 25).unit(" ms"));
         group("Aim");
         aimAt = add(new ModeSetting("Aim at", "Where on the target to aim.",
@@ -156,8 +154,8 @@ public final class AimAssist extends Module {
                 + "and flight time.", true));
         projectileRange = add(new NumberSetting("Projectile range", "Maximum distance for projectile aim, in blocks.", 40, 5, 100, 1)
                 .unit(" blocks").visibleWhen(projectiles::get));
-        habitTrust = add(new NumberSetting("Habit trust", "How much an opponent's learned movement habits outweigh a "
-                + "neutral guess when predicting where a shot meets them.", 70, 0, 100, 5).unit("%")
+        habitTrust = add(new NumberSetting("Habit trust", "How much an opponent's movement habits count when "
+                + "predicting where they'll be.", 70, 0, 100, 5).unit("%")
                 .visibleWhen(projectiles::get));
         showPaths = add(new BoolSetting("Show predicted paths", "Draw the opponent's likely movements during the shot, "
                 + "fainter the less likely.", true).visibleWhen(projectiles::get));
@@ -169,8 +167,8 @@ public final class AimAssist extends Module {
         speedCap = add(new NumberSetting("Speed cap", "Maximum pull speed.", 160, 5, 1000, 5).unit("°/s"));
         rampUp = add(new NumberSetting("Ramp up", "Time to ease in the pull after picking a target.", 200, 0,
                 1500, 25).unit(" ms"));
-        tracking = add(new NumberSetting("Tracking", "How much the pull follows a target moving across your screen. Still limited "
-                + "by Speed cap.", 50, 0, 100, 5).unit("%"));
+        tracking = add(new NumberSetting("Tracking", "How well the aim follows a target that moves across your "
+                + "screen.", 50, 0, 100, 5).unit("%"));
         onTarget = add(new NumberSetting("On-target strength", "Portion of the pull kept while your crosshair is on the target.",
                 40, 0, 100, 5).unit("%"));
         horizontal = add(new NumberSetting("Horizontal", "Strength of horizontal pull.", 100, 0, 100, 5).unit("%"));

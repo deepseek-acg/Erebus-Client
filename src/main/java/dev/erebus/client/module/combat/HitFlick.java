@@ -142,8 +142,8 @@ public final class HitFlick extends Module {
     private String why;
 
     public HitFlick() {
-        super("Hit Flick", "Flicks off and back onto a target during an attack to alter the knockback angle. Works with "
-                + "your own clicks and with Silent Aura.", Category.COMBAT);
+        super("Hit Flick", "Flicks your aim as you hit to change the direction your opponent gets knocked in.",
+                Category.COMBAT);
         group("Targets");
         players = add(new BoolSetting("Players", "Treat players as valid targets.", true));
         mobs = add(new BoolSetting("Mobs", "Treat hostile mobs as valid targets.", true));
@@ -152,15 +152,15 @@ public final class HitFlick extends Module {
         ignoreNaked = add(new BoolSetting("Ignore naked", "Skip targets wearing no armor.", false));
         ignoreWalls = add(new BoolSetting("Ignore behind walls", "Skip targets you cannot see.", true));
         friends = add(new TextSetting("Friends", "Player names to never flick for, separated by commas.", "", 256).personal());
-        ignoreTeam = add(new BoolSetting("Ignore teammates", "Skip teammates, as recognized under "
-                + "Teams on the Client page: a shared leather dye, a matching trimmed set or a scoreboard team.",
+        ignoreTeam = add(new BoolSetting("Ignore teammates", "Skip your teammates. You can choose how teams are "
+                + "recognized under Teams on the Client page.",
                 true));
         ignoreCreative = add(new BoolSetting("Ignore creative", "Skip players in creative mode.", true));
         ignoreBots = add(new BoolSetting("Ignore bots", "Skip players not shown in the tab list, such as NPCs and bots.", true));
 
         group("Flick");
-        angle = add(new NumberSetting("Angle", "Flick direction: 0 is no offset, 90 flicks right, 180 pulls toward the "
-                + "target, 270 flicks left.", 90, 0, 360, 1).unit("°"));
+        angle = add(new NumberSetting("Angle", "Which way to flick. 0: no flick. 90: right. 180: "
+                + "behind you, which pulls them towards you. 270: left.", 90, 0, 360, 1).unit("°"));
         chance = add(new NumberSetting("Chance", "Chance that a valid attack starts a flick.", 100, 0, 100, 1).unit("%"));
         flickDelay = add(new NumberSetting("Flick delay", "Minimum time between flick attempts.", 250, 0, 2000, 25)
                 .unit(" ms"));
@@ -170,13 +170,12 @@ public final class HitFlick extends Module {
                 + "5 degrees.", 10, 0, 180, 1).unit("°").visibleWhen(randomizeOffset::get));
         strafeInvert = add(new BoolSetting("Strafe invert", "Flip the flick angle whenever you strafe sideways.", false));
         selectHits = add(new BoolSetting("Select hits", "Only flick when the target is vulnerable.", true));
-        blink = add(new BoolSetting("Blink", "Hidden legacy option, kept for old configs. Hit Flick no longer holds "
-                + "outgoing packets: holding movement flags Intave. The flick order is always kept without packet holds.", false)
+        blink = add(new BoolSetting("Blink", "Doesn't do anything anymore. Kept so old configs still load.", false)
                 .visibleWhen(() -> false));
         limitToItems = add(new BoolSetting("Limit to items", "Only work while holding an allowed item.", false));
-        allowedItems = add(new TextSetting("Allowed items", "Items or categories, separated by commas: swords, axes, "
-                + "pickaxes, shovels, hoes, spears, mace, trident, shield, bow, crossbow, weapon, blocks, armor, an item "
-                + "id, a display name, or slot 1 to slot 9.", "swords", 256).visibleWhen(limitToItems::get));
+        allowedItems = add(new TextSetting("Allowed items", "The items it works with, separated by commas. You can "
+                + "use groups like swords, axes or blocks, item names, or slots like slot 1.",
+                "swords", 256).visibleWhen(limitToItems::get));
         instance = this;
         hide();
     }

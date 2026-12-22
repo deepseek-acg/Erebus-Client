@@ -52,17 +52,21 @@ public final class AutoBridge extends Module {
     private String why;
 
     public AutoBridge() {
-        super("Auto Bridge", "Ninja bridges while you walk backwards off a bridge with blocks in hand. It crouches only "
-                + "on the tick you would step off the edge and places the next block, so you keep full walking speed. "
-                + "Uses real crouch and use input.", Category.MOVEMENT);
+        super("Scaffold", "Ninja bridges for you while you walk backwards. It sneaks at the edge and places the "
+                + "blocks without slowing you down.", Category.MOVEMENT);
         instance = this;
-        minPitch = add(new NumberSetting("Min pitch", "Only bridge while looking at least this far down. The block under you "
-                + "comes into view around 75-80°.", 65, 45, 90, 1).unit("°"));
-        place = add(new BoolSetting("Place", "Place the next block when your crosshair is on the side of the block you stand "
-                + "on. Off: only handles crouching.", true));
+        minPitch = add(new NumberSetting("Min pitch", "How far down you have to look before it bridges. You can see "
+                + "the block under you from around 75-80°.", 65, 45, 90, 1).unit("°"));
+        place = add(new BoolSetting("Place",
+                "Place the next block for you. Turning this off only sneaks at the edge.", true));
     }
 
-    /** Whether Auto Bridge is working the crouch key now: others leave it alone meanwhile. */
+    @Override
+    public String[] formerNames() {
+        return new String[]{"Auto Bridge"};
+    }
+
+    /** Whether Scaffold is working the crouch key now: others leave it alone meanwhile. */
     public static boolean steering() {
         AutoBridge m = instance;
         return m != null && m.isEnabled() && m.steering;

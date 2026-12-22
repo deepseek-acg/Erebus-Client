@@ -1,6 +1,5 @@
 package dev.erebus.client.module.combat;
 
-import dev.erebus.client.LegacyMode;
 import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
 import dev.erebus.client.module.Category;
@@ -11,12 +10,9 @@ import dev.erebus.client.module.render.Freecam;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.NumberSetting;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
-import net.minecraft.world.phys.Vec3;
 
 import java.util.Locale;
 import java.util.function.Supplier;
@@ -44,11 +40,6 @@ import java.util.function.Supplier;
  * the lockout and the next click is not thrown away. A lockout still on when the crosshair is on a block is cleared
  * first too, so the held key does not wait it out.
  *
- * <p>On the client's legacy side (see {@link LegacyMode}) it clicks for a server that fights the 1.8 way: the attack
- * cooldown the client shows locally doesn't exist there, so every click counts as a full hit and the modules that
- * wait for the charge stop waiting. This clicker never waited for it either way: it is 1.8-style spam clicking by
- * design. Which side the client is on is chosen in the dashboard, not here.
- *
  * <p>Realistic mode (off by default) makes a long hold tiring and adds random slow and fast periods. After Drift after
  * seconds of continuous clicking the speed loses Drift CPS for every further second, up to Max drift. A slow or fast
  * period moves the speed target by up to Phase drift of the set speed for Phase length, about every Phase frequency
@@ -59,11 +50,6 @@ import java.util.function.Supplier;
  * same CPS settings; Realistic mode is Auto Clicker's only. This module adds the hold, the block check and Preemptive.
  */
 public final class AutoClicker extends Module {
-    /** The farthest outside reach an opponent closing on the crosshair is looked at, in blocks. */
-    private static final double MAX_REACH_OUT = 6;
-    /** The longest anyone is watched for before they arrive: 2 s (40 ticks). A slower approach isn't "about to" arrive. */
-    private static final double WATCH_TICKS = 40;
-
     private final ClickRhythm.Knobs knobs = new ClickRhythm.Knobs(() -> true);
     /** The click rhythm Silent Aura's CPS mode shares. */
     private final ClickRhythm rhythm;
@@ -81,13 +67,8 @@ public final class AutoClicker extends Module {
     /** The opponent a click is already being held for: still out of reach, but closing on the crosshair. */
     private Approach armed;
 
-    /** Someone predicted to come into reach, and the ticks until they do (for the module list). */
-    private record Approach(String name, double ticks) {
-    }
-
     public AutoClicker() {
-        super("Auto Clicker", "Clicks attack for you while you hold left click, even with no target in reach. Click "
-                + "speed drifts within the range, and it only holds back while your crosshair is on a block in reach.",
+        super("Auto Clicker", "Clicks for you while you hold left click.",
                 Category.COMBAT);
         group("Clicking");
         add(knobs.cps.legacy("min_cps", "max_cps"));
@@ -102,8 +83,8 @@ public final class AutoClicker extends Module {
                 + "after.", 0.8, 0, 5, 0.1).unit(" CPS/s").visibleWhen(realistic::get));
         NumberSetting maxDrift = add(new NumberSetting("Max drift", "The most CPS a long hold can take off the click "
                 + "speed.", 4, 0, 12, 0.5).unit(" CPS").visibleWhen(realistic::get));
-        NumberSetting phaseEvery = add(new NumberSetting("Phase frequency", "How often a random slow or fast period "
-                + "starts: seconds from the end of one period to the start of the next.", 2, 0.5, 20, 0.5)
+        NumberSetting phaseEvery = add(new NumberSetting("Phase frequency", "How many seconds to wait between random "
+                + "slow or fast periods.", 2, 0.5, 20, 0.5)
                 .unit(" s").visibleWhen(realistic::get));
         NumberSetting phaseLength = add(new NumberSetting("Phase length", "How long each slow or fast period lasts.",
                 1.5, 0.2, 15, 0.1).unit(" s").visibleWhen(realistic::get));
@@ -115,12 +96,17 @@ public final class AutoClicker extends Module {
                 phaseEvery.get(), phaseLength.get(), phaseAmount.get() / 100.0, fastChance.get() / 100.0);
         rhythm = new ClickRhythm(knobs, realistic::get, realisticConfig);
         group("Preemptive");
-        preemptive = add(new BoolSetting("Preemptive", "Start on an opponent before they enter reach: the click is "
-                + "kept for them instead of swung at the air, and goes out as soon as they can be hit.", true));
+        preemptive = add(new BoolSetting("Preemptive", "Wait for opponents who are about to walk into your reach "
+                + "instead of swinging at the air, so your hit lands as soon as it can.", true));
         lookAhead = add(new NumberSetting("Look ahead", "How long before an opponent enters reach to prepare the click.",
                 300, 0, 1000, 10).unit(" ms").visibleWhen(preemptive::get));
         group("Trigger Bot");
         pauseForTrigger = add(new BoolSetting("Pause for Trigger Bot", "Stop clicking while Trigger Bot has a target.", true));
+    }
+
+    @Override
+    public String modernOnly() {
+        return "Left Clicker does this on the 1.8 side.";
     }
 
     @Override
@@ -147,7 +133,7 @@ public final class AutoClicker extends Module {
         String s = a != null ? String.format(Locale.ROOT, "armed · %s %.2fs", a.name(), a.ticks() * 0.05)
                 : why != null ? why
                 : !rhythm.running() ? null : String.format(Locale.ROOT, "%.1f cps", rhythm.cps());
-        return LegacyMode.mark(s); // the side is client-wide: show it in the module list while it is on
+        return s;
     }
 
     @Override
@@ -233,7 +219,7 @@ public final class AutoClicker extends Module {
      * watched before it is armed.
      */
     private void watchForEntry() {
-        Approach a = preemptive.get() ? approach() : null;
+        Approach a = preemptive.get() ? Approach.soonest() : null;
         if (a == null) {
             armed = null;
             why = null;
@@ -246,32 +232,6 @@ public final class AutoClicker extends Module {
         }
         armed = a;
         why = null;
-    }
-
-    /**
-     * The opponent who will come into reach soonest while you look at them, or null. Only someone actually closing the
-     * gap counts (a strafe or a retreat never arrives), and only someone the crosshair is already on the line of, so the
-     * click it is held for is one that lands (see {@link ClickerMath#arrival}).
-     */
-    private Approach approach() {
-        double reach = mc.player.entityInteractionRange();
-        Vec3 eye = mc.player.getEyePosition(1f);
-        Vec3 view = mc.player.getViewVector(1f);
-        // movement over the last tick, for both of us: a remote player's deltaMovement is not what it moves by (the
-        // client moves them with its own position packets), while x - xo is exactly the step everyone took
-        Vec3 ours = new Vec3(mc.player.getX() - mc.player.xo, mc.player.getY() - mc.player.yo,
-                mc.player.getZ() - mc.player.zo);
-        AABB around = mc.player.getBoundingBox().inflate(reach + MAX_REACH_OUT + 1);
-        Approach best = null;
-        for (LivingEntity le : mc.level.getEntitiesOfClass(LivingEntity.class, around,
-                e -> e != mc.player && e.isAlive() && !e.isRemoved() && !e.isSpectator())) {
-            Vec3 rel = new Vec3(le.getX() - le.xo, le.getY() - le.yo, le.getZ() - le.zo).subtract(ours);
-            AABB pick = le.getBoundingBox().inflate(le.getPickRadius());
-            double ticks = ClickerMath.arrival(pick, eye, view, reach, MAX_REACH_OUT, rel);
-            if (!(ticks <= WATCH_TICKS)) continue; // not closing, not under the crosshair, or too slow to count
-            if (best == null || ticks < best.ticks()) best = new Approach(le.getName().getString(), ticks);
-        }
-        return best;
     }
 
     /** What the game's crosshair raycast hits this tick: a block in reach, an entity in reach, or nothing. */
@@ -293,8 +253,7 @@ public final class AutoClicker extends Module {
     /** Sends one click and schedules the next. */
     private void click(long now, boolean onEntity) {
         // Block Hit's chance is rolled for this click before the attack goes out, so its block is already up. Only for
-        // a click that can hit someone: on the 1.8 side a block for every swing at air would slow your approach, and
-        // the game would drop the first real click, made while the sword is still in use.
+        // a click that can hit someone: a block for every swing at air would slow your approach.
         if (onEntity) BlockHit.beforeAttackClick();
         if (!InputSim.click(mc.options.keyAttack)) {
             stop("bind attack");

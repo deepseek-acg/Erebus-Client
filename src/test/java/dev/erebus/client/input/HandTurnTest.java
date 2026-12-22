@@ -166,7 +166,7 @@ class HandTurnTest {
 
     @Test
     void noisyTurnsStillArriveWithinTwoTicksOfTheModel() {
-        double[][] profiles = {{1800, 200, 30}, {900, 600, 16}, {600, 600, 16}}; // Crystal Aura and fast Fireball Deflect
+        double[][] profiles = {{1800, 200, 30}, {900, 600, 16}, {600, 600, 16}}; // Crystal Aura and fast Anti Fireball
         double[] angles = {4, 8, 15, 45, 90};
         double[] rates = {30, 60, 144, 240};
         for (double[] p : profiles) {

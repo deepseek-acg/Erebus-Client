@@ -66,8 +66,8 @@ final class AutoRegear extends CPvPSubmodule {
 
     AutoRegear(CPvPTweaks parent) {
         super(parent);
-        toggle = parent.addSub(new BoolSetting("Auto Regear", "Drop a regear shulker on fire when supplies are low "
-                + "in a fight and you are standing on fire.", true));
+        toggle = parent.addSub(new BoolSetting("Auto Regear", "Drop a regear shulker when you're low on supplies in a "
+                + "fight and standing in fire.", true));
         namedOnly = parent.addSub(new BoolSetting("Named only", "Only drop a shulker whose custom name contains "
                 + "\"regear\" or \"gear\".", false).visibleWhen(toggle::get));
         lowTotems = parent.addSub(new NumberSetting("Low totems", "Regear when your totems (inventory and offhand) are "

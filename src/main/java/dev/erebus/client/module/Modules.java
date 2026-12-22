@@ -28,11 +28,11 @@ public final class Modules {
         modules.register(new dev.erebus.client.module.render.XRay());
         modules.register(new dev.erebus.client.module.combat.AutoSafeAnchor());
         modules.register(new dev.erebus.client.module.combat.AnchorAura());
-        modules.register(new dev.erebus.client.module.movement.BlockClutch()); // before Auto Clutch: staying on the bridge beats any landing
+        modules.register(new dev.erebus.client.module.movement.BlockClutch()); // before Auto MLG: staying on the bridge beats any landing
         modules.register(new dev.erebus.client.module.movement.AutoBridge()); // after Block Clutch: its bridge guard gives way to it
         modules.register(new dev.erebus.client.module.movement.AutoClutch()); // first of the defences: a fall that would kill can't wait for the hands
-        modules.register(new dev.erebus.client.module.movement.AntiVoid()); // after Auto Clutch, before the pearl catchers: only when nothing else saves the fall
-        // after Block Clutch and Auto Clutch: a fall rescue claims the hands first in a tick
+        modules.register(new dev.erebus.client.module.movement.AntiVoid()); // after Auto MLG, before the pearl catchers: only when nothing else saves the fall
+        // after Block Clutch and Auto MLG: a fall rescue claims the hands first in a tick
         modules.register(new dev.erebus.client.module.combat.FireballDeflect());
         modules.register(new dev.erebus.client.module.combat.CrystalGuard()); // before Crystal Aura: a defence claims the hands first
         modules.register(new dev.erebus.client.module.combat.AutoShield()); // a defence too: it claims the hands before the attacking modules
@@ -50,6 +50,8 @@ public final class Modules {
         modules.register(new dev.erebus.client.module.combat.AutoPearlCatch()); // after Auto Pearl: one-press pearl sequences; before Auto Hit Crystal, which skips pearls thrown while the hands are held
         modules.register(new dev.erebus.client.module.combat.AutoHitCrystal()); // after Auto Pearl: pearls thrown while its lock is held are skipped; before the click modules (its lock holds them)
         modules.register(new dev.erebus.client.module.combat.ShieldBreaker()); // before Trigger Bot: it reads the break this tick
+        modules.register(new dev.erebus.client.module.combat.LegacyHeal()); // 1.8 side: after Auto Pot, before everything that clicks: a heal takes the hands first
+        modules.register(new dev.erebus.client.module.combat.LegacyRod()); // after Auto Heal, before the sword: a throw takes the hands from the click modules
         modules.register(new dev.erebus.client.module.combat.HitSelect()); // before Trigger Bot: its tick count is this tick's
         modules.register(new dev.erebus.client.module.combat.HitFlick()); // before Silent Aura: it can take the click Silent Aura was ready to send
         modules.register(new dev.erebus.client.module.combat.SilentAura()); // after Hit Flick, before Block Hit and the click modules
@@ -64,6 +66,10 @@ public final class Modules {
         modules.register(new dev.erebus.client.module.combat.JumpReset());
         modules.register(new dev.erebus.client.module.combat.WindJump()); // after Jump Reset: both tap the jump key, this one for a wind charge
         modules.register(new dev.erebus.client.module.combat.AutoClicker()); // after Trigger Bot, so its pause reads this tick's target
+        modules.register(new dev.erebus.client.module.combat.SwordBlock()); // before Left Clicker: it lowers the sword the tick before its hit
+        modules.register(new dev.erebus.client.module.combat.LegacyClicker()); // after Auto Block and Auto Rod: it sees whether the hands and the sword are free
+        modules.register(new dev.erebus.client.module.combat.LegacyCombo()); // after Left Clicker: its tap yields to a sword that is up
+        modules.register(new dev.erebus.client.module.combat.LegacyKnockback());
         modules.register(new dev.erebus.client.module.combat.SpearSwap()); // after the click modules: it sees every attack click queued this tick
         modules.register(new dev.erebus.client.module.misc.BedwarsIntel()); // reads scoreboard, chat and world only
         modules.register(new dev.erebus.client.module.player.XpOptimizer());

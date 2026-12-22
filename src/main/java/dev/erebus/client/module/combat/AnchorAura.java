@@ -144,9 +144,11 @@ public final class AnchorAura extends AnchorSequence {
         }
     };
     public AnchorAura() {
-        super("Anchor Aura", "Automatically places, charges, shields, and detonates respawn anchors at the best spot near an opponent, without placing inside anyone's hitbox. Pauses while you use a weapon or while Safe Anchor is active.", Category.COMBAT);
+        super("Anchor Aura", "Places, charges and blows up respawn anchors on nearby opponents while shielding you "
+                + "from the blast.", Category.COMBAT);
         group("Activation");
-        waitForHit = add(new BoolSetting("Wait for your hit", "Stop using the camera and hotbar when you switch to a weapon yourself, until you land a hit with it. Ends early if you put the weapon away.", true));
+        waitForHit = add(new BoolSetting("Wait for your hit", "Leave your camera and hotbar alone after you switch to "
+                + "a weapon, until you land a hit or put it away.", true));
         group("Targeting");
         targetRange = add(new NumberSetting("Target range", "How far away an opponent can be, in blocks.", 6, 2, 10, 0.5));
         placeRange = add(new NumberSetting("Place range", "How far from your eyes an anchor can be placed, in blocks. Vanilla reach is 4.5.", 4.5, 2, 5, 0.25));
@@ -157,10 +159,13 @@ public final class AnchorAura extends AnchorSequence {
 
         group("Damage");
         minDamage = add(new NumberSetting("Min damage", "Minimum damage, in half hearts, an anchor must deal to the opponent.", 4, 0, 30, 0.5));
-        maxSelfDamage = add(new NumberSetting("Max self damage", "Maximum damage, in half hearts, the blast may deal to you before shielding. Lethal override can exceed this.", 6, 0, 30, 0.5));
+        maxSelfDamage = add(new NumberSetting("Max self damage", "The most damage an anchor can deal to you before "
+                + "shielding, in half hearts. Lethal override can go above this.", 6, 0, 30, 0.5));
         selfWeight = add(new NumberSetting("Self damage weight", "How much damage to you counts against a spot when comparing spots.", 0.5, 0, 2, 0.05));
-        lethalOverride = add(new BoolSetting("Lethal override", "Use a spot that would kill the opponent even if it is below Min damage or above Max self damage. Anti suicide still applies.", true));
-        facePlaceHealth = add(new NumberSetting("Low health below", "When the opponent is below this health (half hearts), Min damage drops to Low health min damage. 0 disables this.", 0, 0, 36, 1));
+        lethalOverride = add(new BoolSetting("Lethal override", "Use a spot that would kill your opponent, even if "
+                + "Min damage or Max self damage says no. Anti suicide still applies.", true));
+        facePlaceHealth = add(new NumberSetting("Low health below", "Use Low health min damage instead of Min damage "
+                + "when your opponent is below this health, in half hearts. 0 turns this off.", 0, 0, 36, 1));
         facePlaceDamage = add(new NumberSetting("Low health min damage", "Min damage used against a low-health opponent.", 2, 0, 20, 0.5)
                 .visibleWhen(() -> facePlaceHealth.get() > 0));
 
@@ -169,11 +174,14 @@ public final class AnchorAura extends AnchorSequence {
         rearmRandom = add(new NumberSetting("Re-arm random", "Maximum random extra ticks added to the re-arm delay.", 0, 0, 20, 1));
         spotCooldown = add(new NumberSetting("Spot cooldown", "Seconds before a used spot can be chosen again. 0 allows reusing the same spot.", 0, 0, 30, 0.5));
         searchInterval = add(new NumberSetting("Search interval", "Ticks between spot searches while idle. Higher values use less CPU.", 1, 1, 10, 1));
-        restoreAfter = add(new NumberSetting("Restore after", "Ticks without a new anchor before swapping back and looking back. Prevents flickering between anchors.", 10, 0, 60, 1));
-        holdKey = add(new KeybindSetting("Only while holding", "If set, anchors are only placed while you hold this key. The module keybind still toggles the module.", KeybindSetting.NONE));
+        restoreAfter = add(new NumberSetting("Restore after", "How many ticks to wait after the last anchor before "
+                + "swapping and looking back.", 10, 0, 60, 1));
+        holdKey = add(new KeybindSetting("Only while holding", "Only place anchors while you hold this key. The "
+                + "module's own keybind still turns it on and off.", KeybindSetting.NONE));
 
         group("Spot");
-        stickToSpot = add(new BoolSetting("Stick to spot", "Keep the current spot instead of re-evaluating every anchor. Moves on when damage drops, the opponent moves away, or another spot is much better.", true));
+        stickToSpot = add(new BoolSetting("Stick to spot", "Keep using the same spot until it stops being good, "
+                + "instead of looking for a new one after every anchor.", true));
         keepAbove = add(new NumberSetting("Keep above", "Move on when the spot would deal less than this damage (half hearts).", 3, 0, 20, 0.5)
                 .visibleWhen(stickToSpot::get));
         switchGain = add(new NumberSetting("Switch if better by", "Only move to another spot if it deals at least this much more damage.", 4, 0, 20, 0.5)

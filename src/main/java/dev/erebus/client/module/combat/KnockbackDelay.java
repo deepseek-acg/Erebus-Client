@@ -172,58 +172,43 @@ public final class KnockbackDelay extends Module {
     private int queuedKnockbacks;
 
     public KnockbackDelay() {
-        super("KnockbackDelay", "Freezes the opponent on your screen after your hit lands, so you can crit them "
-                + "out while the server takes your hits on where they really are, up to 3 blocks past your reach "
-                + "(Vape's KnockbackDelay). Opponent's: starts when your hit lands. Yours: starts when you are hit. "
-                + "Everything the server sends waits and is replayed in order when the hold ends, like a lag spike.",
+        super("KnockbackDelay", "Freezes your opponent on your screen after you hit them, giving you time to crit "
+                + "them out while your hits still land on where they really are. Can also delay your own knockback.",
                 Category.COMBAT);
         instance = this;
         hide();
         group("General");
-        knockback = add(new ModeSetting("Knockback", "What starts a hold. Opponent's: the server confirming your hit "
-                + "on the target, so the knockback you dealt waits and the opponent stays frozen where you hit them. "
-                + "Yours: your own knockback arriving while a target is in view, so you keep your place.",
+        knockback = add(new ModeSetting("Knockback", "Opponent's: starts when you hit someone and freezes them where "
+                + "they are. Yours: starts when you get hit and keeps you in place.",
                 "Opponent's", "Opponent's", "Yours"));
         chance = add(new NumberSetting("Chance", "Percentage chance that the knockback of a hit is delayed.",
                 100, 0, 100, 1).unit(" %"));
-        airDelay = add(new NumberSetting("Air Delay", "How long a hold lasts when the one taking the knockback (the "
-                + "target, or you in Yours mode) had not been on the ground for 3 ticks. Everything you see waits "
-                + "that long unless a release below ends it sooner.",
+        airDelay = add(new NumberSetting("Air Delay", "How long to hold if whoever took the hit is in the air.",
                 KnockbackDelaySettings.DEFAULT_DELAY_MS, 0, KnockbackDelayMath.MAX_DELAY_MS, 50).unit(" ms"));
-        groundDelay = add(new NumberSetting("Ground Delay", "How long a hold lasts when the one taking the knockback "
-                + "(the target, or you in Yours mode) had been on the ground for at least 3 ticks. Everything you see "
-                + "waits that long unless a release below ends it sooner.",
+        groundDelay = add(new NumberSetting("Ground Delay", "How long to hold if whoever took the hit is on the "
+                + "ground.",
                 KnockbackDelaySettings.DEFAULT_DELAY_MS, 0, KnockbackDelayMath.MAX_DELAY_MS, 50).unit(" ms"));
-        hitEffects = add(new BoolSetting("Hit effects", "Show your hits during a hold at once: the target's hurt flash "
-                + "and sound and your attack sound (crit, strong or weak) when the hit probably counts, the no-damage "
-                + "sound when it falls inside the target's half-second hurt immunity. The server's own effects wait "
-                + "in the queue and play again when the hold ends. A hit that ends the hold shows the usual way.",
+        hitEffects = add(new BoolSetting("Hit effects", "Play the hurt flash and hit sounds right away instead of "
+                + "after the hold.",
                 true));
-        waterCheck = add(new BoolSetting("Water Check", "Do not delay knockback while you or the target are in water "
-                + "or another liquid. An active hold ends when you enter one.", true));
+        waterCheck = add(new BoolSetting("Water Check",
+                "Don't delay knockback while you or the target are in water.", true));
         group("Release");
-        releaseOnHit = add(new BoolSetting("Release on hit", "Hold only if your attack is charged in time to hit "
-                + "back, and end the hold at your next hit: your knockback lands in the same tick just before it, so a "
-                + "charged sprint hit's slowdown takes 40% off it, and it carries you away right after hitting, while "
-                + "your attack recharges, instead of while you could still hit back. Off: the hold lasts the full "
-                + "delay.", true)
+        releaseOnHit = add(new BoolSetting("Release on hit", "End the hold on your next hit. Your knockback then "
+                + "arrives right after it, and a sprint hit takes about 40% off. Turn this off to always hold for the "
+                + "full delay.", true)
                 .visibleWhen(() -> knockback.is("Yours")));
-        releaseBelowHealth = add(new NumberSetting("Release below health", "End the hold once the server says your "
-                + "health is at or below this. The opponent's hits still land on the server during a hold, but your "
-                + "health bar waits with everything else, so without this you could die without seeing it. No hold "
-                + "starts at or below it. 0: off.", 8, 0, 20, 0.5).unit(" hp"));
-        knockbackLimit = add(new NumberSetting("Knockback limit", "End the hold once this many knockback packets "
-                + "for you are waiting in it; a hit on you usually sends two. Some anticheats flag a client that "
-                + "leaves several unconfirmed at once (\"is queueing up velocity packets (pending:6)\"), so the "
-                + "default stops at 5.", 5, 1, 12, 1));
-        releaseOutOfRange = add(new BoolSetting("Release out of range", "End the hold once the target's real "
-                + "position, read from the movement updates waiting in the hold, is too far for the server to take "
-                + "your hits (your reach plus about 2.5 blocks), so you see where they went instead of hitting a "
-                + "frozen copy for nothing.", true));
+        releaseBelowHealth = add(new NumberSetting("Release below health", "End the hold when your health is this "
+                + "low. You can still take damage during a hold without seeing it, so be careful with turning this "
+                + "off (0).", 8, 0, 20, 0.5).unit(" hp"));
+        knockbackLimit = add(new NumberSetting("Knockback limit", "End the hold after this many knockback packets, "
+                + "usually two per hit. Some anticheats flag you for holding too many, which is why it stops at 5 by "
+                + "default.", 5, 1, 12, 1));
+        releaseOutOfRange = add(new BoolSetting("Release out of range", "End the hold when your opponent is really "
+                + "too far away to hit, so you don't waste hits on a frozen player.", true));
         group("Display");
-        showReal = add(new BoolSetting("Show real position", "During a hold, draw a box where the target really "
-                + "is, from the movement updates waiting in the hold. The frozen copy is where your hits aim; the box "
-                + "shows how close the real opponent is to reaching you.", true));
+        showReal = add(new BoolSetting("Show real position", "Draw a box where your opponent really is during a hold.",
+                true));
         realColor = add(new ColorSetting("Real position color", "Color of the real-position box.", 0xFF00E5FF)
                 .visibleWhen(showReal::get));
     }

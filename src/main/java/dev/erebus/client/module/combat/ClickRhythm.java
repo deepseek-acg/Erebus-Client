@@ -38,8 +38,7 @@ final class ClickRhythm {
 
         /** The settings, shown only while {@code shown} says so. */
         Knobs(BooleanSupplier shown) {
-            cps = new RangeSetting("CPS", "Click speed range in clicks per second. Drag either end to set the slowest "
-                    + "and fastest speeds.", 8, 12, 1, 20, 0.5).visibleWhen(shown);
+            cps = new RangeSetting("CPS", "How many times to click per second.", 8, 12, 1, 20, 0.5).visibleWhen(shown);
             jitter = new NumberSetting("Jitter", "Random timing variation added to each gap between clicks.", 16, 0,
                     60, 1).unit(" ms").visibleWhen(shown);
             drift = new NumberSetting("Speed change", "How often the click speed picks a new pace to drift toward.",

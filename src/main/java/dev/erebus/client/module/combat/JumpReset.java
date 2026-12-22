@@ -46,14 +46,14 @@ public final class JumpReset extends Module {
     private int attempts;
 
     public JumpReset() {
-        super("Jump Reset", "Jumps when a hit knocks you back on the ground to reduce knockback. Works while sprinting toward "
-                + "the attacker.", Category.COMBAT);
+        super("Jump Reset", "Jumps when you get hit to reduce your knockback. Works while you sprint at your "
+                + "opponent.", Category.COMBAT);
         chance = add(new NumberSetting("Chance", "Chance to jump-reset a knockback.", 100, 0, 100, 5).unit("%"));
-        delay = add(new RangeSetting("Delay", "Ticks after the knockback before jumping. 0 is the same tick and gives the "
-                + "strongest reset.", 0, 0, 0, 3, 1).unit(" ticks"));
+        delay = add(new RangeSetting("Delay",
+                "How many ticks to wait before jumping. 0 is the strongest.", 0, 0, 0, 3, 1).unit(" ticks"));
         playersOnly = add(new BoolSetting("Players only", "Only react to hits from players.", true));
-        onlyWhenHelps = add(new BoolSetting("Only when it helps", "Only jump while sprinting toward the attacker, where the "
-                + "jump cancels knockback. Other jumps can send you further.", true));
+        onlyWhenHelps = add(new BoolSetting("Only when it helps", "Only jump while you sprint at the attacker. Other "
+                + "jumps can send you even further.", true));
         minKnockback = add(new NumberSetting("Min knockback", "Ignore knockback weaker than this, in blocks per tick.",
                 0.15, 0.05, 1, 0.05));
         instance = this;
@@ -70,6 +70,11 @@ public final class JumpReset extends Module {
         if (ThreadLocalRandom.current().nextDouble() * 100 >= m.chance.get()) return;
         int lo = m.delay.lowInt(), hi = m.delay.highInt();
         m.dueIn = Jitter.ticks(lo + (hi > lo ? ThreadLocalRandom.current().nextInt(hi - lo + 1) : 0));
+    }
+
+    @Override
+    public String modernOnly() {
+        return "Velocity does this on the 1.8 side.";
     }
 
     @Override

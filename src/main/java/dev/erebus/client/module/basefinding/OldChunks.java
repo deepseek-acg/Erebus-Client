@@ -45,8 +45,8 @@ public final class OldChunks extends Module {
     private int queueIndex;
 
     public OldChunks() {
-        super("Old Chunks", "Marks chunks generated in older versions of the game. Old chunks trace old travel routes toward old "
-                + "bases.", Category.BASEFINDING);
+        super("Old Chunks", "Marks chunks that were generated in older versions of the game. Follow them to find old "
+                + "travel routes and bases.", Category.BASEFINDING);
         addVisuals("Old chunks near you get corner posts and a slow shimmer.");
     }
 

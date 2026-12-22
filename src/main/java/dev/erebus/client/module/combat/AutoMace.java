@@ -299,35 +299,33 @@ public final class AutoMace extends Module implements Debuggable {
     private static final int CARRIED_TICKS = 8;
 
     public AutoMace() {
-        super("Auto Mace", "Swings your mace at the end of a fall. It aims at a target in reach, leads their movement, " +
-                "and clicks attack with the mace picked from your hotbar. With an elytra it handles the dive and takes the " +
-                "wings off for the hit.", Category.COMBAT);
+        super("Auto Mace", "Smashes your target with a mace at the end of a fall. Handles the aim, the mace swap and "
+                + "elytra dives for you.", Category.COMBAT);
         group("Smash");
         minFall = add(new NumberSetting("Min fall", "Minimum fall before a smash. Higher falls hit harder but are harder " +
                 "to line up.", 1.6, 1.6, 20, 0.1).unit(" blocks"));
-        range = add(new NumberSetting("Range", "Maximum distance to smash, from your eyes to the target's hitbox. " +
-                "Your weapon's reach still limits the hit unless Spear Swap is on.", 6, 1, 6, 0.1).unit(" blocks"));
-        minCharge = add(new NumberSetting("Min charge", "Minimum attack charge for a hit. 0 allows any charge. Above " +
-                "90% also crits when you are not sprinting.", 0, 0, 100, 5).unit("%"));
-        dropSprint = add(new BoolSetting("Drop sprint", "Release forward briefly before the hit so the smash crits. " +
-                "Forward comes back on the hit tick.", true));
+        range = add(new NumberSetting("Range", "The furthest you can smash from. Your weapon's reach still counts "
+                + "unless Spear Swap is on.", 6, 1, 6, 0.1).unit(" blocks"));
+        minCharge = add(new NumberSetting("Min charge", "How charged your attack has to be. 0 hits right away, and "
+                + "above 90% also crits if you're not sprinting.", 0, 0, 100, 5).unit("%"));
+        dropSprint = add(new BoolSetting("Drop sprint",
+                "Let go of forward right before the hit, so the smash crits.", true));
 
         group("Aim");
-        aim = add(new BoolSetting("Aim", "Aim at the target when a smash is about to land. Off: only hits what is " +
-                "already under your crosshair.", true));
-        aimRange = add(new NumberSetting("Aim range", "Maximum distance to start turning toward a target in the air. " +
-                "Range still limits the hit.", 8, 2, 24, 0.5).unit(" blocks").visibleWhen(aim::get));
-        aimFov = add(new NumberSetting("Aim FOV", "Only targets within this angle of your crosshair are aimed at. " +
-                "Targets directly below you still count.", 70, 20, 180, 5)
+        aim = add(new BoolSetting("Aim", "Turn to your target when a smash is about to land. Turning this off only "
+                + "hits what's already under your crosshair.", true));
+        aimRange = add(new NumberSetting("Aim range",
+                "How far away it can start turning to a target.", 8, 2, 24, 0.5).unit(" blocks").visibleWhen(aim::get));
+        aimFov = add(new NumberSetting("Aim FOV", "Only aim at targets within this angle of your crosshair. Targets "
+                + "right below you always count.", 70, 20, 180, 5)
                 .unit("°").visibleWhen(aim::get));
-        turnSpeed = add(new RangeSetting("Turn speed", "Camera turn speed in degrees per second. Starts at the high end " +
-                "and eases down to the low end.", 30, 540, 5, 3000, 5).unit("°/s").logScale().legacyNumber()
+        turnSpeed = add(new RangeSetting("Turn speed", "How fast the camera turns, in degrees per second. It starts "
+                + "fast and slows down as it lines up.", 30, 540, 5, 3000, 5).unit("°/s").logScale().legacyNumber()
                 .visibleWhen(aim::get));
         reaction = add(new NumberSetting("Reaction", "Delay after picking a target before the turn starts. Fast aim " +
                 "skips this while falling.", 160, 0, 600, 10)
                 .unit(" ms").visibleWhen(aim::get));
-        prediction = add(new NumberSetting("Prediction", "Ticks to lead the target. Aims at the nearest point inside " +
-                "both their current and predicted hitbox.", 1, 0, 4, 0.25)
+        prediction = add(new NumberSetting("Prediction", "How many ticks to aim ahead of your target.", 1, 0, 4, 0.25)
                 .unit(" ticks").visibleWhen(aim::get));
         flickRelease = add(new BoolSetting("Flick to release", "A quick mouse flick away from the target gives the camera " +
                 "back for the rest of the fall.", true).visibleWhen(aim::get));
@@ -335,23 +333,22 @@ public final class AutoMace extends Module implements Debuggable {
                 "smash.", true).visibleWhen(aim::get));
 
         group("Hands");
-        autoSwitch = add(new BoolSetting("Auto switch", "Pick a mace from your hotbar when you are not holding one. Off: " +
-                "only uses the mace in your hand.", true));
-        swapOnHit = add(new BoolSetting("Swap on the hit", "Pick the mace on the hit tick, keeping your held item's charge " +
-                "and crit. Off: holds the mace early to charge in hand.", true)
+        autoSwitch = add(new BoolSetting("Auto switch",
+                "Switch to a mace from your hotbar if you're not holding one.", true));
+        swapOnHit = add(new BoolSetting("Swap on the hit", "Switch to the mace right as you hit, which keeps the "
+                + "charge of the item you're holding. Turning this off takes it out early.", true)
                 .visibleWhen(autoSwitch::get));
-        swapBack = add(new BoolSetting("Swap back", "Return to your previous slot after the smash. With Swap on the hit, " +
-                "that item recharges for the next smash.", true)
+        swapBack = add(new BoolSetting("Swap back", "Go back to your previous slot after the smash.", true)
                 .visibleWhen(autoSwitch::get));
         backDelay = add(new RangeSetting("Swap back after", "Ticks to wait after a hit before returning to your slot, " +
                 "chosen from this range.", 2, 4, 1, 10, 1)
                 .unit(" ticks").legacyExact().visibleWhen(() -> autoSwitch.get() && swapBack.get()));
 
         group("Elytra");
-        elytra = add(new BoolSetting("Elytra mace", "Take the elytra off when a dive brings the target into reach, then " +
-                "smash before you land.", true));
-        autoUnequip = add(new BoolSetting("Auto unequip", "Swap the elytra for a chestplate from your hotbar before the hit. " +
-                "Off: leaves the wings on.", true).visibleWhen(elytra::get));
+        elytra = add(new BoolSetting("Elytra mace", "Take off your elytra when you dive into range, then smash before "
+                + "you land.", true));
+        autoUnequip = add(new BoolSetting("Auto unequip", "Swap your elytra for a chestplate from your hotbar before "
+                + "the hit.", true).visibleWhen(elytra::get));
         elytraRange = add(new NumberSetting("Elytra range", "Maximum distance to start a dive from. Longer than the melee " +
                 "aim range.", 40, 8, 128, 2).unit(" blocks").visibleWhen(elytra::get));
         releaseEarly = add(new NumberSetting("Release early", "Ticks to remove the elytra earlier than ping suggests, for " +
@@ -413,7 +410,7 @@ public final class AutoMace extends Module implements Debuggable {
     /**
      * Whether this fall could still bring a smash down on someone, whether or not the camera is on them yet: Auto Mace
      * is on, a mace is in your hand or hotbar (a spear in hand while spear-macing counts), and the fall played forward
-     * to the ground brings someone it may hit into reach with the smash's fall banked. Auto Clutch leaves such a fall
+     * to the ground brings someone it may hit into reach with the smash's fall banked. Auto MLG leaves such a fall
      * alone: a smash resets your fall on the server, and the clutch's turn down would throw the dive away.
      */
     public static boolean smashPossible() {

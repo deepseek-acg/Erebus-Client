@@ -14,9 +14,9 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Passes the player's own knockback on to {@link AutoPCrit}, Jump Reset, Auto Clutch, Block Clutch and Anti Void,
- * after the client has applied it; explosions that pushed the player on to Auto Clutch, Block Clutch and Anti Void; and
- * the player's damage on to Auto Clutch and Block Clutch, which tell a hit's knockback from the motion the server also
+ * Passes the player's own knockback on to {@link AutoPCrit}, Jump Reset, Velocity, Auto MLG, Block Clutch and Anti
+ * Void, after the client has applied it; explosions that pushed the player on to Auto MLG, Block Clutch and Anti Void;
+ * and the player's damage on to Auto MLG and Block Clutch, which tell a hit's knockback from the motion the server also
  * sends after fall damage, and to Crystal Aura, which remembers a target whose Thorns hurt the player.
  */
 @Mixin(ClientPacketListener.class)
@@ -29,6 +29,7 @@ public abstract class KnockbackMixin {
         if (e == mc.player) {
             AutoPCrit.knockedUp(packet.getMovement());
             dev.erebus.client.module.combat.JumpReset.knocked(packet.getMovement());
+            dev.erebus.client.module.combat.LegacyModule.knocked(packet.getMovement());
             dev.erebus.client.module.movement.AutoClutch.motion(packet.getMovement());
             dev.erebus.client.module.movement.BlockClutch.moved();
             dev.erebus.client.module.movement.AntiVoid.knocked();

@@ -1,7 +1,7 @@
 package dev.erebus.client.module.combat.dtap;
 
 /**
- * The pure decisions behind Anti D-Tap, free of game state so they can be tested: when a blast is worth a totem
+ * The pure decisions behind Auto Double Hand, free of game state so they can be tested: when a blast is worth a totem
  * (with or without one already in the offhand), when a slot this module picked may be put back, and the hotbar index
  * of the Totem slot setting.
  *

@@ -412,7 +412,7 @@ public final class BridgeMath {
                     continue;
                 }
                 // a run above the take-off is often below the player by the time its first block can go in, so it is
-                // too high to land on: leave it out, and let Auto Clutch have the fall instead
+                // too high to land on: leave it out, and let Auto MLG have the fall instead
                 if (raised(p, takeOffY)) {
                     if (stats != null) stats.raised++;
                     continue;

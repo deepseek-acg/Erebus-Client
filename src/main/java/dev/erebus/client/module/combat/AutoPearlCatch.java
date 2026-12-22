@@ -151,18 +151,18 @@ public final class AutoPearlCatch extends Module {
     private static AutoPearlCatch instance;
 
     public AutoPearlCatch() {
-        super("Pearl Catch", "Throws an ender pearl straight up, then a wind charge into it to teleport to the catch. "
-                + "It scores each throw for a sure catch and holds back when no catch exists.", Category.COMBAT);
+        super("Pearl Catch", "Throws a pearl straight up and hits it with a wind charge, so you teleport up almost "
+                + "instantly. Won't throw if there's no catch to make.", Category.COMBAT);
         instance = this;
         group("Throw");
-        chargeDelay = add(new NumberSetting("Charge delay", "Ticks after the pearl before throwing the wind charge. "
-                + "Later charges catch higher but less reliably.", 3, 1, 20, 1)
+        chargeDelay = add(new NumberSetting("Charge delay", "How many ticks to wait before throwing the wind charge. "
+                + "Later catches go higher, but miss more often.", 3, 1, 20, 1)
                 .unit(" ticks"));
         group("Camera");
         turnSpeed = add(new RangeSetting("Turn speed", "Camera turn speed in degrees per second, from low to high end.",
                 350, 1500, 50, 3000, 10).unit("°/s").logScale());
-        keepView = add(new BoolSetting("Keep view", "Keep your screen on your view while your player turns, then ease back. "
-                + "Your keys follow your view.", false));
+        keepView = add(new BoolSetting("Keep view", "Keep your screen where you're looking while your player turns. "
+                + "You still walk the way you're looking.", false));
         swapBack = add(new BoolSetting("Swap back", "Return to your previous slot after throwing the charge.", true));
         group("Render");
         showPath = add(new BoolSetting("Show path", "Draw the charge's path and catch point while aiming.", true));

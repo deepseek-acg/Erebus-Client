@@ -44,24 +44,23 @@ public final class Freecam extends Module {
     private boolean savedSmartCull = true;
 
     public Freecam() {
-        super("Freecam", "Detaches the camera so you can fly around and look at your surroundings while your player stays "
-                + "in place. Client-side only.", Category.RENDER);
+        super("Freecam", "Lets you fly your camera around while your player stays where it is.", Category.RENDER);
         speed = add(new NumberSetting("Speed", "Camera speed in blocks per tick. Hold sprint for 2.5x speed.", 1, 0.05, 10, 0.05));
-        freezePlayer = add(new BoolSetting("Freeze player", "Your movement keys move only the camera, leaving your player still. "
-                + "Off: your player also follows the keys.", true));
+        freezePlayer = add(new BoolSetting("Freeze player",
+                "Only move the camera and leave your player where it is.", true));
         disableOnDamage = add(new BoolSetting("Disable on damage", "Turn Freecam off when your player takes damage.", true));
-        keepEntities = add(new BoolSetting("Keep entities visible", "Keep nearby mobs, players and items visible even when the camera "
-                + "moves far from your player.", true));
-        blockClicks = add(new BoolSetting("Block clicks", "Ignore attack and use clicks while the camera is away, so you don't "
-                + "interact with what your real player is looking at.", true));
+        keepEntities = add(new BoolSetting("Keep entities visible", "Keep showing mobs, players and items near the "
+                + "camera, even when it's far from your player.", true));
+        blockClicks = add(new BoolSetting("Block clicks", "Ignore your clicks while you're in Freecam, so you don't "
+                + "hit or use whatever your player is looking at.", true));
         hideHand = add(new BoolSetting("Hide hand", "Hide your hand and held item while the camera is out.", true));
         group("Spectate");
-        spectate = add(new BoolSetting("Spectate mode", "Keep the camera within loaded chunks and your render distance, and "
-                + "follow your player if the server moves you.", false));
+        spectate = add(new BoolSetting("Spectate mode", "Keep the camera inside your render distance and follow your "
+                + "player if the server moves you.", false));
         verticalSpeed = add(new NumberSetting("Vertical speed", "Vertical camera speed in spectate mode, in blocks per tick.",
                 0.8, 0.05, 8, 0.05).visibleWhen(spectate::get));
-        unlimited = add(new BoolSetting("No distance limit", "Remove the distance limit in spectate mode. The camera still stops at "
-                + "the edge of loaded chunks.", false).visibleWhen(spectate::get));
+        unlimited = add(new BoolSetting("No distance limit", "Lets the camera go as far as the loaded chunks in "
+                + "spectate mode.", false).visibleWhen(spectate::get));
         maxDistance = add(new NumberSetting("Max distance", "Maximum distance from your player in spectate mode, also limited by "
                 + "render distance.", 128, 16, 512, 8).visibleWhen(() -> spectate.get() && !unlimited.get()));
         instance = this;

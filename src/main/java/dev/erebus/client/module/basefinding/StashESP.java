@@ -57,7 +57,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Stash ESP: outlines and tracers to storage and other signs of a base in loaded chunks (chests, barrels, hoppers,
+ * Storage ESP: outlines and tracers to storage and other signs of a base in loaded chunks (chests, barrels, hoppers,
  * shulkers, ender chests, furnaces, enchanting tables, anvils...) and base-giveaway entities (villagers, item frames,
  * armor stands, chest minecarts, donkeys with chests). Alerts when an area looks like a base or a stash.
  * Ported from Nyx.
@@ -106,8 +106,8 @@ public final class StashESP extends Module {
     private final Map<Target, Integer> counts = new EnumMap<>(Target.class);
 
     public StashESP() {
-        super("Stash ESP", "Outlines storage, villagers, item frames and other base signs through walls, with alerts when an "
-                + "area looks like a base or a stash.", Category.BASEFINDING);
+        super("Storage ESP", "Shows storage, villagers, item frames and other signs of a base through walls, and "
+                + "alerts you when it looks like you found a base or a stash.", Category.BASEFINDING);
         group("Find");
         for (Target t : Target.values()) {
             enabled.put(t, add(new BoolSetting(t.title, t == Target.Spawners
@@ -119,12 +119,12 @@ public final class StashESP extends Module {
         tracers = add(new BoolSetting("Tracers", "Draw a line from your crosshair to each find.", true));
         fill = add(new NumberSetting("Fill opacity", "Box fill opacity. 0 draws outlines only.", 40, 0, 160, 5));
         lineWidth = add(new NumberSetting("Line width", "Thickness of outlines and tracers.", 2, 0.5, 5, 0.5));
-        maxShown = add(new NumberSetting("Max shown", "Draw this many finds individually, closest first. The rest are grouped into "
-                + "one box per chunk so distant stashes stay visible.", 500, 20, 1000, 10));
+        maxShown = add(new NumberSetting("Max shown", "How many finds to draw on their own, closest first. The rest "
+                + "are grouped into one box per chunk.", 500, 20, 1000, 10));
         dimLone = add(new BoolSetting("Dim lone blocks", "Draw isolated blocks fainter than grouped ones, so real bases stand out.", false));
         group("Alerts");
-        notify = add(new BoolSetting("Alerts", "Alert when an area looks like a base or a large stash. Base alerts also need "
-                + "Player Blocks enabled.", true));
+        notify = add(new BoolSetting("Alerts", "Alerts you when an area looks like a base or a big stash. Player "
+                + "Blocks has to be on to find bases.", true));
         alertArea = add(new NumberSetting("Area size", "Chunks counted around each spot: 1 covers 3x3 chunks, 2 covers 5x5.", 1, 0, 3, 1)
                 .visibleWhen(notify::get));
         baseMinPlaced = add(new NumberSetting("Base: player blocks", "Player-placed blocks needed in an area to call it a base, from "
@@ -143,6 +143,11 @@ public final class StashESP extends Module {
         addVisuals("Draw a shape for each kind of find, such as rings over chests or halos over villagers, and a labeled beam "
                 + "over each alerted base and stash.");
         addTagSize();
+    }
+
+    @Override
+    public String[] formerNames() {
+        return new String[]{"Stash ESP"};
     }
 
     public static StashESP get() {

@@ -71,11 +71,11 @@ public final class XRay extends Module {
     private Level lastLevel;
 
     public XRay() {
-        super("X-Ray", "Shows only ores, spawners, storage and the blocks you choose. It also dims likely fake ores on "
-                + "anti-xray servers and shades caves and fluids so you can see their layout.", Category.RENDER);
+        super("X-Ray", "Hides everything except ores, storage and the blocks you choose. Can also dim ores that are "
+                + "probably fake on servers with anti-xray.", Category.RENDER);
         group("Ores");
-        ores = add(new ModeSetting("Ores", "Which ores to show: the ones for your dimension based on the toggles below, "
-                + "or only the Extra blocks list.", "This dimension", "This dimension", "Extra list only"));
+        ores = add(new ModeSetting("Ores", "Which ores to show. You can use the toggles below or just your Extra "
+                + "blocks list.", "This dimension", "This dimension", "Extra list only"));
         diamond = ore("Diamond", true);
         emerald = ore("Emerald", true);
         gold = ore("Gold", true);
@@ -89,8 +89,8 @@ public final class XRay extends Module {
         group("Other blocks");
         extra = add(new TextSetting("Extra blocks", "Extra blocks to show, as IDs separated by commas, like \"spawner, minecraft:obsidian\".",
                 "spawner, end_portal_frame", 512));
-        storage = add(new BoolSetting("Storage", "Chests, barrels, shulkers, ender chests, hoppers, furnaces, droppers, dispensers and "
-                + "brewing stands.", true));
+        storage = add(new BoolSetting("Storage", "Chests, barrels, shulkers, hoppers, furnaces and other storage "
+                + "blocks.", true));
         playerBlocks = add(new BoolSetting("Player blocks", "Blocks only players place, using Player Blocks' list (concrete, beacons, "
                 + "beds and more).", true));
         bedrock = add(new BoolSetting("Bedrock", "Show bedrock to help you orient near the bottom of the world.", false));
@@ -98,18 +98,18 @@ public final class XRay extends Module {
                 + "they are.", true));
         fullbright = add(new BoolSetting("Fullbright", "Light up the world while X-Ray is on, since deep ores are otherwise dark.", true));
         group("Anti-xray");
-        buried = add(new ModeSetting("Buried ores", "Ores not touching air, water or lava. Anti-xray servers often fill buried stone "
-                + "with fake ores, so these are likely fake. Dim darkens them. Show leaves them normal.", "Dim", "Dim", "Show"));
+        buried = add(new ModeSetting("Buried ores", "What to do with ores that aren't exposed to air, water or lava, "
+                + "since those are often fake on servers with anti-xray. Dim: darken them. Show: leave them as they "
+                + "are.", "Dim", "Dim", "Show"));
         outlineExposed = add(new BoolSetting("Outline exposed ores", "Outline ores touching air, which are real even on anti-xray "
                 + "servers, in their ore color.", true));
         oreRange = add(new NumberSetting("Ore range", "How far around you ores are checked and outlined.", 32, 8, 64, 4).unit(" blocks"));
         group("Empty areas");
-        empty = add(new BoolSetting("Shade caves", "Shade empty underground space, including caves and tunnels, so the layout shows "
-                + "through rock.", true));
+        empty = add(new BoolSetting("Shade caves", "Shade caves and tunnels, so you can see where they go through the "
+                + "rock.", true));
         fluids = add(new BoolSetting("Shade lava and water", "Shade underground lava orange and water blue.", true));
         range = add(new NumberSetting("Range", "How far around you empty areas are shaded.", 32, 8, 96, 4).unit(" blocks"));
-        maxY = add(new NumberSetting("Max height", "Nothing above this height is shaded, so overhangs and tree undersides are not "
-                + "counted as caves.", 60, -64, 320, 1));
+        maxY = add(new NumberSetting("Max height", "Nothing above this height gets shaded.", 60, -64, 320, 1));
         opacity = add(new NumberSetting("Opacity", "How strongly empty areas are shaded.", 40, 5, 160, 5));
         maxShapes = add(new NumberSetting("Max shapes", "Maximum shapes drawn at once, nearest first. Lower this if your frame rate "
                 + "drops.", 2500, 200, 10000, 100));

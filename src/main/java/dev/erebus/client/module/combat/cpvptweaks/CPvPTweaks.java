@@ -43,20 +43,19 @@ public final class CPvPTweaks extends Module {
     private final RangeSetting closePause;
 
     public CPvPTweaks() {
-        super("CPvP Tweaks", "Two CPvP submodules. Auto Regear drops a regear shulker into fire at your feet when "
-                + "supplies are low in a fight. Turtle Master throws a Turtle Master splash potion when your totems "
-                + "fall below a threshold, borrowing your least used hotbar slot and putting it back afterwards.",
+        super("CPvP Tweaks", "Extra helpers for crystal PvP. Auto Regear drops a regear shulker when you're low on "
+                + "supplies, and Turtle Master throws a Turtle Master potion when you're low on totems.",
                 Category.COMBAT);
         group("Auto Regear");
         autoRegear = new AutoRegear(this);
         group("Turtle Master");
         turtleMaster = new TurtleMaster(this);
         group("Camera");
-        lookDown = add(new NumberSetting("Look down", "Pitch to look down to, in degrees (90 is straight down). "
-                + "Auto Regear looks slightly further down so the shulker lands in the fire block.", 89, 80, 90, 0.5)
+        lookDown = add(new NumberSetting("Look down", "How far to look down in degrees, where 90 is straight down.",
+                89, 80, 90, 0.5)
                 .unit("°").visibleWhen(this::anySubmoduleOn));
-        turnSpeed = add(new RangeSetting("Turn speed", "Camera turn speed for looking down and back to your view, in "
-                + "degrees per second, from low to high end.", 150, 800, 25, 2000, 5)
+        turnSpeed = add(new RangeSetting("Turn speed",
+                "How fast to look down and back up, in degrees per second.", 150, 800, 25, 2000, 5)
                 .unit("°/s").logScale().visibleWhen(this::anySubmoduleOn));
         group("Inventory");
         openPause = add(new RangeSetting("Open pause", "Delay after opening the inventory before moving the cursor, "

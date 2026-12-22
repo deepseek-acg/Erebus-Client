@@ -59,8 +59,8 @@ public final class SpearSwap extends Module {
     private String why;
 
     public SpearSwap() {
-        super("Spear Swap", "Extends your melee reach with a spear from your hotbar. When your click would miss just past "
-                + "your weapon's reach, the hit is made with the spear while keeping your weapon's damage and enchantments.",
+        super("Spear Swap", "Gives you extra reach by using a spear from your hotbar for hits your weapon can't "
+                + "reach. You keep your weapon's damage and enchantments.",
                 Category.COMBAT);
         instance = this;
         group("Swap");
@@ -200,8 +200,8 @@ public final class SpearSwap extends Module {
     }
 
     /**
-     * For Attribute Swap: whether an attack click now is a hit with the weapon in hand, at its own reach or (by this
-     * module's swap) at a spear's, on someone this module would hit. Attribute Swap then leaves the click alone rather
+     * For Lunge Swap: whether an attack click now is a hit with the weapon in hand, at its own reach or (by this
+     * module's swap) at a spear's, on someone this module would hit. Lunge Swap then leaves the click alone rather
      * than turning it into a jab; a click that reaches nobody is still its lunge. False when this module is off.
      */
     public static boolean takesClick() {

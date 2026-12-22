@@ -161,29 +161,26 @@ public final class AntiVoid extends Module {
     private String logged;
 
     public AntiVoid() {
-        super("Anti Void", "Throws an ender pearl to the safe ground it lands you on soonest when a fall into the void "
-                + "would kill you and Block Clutch can't save it, with real number-key, camera and use input.",
+        super("Anti Void", "Pearls you back to safety when you're falling into the void and Block Clutch can't save "
+                + "you.",
                 Category.MOVEMENT);
         instance = this;
         group("Trigger");
-        killHeight = add(new NumberSetting("Void kill height", "Height below which the server kills you. -1 is what "
-                + "BedWars1058 uses and counts only while the sidebar shows a BedWars game; anywhere else it stands "
-                + "for the bottom of the world. Any other height counts everywhere.",
+        killHeight = add(new NumberSetting("Void kill height", "The height at which the server kills you. Leave it at "
+                + "-1 for BedWars1058 and most other servers.",
                 BEDWARS_KILL_HEIGHT, -128, 320, 1));
         pearlRange = add(new NumberSetting("Pearl range", "The longest pearl flight to consider, in ticks.",
                 VoidPearlPlanner.DEFAULT_MAX_FLIGHT, 10, 80, 1).unit(" ticks"));
         group("Throw");
-        turnSpeed = add(new RangeSetting("Turn speed", "Camera turn speed in degrees per second. Starts at the high "
-                + "end and eases to the low end as it lines up.", 700, 1000, 100, 1500, 10).unit("°/s"));
+        turnSpeed = add(new RangeSetting("Turn speed", "How fast the camera turns, in degrees per second. It starts "
+                + "fast and slows down as it lines up.", 700, 1000, 100, 1500, 10).unit("°/s"));
         swapBack = add(new BoolSetting("Swap back", "Put the slot you held before the throw back afterwards.", true));
-        planBudget = add(new NumberSetting("Plan budget", "How long all planning of a throw may take in one "
-                + "tick, in milliseconds. What doesn't fit goes on next tick. What a tick can't do without is done "
-                + "either way, so it can run over, most of all at low values.",
+        planBudget = add(new NumberSetting("Plan budget", "How many milliseconds it can spend per tick on finding a "
+                + "throw. Lower it if your game stutters.",
                 2, 1, 5, 0.5).unit(" ms"));
         group("Troubleshooting");
-        logThrows = add(new BoolSetting("Log throws", "Write what it sees and decides for each fall to the game log "
-                + "(logs/latest.log): the forecast, the throw, the click, and why none went out. Turn it on, play "
-                + "until it misses, and send the log with your report. Off by default.", false));
+        logThrows = add(new BoolSetting("Log throws", "Write what it does to logs/latest.log. Turn this on and send "
+                + "the log if you want to report a missed save.", false));
     }
 
     /** A void fall is forecast and a throw is planned or under way: the Bedwars Intel sheet closes for it. */
@@ -397,7 +394,7 @@ public final class AntiVoid extends Module {
 
     /**
      * Takes the hands from whoever has them, for the void is worse than a half-built bridge or a missed hit. Only a
-     * totem swap, Auto Clutch's own save and a pearl catch are left to finish: they save your life too.
+     * totem swap, Auto MLG's own save and a pearl catch are left to finish: they save your life too.
      */
     private boolean claim() {
         if (InputLock.tryClaim(this)) return true;

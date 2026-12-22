@@ -3,6 +3,7 @@ package dev.erebus.client.mixin;
 import dev.erebus.client.module.combat.AutoMace;
 import dev.erebus.client.module.combat.HitFlick;
 import dev.erebus.client.module.combat.HitSelect;
+import dev.erebus.client.module.combat.LegacyClicker;
 import dev.erebus.client.module.combat.SilentAura;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.phys.EntityHitResult;
@@ -14,8 +15,8 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
- * Hit Select's hold: an attack click on an entity it holds back doesn't reach the game's attack step, as if it hadn't
- * been made (no swing, nothing sent).
+ * Hit Select's hold, and Left Clicker's on the legacy side: an attack click on an entity that either holds back doesn't
+ * reach the game's attack step (nothing is sent; Left Clicker still swings the arm).
  */
 @Mixin(Minecraft.class)
 public abstract class HitSelectMixin {
@@ -33,7 +34,8 @@ public abstract class HitSelectMixin {
             cir.setReturnValue(false);
             return;
         }
-        if (hitResult instanceof EntityHitResult e && !HitSelect.allows(e.getEntity(), true)) {
+        if (hitResult instanceof EntityHitResult e
+                && (!HitSelect.allows(e.getEntity(), true) || !LegacyClicker.allows(e.getEntity()))) {
             cir.setReturnValue(false);
             return;
         }

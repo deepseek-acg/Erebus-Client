@@ -21,19 +21,20 @@ import java.util.List;
  * through a protocol translator, or a modern one that runs 1.8 combat). The charge the client shows is only a local
  * thing then: a click that waited for it spent time a 1.8 player would have spent clicking, and all the damage was on
  * the server's side anyway. On the legacy side every module that waits for the charge reads it as full
- * ({@link #charge(Player)}), so Trigger Bot, Auto P-Crit, Hit Select, W Tap and Auto Pearl click on their own timing
- * instead of the client's. The side also follows 1.8 hit rules: Hit Select and Trigger Bot hold a normal hit out of a
- * hurt window they opened that would still be running when the click arrives, then let it go at the window's edge with
- * the low end of the round trip measured and rounded down (a click a tick early does nothing, one a tick late still
- * lands), a held
- * click still swings the arm, W Tap taps every sprint hit that can land, and Auto Pot keeps potting under pressure (see
- * {@link dev.erebus.client.module.combat.legacy.LegacyCombat}).
+ * ({@link #charge(Player)}), so Silent Aura, Auto P-Crit and Auto Pearl click on their own timing instead of the
+ * client's.
+ *
+ * <p>Fighting there has its own modules, built around the ten ticks after a hit in which an equal one does nothing:
+ * Left Clicker, Auto Block, Sprint Reset, Velocity, Auto Rod and Auto Heal (see {@link
+ * dev.erebus.client.module.combat.LegacyModule}). They exist only on this side, and the modules they stand in for only
+ * on the modern one: Auto Clicker, Trigger Bot, Hit Select, W Tap and Jump Reset. Auto Pot is on both, and keeps
+ * potting under pressure here.
  *
  * <p>Only combat is different on the legacy side. Modules that need something a 1.8 server doesn't have are kept off
- * and out of its list while it is on (see {@link Module#modernOnly()}): Shield Breaker, Auto Stun Slam, Crystal Aura,
- * Anti Crystal, Pearl Catch, Auto Hit Crystal, Anchor Aura, Safe Anchor, Auto Totem, Anti D-Tap, Auto Shield,
- * Auto Mace, Wind Jump, Attribute Swap and Spear Swap. The ones that were on are remembered, and
- * switch back on when the modern side is opened again; a saved config that has them on keeps them on for that too.
+ * and out of its list as well (see {@link Module#modernOnly()}): Shield Breaker, Auto Stun Slam, Crystal Aura,
+ * Anti Crystal, Pearl Catch, Auto Hit Crystal, Anchor Aura, Safe Anchor, Auto Totem, Auto Double Hand, Auto Shield,
+ * Auto Mace, Wind Jump, Lunge Swap and Spear Swap. Whatever of the other side was on is remembered, and will
+ * switch back on when that side is opened again; a saved config that has it on keeps it on for that too.
  * Movement, render, player, world and basefinding modules are the same modules on both sides and are never touched.
  */
 public final class LegacyMode {
@@ -62,18 +63,18 @@ public final class LegacyMode {
     }
 
     /**
-     * Why {@code module} can't run right now, or null: the legacy side is on and it is a combat module that needs
-     * something newer. Only combat modules are ever ruled out; the rest of the client is the same on both sides.
+     * Why {@code module} can't run right now, or null: it is a combat module that belongs to the other side only. Only
+     * combat modules are ever ruled out; the rest of the client is the same on both sides.
      */
     public static String blocked(Module module) {
-        String why = module.modernOnly();
-        return CombatRules.blocked(active(), module.category == Category.COMBAT, why != null) ? why : null;
+        return blocked(module, active());
     }
 
-    /** A module-list status with the side's name in front while it is on, so the side is visible in game. */
-    public static String mark(String status) {
-        if (!active()) return status;
-        return status == null ? "legacy" : "legacy · " + status;
+    /** Why {@code module} can't run on the given side, or null (see {@link #blocked(Module)}). */
+    public static String blocked(Module module, boolean legacy) {
+        String modern = module.modernOnly(), old = module.legacyOnly();
+        return CombatRules.blocked(legacy, module.category == Category.COMBAT, modern != null, old != null)
+                ? legacy ? modern : old : null;
     }
 
     /**
@@ -89,53 +90,51 @@ public final class LegacyMode {
     }
 
     /**
-     * Makes the client match the side: switches off the combat modules a 1.8 server can't use (and remembers them), or
-     * puts back the ones it switched off. Called when the side changes, after a config or share is loaded, and from
-     * {@link #settle()} for a restore that couldn't finish at the time.
+     * Makes the client match the side: switches off the combat modules that belong to the other one (and remembers
+     * them), and puts back the ones this side has again. Called when the side changes, after a config or share is
+     * loaded, and from {@link #settle()} for a restore that couldn't finish at the time.
      */
     public static void apply(boolean announce) {
         ModuleManager modules = Erebus.modules();
         if (modules == null) return;
-        if (active()) {
-            retry = false;
-            List<String> off = new ArrayList<>();
-            for (Module m : modules.all()) {
-                if (m.category != Category.COMBAT) { // a side of the client, not of its movement or rendering
-                    if (m.suspended()) m.suspend(false); // clears a mark an older version left on a movement module
-                    continue;
-                }
-                if (m.modernOnly() == null || !m.isEnabled()) continue;
+        retry = false;
+        List<String> off = new ArrayList<>(), back = new ArrayList<>();
+        for (Module m : modules.all()) {
+            if (m.category != Category.COMBAT) { // a side of the client, not of its movement or rendering
+                // an older version could leave a mark on a movement module, which is off since: turn it back on
+                if (m.suspended() && active()) m.suspend(false);
+                else restore(m, back);
+            } else if (blocked(m) == null) {
+                restore(m, back);
+            } else if (m.isEnabled()) {
                 if (m.savedEnabled()) m.suspend(true); // a borrowed Crystal Aura isn't the player's on to bring back
                 m.setEnabled(false, false); // the side did it, not the player: no toast, and the config keeps them on
                 off.add(m.name);
             }
-            if (announce && mc.player != null) {
-                Chat.info("Legacy mode", off.isEmpty()
-                        ? "On. Every click counts as a full hit. Only combat modules that work in 1.8 are available."
-                        : "Turned off for 1.8: " + String.join(", ", off)
-                                + ". They return on the modern side.");
-            }
-            return;
         }
-        retry = false;
-        List<String> back = new ArrayList<>();
-        for (Module m : modules.all()) {
-            if (!m.suspended()) continue;
-            if (!m.isEnabled()) m.setEnabled(true, false);
-            if (m.isEnabled()) {
-                m.suspend(false);
-                back.add(m.name);
-            } else {
-                retry = true; // it couldn't come back yet (no world yet): try again on the next join
-            }
-        }
-        if (announce && !back.isEmpty() && mc.player != null) {
-            Chat.info("Legacy mode", "Back on the modern side. Turned back on: " + String.join(", ", back) + ".");
+        if (!announce || mc.player == null) return;
+        String text = active() ? "On. Every click counts as a full hit, and combat has its own 1.8 modules."
+                : back.isEmpty() && off.isEmpty() ? null : "Back on the modern side.";
+        if (text == null) return;
+        if (!off.isEmpty()) text += " Turned off: " + String.join(", ", off) + ". They return with their side.";
+        if (!back.isEmpty()) text += " Turned back on: " + String.join(", ", back) + ".";
+        Chat.info("Legacy mode", text);
+    }
+
+    /** Turns a module its side had switched off back on, or leaves it marked for the next join when it can't yet. */
+    private static void restore(Module m, List<String> back) {
+        if (!m.suspended()) return;
+        if (!m.isEnabled()) m.setEnabled(true, false);
+        if (m.isEnabled()) {
+            m.suspend(false);
+            back.add(m.name);
+        } else {
+            retry = true; // it couldn't come back yet (no world yet): try again on the next join
         }
     }
 
     /**
-     * Retries a restore that couldn't finish when the modern side was opened, once you are in a world: a combat module
+     * Retries a restore that couldn't finish when the side was opened, once you are in a world: a combat module
      * that needs a player can't come back from the main menu. Called every client tick; it only compares the player, so
      * nothing else runs until you join.
      */
@@ -152,7 +151,7 @@ public final class LegacyMode {
         }
         if (mc.player == seenPlayer) return;
         seenPlayer = mc.player; // a world the restore couldn't use doesn't count: the next join tries again
-        if (retry && !active()) apply(false);
+        if (retry) apply(false);
     }
 
     /**

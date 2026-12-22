@@ -156,9 +156,28 @@ public final class InputSim {
         return mc().player == null ? -1 : mc().player.getInventory().getSelectedSlot();
     }
 
+    private static final KeyHold HOLD = new KeyHold();
+
+    /** Holds a key or lets go of it for a module, with the game's toggle options on or off (see {@link KeyHold}). */
+    public static void setKey(KeyMapping mapping, boolean down) {
+        HOLD.set(mapping, toggles(mapping), down);
+    }
+
+    /** Gives a key a module held (or held up) back to the player. In a screen every key is up until it closes. */
+    public static void handBack(KeyMapping mapping) {
+        HOLD.handBack(mapping, toggles(mapping), mc().screen == null && heldPhysically(mapping));
+    }
+
+    /** Whether one of the game's toggle options makes this key stay down after a press. */
+    private static boolean toggles(KeyMapping mapping) {
+        var o = mc().options;
+        return mapping == o.keyShift ? o.toggleCrouch().get() : mapping == o.keySprint ? o.toggleSprint().get()
+                : mapping == o.keyUse ? o.toggleUse().get() : mapping == o.keyAttack && o.toggleAttack().get();
+    }
+
     /** Holds or lets go of the sneak key, as if it were pressed on the keyboard. */
     public static void sneak(boolean down) {
-        mc().options.keyShift.setDown(down);
+        setKey(mc().options.keyShift, down);
     }
 
     /**
@@ -169,12 +188,14 @@ public final class InputSim {
         return mc().options != null && mc().options.keyShift.isDown();
     }
 
-    /** Whether the player is physically holding the sneak key, whatever its binding state says. */
+    /**
+     * Whether the player is sneaking by their own key, whatever a module does with it: held down for real, or switched
+     * on with the game's Toggle Sneak.
+     */
     public static boolean sneakHeldPhysically() {
         if (mc().options == null || mc().getWindow() == null) return false;
-        InputConstants.Key bound = KeyBindingHelper.getBoundKeyOf(mc().options.keyShift);
-        if (bound == null || bound.getType() != InputConstants.Type.KEYSYM) return false;
-        return InputConstants.isKeyDown(mc().getWindow(), bound.getValue());
+        KeyMapping key = mc().options.keyShift;
+        return HOLD.wanted(key, toggles(key), heldPhysically(key));
     }
 
     /** Whether the player is physically holding a binding's key, whatever its simulated state says. */

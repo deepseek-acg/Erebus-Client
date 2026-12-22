@@ -102,9 +102,8 @@ public final class Trajectory extends Module {
     private final BoolSetting flying;
 
     public Trajectory() {
-        super("Trajectories", "Shows the flight path of the projectile in your hand, including bows, crossbows, tridents, "
-                + "pearls, snowballs, eggs, potions, XP bottles and wind charges. The arc stops at the impact point and "
-                + "highlights what it will hit.", Category.RENDER);
+        super("Trajectories", "Shows where your arrow, pearl, potion or any other projectile is going to land.",
+                Category.RENDER);
         group("Line");
         color = add(new ColorSetting("Color", 0xFF7CE7FF));
         width = add(new NumberSetting("Line width", "Thickness of the arc.", 2, 0.5, 5, 0.5));
@@ -113,12 +112,12 @@ public final class Trajectory extends Module {
         throughWalls = add(new BoolSetting("Through walls", "Draw the arc over blocks so it stays visible.", true));
         group("Impact");
         impactMarker = add(new BoolSetting("Impact marker", "Mark the impact point.", true));
-        entityHits = add(new BoolSetting("Entity hits", "Stop the arc at the first player or mob in its path, where they are "
-                + "now, instead of the block behind them.", true));
+        entityHits = add(new BoolSetting("Entity hits", "Stop at the first player or mob in the way instead of the "
+                + "block behind them.", true));
         hitbox = add(new BoolSetting("Hitbox highlight", "Outline what the shot will hit: the mob's hitbox or the block face.", true));
         group("When");
-        preview = add(new BoolSetting("Preview before ready", "While a bow, crossbow or trident is held but not yet drawn, "
-                + "loaded or thrown, show its full-strength arc dimmed so you can line up early.", true));
+        preview = add(new BoolSetting("Preview before ready", "Show a dimmed preview before you draw your bow, load "
+                + "your crossbow or charge your trident.", true));
         group("Others");
         otherPlayers = add(new BoolSetting("Other players", "Also draw other players' shots, dimmed, showing what they hold "
                 + "and where they aim.", true));

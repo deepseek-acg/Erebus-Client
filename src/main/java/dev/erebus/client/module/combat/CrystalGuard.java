@@ -5,12 +5,14 @@ import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
 import dev.erebus.client.input.Jitter;
 import dev.erebus.client.input.MouseSim;
+import dev.erebus.client.input.PlayerActs;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
 import dev.erebus.client.module.WorldRender;
 import dev.erebus.client.module.combat.crystal.PlaceRules;
 import dev.erebus.client.module.combat.guard.GuardMath;
 import dev.erebus.client.module.movement.AntiVoid;
+import dev.erebus.client.module.movement.AutoClutch;
 import dev.erebus.client.module.movement.BlockClutch;
 import dev.erebus.client.notify.Notifications;
 import dev.erebus.client.render.Visuals;
@@ -148,38 +150,55 @@ public final class CrystalGuard extends Module {
     private int ourSlot = -1;
     /** When planning for a wall last came back empty: the whole search is not run again every tick. */
     private int planFailedTick = -100;
+    /** What the player does by hand meanwhile, and until when the hands are left to them for it. */
+    private final PlayerActs.Watch hands = new PlayerActs.Watch();
+    private int standDownUntil;
+    private int lastHit = -1000;
+    /** The view this module last turned to, so it only ever stops its own turn. */
+    private float turnYaw = Float.NaN, turnPitch;
     /** The world the saved slot and view belong to. */
     private net.minecraft.client.multiplayer.ClientLevel seenLevel;
     /** The body the saved slot and view belong to (a respawn is a new one, in the same world). */
     private net.minecraft.client.player.LocalPlayer seenPlayer;
 
     public CrystalGuard() {
-        super("Anti Crystal", "Protects you from nearby enemy crystal blasts. It places obsidian where it blocks the most damage, or raises a shield toward the blast when blocks cannot keep you safe.", Category.COMBAT);
+        super("Anti Crystal", "Protects you from enemy crystals by placing obsidian in the way, or by raising your "
+                + "shield when blocks aren't enough.", Category.COMBAT);
         group("General");
-        respond = add(new ModeSetting("Respond with", "Auto: use obsidian when it can protect you, otherwise use a shield. Or allow only one response.",
+        respond = add(new ModeSetting("Respond with", "Auto: obsidian if it can protect you, otherwise your shield. "
+                + "You can also pick just one of them.",
                 "Auto", "Auto", "Obsidian", "Shield"));
-        dangerDamage = add(new NumberSetting("Danger damage", "Minimum crystal blast damage to you (after armor) that triggers a defense. Lethal blasts always count.", 8, 1, 36, 0.5));
+        dangerDamage = add(new NumberSetting("Danger damage", "How much damage a crystal has to deal before it "
+                + "protects you. Crystals that could kill you always count.", 8, 1, 36, 0.5));
         targetRange = add(new NumberSetting("Opponent range", "Only count opponents within this distance, in blocks.", 10, 4, 16, 0.5));
         enemyReach = add(new NumberSetting("Opponent reach", "How far from their eyes an opponent can place or hit a crystal, in blocks.", 5, 3, 6.5, 0.1));
-        assumeObsidian = add(new BoolSetting("Assume obsidian", "Also count spots where the opponent would need to place obsidian first. Off: only existing obsidian, bedrock, and standing crystals.", true));
-        onlyArmed = add(new BoolSetting("Only armed opponents", "Only count opponents holding end crystals or obsidian for spots without a standing crystal. Standing crystals always count.", false));
-        takeOver = add(new BoolSetting("Take over when lethal", "Take control from other modules when a blast could kill you. Off: wait for them to finish.", true));
+        assumeObsidian = add(new BoolSetting("Assume obsidian", "Also protect you from spots where your opponent "
+                + "would have to place obsidian first.", true));
+        onlyArmed = add(new BoolSetting("Only armed opponents", "Ignore opponents who aren't holding crystals or "
+                + "obsidian. Crystals that are already placed always count.", true).defaultFlipped(3));
+        takeOver = add(new BoolSetting("Take over when lethal", "Take over from other modules when a placed crystal "
+                + "could kill you and you're not holding a totem.", true));
         ignoreNames = add(new TextSetting("Ignore names", "Player names that never count as a threat, separated by commas.", "", 256).personal());
 
         group("Obsidian");
-        stillTime = add(new NumberSetting("Still time", "Only place obsidian after standing still on the ground for this many ticks. Blocks placed while moving protect where you were.", 4, 0, 20, 1));
+        stillTime = add(new NumberSetting("Still time", "Only place obsidian after you've stood still for this many "
+                + "ticks.", 4, 0, 20, 1));
         maxBlocks = add(new NumberSetting("Max blocks", "Maximum obsidian placed for one danger at one spot. Moving on resets the limit.", 6, 1, 12, 1));
         placeDelay = add(new NumberSetting("Place delay", "Ticks between blocks.", 1, 0, 10, 1));
         randomExtra = add(new NumberSetting("Random extra", "Maximum random extra ticks added to each placement delay.", 1, 0, 5, 1));
 
         group("Shield");
-        shieldWhen = add(new ModeSetting("Shield for", "Placed crystal: only a standing crystal. Lethal: also lethal spots that obsidian cannot fix. Any danger: every dangerous spot that obsidian cannot fix.",
+        shieldWhen = add(new ModeSetting("Shield for", "Placed crystal: only for crystals that are already there. "
+                + "Lethal: also for spots that could kill you. Any danger: for every dangerous spot. Obsidian is "
+                + "always tried first.",
                 "Lethal", "Placed crystal", "Lethal", "Any danger"));
-        faceDanger = add(new BoolSetting("Face danger", "Turn toward the blast so the shield blocks it. Shields only block attacks within 90 degrees of where you face.", true));
+        faceDanger = add(new BoolSetting("Face danger", "Turn to the blast, since shields only block what's in front "
+                + "of you.", true));
         releaseDelay = add(new NumberSetting("Release delay", "Ticks to keep the shield raised after the danger passes.", 10, 0, 60, 1));
 
         group("Input");
-        turnSpeed = add(new RangeSetting("Turn speed", "Camera turn speed in degrees per second. Starts at the high end and eases to the low end as it lines up.", 25, 900, 5, 3000, 5).unit("°/s").logScale().legacyNumber());
+        turnSpeed = add(new RangeSetting("Turn speed", "How fast the camera turns, in degrees per second. It starts "
+                + "fast and slows down as it lines up.", 25, 900, 5, 3000, 5).unit("°/s").logScale().legacyNumber());
         settleTicks = add(new NumberSetting("Settle time", "Ticks the camera must be steady before clicking, so the server receives the view first.", 1, 0, 5, 1));
         swapDelay = add(new NumberSetting("Swap delay", "Ticks between selecting the obsidian slot and clicking.", 1, 0, 5, 1));
         swapBack = add(new BoolSetting("Swap back", "Return to your previous slot afterward.", true));
@@ -189,11 +208,6 @@ public final class CrystalGuard extends Module {
         group("Render");
         showDanger = add(new BoolSetting("Show danger", "Mark dangerous crystal spots, blocks about to be placed, and the shield's coverage.", true));
         addVisuals("Shows damage on each dangerous spot, highlights the planned obsidian, and draws the angle the shield covers.");
-    }
-
-    @Override
-    public String warning() {
-        return DEVELOPMENT_NOTE;
     }
 
     // =====================================================================================================
@@ -213,6 +227,10 @@ public final class CrystalGuard extends Module {
     @Override
     protected void onEnable() {
         ticks = 0;
+        hands.reset();
+        standDownUntil = 0;
+        lastHit = -1000;
+        turnYaw = Float.NaN;
         groundStill = 0;
         viewStill = 0;
         threats = List.of();
@@ -271,7 +289,7 @@ public final class CrystalGuard extends Module {
             ourSlot = -1;
             viewSaved = false;
             threats = List.of();
-            if (MouseSim.active() && !MouseSim.returning()) MouseSim.stop();
+            stopOwnTurn();
             return;
         }
         if (seenLevel != null && mc.level != seenLevel) {
@@ -285,7 +303,7 @@ public final class CrystalGuard extends Module {
             threats = List.of();
             potential = List.of();
             seenLevel = mc.level;
-            if (!InputLock.heldByOther(this) && MouseSim.active() && !MouseSim.returning()) MouseSim.stop();
+            stopOwnTurn();
             return;
         }
         seenLevel = mc.level;
@@ -298,7 +316,7 @@ public final class CrystalGuard extends Module {
             ourSlot = -1;
             viewSaved = false;
             threats = List.of();
-            if (!InputLock.heldByOther(this) && MouseSim.active() && !MouseSim.returning()) MouseSim.stop();
+            stopOwnTurn();
         }
         seenPlayer = mc.player;
         ticks++;
@@ -312,7 +330,7 @@ public final class CrystalGuard extends Module {
             holding = false;
             stopShield();
             resetWall();
-            MouseSim.stop();
+            stopOwnTurn(); // whoever has the hands now may have started a turn of their own already
         }
         // A slot and view saved before a loss are not put back here: once the hands are free, idle() (no danger) or the
         // no-answer branch gives them back, and a danger that is still there is answered with them still saved, so the
@@ -339,6 +357,8 @@ public final class CrystalGuard extends Module {
             placed = 0; // you moved on: the blocks back there don't protect this spot
             budgetOrigin = null;
         }
+
+        if (yieldToPlayer(danger, hp)) return;
 
         if (shielding) {
             if (ticks - lastShieldNeed > shieldReleaseRoll.ticks(releaseDelay.intValue(), lastShieldNeed) || !shieldInHand()) {
@@ -419,14 +439,66 @@ public final class CrystalGuard extends Module {
         }
     }
 
+    /** Ticks the hands are left to the player after they pick a slot of their own. */
+    private static final int STAND_DOWN = 20;
+    /** Ticks after a click of the player's own in which they are in a fight: more than slow clicking leaves between. */
+    private static final int FIGHTING = 10;
+
+    /**
+     * The player's own hands come first. A slot they pick is where they want to be, whatever the danger: what was being
+     * done is dropped and their slot kept. A hit of theirs, a block they are mining or placing only gives way to a
+     * crystal that already stands there and could kill: a spot someone might use can wait until they are done.
+     */
+    private boolean yieldToPlayer(boolean danger, float hp) {
+        hands.poll();
+        if (hands.picked()) {
+            standDownUntil = ticks + STAND_DOWN;
+            ourSlot = -1; // their key is only handled later this tick: the slot held now still looks like ours
+        }
+        if (hands.attacked()) lastHit = ticks;
+        boolean picked = ticks < standDownUntil;
+        String work = ticks - lastHit <= FIGHTING ? "fighting" : PlayerActs.work();
+        boolean leave = picked || !deadlyCrystal(hp) && pending == null && !shielding && work != null;
+        if (!leave) return false;
+        // a wall half built is dropped too: kept, it would leave them hitting with obsidian in hand
+        stopShield();
+        resetWall();
+        giveBack();
+        releaseHands();
+        info = danger ? "danger " + Math.round(worst) + ", " + (picked ? "you switched slots" : work) : null;
+        return true;
+    }
+
+    /** Whether a crystal already standing could kill, with no totem in hand to take it. */
+    private boolean deadlyCrystal(float hp) {
+        if (mc.player.getOffhandItem().is(Items.TOTEM_OF_UNDYING)
+                || mc.player.getMainHandItem().is(Items.TOTEM_OF_UNDYING)) {
+            return false;
+        }
+        for (Threat t : threats) if (t.placed() && t.damage() >= hp) return true;
+        return false;
+    }
+
+    private void turn(float yaw, float pitch, boolean hold) {
+        turnYaw = yaw;
+        turnPitch = pitch;
+        MouseSim.aim(yaw, pitch, profile(), hold);
+    }
+
+    private void stopOwnTurn() {
+        if (!Float.isNaN(turnYaw) && !MouseSim.returning() && MouseSim.turningTo(turnYaw, turnPitch)) MouseSim.stop();
+        turnYaw = Float.NaN;
+    }
+
     /** Whether the hands are ours to use now (taking them when a blast could kill and Take over allows). */
     private boolean canAct(float hp) {
         if (mc.screen != null || mc.player.isDeadOrDying() || dev.erebus.client.module.render.Freecam.active() != null) return false;
         if (!holding) {
             if (InputLock.heldByOther(this)) {
                 Object holder = InputLock.holder();
-                if (takeOver.get() && worst >= hp && !(holder instanceof BlockClutch)
-                        && !(holder instanceof AntiVoid)) {
+                if (takeOver.get() && deadlyCrystal(hp) && !(holder instanceof BlockClutch)
+                        && !(holder instanceof AntiVoid) && !(holder instanceof AutoClutch)
+                        && !(holder instanceof AutoTotem)) { // those are saving you already
                     InputLock.take(this);
                 } else {
                     info = "waiting: " + InputLock.holderName() + " has control";
@@ -466,7 +538,7 @@ public final class CrystalGuard extends Module {
         ourSlot = -1;
         if (viewSaved) {
             if (lookBack.get()) MouseSim.returnTo(startYaw, startPitch, profile());
-            else if (MouseSim.active() && !MouseSim.returning()) MouseSim.stop();
+            else stopOwnTurn();
         }
         viewSaved = false;
     }
@@ -905,10 +977,10 @@ public final class CrystalGuard extends Module {
                 aimFace = face;
             }
             if (aim == null) return onIt ? Click.AIMING : Click.REFUSED;
-            MouseSim.aim(aim.yaw(), aim.pitch(), profile(), false);
+            turn(aim.yaw(), aim.pitch(), false);
             return Click.AIMING;
         }
-        MouseSim.aim(mc.player.getYRot(), mc.player.getXRot(), profile(), true); // hold still for the settle
+        turn(mc.player.getYRot(), mc.player.getXRot(), true); // hold still for the settle
         // each rolled once per still streak or swap (Jitter.Held): the client-wide sub-tick jitter
         if (viewStill < settleRoll.ticks(settleTicks.intValue(), ticks - viewStill)) return Click.AIMING;
         if (ticks - swapTick < swapRoll.ticks(swapDelay.intValue(), swapTick)) return Click.AIMING;
@@ -957,7 +1029,7 @@ public final class CrystalGuard extends Module {
 
     private void holdShield() {
         if (!mc.options.keyUse.isDown()) {
-            mc.options.keyUse.setDown(true);
+            InputSim.setKey(mc.options.keyUse, true);
             pressedUse = true;
         }
         if (!faceDanger.get() || threats.isEmpty()) return;
@@ -980,14 +1052,14 @@ public final class CrystalGuard extends Module {
         if (Crosshair.current() instanceof BlockHitResult b && b.getType() == HitResult.Type.BLOCK
                 && AnchorSequence.isClickable(mc.level.getBlockState(b.getBlockPos()))) pitch = -20;
         if (turning || pitch != mc.player.getXRot()) {
-            MouseSim.aim(want, pitch, profile(), false);
+            turn(want, pitch, false);
         } else if (MouseSim.active() && !MouseSim.returning()) {
             MouseSim.stop();
         }
     }
 
     private void stopShield() {
-        if (pressedUse && mc.options != null) mc.options.keyUse.setDown(InputSim.heldPhysically(mc.options.keyUse));
+        if (pressedUse && mc.options != null) InputSim.handBack(mc.options.keyUse);
         pressedUse = false;
         shielding = false;
         shieldYaw = Float.NaN;

@@ -95,22 +95,23 @@ public final class AutoTotem extends Module {
     private String why;
 
     public AutoTotem() {
-        super("Auto Totem", "Keeps a totem in your offhand. Smart mode swaps one in when your offhand is empty, health is "
-                + "low, or a crystal, anchor, bed, fall or mace could hurt you.", Category.COMBAT);
+        super("Auto Totem", "Keeps a totem in your offhand. Smart mode only swaps one in when your offhand is empty "
+                + "or you're in danger.", Category.COMBAT);
         group("When");
-        mode = add(new ModeSetting("Mode", "Strict: always keep a totem in your offhand. Smart: only when your offhand is "
-                + "empty, health is low, or a threat could take most of it.", "Strict", "Strict", "Smart"));
-        smartHealth = add(new NumberSetting("Smart health", "Smart mode: swap in a totem at or below this health, in half hearts, "
-                + "including absorption.",
+        mode = add(new ModeSetting("Mode", "Strict: always keep a totem in your offhand. Smart: only when your "
+                + "offhand is empty, you're low or something could take most of your health.",
+                "Strict", "Strict", "Smart"));
+        smartHealth = add(new NumberSetting("Smart health", "Smart: take out a totem at or below this health, in half "
+                + "hearts. Absorption counts.",
                 14, 1, 36, 1).visibleWhen(() -> mode.is("Smart")));
-        dangerChecks = add(new BoolSetting("Danger checks", "Smart mode: also swap for nearby crystals, charged anchors, "
-                + "exploding beds, lethal falls, and mace divers.",
+        dangerChecks = add(new BoolSetting("Danger checks", "Smart: also take out a totem for nearby crystals, "
+                + "anchors, beds, falls that would kill you and mace dives.",
                 true).visibleWhen(() -> mode.is("Smart")));
         dangerMargin = add(new NumberSetting("Danger margin", "Health buffer for Smart mode danger checks, in half hearts.",
                 4, 0, 20, 1).visibleWhen(() -> mode.is("Smart") && dangerChecks.get()));
         group("Where from");
-        source = add(new ModeSetting("Take from", "Inventory first: keeps hotbar totems for emergencies. Hotbar first: "
-                + "always swaps from the hotbar.", "Inventory first", "Inventory first", "Hotbar first"));
+        source = add(new ModeSetting("Take from", "Inventory first: saves the totems in your hotbar for emergencies. "
+                + "Hotbar first: always uses those first.", "Inventory first", "Inventory first", "Hotbar first"));
         swapBack = add(new BoolSetting("Swap back", "After using a hotbar totem, go back to the slot you had.", true));
         keepSlot = add(new NumberSetting("Keep hotbar slot", "Keep a spare totem in this hotbar slot (1-9) when it is empty. "
                 + "0 is off.", 0, 0, 9, 1));

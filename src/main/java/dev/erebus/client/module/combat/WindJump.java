@@ -48,8 +48,8 @@ public final class WindJump extends Module {
     private String why;
 
     public WindJump() {
-        super("Wind Jump", "Jumps just before your wind charge bursts, stacking the jump and the blast for extra height. "
-                + "Only jumps from the ground for a burst at your feet.", Category.COMBAT);
+        super("Wind Jump", "Jumps right before your wind charge goes off, which launches you much higher. Throw it at "
+                + "your feet while you're on the ground.", Category.COMBAT);
         group("Jump");
         timing = add(new NumberSetting("Timing", "Ticks before the burst to jump. 1 is the usual choice. Higher is safer with " +
                 "high ping.", 1, 0, 4, 1).unit(" ticks"));

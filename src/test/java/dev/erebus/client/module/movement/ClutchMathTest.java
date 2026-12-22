@@ -175,7 +175,7 @@ class ClutchMathTest {
         assertTrue(ClutchMath.pearlOffset(80, 2) > 0.5);
     }
 
-    /** Every throw tick and pitch Auto Clutch tries, for the fall {@code l}: the bursts that catch you. */
+    /** Every throw tick and pitch Auto MLG tries, for the fall {@code l}: the bursts that catch you. */
     private static java.util.List<ClutchMath.Burst> allBursts(ClutchMath.Landing l, double kvx, double kvy, double kvz) {
         java.util.List<ClutchMath.Burst> out = new java.util.ArrayList<>();
         for (int i = 0; i < l.tick(); i++) {

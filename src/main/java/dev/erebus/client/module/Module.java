@@ -158,13 +158,13 @@ public abstract class Module {
     }
 
     /**
-     * Applies an on/off state from a saved config (or a default): a combat module the legacy side rules out is kept for
-     * when the modern side is back instead of being turned on against a server that has nothing for it.
+     * Applies an on/off state from a saved config (or a default): a combat module the open side rules out is kept for
+     * when its own side is back instead of being turned on against a server that has nothing for it.
      */
     public void loadEnabled(boolean on) {
         // only combat modules are ever held off by the side: a movement module can't carry a mark from an older config
         if (category != Category.COMBAT) suspend(false);
-        if (CombatRules.keepOff(LegacyMode.active(), on, category == Category.COMBAT, modernOnly() != null)) {
+        if (CombatRules.keepOff(on, LegacyMode.blocked(this) != null)) {
             suspend(true);
             setEnabled(false, false); // it may have been left on by the state before this load
             return;
@@ -181,10 +181,10 @@ public abstract class Module {
     public void setEnabled(boolean on, boolean announce) {
         if (on && !isAvailable()) return;
         if (on == enabled) return;
-        // the legacy side rules it out: a config marks it suspended (loadEnabled), a person is told why
+        // the open side rules it out: a config marks it suspended (loadEnabled), a person is told why
         String blocked = on ? LegacyMode.blocked(this) : null;
         if (blocked != null) {
-            if (announce) alert(blocked + LEGACY_NOTE);
+            if (announce) alert(blocked + sideNote());
             return;
         }
         boolean was = enabled; // a module can turn itself off inside onEnable (Auto Pearl with no pearls)
@@ -243,8 +243,11 @@ public abstract class Module {
     public static final String DEVELOPMENT_NOTE =
             "This feature is still in development and may not work as intended. Use it at your own risk.";
 
-    /** What a module ruled out by legacy mode says when someone tries to turn it on. */
-    private static final String LEGACY_NOTE = " Turn off Legacy mode under Client to use it.";
+    /** What a module ruled out by the open side says when someone tries to turn it on. */
+    private static String sideNote() {
+        return LegacyMode.active() ? " Turn off Legacy mode under Client to use it."
+                : " Turn on Legacy mode under Client to use it.";
+    }
 
     /**
      * A short warning shown under this module's description (a cost users should know about, or a development note), or
@@ -263,10 +266,18 @@ public abstract class Module {
         return null;
     }
 
-    /** What a module's page shows as a warning: the legacy side ruling it out first, then the module's own warning. */
+    /**
+     * Why this combat module is only for the legacy side, or null: the counterpart of {@link #modernOnly()}, for the
+     * modules built around 1.8 fighting.
+     */
+    public String legacyOnly() {
+        return null;
+    }
+
+    /** What a module's page shows as a warning: the open side ruling it out first, then the module's own warning. */
     public String shownWarning() {
         String blocked = LegacyMode.blocked(this);
-        return blocked == null ? warning() : blocked + LEGACY_NOTE;
+        return blocked == null ? warning() : blocked + sideNote();
     }
 
     /** A message from this module: a toast, and kept on the dashboard's Messages page. */
