@@ -327,8 +327,8 @@ public final class IntelSheetScreen extends UiScreen {
         ui.rect(0, y, width, FOOTER, 0xF2070B12);
         ui.g.fill(0, y, width, y + 1, BORDER_SOFT);
         String hints = dossierExpanded && selectedPlayer != null
-                ? "Esc back  ·  " + sheetKeyName() + " close board  ·  Scroll for full player data"
-                : sheetKeyName() + " / Esc close  ·  Drag pan  ·  Scroll zoom  ·  Click a team, player or bed  ·  "
+                ? "Esc back  ·  " + sheetKeyHint(" close board  ·  ") + "Scroll for full player data"
+                : sheetKeyHint(" / ") + "Esc close  ·  Drag pan  ·  Scroll zoom  ·  Click a team, player or bed  ·  "
                 + "F fit  ·  + / - zoom";
         ui.text(ui.ellipsize(hints, width - 20), 10, y + 6, MUTED);
     }
@@ -1674,10 +1674,11 @@ public final class IntelSheetScreen extends UiScreen {
         return super.keyPressed(event);
     }
 
-    /** What the sheet's key is called, for the hints. */
-    private static String sheetKeyName() {
+    /** What the sheet's key is called and {@code then}, for the hints; nothing when it has no key. */
+    private static String sheetKeyHint(String then) {
         KeyMapping sheetKey = Erebus.sheetKey();
-        return sheetKey == null ? "I" : sheetKey.getTranslatedKeyMessage().getString();
+        if (sheetKey == null || sheetKey.isUnbound()) return "";
+        return sheetKey.getTranslatedKeyMessage().getString() + then;
     }
 
     @Override
@@ -1726,7 +1727,7 @@ public final class IntelSheetScreen extends UiScreen {
             panel(ui, x, y, width, height, 6, hot ? alpha(TEXT, 0x20) : 0x14FFFFFF,
                     hot ? alpha(ACCENT, 0xA0) : BORDER);
             ui.icon(Icon.CLOSE, x + width / 2f - 4, y + height / 2f - 4, 8, hot ? TEXT : MUTED);
-            if (hot) ui.tooltip("close-board", "Close (" + sheetKeyName() + " / Esc)");
+            if (hot) ui.tooltip("close-board", "Close (" + sheetKeyHint(" / ") + "Esc)");
         }
 
         @Override

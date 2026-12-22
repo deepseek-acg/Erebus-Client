@@ -1,10 +1,16 @@
 package dev.erebus.client.module.combat.clicker;
 
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+
 /**
  * The pure decisions behind Auto Clicker, free of game state so they can be tested: how fast an opponent is closing
  * the gap, the ticks until they come into reach, whether a click may go out now, and when to clear an attack lockout.
  */
 public final class ClickerMath {
+    /** The latest a click is held for someone, in ticks before they arrive (see {@link #loads}). */
+    private static final double LAST_TICK = 1.5;
+
     private ClickerMath() {
     }
 
@@ -27,6 +33,36 @@ public final class ClickerMath {
         if (gap <= 0) return 0;
         if (!(closing > 0)) return Double.POSITIVE_INFINITY;
         return gap / closing;
+    }
+
+    /**
+     * Ticks until an opponent comes into reach while you look at them: infinite for one the crosshair is not on the
+     * line of, one who isn't closing in, one farther than {@code maxGap} outside reach, or one already inside it.
+     *
+     * <p>The gap is measured along the crosshair, because that is how the game measures reach. Below eye height the
+     * nearest point of the body is inside reach a tick or two before the point under the crosshair is, and calling
+     * them arrived by then let a swing go at the air on the tick before the first hit.
+     *
+     * @param body the box the game picks them by
+     * @param rel  their movement over the last tick relative to yours
+     */
+    public static double arrival(AABB body, Vec3 eye, Vec3 view, double reach, double maxGap, Vec3 rel) {
+        if (body.contains(eye)) return Double.POSITIVE_INFINITY; // in reach already
+        Vec3 seen = body.clip(eye, eye.add(view.scale(reach + maxGap))).orElse(null);
+        if (seen == null) return Double.POSITIVE_INFINITY;
+        double gap = seen.distanceTo(eye) - reach;
+        Vec3 to = body.getCenter().subtract(eye);
+        double closing = closing(to.x, to.y, to.z, rel.x, rel.y, rel.z);
+        if (gap < 0 || !(closing > 0)) return Double.POSITIVE_INFINITY; // at exactly reach the game has no hit yet
+        return ticksToClose(gap, closing);
+    }
+
+    /**
+     * Whether someone {@code ticks} away is close enough to hold a click for. A look ahead of 0 still means "ready on
+     * the tick before they arrive". Half a tick is on top of that, as the closing speed is only an estimate.
+     */
+    public static boolean loads(double ticks, double lookAheadMs) {
+        return ticks <= Math.max(LAST_TICK, lookAheadMs / 50.0);
     }
 
     /** What the crosshair is on, inside reach. */

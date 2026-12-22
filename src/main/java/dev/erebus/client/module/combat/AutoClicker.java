@@ -239,9 +239,7 @@ public final class AutoClicker extends Module {
             why = null;
             return;
         }
-        // 0 still means "get ready on the tick before they arrive", not "never": a click held at the last moment is
-        // still there for their first reachable tick
-        if (a.ticks() > Math.max(1, lookAhead.get() / 50.0)) { // watched, but not close enough to hold a click for yet
+        if (!ClickerMath.loads(a.ticks(), lookAhead.get())) { // watched, but not close enough to hold a click for yet
             armed = null;
             why = String.format(Locale.ROOT, "closing · %s %.1fs", a.name(), a.ticks() * 0.05);
             return;
@@ -253,30 +251,24 @@ public final class AutoClicker extends Module {
     /**
      * The opponent who will come into reach soonest while you look at them, or null. Only someone actually closing the
      * gap counts (a strafe or a retreat never arrives), and only someone the crosshair is already on the line of, so the
-     * click it is held for is one that lands.
+     * click it is held for is one that lands (see {@link ClickerMath#arrival}).
      */
     private Approach approach() {
         double reach = mc.player.entityInteractionRange();
-        double maxGap = MAX_REACH_OUT;
         Vec3 eye = mc.player.getEyePosition(1f);
         Vec3 view = mc.player.getViewVector(1f);
         // movement over the last tick, for both of us: a remote player's deltaMovement is not what it moves by (the
         // client moves them with its own position packets), while x - xo is exactly the step everyone took
-        double ourX = mc.player.getX() - mc.player.xo, ourY = mc.player.getY() - mc.player.yo, ourZ = mc.player.getZ() - mc.player.zo;
-        AABB around = mc.player.getBoundingBox().inflate(reach + maxGap + 1);
+        Vec3 ours = new Vec3(mc.player.getX() - mc.player.xo, mc.player.getY() - mc.player.yo,
+                mc.player.getZ() - mc.player.zo);
+        AABB around = mc.player.getBoundingBox().inflate(reach + MAX_REACH_OUT + 1);
         Approach best = null;
         for (LivingEntity le : mc.level.getEntitiesOfClass(LivingEntity.class, around,
                 e -> e != mc.player && e.isAlive() && !e.isRemoved() && !e.isSpectator())) {
-            AABB box = le.getBoundingBox();
-            double gap = Math.sqrt(box.distanceToSqr(eye)) - reach; // blocks until the nearest part of them is in reach
-            if (gap <= 0 || gap > maxGap) continue;
-            double relX = (le.getX() - le.xo) - ourX, relY = (le.getY() - le.yo) - ourY, relZ = (le.getZ() - le.zo) - ourZ;
-            Vec3 to = box.getCenter().subtract(eye);
-            double ticks = ClickerMath.ticksToClose(gap, ClickerMath.closing(to.x, to.y, to.z, relX, relY, relZ));
-            if (!(ticks <= WATCH_TICKS)) continue; // not closing, too slow to count, or no reading at all
-            // the crosshair has to be on them once they arrive, or the click it is held for is one at nothing
-            AABB pick = box.inflate(le.getPickRadius());
-            if (!pick.contains(eye) && pick.clip(eye, eye.add(view.scale(reach + gap + 0.5))).isEmpty()) continue;
+            Vec3 rel = new Vec3(le.getX() - le.xo, le.getY() - le.yo, le.getZ() - le.zo).subtract(ours);
+            AABB pick = le.getBoundingBox().inflate(le.getPickRadius());
+            double ticks = ClickerMath.arrival(pick, eye, view, reach, MAX_REACH_OUT, rel);
+            if (!(ticks <= WATCH_TICKS)) continue; // not closing, not under the crosshair, or too slow to count
             if (best == null || ticks < best.ticks()) best = new Approach(le.getName().getString(), ticks);
         }
         return best;

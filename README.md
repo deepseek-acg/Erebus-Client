@@ -3175,7 +3175,8 @@ Presses attack for you while you hold left click, at a click speed that doesn't 
   click is held for them. **Look ahead** (300 ms) is how early it starts, up to a second; a sprint-jumping player closes
   about 0.35 blocks a tick, so the default covers a run at you from over two blocks outside reach. Someone strafing or
   backing away never counts: only a shrinking gap does, and the crosshair has to be on the line of them, so the click it
-  holds is one that lands.
+  holds is one that lands. Reach is measured along the crosshair, as the game does, so it holds on until they can really
+  be hit, also with the crosshair on their chest or legs.
 - **The first click of a hold is immediate.** Turning it on while already holding left click, or clicking after a
   pause, clicks at once instead of a whole gap later; a press of your own isn't answered with a second click,
   because the game clicks for that press.
