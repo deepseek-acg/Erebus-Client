@@ -14,6 +14,7 @@ import dev.erebus.client.module.render.Freecam;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.NumberSetting;
 import dev.erebus.client.setting.RangeSetting;
+import dev.erebus.client.util.Ping;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
@@ -21,6 +22,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.entity.projectile.hurtingprojectile.AbstractHurtingProjectile;
+import net.minecraft.world.entity.projectile.hurtingprojectile.windcharge.AbstractWindCharge;
 import net.minecraft.world.entity.projectile.hurtingprojectile.windcharge.WindCharge;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.AABB;
@@ -33,6 +35,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 /**
  * Hits incoming fireballs back. Every tick each fireball near you is forecast from its own observed motion (servers
@@ -42,11 +45,14 @@ import java.util.Map;
  * and the view the server applies the hit with (the one sent at the end of the previous tick) is on that line. A
  * player's hit sends a fireball along their look, so that line is where it goes.
  *
+ * <p>The server is a few ticks ahead of the fireball you see, so a near miss is clicked as soon as it is in reach
+ * under the crosshair, line or not, once waiting could make the click come too late ({@link DeflectStages#clickLead}).
+ *
  * <p>The camera is only taken when the turn has to start for the fireball to be met in reach; one still far off,
- * one that never comes into reach (a blast 5 blocks short of you), one behind a wall, or a near miss thrown by your
- * own side leaves it alone. A screen, Block Clutch or another module's hands drop the turn at once.
- * Real input only: {@link MouseSim} for the camera, the game's attack key, the hands held with {@link InputLock}. The
- * stages themselves are {@link DeflectStages}.
+ * one that never comes into reach (a blast 5 blocks short of you), one behind a wall, a near miss the turn would be
+ * too late for, or one thrown by your own side leaves it alone. A screen, Block Clutch or another module's hands drop
+ * the turn at once. Real input only: {@link MouseSim} for the camera, the game's attack key, the hands held with
+ * {@link InputLock}. The stages themselves are {@link DeflectStages}.
  */
 public final class FireballDeflect extends Module {
     /** Fireballs further away than this are not followed: none of them reaches you within the lookahead. */
@@ -57,6 +63,10 @@ public final class FireballDeflect extends Module {
     private static final double CORRECTION_JUMP = 2;
     /** How far a player's wind charge pushes: twice its explosion radius of 1.2, whatever the server's fireballs do. */
     private static final double WIND_CHARGE_REACH = 2.4;
+    /** A fireball is not sent into anything this near your feet: at half of a power 3 blast's reach it pushes hard. */
+    private static final double BOUNCE_CLEAR = 3;
+    /** A wind charge flies on at the speed it was thrown with: a steady speed gives the fit nothing to go by. */
+    private static final FireballFlight.Model WIND_CHARGE = new FireballFlight.Model(0, 1);
 
     private static FireballDeflect instance;
 
@@ -79,6 +89,10 @@ public final class FireballDeflect extends Module {
     private Vec3 clickVel;
     /** Whether the clicked fireball already counted you as its owner at the click, so the owner tells nothing. */
     private boolean clickOwned;
+    /** What the clicked fireball was doing, null before a click. */
+    private DeflectMath.Kind clickKind;
+    /** Ticks your ping adds to the server's lead over what you see, read once a tick. */
+    private int pingTicks;
     /** The view sent with the end of the previous tick: the server applies a click with this rotation. */
     private float sentYaw;
     private float sentPitch;
@@ -100,6 +114,14 @@ public final class FireballDeflect extends Module {
         /** The first velocity seen for it: your own fireball counts only once it has turned round from this. */
         Vec3 firstVel;
         boolean turnedBack;
+        /**
+         * Who threw it, null while unknown, and whether they are on your side. Kept from when they were first seen: the
+         * client forgets the thrower of a flying fireball once they die or go out of sight.
+         */
+        UUID thrower;
+        boolean friends;
+        /** You have clicked it: on its way out it is done with. */
+        boolean clicked;
         final ArrayDeque<Vec3> vels = new ArrayDeque<>();
     }
 
@@ -108,7 +130,7 @@ public final class FireballDeflect extends Module {
      * no threat, never in reach, or behind a wall all the while).
      */
     private record Seen(AbstractHurtingProjectile entity, Vec3 vel, Vec3[] path, DeflectMath.Threat threat,
-                        DeflectMath.Window window) {
+                        DeflectMath.Window window, Vec3 thrower) {
     }
 
     public FireballDeflect() {
@@ -185,15 +207,17 @@ public final class FireballDeflect extends Module {
             abort();
         }
         ticks++;
+        pingTicks = DeflectStages.pingTicks(Ping.lowMs());
         observe();
         if (mc.player.isDeadOrDying() || mc.player.isSpectator()) {
             abort();
             return;
         }
         List<Seen> seen = assess();
-        Seen target = choose(seen);
         String blockedWhy = blockedReason();
         boolean blocked = blockedWhy != null;
+        Seen target = blocked ? null : takeOver(seen);
+        if (target == null) target = choose(seen);
         idleReason = null;
         if (stage == Stage.IDLE) {
             if (DeflectStages.step(Stage.IDLE, tick(target, blocked)).next() != Stage.TURN
@@ -201,10 +225,7 @@ public final class FireballDeflect extends Module {
                 idleReason = anyThreat ? blockedWhy : null;
                 return;
             }
-            if (!MouseSim.returningFor(this)) { // a look back of ours still running keeps the view it goes back to
-                startYaw = mc.player.getYRot();
-                startPitch = mc.player.getXRot();
-            }
+            rememberView();
             // the turn starts now; whatever the hands can already do this tick, they do in this tick too
             enter(Stage.TURN);
         }
@@ -242,6 +263,9 @@ public final class FireballDeflect extends Module {
             } else if (stage == Stage.TURN) {
                 clickVel = target.vel();
                 clickOwned = target.entity().getOwner() == mc.player;
+                clickKind = target.threat().kind();
+                Track tr = tracks.get(target.entity().getId());
+                if (tr != null) tr.clicked = true;
             }
         }
         if (s.next() == Stage.TURN || s.next() == Stage.HIT) aimFor(target);
@@ -260,12 +284,46 @@ public final class FireballDeflect extends Module {
         DeflectMath.Window w = target.window();
         float[] now = deflectView(target);
         boolean onLine = sentValid && DeflectStages.offLine(sentYaw, sentPitch, now[0], now[1]) <= tolerance.get();
-        HitResult hit = mc.hitResult;
-        boolean crosshair = hit instanceof EntityHitResult e && e.getEntity() == target.entity();
+        boolean crosshair = underCrosshair(target.entity());
         // the crosshair on it says it is in reach and in the clear, whatever the forecast's ideal view says
         boolean inReach = w.first() == 0 || crosshair;
-        return new DeflectStages.Tick(true, inReach, onLine, crosshair, DeflectMath.mustHitNow(w, 0), blocked,
-                deflected(), inStage);
+        boolean sentSafe = sentValid && bouncesClear(target.entity(), serverPlace(target.path(), target.threat(), 0),
+                DeflectMath.direction(sentYaw, sentPitch));
+        int lead = DeflectStages.clickLead(target.threat().kind(), sentSafe, pingTicks);
+        boolean lastChance = DeflectStages.lastUsefulTick(target.threat(), w, lead) <= 0;
+        return new DeflectStages.Tick(true, inReach, onLine, crosshair, lastChance, blocked, deflected(), inStage);
+    }
+
+    /**
+     * A direct hit that is due while the last click is still being seen to: it is turned to at once, with the hands
+     * kept (or taken again). Null when there is none, or none may take over ({@link DeflectStages#directTakesOver}).
+     */
+    private Seen takeOver(List<Seen> seen) {
+        if (!DeflectStages.directTakesOver(stage, clickKind)) return null;
+        List<Seen> direct = new ArrayList<>();
+        for (Seen s : seen) {
+            boolean waitedFor = stage == Stage.HIT && s.entity().getId() == targetId;
+            if (!waitedFor && s.threat() != null && s.threat().kind() == DeflectMath.Kind.DIRECT) direct.add(s);
+        }
+        Seen next = due(direct);
+        if (next == null || !InputLock.tryClaim(this)) return null;
+        // while the hit is waited for the view to go back to is still the one from before its turn
+        if (stage == Stage.BACK) rememberView();
+        clickVel = null;
+        clickKind = null;
+        enter(Stage.TURN);
+        return next;
+    }
+
+    /** Notes the view to go back to: the current one, unless a look back of ours to an earlier one still runs. */
+    private void rememberView() {
+        if (MouseSim.returningFor(this)) return;
+        startYaw = mc.player.getYRot();
+        startPitch = mc.player.getXRot();
+    }
+
+    private static boolean underCrosshair(Entity fireball) {
+        return mc.hitResult instanceof EntityHitResult e && e.getEntity() == fireball;
     }
 
     /**
@@ -277,6 +335,16 @@ public final class FireballDeflect extends Module {
             for (Seen s : seen) if (s.entity().getId() == targetId) return s;
             return null;
         }
+        Seen due = due(seen);
+        if (due != null) return due;
+        if (stage == Stage.TURN) { // already turning for it: arriving early is no reason to let go
+            for (Seen s : seen) if (s.window() != null && s.entity().getId() == targetId) return s;
+        }
+        return null;
+    }
+
+    /** The most urgent of these the camera is needed for now, or null. */
+    private Seen due(List<Seen> seen) {
         // only threats that come into reach in the clear count: one that never does can't be clicked, so it is no
         // reason to turn. Among those, only the ones the camera is needed for now are ranked: a fireball still far off
         // must not hide one that is in reach now.
@@ -290,16 +358,15 @@ public final class FireballDeflect extends Module {
             windows.add(s.window());
         }
         double[] turns = new double[reachable.size()];
+        int onIt = -1;
         for (int k = 0; k < reachable.size(); k++) {
             float[] view = deflectView(reachable.get(k));
             turns[k] = Math.hypot(Mth.wrapDegrees(view[0] - mc.player.getYRot()), view[1] - mc.player.getXRot());
+            if (underCrosshair(reachable.get(k).entity())) onIt = k;
         }
-        int i = DeflectStages.dueIndex(threats, windows, turns, turnSpeed.lowFloat());
-        if (i >= 0) return reachable.get(i);
-        if (stage == Stage.TURN) { // already turning for it: arriving early is no reason to let go
-            for (Seen s : reachable) if (s.entity().getId() == targetId) return s;
-        }
-        return null;
+        int i = DeflectStages.dueIndex(threats, windows, turns, turnSpeed.lowFloat(),
+                DeflectStages.leastLead(pingTicks), onIt);
+        return i < 0 ? null : reachable.get(i);
     }
 
     /** Keeps the camera on that view until the click goes out. */
@@ -341,6 +408,7 @@ public final class FireballDeflect extends Module {
         stageTick = ticks;
         targetId = -1;
         clickVel = null;
+        clickKind = null;
         idleReason = null;
     }
 
@@ -368,6 +436,10 @@ public final class FireballDeflect extends Module {
                 tr.vels.clear();
             }
             tr.entity = e;
+            Entity owner = e.getOwner();
+            if (tr.thrower == null && owner != null) tr.thrower = owner.getUUID();
+            // asked again while they are in sight: their team may show a moment later than they do
+            if (owner instanceof Player p && p != mc.player && TriggerBot.spared(p)) tr.friends = true;
             tr.last = pos;
             tr.seenTick = ticks;
             if (tr.firstVel == null) {
@@ -389,22 +461,30 @@ public final class FireballDeflect extends Module {
             if (vel.lengthSqr() < 1e-8) continue;
             // your own fireball jump or throw is not an incoming fireball, until an opponent sends it back at you;
             // the client keeps you as its owner then, so its turn round is what tells
-            boolean own = tr.entity.getOwner() == mc.player;
+            boolean own = mc.player.getUUID().equals(tr.thrower);
             if (!tr.turnedBack && DeflectStages.ignoreOwn(own, tr.firstVel, vel)) continue;
             if (own) tr.turnedBack = true; // once sent back it stays a fireball coming at you, whichever way it turns
-            FireballFlight.Model model = FireballFlight.fit(new ArrayList<>(tr.vels));
+            FireballFlight.Model model = tr.entity instanceof AbstractWindCharge ? WIND_CHARGE
+                    : FireballFlight.fit(new ArrayList<>(tr.vels));
             Vec3[] path = FireballFlight.forecast(tr.last, vel, model, lookahead.intValue());
             DeflectMath.Burst block = firstBlockHit(path, tr.entity);
-            DeflectMath.Threat threat = DeflectMath.direct(path, mc.player.getBoundingBox(), block);
+            // your own side's counts as a hit only by the game's own test, until an opponent has sent it back
+            boolean friends = DeflectStages.ignoreOwn(tr.friends, tr.firstVel, vel);
+            AABB you = mc.player.getBoundingBox();
+            DeflectMath.Threat threat = friends ? DeflectMath.directExact(path, you, block)
+                    : DeflectMath.direct(path, you, block);
             if (threat == null && nearMisses.get()) threat = nearMiss(tr, vel, path, block, own);
-            DeflectMath.Window window = null;
-            if (threat != null) {
-                if (threat.kind() != DeflectMath.Kind.PASS) anyThreat = true;
-                Vec3 thrower = throwerEye(tr.entity);
-                window = DeflectMath.clearTicks(DeflectMath.reachWindow(path, eye, reach, threat.lastHitTick()),
-                        t -> pickClear(eye, path[t], DeflectMath.desiredDirection(path[t], vel, thrower), reach));
+            if (threat == null) {
+                out.add(new Seen(tr.entity, vel, path, null, null, null));
+                continue;
             }
-            out.add(new Seen(tr.entity, vel, path, threat, window));
+            if (threat.kind() != DeflectMath.Kind.PASS) anyThreat = true;
+            Seen s = new Seen(tr.entity, vel, path, threat, null, throwerEye(tr.entity));
+            // the crosshair on it now is as clear as it gets, whatever is in front of the view that would be asked for
+            DeflectMath.Window window = DeflectMath.clearTicks(
+                    DeflectMath.reachWindow(path, eye, reach, threat.lastHitTick()),
+                    t -> t == 0 && underCrosshair(s.entity()) || pickClear(eye, path[t], view(s, t, t), reach));
+            out.add(new Seen(s.entity(), vel, path, threat, window, s.thrower()));
         }
         return out;
     }
@@ -413,14 +493,17 @@ public final class FireballDeflect extends Module {
     private DeflectMath.Threat nearMiss(Track tr, Vec3 vel, Vec3[] path, DeflectMath.Burst block, boolean own) {
         Vec3 eye = mc.player.getEyePosition();
         Vec3 before = tr.vels.isEmpty() ? null : tr.last.subtract(vel);
-        boolean friends = tr.entity.getOwner() instanceof Player p && p != mc.player && TriggerBot.spared(p);
-        if (!DeflectStages.nearMissCounts(own, friends, DeflectMath.leaving(path, before, eye), tr.firstVel, vel)) {
+        if (!DeflectStages.nearMissCounts(own || tr.clicked, tr.friends, DeflectMath.leaving(path, before, eye),
+                tr.firstVel, vel)) {
             return null;
         }
-        double blast = tr.entity instanceof WindCharge ? Math.min(WIND_CHARGE_REACH, dangerRadius.get())
-                : dangerRadius.get();
         return DeflectMath.nearMiss(path, before, mc.player.position(), eye,
-                DeflectMath.firstBurst(path, block, othersInTheWay(path, tr.entity)), blast);
+                DeflectMath.firstBurst(path, block, othersInTheWay(path, tr.entity)), blastReach(tr.entity));
+    }
+
+    /** How far from your feet its blast still pushes you. */
+    private double blastReach(Entity fireball) {
+        return fireball instanceof WindCharge ? Math.min(WIND_CHARGE_REACH, dangerRadius.get()) : dangerRadius.get();
     }
 
     /**
@@ -439,11 +522,11 @@ public final class FireballDeflect extends Module {
     }
 
     /**
-     * Whether the crosshair could pick the fireball there with the view asked for: no block outline, which is what the
-     * game's own pick stops at, lies between the eye and the pick box.
+     * Whether the crosshair could pick the fireball there looking along {@code dir}: no block outline, which is what
+     * the game's own pick stops at, lies between the eye and the pick box.
      */
-    private boolean pickClear(Vec3 eye, Vec3 fireballAt, Vec3 desired, double reach) {
-        Vec3 to = DeflectMath.pickPoint(eye, fireballAt, desired, reach);
+    private boolean pickClear(Vec3 eye, Vec3 fireballAt, Vec3 dir, double reach) {
+        Vec3 to = DeflectMath.pickPoint(eye, fireballAt, dir, reach);
         return mc.level.clip(new ClipContext(eye, to, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, mc.player))
                 .getType() == HitResult.Type.MISS;
     }
@@ -478,13 +561,37 @@ public final class FireballDeflect extends Module {
 
     /**
      * The view that sends the fireball back and keeps the click gate: the deflect line for the forecast tick the
-     * view asked for now is used on, bent towards the pick box the fireball is in now only as far as needed, so a
-     * fireball coming in from the side stays under the crosshair through the reach window.
+     * view asked for now is used on, bent towards the pick box of the tick it has to be under the crosshair on
+     * ({@link DeflectStages#boxTick}).
      */
     private float[] deflectView(Seen s) {
-        int lead = Math.max(0, Math.min(DeflectStages.aimTick(s.window()), s.path().length - 1));
-        Vec3 want = DeflectMath.desiredDirection(s.path()[lead], s.vel(), throwerEye(s.entity()));
-        return DeflectMath.aim(mc.player.getEyePosition(), s.path()[0], want, mc.player.entityInteractionRange());
+        int lineTick = Math.max(0, Math.min(DeflectStages.aimTick(s.window()), s.path().length - 1));
+        return DeflectMath.angles(view(s, lineTick, DeflectStages.boxTick(s.threat().kind(), s.window())));
+    }
+
+    /** The direction to look in, for the line of one forecast tick and the pick box of another. */
+    private Vec3 view(Seen s, int lineTick, int boxTick) {
+        Vec3 want = DeflectMath.desiredDirection(s.path()[lineTick], s.vel(), s.thrower());
+        return DeflectMath.view(s.threat().kind(), mc.player.getEyePosition(), s.path()[boxTick], want,
+                mc.player.entityInteractionRange(), serverPlace(s.path(), s.threat(), boxTick),
+                (from, dir) -> bouncesClear(s.entity(), from, dir));
+    }
+
+    /** Where the server has the fireball when a click on forecast tick {@code tick} lands. */
+    private Vec3 serverPlace(Vec3[] path, DeflectMath.Threat threat, int tick) {
+        int there = Math.min(tick + DeflectStages.leastLead(pingTicks), threat.lastHitTick());
+        return path[Math.max(0, Math.min(there, path.length - 1))];
+    }
+
+    /** Whether the fireball, sent off from there along {@code dir}, does not burst on a block right beside you. */
+    private boolean bouncesClear(Entity fireball, Vec3 from, Vec3 dir) {
+        Vec3 feet = mc.player.position(), start = from.subtract(0, DeflectMath.HALF_SIZE, 0);
+        double near = Math.min(BOUNCE_CLEAR, blastReach(fireball));
+        // past this length it is further off than that whichever way it went
+        Vec3 end = start.add(dir.scale(near + start.distanceTo(feet)));
+        HitResult r = mc.level.clip(new ClipContext(start, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE,
+                fireball));
+        return r.getType() == HitResult.Type.MISS || r.getLocation().distanceTo(feet) > near;
     }
 
     /** The thrower's eyes, when Aim at thrower is on, they are someone else still in the world you see and visible. */

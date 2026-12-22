@@ -187,10 +187,9 @@ class DeflectMathTest {
     void pickPointIsWhereTheViewEntersThePickBox() {
         Vec3 p = DeflectMath.pickPoint(Vec3.ZERO, new Vec3(4, 0, 0), new Vec3(1, 0, 0), 3);
         assertEquals(2.5, p.x, 1e-9);
-        // bent only as far as needed, and still within reach
-        Vec3 bent = DeflectMath.pickPoint(Vec3.ZERO, new Vec3(4, 0, 0), new Vec3(0, 0, 1), 3);
-        assertEquals(1.5, bent.z, 1e-3);
-        assertTrue(bent.length() <= 3 + 1e-6);
+        // a view a hair off the box still gives the nearest point of it
+        Vec3 off = DeflectMath.pickPoint(Vec3.ZERO, new Vec3(4, 0, 0), new Vec3(0, 0, 1), 3);
+        assertEquals(2.5, off.x, 1e-9);
         // with the eye inside the box nothing can be in between
         assertEquals(Vec3.ZERO, DeflectMath.pickPoint(Vec3.ZERO, new Vec3(1, 0, 0), new Vec3(0, 0, 1), 3));
     }
@@ -285,11 +284,53 @@ class DeflectMathTest {
     }
 
     @Test
-    void mustHitNowOnLastTick() {
-        DeflectMath.Window w = new DeflectMath.Window(2, 5);
-        assertFalse(DeflectMath.mustHitNow(w, 4));
-        assertTrue(DeflectMath.mustHitNow(w, 5));
-        assertTrue(DeflectMath.mustHitNow(w, 6));
+    void yourOwnSidesHitIsTheGamesOwnTest() {
+        Vec3 step = new Vec3(0, 0, -1);
+        for (double aside : new double[]{0, 0.5, 0.59}) {
+            Vec3[] path = line(new Vec3(aside, 1.5, 10), step, 15);
+            DeflectMath.Threat t = DeflectMath.directExact(path, YOU, null);
+            assertNotNull(t, "aside " + aside);
+            assertEquals(DeflectMath.Kind.DIRECT, t.kind());
+            assertEquals(10, t.impactTick()); // the box grown by 0.3 starts at z 0.6
+        }
+        // past the shoulder: the game misses you there, though the wider test for an opponent's counts it
+        for (double aside : new double[]{0.65, 0.8, 1.09}) {
+            Vec3[] path = line(new Vec3(aside, 1.5, 10), step, 15);
+            assertNull(DeflectMath.directExact(path, YOU, null), "aside " + aside);
+            assertNotNull(DeflectMath.direct(path, YOU, null), "aside " + aside);
+        }
+        assertNull(DeflectMath.directExact(line(new Vec3(0, 1.5, 10), step, 15), YOU,
+                new DeflectMath.Burst(5, new Vec3(0, 1, 5.5))));
+    }
+
+    @Test
+    void aNearMissIsAimedAtInsideItsBox() {
+        // 2.1 beside you: the edge of the box at the edge of reach is 11.5 degrees off, and 11.1 was a miss in game
+        Vec3 box = new Vec3(-2.1, 1.62, 3.6), ahead = new Vec3(0, 0, 1);
+        Vec3 edge = DeflectMath.view(DeflectMath.Kind.DIRECT, EYE, box, ahead, 3, box, (from, dir) -> true);
+        Vec3 inside = DeflectMath.view(DeflectMath.Kind.BLAST, EYE, box, ahead, 3, box, (from, dir) -> true);
+        assertEquals(11.54, DeflectMath.angles(edge)[0], 0.1);
+        assertTrue(DeflectMath.angles(inside)[0] > 15);
+        assertTrue(DeflectMath.picks(EYE, inside, box, 3));
+        // only the very edge in reach: still on it
+        Vec3 far = new Vec3(-2.1, 1.62, 4.4);
+        assertTrue(enters(EYE, DeflectMath.view(DeflectMath.Kind.BLAST, EYE, far, ahead, 3, far, (f, d) -> true), far,
+                3.001));
+    }
+
+    @Test
+    void aViewThatBurstsItBesideYouIsRaised() {
+        Vec3 box = new Vec3(0, 1.2, 3);
+        Vec3 down = new Vec3(0, -0.3, 1).normalize();
+        Vec3 kept = DeflectMath.view(DeflectMath.Kind.BLAST, EYE, box, down, 3, box, (from, dir) -> true);
+        assertEquals(down.y, kept.y, 1e-9);
+        // the ground is hit by anything looking down: just as far up as it takes, still on the fireball
+        Vec3 up = DeflectMath.view(DeflectMath.Kind.BLAST, EYE, box, down, 3, box, (from, dir) -> dir.y >= 0);
+        assertTrue(up.y >= 0 && up.y < 0.06, "y " + up.y);
+        assertTrue(DeflectMath.picks(EYE, up, box, 3));
+        // nothing on the box helps: any hit is better than none
+        Vec3 none = DeflectMath.view(DeflectMath.Kind.BLAST, EYE, box, down, 3, box, (from, dir) -> false);
+        assertEquals(down.y, none.y, 1e-9);
     }
 
     @Test

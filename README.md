@@ -1216,26 +1216,34 @@ entity within **Danger radius** of your feet, or fly past you within reach: the 
 from the fireball towards whoever threw it (a hit sends the fireball along the hitter's look), and the attack key is
 clicked once the fireball is in reach (the vanilla entity interaction range, 3 blocks) under the crosshair and the view
 the server applies the hit with (the one sent at the end of the previous tick) is **On-line tolerance** close to that
-line. The camera is only taken when the turn has to start, and never for a fireball that can't be clicked: one that
-stays out of reach (a blast 5 or more blocks in front of you), or one behind a wall all the while. A screen,
-Block Clutch, Freecam or another module's hands drop the turn; the camera goes back afterwards (**Return view**; moving
-the mouse cancels it).
+line. The server is a tick to three ahead of the fireball you see, plus your ping, so the click does not wait for the
+line when it would come too late: a direct hit waits as long as a click may still land, a near miss is clicked off the
+line as soon as it is in reach. The camera is only taken when the turn has to start, and never for a fireball that can't
+be clicked: one that stays out of reach (a blast 5 or more blocks in front of you), one behind a wall all the while, or
+a near miss the turn would be too late for. A view that would burst the fireball on a block within 3 blocks of you is
+raised a little if it can be. A screen, Block Clutch, Freecam or another module's hands drop the turn; the camera goes
+back afterwards (**Return view**; moving the mouse cancels it).
 
 - **Trigger.** **Near misses** (on; off: only direct hits), **Danger radius** (6 blocks) and **Max lookahead** (30
   ticks). Danger radius is how far a blast pushes, measured from your feet: twice the explosion power, so 6 for
   BedWars1058's fireballs and 2 for a ghast's. The client can't see a fireball's power, so set it for your server; a
   config still on the old default of 3 loads as 6 once.
-- **Which first.** With several at once: a direct hit, then the nearest blast, then one that flies past.
+- **Which first.** With several at once: a direct hit, then the nearest blast, then one that flies past. A
+  direct hit also takes over at once from a near miss that has just been clicked.
 - **Your side.** Your own fireballs are left alone until someone sends them back at you. Near misses thrown by a
   teammate or by one of Trigger Bot's **Friends** are left alone too, unless an opponent has hit them back; a direct hit
-  is met whoever threw it.
+  is met whoever threw it. For your side only a real hit counts as one (0.6 blocks to the side, as the game has it),
+  for everyone else anything within 1.1 blocks. A thrower your game never saw, as they were too far away when the
+  fireball appeared, counts as an opponent.
+- **With ping** near misses are the first to go: a fast fireball that bursts near you is in reach for only 2 to 3 ticks.
+  When your ping leaves no time to turn and hit it, it is left alone, unless your crosshair is on it already.
 - **Wind charges** count too. A player's wind charge pushes 2.4 blocks at most, so its burst counts only that near.
 - **Hit.** **Aim at thrower** (on; off: back the way it came) and **On-line tolerance** (8°).
 - **Camera.** **Turn speed** (600–900 °/s by default).
 
 **Rig results** (Paper 1.21.11, Grim 2.3.75 and NoCheatPlus; the Tester on real input through a lag proxy; fireballs
 summoned 12 blocks away with `Motion 1.0` = BedWars-like and `Motion 0.1` = ghast-like). Measured before **Near
-misses** was added, which has not been tried in game yet:
+misses** and its earlier clicks were added; those have not been tried in game yet:
 - Fireballs that miss, 20 of 20: no camera turn (0.0°). Your own fire charge at your feet, 5 of 5: no turn, not hit.
 - At about 190 ms ping (20 trials each): BedWars-like 12 blocks 0/20, ghast-like 12 blocks 0/20, BedWars-like 2.5
   blocks 1/20. The camera turned (0.6–0.9°) and went back every time. 6-block ghast-like 3/3 and 2.5-block ghast-like

@@ -146,7 +146,9 @@ vertical, no shooter motion).
   towards the thrower (its owner) if known and visible, else back the way it came, else up and away.
 - Near misses count too (owner's call after 0.9.64: the blast's knockback is harmful without a direct hit): one that
   bursts on a block or entity within the blast reach of your feet (2 x explosion power), or flies past within reach.
-  A direct hit goes first, then the nearer blast, then a pass-by. Near misses of your own side are left alone.
+  A direct hit goes first, then the nearer blast, then a pass-by. Near misses of your own side are left alone. As the
+  server is 1 to 3 ticks (plus the ping) ahead of what the client shows, a near miss is hit off the line rather than
+  too late, and the camera is not taken when the turn could not finish in time.
 - Does not act for fireballs that never come into reach or stay behind a wall, while a screen is open, or while another
   module holds the hands for something more urgent (Block Clutch, Anti Void). Gives the camera back afterwards (as other
   modules do).
