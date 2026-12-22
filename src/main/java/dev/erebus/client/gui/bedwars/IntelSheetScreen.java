@@ -30,6 +30,7 @@ import static dev.erebus.client.gui.bedwars.IntelGraphics.swordText;
 import static dev.erebus.client.gui.bedwars.IntelGraphics.team;
 
 import com.mojang.blaze3d.platform.cursor.CursorTypes;
+import dev.erebus.client.Erebus;
 import dev.erebus.client.gui.Ui;
 import dev.erebus.client.gui.UiScreen;
 import dev.erebus.client.gui.widget.ScrollPanel;
@@ -62,7 +63,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
@@ -77,8 +80,9 @@ import org.lwjgl.glfw.GLFW;
  * of the map carries the live event feed. Clicking a player on the map or in the roster shows everything observed of
  * them: gear, held items, purchases, pickups, kills and where they were last seen; the dossier can expand to a
  * full-screen view with every known habit and the entire known inventory. Clicking a bed on the map or a team's bed
- * badge in the roster shows its full measured defence layer by layer. The board closes on I, on Esc after any open
- * detail closes, and by itself when Fireball Deflect or Anti Void needs the camera or the collector is turned off.
+ * badge in the roster shows its full measured defence layer by layer. The board closes on the key that opens it (I
+ * unless rebound), on Esc after any open detail closes, and by itself when Fireball Deflect or Anti Void needs the
+ * camera or the collector is turned off.
  */
 public final class IntelSheetScreen extends UiScreen {
     private static final int HEADER = 42;
@@ -323,8 +327,8 @@ public final class IntelSheetScreen extends UiScreen {
         ui.rect(0, y, width, FOOTER, 0xF2070B12);
         ui.g.fill(0, y, width, y + 1, BORDER_SOFT);
         String hints = dossierExpanded && selectedPlayer != null
-                ? "Esc back  ·  I close board  ·  Scroll for full player data"
-                : "I / Esc close  ·  Drag pan  ·  Scroll zoom  ·  Click a team, player or bed  ·  "
+                ? "Esc back  ·  " + sheetKeyName() + " close board  ·  Scroll for full player data"
+                : sheetKeyName() + " / Esc close  ·  Drag pan  ·  Scroll zoom  ·  Click a team, player or bed  ·  "
                 + "F fit  ·  + / - zoom";
         ui.text(ui.ellipsize(hints, width - 20), 10, y + 6, MUTED);
     }
@@ -1581,6 +1585,11 @@ public final class IntelSheetScreen extends UiScreen {
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        // the sheet's key can be a mouse button; the left one stays the board's own
+        if (event.button() != 0 && Erebus.sheetKey() != null && Erebus.sheetKey().matchesMouse(event)) {
+            close();
+            return true;
+        }
         double mx = toLocalX(event.x()), my = toLocalY(event.y());
         int ix = (int) Math.floor(mx), iy = (int) Math.floor(my);
         if (event.button() == 0 && dossierExpanded && inside(ix, iy, expandedRect)) {
@@ -1654,12 +1663,25 @@ public final class IntelSheetScreen extends UiScreen {
         return super.mouseScrolled(x, y, scrollX, scrollY);
     }
 
+    /** The key that opened the sheet closes it, whatever it is bound to. */
     @Override
-    protected boolean onKey(int key, int modifiers) {
-        if (key == GLFW.GLFW_KEY_I) {
+    public boolean keyPressed(KeyEvent event) {
+        KeyMapping sheetKey = Erebus.sheetKey();
+        if (sheetKey != null && sheetKey.matches(event)) {
             close();
             return true;
         }
+        return super.keyPressed(event);
+    }
+
+    /** What the sheet's key is called, for the hints. */
+    private static String sheetKeyName() {
+        KeyMapping sheetKey = Erebus.sheetKey();
+        return sheetKey == null ? "I" : sheetKey.getTranslatedKeyMessage().getString();
+    }
+
+    @Override
+    protected boolean onKey(int key, int modifiers) {
         if (key == GLFW.GLFW_KEY_ESCAPE) {
             if (dossierExpanded) {
                 dossierExpanded = false;
@@ -1691,7 +1713,7 @@ public final class IntelSheetScreen extends UiScreen {
         if (minecraft != null) minecraft.setScreen(null);
     }
 
-    /** The header's close button; the screen also closes on I and Esc. */
+    /** The header's close button; the screen also closes on its own key and Esc. */
     private final class CloseButton extends Widget {
         CloseButton(int x, int y, int w, int h) {
             bounds(x, y, w, h);
@@ -1704,7 +1726,7 @@ public final class IntelSheetScreen extends UiScreen {
             panel(ui, x, y, width, height, 6, hot ? alpha(TEXT, 0x20) : 0x14FFFFFF,
                     hot ? alpha(ACCENT, 0xA0) : BORDER);
             ui.icon(Icon.CLOSE, x + width / 2f - 4, y + height / 2f - 4, 8, hot ? TEXT : MUTED);
-            if (hot) ui.tooltip("close-board", "Close (I / Esc)");
+            if (hot) ui.tooltip("close-board", "Close (" + sheetKeyName() + " / Esc)");
         }
 
         @Override

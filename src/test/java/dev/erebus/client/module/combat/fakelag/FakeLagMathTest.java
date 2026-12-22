@@ -125,4 +125,12 @@ class FakeLagMathTest {
         assertEquals(0, FakeLagMath.msToNanos(Double.NaN));
         assertEquals(1_000_000_000L, FakeLagMath.msToNanos(5000));
     }
+
+    @Test
+    void anAttackReleasesTheQueueForAnyoneYouFight() {
+        assertTrue(FakeLagMath.attackReleases(true, false, false));   // visible or not, a monster or not
+        assertFalse(FakeLagMath.attackReleases(false, false, false)); // a crystal, an item frame, someone dead
+        assertFalse(FakeLagMath.attackReleases(true, true, false));   // an armour stand
+        assertFalse(FakeLagMath.attackReleases(true, false, true));   // a teammate, a Friend, someone in creative
+    }
 }

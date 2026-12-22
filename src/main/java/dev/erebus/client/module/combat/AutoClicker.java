@@ -29,20 +29,20 @@ import java.util.function.Supplier;
  * <p>No two rhythm gaps are closer than one click at the high end of the CPS range, and clicks land on game ticks, so
  * the rate stays at or below that end. A click goes out even when no opponent is in reach, so the clicker is already
  * running when someone enters range; it only holds back while the crosshair is on a block inside reach, because the
- * key you hold already breaks that block. A swing at nothing can spend the weapon's charge and start the game's
- * 10-tick pause, which the finger lift below clears. Trigger Bot is the other half: while it has someone in its
- * sights, the clicker stands down (with Pause for Trigger Bot on), so the charged hit it is waiting for isn't cut
- * short by a spam click.
+ * key you hold already breaks that block, and for someone just about to arrive (Preemptive, below). A swing at nothing
+ * can spend the weapon's charge and start the game's 10-tick pause, which the finger lift below clears. Trigger Bot is
+ * the other half: while it has someone in its sights, the clicker stands down (with Pause for Trigger Bot on), so the
+ * charged hit it is waiting for isn't cut short by a spam click.
  *
  * <p>With Preemptive on it also watches opponents closing on the crosshair. When one is about to enter reach, a click
- * is held for them, so it goes out on the first tick they are in reach that the game can attack, whatever the rhythm
- * and the set speed say. That is the first hit of the fight, instead of one click gap after they arrive. The module
- * list shows {@code armed} with the time to their entry.
+ * is held for them and nothing is swung at the air meanwhile, so it goes out on the first tick they are in reach that
+ * the game can attack, whatever the rhythm and the set speed say. That is the first hit of the fight, instead of one
+ * click gap after they arrive. The module list shows {@code armed} with the time to their entry.
  *
  * <p>If the game's attack lockout is already on (from your own swing at nothing, or a menu that was open with the
  * button held), it lets go of the attack key for one tick, the way a finger does between clicks, so the game clears
- * the lockout and the next click is not thrown away. A lockout still on when the crosshair reaches a block is cleared
- * once before breaking starts, so the held key does not wait it out; a break already running is never interrupted.
+ * the lockout and the next click is not thrown away. A lockout still on when the crosshair is on a block is cleared
+ * first too, so the held key does not wait it out.
  *
  * <p>On the client's legacy side (see {@link LegacyMode}) it clicks for a server that fights the 1.8 way: the attack
  * cooldown the client shows locally doesn't exist there, so every click counts as a full hit and the modules that
@@ -115,8 +115,8 @@ public final class AutoClicker extends Module {
                 phaseEvery.get(), phaseLength.get(), phaseAmount.get() / 100.0, fastChance.get() / 100.0);
         rhythm = new ClickRhythm(knobs, realistic::get, realisticConfig);
         group("Preemptive");
-        preemptive = add(new BoolSetting("Preemptive", "Start on an opponent before they enter reach, so the first "
-                + "click goes out as soon as the game can click on them.", true));
+        preemptive = add(new BoolSetting("Preemptive", "Start on an opponent before they enter reach: the click is "
+                + "kept for them instead of swung at the air, and goes out as soon as they can be hit.", true));
         lookAhead = add(new NumberSetting("Look ahead", "How long before an opponent enters reach to prepare the click.",
                 300, 0, 1000, 10).unit(" ms").visibleWhen(preemptive::get));
         group("Trigger Bot");
@@ -167,26 +167,26 @@ public final class AutoClicker extends Module {
         }
         if (!ready()) return;
         long now = System.nanoTime();
-        HitResult hit = look();
-        boolean block = hit instanceof BlockHitResult b && b.getType() == HitResult.Type.BLOCK;
-        boolean breaking = mc.gameMode != null && mc.gameMode.isDestroying();
-        ClickerMath.Action action = ClickerMath.action(block, rhythm.locked(), breaking);
-        if (action == ClickerMath.Action.PAUSE) {
-            stop(block ? "block in reach" : null);
-            return;
-        }
-        if (action == ClickerMath.Action.LIFT) {
+        ClickerMath.Aim aim = aim();
+        if (aim == ClickerMath.Aim.NOTHING) watchForEntry(); // be ready for someone about to enter reach
+        ClickerMath.Action action = ClickerMath.action(aim, rhythm.locked(), armed != null);
+        if (aim == ClickerMath.Aim.BLOCK) stop("block in reach");
+        switch (action) {
+            case PAUSE -> {
+            }
             // clear a pending post-miss lockout; a block starts breaking on the next tick once the key is down again
-            if (block) stop("block in reach");
-            else if (!(hit instanceof EntityHitResult)) watchForEntry();
-            rhythm.lift();
-            return;
+            case LIFT -> rhythm.lift();
+            case HOLD -> { // the click waits for them; your own press still counts as one
+                if (press) rhythm.pressed(now);
+                else rhythm.hold(now);
+            }
+            case CLICK -> {
+                boolean onEntity = aim == ClickerMath.Aim.ENTITY;
+                boolean loaded = onEntity && armed != null; // a click has waited for them since they were out of reach
+                if (onEntity) armed = null;
+                clickIfDue(now, press, loaded, onEntity);
+            }
         }
-        boolean onEntity = hit instanceof EntityHitResult;
-        if (!onEntity) watchForEntry(); // still click at air, but be ready for someone about to enter reach
-        boolean loaded = onEntity && armed != null; // a click has been waiting for them since they were out of reach
-        if (onEntity) armed = null;
-        clickIfDue(now, press, loaded);
     }
 
     /**
@@ -200,12 +200,12 @@ public final class AutoClicker extends Module {
      * them, not for a gap, and waiting past their first reachable tick is how the first hit of a fight is lost. Clicks
      * land on ticks, so the fastest it can ever go is one attack a tick (20 CPS), and the rhythm carries on from it.
      */
-    private void clickIfDue(long now, boolean press, boolean loaded) {
+    private void clickIfDue(long now, boolean press, boolean loaded, boolean onEntity) {
         if (press) { // the press itself was a click: the next one comes one gap later
             rhythm.pressed(now);
             return;
         }
-        if (rhythm.due(now, loaded)) click(now);
+        if (rhythm.due(now, loaded)) click(now, onEntity);
     }
 
     /** Whether the hands and the view are free for a click right now. */
@@ -227,8 +227,10 @@ public final class AutoClicker extends Module {
     /**
      * Watches the opponents closing on the crosshair. One who is about to arrive gets a click held for them, so it goes
      * out on the first tick they are in reach that the game can click on them, whatever the rhythm and the set speed
-     * say. No click goes out here, and no time is written down: the click is not on a clock at all. Anyone still
-     * farther out than Look ahead is only named, so the module list shows what is being watched before it is armed.
+     * say. Until then none goes at the air: it would lock attacks for the next tick, which may be the one they arrive
+     * on, and reset the weapon's charge. No click goes out here, and no time is written down: the click is not on a
+     * clock at all. Anyone still farther out than Look ahead is only named, so the module list shows what is being
+     * watched before it is armed.
      */
     private void watchForEntry() {
         Approach a = preemptive.get() ? approach() : null;
@@ -281,9 +283,12 @@ public final class AutoClicker extends Module {
     }
 
     /** What the game's crosshair raycast hits this tick: a block in reach, an entity in reach, or nothing. */
-    private HitResult look() {
+    private ClickerMath.Aim aim() {
         Entity camera = mc.getCameraEntity();
-        return camera == null ? null : mc.player.raycastHitResult(1f, camera);
+        HitResult hit = camera == null ? null : mc.player.raycastHitResult(1f, camera);
+        if (hit instanceof EntityHitResult) return ClickerMath.Aim.ENTITY;
+        return hit instanceof BlockHitResult && hit.getType() == HitResult.Type.BLOCK
+                ? ClickerMath.Aim.BLOCK : ClickerMath.Aim.NOTHING;
     }
 
     /** Not clicking right now (with the reason shown in the module list, or null): the next hold starts fresh. */
@@ -294,9 +299,11 @@ public final class AutoClicker extends Module {
     }
 
     /** Sends one click and schedules the next. */
-    private void click(long now) {
-        // Block Hit's chance is rolled for this click before the attack goes out, so its block is already up
-        BlockHit.beforeAttackClick();
+    private void click(long now, boolean onEntity) {
+        // Block Hit's chance is rolled for this click before the attack goes out, so its block is already up. Only for
+        // a click that can hit someone: on the 1.8 side a block for every swing at air would slow your approach, and
+        // the game would drop the first real click, made while the sword is still in use.
+        if (onEntity) BlockHit.beforeAttackClick();
         if (!InputSim.click(mc.options.keyAttack)) {
             stop("bind attack");
             return;

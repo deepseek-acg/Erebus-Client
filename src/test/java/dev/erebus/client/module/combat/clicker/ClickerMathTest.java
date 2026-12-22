@@ -1,6 +1,7 @@
 package dev.erebus.client.module.combat.clicker;
 
 import dev.erebus.client.module.combat.clicker.ClickerMath.Action;
+import dev.erebus.client.module.combat.clicker.ClickerMath.Aim;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -61,16 +62,63 @@ class ClickerMathTest {
 
     @Test
     void clicksAnywhereExceptOnABlockInReach() {
-        assertEquals(Action.CLICK, ClickerMath.action(false, false, false)); // air, an entity, or a block past reach
-        assertEquals(Action.PAUSE, ClickerMath.action(true, false, false)); // block in reach: the held key breaks it
+        assertEquals(Action.CLICK, ClickerMath.action(Aim.NOTHING, false, false)); // air, or a block past reach
+        assertEquals(Action.CLICK, ClickerMath.action(Aim.ENTITY, false, false));
+        assertEquals(Action.PAUSE, ClickerMath.action(Aim.BLOCK, false, false));   // the held key breaks it
     }
 
     @Test
-    void clearsAPostMissLockoutWithoutStoppingABlockBreak() {
-        assertEquals(Action.LIFT, ClickerMath.action(false, true, false)); // air: clear it for the next click
-        assertEquals(Action.LIFT, ClickerMath.action(true, true, false));  // block entry: clear it once, then break
-        assertEquals(Action.PAUSE, ClickerMath.action(true, false, true)); // a break already running: leave it alone
-        assertEquals(Action.PAUSE, ClickerMath.action(true, true, true));  // even with a lockout pending
+    void clearsAPostMissLockoutBeforeAnythingElse() {
+        assertEquals(Action.LIFT, ClickerMath.action(Aim.NOTHING, true, false)); // clear it for the next click
+        assertEquals(Action.LIFT, ClickerMath.action(Aim.NOTHING, true, true));  // also while a click is held
+        assertEquals(Action.LIFT, ClickerMath.action(Aim.ENTITY, true, true));
+        // a block: clear it once, then break. A break the game still has going gets nowhere while the lockout is on
+        // (a menu opened mid-break left it on until the key was let go of)
+        assertEquals(Action.LIFT, ClickerMath.action(Aim.BLOCK, true, false));
+    }
+
+    @Test
+    void aClickHeldForSomeoneArrivingIsNotSpentOnAir() {
+        assertEquals(Action.HOLD, ClickerMath.action(Aim.NOTHING, false, true));
+        assertEquals(Action.CLICK, ClickerMath.action(Aim.ENTITY, false, true)); // they arrived: out it goes
+        assertEquals(Action.PAUSE, ClickerMath.action(Aim.BLOCK, false, true));  // a block is still the held key's
+    }
+
+    /**
+     * Plays an approach tick by tick with the game's own rules (a swing at air locks attacks for 10 ticks, a key let
+     * go of clears that) for every moment the rhythm can be in: the hit goes out on the first tick in reach.
+     */
+    @Test
+    void theFirstTickInReachIsHitWhateverTheRhythmWasDoing() {
+        long tick = 50_000_000L;
+        int entry = 30;
+        int armedFor = 6; // the default Look ahead, 300 ms
+        for (int cps = 1; cps <= 20; cps++) {
+            long gap = 1_000_000_000L / cps;
+            for (int phase = 0; phase < 20; phase++) {
+                int missTime = 0;
+                long due = 1 + phase * tick / 2;
+                long lastClick = 0;
+                int hit = -1;
+                for (int t = 0; t <= entry + 2 && hit < 0; t++) {
+                    long now = 1 + t * tick;
+                    Aim aim = t >= entry ? Aim.ENTITY : Aim.NOTHING;
+                    boolean armed = t >= entry - armedFor;
+                    Action action = ClickerMath.action(aim, missTime > 0, armed);
+                    if (action == Action.LIFT) missTime = 0;
+                    boolean loaded = armed && aim == Aim.ENTITY;
+                    if (action == Action.CLICK
+                            && ClickerMath.dueNow(loaded, due, now, ClickerMath.earliest(lastClick, now, cps))) {
+                        if (aim == Aim.ENTITY) hit = t;
+                        else missTime = 10;
+                        lastClick = now;
+                        due = now + gap;
+                    }
+                    if (missTime > 0) missTime--;
+                }
+                assertEquals(entry, hit, cps + " CPS, phase " + phase);
+            }
+        }
     }
 
     @Test
@@ -92,5 +140,13 @@ class ClickerMathTest {
         assertTrue(ClickerMath.dueNow(false, 1_100_000_000L, 1_100_000_000L, 900_000_000L));
         assertTrue(ClickerMath.dueNow(false, 950_000_000L, now, 990_000_000L));
         assertFalse(ClickerMath.dueNow(false, 950_000_000L, now, 1_050_000_000L));
+    }
+
+    @Test
+    void aClickHeldBackIsNotMadeUpForLater() {
+        long now = 1_000_000_000L;
+        assertEquals(now, ClickerMath.heldBack(800_000_000L, now)); // overdue: due now, no backlog
+        assertEquals(1_040_000_000L, ClickerMath.heldBack(1_040_000_000L, now)); // still to come: as it was
+        assertEquals(0, ClickerMath.heldBack(0, now)); // no rhythm yet: still none
     }
 }

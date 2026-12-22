@@ -29,25 +29,43 @@ public final class ClickerMath {
         return gap / closing;
     }
 
+    /** What the crosshair is on, inside reach. */
+    public enum Aim {
+        /** Air, or a block or an entity past reach. */
+        NOTHING,
+        BLOCK,
+        ENTITY
+    }
+
     /** What Auto Clicker should do with the attack key before timing a click. */
     public enum Action {
         /** Not on a block in reach and no lockout: run the rhythm and click when due. */
         CLICK,
-        /** Leave the held key to break a block in reach, or let a running break finish. */
+        /** Leave the held key to break a block in reach. */
         PAUSE,
         /** Let go of the key for one tick so the game clears its post-miss lockout. */
-        LIFT
+        LIFT,
+        /** Nobody in reach yet, but someone is about to be: keep the click for them instead of swinging at air. */
+        HOLD
     }
 
     /**
-     * What Auto Clicker should do with the attack key this tick. A block inside reach pauses its clicks, but a pending
-     * post-miss lockout is cleared once before a break starts, so the held key starts breaking on the next tick instead
-     * of waiting the lockout out. A break already running is never interrupted.
+     * What Auto Clicker should do with the attack key this tick. A pending post-miss lockout goes first: the game
+     * neither attacks nor breaks while it is on, so it is cleared even with a break begun. Then a block inside reach
+     * pauses the clicks, because the held key breaks it, and a click {@code armed} for someone about to arrive is not
+     * spent on air: that swing would lock attacks on the very tick they come into reach.
+     *
+     * <p>Whether the game still has a break going is not asked. It says so for one tick too long (the break ends in the
+     * game's own input step, after this), so a click waiting for that went out a tick late when the crosshair went from
+     * a block to an opponent.
      */
-    public static Action action(boolean blockInReach, boolean locked, boolean breakingBlock) {
-        if (breakingBlock) return Action.PAUSE;
+    public static Action action(Aim aim, boolean locked, boolean armed) {
         if (locked) return Action.LIFT;
-        return blockInReach ? Action.PAUSE : Action.CLICK;
+        return switch (aim) {
+            case BLOCK -> Action.PAUSE;
+            case ENTITY -> Action.CLICK;
+            case NOTHING -> armed ? Action.HOLD : Action.CLICK;
+        };
     }
 
     /** The earliest another rhythm click may go out: one click at {@code fastestCps} after the last one, never sooner. */
@@ -55,6 +73,14 @@ public final class ClickerMath {
         if (lastClick == 0) return now;
         long gap = (long) (1000.0 / Math.max(1, fastestCps) * 1_000_000L);
         return Math.max(now, lastClick + gap);
+    }
+
+    /**
+     * When the next rhythm click is due after a tick on which clicks were held back: one that came due meanwhile is
+     * due now, so it isn't made up for with faster clicks afterwards. 0 (no rhythm yet) stays 0.
+     */
+    public static long heldBack(long due, long now) {
+        return due == 0 ? 0 : Math.max(due, now);
     }
 
     /**
