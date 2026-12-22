@@ -462,14 +462,14 @@ public final class DashboardScreen extends UiScreen {
 
     public int moduleCount() {
         int n = 0;
-        for (Module m : Erebus.modules().all()) if (!legacy || ModuleManager.onLegacySide(m)) n++;
+        for (Module m : Erebus.modules().all()) if (ModuleManager.onSide(m, legacy)) n++;
         return n;
     }
 
     public int enabledCount() {
         int n = 0;
         for (Module m : Erebus.modules().all()) {
-            if (m.isEnabled() && (!legacy || ModuleManager.onLegacySide(m))) n++;
+            if (m.isEnabled() && ModuleManager.onSide(m, legacy)) n++;
         }
         return n;
     }

@@ -11,12 +11,9 @@ import dev.erebus.client.module.render.Freecam;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.NumberSetting;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
-import net.minecraft.world.phys.Vec3;
 
 import java.util.Locale;
 import java.util.function.Supplier;
@@ -59,11 +56,6 @@ import java.util.function.Supplier;
  * same CPS settings; Realistic mode is Auto Clicker's only. This module adds the hold, the block check and Preemptive.
  */
 public final class AutoClicker extends Module {
-    /** The farthest outside reach an opponent closing on the crosshair is looked at, in blocks. */
-    private static final double MAX_REACH_OUT = 6;
-    /** The longest anyone is watched for before they arrive: 2 s (40 ticks). A slower approach isn't "about to" arrive. */
-    private static final double WATCH_TICKS = 40;
-
     private final ClickRhythm.Knobs knobs = new ClickRhythm.Knobs(() -> true);
     /** The click rhythm Silent Aura's CPS mode shares. */
     private final ClickRhythm rhythm;
@@ -80,10 +72,6 @@ public final class AutoClicker extends Module {
     private boolean held = true;
     /** The opponent a click is already being held for: still out of reach, but closing on the crosshair. */
     private Approach armed;
-
-    /** Someone predicted to come into reach, and the ticks until they do (for the module list). */
-    private record Approach(String name, double ticks) {
-    }
 
     public AutoClicker() {
         super("Auto Clicker", "Clicks attack for you while you hold left click, even with no target in reach. Click "
@@ -121,6 +109,11 @@ public final class AutoClicker extends Module {
                 300, 0, 1000, 10).unit(" ms").visibleWhen(preemptive::get));
         group("Trigger Bot");
         pauseForTrigger = add(new BoolSetting("Pause for Trigger Bot", "Stop clicking while Trigger Bot has a target.", true));
+    }
+
+    @Override
+    public String modernOnly() {
+        return "Clicker does this on the 1.8 side.";
     }
 
     @Override
@@ -233,7 +226,7 @@ public final class AutoClicker extends Module {
      * watched before it is armed.
      */
     private void watchForEntry() {
-        Approach a = preemptive.get() ? approach() : null;
+        Approach a = preemptive.get() ? Approach.soonest() : null;
         if (a == null) {
             armed = null;
             why = null;
@@ -246,32 +239,6 @@ public final class AutoClicker extends Module {
         }
         armed = a;
         why = null;
-    }
-
-    /**
-     * The opponent who will come into reach soonest while you look at them, or null. Only someone actually closing the
-     * gap counts (a strafe or a retreat never arrives), and only someone the crosshair is already on the line of, so the
-     * click it is held for is one that lands (see {@link ClickerMath#arrival}).
-     */
-    private Approach approach() {
-        double reach = mc.player.entityInteractionRange();
-        Vec3 eye = mc.player.getEyePosition(1f);
-        Vec3 view = mc.player.getViewVector(1f);
-        // movement over the last tick, for both of us: a remote player's deltaMovement is not what it moves by (the
-        // client moves them with its own position packets), while x - xo is exactly the step everyone took
-        Vec3 ours = new Vec3(mc.player.getX() - mc.player.xo, mc.player.getY() - mc.player.yo,
-                mc.player.getZ() - mc.player.zo);
-        AABB around = mc.player.getBoundingBox().inflate(reach + MAX_REACH_OUT + 1);
-        Approach best = null;
-        for (LivingEntity le : mc.level.getEntitiesOfClass(LivingEntity.class, around,
-                e -> e != mc.player && e.isAlive() && !e.isRemoved() && !e.isSpectator())) {
-            Vec3 rel = new Vec3(le.getX() - le.xo, le.getY() - le.yo, le.getZ() - le.zo).subtract(ours);
-            AABB pick = le.getBoundingBox().inflate(le.getPickRadius());
-            double ticks = ClickerMath.arrival(pick, eye, view, reach, MAX_REACH_OUT, rel);
-            if (!(ticks <= WATCH_TICKS)) continue; // not closing, not under the crosshair, or too slow to count
-            if (best == null || ticks < best.ticks()) best = new Approach(le.getName().getString(), ticks);
-        }
-        return best;
     }
 
     /** What the game's crosshair raycast hits this tick: a block in reach, an entity in reach, or nothing. */

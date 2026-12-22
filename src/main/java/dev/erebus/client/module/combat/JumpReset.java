@@ -73,6 +73,11 @@ public final class JumpReset extends Module {
     }
 
     @Override
+    public String modernOnly() {
+        return "Knockback does this on the 1.8 side.";
+    }
+
+    @Override
     protected void onEnable() {
         dueIn = -1;
         pressed = false;

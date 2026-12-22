@@ -1,6 +1,7 @@
 package dev.erebus.client.module.combat;
 
 import dev.erebus.client.Erebus;
+import dev.erebus.client.LegacyMode;
 import dev.erebus.client.input.Crosshair;
 import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.MouseSim;
@@ -146,8 +147,9 @@ public final class AimLock extends Module {
         if (withTrigger.get()) {
             var modules = Erebus.modules();
             TriggerBot bot = modules == null ? null : modules.get(TriggerBot.class);
-            if (bot == null || !bot.isEnabled()) {
-                why = "trigger bot off";
+            boolean legacy = LegacyMode.active(); // Clicker is the one that clicks there
+            if (legacy ? !LegacyClicker.on() : bot == null || !bot.isEnabled()) {
+                why = legacy ? "clicker off" : "trigger bot off";
                 return false;
             }
         }

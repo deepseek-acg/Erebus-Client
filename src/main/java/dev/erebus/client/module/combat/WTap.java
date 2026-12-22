@@ -137,6 +137,11 @@ public final class WTap extends Module {
     }
 
     @Override
+    public String modernOnly() {
+        return "Combo does this on the 1.8 side.";
+    }
+
+    @Override
     protected void onEnable() {
         reset();
     }

@@ -34,6 +34,22 @@ public final class LegacyCombat {
         return !SelectMath.stillHurt(hurtTime, SelectMath.allowance(0, pingTicks, true)) || crit && !ownCrit;
     }
 
+    /** How long a hurt window lasts, in ticks: a hit no stronger than the one that opened it does nothing meanwhile. */
+    public static final int WINDOW = 10;
+
+    /**
+     * Ticks until a click sent now would count against someone in a window you opened, from the hurt time you see: that
+     * is late by the way here, and the click arrives late by the way there, so a round trip comes off it.
+     */
+    public static int ticksToOpen(int hurtTime, int pingTicks) {
+        return Math.max(0, hurtTime - pingTicks);
+    }
+
+    /** The same while the answer to your hit is still on its way: counted from the hit, {@code sinceHit} ticks ago. */
+    public static int ticksToOpenAfterHit(int sinceHit) {
+        return Math.max(0, WINDOW - sinceHit);
+    }
+
     /** Whether pot PvP keeps going while a player attacks you: true on the legacy side, false on the modern one. */
     public static boolean potsUnderPressure(boolean legacy) {
         return legacy;

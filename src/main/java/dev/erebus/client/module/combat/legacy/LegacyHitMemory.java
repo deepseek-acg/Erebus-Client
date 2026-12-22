@@ -53,6 +53,30 @@ public final class LegacyHitMemory {
     }
 
     /**
+     * Ticks until a normal hit sent now would count: 0 when one counts already, also in a window that isn't yours (from
+     * fire or someone else), which a full hit can still land in.
+     */
+    public static int ticksToOpen(LivingEntity target) {
+        if (ownWindow(target) != null) {
+            return LegacyCombat.ticksToOpen(target.hurtTime, LegacyCombat.pingTicks(Ping.lowMs()));
+        }
+        return windowOnTheWay(target) ? LegacyCombat.ticksToOpenAfterHit(sinceHit(target)) : 0;
+    }
+
+    /** Ticks since the hit that opened the last window you opened on them, or a large number for none. */
+    public static int sinceHit(LivingEntity target) {
+        Last last = HITS.get(target.getId());
+        return last == null || mc.player == null ? 1000 : mc.player.tickCount - last.window();
+    }
+
+    /** Whether the strongest hit of yours in the window they are in, or are about to be in, was a crit. */
+    public static boolean critIn(LivingEntity target) {
+        Last last = ownWindow(target);
+        if (last == null && windowOnTheWay(target)) last = HITS.get(target.getId());
+        return last != null && last.crit();
+    }
+
+    /**
      * Whether your last hit's hurt window has not reached you yet: the client sees the answer a round trip later, and
      * a click in between (Trigger Bot's second, or one of your spam clicks while Hit Select is off) lands inside the
      * window it opened and does nothing. On the 1.8 side every attack the memory records is a full hit, so there is no

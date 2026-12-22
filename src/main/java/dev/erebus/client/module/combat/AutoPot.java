@@ -678,7 +678,7 @@ public final class AutoPot extends Module {
 
     /** Whether healing is due: on, below the (jittered) threshold, and the last potion has landed and shown. */
     private boolean healNeeded() {
-        if (!heal.get()) return false;
+        if (!heal.get() || LegacyHeal.handles()) return false; // Heal picks the moment on the 1.8 side
         if (rolledHealth < 0) rolledHealth = health.get() + ThreadLocalRandom.current().nextGaussian() * healthJitter.get();
         double threshold = Math.max(1, Math.min(health.max, rolledHealth));
         if (hp() > threshold) return false;

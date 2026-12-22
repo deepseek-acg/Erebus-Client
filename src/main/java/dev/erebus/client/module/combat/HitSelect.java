@@ -143,6 +143,11 @@ public final class HitSelect extends Module {
     }
 
     @Override
+    public String modernOnly() {
+        return "Clicker does this on the 1.8 side, with Skip wasted clicks.";
+    }
+
+    @Override
     protected void onEnable() {
         holdStart = 0;
         counterSince = 0;

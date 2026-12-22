@@ -19,20 +19,22 @@ class CombatRulesTest {
     }
 
     @Test
-    void onlyModernCombatModulesAreRuledOut() {
-        assertTrue(CombatRules.blocked(true, true, true));    // a combat module that needs something newer
-        assertFalse(CombatRules.blocked(false, true, true));  // modern side: every module is left alone
-        assertFalse(CombatRules.blocked(true, true, false));  // a 1.8 server has nothing for this one either way
-        assertFalse(CombatRules.blocked(true, false, true));  // movement, render and the rest: the same on both sides
+    void onlyCombatModulesOfTheOtherSideAreRuledOut() {
+        assertTrue(CombatRules.blocked(true, true, true, false));    // needs something newer than 1.8
+        assertFalse(CombatRules.blocked(false, true, true, false));  // and runs on the modern side
+        assertTrue(CombatRules.blocked(false, true, false, true));   // built for 1.8 fighting
+        assertFalse(CombatRules.blocked(true, true, false, true));   // and runs on the legacy side
+        assertFalse(CombatRules.blocked(true, true, false, false));  // made for both
+        assertFalse(CombatRules.blocked(false, true, false, false));
+        assertFalse(CombatRules.blocked(true, false, true, false));  // movement, render and the rest: always there
+        assertFalse(CombatRules.blocked(false, false, false, true));
     }
 
     @Test
-    void aSavedOnIsKeptOnlyForACombatModuleTheSideRulesOut() {
-        assertTrue(CombatRules.keepOff(true, true, true, true));    // saved on and ruled out: kept for the modern side
-        assertFalse(CombatRules.keepOff(true, false, true, true));  // saved off: nothing to keep
-        assertFalse(CombatRules.keepOff(true, true, true, false));  // the side leaves it alone
-        assertFalse(CombatRules.keepOff(true, true, false, true));  // not a combat module: never kept off
-        assertFalse(CombatRules.keepOff(false, true, true, true));  // modern side: the saved on is applied now
+    void aSavedOnIsKeptOnlyForAModuleTheSideRulesOut() {
+        assertTrue(CombatRules.keepOff(true, true));    // saved on and ruled out: kept for its own side
+        assertFalse(CombatRules.keepOff(false, true));  // saved off: nothing to keep
+        assertFalse(CombatRules.keepOff(true, false));  // the side has it: the saved on is applied now
     }
 
     @Test

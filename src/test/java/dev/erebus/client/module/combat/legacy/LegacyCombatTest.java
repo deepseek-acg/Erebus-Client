@@ -39,6 +39,19 @@ class LegacyCombatTest {
     }
 
     @Test
+    void countsTheTicksUntilAHitCountsAgain() {
+        assertEquals(10, LegacyCombat.ticksToOpen(10, 0));
+        assertEquals(1, LegacyCombat.ticksToOpen(1, 0)); // still one tick of it when a click now arrives
+        assertEquals(0, LegacyCombat.ticksToOpen(0, 0));
+        assertEquals(6, LegacyCombat.ticksToOpen(8, 2)); // a click takes two ticks of round trip off what you see
+        assertEquals(0, LegacyCombat.ticksToOpen(2, 2)); // arrives as the window ends
+        // your hit is out and the answer isn't back: count from the hit itself
+        assertEquals(10, LegacyCombat.ticksToOpenAfterHit(0));
+        assertEquals(7, LegacyCombat.ticksToOpenAfterHit(3));
+        assertEquals(0, LegacyCombat.ticksToOpenAfterHit(12));
+    }
+
+    @Test
     void legacyPotPvpKeepsGoingUnderAttack() {
         assertTrue(LegacyCombat.potsUnderPressure(true));
         assertFalse(LegacyCombat.potsUnderPressure(false));

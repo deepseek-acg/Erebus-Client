@@ -15,7 +15,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
  * Passes every entity attack (and every spear stab) on to FakeLag (which may release its queue), KnockbackDelay
- * (which notes the charge and crit, and may apply a held knockback), {@link WTap}, Hit Select, Crystal Aura and
+ * (which notes the charge and crit, and may apply a held knockback), {@link WTap}, the 1.8 modules, Hit Select, Crystal Aura and
  * {@link AnchorAura} before the game sends its attack packet, and to Crystal Aura, Auto Stun Slam, Auto Pot, Block
  * Hit, Hit Flick, Backtrack and KnockbackDelay on the way out; KnockbackDelay ends a hold last of all. A spear stab
  * sends its own packet through {@code piercingAttack} without calling {@code attack}, so a second hook covers it.
@@ -38,7 +38,11 @@ public abstract class AttackMixin {
         dev.erebus.client.module.combat.FakeLag.beforeAttack(player, target);
         dev.erebus.client.module.combat.KnockbackDelay.beforeAttack(player, target);
         WTap.attacked(player, target);
-        if (player == net.minecraft.client.Minecraft.getInstance().player) dev.erebus.client.module.combat.HitSelect.attacked(target);
+        if (player == net.minecraft.client.Minecraft.getInstance().player) {
+            // before Hit Select, which records the hit: the 1.8 modules ask whether it lands in a window already open
+            dev.erebus.client.module.combat.LegacyModule.attacked(target);
+            dev.erebus.client.module.combat.HitSelect.attacked(target);
+        }
         AnchorAura.playerAttacked(player, target);
         CrystalEvents.attackStart(player, target);
     }

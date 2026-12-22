@@ -1,5 +1,6 @@
 package dev.erebus.client.module;
 
+import dev.erebus.client.LegacyMode;
 import dev.erebus.client.setting.KeybindSetting;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -46,29 +47,29 @@ public final class ModuleManager {
     }
 
     /**
-     * Modules of a category, or only those that exist on that side. The legacy side is the whole client's movement,
-     * render, player, world and basefinding modules, and its combat modules are the ones a 1.8 server can actually use:
-     * the ones that need shields, crystals, anchors or totems are not part of it.
+     * Modules of a category that exist on that side. Both sides have the whole client's movement, render, player, world
+     * and basefinding modules; combat modules can belong to one of them (see {@link Module#modernOnly()} and
+     * {@link Module#legacyOnly()}).
      */
     public List<Module> byCategory(Category category, boolean legacy) {
         List<Module> out = new ArrayList<>();
         for (Module m : modules) {
-            if (!m.isAvailable() || m.category != category || (legacy && !onLegacySide(m))) continue;
+            if (!m.isAvailable() || m.category != category || !onSide(m, legacy)) continue;
             out.add(m);
         }
         return out;
     }
 
-    /** Whether a module is part of the legacy side: every module is, except combat ones that need newer features. */
-    public static boolean onLegacySide(Module m) {
-        return m.category != Category.COMBAT || m.modernOnly() == null;
+    /** Whether a module is part of a side: every module is, except combat ones made for the other. */
+    public static boolean onSide(Module m, boolean legacy) {
+        return LegacyMode.blocked(m, legacy) == null;
     }
 
     public List<Module> search(String query, boolean legacy) {
         String q = query.trim().toLowerCase(Locale.ROOT);
         List<Module> out = new ArrayList<>();
         for (Module m : modules) {
-            if (!m.isAvailable() || (legacy && !onLegacySide(m))) continue;
+            if (!m.isAvailable() || !onSide(m, legacy)) continue;
             if (m.name.toLowerCase(Locale.ROOT).contains(q) || m.category.label.toLowerCase(Locale.ROOT).contains(q)
                     || m.description.toLowerCase(Locale.ROOT).contains(q)) out.add(m);
         }
@@ -101,12 +102,21 @@ public final class ModuleManager {
      * Toggles every module bound to {@code key}. Called for key presses while no screen is open. Unknown keys arrive
      * as -1 (GLFW_KEY_UNKNOWN), the same value as an unbound keybind, so they must never be matched: that would toggle
      * every module with no key bound at once.
+     *
+     * <p>A key can be bound to a module of each side (Auto Clicker and Clicker, say): it then toggles the one the open
+     * side has, and the other isn't reported as unavailable every time.
      */
     public void onKey(int key) {
         if (!KeybindSetting.isBindable(key)) return;
+        List<Module> bound = new ArrayList<>();
         for (Module m : modules) {
-            if (m.isAvailable() && m.keybind.isBound() && m.keybind.get() == key) m.toggle();
+            if (m.isAvailable() && m.keybind.isBound() && m.keybind.get() == key) bound.add(m);
         }
+        if (bound.size() > 1) {
+            boolean legacy = LegacyMode.active();
+            if (bound.stream().anyMatch(m -> onSide(m, legacy))) bound.removeIf(m -> !onSide(m, legacy));
+        }
+        bound.forEach(Module::toggle);
     }
 
     public void preTick() {

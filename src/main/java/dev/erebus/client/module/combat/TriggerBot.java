@@ -1,6 +1,5 @@
 package dev.erebus.client.module.combat;
 
-import dev.erebus.client.module.combat.teams.TeamMath;
 import dev.erebus.client.module.combat.teams.Teams;
 import dev.erebus.client.LegacyMode;
 import dev.erebus.client.input.InputLock;
@@ -11,7 +10,6 @@ import dev.erebus.client.module.Module;
 import dev.erebus.client.module.render.Freecam;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.RangeSetting;
-import dev.erebus.client.setting.TextSetting;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.monster.Enemy;
@@ -68,12 +66,7 @@ public final class TriggerBot extends Module {
     private final RangeSetting distance;
     private final TriggerShots.Knobs knobs = new TriggerShots.Knobs(() -> true);
     private final BoolSetting weaponsOnly;
-    private final BoolSetting mobs;
-    private final TextSetting friends;
-    private final BoolSetting ignoreTeam;
-    private final BoolSetting ignoreInvisible;
-    private final BoolSetting ignoreBots;
-    private final BoolSetting ignoreCreative;
+    private final TargetFilter targets = new TargetFilter(false);
 
     /** Whose clicks are rolled, and how: the shot engine Silent Aura's Trigger mode shares. */
     private final TriggerShots shots;
@@ -113,14 +106,12 @@ public final class TriggerBot extends Module {
         group("Weapon");
         weaponsOnly = add(new BoolSetting("Weapon only", "Only click while holding a sword, axe, spear, mace or trident.", true));
         group("Targets");
-        mobs = add(new BoolSetting("Target mobs", "Also target hostile mobs.", false));
-        friends = add(new TextSetting("Friends", "Player names to never click for, separated by commas.", "", 256).personal());
-        ignoreTeam = add(new BoolSetting("Ignore teammates", "Skip teammates, as recognized under Teams on "
-                + "the Client page: a shared leather dye, a matching trimmed set or a scoreboard team. Name colors are "
-                + "ignored because servers often color names by rank.", true));
-        ignoreInvisible = add(new BoolSetting("Ignore invisible", "Skip invisible players.", false));
-        ignoreBots = add(new BoolSetting("Ignore bots", "Skip players not shown in the tab list, such as NPCs and bots.", true));
-        ignoreCreative = add(new BoolSetting("Ignore creative", "Skip players in creative mode.", true));
+        add(targets.mobs);
+        add(targets.friends);
+        add(targets.ignoreTeam);
+        add(targets.ignoreInvisible);
+        add(targets.ignoreBots);
+        add(targets.ignoreCreative);
         shots = new TriggerShots(knobs, distance::high);
         instance = this;
     }
@@ -137,6 +128,11 @@ public final class TriggerBot extends Module {
         LivingEntity t = bot == null ? null : bot.shots.target();
         return bot != null && bot.isEnabled() && t != null && t.isAlive() && t.level() == mc.level
                 && mc.player != null && mc.player.tickCount >= bot.targetTick && mc.player.tickCount - bot.targetTick <= 1;
+    }
+
+    @Override
+    public String modernOnly() {
+        return "Clicker does this on the 1.8 side, with Click while set to Aiming at them.";
     }
 
     @Override
@@ -329,48 +325,41 @@ public final class TriggerBot extends Module {
      * so a friend under the crosshair is never p-critted either.
      */
     public static boolean spared(Player p) {
-        TriggerBot bot = instance;
-        if (mc.player == null) return false;
-        if (Teams.mate(p)) return true;
-        if (bot == null) return false;
-        if (Targets.named(bot.friends.get(), p)) return true;
-        return false;
+        return mc.player != null && (Teams.mate(p) || TargetFilter.friend(p));
     }
 
     /**
-     * Whether the module's own filters skip this opponent right now (no distance, no walls): Aim Lock uses the
+     * Whether the open side's target filters skip this opponent right now (no distance, no walls): Aim Lock uses the
      * same rules, so the two never disagree on who is a target.
      */
     public static boolean filtered(LivingEntity le) {
-        TriggerBot bot = instance;
-        if (bot == null || mc.player == null) return false;
-        if (le instanceof Player p) {
-            if (Targets.named(bot.friends.get(), p)) return true;
-            if (bot.ignoreCreative.get() && p.isCreative()) return true;
-            if (bot.ignoreBots.get() && mc.getConnection() != null && mc.getConnection().getPlayerInfo(p.getUUID()) == null) return true;
-            if (bot.ignoreTeam.get() && Teams.mate(p)) return true;
-        }
-        return bot.ignoreInvisible.get() && le.isInvisibleTo(mc.player);
+        TargetFilter rules = TargetFilter.current();
+        return rules != null && mc.player != null && rules.skips(le);
     }
 
     /** Whether Target mobs is on, so Aim Lock aims at the same kinds of opponents the module clicks. */
     public static boolean targetsMobs() {
-        TriggerBot bot = instance;
-        return bot != null && bot.mobs.get();
+        TargetFilter rules = TargetFilter.current();
+        return rules != null && rules.mobs.get();
     }
 
-    /** The opponent the module is clicking at right now (its live target), or null. */
+    /** The opponent Trigger Bot, or Clicker on the legacy side, is clicking at right now (its live target), or null. */
     public static LivingEntity aimTarget() {
         TriggerBot bot = instance;
+        if (LegacyMode.active()) return LegacyClicker.aimTarget();
         LivingEntity t = bot == null ? null : bot.shots.target();
         return bot != null && bot.isEnabled() && t != null && t.isAlive() ? t : null;
     }
 
-    /** Whether this opponent is inside the module's Distance range right now, so a click could land on them. */
+    /**
+     * Whether this opponent is inside the module's Distance range right now (in reach on the legacy side), so a click
+     * could land on them.
+     */
     public static boolean clickable(LivingEntity le) {
         TriggerBot bot = instance;
         if (bot == null || mc.player == null) return false;
         double d = reachTo(le);
+        if (LegacyMode.active()) return d <= mc.player.entityInteractionRange(); // Clicker clicks anywhere in reach
         return d >= bot.distance.low() && d <= bot.distance.high();
     }
 
@@ -381,7 +370,7 @@ public final class TriggerBot extends Module {
 
     private boolean valid(LivingEntity le, double lo, double hi) {
         if (!le.isAlive() || le.isDeadOrDying() || le.isRemoved() || le.isSpectator()) return false;
-        if (!(le instanceof Player) && !(mobs.get() && le instanceof Enemy)) return false;
+        if (!(le instanceof Player) && !(targets.mobs.get() && le instanceof Enemy)) return false;
         double dist = reachTo(le);
         if (dist < lo || dist > hi) return false;
         return !filtered(le); // the same skips Aim Lock uses, so the two never disagree on who is a target
@@ -394,17 +383,10 @@ public final class TriggerBot extends Module {
 
     /** Why someone under the crosshair isn't a target, for the module list. */
     private String skipWhy(LivingEntity le) {
-        if (!(le instanceof Player p)) return mobs.get() && le instanceof Enemy ? "out of range" : "not a player";
+        if (!(le instanceof Player p)) return targets.mobs.get() && le instanceof Enemy ? "out of range" : "not a player";
         double dist = reachTo(le);
         if (dist < distance.low() || dist > distance.high()) return String.format(Locale.ROOT, "%.1fm out of range", dist);
-        if (Targets.named(friends.get(), p)) return "friend";
-        if (ignoreCreative.get() && p.isCreative()) return "creative";
-        if (ignoreBots.get() && mc.getConnection() != null && mc.getConnection().getPlayerInfo(p.getUUID()) == null) return "not in tab (bot?)";
-        if (ignoreTeam.get()) {
-            TeamMath.Reason team = Teams.reason(p);
-            if (team != TeamMath.Reason.NONE) return "teammate (" + team.text + ")";
-        }
-        if (ignoreInvisible.get() && le.isInvisibleTo(mc.player)) return "invisible";
-        return "crosshair busy";
+        String skip = targets.why(le);
+        return skip == null ? "crosshair busy" : skip;
     }
 }

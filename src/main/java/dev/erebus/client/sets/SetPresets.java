@@ -55,7 +55,10 @@ public final class SetPresets {
             new Preset("mace", "Mace",
                     List.of("Auto Mace", "Auto Stun Slam", "Shield Breaker", "Auto Shield", "Wind Jump", "Auto Totem", "Aim Assist",
                             "Hit Select", "Jump Reset"),
-                    EnumSet.of(MACE, WIND_CHARGE, AXE, SHIELD, SWORD, TOTEM, PEARL, ELYTRA)));
+                    EnumSet.of(MACE, WIND_CHARGE, AXE, SHIELD, SWORD, TOTEM, PEARL, ELYTRA)),
+            // no kit: a 1.8 fight looks like Sword by its items, and which side to be on isn't for a kit to decide
+            new Preset("legacy", "1.8", List.of("Clicker", "Combo", "Sword Block", "Knockback", "Rod", "Heal", "Aim Assist"),
+                    EnumSet.noneOf(Material.class)));
 
     /** The default set with this id, or null. */
     public static Preset byId(String id) {

@@ -50,6 +50,8 @@ public final class Modules {
         modules.register(new dev.erebus.client.module.combat.AutoPearlCatch()); // after Auto Pearl: one-press pearl sequences; before Auto Hit Crystal, which skips pearls thrown while the hands are held
         modules.register(new dev.erebus.client.module.combat.AutoHitCrystal()); // after Auto Pearl: pearls thrown while its lock is held are skipped; before the click modules (its lock holds them)
         modules.register(new dev.erebus.client.module.combat.ShieldBreaker()); // before Trigger Bot: it reads the break this tick
+        modules.register(new dev.erebus.client.module.combat.LegacyHeal()); // 1.8 side: after Auto Pot, before everything that clicks: a heal takes the hands first
+        modules.register(new dev.erebus.client.module.combat.LegacyRod()); // after Heal, before the sword: a throw takes the hands from the click modules
         modules.register(new dev.erebus.client.module.combat.HitSelect()); // before Trigger Bot: its tick count is this tick's
         modules.register(new dev.erebus.client.module.combat.HitFlick()); // before Silent Aura: it can take the click Silent Aura was ready to send
         modules.register(new dev.erebus.client.module.combat.SilentAura()); // after Hit Flick, before Block Hit and the click modules
@@ -64,6 +66,10 @@ public final class Modules {
         modules.register(new dev.erebus.client.module.combat.JumpReset());
         modules.register(new dev.erebus.client.module.combat.WindJump()); // after Jump Reset: both tap the jump key, this one for a wind charge
         modules.register(new dev.erebus.client.module.combat.AutoClicker()); // after Trigger Bot, so its pause reads this tick's target
+        modules.register(new dev.erebus.client.module.combat.SwordBlock()); // before Clicker: it lowers the sword the tick before Clicker's hit
+        modules.register(new dev.erebus.client.module.combat.LegacyClicker()); // after Sword Block and Rod: it sees whether the hands and the sword are free
+        modules.register(new dev.erebus.client.module.combat.LegacyCombo()); // after Clicker: its tap yields to a sword that is up
+        modules.register(new dev.erebus.client.module.combat.LegacyKnockback());
         modules.register(new dev.erebus.client.module.combat.SpearSwap()); // after the click modules: it sees every attack click queued this tick
         modules.register(new dev.erebus.client.module.misc.BedwarsIntel()); // reads scoreboard, chat and world only
         modules.register(new dev.erebus.client.module.player.XpOptimizer());
