@@ -221,11 +221,6 @@ public final class ElytraFly extends Module {
     }
 
     @Override
-    public String warning() {
-        return DEVELOPMENT_NOTE;
-    }
-
-    @Override
     public List<Action> actions() {
         return List.of(
                 new Action("Open map", MapModule::openFullMap),
@@ -248,7 +243,7 @@ public final class ElytraFly extends Module {
         }
         String problem = elytraProblem();
         if (problem != null) {
-            chat("Elytra Fly: " + problem + ".");
+            chat(problem + ".");
             setEnabled(false);
             return;
         }
@@ -327,6 +322,9 @@ public final class ElytraFly extends Module {
         tick++;
         watchdog.tick();
         releaseJump();
+        // the rocket's click went out with the tick it was pressed in: the hand goes back to what the player held, so
+        // the flight borrows it for three ticks at a time instead of keeping it
+        if (firedAt >= 0 && tick > firedAt && mc.screen == null) restoreSlot();
         if (mc.player.isSpectator() || mc.player.isDeadOrDying()) {
             setEnabled(false);
             return;
@@ -334,7 +332,7 @@ public final class ElytraFly extends Module {
         if (mc.level != flightLevel) {
             // another dimension or server: the plan was in the old world's coordinates, and the flight's state (that it
             // glided, the hotbar slot it changed) belongs to it, so carrying on would take off on a plan never asked for
-                            chat("Elytra Fly: world changed, flight stopped.");
+            chat("world changed, flight stopped.");
             setEnabled(false);
             return;
         }
@@ -357,12 +355,12 @@ public final class ElytraFly extends Module {
         }
         String problem = elytraProblem();
         if (problem != null) {
-            chat("Elytra Fly: " + problem + ".");
+            chat(problem + ".");
             setEnabled(false);
             return;
         }
         if (!MapStore.ready()) {
-            chat("Elytra Fly needs the Map module. Turn it on under World > Map.");
+            chat("needs the Map module. Turn it on under World > Map.");
             setEnabled(false);
             return;
         }
@@ -507,7 +505,7 @@ public final class ElytraFly extends Module {
         boolean onRoute = mode.is(GOAL) || (follower.progress(px, pz) > 0.001 && remaining > 1);
         if (mc.player.isFallFlying() && !landing && onRoute) {
             if (watchdog.stuck(remaining)) {
-                chat("Elytra Fly: no progress for 20 seconds, so the flight stopped. The route may be blocked.");
+                chat("no progress for 20 seconds, so the flight stopped. The route may be blocked.");
                 setEnabled(false);
                 return;
             }
@@ -555,7 +553,7 @@ public final class ElytraFly extends Module {
             // about 5 blocks a second (updateFallFlyingMovement), so allow 3, and the flare at the bottom
             wornDown = true;
             altitude.reset();
-            chat("Elytra Fly: elytra nearly worn out, landing here.");
+            chat("elytra nearly worn out, landing here.");
         }
         boolean approaching = !landing && !wornDown && landAtEnd.get() && !looping
                 && remaining < AltitudeControl.approachStart(clearance.get());
@@ -682,7 +680,7 @@ public final class ElytraFly extends Module {
             slot = empty;
         }
         if (slot >= 0 && slot != InputSim.selectedSlot()) {
-            if (switchedTo < 0) switchedFrom = InputSim.selectedSlot();
+            if (InputSim.selectedSlot() != switchedTo) switchedFrom = InputSim.selectedSlot();
             switchedTo = slot;
             InputSim.selectSlot(slot);
             nextRocket = tick + 2; // the game applies the slot change this tick; use on the next

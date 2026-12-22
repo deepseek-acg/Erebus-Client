@@ -11,7 +11,6 @@ import dev.erebus.client.module.combat.select.SelectMath;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.NumberSetting;
 import dev.erebus.client.util.Ping;
-import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.damagesource.DamageSource;
@@ -20,6 +19,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.MaceItem;
 import net.minecraft.world.item.component.Weapon;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.Vec3;
@@ -100,6 +100,8 @@ public final class HitSelect extends Module {
     private boolean bufferedForWindow;
     /** The sub-tick jitter on Buffer time, the hold caps and Release early, each rolled once per click, hold or window. */
     private final Jitter.Held bufferRoll = new Jitter.Held(), capRoll = new Jitter.Held(), releaseRoll = new Jitter.Held();
+    /** The slot the waiting click was made with: after a switch it would swing a pearl or a block at them. */
+    private int bufferedSlot = -1;
     /** The opponent the waiting click was made on: it is never sent at anyone else. */
     private int bufferedTarget = -1;
 
@@ -159,11 +161,6 @@ public final class HitSelect extends Module {
     }
 
     @Override
-    public String warning() {
-        return DEVELOPMENT_NOTE;
-    }
-
-    @Override
     public void onPreTick() {
         ticks++;
         hits.values().removeIf(hit -> ticks - hit.at() > 60); // their windows last half a second
@@ -181,7 +178,8 @@ public final class HitSelect extends Module {
         long now = System.nanoTime();
         long memory = bufferedForWindow ? LEGACY_WINDOW_BUFFER
                 : (long) (bufferRoll.ms(bufferTime.get(), bufferedAt) * 1e6);
-        if (!buffer.get() || now - bufferedAt > memory || mc.screen != null) {
+        if (!buffer.get() || now - bufferedAt > memory || mc.screen != null
+                || InputSim.selectedSlot() != bufferedSlot || mc.player.isUsingItem()) {
             bufferedAt = 0;
             bufferedTarget = -1;
             bufferedForWindow = false;
@@ -279,6 +277,7 @@ public final class HitSelect extends Module {
         if (fromGame && m.buffer.get()) {
             m.bufferedAt = now;
             m.bufferedTarget = target.getId();
+            m.bufferedSlot = InputSim.selectedSlot();
             // a 1.8 hurt window lasts ten ticks: a click held for it is kept for the edge, not just Buffer time
             m.bufferedForWindow = windowHold;
         }
@@ -309,7 +308,9 @@ public final class HitSelect extends Module {
         float charge = LegacyMode.charge(mc.player); // full on the legacy side: there is no charge there to waste
         boolean crit = charge > FULL_CHARGE && critNow();
         Hit mine = hits.get(le.getId());
-        boolean ownWindow = skipHurt.get() && (SelectMath.stillHurt(le.hurtTime, hurtAllowance(le))
+        // a mace falling on them hits for far more than what opened the window, so it lands into it, sprinting or not
+        boolean smash = mc.player.getMainHandItem().getItem() instanceof MaceItem && MaceItem.canSmashAttack(mc.player);
+        boolean ownWindow = skipHurt.get() && !smash && (SelectMath.stillHurt(le.hurtTime, hurtAllowance(le))
                 && openedByOwnHit(le, mine) || windowOnTheWay(le, mine));
         // a crit beats the window of a normal hit (it's stronger), not the window of another crit
         if (allowCrits.get() && crit && !(ownWindow && mine != null && mine.crit())) return null;
@@ -388,15 +389,12 @@ public final class HitSelect extends Module {
     }
 
     /**
-     * Your round trip to the server in ticks. On the 1.8 side it is the low end of the measured round trip, rounded
-     * down: the tab list reads 0 for its first half minute and some servers show a made-up number, and a click that
-     * leaves a tick early arrives inside the hurt window and does nothing, while one that leaves late still lands.
+     * Your round trip to the server in ticks: the low end of the measured round trip, rounded down. The tab list reads
+     * 0 for its first half minute and some servers show a made-up number, and a click that leaves a tick early arrives
+     * inside the hurt window and does nothing, while one that leaves late still lands.
      */
     private int pingTicks() {
-        if (LegacyMode.active()) return LegacyCombat.pingTicks(Ping.lowMs());
-        if (mc.getConnection() == null) return 0;
-        PlayerInfo info = mc.getConnection().getPlayerInfo(mc.player.getUUID());
-        return info == null ? 0 : Math.round(info.getLatency() / 50f);
+        return LegacyCombat.pingTicks(Ping.lowMs());
     }
 
     /**

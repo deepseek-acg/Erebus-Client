@@ -422,7 +422,7 @@ public final class Macros {
             if (OWNER.get(k) != r) continue;
             OWNER.remove(k);
             Boolean before = CHANGED.remove(k);
-            if (before != null) k.setDown(before);
+            if (before != null) InputSim.handBack(k);
             ONE_TICK.remove(k);
         }
     }
@@ -508,14 +508,14 @@ public final class Macros {
         for (KeyMapping m : ONE_TICK) {
             Boolean before = CHANGED.remove(m);
             OWNER.remove(m);
-            if (before != null) m.setDown(before);
+            if (before != null) InputSim.handBack(m);
         }
         ONE_TICK.clear();
     }
 
     /** Puts back every key a macro changed, so a stopped macro never leaves sneak or jump pressed. */
     private static void releaseAll() {
-        for (Map.Entry<KeyMapping, Boolean> e : CHANGED.entrySet()) e.getKey().setDown(e.getValue());
+        for (KeyMapping k : CHANGED.keySet()) InputSim.handBack(k);
         CHANGED.clear();
         OWNER.clear();
         ONE_TICK.clear();
@@ -529,7 +529,7 @@ public final class Macros {
 
     private static void hold(KeyMapping m, Run r) {
         change(m, r);
-        m.setDown(true);
+        InputSim.setKey(m, true);
         if (!ONE_TICK.contains(m)) ONE_TICK.add(m);
     }
 
@@ -624,7 +624,7 @@ public final class Macros {
             case JUMP -> hold(mc.options.keyJump, r);
             case SNEAK -> {
                 change(mc.options.keyShift, r);
-                mc.options.keyShift.setDown(!mc.options.keyShift.isDown());
+                InputSim.sneak(!mc.options.keyShift.isDown());
             }
             case RELEASE -> {
                 // the keys this run changed, back as they were (another macro's held keys are its own)
@@ -632,7 +632,7 @@ public final class Macros {
                     if (OWNER.get(k) != r) continue;
                     OWNER.remove(k);
                     Boolean before = CHANGED.remove(k);
-                    if (before != null) k.setDown(before);
+                    if (before != null) InputSim.handBack(k);
                     ONE_TICK.remove(k);
                 }
             }

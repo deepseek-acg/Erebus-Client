@@ -1,5 +1,8 @@
 package dev.erebus.client.input;
 
+import net.minecraft.client.Minecraft;
+import net.minecraft.world.item.BlockItem;
+
 /**
  * Counts what the player does by hand while playing: switching hotbar slots (a number key for another slot, or the
  * scroll wheel moving the selection) and pressing the attack key. A module's own input never counts: its slot picks
@@ -43,5 +46,49 @@ public final class PlayerActs {
     /** How many times the player has pressed the attack key so far, the same way. */
     public static int attacks() {
         return attacks;
+    }
+
+    /**
+     * What the player's own hands are busy with right now, or null: breaking a block, or placing blocks with the use
+     * key held. A slot change or a turn of the camera then costs them the block, or the bridge they stand on, so a
+     * module with something that can wait asks this first.
+     */
+    public static String work() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null || mc.gameMode == null || mc.screen != null) return null;
+        if (mc.gameMode.isDestroying() && InputSim.heldPhysically(mc.options.keyAttack)) return "mining";
+        boolean blocks = mc.player.getMainHandItem().getItem() instanceof BlockItem
+                || mc.player.getOffhandItem().getItem() instanceof BlockItem;
+        return blocks && InputSim.heldPhysically(mc.options.keyUse) && !mc.player.isUsingItem() ? "building" : null;
+    }
+
+    /** Tells one module, once a tick, whether the player reached for the hotbar or hit since it last asked. */
+    public static final class Watch {
+        private int seenSlots, seenAttacks;
+        private boolean picked, attacked;
+
+        /** Forgets everything up to now. */
+        public void reset() {
+            poll();
+            picked = attacked = false;
+        }
+
+        /** Reads what happened since the last poll. */
+        public void poll() {
+            picked = slots != seenSlots;
+            attacked = attacks != seenAttacks;
+            seenSlots = slots;
+            seenAttacks = attacks;
+        }
+
+        /** The player picked another hotbar slot (their number key may only be handled later this tick). */
+        public boolean picked() {
+            return picked;
+        }
+
+        /** The player pressed the attack key. */
+        public boolean attacked() {
+            return attacked;
+        }
     }
 }

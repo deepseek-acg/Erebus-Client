@@ -938,7 +938,10 @@ Until there are a few measurements, your tab-list ping is used. Afterwards predi
 measurements alone, and your current tab-list ping only makes it wait longer for an answer while it is higher,
 so a sudden ping rise is not taken for a refusal. Timeouts grow with jitter, and with the
 server's tick rate when it lags (read from its time packets). It pauses with "server not responding"
-if the server goes quiet, and for a moment after a teleport or setback.
+if the server goes quiet, and for a moment after a teleport or setback. Quiet means nothing from its tick
+(no world time, no entity moving, no answered click) for two and a half of the gaps this server usually
+leaves between time packets, and at least 2.5 s. A server that sends the time only when you join, or that hasn't
+shown its pace yet (about the first three seconds), is never called silent.
 
 **Safety.**
 
@@ -1071,7 +1074,8 @@ obsidian or bedrock within their reach, with real exposure. A spot where one of 
 you is marked down hard. **Goal** sets the balance. **Auto** weighs everything. **Engage** puts reach
 first. **Cover** puts safety first: a hole or the low ground beside them, close enough to fight from.
 
-If there are no pearls, you're too low, you're riding, or no throw beats staying, it hits from where you
+Picking a hotbar slot of your own stops it where it is, and it doesn't start while Auto Totem, Block Clutch,
+Auto Clutch or Anti Void is saving you. If there are no pearls, you're too low, you're riding, or no throw beats staying, it hits from where you
 are when they're in reach, and otherwise tells you why it stopped. Auto Totem (or any module the game
 gives the hands to) stops it.
 
@@ -1173,7 +1177,7 @@ could put one on, and, with **Assume obsidian** on, the spots where they'd first
 (an air cell over a block, with room for the crystal). Each spot's blast is worked out against you with
 the game's own exposure rays and your real armor, Protection and Resistance (see [Damage estimates](#damage-estimates)).
 A spot is danger when it would do at least **Danger damage** (8) or could kill you. Only opponents within
-**Opponent range** count; **Only armed opponents** skips those not holding crystals or obsidian (a crystal
+**Opponent range** count; **Only armed opponents** (on) skips those not holding crystals or obsidian (a crystal
 already standing always counts), and **Ignore names** never counts the players you list.
 
 **Obsidian.** Once you've stood still on the ground for **Still time** ticks, it plans where obsidian cuts
@@ -1205,8 +1209,13 @@ It keeps the shield up **Release delay** ticks after the danger has gone, then g
 (**Swap back**) and view (**Look back**).
 
 **Sharing the hands.** It waits while Crystal Aura, Auto Pearl or another module has the controls. With
-**Take over when lethal** on, a blast that could kill you takes them back mid-action, except from an active
-Block Clutch, which is placing blocks to save a fall. It stays out of the way while a screen is open, in Freecam, and
+**Take over when lethal** on, a crystal already standing that could kill you, with no totem in your hands, takes them
+back mid-action, except from Block Clutch, Auto Clutch, Anti Void and Auto Totem, which are saving you already.
+
+**Your own hands come first.** Pick another hotbar slot and it drops what it was doing, keeps your slot and stays off
+for a second. While you fight (half a second after each attack click), mine or place blocks, it leaves you alone, and a
+wall half built is dropped; only a standing crystal that could kill you, with no totem in your hands, still gets an
+answer then. It stays out of the way while a screen is open, in Freecam, and
 when dead. The HUD list shows what it's doing ("obsidian 3",
 "raising shield", "shield"). When it can't help, the HUD gives the danger and the reason ("danger 21, block
 limit reached", "no spot for obsidian", "moving"), and **Warnings** pops a toast once when that danger
@@ -2038,6 +2047,10 @@ Standing on a chest, the chest didn't open. Holding a shield up, it threw exactl
 planned, and the shield came back up afterwards. Strength II was thrown again 3 seconds before it ran
 out, and arrived at 1796 of its 1800 ticks.
 
+**It waits for you.** Pick another slot in the middle of a throw and your pick stands: the throw is dropped and the
+next one waits a second. It doesn't start while you mine or place blocks (only health under **Take over below** does),
+nor while you glide or have no ground within 6 blocks below you, where the potion would break too far away to help.
+
 ## CPvP Tweaks
 
 A Combat module with two submodules, each with its own switch, for crystal and pot PvP. Everything is real
@@ -2699,6 +2712,10 @@ and Auto P-Crit make; Trigger Bot asks it first and waits instead of spending a 
   capped: the charge always comes). **Players only** (on) leaves mobs alone.
 - The module list shows why the last click was held (`they're hurt`, `charging`, `their hit first`, `no sprint`).
 
+A mace smash always goes out, as it hits for more than whatever opened the hurt window. A click it kept is dropped when
+you change slots or start using an item, so it never swings a pearl or a block. Your ping is the low end of the measured
+round trip, not the tab list, which reads 0 at first and is made up on some servers.
+
 ## Auto Sprint
 
 Holds the sprint key for you. The game still decides when a sprint can start and stops it the same way (you have to
@@ -3150,8 +3167,8 @@ starts the flight.
   nose-up glide is about to stall. It never lights one while its last rocket is still burning: a
   boost already holds about 33 m/s, and a second one on top only spends a rocket. **At most every**
   keeps a stack lasting, and the gap gets a little Gaussian unevenness. Rockets are fired from the
-  selected hotbar slot and your old slot is put back when the flight stops, unless you picked another
-  one. Fireworks in the off hand need an empty hotbar slot to hold while they fire (the use key tries
+  selected hotbar slot, and your own slot is back in hand a tick after each one, so you can hold or use
+  what you like in between; a slot you pick in flight stays yours. Fireworks in the off hand need an empty hotbar slot to hold while they fire (the use key tries
   the main hand first); with none it doesn't fire rather than use what you hold, and the module list
   says so.
 
@@ -3178,7 +3195,7 @@ Map module on, and shows what it is doing in the module list (`lane 3/8 · 412m 
 itself if it hasn't got any closer for 20 seconds (a route behind a wall, say) and lets go of the
 controls if it ends up in water or a vehicle; the module list says which. When the elytra is nearly worn
 out (a glide costs one durability a second) it comes down and lands where it is, rather than flying on
-until the glide stops in mid-air, and changing world or dimension ends the flight. Still in development.
+until the glide stops in mid-air, and changing world or dimension ends the flight.
 
 ## Auto Clicker
 

@@ -7,6 +7,7 @@ import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
 import dev.erebus.client.input.Jitter;
 import dev.erebus.client.input.MouseSim;
+import dev.erebus.client.input.PlayerActs;
 import dev.erebus.client.input.SlotGuard;
 import dev.erebus.client.mixin.ContainerScreenAccess;
 import dev.erebus.client.module.Category;
@@ -173,6 +174,8 @@ public final class AutoPot extends Module {
      * below Take over): then the use key is let go even while an item is in use. Decided when the go is planned.
      */
     private boolean interruptUse;
+    /** What the player does by hand meanwhile: their own slot pick ends a go. */
+    private final PlayerActs.Watch hands = new PlayerActs.Watch();
     /** The player pressed a number key while the inventory was held: that slot is where they want to end up. */
     private boolean pickOwed;
     private boolean deferred;
@@ -341,6 +344,7 @@ public final class AutoPot extends Module {
         why = null;
         ourSlot = -1;
         backTo = null;
+        hands.reset();
         // the last hit is kept across a toggle: enabling in a fight still counts it (see playerAttacking)
     }
 
@@ -358,11 +362,6 @@ public final class AutoPot extends Module {
         return why != null ? s + " · " + why : s;
     }
 
-    @Override
-    public String warning() {
-        return DEVELOPMENT_NOTE;
-    }
-
     // =====================================================================================================
     // Each tick
     // =====================================================================================================
@@ -375,8 +374,25 @@ public final class AutoPot extends Module {
             pending = false;
             return;
         }
+        hands.poll();
+        if (mc.player.isDeadOrDying()) {
+            if (phase != Phase.IDLE) finish(false);
+            pending = false;
+            deferred = false;
+            return;
+        }
         if (phase != Phase.IDLE && InputLock.lost(this)) { // another module took the hands: it handles slot and view now
             abandon();
+            return;
+        }
+        if (phase != Phase.IDLE && mc.screen == null && hands.picked()) {
+            // the player reached for something else (a pearl, their sword): their pick stands, and it isn't undone by
+            // the swap back or by the next potion. Their key is only handled later this tick, so the slot held now
+            // still looks like ours
+            originalSlot = -1;
+            finish(true);
+            cooldownUntil = Math.max(cooldownUntil, System.currentTimeMillis() + PICK_PAUSE);
+            why = "you switched slots";
             return;
         }
         boolean attacked = playerAttacking();
@@ -414,6 +430,19 @@ public final class AutoPot extends Module {
 
     // ---- deciding
 
+    /** How long the hands stay the player's after they pick a slot of their own mid-go (ms). */
+    private static final long PICK_PAUSE = 1000;
+    /** How far below the feet a thrown potion still finds ground near enough to splash you (blocks). */
+    private static final double GROUND_BELOW = 6;
+
+    /** Why a potion thrown at your feet now would break too far from you to work, or null. */
+    private static String wasted() {
+        if (mc.player.isFallFlying()) return "gliding";
+        if (mc.player.onGround()) return null;
+        var below = mc.player.getBoundingBox().expandTowards(0, -GROUND_BELOW, 0);
+        return mc.level.noCollision(mc.player, below) ? "nothing below" : null;
+    }
+
     private void idle() {
         why = null;
         if (deferred) { // the hands were taken a tick early to stop another module's queued click (see below)
@@ -440,6 +469,17 @@ public final class AutoPot extends Module {
             why = "in the air";
             return;
         }
+        String wasted = stock ? null : wasted();
+        if (wasted != null) {
+            why = wasted;
+            return;
+        }
+        boolean urgent = healNeed && takeOver.get() > 0 && hp() <= takeOver.get();
+        String work = PlayerActs.work();
+        if (work != null && !urgent) { // it takes the camera and the slot: not off a block half mined, or a bridge edge
+            why = work;
+            return;
+        }
         if (!pending) { // just noticed: roll the chance, then wait out a reaction time
             double chance = healNeed ? healChance.get() : stock ? 100 : buffChance.get();
             if (ThreadLocalRandom.current().nextDouble() * 100 >= chance) {
@@ -450,7 +490,6 @@ public final class AutoPot extends Module {
             pending = true;
             actAt = now + Math.round(gaussMs(reaction));
         }
-        boolean urgent = healNeed && takeOver.get() > 0 && hp() <= takeOver.get();
         if (now < actAt && !urgent) return;
         if (!healNeed && !stock && waitForHit(due)) {
             why = "after your hit";
@@ -1131,7 +1170,7 @@ public final class AutoPot extends Module {
         // for; any other go leaves it alone and waits for you to stop
         if (mc.player != null && mc.player.isUsingItem() && !interruptUse) return;
         if (mc.options.keyUse.isDown()) {
-            mc.options.keyUse.setDown(false);
+            InputSim.setKey(mc.options.keyUse, false);
             useHeldBack = true;
         }
     }
@@ -1139,7 +1178,7 @@ public final class AutoPot extends Module {
     private void restoreUse() {
         if (!useHeldBack) return;
         useHeldBack = false;
-        if (mc.screen == null) mc.options.keyUse.setDown(InputSim.heldPhysically(mc.options.keyUse));
+        InputSim.handBack(mc.options.keyUse);
     }
 
     // =====================================================================================================

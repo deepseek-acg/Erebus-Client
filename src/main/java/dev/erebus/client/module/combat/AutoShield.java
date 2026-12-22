@@ -604,7 +604,7 @@ public final class AutoShield extends Module {
             // the game's own input step send the release; acting on the player here would send it outside that input.
             // The press waits up to two ticks so the release goes first and the key is not pressed into the item
             // (eating and drinking never come here: free() waits).
-            if (mc.options.keyUse.isDown()) mc.options.keyUse.setDown(false);
+            if (mc.options.keyUse.isDown()) InputSim.setKey(mc.options.keyUse, false);
             pressedUse = true; // the key is ours to give back, even if the player was holding it for the bow
             releaseWait = 2;
         } else {
@@ -633,7 +633,7 @@ public final class AutoShield extends Module {
             releaseWait--;
             if (mc.player.isUsingItem() && !usingShield()) {
                 if (releaseWait > 0) {
-                    if (mc.options.keyUse.isDown()) mc.options.keyUse.setDown(false);
+                    if (mc.options.keyUse.isDown()) InputSim.setKey(mc.options.keyUse, false);
                     return; // the game has not let the other item go yet: give it another tick
                 }
                 // it did not let go in two ticks: no shield this time, and the hands go back
@@ -651,7 +651,7 @@ public final class AutoShield extends Module {
             // item use was just let go. Holding the key down after that never starts the shield, and the camera turned
             // for nothing: press it again instead, letting go first so the game counts a new click, two ticks apart.
             if (pressedAt < 0 || mc.player.tickCount - pressedAt >= 2) {
-                if (mc.options.keyUse.isDown()) mc.options.keyUse.setDown(false);
+                if (mc.options.keyUse.isDown()) InputSim.setKey(mc.options.keyUse, false);
                 // a real click, not only the key down: the game starts an item use from the key's click count, and a key
                 // already held has none. The click puts the key back down, so the shield stays up once it starts.
                 InputSim.click(mc.options.keyUse);
@@ -670,7 +670,7 @@ public final class AutoShield extends Module {
         } else {
             waitingSince = -1; // it is up: a later disable gets a fresh raise window
             if (!mc.options.keyUse.isDown()) {
-                mc.options.keyUse.setDown(true);
+                InputSim.setKey(mc.options.keyUse, true);
                 pressedUse = true;
             }
         }
@@ -705,7 +705,7 @@ public final class AutoShield extends Module {
      * player picked their own), and the hands free.
      */
     private void lower(boolean restoreSlot) {
-        if (pressedUse && mc.options != null) mc.options.keyUse.setDown(InputSim.heldPhysically(mc.options.keyUse));
+        if (pressedUse && mc.options != null) InputSim.handBack(mc.options.keyUse);
         pressedUse = false;
         if (shielding && MouseSim.active() && !MouseSim.returning()) MouseSim.stop();
         if (restoreSlot && swapBack.get() && originalSlot >= 0 && ourSlot >= 0 && mc.player != null && mc.screen == null

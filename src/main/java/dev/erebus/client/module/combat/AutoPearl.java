@@ -6,10 +6,14 @@ import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
 import dev.erebus.client.input.Jitter;
 import dev.erebus.client.input.MouseSim;
+import dev.erebus.client.input.PlayerActs;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
 import dev.erebus.client.module.WorldRender;
 import dev.erebus.client.module.combat.pearl.PearlPlanner;
+import dev.erebus.client.module.movement.AntiVoid;
+import dev.erebus.client.module.movement.AutoClutch;
+import dev.erebus.client.module.movement.BlockClutch;
 import dev.erebus.client.module.render.Freecam;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.ColorSetting;
@@ -108,6 +112,8 @@ public final class AutoPearl extends Module {
     private int pearlId = -1;
     private int pearlGoneTick = -1;
     private boolean hitSent;
+    /** What the player does by hand meanwhile: their own slot pick ends the sequence. */
+    private final PlayerActs.Watch hands = new PlayerActs.Watch();
     private int blockedTicks;
 
     @Override
@@ -149,11 +155,6 @@ public final class AutoPearl extends Module {
     }
 
     @Override
-    public String warning() {
-        return DEVELOPMENT_NOTE;
-    }
-
-    @Override
     protected boolean announcesToggle() {
         return false;
     }
@@ -183,6 +184,7 @@ public final class AutoPearl extends Module {
         blockedTicks = 0;
         offhandPearl = false;
         info = null;
+        hands.reset();
         if (mc.player == null || mc.level == null) { // restored from the config at startup
             setEnabled(false, false);
             return;
@@ -198,7 +200,12 @@ public final class AutoPearl extends Module {
             fail("no opponent within " + Math.round(range.get()) + " blocks");
             return;
         }
-        // the player pressed the key: the hands are ours, whoever had them
+        if (InputLock.holder() instanceof AutoTotem || InputLock.holder() instanceof BlockClutch
+                || InputLock.holder() instanceof AutoClutch || InputLock.holder() instanceof AntiVoid) {
+            fail(holder() + " is saving you, try again");
+            return;
+        }
+        // the player pressed the key: the hands are ours, whoever else had them
         InputLock.take(this);
         boolean inReach = reachTo(target) <= mc.player.entityInteractionRange() - 0.1 && Targets.visible(target);
         if (mc.player.isPassenger()) {
@@ -298,6 +305,13 @@ public final class AutoPearl extends Module {
         if (InputLock.lost(this)) {
             if (stage == Stage.PLAN || stage == Stage.AIM) chat("stopped: " + holder() + " is using your hands");
             setEnabled(false, false);
+            return;
+        }
+        hands.poll();
+        if (hands.picked()) {
+            // their key is only handled later this tick, so the slot held now still looks like ours: keep off it
+            ourSlot = -1;
+            fail("stopped: you switched slots");
             return;
         }
         if (ticks > TIMEOUT) {
