@@ -12,11 +12,12 @@ import dev.erebus.client.module.misc.bedwars.PlayerIntel;
 import dev.erebus.client.module.misc.bedwars.TeamIntel;
 import dev.erebus.client.setting.NumberSetting;
 import dev.erebus.client.util.BlockChanges;
+import dev.erebus.client.util.Sidebar;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -43,11 +44,7 @@ import net.minecraft.world.level.block.state.properties.BedPart;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
-import net.minecraft.world.scores.DisplaySlot;
-import net.minecraft.world.scores.Objective;
-import net.minecraft.world.scores.PlayerScoreEntry;
 import net.minecraft.world.phys.Vec3;
-import net.minecraft.world.scores.Scoreboard;
 
 /**
  * Gathers what the client alone sees of a BedWars1058 match and keeps it in an {@link IntelModel} for the sheet: the
@@ -93,7 +90,7 @@ public final class BedwarsIntel extends Module {
         defenceDepth = add(new NumberSetting("Defence depth", "How many block layers around a bed are measured.",
                 4, 1, 8, 1).unit(" layers"));
         forgetAfter = add(new NumberSetting("Forget after", "Drop facts not seen for this many minutes; 0 never "
-                + "forgets.", 0, 0, 60, 1).unit(" min"));
+                + "forgets. Final kills are always kept.", 0, 0, 60, 1).unit(" min"));
         // the listener lives as long as the client; it only acts while the module is on
         ClientReceiveMessageEvents.GAME.register((message, overlay) -> {
             if (!overlay && isEnabled() && model != null) onChat(message.getString());
@@ -129,6 +126,7 @@ public final class BedwarsIntel extends Module {
     @Override
     protected void onDisable() {
         model = null;
+        level = null; // or the world left behind stays in memory for as long as the module is off
         scanQueue.clear();
         beds.clear();
         rescan.clear();
@@ -136,6 +134,7 @@ public final class BedwarsIntel extends Module {
 
     @Override
     public void onPreTick() {
+        if (mc.level == null) level = null;
         if (mc.player == null || mc.level == null || model == null) return;
         long now = System.currentTimeMillis();
         if (level != mc.level) { // a new world or server is a new match: nothing from the old one may show
@@ -163,24 +162,21 @@ public final class BedwarsIntel extends Module {
     private void onChat(String line) {
         Set<String> names = new LinkedHashSet<>();
         if (mc.getConnection() != null) {
-            for (PlayerInfo info : mc.getConnection().getListedOnlinePlayers()) {
+            // everyone, also those a tab list plugin keeps off the list: a line about a name not in here is ignored
+            for (PlayerInfo info : mc.getConnection().getOnlinePlayers()) {
                 names.add(info.getProfile().name());
             }
         }
         String self = mc.player == null ? null : mc.player.getGameProfile().name();
         if (self != null && !self.isEmpty()) names.add(self);
-        BedwarsTexts.Event e = BedwarsTexts.chat(BedwarsTexts.selfLine(line, self), names);
+        Set<String> teams = new HashSet<>();
+        for (TeamIntel team : model.teams()) teams.add(team.name);
+        BedwarsTexts.Event e = BedwarsTexts.chat(BedwarsTexts.selfLine(line, self), names, teams);
         if (e != null) model.apply(e, System.currentTimeMillis());
     }
 
     private void readSidebar(long now) {
-        Scoreboard sb = mc.level.getScoreboard();
-        Objective sidebar = sb.getDisplayObjective(DisplaySlot.SIDEBAR);
-        if (sidebar == null) return;
-        List<PlayerScoreEntry> entries = new ArrayList<>(sb.listPlayerScores(sidebar));
-        entries.sort(Comparator.comparingInt(PlayerScoreEntry::value).reversed());
-        for (PlayerScoreEntry entry : entries) {
-            String line = entry.ownerName().getString();
+        for (String line : Sidebar.lines(mc.level.getScoreboard())) {
             BedwarsTexts.TeamLine tl = BedwarsTexts.teamLine(line);
             if (tl != null) {
                 model.apply(tl, now);

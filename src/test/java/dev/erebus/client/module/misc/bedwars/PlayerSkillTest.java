@@ -214,6 +214,8 @@ class PlayerSkillTest {
         m.apply(new Event.Kill("Enemy3", "Sam", "shot", false), T0 + 16_000);
         m.apply(new Event.Kill("Sam", null, "void", false), T0 + 17_000);
         m.apply(new Event.Kill("Sam", null, "void", false), T0 + 18_000);
+        // the deaths took what they carried: back in the same gear
+        m.seePlayer("Sam", "Blue", full, diamond, new Vec3(6, 70, 6), 20f, T0 + 19_000);
         Assessment s = PlayerSkill.assess(m.player("Sam"), T0 + 20_000);
         assertTrue(s.habits().size() >= 8, s.habits().toString());
         assertTrue(hasHabit(s, "Falls to void"), s.habits().toString());

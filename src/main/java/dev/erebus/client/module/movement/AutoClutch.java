@@ -469,12 +469,16 @@ public final class AutoClutch extends Module {
         act(p);
     }
 
-    /** Takes the hands for the clutch: when they are free, or from anyone but Auto Totem or a pearl catch when the fall would kill. */
+    /**
+     * Takes the hands for the clutch: when they are free, or when the fall would kill from anyone but Auto Totem, a
+     * pearl catch or Anti Void.
+     */
     private boolean claim(Plan next) {
         if (InputLock.tryClaim(this)) return true;
         Object holder = InputLock.holder();
-        // a pearl catch is using the hands for a throw that can save the fall: let it finish first
-        if (next.lethal() && lethal.get() && !(holder instanceof AutoTotem) && !(holder instanceof AutoPearlCatch)) {
+        // a pearl catch or Anti Void is using the hands for a throw that can save the fall: let it finish first
+        if (next.lethal() && lethal.get() && !(holder instanceof AutoTotem) && !(holder instanceof AutoPearlCatch)
+                && !(holder instanceof AntiVoid)) {
             InputLock.take(this);
             return true;
         }
@@ -1079,9 +1083,14 @@ public final class AutoClutch extends Module {
      */
     static double floorShape(LocalPlayer p, double minX, double minZ, double maxX, double maxZ, double fromY,
                              double toY) {
+        return ClutchMath.shapeFloor(tops(p), minX, minZ, maxX, maxZ, fromY, toY);
+    }
+
+    /** The tops of the level's blocks as this player comes down on them, water at its surface. */
+    static ClutchMath.Tops tops(LocalPlayer p) {
         CollisionContext ctx = CollisionContext.of(p);
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
-        return ClutchMath.shapeFloor((x, y, z, fx0, fz0, fx1, fz1, feet) -> {
+        return (x, y, z, fx0, fz0, fx1, fz1, feet) -> {
             pos.set(x, y, z);
             BlockState state = mc.level.getBlockState(pos);
             VoxelShape shape = state.getCollisionShape(mc.level, pos, ctx);
@@ -1099,7 +1108,7 @@ public final class AutoClutch extends Module {
                 if (water <= feet + 1.0E-6) top = Math.max(top, water);
             }
             return top;
-        }, minX, minZ, maxX, maxZ, fromY, toY);
+        };
     }
 
     /** Top of one block's collision shape inside the footprint: its parts, not its highest point. */

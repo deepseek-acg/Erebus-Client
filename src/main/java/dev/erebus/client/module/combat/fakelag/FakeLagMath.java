@@ -131,4 +131,17 @@ public final class FakeLagMath {
         if (Double.isNaN(value)) return low;
         return Math.max(low, Math.min(high, value));
     }
+
+    /**
+     * Whether an attack on this target sends Dynamic's queue first. Anyone you can fight counts, invisible or not and
+     * hostile or not: {@code FakeLag}'s filter for whom to lag against is about who is worth building a delay for, and
+     * a hit on anyone else would wait in the queue it was meant to skip.
+     *
+     * @param living     a living entity that is still alive (not a crystal or an item frame)
+     * @param armorStand an armor stand, which the game counts as living
+     * @param offLimits  a player on your side, or one your hit can't hurt (creative, spectator)
+     */
+    public static boolean attackReleases(boolean living, boolean armorStand, boolean offLimits) {
+        return living && !armorStand && !offLimits;
+    }
 }

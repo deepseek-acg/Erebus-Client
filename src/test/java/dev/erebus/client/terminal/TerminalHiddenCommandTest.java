@@ -9,6 +9,8 @@ import dev.erebus.client.module.combat.FakeLag;
 import dev.erebus.client.module.combat.HitFlick;
 import dev.erebus.client.module.combat.KnockbackDelay;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.List;
 
@@ -77,6 +79,47 @@ class TerminalHiddenCommandTest {
         String typo = Terminal.lines().stream().map(Terminal.Line::text).reduce("", (a, b) -> a + "\n" + b);
         assertTrue(typo.contains("Unknown command: unlok."));
         assertFalse(typo.contains("unlock"));
+    }
+
+    /** Everything on the screen after running {@code input} on an empty one. */
+    private static List<String> shown(String input) {
+        Terminal.clear();
+        Terminal.run(input);
+        return Terminal.lines().stream().map(Terminal.Line::text).toList();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"unlock\u00a0open says me", "unlock\topen says me", "\u00a0unlock\u202f open says me"})
+    void anyWhiteSpaceEndsTheName(String input) {
+        EasterEggs.unlocked();
+        assertEquals(List.of("> unlock " + Terminal.MASK, EasterEggs.REFUSED), shown(input));
+        assertFalse(Terminal.history().stream().anyMatch(l -> l.contains("says me")));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"unlokc", "UNLOK", "/unlock", ".-:unlock", "/Unlokc", "unlock:"})
+    void aMistypedNameHidesWhatFollowsIt(String typed) {
+        for (String space : new String[]{" ", "\u00a0"}) {
+            List<String> lines = shown(typed + space + "open says me");
+            assertEquals(List.of("> " + typed + " " + Terminal.MASK,
+                    "Unknown command: " + typed + ". Type help for the list."), lines);
+        }
+        assertFalse(Terminal.history().stream().anyMatch(l -> l.contains("says me")));
+    }
+
+    @Test
+    void aSignStandingAloneInFrontHidesItToo() {
+        assertEquals("> / unlock " + Terminal.MASK, shown("/ unlock open says me").get(0));
+        assertFalse(Terminal.history().stream().anyMatch(l -> l.contains("says me")));
+    }
+
+    @Test
+    void aMistypedNameAloneAndOtherWordsAreShownAndKept() {
+        for (String line : List.of("/unlock", "unlokc", "/toggle auto totem", "nothing like it", "open sesame")) {
+            assertEquals("> " + line, shown(line).get(0));
+            assertEquals(line, Terminal.history().get(Terminal.history().size() - 1));
+        }
+        assertEquals("Unknown command: /unlock. Type help for the list.", shown("/unlock").get(1));
     }
 
     private static final class HiddenModule extends Module {

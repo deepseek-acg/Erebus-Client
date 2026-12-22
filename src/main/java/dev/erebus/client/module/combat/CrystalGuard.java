@@ -10,6 +10,7 @@ import dev.erebus.client.module.Module;
 import dev.erebus.client.module.WorldRender;
 import dev.erebus.client.module.combat.crystal.PlaceRules;
 import dev.erebus.client.module.combat.guard.GuardMath;
+import dev.erebus.client.module.movement.AntiVoid;
 import dev.erebus.client.module.movement.BlockClutch;
 import dev.erebus.client.notify.Notifications;
 import dev.erebus.client.render.Visuals;
@@ -424,7 +425,8 @@ public final class CrystalGuard extends Module {
         if (!holding) {
             if (InputLock.heldByOther(this)) {
                 Object holder = InputLock.holder();
-                if (takeOver.get() && worst >= hp && !(holder instanceof BlockClutch)) {
+                if (takeOver.get() && worst >= hp && !(holder instanceof BlockClutch)
+                        && !(holder instanceof AntiVoid)) {
                     InputLock.take(this);
                 } else {
                     info = "waiting: " + InputLock.holderName() + " has control";

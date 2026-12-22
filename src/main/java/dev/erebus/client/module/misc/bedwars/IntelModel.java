@@ -18,6 +18,8 @@ import net.minecraft.world.phys.Vec3;
  */
 public final class IntelModel {
     private static final int MAX_EVENTS = 40;
+    /** After a death line the body stands there armed for a moment, until the entity's own packets arrive. */
+    private static final long BODY_MS = 500;
 
     /** Teams in the order their sidebar lines arrived (yours is listed first by {@link #teams()}). */
     private final Map<String, TeamIntel> teams = new LinkedHashMap<>();
@@ -67,6 +69,8 @@ public final class IntelModel {
     /** Applies a chat event. */
     public void apply(BedwarsTexts.Event e, long now) {
         if (e == null) return;
+        // a team the sidebar does not have is one a player typed
+        if (e instanceof BedwarsTexts.Event.TeamOut out && team(out.team()) == null) return;
         events.addLast(new Timed(e, now));
         while (events.size() > MAX_EVENTS) events.removeFirst();
         if (e instanceof BedwarsTexts.Event.BedBroken b) {
@@ -95,11 +99,19 @@ public final class IntelModel {
                 finalDeath(victim, now);
             } else {
                 TeamIntel t = victim.team == null ? null : team(victim.team);
-                boolean respawns = t != null && t.bedAlive();
+                // one who left does not come back by themselves
+                boolean respawns = t != null && t.bedAlive() && !k.cause().equals("disconnected");
                 victim.life = new Fact<>(respawns ? PlayerIntel.Life.RESPAWNING : PlayerIntel.Life.DEAD, now);
+                // when it was seen stays as it was: a death is no sighting
+                if (victim.gear != null) {
+                    victim.gear = new Fact<>(GearReader.afterDeath(victim.gear.value()), victim.gear.seenAt());
+                }
+                if (victim.worn != null) {
+                    victim.worn = new Fact<>(GearReader.afterDeath(victim.worn.value()), victim.worn.seenAt());
+                }
             }
         } else if (e instanceof BedwarsTexts.Event.TeamOut out) {
-            TeamIntel t = teamOrCreate(out.team());
+            TeamIntel t = team(out.team());
             t.bed = new Fact<>(BedwarsTexts.Status.OUT, now);
             t.playersLeft = 0;
             t.playersLeftAt = now;
@@ -116,7 +128,7 @@ public final class IntelModel {
                 p.addReceipt(parsed.name(), ItemCatalog.purchaseUnits(u.name()), true, now);
             }
             TeamIntel t = p.team == null ? null : team(p.team);
-            if (t != null && ItemCatalog.isTeamUpgrade(u.name())) t.upgrades.put(u.name(), new Fact<>(u.name(), now));
+            if (t != null && ItemCatalog.isTeamUpgrade(u.name())) t.addUpgrade(u.name(), now);
         } else if (e instanceof BedwarsTexts.Event.Pickup p) {
             PlayerIntel player = playerOrCreate(p.player(), now);
             player.collected.put(p.item(), new Fact<>(p.item(), now));
@@ -162,6 +174,7 @@ public final class IntelModel {
         putInTeam(p, teamName);
         // A final kill ends this player's match: a late entity packet must not bring them back as alive.
         if (p.life != null && p.life.value() == PlayerIntel.Life.FINAL) return;
+        if (p.lastDeathAt > 0 && now - p.lastDeathAt < BODY_MS) return;
         if (worn != null) {
             p.worn = new Fact<>(worn, now);
             for (String id : GearReader.itemIds(worn)) {
@@ -173,11 +186,8 @@ public final class IntelModel {
         TeamIntel t = p.team == null ? null : team(p.team);
         if (t != null && g != null) {
             // enchanted team gear is the only way the client sees a team upgrade: infer it from what they carry
-            if (g.sharpness() > 0) t.upgrades.put("Sharpened Swords", new Fact<>("Sharpened Swords", now));
-            if (g.protection() > 0) {
-                String upgrade = "Reinforced Armor " + g.protection();
-                t.upgrades.put(upgrade, new Fact<>(upgrade, now));
-            }
+            if (g.sharpness() > 0) t.addUpgrade("Sharpened Swords", now);
+            if (g.protection() > 0) t.addUpgrade("Reinforced Armor " + g.protection(), now);
         }
         if (pos != null) {
             p.pos = new Fact<>(pos, now);
@@ -349,7 +359,10 @@ public final class IntelModel {
         return sidebarSeenAt > 0 && now - sidebarSeenAt <= windowMillis;
     }
 
-    /** Drops facts older than {@code cutoff}: whole players with nothing newer, old upgrades, generators and events. */
+    /**
+     * Drops facts older than {@code cutoff}: whole players with nothing newer, old upgrades, generators and events. A
+     * final kill stays: it can't become untrue in this match.
+     */
     public void prune(long cutoff) {
         events.removeIf(e -> e.at() < cutoff);
         for (TeamIntel t : teams.values()) {
@@ -369,7 +382,8 @@ public final class IntelModel {
         if (p.pos != null && p.pos.seenAt() < cutoff) p.pos = null;
         if (p.yaw != null && p.yaw.seenAt() < cutoff) p.yaw = null;
         if (p.health != null && p.health.seenAt() < cutoff) p.health = null;
-        if (p.life != null && p.life.seenAt() < cutoff) p.life = null;
+        boolean out = p.life != null && p.life.value() == PlayerIntel.Life.FINAL;
+        if (p.life != null && !out && p.life.seenAt() < cutoff) p.life = null;
         if (p.listed != null && p.listed.seenAt() < cutoff) p.listed = null;
         p.seen.values().removeIf(f -> f.seenAt() < cutoff);
         p.bought.values().removeIf(f -> f.seenAt() < cutoff);
@@ -380,7 +394,7 @@ public final class IntelModel {
             p.boughtTotals.clear();
             p.collectedTotals.clear();
         }
-        return p.lastSeen() < cutoff;
+        return !out && p.lastSeen() < cutoff;
     }
 
     /** Armour and tools are kept across deaths, so their receipts stay when old loose facts are pruned. */

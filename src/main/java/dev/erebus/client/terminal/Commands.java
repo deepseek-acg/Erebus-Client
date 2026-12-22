@@ -241,13 +241,14 @@ final class Commands {
                 }, Commands::completeModule);
 
         // ---------------------------------------------------------------- hidden commands
-        // the hidden modules open only for the owner's passphrase (UnlockKey); anything else is answered exactly as a
-        // name that isn't a command, so trying it reveals nothing
+        // the hidden modules open only for the owner's passphrase (UnlockKey); anything else is refused without a word
+        // on what the command is for
         addHidden("unlock", "<passphrase>", (a, o) -> {
             if (!UnlockKey.matches(a.rest())) {
-                Terminal.unknown("unlock");
+                o.line(EasterEggs.unlockFailed());
                 return;
             }
+            EasterEggs.unlocked();
             Erebus.modules().unlockAll();
             o.line(UNLOCK_MESSAGE);
         }, null);

@@ -46,8 +46,10 @@ class BedwarsVariantsTest {
         assertEquals("Sam", k.killer());
         assertEquals("fireball", k.cause());
         assertTrue(k.fin());
-        assertEquals("shot", ((BedwarsTexts.Event.Kill) BedwarsTexts.chat("Alex was shot by Sam.", Set.of())).cause());
-        var slain = (BedwarsTexts.Event.Kill) BedwarsTexts.chat("Alex was slain by Sam.", Set.of());
+        assertEquals("shot", ((BedwarsTexts.Event.Kill) BedwarsTexts.chat("Alex was shot by Sam.",
+                Set.of("Alex", "Sam"))).cause());
+        var slain = (BedwarsTexts.Event.Kill) BedwarsTexts.chat("Alex was slain by Sam.",
+                Set.of("Alex", "Sam"));
         assertEquals("killed", slain.cause());
         var up = (BedwarsTexts.Event.Upgrade) BedwarsTexts.chat("Alex bought Sharpness.", Set.of("Alex"));
         assertEquals("Sharpness", up.name());
@@ -59,7 +61,8 @@ class BedwarsVariantsTest {
 
     @Test
     void trapsWithAndWithoutTeamWork() {
-        var t = (BedwarsTexts.Event.Trap) BedwarsTexts.chat("Trap was triggered by Alex from Red team!", Set.of());
+        var t = (BedwarsTexts.Event.Trap) BedwarsTexts.chat("Trap was triggered by Alex from Red team!",
+                Set.of("Alex"));
         assertEquals("Alex", t.byPlayer());
         assertEquals("Red", t.byTeam());
         var bare = (BedwarsTexts.Event.Trap) BedwarsTexts.chat("Mining Fatigue was set off!", Set.of());

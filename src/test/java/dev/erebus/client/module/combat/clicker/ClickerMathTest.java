@@ -1,11 +1,18 @@
 package dev.erebus.client.module.combat.clicker;
 
 import dev.erebus.client.module.combat.clicker.ClickerMath.Action;
+import dev.erebus.client.module.combat.clicker.ClickerMath.Aim;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 
+import java.util.Arrays;
+
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 /** Pure: closing speed, ticks to reach, key actions, the click floor, and whether a click is due. */
 class ClickerMathTest {
@@ -61,16 +68,63 @@ class ClickerMathTest {
 
     @Test
     void clicksAnywhereExceptOnABlockInReach() {
-        assertEquals(Action.CLICK, ClickerMath.action(false, false, false)); // air, an entity, or a block past reach
-        assertEquals(Action.PAUSE, ClickerMath.action(true, false, false)); // block in reach: the held key breaks it
+        assertEquals(Action.CLICK, ClickerMath.action(Aim.NOTHING, false, false)); // air, or a block past reach
+        assertEquals(Action.CLICK, ClickerMath.action(Aim.ENTITY, false, false));
+        assertEquals(Action.PAUSE, ClickerMath.action(Aim.BLOCK, false, false));   // the held key breaks it
     }
 
     @Test
-    void clearsAPostMissLockoutWithoutStoppingABlockBreak() {
-        assertEquals(Action.LIFT, ClickerMath.action(false, true, false)); // air: clear it for the next click
-        assertEquals(Action.LIFT, ClickerMath.action(true, true, false));  // block entry: clear it once, then break
-        assertEquals(Action.PAUSE, ClickerMath.action(true, false, true)); // a break already running: leave it alone
-        assertEquals(Action.PAUSE, ClickerMath.action(true, true, true));  // even with a lockout pending
+    void clearsAPostMissLockoutBeforeAnythingElse() {
+        assertEquals(Action.LIFT, ClickerMath.action(Aim.NOTHING, true, false)); // clear it for the next click
+        assertEquals(Action.LIFT, ClickerMath.action(Aim.NOTHING, true, true));  // also while a click is held
+        assertEquals(Action.LIFT, ClickerMath.action(Aim.ENTITY, true, true));
+        // a block: clear it once, then break. A break the game still has going gets nowhere while the lockout is on
+        // (a menu opened mid-break left it on until the key was let go of)
+        assertEquals(Action.LIFT, ClickerMath.action(Aim.BLOCK, true, false));
+    }
+
+    @Test
+    void aClickHeldForSomeoneArrivingIsNotSpentOnAir() {
+        assertEquals(Action.HOLD, ClickerMath.action(Aim.NOTHING, false, true));
+        assertEquals(Action.CLICK, ClickerMath.action(Aim.ENTITY, false, true)); // they arrived: out it goes
+        assertEquals(Action.PAUSE, ClickerMath.action(Aim.BLOCK, false, true));  // a block is still the held key's
+    }
+
+    /**
+     * Plays an approach tick by tick with the game's own rules (a swing at air locks attacks for 10 ticks, a key let
+     * go of clears that) for every moment the rhythm can be in: the hit goes out on the first tick in reach.
+     */
+    @Test
+    void theFirstTickInReachIsHitWhateverTheRhythmWasDoing() {
+        long tick = 50_000_000L;
+        int entry = 30;
+        int armedFor = 6; // the default Look ahead, 300 ms
+        for (int cps = 1; cps <= 20; cps++) {
+            long gap = 1_000_000_000L / cps;
+            for (int phase = 0; phase < 20; phase++) {
+                int missTime = 0;
+                long due = 1 + phase * tick / 2;
+                long lastClick = 0;
+                int hit = -1;
+                for (int t = 0; t <= entry + 2 && hit < 0; t++) {
+                    long now = 1 + t * tick;
+                    Aim aim = t >= entry ? Aim.ENTITY : Aim.NOTHING;
+                    boolean armed = t >= entry - armedFor;
+                    Action action = ClickerMath.action(aim, missTime > 0, armed);
+                    if (action == Action.LIFT) missTime = 0;
+                    boolean loaded = armed && aim == Aim.ENTITY;
+                    if (action == Action.CLICK
+                            && ClickerMath.dueNow(loaded, due, now, ClickerMath.earliest(lastClick, now, cps))) {
+                        if (aim == Aim.ENTITY) hit = t;
+                        else missTime = 10;
+                        lastClick = now;
+                        due = now + gap;
+                    }
+                    if (missTime > 0) missTime--;
+                }
+                assertEquals(entry, hit, cps + " CPS, phase " + phase);
+            }
+        }
     }
 
     @Test
@@ -92,5 +146,98 @@ class ClickerMathTest {
         assertTrue(ClickerMath.dueNow(false, 1_100_000_000L, 1_100_000_000L, 900_000_000L));
         assertTrue(ClickerMath.dueNow(false, 950_000_000L, now, 990_000_000L));
         assertFalse(ClickerMath.dueNow(false, 950_000_000L, now, 1_050_000_000L));
+    }
+
+    @Test
+    void aClickHeldBackIsNotMadeUpForLater() {
+        long now = 1_000_000_000L;
+        assertEquals(now, ClickerMath.heldBack(800_000_000L, now)); // overdue: due now, no backlog
+        assertEquals(1_040_000_000L, ClickerMath.heldBack(1_040_000_000L, now)); // still to come: as it was
+        assertEquals(0, ClickerMath.heldBack(0, now)); // no rhythm yet: still none
+    }
+
+    /** Crosshair heights on the opponent, in blocks above the ground: eyes, chest, middle of the body, legs. */
+    private static final double[] AIM_HEIGHTS = {1.62, 1.1, 0.9, 0.6};
+
+    /**
+     * Whole approaches on flat ground with the clicker's own rules and the game's: the opponent runs in, the crosshair
+     * stays at one height on them, the rhythm runs. The game reaches as far as the crosshair does, which below eye
+     * height is less far than the nearest point of the body. The hit goes out on the first tick the game has them
+     * under the crosshair, and nothing is swung at the air on the ticks before it.
+     */
+    @Test
+    void theFirstHitIsOnTimeWhereverOnTheBodyTheCrosshairIs() {
+        assertAll(Arrays.stream(AIM_HEIGHTS).mapToObj(height -> () -> approaches(height, 300)));
+    }
+
+    /** Look ahead 0 still gets the click ready on the tick before they arrive. */
+    @Test
+    void theFirstHitIsOnTimeWithoutLookAhead() {
+        assertAll(Arrays.stream(AIM_HEIGHTS).mapToObj(height -> () -> approaches(height, 0)));
+    }
+
+    /** Closing speeds from a slow walk to two sprint-jumping players, each from 60 distances a part of a tick apart. */
+    private static void approaches(double height, double lookAheadMs) {
+        for (double speed = 0.08; speed < 0.62; speed += 0.04) {
+            for (int start = 0; start < 60; start++) {
+                assertOnTime(height, speed, 6 + start * speed / 60, lookAheadMs, start % 4);
+            }
+        }
+    }
+
+    private static void assertOnTime(double height, double speed, double start, double lookAheadMs, int phase) {
+        String approach = "height " + height + ", speed " + speed + ", from " + start + ", " + lookAheadMs + " ms";
+        double reach = 3;
+        long tick = 50_000_000L;
+        long due = 1 + phase * tick / 2;
+        long lastClick = 0;
+        int missTime = 0;
+        int entry = -1;
+        int lastSwing = -100;
+        for (int t = 0; t < 200; t++) {
+            long now = 1 + t * tick;
+            double front = start - t * speed;
+            Vec3 eye = new Vec3(0, 1.62, 0);
+            Vec3 view = new Vec3(0, height, front).subtract(eye).normalize();
+            AABB body = new AABB(-0.3, 0, front, 0.3, 1.8, front + 0.6);
+            boolean onThem = body.clip(eye, eye.add(view.scale(20))).orElseThrow().closerThan(eye, reach);
+            if (onThem && entry < 0) entry = t;
+            double ticks = ClickerMath.arrival(body, eye, view, reach, 6, new Vec3(0, 0, -speed));
+            boolean armed = onThem || ClickerMath.loads(ticks, lookAheadMs);
+            Action action = ClickerMath.action(onThem ? Aim.ENTITY : Aim.NOTHING, missTime > 0, armed);
+            if (action == Action.LIFT) missTime = 0;
+            if (action == Action.HOLD) due = ClickerMath.heldBack(due, now);
+            if (action == Action.CLICK
+                    && ClickerMath.dueNow(onThem, due, now, ClickerMath.earliest(lastClick, now, 12))) {
+                if (onThem) {
+                    assertEquals(entry, t, approach);
+                    int quiet = (int) (lookAheadMs / 50);
+                    assertTrue(entry - lastSwing >= Math.max(2, quiet), approach + ": swung " + (entry - lastSwing)
+                            + " ticks before");
+                    return;
+                }
+                missTime = 10;
+                lastSwing = t;
+                lastClick = now;
+                due = now + 2 * tick;
+            }
+            if (missTime > 0) missTime--;
+        }
+        fail(approach + ": never hit");
+    }
+
+    @Test
+    void onlySomeoneTheCrosshairIsOnAndPastReachArrives() {
+        Vec3 eye = new Vec3(0, 1.62, 0);
+        Vec3 ahead = new Vec3(0, 0, 1);
+        Vec3 closing = new Vec3(0, 0, -0.25);
+        AABB body = new AABB(-0.3, 0, 4, 0.3, 1.8, 4.6);
+        assertEquals(4, ClickerMath.arrival(body, eye, ahead, 3, 6, closing), 0.2);
+        assertEquals(INF, ClickerMath.arrival(body, eye, new Vec3(1, 0, 0), 3, 6, closing)); // looking elsewhere
+        assertEquals(INF, ClickerMath.arrival(body, eye, ahead, 3, 6, new Vec3(0, 0, 0.25))); // walking away
+        assertEquals(INF, ClickerMath.arrival(body, eye, ahead, 3, 6, new Vec3(0.3, 0, 0))); // strafing
+        assertEquals(INF, ClickerMath.arrival(body.move(0, 0, 6), eye, ahead, 3, 6, closing)); // too far out
+        assertEquals(INF, ClickerMath.arrival(body.move(0, 0, -2), eye, ahead, 3, 6, closing)); // in reach already
+        assertEquals(INF, ClickerMath.arrival(body.move(0, 0, -4.2), eye, ahead, 3, 6, closing)); // around your eye
     }
 }

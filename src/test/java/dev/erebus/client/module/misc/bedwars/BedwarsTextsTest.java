@@ -219,10 +219,8 @@ class BedwarsTextsTest {
         // a killer nobody has heard of is kept as the server wrote it
         k = kill("&aSam &7was killed by &cStranger&7.");
         assertEquals("Stranger", k.killer());
-        // a victim nobody has heard of falls back to the first word
-        k = kill("&aStranger &7was knocked into the void by &cAlex&7.");
-        assertEquals("Stranger", k.victim());
-        assertEquals("Alex", k.killer());
+        // a victim nobody has heard of may be the start of what a player typed
+        assertNull(BedwarsTexts.chat("&aStranger &7was knocked into the void by &cAlex&7.", KNOWN));
     }
 
     @Test
@@ -232,6 +230,21 @@ class BedwarsTextsTest {
         assertNull(BedwarsTexts.chat("", KNOWN));
         assertNull(BedwarsTexts.chat("&cBED DESTRUCTION > &eBlue bed broken", KNOWN));
         assertNull(BedwarsTexts.chat("&aSam was teleported by &cAlex.", KNOWN));
+    }
+
+    @Test
+    void privateMessagesAreNotDeaths() {
+        assertNull(BedwarsTexts.chat("&7[Nicky -> me] &fSam died. FINAL KILL!", KNOWN));
+        assertNull(BedwarsTexts.chat("[me -> Nicky] Sam was killed by Alex.", KNOWN));
+        assertEquals("Sam", kill("[VIP] Sam died. FINAL KILL!").victim());
+    }
+
+    @Test
+    void aSenderInFrontOfABedLineIsNoTeam() {
+        assertNull(BedwarsTexts.chat("Nick: bed was gone by now", KNOWN));
+        assertNull(BedwarsTexts.chat("&7Nick&8: &fbed was destroyed by Steve", KNOWN));
+        Event e = BedwarsTexts.chat("Red Bed was iced by Steve!", KNOWN);
+        assertEquals("Red", assertInstanceOf(Event.BedBroken.class, e).team());
     }
 
     @Test

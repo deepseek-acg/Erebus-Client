@@ -9,6 +9,7 @@ import dev.erebus.client.setting.ModeSetting;
 import dev.erebus.client.setting.NumberSetting;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
@@ -36,7 +37,7 @@ import java.util.function.LongSupplier;
  * delay buys nothing. So with <b>Release on attack</b>, your attack first sends the whole queue at once, and the
  * attack follows it: the server sees you step into range and hit in the same moment, about Delay before the opponent
  * sees you arrive. Inside reach the delay is kept, not drained, until that attack; spear stabs release the same way.
- * Attacks on crystals, item frames, teammates and other non-combat targets do not release it. <b>Release when hit</b>
+ * Attacks on crystals, item frames, armor stands and teammates do not release it. <b>Release when hit</b>
  * does the same as soon as the server plays your hurt animation and keeps the delay at zero through the next tick,
  * so the opponent sees your knockback at once instead of a target left standing in reach for another hit. Moving
  * away from the target, lag would leave the server with your older, closer position, so Dynamic and Repel add none
@@ -127,15 +128,18 @@ public final class FakeLag extends Module {
      * Called right before your attack packet is sent. With Dynamic and Release on attack, it sends everything FakeLag
      * was delaying and drops the delay to zero, so the attack goes out straight behind your latest position instead
      * of Delay later. Broken blocks and non-combat right clicks never reach this, and attacks on crystals, item
-     * frames, teammates and Friends keep the delay. A spear stab has no target argument, so the mixin passes the
-     * entity under the crosshair; a stab at nothing keeps the delay too.
+     * frames, armor stands, teammates and Friends keep the delay. Anyone else releases it, also someone the delay is
+     * never built for (an invisible player, an iron golem). A spear stab has no target argument, so the mixin passes
+     * the entity under the crosshair; a stab at nothing keeps the delay too.
      */
     public static void beforeAttack(Player player, Entity target) {
         FakeLag m = instance;
         if (m == null || !m.isEnabled() || player == null || player != m.mc.player) return;
         if (!m.mode.is("Dynamic") || !m.releaseOnAttack.get()) return;
-        if (!(target instanceof LivingEntity le) || !m.validTarget(le)) return;
-        m.releaseQueue();
+        boolean living = target instanceof LivingEntity && target.isAlive();
+        boolean offLimits = target instanceof Player p
+                && (p.isCreative() || p.isSpectator() || TriggerBot.spared(p));
+        if (FakeLagMath.attackReleases(living, target instanceof ArmorStand, offLimits)) m.releaseQueue();
     }
 
     /**

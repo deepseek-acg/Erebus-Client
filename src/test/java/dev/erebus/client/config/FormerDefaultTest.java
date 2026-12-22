@@ -7,6 +7,8 @@ import dev.erebus.client.module.Module;
 import dev.erebus.client.module.combat.AnchorAura;
 import dev.erebus.client.module.combat.AutoSafeAnchor;
 import dev.erebus.client.module.combat.CrystalAura;
+import dev.erebus.client.module.combat.FireballDeflect;
+import dev.erebus.client.module.movement.AntiVoid;
 import dev.erebus.client.setting.NumberSetting;
 import dev.erebus.client.setting.RangeSetting;
 import dev.erebus.client.setting.Setting;
@@ -100,6 +102,44 @@ class FormerDefaultTest {
     }
 
     @Test
+    void aPlanBudgetBelowTheLowestLoadsAsTheLowest() {
+        AntiVoid m = new AntiVoid();
+        NumberSetting b = (NumberSetting) m.settings().stream().filter(s -> s.id.equals("plan_budget")).findFirst()
+                .orElseThrow();
+        assertEquals(1, b.min, 1e-9);
+        assertEquals(2, b.defaultValue(), 1e-9);
+        for (double[] saved : new double[][]{{0.5, 1}, {1, 1}, {1.5, 1.5}, {2, 2}, {5, 5}}) {
+            ConfigManager.loadSettings(m.settings(),
+                    JsonParser.parseString("{\"plan_budget\":" + saved[0] + "}").getAsJsonObject());
+            assertEquals(saved[1], b.get(), 1e-9);
+        }
+    }
+
+    @Test
+    void theDangerRadiusOfATestBuildIsMovedToo() {
+        // the test builds before this change already wrote version 1, with the old default of 3
+        FireballDeflect m = new FireballDeflect();
+        NumberSetting r = (NumberSetting) m.settings().stream().filter(s -> s.id.equals("danger_radius")).findFirst()
+                .orElseThrow();
+        assertEquals(6, r.defaultValue(), 1e-9);
+        for (String saved : new String[]{"{\"danger_radius\":3.0}", "{\"settings_version\":1,\"danger_radius\":3.0}"}) {
+            r.set(5.0);
+            ConfigManager.loadSettings(m.settings(), JsonParser.parseString(saved).getAsJsonObject());
+            assertEquals(6, r.get(), 1e-9, saved);
+        }
+        r.set(3.0);
+        JsonObject again = ConfigManager.saveSettings(m.settings());
+        r.reset();
+        ConfigManager.loadSettings(m.settings(), again);
+        assertEquals(3, r.get(), 1e-9);
+        // the defaults that moved with version 1 are not moved a second time: 100 was picked by hand there
+        NumberSetting p = new NumberSetting("Pull", "", 70, 0, 100, 1).formerDefault(1, 100);
+        ConfigManager.loadSettings(List.of(p),
+                JsonParser.parseString("{\"settings_version\":1,\"pull\":100.0}").getAsJsonObject());
+        assertEquals(100, p.get(), 1e-9);
+    }
+
+    @Test
     void anUnreadableVersionCountsAsTheOldest() {
         for (String v : new String[]{"\"x\"", "null", "{}", "true"}) {
             JsonObject o = oldFile();
@@ -122,5 +162,17 @@ class FormerDefaultTest {
         other.addProperty(ConfigManager.SETTINGS_VERSION_KEY, 99);
         assertFalse(SettingsShare.differs(other, ConfigManager.saveSettings(all)));
         assertTrue(SettingsShare.differs(oldFile(), ConfigManager.saveSettings(List.of(curve))));
+    }
+
+    @Test
+    void theVersionIsNotCountedAsAChangedSetting() {
+        JsonObject mine = ConfigManager.saveSettings(all);
+        JsonObject in = mine.deepCopy();
+        in.addProperty(ConfigManager.SETTINGS_VERSION_KEY, 1);
+        mine.addProperty(ConfigManager.SETTINGS_VERSION_KEY, 2);
+        assertEquals(0, SettingsShare.changedSettings(in, mine));
+        in.addProperty("pull", 12);
+        in.addProperty("gone", 1); // not a setting here: nothing it would change
+        assertEquals(1, SettingsShare.changedSettings(in, mine));
     }
 }

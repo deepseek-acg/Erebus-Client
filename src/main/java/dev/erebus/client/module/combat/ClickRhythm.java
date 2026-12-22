@@ -130,6 +130,14 @@ final class ClickRhythm {
         return false;
     }
 
+    /**
+     * A click is being held back for someone about to arrive: one that comes due meanwhile is not made up for later.
+     * The hold itself goes on, so Realistic mode's tiring does not start over.
+     */
+    void hold(long now) {
+        nextClick = ClickerMath.heldBack(nextClick, now);
+    }
+
     /** A click went out now: schedules the next one. */
     void clicked(long now) {
         lastClick = now;
@@ -185,9 +193,8 @@ final class ClickRhythm {
      * attacks for 10 ticks, and a menu that was open locks them until the button is released; held down, neither
      * clears early, so every click into it is thrown away. A human clicking fast releases the button between clicks
      * and never sees either, so for one tick the key goes up and the game clears the lockout itself
-     * ({@code Minecraft.continueAttack} zeroes it when the key is up). Only call it when not on a block inside reach,
-     * or on arrival at one before a break has started, so it never lets go of a block break. True when the key was let
-     * go of this tick.
+     * ({@code Minecraft.continueAttack} zeroes it when the key is up). A block break gets nowhere while the lockout is
+     * on, so none is held up by it. True when the key was let go of this tick.
      */
     boolean lift() {
         if (!locked()) return false;

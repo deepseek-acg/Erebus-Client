@@ -216,7 +216,8 @@ public final class ExplosionDamage {
             var lookup = mc.level.registryAccess().lookupOrThrow(Registries.ENCHANTMENT);
             Holder<Enchantment> prot = lookup.getOrThrow(Enchantments.PROTECTION);
             Holder<Enchantment> blast = lookup.getOrThrow(Enchantments.BLAST_PROTECTION);
-            Holder<Enchantment> th = lookup.getOrThrow(Enchantments.THORNS);
+            // a registry without Thorns must not cost the two above, which every damage estimate rests on
+            Holder<Enchantment> th = lookup.get(Enchantments.THORNS).orElse(null);
             protection = prot;
             blastProtection = blast;
             thornsEnchant = th;

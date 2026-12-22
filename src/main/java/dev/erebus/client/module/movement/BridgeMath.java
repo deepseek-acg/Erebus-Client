@@ -61,6 +61,15 @@ public final class BridgeMath {
          * searching down past {@code toY}; negative infinity for none (see {@link ClutchMath.Floor}).
          */
         double floor(double minX, double minZ, double maxX, double maxZ, double fromY, double toY);
+
+        /**
+         * How far of {@code by} a box {minX, minY, minZ, maxX, maxY, maxZ} gets along an axis (0 x, 1 y, 2 z) before a
+         * side or a ceiling stops it. All of it, unless this world knows its walls: a floor is all that most forecasts
+         * need.
+         */
+        default double slide(int axis, double[] box, double by) {
+            return by;
+        }
     }
 
     /**
@@ -160,10 +169,16 @@ public final class BridgeMath {
      *
      * <p>As {@code Entity.collide} does, the vertical part of each move is taken first with the hitbox where it was, so
      * a player sliding off an edge stays up on the tick they move off it and drops from the next. The body's input
-     * ({@code ax, az}) pushes while in the air, until the first landing.
+     * ({@code ax, az}) pushes while in the air, until the first landing. In a world that knows its walls
+     * ({@link World#slide}) they stop the player as well.
      */
     public static Flight fly(Body b, World w, List<Step> placed, int maxTicks) {
-        return fly(b, w, placed, maxTicks, 0, 0, 0, 0);
+        return fly(b, w, placed, maxTicks, maxTicks, 0, 0, 0, 0);
+    }
+
+    /** The flight when the keys behind the body's input are let go of after {@code keyTicks} ticks. */
+    public static Flight fly(Body b, World w, int maxTicks, int keyTicks) {
+        return fly(b, w, List.of(), maxTicks, keyTicks, 0, 0, 0, 0);
     }
 
     /**
@@ -177,11 +192,11 @@ public final class BridgeMath {
         Body coast = new Body(b.x(), b.y(), b.z(), b.vx(), b.vy(), b.vz(), b.gravity(), b.halfWidth(), b.height(), b.eye(),
                 b.fallSoFar(), b.onGround(), b.groundDrag(), 0, 0);
         if (h < 1.0E-4) return fly(coast, w, List.of(), maxTicks);
-        return fly(coast, w, List.of(), maxTicks, -b.vx() / h, -b.vz() / h, air, ground);
+        return fly(coast, w, List.of(), maxTicks, 0, -b.vx() / h, -b.vz() / h, air, ground);
     }
 
-    private static Flight fly(Body b, World w, List<Step> placed, int maxTicks, double ux, double uz, double air,
-                              double ground0) {
+    private static Flight fly(Body b, World w, List<Step> placed, int maxTicks, int keyTicks, double ux, double uz,
+                              double air, double ground0) {
         double[][] path = new double[maxTicks + 1][];
         double x = b.x(), y = b.y(), z = b.z(), vx = b.vx(), vy = b.vy(), vz = b.vz();
         path[0] = new double[]{x, y, z};
@@ -193,7 +208,8 @@ public final class BridgeMath {
             // the ticks that start on the ground take its slipperiness: the block's under the player now, the usual
             // 0.6 elsewhere (travelInAir); the air's 0.91 otherwise
             double drag = ground ? (i == 1 ? b.groundDrag() : GROUND_DRAG) : AIR_DRAG;
-            if (!ground) { // the keys held now push while in the air: once down, nobody holds them on forever
+            // the keys held now push while in the air: once down, nobody holds them on forever
+            if (!ground && i <= keyTicks) {
                 vx += b.ax();
                 vz += b.az();
             }
@@ -219,10 +235,27 @@ public final class BridgeMath {
                 } else {
                     fall += y - ny; // only the way down counts (Entity.checkFallDamage)
                 }
+            } else if (vy > 0) {
+                double up = w.slide(1, box(x, y, z, hw, b.height()), vy);
+                if (up < vy) {
+                    ny = y + up;
+                    vy = 0;
+                }
             }
-            x += vx;
             y = ny;
-            z += vz;
+            // sideways the longer way first, as Direction.axisStepOrder has it; a wall takes the speed into it
+            boolean zFirst = Math.abs(vx) < Math.abs(vz);
+            for (int part = 0; part < 2; part++) {
+                if (zFirst == (part == 0)) {
+                    double to = vz == 0 ? 0 : w.slide(2, box(x, y, z, hw, b.height()), vz);
+                    z += to;
+                    if (to != vz) vz = 0;
+                } else {
+                    double to = vx == 0 ? 0 : w.slide(0, box(x, y, z, hw, b.height()), vx);
+                    x += to;
+                    if (to != vx) vx = 0;
+                }
+            }
             path[i] = new double[]{x, y, z};
             vx *= drag;
             vz *= drag;
@@ -236,6 +269,11 @@ public final class BridgeMath {
             }
         }
         return new Flight(path, -1, Math.max(worst, fall), touch);
+    }
+
+    /** The hitbox with the feet at (x, y, z), as {minX, minY, minZ, maxX, maxY, maxZ}. */
+    private static double[] box(double x, double y, double z, double hw, double height) {
+        return new double[]{x - hw, y, z - hw, x + hw, y + height, z + hw};
     }
 
     private static double placedTop(List<Step> placed, int byTick, double minX, double minZ, double maxX, double maxZ,

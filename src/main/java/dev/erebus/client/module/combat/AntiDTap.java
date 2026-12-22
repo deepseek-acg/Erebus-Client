@@ -14,6 +14,7 @@ import dev.erebus.client.module.combat.crystal.PlaceRules;
 import dev.erebus.client.module.combat.dtap.TapHold;
 import dev.erebus.client.module.combat.dtap.TapMath;
 import dev.erebus.client.module.combat.pot.PotMath;
+import dev.erebus.client.module.movement.AntiVoid;
 import dev.erebus.client.module.movement.BlockClutch;
 import dev.erebus.client.module.render.Freecam;
 import dev.erebus.client.setting.BoolSetting;
@@ -594,10 +595,10 @@ public final class AntiDTap extends Module {
         boolean lethal = threat.damage() >= hp;
         if (InputLock.heldByOther(this)) {
             Object holder = InputLock.holder();
-            // Auto Totem's swap, Auto Pot's heal and Block Clutch's catch are survival too, and finish quickly: never take
-            // from them
+            // Auto Totem's swap, Auto Pot's heal, Block Clutch's catch and Anti Void's throw are survival too, and
+            // finish quickly: never take from them
             if (!lethal || !takeOver.get() || holder instanceof AutoTotem || holder instanceof AutoPot
-                    || holder instanceof BlockClutch) {
+                    || holder instanceof BlockClutch || holder instanceof AntiVoid) {
                 why = "waiting: " + InputLock.holderName();
                 return;
             }

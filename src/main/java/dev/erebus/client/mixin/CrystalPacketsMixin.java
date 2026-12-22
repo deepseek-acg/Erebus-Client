@@ -1,14 +1,21 @@
 package dev.erebus.client.mixin;
 
+import dev.erebus.client.input.TickPhase;
 import dev.erebus.client.util.CrystalEvents;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientPacketListener;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
+import net.minecraft.network.protocol.game.ClientboundBundlePacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerRotationPacket;
 import net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket;
 import net.minecraft.network.protocol.game.ClientboundRespawnPacket;
 import net.minecraft.network.protocol.game.ClientboundSetTimePacket;
 import net.minecraft.network.protocol.game.ClientboundStartConfigurationPacket;
+import net.minecraft.world.entity.EntityType;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -20,9 +27,31 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * instead). Also clears queued play packets when the server starts a configuration switch, before the client
  * acknowledges it, so old play packets cannot go out under the new protocol state; that reset only touches the
  * synchronized packet gate, so it is safe on either thread. A teleport clears them just before the handler replies to it.
+ *
+ * <p>Crystal spawns are the one thing read on the network thread, on the handler's way in: {@link TickPhase} needs to
+ * know when the packet came in, which is up to a frame before the game thread gets to it.
  */
 @Mixin(ClientPacketListener.class)
 public abstract class CrystalPacketsMixin {
+    @Inject(method = "handleAddEntity", at = @At("HEAD"))
+    private void erebus$crystalArrived(ClientboundAddEntityPacket packet, CallbackInfo ci) {
+        if (!Minecraft.getInstance().isSameThread()) erebus$stampCrystal(packet);
+    }
+
+    /** The server sends an entity's spawn and its data in one bundle, which reaches the game thread as a whole. */
+    @Inject(method = "handleBundlePacket", at = @At("HEAD"))
+    private void erebus$bundleArrived(ClientboundBundlePacket packet, CallbackInfo ci) {
+        if (Minecraft.getInstance().isSameThread()) return;
+        for (Packet<?> sub : packet.subPackets()) {
+            if (sub instanceof ClientboundAddEntityPacket add) erebus$stampCrystal(add);
+        }
+    }
+
+    @Unique
+    private static void erebus$stampCrystal(ClientboundAddEntityPacket packet) {
+        if (packet.getType() == EntityType.END_CRYSTAL) TickPhase.arrived(packet.getId());
+    }
+
     @Inject(method = "handleRemoveEntities", at = @At("RETURN"))
     private void erebus$removeEntities(ClientboundRemoveEntitiesPacket packet, CallbackInfo ci) {
         CrystalEvents.removed(packet.getEntityIds());

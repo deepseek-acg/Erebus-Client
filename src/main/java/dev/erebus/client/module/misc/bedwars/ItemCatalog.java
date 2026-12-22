@@ -1,5 +1,6 @@
 package dev.erebus.client.module.misc.bedwars;
 
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
@@ -22,6 +23,9 @@ public final class ItemCatalog {
     private static final Pattern TRAILING = Pattern.compile("^(.+?)\\s*[x×]\\s*(\\d{1,4})\\s*$");
     private static final String[] TEAM_UPGRADES = {"sharpened", "reinforced", "trap", "heal pool", "dragon", "forge",
             "miner", "alarm", "counter", "blindness", "mining fatigue"};
+    private static final Pattern LEVEL = Pattern.compile("(?i)^(.+?)\\s+(I{1,3}|IV|V|\\d)$");
+    /** The forge is the one upgrade with a name of its own for each level, in this order. */
+    private static final List<String> FORGES = List.of("iron forge", "golden forge", "emerald forge", "molten forge");
     /** Standard BedWars shop pack sizes for blocks sold without a count in chat; a best guess, never a hard fact. */
     private static final Map<String, Integer> PACKS = Map.ofEntries(
             Map.entry("wool", 16), Map.entry("white wool", 16), Map.entry("wood", 16),
@@ -58,6 +62,10 @@ public final class ItemCatalog {
             Map.entry("silverfish", "silverfish_spawn_egg"), Map.entry("compact tower", "chest"));
 
     private ItemCatalog() {
+    }
+
+    /** A team upgrade without its level ("reinforced armor") and that level, 1 when the name has none. */
+    public record TeamUpgrade(String family, int level) {
     }
 
     /** A clean item name and how many were picked up or bought. */
@@ -173,6 +181,22 @@ public final class ItemCatalog {
             if (low.contains(word)) return true;
         }
         return false;
+    }
+
+    /** Which upgrade a name is a level of: "Reinforced Armor II" and "Reinforced Armor 2" are the same one. */
+    public static TeamUpgrade teamUpgrade(String name) {
+        String low = name.trim().toLowerCase(Locale.ROOT);
+        int forge = FORGES.indexOf(low);
+        if (forge >= 0) return new TeamUpgrade("forge", forge + 1);
+        Matcher m = LEVEL.matcher(low);
+        return m.matches() ? new TeamUpgrade(m.group(1), BedwarsTexts.roman(m.group(2))) : new TeamUpgrade(low, 1);
+    }
+
+    /** Whether BedWars gives a bought item back after a death: tools and armour, not swords and bows. */
+    public static boolean keptOnDeath(String raw) {
+        String category = category(raw);
+        String name = parse(raw).name().toLowerCase(Locale.ROOT);
+        return TOOLS.equals(category) || GEAR.equals(category) && !name.contains("sword") && !name.contains("bow");
     }
 
     /** A readable name from a lower-case label such as "iron pickaxe" or "fire charge". */

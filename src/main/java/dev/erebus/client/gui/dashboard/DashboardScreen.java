@@ -510,6 +510,7 @@ public final class DashboardScreen extends UiScreen {
             rebuild();
         }
         super.render(g, mouseX, mouseY, delta);
+        EggShow.render(g, Erebus.theme(), minecraft.getWindow().getGuiScale());
         if (closing && (open.get() < 0.03f || !Anim.Animations.enabled())) {
             closing = false;
             super.onClose();

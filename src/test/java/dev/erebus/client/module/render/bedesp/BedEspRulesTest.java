@@ -52,4 +52,16 @@ class BedEspRulesTest {
         assertFalse(BedEspRules.show(true, true, 25, 10));
         assertTrue(BedEspRules.show(true, false, 25, 10));
     }
+
+    @Test
+    void aFreshStartScansAtOnceAndOftenWhileChunksComeIn() {
+        assertTrue(BedEspRules.scanDue(1), "the first tick after switching on or changing world");
+        assertTrue(BedEspRules.scanDue(21));
+        assertFalse(BedEspRules.scanDue(22));
+        int early = 0, later = 0;
+        for (int t = 1; t <= 100; t++) if (BedEspRules.scanDue(t)) early++;
+        for (int t = 1001; t <= 1100; t++) if (BedEspRules.scanDue(t)) later++;
+        assertEquals(5, early);
+        assertEquals(1, later);
+    }
 }

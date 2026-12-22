@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import dev.erebus.client.debug.Debuggable;
 import dev.erebus.client.debug.Trace;
 import dev.erebus.client.input.Crosshair;
+import dev.erebus.client.input.HeldView;
 import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
 import dev.erebus.client.input.Jitter;
@@ -112,8 +113,8 @@ public abstract class AnchorSequence extends Module implements Debuggable {
     protected NumberSetting edgeMargin;
     protected NumberSetting pull;
     /**
-     * The player flicked away from a spot in this sequence (or this held streak): the look back is theirs to skip, so
-     * the camera isn't dragged back to where they were before it.
+     * The player flicked away from a spot in this sequence (or this held streak), or held the key, where the camera
+     * is theirs all along: the look back is skipped, so the camera isn't dragged back to where they were before it.
      */
     private boolean lookBackForfeited;
     protected BoolSetting lookBack;
@@ -222,6 +223,15 @@ public abstract class AnchorSequence extends Module implements Debuggable {
      * later.
      */
     static final int CHASE_LIMIT = 10;
+    /** Ticks a click was due in a held spam with the crosshair off the anchor. */
+    private int offTicks;
+    /**
+     * How many ticks a held spam waits for the player's crosshair to come back to its anchor (their aim jumped, a hit
+     * knocked them) before it leaves that anchor and goes on where they look.
+     */
+    static final int OFF_LIMIT = 3;
+    /** Why no anchor starts with the crosshair on nothing. */
+    protected static final String NOT_LOOKING = "you are not looking at a block";
 
     protected AnchorSequence(String name, String description, Category category) {
         super(name, description, category);
@@ -236,7 +246,7 @@ public abstract class AnchorSequence extends Module implements Debuggable {
         shieldDelay = add(new NumberSetting("Shield delay", "Ticks to wait after the shield is placed before detonating.", 0, 0, 20, 1));
         noShieldDelay = add(new NumberSetting("No-shield delay", "Ticks to wait before detonating when no shield is placed.", 0, 0, 20, 1));
         swapDelay = add(new NumberSetting("Swap delay", "Ticks between switching hotbar slots and clicking. 0 clicks in the same tick.", 0, 0, 10, 1));
-        settleTicks = add(new NumberSetting("Settle time", "Ticks the crosshair must stay on target before clicking so the server receives the view first. Moving within the target does not reset it. 1 is the safe minimum.", 1, 1, 10, 1));
+        settleTicks = add(new NumberSetting("Settle time", "Ticks the crosshair must stay on target before clicking so the server receives the view first. Moving within the target does not reset it. 1 is the safe minimum. Spam while held does not wait for it, as it never turns the camera.", 1, 1, 10, 1));
         sneakDelay = add(new NumberSetting("Crouch delay", "Ticks crouched before a crouch-place click.", 1, 1, 10, 1));
         standDelay = add(new NumberSetting("Stand delay", "Ticks standing before charging or detonating. A crouched click uses the anchor instead.", 1, 1, 10, 1));
         randomExtra = add(new NumberSetting("Random extra", "Maximum extra ticks added to each delay, rolled separately for each delay.",
@@ -265,7 +275,7 @@ public abstract class AnchorSequence extends Module implements Debuggable {
                 + "to a step, in percent. It does not change turn speed. At 100 your mouse does not move the camera "
                 + "until the turn is done; at low values you can steer against it.", 70, 0, 100, 1).unit("%")
                 .formerDefault(1, 100));
-        lookBack = add(new BoolSetting("Look back", "Turn back to your original view when finished. Moving the mouse cancels it.", true));
+        lookBack = add(new BoolSetting("Look back", "Turn back to your original view when finished. Moving the mouse cancels it. Never after Spam while held.", true));
         lookBackDelay = add(new NumberSetting("Look back delay", "Ticks to wait before turning back.", 0, 0, 40, 1).visibleWhen(lookBack::get));
         lookBackSpeed = add(new RangeSetting("Look back speed", "Turn-back speed in degrees per second. Starts at the high end and eases to the low end on arrival.", 150, 600, 5, 3000, 5)
                 .unit("°/s").logScale().legacyNumber().visibleWhen(lookBack::get));
@@ -349,9 +359,31 @@ public abstract class AnchorSequence extends Module implements Debuggable {
         return true;
     }
 
-    /** True to run this sequence with no shield and no Anti suicide check (asked once the shield decision is due). */
-    protected boolean reckless() {
-        return false;
+    /**
+     * What the player's press is. A {@link KeyPress.Kind#HOLD} runs with no shield and no Anti suicide check, and
+     * clicks only what the player's own crosshair is on: the camera is never turned. While it is still
+     * {@link KeyPress.Kind#UNDECIDED} the camera isn't turned either, and the shield decision waits.
+     */
+    protected KeyPress.Kind press() {
+        return KeyPress.Kind.TAP;
+    }
+
+    /** An anchor spot, and the block and face looked at to place it. */
+    protected record Spot(BlockPos anchor, BlockHitResult look) {
+    }
+
+    /** The anchor spot under the player's crosshair, or null: where a held spam's next anchor goes. */
+    protected Spot spotUnderCrosshair() {
+        return null;
+    }
+
+    private boolean spamming() {
+        return press() == KeyPress.Kind.HOLD;
+    }
+
+    /** Whether the camera is the player's alone. */
+    private boolean handsOff() {
+        return press() != KeyPress.Kind.TAP;
     }
 
     // =====================================================================================================
@@ -399,6 +431,7 @@ public abstract class AnchorSequence extends Module implements Debuggable {
         failedShields.clear();
         aim = null;
         chaseTicks = 0;
+        offTicks = 0;
     }
 
     /**
@@ -424,7 +457,8 @@ public abstract class AnchorSequence extends Module implements Debuggable {
      * tick. Between turns (a settle, a wait, eating) and in the look back, all of it counts.
      */
     private void holdHand() {
-        boolean turning = sequenceActive() && InputLock.holder() == this && MouseSim.active() && !MouseSim.returning();
+        boolean turning = !handsOff() && sequenceActive() && InputLock.holder() == this
+                && MouseSim.active() && !MouseSim.returning();
         if (turning) MouseSim.handShare(this, 1 - pull.get() / 100);
         else MouseSim.handShareOff(this);
     }
@@ -455,7 +489,8 @@ public abstract class AnchorSequence extends Module implements Debuggable {
             abort("timed out");
             return;
         }
-        if (flickedAway()) {
+        // a held spam goes where the player looks anyway (followLook, useOn): no flick has to free them from it
+        if (!spamming() && flickedAway()) {
             // the player has turned away from the spot: give it up where it is, and don't pull them back to it
             lookBackForfeited = true;
             trace.add("let go: you looked away (at " + stage.name().toLowerCase(java.util.Locale.ROOT).replace('_', ' ')
@@ -466,6 +501,8 @@ public abstract class AnchorSequence extends Module implements Debuggable {
         // a dead player or an open screen can't click: hold the sequence rather than spend it (ViewHistory breaks its
         // run of views there too, so the first click after the screen can't ride on views from before it)
         if (mc.player.isDeadOrDying() || mc.screen != null) return;
+        // Keep view: the player's body is still turning back onto their view, and a click now would go where it faces
+        if (handsOff() && HeldView.syncing()) return;
         if (wait > 0) {
             wait--;
             return;
@@ -510,9 +547,11 @@ public abstract class AnchorSequence extends Module implements Debuggable {
             abort(why);
             return false;
         }
-        if (!restorePending) { // in a streak of sequences, keep what the player had before the first one
+        // in a streak of sequences, keep what the player had before the first one
+        if (!restorePending) originalSlot = InputSim.selectedSlot();
+        // a press not decided yet has not turned the camera, so its retry starts from where the player looks now
+        if (!restorePending || press() == KeyPress.Kind.UNDECIDED) {
             lookBackForfeited = false;
-            originalSlot = InputSim.selectedSlot();
             startYaw = mc.player.getYRot();
             startPitch = mc.player.getXRot();
         }
@@ -524,6 +563,9 @@ public abstract class AnchorSequence extends Module implements Debuggable {
         lookHit = look;
         if (startedByPlayer()) InputLock.take(this);
         else if (!InputLock.tryClaim(this)) return false;
+        // whoever's it is: a look back, or a turn of the module the hands were just taken from. A sequence that aims
+        // would replace it with its own, this one would let it carry the player's crosshair off the anchor
+        if (handsOff()) MouseSim.stop();
         stage = charged ? Stage.SHIELD : (isAnchor ? Stage.CHARGE : Stage.PLACE);
         wait = delay(startDelay);
         standUp(); // a crouched click on an anchor places the held item instead of using the anchor
@@ -545,6 +587,8 @@ public abstract class AnchorSequence extends Module implements Debuggable {
         for (int i = 0; i < Stage.values().length && sequenceActive() && wait == 0 && !actedThisTick; i++) {
             switch (stage) {
                 case PLACE -> {
+                    if (spamming() && !followLook()) return;
+                    if (stage != Stage.PLACE) continue; // they look at an anchor that is already there
                     switch (placeAnchor()) {
                         case REFUSED -> {
                             abort("can't place the anchor there");
@@ -607,8 +651,10 @@ public abstract class AnchorSequence extends Module implements Debuggable {
                             return;
                         }
                     }
-                    if (reckless() || !shieldHelps() || !needsShield()) {
-                        trace.add("no shield: " + (reckless() ? "spamming (key held)" : !shieldHelps() ? "anchor above your feet" : "the blast wouldn't reach you"));
+                    if (press() == KeyPress.Kind.UNDECIDED) return; // a hold gets no shield: wait to see if it is one
+                    if (spamming() || !shieldHelps() || !needsShield()) {
+                        trace.add("no shield: " + (spamming() ? "spamming (key held)"
+                                : !shieldHelps() ? "anchor above your feet" : "the blast wouldn't reach you"));
                         stage = Stage.DETONATE;
                         wait = delay(noShieldDelay);
                         continue;
@@ -686,7 +732,7 @@ public abstract class AnchorSequence extends Module implements Debuggable {
                         finish();
                         return;
                     }
-                    if (antiSuicide.get() && !reckless()) {
+                    if (antiSuicide.get() && !spamming()) {
                         float taken = ExplosionDamage.damage(mc.player, Vec3.atCenterOf(anchorPos), ExplosionDamage.ANCHOR_POWER, null, anchorPos);
                         if (taken > 0 && taken + safetyMargin.floatValue() >= mc.player.getHealth() + mc.player.getAbsorptionAmount()) {
                             abort("the blast could kill you (" + Math.round(taken) + " damage)");
@@ -802,11 +848,13 @@ public abstract class AnchorSequence extends Module implements Debuggable {
             }
             return Action.AIMING; // the game ignores clicks while eating or blocking
         }
+        boolean onIt = Crosshair.hits(Crosshair.current(), block, face);
+        if (handsOff() && !onIt) return offTarget();
+        offTicks = 0;
         if (InputSim.selectedSlot() != slot) {
             InputSim.selectSlot(slot);
             swapTick = ticksRunning;
         }
-        boolean onIt = Crosshair.hits(Crosshair.current(), block, face);
         if (onIt) chaseTicks = 0;
         if (!onIt || MouseSim.overshooting()) {
             boolean sameTarget = block.equals(aimBlock) && face == aimFace;
@@ -841,7 +889,10 @@ public abstract class AnchorSequence extends Module implements Debuggable {
         if (MouseSim.active() && !MouseSim.returning()) MouseSim.stop();
         // each wait below is rolled once (Jitter.Held) per target, swap, crouch or stand, then held while it lasts
         long aimKey = aimKey(block, face, stage.ordinal());
-        if (!ViewHistory.settled(block, face, settleRoll.ticks(settleTicks.intValue(), aimKey))) return Action.AIMING;
+        // a held spam has no turn to settle: the view is the player's own, and the click goes out as theirs would
+        if (!spamming() && !ViewHistory.settled(block, face, settleRoll.ticks(settleTicks.intValue(), aimKey))) {
+            return Action.AIMING;
+        }
         if (swapDelay.intValue() > 0 && (InputSim.selectedSlot() != slot
                 || ticksRunning - swapTick < swapRoll.ticks(swapDelay.intValue(), swapTick))) return Action.AIMING;
         if (sneaking) {
@@ -868,6 +919,42 @@ public abstract class AnchorSequence extends Module implements Debuggable {
         aim = null;
         chaseTicks = 0;
         return Action.CLICKED;
+    }
+
+    /**
+     * A click is due and the player's crosshair isn't on its target, in a sequence that may not turn the camera. While
+     * placing, the next candidate face is tried. With the anchor down, a press that isn't decided yet waits (if it turns
+     * out a tap, the camera is turned after all), and a held spam waits {@link #OFF_LIMIT} ticks for the crosshair to
+     * come back, then leaves the anchor.
+     */
+    private Action offTarget() {
+        if (stage == Stage.PLACE) return Action.REFUSED;
+        if (!spamming()) return Action.AIMING;
+        if (++offTicks > OFF_LIMIT) {
+            trace.add("left the anchor: your crosshair is off it (at " + stage.name().toLowerCase(Locale.ROOT)
+                    + ", tick " + ticksRunning + ")");
+            endSequence(false);
+        }
+        return Action.AIMING;
+    }
+
+    /**
+     * Moves a held spam's next anchor to where the player looks now, as long as it isn't placed yet. Returns false
+     * when they look at nothing an anchor could go on; the sequence is over then.
+     */
+    private boolean followLook() {
+        Spot spot = spotUnderCrosshair();
+        if (spot == null) {
+            abort(NOT_LOOKING);
+            return false;
+        }
+        anchorPos = spot.anchor();
+        lookHit = spot.look();
+        BlockState state = mc.level.getBlockState(anchorPos);
+        if (state.is(Blocks.RESPAWN_ANCHOR)) {
+            stage = state.getValue(BlockStateProperties.RESPAWN_ANCHOR_CHARGES) > 0 ? Stage.SHIELD : Stage.CHARGE;
+        }
+        return true;
     }
 
     /**
@@ -906,7 +993,8 @@ public abstract class AnchorSequence extends Module implements Debuggable {
             Action a = useOn(slot, anchorPos.relative(side), side.getOpposite(), false);
             if (a != Action.REFUSED) return a;
         }
-        return Action.REFUSED;
+        // none of the faces is under the crosshair: a press that turns out a tap can still turn to one
+        return press() == KeyPress.Kind.UNDECIDED ? Action.AIMING : Action.REFUSED;
     }
 
     /**
@@ -1278,6 +1366,7 @@ public abstract class AnchorSequence extends Module implements Debuggable {
         if (forcedStand && mc.player != null && InputSim.sneakHeldPhysically()) InputSim.sneak(true);
         forcedStand = false;
         boolean ran = stage != null;
+        if (handsOff()) lookBackForfeited = true; // the camera was the player's all along: nothing to turn back from
         if (deferRestore() && ran) {
             restorePending = true; // the subclass restores once no new sequence follows
             MouseSim.stop();

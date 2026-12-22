@@ -55,6 +55,26 @@ class PacketGateTest {
     }
 
     @Test
+    void busyWhileAnythingHoldsDelaysOrWaits() {
+        Object owner = new Object();
+        assertFalse(PacketGate.busy());
+        PacketGate.hold(owner, 1_000_000_000L, false);
+        assertTrue(PacketGate.busy());
+        PacketGate.release(owner);
+        assertFalse(PacketGate.busy());
+        PacketGate.holdActionOnly(owner, 1_000_000_000L);
+        assertTrue(PacketGate.busy());
+        PacketGate.release(owner);
+        PacketGate.setDelay(owner, () -> 1_000_000_000L);
+        assertTrue(PacketGate.busy());
+        assertTrue(PacketGate.submit(swing(InteractionHand.MAIN_HAND), null, sender));
+        PacketGate.clearDelay(owner);
+        assertTrue(PacketGate.busy(), "the delayed packet has not left yet");
+        PacketGate.reset();
+        assertFalse(PacketGate.busy());
+    }
+
+    @Test
     void lastHoldReleasesTheSharedQueue() {
         Object one = new Object();
         Object two = new Object();

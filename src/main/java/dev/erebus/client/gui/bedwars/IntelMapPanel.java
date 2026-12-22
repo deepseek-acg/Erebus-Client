@@ -363,7 +363,7 @@ public final class IntelMapPanel extends Widget {
             if (!title.isEmpty()) drawLabel(ui, title, hovered.sx, hovered.sy - 25, hovered.color, TEXT, claimed, true);
         }
 
-        drawControls(ui, scale);
+        drawControls(ui, scale, mx, my);
         drawCompass(ui);
         if (width >= 360) drawScale(ui, scale);
         drawCoords(ui, mx, my, ownPos);
@@ -511,7 +511,7 @@ public final class IntelMapPanel extends Widget {
         drawLine(ui.g, bx2, by2, tx, ty, color, 1);
     }
 
-    private void drawControls(Ui ui, double scale) {
+    private void drawControls(Ui ui, double scale, int mx, int my) {
         int controlY = y + 10;
         int right = x + width - 10;
         int pct = (int) Math.round(zoom * 100);
@@ -538,7 +538,7 @@ public final class IntelMapPanel extends Widget {
                 cx = x + 10;
                 cy += 20;
             }
-            boolean hot = ui.mouseX >= cx && ui.mouseX < cx + w && ui.mouseY >= cy && ui.mouseY < cy + 16;
+            boolean hot = mx >= cx && mx < cx + w && my >= cy && my < cy + 16;
             int fill = on ? alpha(ACCENT, 0x2C) : hot ? 0xE0182434 : 0xC00A121D;
             int border = on ? alpha(ACCENT, 0x78) : BORDER;
             Render2D.roundRect(ui.g, cx, cy, w, 16, 8, fill);
@@ -549,22 +549,22 @@ public final class IntelMapPanel extends Widget {
             cx += w + 5;
         }
 
-        drawSmallButton(ui, fitRect, Icon.TARGET, "Fit the map to everything known");
-        drawSmallButton(ui, plusRect, Icon.PLUS, "Zoom in");
-        drawMinusButton(ui, minusRect, "Zoom out");
+        drawSmallButton(ui, mx, my, fitRect, Icon.TARGET, "Fit the map to everything known");
+        drawSmallButton(ui, mx, my, plusRect, Icon.PLUS, "Zoom in");
+        drawMinusButton(ui, mx, my, minusRect, "Zoom out");
         panel(ui, pctX, controlY, pw, 18, 6, 0xD20A121D, BORDER);
         ui.textCentered(pctLabel, pctX + pw / 2, controlY + 5, MUTED);
     }
 
-    private void drawSmallButton(Ui ui, int[] r, Icon icon, String tip) {
-        boolean hot = ui.mouseX >= r[0] && ui.mouseX < r[0] + r[2] && ui.mouseY >= r[1] && ui.mouseY < r[1] + r[3];
+    private void drawSmallButton(Ui ui, int mx, int my, int[] r, Icon icon, String tip) {
+        boolean hot = mx >= r[0] && mx < r[0] + r[2] && my >= r[1] && my < r[1] + r[3];
         panel(ui, r[0], r[1], r[2], r[3], 6, hot ? 0xE0182434 : 0xD20A121D, hot ? alpha(ACCENT, 0xA0) : BORDER);
         ui.icon(icon, r[0] + r[2] / 2f - 4, r[1] + r[3] / 2f - 4, 8, hot ? ACCENT : MUTED);
         if (hot) ui.tooltip(this, tip);
     }
 
-    private void drawMinusButton(Ui ui, int[] r, String tip) {
-        boolean hot = ui.mouseX >= r[0] && ui.mouseX < r[0] + r[2] && ui.mouseY >= r[1] && ui.mouseY < r[1] + r[3];
+    private void drawMinusButton(Ui ui, int mx, int my, int[] r, String tip) {
+        boolean hot = mx >= r[0] && mx < r[0] + r[2] && my >= r[1] && my < r[1] + r[3];
         panel(ui, r[0], r[1], r[2], r[3], 6, hot ? 0xE0182434 : 0xD20A121D, hot ? alpha(ACCENT, 0xA0) : BORDER);
         int cx = r[0] + r[2] / 2, cy = r[1] + r[3] / 2;
         ui.g.fill(cx - 4, cy, cx + 4, cy + 2, hot ? ACCENT : MUTED);
@@ -809,7 +809,8 @@ public final class IntelMapPanel extends Widget {
     public void mouseReleased(Ui ui, double mx, double my, int button) {
         if (!dragging) return;
         dragging = false;
-        if (moved || !contains(mx, my)) return;
+        // pressed just beside an open view and let go over it
+        if (moved || !contains(mx, my) || owner.covered((int) Math.floor(mx), (int) Math.floor(my))) return;
         Hit hit = hitAt(mx, my);
         if (hit != null && hit.kind == KIND_PLAYER) {
             owner.selectPlayer(hit.name);

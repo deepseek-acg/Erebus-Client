@@ -47,16 +47,18 @@ jobs:
           fi
 
       # GitHub cuts release bodies at 125,000 characters, and the notes file keeps every past release,
-      # so send only the header and this version's section.
+      # so send only the header and this version's section. The header ends at the first heading: anything above
+      # this version, like a "### Next" section, isn't released yet and stays out.
       - name: Keep this version's notes
         run: |
           version="${{ steps.version.outputs.version }}"
           awk -v version="$version" '
             /^### / {
               if (printing) exit
+              seen = 1
               if ($0 == "### New in " version || $0 == "### Fixed in " version || $0 == "### Changed in " version) printing = 1
             }
-            !/^### / || printing { print }
+            !seen || printing { print }
             END { if (!printing) exit 1 }
           ' .github/release-notes.md > release-body.md
 

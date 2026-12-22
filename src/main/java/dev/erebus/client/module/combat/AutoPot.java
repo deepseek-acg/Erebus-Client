@@ -13,6 +13,7 @@ import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
 import dev.erebus.client.module.combat.legacy.LegacyCombat;
 import dev.erebus.client.module.combat.pot.PotMath;
+import dev.erebus.client.module.movement.AntiVoid;
 import dev.erebus.client.module.movement.BlockClutch;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.ModeSetting;
@@ -469,7 +470,8 @@ public final class AutoPot extends Module {
             }
         } else {
             Object holder = InputLock.holder();
-            if (!urgent || holder instanceof AutoTotem || holder instanceof BlockClutch) {
+            if (!urgent || holder instanceof AutoTotem || holder instanceof BlockClutch
+                    || holder instanceof AntiVoid) {
                 why = "waiting for " + InputLock.holderName();
                 return;
             }

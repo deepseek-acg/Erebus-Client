@@ -9,8 +9,8 @@ import java.util.Set;
 /**
  * Turns a player's equipment into tiers and items: armour tier from the leggings and boots (BedWars sells armour in
  * those slots), sword tier from the sword in hand, tools (pickaxe, axe, shears) and special items seen in either hand.
- * Seen once in hand counts as owned until the player is finally killed: {@link #read} keeps the higher tier and the
- * tools and specials of the previous reading.
+ * Seen once in hand counts as owned until the player dies: {@link #read} keeps the higher tier and the tools and
+ * specials of the previous reading, {@link #afterDeath(Gear)} what a death leaves of it.
  */
 public final class GearReader {
     private static final String[] TOOL_TIERS = {"wooden", "stone", "iron", "diamond", "golden", "netherite"};
@@ -68,6 +68,21 @@ public final class GearReader {
             protection = Math.max(protection, s.armourEnchants().getOrDefault("minecraft:protection", 0));
         }
         return new Gear(armour, sword, Set.copyOf(tools), Set.copyOf(specials), sharpness, protection, s.invisible());
+    }
+
+    /**
+     * What is left of a reading after a death with the bed standing. BedWars gives back the armour, the team's
+     * enchantments and the shears; the sword is wood again and the rest is lost. A pickaxe or axe comes back a tier
+     * lower, so which one they have now is not known until it is seen.
+     */
+    public static Gear afterDeath(Gear g) {
+        return new Gear(g.armour(), 0, g.tools().contains("shears") ? Set.of("shears") : Set.of(), Set.of(),
+                g.sharpness(), g.protection(), false);
+    }
+
+    /** What is left of a sighting after a death with the bed standing: the armour, with nothing in the hands. */
+    public static Seen afterDeath(Seen s) {
+        return new Seen(s.helmet(), s.chest(), s.legs(), s.boots(), "", "", Map.of(), s.armourEnchants(), false);
     }
 
     /** Item ids in the slots a player wears and holds: helmet, chest, legs, boots, main hand, off hand. */
