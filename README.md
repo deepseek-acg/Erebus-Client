@@ -474,7 +474,7 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 | Anti D-Tap | Combat | Keeps a totem in a hotbar slot and picks it when an opponent is about to land a crystal on you (one already in their reach, or one they are aiming to place on a nearby base), and after a pop or a hit that leaves you one more from a pop, for the double pop's second crystal. With a totem in your offhand it picks for a blast that would pop you: the hand's totem pops first, so the offhand one is left. Holds it through the danger and puts your slot back. Restocks the slot from your inventory when it is safe; real hotbar and inventory input. |
 | Auto Pot | Combat | Throws splash potions at your feet: Instant Health at a health threshold and the buffs you pick before they run out. Looks down by mouse movement, throws with use clicks, then puts the slot back and the view back onto the opponent you were facing, in about two thirds of a second for two potions; brings potions from the inventory into the hotbar. Gaussian timing and chance rolls throughout. On the 1.8 side it keeps potting while a player attacks you; the modern side stops for one. |
 | CPvP Tweaks | Combat | Two CPvP submodules. **Auto Regear** looks down, opens your inventory, moves the cursor to a regear shulker, presses your drop key on it, and closes the inventory when supplies are low in a fight while you stand on fire, so the shulker burns and spills its items. **Turtle Master** borrows your least used hotbar slot for a Turtle Master splash potion when your totems fall below a threshold, throws it looking down, and puts the original hotbar item back afterwards. Real input throughout. |
-| Safe Anchor | Combat | One press places a respawn anchor where you look, charges it, shields the blast and detonates it. Hold the key to spam anchors without a shield. Ported from Mist. |
+| Safe Anchor | Combat | One press places a respawn anchor where you look, charges it, shields the blast and detonates it. Hold the key to spam anchors without a shield and without moving your camera. Ported from Mist. |
 | Crystal Aura | Combat | Places and breaks end crystals on nearby opponents from any working view per spot, predicting where the server will have them when each click lands and timing breaks around their hurt time (double pops). Remove on hit places the next crystal without waiting for the server. Manual mode spams crystals where your own crosshair is while you hold right-click with a sword, without targeting or turning your camera, and Manual override makes only that manual mode work. Against an opponent wearing Thorns, a small self-damage allowance is added. |
 | Anti Crystal | Combat | Defends you from nearby enemy crystals. Places obsidian where it blocks the most blast damage, or raises a shield toward the blast when blocks cannot keep you safe. Inspired by Nyx's Ledge Guard. |
 | Fireball Deflect | Combat | Hits an incoming fireball back before it reaches you: turns the camera onto the line from the fireball towards whoever threw it and clicks attack once the fireball is in reach under the crosshair and the view the server uses for the hit is on that line. Also hits back near misses: fireballs that will burst close enough to push you, or fly past within reach (can be turned off). Waits while a screen is open or Block Clutch has the hands; gives the camera back. Real input: the attack key and a visible camera turn. |
@@ -636,21 +636,28 @@ went off. Every part of it can be tuned:
 | Render | Outline the anchor and shield spots while it runs, with their colors. |
 
 Safe Anchor adds using an anchor you're looking at, and two ways to use a held key:
-- **Spam while held** (on by default): keep the key down and, once the first anchor is done, it places
-  and blows up anchors where you look, back to back, with **Repeat delay** between them, until you let go.
-  These anchors get no shield, and **Anti suicide is ignored**, so the blasts can kill you. The first
-  anchor of every press is shielded and checked however long the key is down, so a tap that runs a bit
-  long (or that a laggy client sees as a hold) never loses its shield, and a tap no longer waits for
-  you to let go before shielding. An anchor that's already charging when you let go is still
-  detonated, rather than left charged in front of you. A failure (looking at the sky, knocked into the
-  air) is retried on the next anchor, the first one included, and its warning is shown once. Running out of anchors or glowstone
-  ends the spam.
+- **Spam while held** (on by default): keep the key down and it places and blows up anchors where you
+  look, back to back, with **Repeat delay** between them, until you let go. None of them gets a shield,
+  the first one included, and **Anti suicide is ignored**, so the blasts can kill you. Your camera is
+  never moved: each click goes out as soon as your own crosshair is on the spot (**Settle time** isn't
+  waited for), the next anchor goes where you look at that moment, and there is no look back. A turn
+  another module had running stops, and Crystal Aura and Anchor Aura stay out of the way until you let go.
+  A crystal Crystal Aura still had in progress is broken first if your crosshair is on it. One it can't
+  break (Weakness), or anyone else's, is in the way until it's gone or you look elsewhere. Look away from an anchor before it has gone
+  off and it is left standing after 3 ticks; look back at it and it is used (**Use existing**).
+  An anchor that's already down when you let go is still detonated if your crosshair is on it. A
+  failure (looking at the sky, knocked into the air) is retried, and its warning is shown once per
+  press. Running out of anchors or glowstone ends the spam.
+- **Held after** (200 ms): how long the key must be down to count as held. A tap and a hold look the same
+  at first, so the first anchor is placed and charged at once and then waits, with your camera left
+  alone, until you let go (a tap: it gets its shield) or the time is up (a hold: it goes off). Lower
+  starts the spam sooner, but a slow tap then loses its shield. A lag spike doesn't turn a tap into a hold.
 - **Repeat while held** (when Spam while held is off): runs safe, shielded and checked sequences back
   to back while the key is down, and stops where it is when you let go.
 - **Yield to mouse** (on): flicking the mouse away from the anchor (net, over 150 ms, more than **Yield
   above**, 20°) gives the spot up there and then, and the look back is skipped for that run, so the
   camera stays where you flicked it instead of being dragged back to where you started. Turning towards
-  the anchor doesn't count.
+  the anchor doesn't count. In the spam of a held key this isn't needed: it always goes where you look.
 
 While you move, a block can slip out from under the crosshair as fast as the camera reaches it:
 strafing circles you around an anchor at your feet. A target that slips away is re-aimed at the

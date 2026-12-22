@@ -953,7 +953,9 @@ public final class CrystalAura extends Module implements Debuggable {
             ourSlot = -1;
             originalSlot = -1;
         }
-        if (manualTick()) return;
+        boolean anchors = AutoSafeAnchor.spammingAnchors();
+        if (anchors && yieldToSafeAnchor()) return;
+        if (!anchors && manualTick()) return;
         if (mode != Mode.IDLE && !InputLock.tryClaim(this)) {
             // another module has the hands for a moment (Auto Totem's swap, Anti D-Tap's totem, Auto Pot's heal):
             // keep the spot and its clocks instead of throwing the engagement away with a cooldown. A hit's second
@@ -2798,6 +2800,27 @@ public final class CrystalAura extends Module implements Debuggable {
         if (parked.size() > 64) parked.values().removeIf(until -> ticks >= until);
     }
 
+    /**
+     * Safe Anchor's key is held: its anchors go where the player looks, and nothing may turn their camera or change
+     * their slot, also in the gaps between two anchors when the hands are free. The spot is let go of as after a flick
+     * of the mouse ({@link MouseYield}), with no look back: a crystal of ours still in progress is broken if their
+     * crosshair is on it, as no anchor could go down through it, and left if it isn't.
+     *
+     * @return true when there is nothing left to finish, and the aura sits this tick out
+     */
+    private boolean yieldToSafeAnchor() {
+        if (manualOn) endManual();
+        MouseSim.stopReturn(this);
+        lookPending = false; // the view is wherever the player has turned to by then
+        if (mode != Mode.IDLE && !mouseYield.pending()) {
+            mouseYield.flick(ticks);
+            if (MouseSim.active() && !MouseSim.returning() && !InputLock.heldByOther(this)) MouseSim.stop();
+            enterFinish();
+        }
+        info = "yielding to Safe Anchor";
+        return mode == Mode.IDLE;
+    }
+
     /** Another module took the input over: stop without touching the slot, and give the mouse back. */
     private void dropLock() {
         // a held camera would stay held with nobody driving it; one the new holder is already turning is theirs
@@ -2839,7 +2862,11 @@ public final class CrystalAura extends Module implements Debuggable {
         if (WeaponMath.spear(mc.player.getMainHandItem())) return "holding a spear";
         if (mc.getCameraEntity() != mc.player) return "camera detached";
         if (mc.player.isHandsBusy()) return "hands busy";
-        if (requireWeapon.get() && !holdingWeapon(handItem()) && !ownSwapHeld()) return "no weapon in hand";
+        // seeing its last crystal through for a held Safe Anchor, the hand holds that module's anchor or glowstone
+        boolean anchorsHand = mode == Mode.FINISH && AutoSafeAnchor.spammingAnchors();
+        if (requireWeapon.get() && !anchorsHand && !holdingWeapon(handItem()) && !ownSwapHeld()) {
+            return "no weapon in hand";
+        }
         if (engine.clock.silent(ticks)) return "server not responding";
         if (engine.clock.settling(ticks, engine.latency)) return "setback";
         if (idle) {
