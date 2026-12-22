@@ -1370,6 +1370,9 @@ It never holds the camera, and it steps aside while another module is turning it
   as the game makes them. Habits are learned for the 8 nearest players whatever you hold, so swapping from a
   sword to the bow right before drawing keeps them: bridging still hit 39/40, strafing 13/40 and stop and go
   14/40 with that swap.
+- **At a bed.** It never pulls while you look at or mine a bed within reach or the blocks covering it, your own bed
+  included, whoever walks past. That holds for up to half a second after your crosshair leaves them, so the gap as a
+  block breaks doesn't let it in. The module list then says "at a bed".
 - **Targets.** Players (and hostile mobs with **Target mobs**) within **Range**, picked by
   crosshair angle, distance or health, kept with **Sticky target** and switched no faster than
   **Switch delay**. Skips **Friends** (a name list), teammates (see [Teams](#teams); name colour isn't
@@ -3312,26 +3315,34 @@ another module uses your hands and does nothing in creative.
 
 ## Auto Burrow
 
-Walls you in while you dig through a bed defense that takes long enough to be worth it. Hold left click on a block on the
-way to an enemy bed: it works out how long the rest of the way takes with the tools in your hotbar, and if that is at least
-**Min break time** (3 seconds) it closes the open sides around you at your feet and head, looks back at the block and
-goes on mining. Wool, wood and end stone take less than that; one layer of obsidian takes 9.4 seconds with a diamond
-pickaxe. The way to the bed stays open, and as you move up the tunnel it closes the gap behind you.
+Walls you in while you dig through a big bed defense. Hold left click on a block on the way to an enemy bed: if the bed is
+covered with at least **Min layers** (2), whatever they are made of, it closes the open sides around you at your feet and
+head, looks back at the block and goes on mining. The way to the bed stays open, and as you move up the tunnel it closes
+the gap behind you.
 
+- **What counts as a layer.** It counts the blocks on every way straight out of the bed and goes by the fourth thickest of
+  the eight. A cover built as a box and one built as a pyramid count the same, a wall beside the bed adds nothing, and
+  layers you already dug through still count.
 - **Best block.** It uses the hotbar block that takes someone with iron tools the longest to break, and the next best when
   that runs out. Obsidian counts, so keep it out of your hotbar if you are saving it.
 - **Place delay** (50 to 120 ms) is the random wait between blocks, **Turn speed** (900 to 1300°/s) how fast it turns.
 - **Keep view** (off) keeps your screen still while your player turns. Others still see you turn.
 
-**When it stays out.** Not while you move or are in the air, not on a block you have already put half a second or more of
-mining into (looking away starts it over), and not when another module has your hands. Letting go of left click ends it at
-once. It leaves your own bed alone when **Bedwars Intel** is on and knows your team; without it, it can't tell whose bed
-it is. The module list shows why it does nothing: the time left when that is too short, "no blocks", or "burrowed".
+**Your input waits.** From the first turn until it is back on the block, about a second and a half, your mouse, wheel,
+movement, clicks and slot, drop, inventory and chat keys do nothing, letting go of left click included. A step or a turn
+halfway would leave a hole. Escape or the module's key gets you out at any time. Being hit or losing the ground gives
+everything back at once, and no run lasts longer than 5 seconds.
+
+**When it stays out.** Not while you are walking up to the defense or in the air (pushing against the block is fine), not
+on a block you have already put half a second or more of mining into (looking away starts it over), and not when another
+module has your hands. It leaves your own bed alone when **Bedwars Intel** is on and knows your team; without it, it can't
+tell whose bed it is. The module list shows why it does nothing: the layers when there are too few, "no blocks",
+"burrowed", or "can't build here" when the server took every block back, after which it waits 5 seconds.
 
 **Limits.** A roof is only placed where there is a block beside or above that spot to place it against, so in the open
-your head stays uncovered. **Measured** in singleplayer: ten blocks around a player standing across two blocks in 1.7 to
-1.9 seconds, with nothing of the obsidian lost. Not tried against real opponents or with an anticheat; a server that
-checks fast turns can notice it, so lower Turn speed if it does.
+your head stays uncovered. **Measured** in singleplayer against two layers of wool: seven blocks, roof included, in 1.2 to
+1.3 seconds, the same with every key, the wheel and the mouse going wild meanwhile. Not tried against real opponents or
+with an anticheat; a server that checks fast turns can notice it, so lower Turn speed if it does.
 
 ## Greyscale
 

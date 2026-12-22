@@ -48,28 +48,6 @@ public final class BurrowRules {
         return side > 0.5 && (cx * bx + cz * bz) / (side * bed) > 0.75;
     }
 
-    /** The blocks a straight line from {@code from} to {@code to} goes through, in order. */
-    public static List<int[]> line(double[] from, double[] to) {
-        double dx = to[0] - from[0], dy = to[1] - from[1], dz = to[2] - from[2];
-        int steps = Math.max(1, (int) Math.ceil(Math.sqrt(dx * dx + dy * dy + dz * dz) / 0.05));
-        List<int[]> out = new ArrayList<>();
-        int[] last = null;
-        for (int i = 0; i <= steps; i++) {
-            double t = i / (double) steps;
-            int x = (int) Math.floor(from[0] + dx * t), y = (int) Math.floor(from[1] + dy * t);
-            int z = (int) Math.floor(from[2] + dz * t);
-            if (last != null && last[0] == x && last[1] == y && last[2] == z) continue;
-            last = new int[]{x, y, z};
-            out.add(last);
-        }
-        return out;
-    }
-
-    /** Whether the way to the bed takes long enough to be worth hiding for. */
-    public static boolean needed(int ticksLeft, double minSeconds) {
-        return ticksLeft > 0 && ticksLeft >= minSeconds * 20;
-    }
-
     /** Whether turning away from the block now throws away more than {@code most} ticks of mining. */
     public static boolean losesTooMuch(int blockTicks, double done, int most) {
         return blockTicks != Integer.MAX_VALUE && blockTicks * done > most;

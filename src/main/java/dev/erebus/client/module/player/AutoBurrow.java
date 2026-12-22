@@ -2,12 +2,14 @@ package dev.erebus.client.module.player;
 
 import dev.erebus.client.input.Crosshair;
 import dev.erebus.client.input.HeldView;
+import dev.erebus.client.input.InputFreeze;
 import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
 import dev.erebus.client.input.MouseSim;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
 import dev.erebus.client.module.misc.BedwarsIntel;
+import dev.erebus.client.module.misc.bedwars.BedCover;
 import dev.erebus.client.module.misc.bedwars.IntelModel;
 import dev.erebus.client.module.misc.bedwars.TeamIntel;
 import dev.erebus.client.module.movement.BlockClutch;
@@ -32,31 +34,32 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
 
 /**
- * Walls you in while you dig through a big bed defense, so nobody hits you in the back during the seconds an obsidian
- * layer takes. It works out how long the rest of the way to the bed takes with the tools in your hotbar and only steps
- * in when that is at least <b>Min break time</b>: a wool and wood cover is quicker to break than to hide in.
+ * Walls you in while you dig through a big bed defense, so nobody hits you in the back meanwhile. It counts the layers
+ * the bed is covered with, whatever they are made of, and steps in from <b>Min layers</b> on ({@link BedCover}). The
+ * layers you have already dug through still count: it goes by how big the defense is, not by what is left of it.
  *
- * <p>While you hold left click on a block of that defense, it places blocks on the open sides of you at your feet and
- * your head, and over your head where there is something to place against, and leaves the way to the bed open
+ * <p>Once you have been mining a block of that defense for a moment, it places blocks on the open sides of you at your
+ * feet and your head, and over your head where there is something to place against, and leaves the way to the bed open
  * ({@link BurrowRules}). Each block is the one of your hotbar that would hold an iron-geared opponent up the longest.
  * It starts at the beginning of a block, as looking away loses the progress on it, then looks back at the block and
  * lets the mining go on. Moving up the tunnel opens your back again, and it closes that too.
  *
  * <p>All real input: the left button is let up, the camera turns, the number key picks the block and the use key places
- * it. Letting go of left click, opening a screen or another module taking the hands ends it at once.
+ * it. Until it has looked back your own input is held off ({@link InputFreeze}), letting go of left click included, as
+ * a step or a turn halfway leaves a hole. Being hit or losing the ground gives everything back at once, and so does
+ * Escape, switching it off, or another module taking the hands.
  */
 public final class AutoBurrow extends Module {
-    /** How far around the block you mine a bed is looked for: the biggest covers are about this deep. */
-    private static final int BED_RANGE = 6;
     /** Ticks of mining it may throw away by looking away from a block already started. */
     private static final int MAX_LOSS = 10;
-    /** Ticks you must have been mining the defense before it steps in: a stray click is not a dig. */
+    /** Ticks you must have been standing and mining the defense before it steps in: a stray click is not a dig. */
     private static final int MINING_FOR = 3;
     /** Ticks one block may take before that spot is given up on, and how long it then stays given up. */
     private static final int SPOT_TICKS = 12, SKIP_TICKS = 60;
@@ -66,19 +69,30 @@ public final class AutoBurrow extends Module {
     private static final int SETTLE = 2;
     /** The longest the look back may take before left click goes down again regardless. */
     private static final int BACK_TICKS = 20;
-    /** Faster than this sideways, in blocks a tick, you are on your way somewhere rather than digging. */
+    /**
+     * Faster than this sideways, in blocks a tick, you are still on your way to the block you mine, and a box around
+     * where you are now would be left behind. Walking against the block counts as standing.
+     */
     private static final double STILL = 0.08;
+    /** The longest your input is held off for one run, whatever is still open then. */
+    private static final int MAX_RUN = 100;
+    /** Ticks it stays away after a run of which the server took every block back. */
+    private static final int REFUSED_TICKS = 100;
+    /** Blocks of a run gone later than this were broken by somebody rather than taken back by the server. */
+    private static final int REFUSED_WITHIN = 40;
     private static final float EASE = 24f;
 
     private enum Phase { IDLE, PLACE, SETTLE, BACK }
 
-    private final NumberSetting minTime;
+    private final NumberSetting minLayers;
     private final RangeSetting delay;
     private final RangeSetting turnSpeed;
     private final BoolSetting keepView;
 
     private Phase phase = Phase.IDLE;
     private int ticks;
+    /** Ticks since this run began. */
+    private int runFor;
     private int miningFor;
     /** Spots not to try before this tick of the player: given up on, or just clicked. */
     private final Map<BlockPos, Integer> skip = new HashMap<>();
@@ -86,10 +100,14 @@ public final class AutoBurrow extends Module {
     private int spotTicks;
     private long nextAt;
     private int placed;
+    /** The spots clicked in the last run, each only once, and until when it stays away because none of them held. */
+    private final Set<BlockPos> clicked = new HashSet<>();
+    private int refusedUntil, ranAt;
     private int originalSlot = -1, ourSlot = -1;
     private BlockPos mined;
     private float startYaw, startPitch;
-    private boolean attackUp;
+    /** The hurt time of the last tick: it only goes up when you are hit. */
+    private int hurtBefore;
     private boolean viewHeld;
     /** The bed found around {@link #bedFor}, looked up again when another block is mined or a second has passed. */
     private BlockPos bed, bedFor;
@@ -103,9 +121,8 @@ public final class AutoBurrow extends Module {
     public AutoBurrow() {
         super("Auto Burrow", "Boxes you in with your strongest blocks while you break through a big bed defense, so "
                 + "nobody can hit you from behind.", Category.PLAYER);
-        minTime = add(new NumberSetting("Min break time", "Only burrow when getting to the bed would still take at "
-                + "least this long with your tools. 3 seconds skips wool and wood, but not obsidian.", 3, 0, 20, 0.5)
-                .unit(" s"));
+        minLayers = add(new NumberSetting("Min layers", "Only burrow when the bed is covered with at least this many "
+                + "layers, whatever they're made of. Layers you already dug through still count.", 2, 1, 6, 1));
         delay = add(new RangeSetting("Place delay", "The wait between two blocks. Each one is random in this range.",
                 50, 120, 0, 500, 10).unit(" ms"));
         turnSpeed = add(new RangeSetting("Turn speed", "How fast the camera turns to place, in degrees per second.",
@@ -122,6 +139,8 @@ public final class AutoBurrow extends Module {
     @Override
     protected void onEnable() {
         skip.clear();
+        clicked.clear();
+        refusedUntil = 0;
         miningFor = 0;
         why = null;
     }
@@ -139,6 +158,8 @@ public final class AutoBurrow extends Module {
         if (p == null || mc.level == null || mc.gameMode == null) {
             stop();
             skip.clear();
+            clicked.clear();
+            refusedUntil = 0;
             bed = bedFor = null;
             why = null;
             return;
@@ -148,11 +169,14 @@ public final class AutoBurrow extends Module {
             return;
         }
         if (mc.screen != null || InputLock.lost(this) || p.isDeadOrDying() || Freecam.active() != null
-                || !InputSim.heldPhysically(mc.options.keyAttack)) {
-            stop();
+                || p.hurtTime > hurtBefore || !p.onGround()) {
+            stop(); // hit or falling: the keys are yours again to do something about it
             return;
         }
+        hurtBefore = p.hurtTime;
+        InputFreeze.hold(this);
         ticks++;
+        runFor++;
         if (viewHeld && phase != Phase.BACK) HeldView.hold(this, profile());
         switch (phase) {
             case PLACE -> place(p);
@@ -171,18 +195,23 @@ public final class AutoBurrow extends Module {
             why = null;
             return;
         }
-        miningFor++;
+        miningFor = p.onGround() && still(p) && !walking(p) ? miningFor + 1 : 0;
         BlockPos b = bedNear(p, at);
         if (b == null || !towards(p, at, b)) {
             why = null;
             return;
         }
-        int left = ticksToBed(p, at, b);
-        if (!BurrowRules.needed(left, minTime.get())) {
-            why = String.format(Locale.ROOT, "%.1f s left", left / 20.0);
+        int layers = BedCover.layers(mc.level, b);
+        if (layers < minLayers.intValue()) {
+            why = layers == 1 ? "1 layer" : layers + " layers";
             return;
         }
-        if (miningFor < MINING_FOR || !steady(p) || InputLock.heldByOther(this)) return;
+        if (miningFor < MINING_FOR || p.hurtTime > 0) return;
+        if (InputLock.heldByOther(this)) return;
+        if (refused(p)) {
+            why = "can't build here";
+            return;
+        }
         BlockState state = mc.level.getBlockState(at);
         int now = BreakTime.ticks(p, p.getMainHandItem(), state, at);
         if (BurrowRules.losesTooMuch(now, Math.max(0, mc.gameMode.getDestroyStage()) / 10.0, MAX_LOSS)) return;
@@ -210,8 +239,30 @@ public final class AutoBurrow extends Module {
                 ? hit.getBlockPos() : null;
     }
 
-    private static boolean steady(LocalPlayer p) {
-        return p.onGround() && p.getDeltaMovement().horizontalDistanceSqr() < STILL * STILL;
+    private static boolean still(LocalPlayer p) {
+        return p.getDeltaMovement().horizontalDistanceSqr() < STILL * STILL;
+    }
+
+    /** Whether your keys are taking you somewhere: the first step is still slower than {@link #STILL}. */
+    private static boolean walking(LocalPlayer p) {
+        var o = mc.options;
+        return !p.horizontalCollision && (o.keyUp.isDown() != o.keyDown.isDown()
+                || o.keyLeft.isDown() != o.keyRight.isDown());
+    }
+
+    /**
+     * Whether the server took back every block of the last run (a protected area). Trying again right away would hold
+     * your input off over and over for nothing.
+     */
+    private boolean refused(LocalPlayer p) {
+        if (!clicked.isEmpty()) {
+            int since = p.tickCount - ranAt;
+            boolean none = since >= 0 && since < REFUSED_WITHIN && clicked.stream()
+                    .allMatch(c -> mc.level.getBlockState(c).canBeReplaced());
+            clicked.clear();
+            refusedUntil = none ? p.tickCount + REFUSED_TICKS : 0;
+        }
+        return p.tickCount < refusedUntil && refusedUntil - p.tickCount <= REFUSED_TICKS;
     }
 
     /** Whether the block being mined is on the way to the bed rather than somewhere beside it. */
@@ -226,38 +277,11 @@ public final class AutoBurrow extends Module {
         if (at.equals(bedFor) && p.tickCount >= bedAt && p.tickCount - bedAt < 20) return bed;
         bedFor = at;
         bedAt = p.tickCount;
-        bed = null;
         IntelModel intel = BedwarsIntel.model();
         TeamIntel mine = intel == null ? null : intel.yourTeam();
-        double best = Double.MAX_VALUE;
-        for (BlockPos b : BlockPos.betweenClosed(at.offset(-BED_RANGE, -BED_RANGE, -BED_RANGE),
-                at.offset(BED_RANGE, BED_RANGE, BED_RANGE))) {
-            if (!(mc.level.getBlockState(b).getBlock() instanceof BedBlock block)) continue;
-            if (BedEspRules.own(block.getColor().getName(), mine == null ? null : mine.name)) continue;
-            double d = b.distSqr(at);
-            if (d < best) {
-                best = d;
-                bed = b.immutable();
-            }
-        }
+        bed = BedCover.nearest(mc.level, at,
+                b -> !BedEspRules.own(b.getColor().getName(), mine == null ? null : mine.name));
         return bed;
-    }
-
-    /** Ticks of mining left between you and the bed, each block with the best tool in your hotbar. */
-    private static int ticksToBed(LocalPlayer p, BlockPos at, BlockPos bed) {
-        Vec3 from = Vec3.atCenterOf(at), to = Vec3.atCenterOf(bed);
-        int sum = 0;
-        for (int[] c : BurrowRules.line(new double[]{from.x, from.y, from.z}, new double[]{to.x, to.y, to.z})) {
-            BlockPos pos = new BlockPos(c[0], c[1], c[2]);
-            BlockState state = mc.level.getBlockState(pos);
-            if (state.isAir() || state.getBlock() instanceof BedBlock) continue;
-            int best = BreakTime.NEVER;
-            for (int i = 0; i < 9; i++) {
-                best = Math.min(best, BreakTime.ticks(p, p.getInventory().getItem(i), state, pos));
-            }
-            if (best != BreakTime.NEVER) sum += best;
-        }
-        return sum;
     }
 
     // ------------------------------------------------------------------------------------------------ placing
@@ -265,7 +289,10 @@ public final class AutoBurrow extends Module {
     private void start(LocalPlayer p, Spot first) {
         phase = Phase.PLACE;
         ticks = 0;
+        runFor = 0;
         placed = 0;
+        clicked.clear();
+        hurtBefore = p.hurtTime;
         spot = first;
         spotTicks = 0;
         nextAt = 0;
@@ -273,8 +300,7 @@ public final class AutoBurrow extends Module {
         ourSlot = -1;
         startYaw = p.getYRot();
         startPitch = p.getXRot();
-        attackUp = true;
-        mc.options.keyAttack.setDown(false);
+        InputFreeze.hold(this);
         viewHeld = keepView.get() && !HeldView.engaged();
         if (viewHeld) HeldView.hold(this, profile());
         why = "burrowing";
@@ -282,14 +308,20 @@ public final class AutoBurrow extends Module {
     }
 
     private void place(LocalPlayer p) {
-        mc.options.keyAttack.setDown(false);
+        if (runFor > MAX_RUN) {
+            phase = Phase.SETTLE;
+            ticks = 0;
+            return;
+        }
         boolean gone = spot != null && !free(p, spot.cell());
         if (spot != null && !gone && ++spotTicks > SPOT_TICKS) {
             skip.put(spot.cell(), p.tickCount + SKIP_TICKS);
             gone = true;
         }
         if (spot == null || gone) {
-            spot = bed == null || !steady(p) ? null : next(p, bed);
+            spot = null;
+            if (!still(p)) return; // pushed: your keys are up, so this lasts a few ticks at most
+            if (bed != null) spot = next(p, bed);
             spotTicks = 0;
             if (spot == null) {
                 phase = Phase.SETTLE;
@@ -319,6 +351,7 @@ public final class AutoBurrow extends Module {
         placed++;
         why = placed + (placed == 1 ? " block" : " blocks");
         skip.put(spot.cell(), p.tickCount + CONFIRM_TICKS);
+        clicked.add(spot.cell());
         nextAt = System.currentTimeMillis() + ToolRules.delay(delay.low(), delay.high(),
                 ThreadLocalRandom.current().nextDouble());
         spot = null; // the next one is chosen on the next tick, with this block in the world
@@ -335,6 +368,7 @@ public final class AutoBurrow extends Module {
         for (int[] c : shell) {
             BlockPos cell = new BlockPos(c[0], c[1], c[2]);
             if (skip.containsKey(cell) || !free(p, cell)) continue;
+            if (phase == Phase.PLACE && clicked.contains(cell)) continue; // taken back by the server: once is enough
             if (BurrowRules.tunnel(c, m, p.getX(), p.getZ(), bed.getX() + 0.5, bed.getZ() + 0.5)) continue;
             for (Direction d : Direction.values()) {
                 BlockPos support = cell.relative(d);
@@ -395,7 +429,6 @@ public final class AutoBurrow extends Module {
 
     /** The walls are up: your tool back in hand, then the camera back on the block. */
     private void settle() {
-        mc.options.keyAttack.setDown(false);
         if (ticks < SETTLE) return;
         slotBack();
         if (viewHeld) HeldView.release(this);
@@ -408,11 +441,7 @@ public final class AutoBurrow extends Module {
     private void lookedBack() {
         boolean turning = viewHeld ? HeldView.syncing() : MouseSim.returningFor(this);
         boolean onBlock = mc.hitResult instanceof BlockHitResult hit && hit.getBlockPos().equals(mined);
-        if (turning && !onBlock && ticks < BACK_TICKS) {
-            mc.options.keyAttack.setDown(false);
-            return;
-        }
-        finish();
+        if (!turning || onBlock || ticks >= BACK_TICKS) finish();
     }
 
     private void slotBack() {
@@ -435,8 +464,8 @@ public final class AutoBurrow extends Module {
     }
 
     private void finish() {
-        if (attackUp) mc.options.keyAttack.setDown(mc.screen == null && InputSim.heldPhysically(mc.options.keyAttack));
-        attackUp = false;
+        InputFreeze.release(this);
+        if (mc.player != null) ranAt = mc.player.tickCount;
         viewHeld = false;
         InputLock.release(this);
         phase = Phase.IDLE;

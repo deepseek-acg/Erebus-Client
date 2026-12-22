@@ -1,6 +1,5 @@
 package dev.erebus.client.module.player;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -55,25 +54,6 @@ class BurrowRulesTest {
         for (int[] side : new int[][]{{1, 64, 0}, {-1, 64, 0}, {0, 64, 1}, {0, 64, -1}}) {
             assertFalse(BurrowRules.tunnel(side, mined, 0.5, 0.5, 1.0, 0.5));
         }
-    }
-
-    @Test
-    void theLineGoesThroughEveryBlockOnce() {
-        List<int[]> l = BurrowRules.line(new double[]{0.5, 1.5, 0.5}, new double[]{3.5, 1.5, 0.5});
-        assertEquals(4, l.size());
-        assertArrayEquals(new int[]{0, 1, 0}, l.get(0));
-        assertArrayEquals(new int[]{3, 1, 0}, l.get(3));
-        assertEquals(1, BurrowRules.line(new double[]{0.5, 1.5, 0.5}, new double[]{0.5, 1.5, 0.5}).size());
-        assertArrayEquals(new int[]{-1, 0, 0}, BurrowRules.line(new double[]{0.5, 0.5, 0.5},
-                new double[]{-0.5, 0.5, 0.5}).get(1));
-    }
-
-    @Test
-    void onlyALongDigIsWorthIt() {
-        assertFalse(BurrowRules.needed(30, 3)); // wool, wood and end stone with iron tools
-        assertTrue(BurrowRules.needed(188, 3)); // a layer of obsidian
-        assertFalse(BurrowRules.needed(0, 0)); // nothing in the way
-        assertTrue(BurrowRules.needed(1, 0));
     }
 
     @Test
