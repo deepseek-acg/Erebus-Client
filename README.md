@@ -641,7 +641,9 @@ Safe Anchor adds using an anchor you're looking at, and two ways to use a held k
   the first one included, and **Anti suicide is ignored**, so the blasts can kill you. Your camera is
   never moved: each click goes out as soon as your own crosshair is on the spot (**Settle time** isn't
   waited for), the next anchor goes where you look at that moment, and there is no look back. A turn
-  another module had running stops, and Crystal Aura and Anchor Aura stay out of the way until you let go. Look away from an anchor before it has gone
+  another module had running stops, and Crystal Aura and Anchor Aura stay out of the way until you let go.
+  A crystal Crystal Aura still had in progress is broken first if your crosshair is on it. One it can't
+  break (Weakness), or anyone else's, is in the way until it's gone or you look elsewhere. Look away from an anchor before it has gone
   off and it is left standing after 3 ticks; look back at it and it is used (**Use existing**).
   An anchor that's already down when you let go is still detonated if your crosshair is on it. A
   failure (looking at the sky, knocked into the air) is retried, and its warning is shown once per
