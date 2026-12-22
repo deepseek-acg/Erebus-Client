@@ -91,7 +91,46 @@ class VoidFallTest {
     void steeringBackCountsOnlyWhileItLands() {
         VoidWorld w = ground("0,3,0");
         // just off the edge and slow: pushing back brings you down on it
-        assertTrue(VoidFall.steersBack(body(1.31, 6, 0.5, 0.05, 0, 0), w, 0, 200, 0.02));
-        assertFalse(VoidFall.steersBack(body(1.31, 4.5, 0.5, 0.4, 0, 0), w, 0, 200, 0.02));
+        assertTrue(reaches(body(1.31, 6, 0.5, 0.05, 0, 0), w));
+        assertFalse(reaches(body(1.31, 4.5, 0.5, 0.4, 0, 0), w));
+    }
+
+    @Test
+    void anyPushForAnyWhileIsWithinReach() {
+        // from rest, 23 lower: a push all the way comes down past this block, none at all short of it
+        BridgeMath.Body b = body(0.1, 27, 0.5, 0, 0, 0);
+        VoidWorld w = ground("3,3,0");
+        assertNotNull(VoidFall.forecast(b, w, 0, 200));
+        assertNotNull(VoidFall.forecast(new BridgeMath.Body(0.1, 27, 0.5, 0, 0, 0, b.gravity(), 0.3, 1.8, 1.62,
+                0, false, BridgeMath.GROUND_DRAG, 0.028, 0), w, 0, 200));
+        assertTrue(reaches(b, w));
+        assertFalse(reaches(b, ground("5,3,0")));
+        // the same way off, but along both sides: in the square around the circle, not in the circle
+        assertTrue(reaches(body(0.1, 27, 0.1, 0, 0, 0), ground("2,3,2")));
+        assertFalse(reaches(body(-0.1, 27, -0.1, 0, 0, 0), ground("3,3,3")));
+    }
+
+    private static boolean reaches(BridgeMath.Body b, VoidWorld w) {
+        return VoidFall.reaches(b, w, 0, 200, 0.02);
+    }
+
+    @Test
+    void keysHeldForAWhileMoveTheFall() {
+        VoidWorld w = ground("50,3,0");
+        BridgeMath.Body coast = body(0.5, 60, 0.5, 0.1, 0.2, 0);
+        BridgeMath.Body held = new BridgeMath.Body(0.5, 60, 0.5, 0.1, 0.2, 0, coast.gravity(), 0.3, 1.8, 1.62, 0, false,
+                BridgeMath.GROUND_DRAG, 0.026, 0);
+        VoidFall.Result a = VoidFall.forecast(coast, 4, w, 0, 200);
+        VoidFall.Result b = VoidFall.forecast(held, 4, w, 0, 200);
+        VoidFall.Result all = VoidFall.forecast(held, w, 0, 200);
+        assertEquals(a.ticksToVoid(), b.ticksToVoid());
+        for (int t = 0; t < b.path().length; t++) {
+            assertEquals(all.path()[t][1], b.path()[t][1], 1.0E-9, "the fall is the same, tick " + t);
+        }
+        assertEquals(all.path()[4][0], b.path()[4][0], 1.0E-9);
+        // on its own from there: what was pushed so far slows by the air's drag
+        double at4 = b.path()[4][0] - b.path()[3][0], at5 = b.path()[5][0] - b.path()[4][0];
+        assertEquals(at4 * BridgeMath.AIR_DRAG, at5, 1.0E-9);
+        assertTrue(b.path()[20][0] > a.path()[20][0] && b.path()[20][0] < all.path()[20][0]);
     }
 }

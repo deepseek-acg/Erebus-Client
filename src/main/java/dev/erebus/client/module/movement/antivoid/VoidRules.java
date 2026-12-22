@@ -17,10 +17,12 @@ public final class VoidRules {
     /**
      * The height that kills you. The setting's default is a BedWars map's kill height, so outside a BedWars game it
      * says nothing and the world's own bottom counts: a cave below zero in a normal world is no void. A height you set
-     * yourself counts everywhere.
+     * yourself counts everywhere. The default also says nothing on a map you have stood below it on, alive.
+     *
+     * @param stoodAt the height you last stood at, or infinity when you haven't yet
      */
-    public static double killHeight(double setting, double byDefault, boolean bedwars, int minY) {
-        return setting == byDefault && !bedwars ? minY - BELOW_WORLD : setting;
+    public static double killHeight(double setting, double byDefault, boolean bedwars, double stoodAt, int minY) {
+        return setting == byDefault && (!bedwars || stoodAt < setting) ? minY - BELOW_WORLD : setting;
     }
 
     /** Whether a first tick in the air at this speed is a jump of {@code power}, rather than a step off or a knock. */

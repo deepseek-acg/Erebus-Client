@@ -9,11 +9,18 @@ import org.junit.jupiter.api.Test;
 class VoidRulesTest {
     @Test
     void theDefaultKillHeightCountsOnlyInBedWars() {
-        assertEquals(-1, VoidRules.killHeight(-1, -1, true, -64));
-        assertEquals(-128, VoidRules.killHeight(-1, -1, false, -64));
+        assertEquals(-1, VoidRules.killHeight(-1, -1, true, 64, -64));
+        assertEquals(-128, VoidRules.killHeight(-1, -1, false, 64, -64));
         // a height of your own counts everywhere
-        assertEquals(20, VoidRules.killHeight(20, -1, false, -64));
-        assertEquals(20, VoidRules.killHeight(20, -1, true, -64));
+        assertEquals(20, VoidRules.killHeight(20, -1, false, 64, -64));
+        assertEquals(20, VoidRules.killHeight(20, -1, true, 64, -64));
+    }
+
+    @Test
+    void theDefaultKillHeightDoesNotCountOnAMapBelowIt() {
+        assertEquals(-128, VoidRules.killHeight(-1, -1, true, -30, -64));
+        assertEquals(-1, VoidRules.killHeight(-1, -1, true, Double.POSITIVE_INFINITY, -64));
+        assertEquals(20, VoidRules.killHeight(20, -1, true, 5, -64));
     }
 
     @Test

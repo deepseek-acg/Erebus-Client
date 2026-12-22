@@ -26,8 +26,11 @@ import java.util.PriorityQueue;
 public final class VoidPearlPlanner {
     /** The longest pearl flight considered, in ticks, unless the player sets another. */
     public static final int DEFAULT_MAX_FLIGHT = 40;
-    /** The views searched, in the game's pitch (negative is up): once you have dropped, only a high throw gets back. */
-    private static final float MIN_PITCH = -80f, MAX_PITCH = 30f;
+    /**
+     * The views searched, in the game's pitch (negative is up): once you have dropped, only a high throw gets back, and
+     * a layer below you may be under your feet.
+     */
+    private static final float MIN_PITCH = -80f, MAX_PITCH = 85f;
     static final int TIE_TICKS = 5;
     private static final double ENEMY_RANGE = 6;
     private static final double ENEMY_WEIGHT = 8;
@@ -35,8 +38,13 @@ public final class VoidPearlPlanner {
     private static final int MAX_RISE = 36;
     /** Ticks after the teleport in which you have to come to rest. */
     private static final int REST_TICKS = 30;
+    /**
+     * How much worse a landing may be by its side score, in blocks further from home, and still do for the planned one:
+     * another spot of the same ground, but not another island.
+     */
+    private static final double SAME_GROUND = 3;
     /** The scattered throws a landing is tried with, and one for coming to rest well in from the edge. */
-    private static final int SAMPLES = 9;
+    static final int SAMPLES = 9;
     /** The longest flight worked out ahead, in ticks. */
     private static final int TABLE = 128;
     /**
@@ -56,7 +64,7 @@ public final class VoidPearlPlanner {
     }
 
     /** Rounds in which the turn a view needs and the place it is thrown from are made to agree. */
-    private static final int TURN_ROUNDS = 4;
+    private static final int TURN_ROUNDS = 6;
 
     /** Ticks the camera needs to get to a view from where it is now. */
     @FunctionalInterface
@@ -102,6 +110,7 @@ public final class VoidPearlPlanner {
     private final VoidFall.Ground ground;
     private final BridgeMath.World floor;
     private final double killY;
+    private final int delay;
     private final PriorityQueue<Landing> open = new PriorityQueue<>(Comparator.comparingInt(Landing::time));
     private final List<Landing> found = new ArrayList<>();
     private final int midX, midZ, lastRing;
@@ -112,9 +121,17 @@ public final class VoidPearlPlanner {
     private Landing best;
     private boolean done;
 
+    /** A search for throws whose turn starts now. */
     public VoidPearlPlanner(Setup s, Turn turn, PearlPhysics.World world, VoidFall.Ground ground,
                             ClutchMath.Floor floor, double killY) {
+        this(s, turn, world, ground, floor, killY, 0);
+    }
+
+    /** A search for throws whose turn starts {@code delay} ticks from now: what waiting that long would leave. */
+    public VoidPearlPlanner(Setup s, Turn turn, PearlPhysics.World world, VoidFall.Ground ground,
+                            ClutchMath.Floor floor, double killY, int delay) {
         this.s = s;
+        this.delay = delay;
         this.turn = turn;
         this.world = world;
         this.ground = ground;
@@ -195,7 +212,7 @@ public final class VoidPearlPlanner {
         int y = (int) Math.floor(s.path()[0][1]) + MAX_RISE;
         while ((y = ground.next(x, z, y, low)) != VoidFall.Ground.NONE) {
             for (boolean high : new boolean[]{false, true}) {
-                Landing l = solve(x + 0.5, y + 1, z + 0.5, high, 0);
+                Landing l = solve(x + 0.5, y + 1, z + 0.5, high, delay);
                 if (l != null) open.add(l);
             }
             y--;
@@ -274,6 +291,16 @@ public final class VoidPearlPlanner {
         return new Landing(yaw, pitch, f.landX(), f.landY(), f.landZ(), f.ticks(), 0, odds(yaw, pitch, 0));
     }
 
+    /**
+     * Whether a throw along the view as it is ({@code here}, from {@link #check}) does what the planned one was chosen
+     * for: it is as safe, as soon, and no further from home or nearer to enemies than another spot of the planned
+     * ground would be. While the camera turns it sweeps over ground nobody chose, an enemy's island as well.
+     */
+    public boolean asGood(Landing here, Landing planned) {
+        return here.odds() >= planned.odds() && here.time() <= planned.time()
+                && score(here) >= score(planned) - SAME_GROUND;
+    }
+
     /** Whether a pearl on this flight, begun {@code thrownIn} ticks from now, puts you somewhere you stay, in time. */
     public boolean saves(PearlPhysics.Flight f, int thrownIn) {
         int at = thrownIn + f.ticks();
@@ -293,7 +320,10 @@ public final class VoidPearlPlanner {
         for (int i = 1; i <= TURN_ROUNDS; i++) {
             if (wait >= s.ticksToVoid() || wait >= s.path().length) return null;
             double[] a = aim(x, y, z, high, wait);
-            if (a == null) return null;
+            if (a == null) { // out of reach by then: the turn may take less than guessed
+                if (--wait < delay) return null;
+                continue;
+            }
             int need = delay + turn.ticks((float) a[0], (float) a[1]);
             if (need == wait || need < wait && i > 2) {
                 int ticks = (int) a[2];

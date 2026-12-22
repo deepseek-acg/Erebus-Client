@@ -466,7 +466,7 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 | Auto Sprint | Movement | Holds the sprint key for you, so you sprint whenever the game lets you. Works with toggle sprint; optional food saver and swim switch. |
 | Elytra Fly | Movement | Flies your elytra to a goal, around an area or along a path planned on the map (M), holding a height over the ground, firing fireworks from your hotbar, and turning the camera through your own mouse settings in one smooth, eased turn. |
 | Auto Clutch | Movement | Saves you from fall damage with what's in your hotbar: a water bucket (picked back up), powder snow, a slime block, a wind charge bursting under you, a hay bale or honey block, or an ender pearl thrown down when nothing else can work. Follows your fall to the ground, acts on falls past the damage you set (**Min damage**) or any that would kill you, and uses real input: number keys, a visible turn of the camera and use clicks. Leaves a mace or spear dive to you: with a mace or spear in your hotbar, aimed at someone, your attack key held on them, or a click with someone under the crosshair. A missed swing gives the fall back to the clutch. A sword or axe fight never holds it off, and neither does a fall a hit knocked you into (unless the mace is in your hand). |
-| Anti Void | Movement | Throws an ender pearl to the safe ground it lands you on soonest when a fall into the void would kill you and Block Clutch can't save it: number key to the pearl, camera turn, use click. Waits for Block Clutch, and for you to steer back, only while the pearl would still land. Leaves your own jumps alone. Real input only. |
+| Anti Void | Movement | Throws an ender pearl to the safe ground it lands you on soonest when a fall into the void would kill you and Block Clutch can't save it: number key to the pearl, camera turn, use click. Waits for Block Clutch, and while your own movement keys could still land you, only as long as a pearl would still land. Leaves your own jumps alone, and does nothing while you wear an elytra. Real input only. |
 | Auto Bridge | Movement | Ninja bridges for you when you bridge normally: walk backwards off a bridge looking down with blocks in hand, and it crouches only on the tick you'd step off the edge and places the next block, so you move at full speed instead of crouched. Real input: the crouch key and use clicks. |
 | Block Clutch | Movement | Catches you on blocks when you're knocked off a bridge towards the void or a long drop, or jump off into the void yourself: flicks round and places blocks out from the bridge under where you're flying, one a tick, timed to your flight, the way a block clutch is done by hand, and lands you well inside the blocks. When pushing back the way you came would land you on the bridge (a hit just after a jump, which adds no lift and drops you right beside the edge), it holds that key instead of placing. **Bridge guard** also stops you walking off an edge over the void, and catches a jump off it once no key you could press would bring it back. A jump you steer (a diagonal jump off a lone block, a hop along a bridge) is never cut at take-off: it is only caught on the last tick a catch still works. A knock counts until you have flown and landed: if the keys you hold would carry it off, they are let go until you land. Anticheat care: the slot and camera go back 3 ticks after the last block (NoCheatPlus Scaffold). **Log catches** (off) writes what it saw and why no block could be placed for each knock, and what the bridge guard did for a second after each catch, to `logs/latest.log`, to send with a report of a miss. Real input: number keys, a visible turn of the camera, use clicks and the crouch key. |
 | Auto Mend | Player | Throws experience bottles with a natural click rhythm to repair your mending gear. Works while you hold right-click, or runs until repaired and turns off with Stop when repaired on. |
@@ -1248,7 +1248,8 @@ before **Near misses** and its earlier clicks were added; those have not been me
   8 harmful fireballs were hit back (direct from the front and from behind, bursts 2 blocks to the right, 2 in front, 2
   behind and 3 to the side, fly-bys 2 to the side and 2 above). The 2 harmless ones (a burst 6 in front, a fly-by 6 to
   the side) were left alone, without a camera turn.
-- Fireballs that miss, 20 of 20: no camera turn (0.0°). Your own fire charge at your feet, 5 of 5: no turn, not hit.
+- Fireballs that miss, 20 of 20: no camera turn (0.0°). That was before **Near misses**: with it on, one that flies past
+  within reach does turn the camera. Your own fire charge at your feet, 5 of 5: no turn, not hit.
 - At about 190 ms ping (20 trials each): BedWars-like 12 blocks 0/20, ghast-like 12 blocks 0/20, BedWars-like 2.5
   blocks 1/20. The camera turned (0.6–0.9°) and went back every time. 6-block ghast-like 3/3 and 2.5-block ghast-like
   2/2 were hit back.
@@ -2777,7 +2778,8 @@ moves far more often than a normal client does):
 Saves a fall into the void with an ender pearl. Each tick in the air it forecasts your fall with the game's own air
 physics. When the fall ends in the void it looks for the throw that has you standing again soonest: it goes through the
 ground around you from the nearest outwards, works out a flat and a high throw to each block top, and flies the
-promising ones through the world. That takes a tick or two at the default **Plan budget**.
+promising ones through the world. In the small test world below, the throw was found on the tick the void was seen or
+the next one; how long it takes on a real map has not been measured (**Log throws** writes it down).
 
 - **What counts as a landing.** The pearl comes down on a standable block (a sturdy top with two free blocks above)
   before the void kills you, and you come to rest there: the server puts you where the pearl was a tick before it hit,
@@ -2786,25 +2788,56 @@ promising ones through the world. That takes a tick or two at the default **Plan
   That is often the platform you just left.
 - **What counts as a void fall.** A fall that neither the keys you hold nor letting go of them would land on anything:
   slabs, stairs, carpet, chests and water count as floor too. Your own jump is left alone until you are below the height
-  you jumped from. Nothing is done in creative, while gliding, with Slow Falling or Levitation, or in Freecam.
-- **Block Clutch first.** While Block Clutch is catching the fall or still has a save to come, and while steering back
-  would still land you, the throw waits, but only for as long as the pearl would still land two ticks later. What runs
-  out first is the pearl's way back up, a few ticks into the fall, not the time to the void. Then Anti Void takes the
-  hands, from any module but Auto Totem, Auto Clutch and Auto Pearl Catch.
+  you jumped from. Nothing is done in creative, while gliding, with Slow Falling or Levitation, in a cobweb, or in
+  Freecam.
+- **With an elytra on** (one that isn't worn out) no pearl is thrown at all, as you may be about to open it. If you
+  don't open it, Anti Void does not save you.
+- **You and Block Clutch first.** The throw waits while Block Clutch is catching the fall or still has a save to come,
+  and while anything you could do with the movement keys would still land you: holding on, letting go now or later,
+  pushing back, or steering to a lower island. It waits only for as long as a pearl would still land you for sure, on
+  whatever ground, 3 ticks later. What runs out first is often the way back up to the platform you left, a few ticks
+  into the fall; a lower island stays in reach for longer. Then Anti Void takes the hands, from any module but Auto
+  Totem, Auto Clutch and Auto Pearl Catch. A fall that no key could save is thrown at once.
+- **Letting go for you.** When you hold a key past ground that you would come down on without it, and no pearl would
+  land you later, Anti Void lets go of the movement keys for you at the last moment. That takes no pearl.
 - **The throw** is real input: the number key picks the pearl, the camera turns (**Turn speed**), and the use key is
-  clicked on the first tick the view as it is would save you. The throw is planned from where you will be after the turn
-  and worked out again every tick on the way. From the start of the turn until you stand again your movement keys are
-  held up; one you never let go of stays up for half a second more, so it can't walk you off again. Right-click and
-  attack are held up until the click. The slot (**Swap back**) and the view go back 2 ticks after it. If the game
-  drops the click, it is tried again. While a pearl of yours is in the air that will land you, no second one is thrown.
+  clicked on the first tick the view as it is does what was planned: the ground chosen, or some as soon, as safe and no
+  further from where you stood. Another island the turn sweeps over doesn't count. The throw is planned from where you
+  will be after the turn and worked out again every tick on the way. From the start of the turn until you stand again
+  your movement keys are held up; one you never let go of stays up for half a second more, so it can't walk you off
+  again. Right-click and attack are held up until the click. The slot (**Swap back**) and the view go back 2 ticks after
+  it. If the game drops the click, it is tried again. While a pearl of yours is in the air that will land you, no second
+  one is thrown. Only pearls in the hotbar are used, not one in the off hand.
 - **Why nothing is thrown** is in the module list: `no pearl`, `pearl cooldown`, `pearl in flight`, `screen open`,
-  `hands busy`, `planning`, `no landing`, `waiting for clutch`, `you can steer back`. **Log throws** writes the
-  forecast, the throw and the click of every fall to the game log.
+  `hands busy`, `planning`, `no landing`, `waiting for clutch`, `you can still land`, `wearing an elytra`. **Log
+  throws** writes the forecast, the throw and the click of every fall to the game log, and for every tick how many
+  milliseconds the search took.
 - **Settings.** **Void kill height** (-1, what BedWars1058 uses: counts only while the sidebar shows a BedWars game, and
-  stands for the bottom of the world anywhere else; any other height counts everywhere), **Pearl range** (40 ticks of
-  flight), **Turn speed** (700-1000 deg/s), **Swap back** (on), **Plan budget** (2 ms), **Log throws** (off).
-- **State.** The unit tests play whole falls through these rules: walks, hits and blasts off an edge, with turns of 1, 3
-  and 5 ticks, a Block Clutch that never catches, and sprint jumps that must be left alone. Not tried in game yet.
+  stands for the bottom of the world anywhere else, and on a map you have stood below it on; any other height counts
+  everywhere), **Pearl range** (40 ticks of flight), **Turn speed** (700-1000 deg/s), **Swap back** (on), **Plan
+  budget** (2 ms), **Log throws** (off).
+
+**Rig results** (a local vanilla server; a 5 x 5 platform and a 7 x 7 island at the same height over open void, 14
+blocks apart unless noted; default settings). This was a test world: no real map, no anticheat and no real BedWars
+sidebar, and it was measured before the rules above on waiting, letting go, the elytra and where an early click may go:
+
+| Fall | No added ping | About 90 ms ping |
+| --- | --- | --- |
+| Walked off the edge, W held for 0.9 s | 2 of 2 saved | 2 of 2 |
+| Hit off the edge | 3 of 3 | 2 of 2 |
+| Blown off the edge (explosion power 3) | 3 of 3 | 3 of 3 |
+| Over the void with only the island to land on (14 or 25 blocks away, or 6 facing away) | 6 of 6 | 4 of 4 |
+
+- Each fall took one pearl. The throw was found on the tick the void was seen or the next, and clicked 2 to 6 ticks
+  later.
+- Sprint jumps over 3 and 4 blocks that landed: no pearl in 5 of 5. Jumps that fell short took a pearl each, and were
+  saved.
+- With Block Clutch, Auto Clutch and Fireball Deflect on too: 2 of 2 hits were saved by Block Clutch pushing back and 5
+  of 5 blasts were hit back by Fireball Deflect, without a pearl; 3 of 3 walks off the edge, which Block Clutch leaves
+  to you, were saved by a pearl.
+
+The newer rules are checked by unit tests only, which play whole falls: drops the player lands on a lower island by
+letting go or pushing back, knocks backwards while facing another island, a Block Clutch that never catches.
 
 ## Block Clutch
 

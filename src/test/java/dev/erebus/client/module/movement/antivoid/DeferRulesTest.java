@@ -57,7 +57,7 @@ class DeferRulesTest {
     void waitsWhileYouCanSteerBack() {
         Decision d = DeferRules.decide(true, true, false, false, false, true, true, true);
         assertEquals(Act.WAIT, d.act());
-        assertEquals("you can steer back", d.why());
+        assertEquals("you can still land", d.why());
         assertEquals(Act.THROW, DeferRules.decide(true, true, false, false, false, true, false, true).act());
     }
 

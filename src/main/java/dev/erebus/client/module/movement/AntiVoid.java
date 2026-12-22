@@ -15,6 +15,7 @@ import dev.erebus.client.module.combat.pearl.PearlPhysics;
 import dev.erebus.client.module.combat.teams.Teams;
 import dev.erebus.client.module.misc.bedwars.BedwarsTexts;
 import dev.erebus.client.module.movement.antivoid.DeferRules;
+import dev.erebus.client.module.movement.antivoid.FallWatch;
 import dev.erebus.client.module.movement.antivoid.VoidFall;
 import dev.erebus.client.module.movement.antivoid.VoidPearlPlanner;
 import dev.erebus.client.module.movement.antivoid.VoidPearlPlanner.Landing;
@@ -25,6 +26,7 @@ import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.NumberSetting;
 import dev.erebus.client.setting.RangeSetting;
 import dev.erebus.client.util.Ping;
+import dev.erebus.client.util.Sidebar;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -36,12 +38,18 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.animal.golem.IronGolem;
+import net.minecraft.world.entity.animal.golem.SnowGolem;
+import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
+import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownEnderpearl;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
@@ -49,10 +57,6 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
-import net.minecraft.world.scores.DisplaySlot;
-import net.minecraft.world.scores.Objective;
-import net.minecraft.world.scores.PlayerScoreEntry;
-import net.minecraft.world.scores.Scoreboard;
 
 /**
  * Saves a fall into the void with an ender pearl. Each tick in the air the fall is forecast with the game's own air
@@ -60,21 +64,19 @@ import net.minecraft.world.scores.Scoreboard;
  * {@link VoidSave} finds the throw that lands you on standable ground soonest, planned from where you will be once the
  * camera has turned to it, and keeps it aimed at that ground while you drop.
  *
- * <p>No throw goes out for a fall the keys you hold still land, nor for the arc of your own jump. Block Clutch and your
- * own steering get the first go, for as long as the pearl would still land a moment later ({@link DeferRules}). Then
- * the number key picks the pearl, the camera turns, and the use key is clicked on the first tick the view as it is
- * saves you: the game sends that very view with the click, and the pearl takes on your last move. The movement keys are
- * held up from the start of the throw until you stand again, as they would push you off the line and, once there, off
- * the edge. The slot and the view go back 2 ticks after the click. Real input only; the hands are held with
- * {@link InputLock}.
+ * <p>No throw goes out for a fall the keys you hold still land, nor for the arc of your own jump, nor while you wear an
+ * elytra. Block Clutch and your own steering get the first go, for as long as a pearl would still land you somewhere a
+ * moment later ({@link FallWatch}). Then the number key picks the pearl, the camera turns, and the use key is clicked
+ * on the first tick the view as it is does what the throw was planned for: the game sends that very view with the
+ * click, and the pearl takes on your last move. The movement keys are held up from the start of the throw until you
+ * stand again, as they would push you off the line and, once there, off the edge. The slot and the view go back 2 ticks
+ * after the click. Real input only; the hands are held with {@link InputLock}.
  */
 public final class AntiVoid extends Module {
     /** What Void kill height is out of the box: BedWars1058's. Only counts in a BedWars game. */
     private static final double BEDWARS_KILL_HEIGHT = -1;
     /** The fall is forecast this far ahead: enough for a drop through a whole world. */
     private static final int MAX_FALL_TICKS = 240;
-    /** The throw waits for Block Clutch while it would still land this many ticks later. */
-    private static final int WAIT_MARGIN_TICKS = 2;
     /** Ticks between the use click and the swap back: the server takes the click first. */
     private static final int SWAP_BACK_TICKS = 2;
     /** Ticks after landing in which a movement key held all along stays up, so it can't walk you off again. */
@@ -111,6 +113,8 @@ public final class AntiVoid extends Module {
     /** Where you last stood on safe ground. */
     private double homeX;
     private double homeZ;
+    /** The height you last stood at in this world. */
+    private double stoodAt = Double.POSITIVE_INFINITY;
     /** The height you left the ground at, and whether it was with a jump of your own. */
     private double takeOffY;
     private boolean ownJump;
@@ -156,7 +160,8 @@ public final class AntiVoid extends Module {
                 + "end and eases to the low end as it lines up.", 700, 1000, 100, 1500, 10).unit("°/s"));
         swapBack = add(new BoolSetting("Swap back", "Put the slot you held before the throw back afterwards.", true));
         planBudget = add(new NumberSetting("Plan budget", "How long the pearl search may run each tick, in "
-                + "milliseconds.", 2, 0.5, 5, 0.5).unit(" ms"));
+                + "milliseconds. A tick that also looks for a throw that lasts longer may take half as much again.",
+                2, 0.5, 5, 0.5).unit(" ms"));
         group("Troubleshooting");
         logThrows = add(new BoolSetting("Log throws", "Write what it sees and decides for each fall to the game log "
                 + "(logs/latest.log): the forecast, the throw, the click, and why none went out. Turn it on, play "
@@ -232,12 +237,14 @@ public final class AntiVoid extends Module {
             reset();
             homeX = 0;
             homeZ = 0;
+            stoodAt = Double.POSITIVE_INFINITY;
         }
         warmUp();
         age++;
         if (holdOff > 0) holdOff--;
         noteGround(p);
-        killY = VoidRules.killHeight(killHeight.get(), BEDWARS_KILL_HEIGHT, inBedwars(), mc.level.getMinY());
+        killY = VoidRules.killHeight(killHeight.get(), BEDWARS_KILL_HEIGHT, inBedwars(), stoodAt,
+                mc.level.getMinY());
         keepKeysUp(p);
         // a screen open, or another module taking the hands: the pearl must not stay in hand
         if (phase != Phase.IDLE && (mc.screen != null || InputLock.lost(this))) {
@@ -265,6 +272,7 @@ public final class AntiVoid extends Module {
         if (ground) {
             homeX = p.getX();
             homeZ = p.getZ();
+            stoodAt = p.getY();
         }
         if (ground || p.isInWater() || p.isInLava() || p.onClimbable()) {
             takeOffY = p.getY();
@@ -275,14 +283,14 @@ public final class AntiVoid extends Module {
         wasOnGround = ground;
     }
 
-    /** The forecast, and what to do about it: nothing, plan and wait, start the throw, or go on with it. */
+    /** One tick up to the click: in the air what {@link FallWatch} says, or, once a throw is on, more of its turn. */
     private void tick(LocalPlayer p) {
         boolean airborne = !p.onGround() && !p.isInWater() && !p.isInLava() && !p.onClimbable() && !p.isDeadOrDying()
-                && !p.isPassenger() && BlockClutch.fallsHurt(p) && Freecam.active() == null;
-        BridgeMath.Body coast = airborne ? body(p, 0, 0) : null;
+                && !p.isPassenger() && BlockClutch.fallsHurt(p) && !inCobweb(p) && Freecam.active() == null;
+        long began = System.nanoTime();
         ClutchMath.Floor floor = floor(p);
-        VoidFall.Result fall = airborne ? VoidFall.forecast(coast, floor, killY, MAX_FALL_TICKS) : null;
         if (phase == Phase.AIM) { // the movement keys are up: the fall is the one without them
+            VoidFall.Result fall = airborne ? VoidFall.forecast(body(p, 0, 0), floor, killY, MAX_FALL_TICKS) : null;
             voidAhead = fall != null;
             if (fall == null) {
                 log("throw dropped: the fall lands");
@@ -291,45 +299,54 @@ public final class AntiVoid extends Module {
                 save.clear();
                 return;
             }
-            aim(p, planner(p, fall, floor), fall);
+            aim(p, planner(p, fall, floor, 0), fall);
+            logCost(began);
             return;
         }
-        boolean keysDrop = airborne && VoidFall.forecast(held(p, coast), floor, killY, MAX_FALL_TICKS) != null;
-        // letting go of the keys would land you: a fall to the void all the same if you don't
-        boolean steers = fall == null || VoidFall.steersBack(coast, floor, killY, MAX_FALL_TICKS, AIR_PUSH);
-        boolean jumping = VoidRules.inOwnJump(ownJump, p.getY(), takeOffY);
         boolean wasAhead = voidAhead;
-        voidAhead = keysDrop && fall != null && !jumping;
         why = null;
-        if (!keysDrop || fall == null) {
+        if (!airborne) {
+            voidAhead = false;
             save.clear();
-            return;
-        }
-        if (voidAhead && !wasAhead) {
-            log("void in %d ticks, kills below %.0f, pos=%.2f,%.2f,%.2f", fall.ticksToVoid(), killY, p.getX(), p.getY(),
-                    p.getZ());
-        }
-        VoidPearlPlanner now = planner(p, fall, floor);
-        if (pearlOnItsWay(p, now)) {
-            save.clear();
-            why = "pearl in flight";
             return;
         }
         int slot = pearlSlot(p);
-        boolean cooldown = slot >= 0 && p.getCooldowns().isOnCooldown(p.getInventory().getItem(slot));
-        Landing plan = slot < 0 ? null : save.plan(now, budget());
-        DeferRules.Decision d = DeferRules.decide(voidAhead, slot >= 0, cooldown, mc.screen != null,
-                BlockClutch.saving(), steers, plan != null && now.again(plan, WAIT_MARGIN_TICKS) != null,
-                plan != null);
-        boolean none = plan == null && d.act() == DeferRules.Act.WAIT && save.hopeless();
-        why = jumping ? null : none ? "no landing" : d.why();
-        if (d.act() != DeferRules.Act.THROW) return;
+        BridgeMath.Body coast = body(p, 0, 0);
+        FallWatch.Call call = FallWatch.judge(new FallWatch.Look(coast, held(p, coast), floor, killY, MAX_FALL_TICKS,
+                p.isSprinting() ? AIR_PUSH_SPRINTING : AIR_PUSH, VoidRules.inOwnJump(ownJump, p.getY(), takeOffY),
+                ElytraFly.hasWings(p), slot >= 0,
+                slot >= 0 && p.getCooldowns().isOnCooldown(p.getInventory().getItem(slot)), mc.screen != null,
+                BlockClutch.saving(), Ping.ticks(2), budget()), (fall, delay) -> planner(p, fall, floor, delay), save,
+                now -> pearlOnItsWay(p, now));
+        voidAhead = call.ahead();
+        why = call.why();
+        if (voidAhead && !wasAhead) {
+            log("void in %d ticks, kills below %.0f, pos=%.2f,%.2f,%.2f", call.fall().ticksToVoid(), killY, p.getX(),
+                    p.getY(), p.getZ());
+        }
+        if (call.now() != null || call.act() != DeferRules.Act.NONE) logCost(began);
+        if (call.act() == DeferRules.Act.LET_GO && keysUp.isEmpty()) {
+            log("lets go of the movement keys: the fall lands without them");
+            liftKeys();
+        }
+        if (call.act() != DeferRules.Act.THROW) return;
         if (!claim()) {
             why = "hands busy";
             return;
         }
-        start(p, slot, plan);
-        aim(p, now, fall);
+        start(p, slot, call.plan());
+        aim(p, call.now(), call.fall());
+    }
+
+    /** Logs what this tick's search cost, and all of the module's work on the fall with it. */
+    private void logCost(long began) {
+        double search = save.takeNanos() / 1.0E6;
+        log("cost: search %.2f ms, whole tick %.2f ms", search, (System.nanoTime() - began) / 1.0E6);
+    }
+
+    /** Whether you hang in a cobweb: you sink through it slowly, whatever the forecast of a free fall says. */
+    private static boolean inCobweb(LocalPlayer p) {
+        return mc.level.getBlockStates(p.getBoundingBox().deflate(1.0E-5)).anyMatch(b -> b.is(Blocks.COBWEB));
     }
 
     /**
@@ -356,11 +373,7 @@ public final class AntiVoid extends Module {
         originalSlot = InputSim.playerSlot(); // yours, not the blocks Block Clutch had picked
         ourSlot = slot;
         why = "throwing";
-        keysUp.clear();
-        keysUp.addAll(List.of(mc.options.keyUp, mc.options.keyDown, mc.options.keyLeft, mc.options.keyRight));
-        keysUpTicks = 0;
-        settled = 0;
-        for (KeyMapping k : keysUp) k.setDown(false);
+        liftKeys();
         log("throw to %.1f,%.0f,%.1f view=%.0f,%.0f from %.0f,%.0f turn=%d flight=%d sure=%b slot=%d", l.x(), l.y(),
                 l.z(), Mth.wrapDegrees(l.yaw()), l.pitch(), Mth.wrapDegrees(startYaw), startPitch, l.turn(), l.ticks(),
                 l.sure(), slot + 1);
@@ -450,7 +463,9 @@ public final class AntiVoid extends Module {
     /** Whether a use click on this would go to it instead of throwing the pearl. */
     private static boolean takesClick(HitResult hit) {
         if (hit instanceof EntityHitResult e) {
-            return !(e.getEntity() instanceof Player) && !(e.getEntity() instanceof Projectile);
+            Entity on = e.getEntity(); // these do nothing with a pearl, and the game throws it then
+            return !(on instanceof Player || on instanceof Projectile || on instanceof EndCrystal
+                    || on instanceof Monster || on instanceof IronGolem || on instanceof SnowGolem);
         }
         return hit instanceof BlockHitResult b && b.getType() == HitResult.Type.BLOCK
                 && AutoPot.clickable(mc.level.getBlockState(b.getBlockPos()));
@@ -497,13 +512,23 @@ public final class AntiVoid extends Module {
         restore(mc.options.keyAttack);
     }
 
+    /** Takes the movement keys; {@link #keepKeysUp} holds them up from the next tick on and gives them back. */
+    private void liftKeys() {
+        keysUp.clear();
+        keysUp.addAll(List.of(mc.options.keyUp, mc.options.keyDown, mc.options.keyLeft, mc.options.keyRight));
+        keysUpTicks = 0;
+        settled = 0;
+        for (KeyMapping k : keysUp) k.setDown(false);
+    }
+
     /**
      * Holds the movement keys up until you stand again. A key you let go of then is yours again at once; one still held
      * from before the throw stays up a moment longer, as it would walk you straight off the edge you were put on.
      */
     private void keepKeysUp(LocalPlayer p) {
         if (keysUp.isEmpty()) return;
-        if (mc.screen != null || p.isDeadOrDying() || ++keysUpTicks > KEYS_UP_TICKS) {
+        // flying after a death without a death screen, as BedWars servers have it: there is nothing to land on
+        if (mc.screen != null || p.isDeadOrDying() || !BlockClutch.fallsHurt(p) || ++keysUpTicks > KEYS_UP_TICKS) {
             giveKeysBack();
             return;
         }
@@ -565,7 +590,7 @@ public final class AntiVoid extends Module {
         return (long) (planBudget.get() * 1_000_000.0);
     }
 
-    private VoidPearlPlanner planner(LocalPlayer p, VoidFall.Result fall, ClutchMath.Floor floor) {
+    private VoidPearlPlanner planner(LocalPlayer p, VoidFall.Result fall, ClutchMath.Floor floor, int delay) {
         VoidPearlPlanner.Setup s = new VoidPearlPlanner.Setup(fall.path(), new double[]{p.xo, p.yo, p.zo},
                 p.getEyeHeight(), p.getGravity(), fall.ticksToVoid(), homeX, homeZ, enemies(p), pearlRange.intValue());
         MouseSim.Profile shape = CameraStyle.shaped(profile());
@@ -573,7 +598,7 @@ public final class AntiVoid extends Module {
         // the camera moves in the frames between ticks: a view asked for now is there turnTicks ticks from now
         return new VoidPearlPlanner(s, (toYaw, toPitch) -> BridgeMath.turnTicks(
                 Math.hypot(Mth.wrapDegrees(toYaw - yaw), toPitch - pitch), 1, shape.ease(), shape.minSpeed(),
-                shape.maxSpeed()), world(), new Ground(), floor, killY);
+                shape.maxSpeed()), world(), new Ground(), floor, killY, delay);
     }
 
     /** You with this push of the movement keys. */
@@ -598,7 +623,27 @@ public final class AntiVoid extends Module {
 
     /** Everything a fall comes down on: slabs, stairs, carpet and water too. */
     private static ClutchMath.Floor floor(LocalPlayer p) {
-        return (minX, minZ, maxX, maxZ, fromY, toY) -> AutoClutch.floorShape(p, minX, minZ, maxX, maxZ, fromY, toY);
+        return (minX, minZ, maxX, maxZ, fromY, toY) -> onlyAir(minX, minZ, maxX, maxZ, fromY, toY)
+                ? Double.NEGATIVE_INFINITY : AutoClutch.floorShape(p, minX, minZ, maxX, maxZ, fromY, toY);
+    }
+
+    /**
+     * Whether the chunk sections here, and a block below, hold nothing at all: true for nearly all of a fall over the
+     * void, and far cheaper to ask than every block in reach.
+     */
+    private static boolean onlyAir(double minX, double minZ, double maxX, double maxZ, double fromY, double toY) {
+        int low = Math.max(Mth.floor(toY) - 1, mc.level.getMinY()) >> 4;
+        int high = Math.min(Mth.floor(fromY), mc.level.getMaxY()) >> 4;
+        for (int x = Mth.floor(minX) >> 4; x <= Mth.floor(maxX) >> 4; x++) {
+            for (int z = Mth.floor(minZ) >> 4; z <= Mth.floor(maxZ) >> 4; z++) {
+                LevelChunk chunk = mc.level.getChunkSource().getChunk(x, z, false);
+                if (chunk == null) continue;
+                for (int y = low; y <= high; y++) {
+                    if (!chunk.getSection(chunk.getSectionIndexFromSectionY(y)).hasOnlyAir()) return false;
+                }
+            }
+        }
+        return true;
     }
 
     /** Whether the sidebar shows a BedWars game, or did a moment ago (servers swap the sidebar for other pages). */
@@ -609,13 +654,7 @@ public final class AntiVoid extends Module {
     }
 
     private static boolean sidebarHasTeams() {
-        Scoreboard board = mc.level.getScoreboard();
-        Objective sidebar = board.getDisplayObjective(DisplaySlot.SIDEBAR);
-        if (sidebar == null) return false;
-        for (PlayerScoreEntry e : board.listPlayerScores(sidebar)) {
-            if (BedwarsTexts.teamLine(e.ownerName().getString()) != null) return true;
-        }
-        return false;
+        return Sidebar.lines(mc.level.getScoreboard()).stream().anyMatch(line -> BedwarsTexts.teamLine(line) != null);
     }
 
     /** The level as the pearl's world: blocks by their colliders (a pearl that hits a player is out of our hands). */

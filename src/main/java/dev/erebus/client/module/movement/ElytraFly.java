@@ -750,14 +750,22 @@ public final class ElytraFly extends Module {
      */
     private static String elytraProblem() {
         if (mc.player == null) return "no player";
+        if (hasWings(mc.player)) return null;
         boolean worn = false;
         for (EquipmentSlot slot : EquipmentSlot.VALUES) {
             ItemStack stack = mc.player.getItemBySlot(slot);
-            if (LivingEntity.canGlideUsing(stack, slot)) return null;
             Equippable equippable = stack.get(DataComponents.EQUIPPABLE);
             if (stack.has(DataComponents.GLIDER) && equippable != null && equippable.slot() == slot) worn = true;
         }
         return worn ? "your elytra is worn out" : "no elytra in your chest slot";
+    }
+
+    /** Whether someone wears a glider that still works, by the game's rule ({@code LivingEntity.canGlideUsing}). */
+    static boolean hasWings(LivingEntity p) {
+        for (EquipmentSlot slot : EquipmentSlot.VALUES) {
+            if (LivingEntity.canGlideUsing(p.getItemBySlot(slot), slot)) return true;
+        }
+        return false;
     }
 
     /**

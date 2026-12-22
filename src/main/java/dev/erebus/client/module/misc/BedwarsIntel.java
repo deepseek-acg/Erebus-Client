@@ -12,9 +12,9 @@ import dev.erebus.client.module.misc.bedwars.PlayerIntel;
 import dev.erebus.client.module.misc.bedwars.TeamIntel;
 import dev.erebus.client.setting.NumberSetting;
 import dev.erebus.client.util.BlockChanges;
+import dev.erebus.client.util.Sidebar;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.Iterator;
@@ -43,11 +43,7 @@ import net.minecraft.world.level.block.state.properties.BedPart;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
-import net.minecraft.world.scores.DisplaySlot;
-import net.minecraft.world.scores.Objective;
-import net.minecraft.world.scores.PlayerScoreEntry;
 import net.minecraft.world.phys.Vec3;
-import net.minecraft.world.scores.Scoreboard;
 
 /**
  * Gathers what the client alone sees of a BedWars1058 match and keeps it in an {@link IntelModel} for the sheet: the
@@ -174,13 +170,7 @@ public final class BedwarsIntel extends Module {
     }
 
     private void readSidebar(long now) {
-        Scoreboard sb = mc.level.getScoreboard();
-        Objective sidebar = sb.getDisplayObjective(DisplaySlot.SIDEBAR);
-        if (sidebar == null) return;
-        List<PlayerScoreEntry> entries = new ArrayList<>(sb.listPlayerScores(sidebar));
-        entries.sort(Comparator.comparingInt(PlayerScoreEntry::value).reversed());
-        for (PlayerScoreEntry entry : entries) {
-            String line = entry.ownerName().getString();
+        for (String line : Sidebar.lines(mc.level.getScoreboard())) {
             BedwarsTexts.TeamLine tl = BedwarsTexts.teamLine(line);
             if (tl != null) {
                 model.apply(tl, now);
