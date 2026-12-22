@@ -2809,7 +2809,9 @@ down).
   on that block, and some anticheats (NoCheatPlus) cancel it. So the throw goes along a view clear of blocks, over a
   plain block only when no clear view is likely to save you, and never over one a click would use (a chest, a bed, a
   door). If the server cancels a throw all the same, the next one goes out as soon as the pearl is back in your slot,
-  without waiting for the cooldown shown, which the server then doesn't have.
+  without waiting for the cooldown shown, which the server then doesn't have. That retry is an ordinary use click: while
+  the pearl shows its cooldown the game goes on to the off hand, so it can also use what you hold there (eat, throw or
+  place it).
 - **What counts as a void fall.** A fall that the keys you hold don't land on anything: slabs, stairs, carpet, chests
   and water count as floor too, but the side of an island doesn't. A block is ground only with room to stand on it, and
   a wall stops you in the forecast as it does in the game. Your own jump is left alone until you are below the height
@@ -2845,16 +2847,36 @@ down).
 - **Settings.** **Void kill height** (-1, what BedWars1058 uses: counts only while the sidebar shows a BedWars game, and
   stands for the bottom of the world anywhere else, and on a map you have stood below it on; any other height counts
   everywhere), **Pearl range** (40 ticks of flight), **Turn speed** (700-1000 deg/s), **Swap back** (on), **Plan
-  budget** (2 ms), **Log throws** (off). Plan budget is for one search: a tick usually keeps to it, one that also looks
-  for a throw that lasts longer can take half as much again, and the tick a throw starts on up to two and a half times
-  as much. The forecast of the fall comes on top, and the first fall after starting the game costs more (see below).
+  budget** (2 ms), **Log throws** (off). Plan budget is for all planning of a throw in one tick: finding one, finding
+  one that lasts longer, and moving it to a spot with more room. What doesn't fit goes on next tick. The step under way
+  is finished, and whether to click or wait is checked either way, so a tick can run over. In simulated falls, going by
+  how often the world is looked up, 19 of 20 ticks at 2 ms went over by a tenth at most and the worst by half; at 0.5 ms
+  the worst took 5 times as much. The forecast of the fall comes on top, and the first fall after starting the game
+  costs more.
 
-**Rig results.** A local vanilla server with a simple test world: a 5 x 5 platform and a 7 x 7 island at the same height
-over open void, 14 blocks apart unless noted, default settings. No anticheat, no real map and no real BedWars sidebar,
-and only a few falls of each kind.
+**Rig results.** Local servers with a simple test world: a 5 x 5 platform and a 7 x 7 island at the same height over
+open void, default settings. No real map and no real BedWars sidebar, and only a few falls of each kind.
 
-The version before the two rules above on edges and on blocks in front of you, one run with about 90 ms of ping added,
-platform and island 21 blocks thick. Those two rules have been checked by unit tests only:
+With the rules above on edges and on blocks in front of you, on Paper 1.21.11 with Grim and NoCheatPlus at their
+defaults. In these runs a tick's planning was not yet kept to Plan budget as a whole:
+
+| Fall | Ping added | Result |
+| --- | --- | --- |
+| Hit off the edge | none | 4 of 4 saved (0 of 2 before those rules) |
+| Over the void with only the island to land on | none | 6 of 6 saved, 1.4 to 4.3 blocks in from its edge |
+| Hit off, walked off, over the void with only the island | about 90 ms | 3 of 3, 3 of 3 and 1 of 1 saved |
+| Sprint jump over 3 blocks that landed | about 90 ms | no pearl in 4 of 4 |
+| The same jump taken too late | about 90 ms | 2 of 2 saved (2 of 2 dead without Anti Void) |
+| 21 blocks thick: jump that came up short, hit off, blown off | about 90 ms | 2 of 2, 2 of 2 and 4 of 4 saved |
+
+- **Anticheats:** Grim gave no alert, and NoCheatPlus cancelled no throw.
+- **Every first pearl cancelled** by a test plugin, no ping added: the second went out at once each time. It saved 2 of
+  2 hits off the edge. After 2 walks off the edge and 1 fall over the void you were too low by then for any landing.
+- **What it cost:** a tick that planned took 1.3 ms on average and 13.6 ms at worst in the run with thick islands, and
+  17.8 ms at worst in the others at 90 ms (a tick with no search in it), on a loaded machine.
+
+The version before those two rules, on a vanilla server without an anticheat, about 90 ms of ping added, platform and
+island 21 blocks thick, 14 blocks apart unless noted:
 
 | Fall | Result |
 | --- | --- |
@@ -2865,16 +2887,14 @@ platform and island 21 blocks thick. Those two rules have been checked by unit t
 | Sprint jumps over 3 and 4 blocks that landed | no pearl in 5 of 5 |
 
 - One more sprint jump that fell short was saved.
-- **What it cost:** 1.3 ms a tick on average (75 ticks), more than 3 ms on 4 of them, and 15.6 ms at worst, in the first
-  fall after the game was started.
 
-Earlier versions, on islands one block thick:
+Earlier versions, on the same vanilla server and islands one block thick:
 
 - **Before the rules on waiting for you:** 14 of 14 falls saved without added ping and 11 of 11 with about 90 ms (walks,
-  hits and blasts off the edge, and falls with only the island to land on). That is the only run without added ping.
-  The throw was clicked 2 to 6 ticks after it was found.
+  hits and blasts off the edge, and falls with only the island to land on). The throw was clicked 2 to 6 ticks after it
+  was found.
 - **With those rules**, about 90 ms: 11 of 11 saved, and no pearl for 5 of 5 jumps that landed.
-- Each fall took one pearl in both. How many each took was not noted for the run above.
+- Each fall took one pearl in both.
 - **With Block Clutch, Auto Clutch and Fireball Deflect on too** (the first of these versions): 2 of 2 hits were saved
   by Block Clutch pushing back and 5 of 5 blasts were hit back by Fireball Deflect, without a pearl; 3 of 3 walks off
   the edge, which Block Clutch leaves to you, were saved by a pearl.

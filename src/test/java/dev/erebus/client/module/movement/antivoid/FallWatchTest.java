@@ -28,7 +28,7 @@ class FallWatchTest {
         VoidSim.Camera view = VoidSim.turning(180, 10);
         return FallWatch.judge(new FallWatch.Look(p.body(0), p.body(push), HOME, KILL, VoidSim.MAX_TICKS,
                 VoidSim.DEADLY, SPRINT, false, false, true, false, false, true, spare,
-                VoidSim.BUDGET), (fall, delay) -> {
+                p::budget), (fall, delay) -> {
             falls.put(delay, fall);
             return p.planner(view, fall, delay);
         }, new VoidSave(), now -> pearlFlying);
@@ -78,7 +78,8 @@ class FallWatchTest {
             if (blocked) p.blockedFrom = p.y + VoidSim.EYE - 0.5;
             VoidSim.Camera view = VoidSim.fixed(180, 0);
             FallWatch.Call c = FallWatch.judge(new FallWatch.Look(p.body(0), p.body(0), w, KILL, VoidSim.MAX_TICKS,
-                    VoidSim.DEADLY, SPRINT, false, false, true, false, false, false, 0, VoidSim.BUDGET),
+                    VoidSim.DEADLY, SPRINT, false, false, true, false, false, false, 0,
+                    () -> VoidSim.UNLIMITED),
                     (fall, delay) -> p.planner(view, fall, delay), new VoidSave(), now -> false);
             assertTrue(c.plan().sure());
             assertEquals(!blocked, c.plan().clear());
@@ -93,12 +94,12 @@ class FallWatchTest {
         Player p = new Player(other, 300.5, 0.4, 3.4, 0, 0.3136, 0.3);
         VoidFall.Result fall = VoidFall.follow(p.body(0), 0, other, KILL, VoidSim.MAX_TICKS);
         VoidPearlPlanner search = p.planner(VoidSim.fixed(0, 0), fall, 0);
-        search.step(Long.MAX_VALUE);
+        search.step(VoidSim.UNLIMITED);
         float yaw = search.best().yaw(), pitch = search.best().pitch();
         p = new Player(other.island(298, 303, -2, 3, TOP), 300.5, 0.4, 3.4, 0, 0.3136, 0.3);
         VoidPearlPlanner now = p.planner(VoidSim.fixed(0, 0), fall, 0);
         assertNotNull(now.check(yaw, pitch), "the view does land him");
-        VoidSave.Aim aim = new VoidSave().aim(now, yaw, pitch, 0);
+        VoidSave.Aim aim = new VoidSave().aim(now, yaw, pitch, VoidSim.SPENT);
         assertNull(aim.at());
         assertFalse(aim.click());
     }
@@ -114,9 +115,10 @@ class FallWatchTest {
             VoidSim.Camera view = VoidSim.turning(0, 10);
             VoidSave save = new VoidSave();
             FallWatch.Call c = FallWatch.judge(new FallWatch.Look(p.body(0), p.body(0), w, KILL, VoidSim.MAX_TICKS,
-                    VoidSim.DEADLY, SPRINT, false, false, true, false, false, true, 0, 0), (fall, delay) -> {
+                    VoidSim.DEADLY, SPRINT, false, false, true, false, false, true, 0,
+                    () -> VoidSim.SPENT), (fall, delay) -> {
                 VoidPearlPlanner search = p.planner(view, fall, delay);
-                while (search.best() == null && !search.step(0)) ; // it has just found the first throw
+                while (search.best() == null && !search.step(VoidSim.SPENT)) ; // it has just found the first throw
                 return search;
             }, save, now -> false);
             if (!save.searching() || c.plan() == null || c.plan().sure()) continue;

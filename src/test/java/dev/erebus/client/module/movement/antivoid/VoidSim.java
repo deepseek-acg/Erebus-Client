@@ -21,8 +21,9 @@ final class VoidSim {
     static final int MAX_TICKS = 240;
     /** The fall that kills a player at full health. */
     static final double DEADLY = 23;
-    /** Room for a slow test machine: what a search costs is pinned in VoidPearlPlannerTest, by counting. */
-    static final long BUDGET = 10_000_000_000L;
+    /** The Plan budget at its default, and what looking up one step of a pearl's flight takes of it, in nanoseconds. */
+    static final long BUDGET = 2_000_000, LOOKUP = 1000;
+    static final PlanBudget UNLIMITED = new PlanBudget(Long.MAX_VALUE), SPENT = new PlanBudget(0);
 
     private VoidSim() {
     }
@@ -137,6 +138,8 @@ final class VoidSim {
         private boolean refused;
         boolean ownJump, wings;
         double fallen;
+        /** The most lookups the planning of one tick has taken. */
+        int most;
         /** Ticks from the start in which Block Clutch says it is saving him. */
         int clutchFor;
         List<double[]> enemies = List.of();
@@ -158,6 +161,11 @@ final class VoidSim {
         BridgeMath.Body body(double push) {
             return new BridgeMath.Body(x, y, z, vx, vy, vz, GRAVITY, 0.3, 1.8, EYE, fallen, false,
                     BridgeMath.GROUND_DRAG, 0, push);
+        }
+
+        /** The budget of a tick, by a clock that goes on with each lookup: a slow test machine changes nothing. */
+        PlanBudget budget() {
+            return new PlanBudget(() -> world.hits * LOOKUP, BUDGET);
         }
 
         /** One tick of the game; false once the player is on the ground. */
@@ -231,10 +239,11 @@ final class VoidSim {
             boolean waiting = tick < answer;
             double push = aiming || waiting ? 0 : keys.push(tick, p);
             VoidSave.Aim aim = null;
+            int asked = p.world.hits;
             if (aiming) {
                 VoidFall.Result fall = FallWatch.underWay(p.body(0), p.body(keys.push(tick, p)), p.world, KILL,
                         MAX_TICKS, DEADLY);
-                if (fall != null) aim = save.aim(p.planner(view, fall, 0), view.yaw(), view.pitch(), BUDGET);
+                if (fall != null) aim = save.aim(p.planner(view, fall, 0), view.yaw(), view.pitch(), p.budget());
                 if (fall == null || aim.at() == null && !aim.click() && save.hopeless()) { // given up, the keys are his
                     aiming = false;
                     save.clear();
@@ -244,15 +253,17 @@ final class VoidSim {
             } else {
                 FallWatch.Call c = FallWatch.judge(new FallWatch.Look(p.body(0), p.body(push), p.world, KILL, MAX_TICKS,
                         DEADLY, SPRINT, VoidRules.inOwnJump(p.ownJump, p.y, TOP), p.wings, true, false, false,
-                        tick < p.clutchFor, 2, BUDGET), (f, delay) -> p.planner(view, f, delay), save, now -> waiting);
+                        tick < p.clutchFor, 2, p::budget), (f, delay) -> p.planner(view, f, delay), save,
+                        now -> waiting);
                 if (c.act() == DeferRules.Act.THROW) {
                     aiming = true;
                     if (start < 0) start = tick;
                     planned = c.plan();
                     push = 0;
-                    aim = save.aim(c.now(), view.yaw(), view.pitch(), BUDGET);
+                    aim = save.aim(c.now(), view.yaw(), view.pitch(), c.budget());
                 }
             }
+            p.most = Math.max(p.most, p.world.hits - asked);
             if (aim != null && aim.click()) {
                 boolean clear = p.sight(p.x, p.y + EYE, p.z, view.yaw(), view.pitch()) == Sight.CLEAR;
                 if (p.cancels-- <= 0 && (clear || !p.cancelsOnBlocks)) {

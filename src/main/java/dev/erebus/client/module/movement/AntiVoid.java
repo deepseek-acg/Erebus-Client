@@ -17,6 +17,7 @@ import dev.erebus.client.module.misc.bedwars.BedwarsTexts;
 import dev.erebus.client.module.movement.antivoid.DeferRules;
 import dev.erebus.client.module.movement.antivoid.FallWatch;
 import dev.erebus.client.module.movement.antivoid.Footing;
+import dev.erebus.client.module.movement.antivoid.PlanBudget;
 import dev.erebus.client.module.movement.antivoid.ThrowReceipt;
 import dev.erebus.client.module.movement.antivoid.VoidFall;
 import dev.erebus.client.module.movement.antivoid.VoidPearlPlanner;
@@ -175,9 +176,9 @@ public final class AntiVoid extends Module {
         turnSpeed = add(new RangeSetting("Turn speed", "Camera turn speed in degrees per second. Starts at the high "
                 + "end and eases to the low end as it lines up.", 700, 1000, 100, 1500, 10).unit("°/s"));
         swapBack = add(new BoolSetting("Swap back", "Put the slot you held before the throw back afterwards.", true));
-        planBudget = add(new NumberSetting("Plan budget", "How long one pearl search may run in a tick, in "
-                + "milliseconds. A tick that also looks for a throw that lasts longer can take half as much again, "
-                + "and the tick a throw starts on up to two and a half times as much.",
+        planBudget = add(new NumberSetting("Plan budget", "How long all planning of a throw may take in one "
+                + "tick, in milliseconds. What doesn't fit goes on next tick. What a tick can't do without is done "
+                + "either way, so it can run over, most of all at low values.",
                 2, 0.5, 5, 0.5).unit(" ms"));
         group("Troubleshooting");
         logThrows = add(new BoolSetting("Log throws", "Write what it sees and decides for each fall to the game log "
@@ -332,7 +333,7 @@ public final class AntiVoid extends Module {
                 save.clear();
                 return;
             }
-            aim(p, planner(p, fall, terrain, 0), fall);
+            aim(p, planner(p, fall, terrain, 0), fall, budget());
             logCost(began);
             return;
         }
@@ -350,8 +351,8 @@ public final class AntiVoid extends Module {
                 p.isSprinting() ? AIR_PUSH_SPRINTING : AIR_PUSH, VoidRules.inOwnJump(ownJump, p.getY(), takeOffY),
                 ElytraFly.hasWings(p), slot >= 0,
                 slot >= 0 && coolingDown(p, p.getInventory().getItem(slot)), mc.screen != null,
-                BlockClutch.saving(), Ping.ticks(2), budget()), (fall, delay) -> planner(p, fall, terrain, delay), save,
-                now -> pearlOnItsWay(p, now));
+                BlockClutch.saving(), Ping.ticks(2), this::budget), (fall, delay) -> planner(p, fall, terrain, delay),
+                save, now -> pearlOnItsWay(p, now));
         voidAhead = call.ahead();
         why = call.why();
         if (voidAhead && !wasAhead) {
@@ -365,7 +366,7 @@ public final class AntiVoid extends Module {
             return;
         }
         start(p, slot, call.plan());
-        aim(p, call.now(), call.fall());
+        aim(p, call.now(), call.fall(), call.budget());
     }
 
     /** Whether the server would refuse this pearl for its cooldown. */
@@ -431,7 +432,7 @@ public final class AntiVoid extends Module {
      * clicks the use key once the view as it is saves you. The game handles the number key before the use key, so both
      * can go out on one tick.
      */
-    private void aim(LocalPlayer p, VoidPearlPlanner now, VoidFall.Result fall) {
+    private void aim(LocalPlayer p, VoidPearlPlanner now, VoidFall.Result fall, PlanBudget budget) {
         why = "throwing";
         aimTicks++;
         holdClicksBack();
@@ -442,7 +443,7 @@ public final class AntiVoid extends Module {
             return;
         }
         InputSim.selectSlot(ourSlot);
-        VoidSave.Aim aim = save.aim(now, p.getYRot(), p.getXRot(), budget());
+        VoidSave.Aim aim = save.aim(now, p.getYRot(), p.getXRot(), budget);
         if (aim.at() == null && !aim.click()) {
             // hands and camera stay: the search goes on from where you are
             if (!save.hopeless()) return;
@@ -468,7 +469,7 @@ public final class AntiVoid extends Module {
         }
         pearlsBefore = p.getInventory().countItem(Items.ENDER_PEARL);
         if (!InputSim.click(mc.options.keyUse)) return;
-        Landing l = now.check(p.getYRot(), p.getXRot());
+        Landing l = aim.here();
         receipt.clicked(pearlsBefore, Ping.ticks(2) + ANSWER_SLACK);
         phase = Phase.THROWN;
         thrownTicks = 0;
@@ -478,10 +479,11 @@ public final class AntiVoid extends Module {
                 p.getXRot(), l == null ? -1 : l.ticks(), l == null ? "no landing" : merits(l), ends(fall));
     }
 
-    /** How good a throw is, for the log: its odds, its room, and what its view is on. */
+    /** How good a throw is, for the log: its odds, its room where that has been counted, and what its view is on. */
     private static String merits(Landing l) {
-        return String.format(Locale.ROOT, "odds=%d/%d room=%d/%d %s", l.odds(), VoidPearlPlanner.SAMPLES, l.room(),
-                VoidPearlPlanner.ROOM, l.clear() ? "clear view" : "view on a block");
+        String room = l.room() > 0 ? " room=" + l.room() + "/" + VoidPearlPlanner.ROOM : "";
+        return String.format(Locale.ROOT, "odds=%d/%d%s %s", l.odds(), VoidPearlPlanner.SAMPLES, room,
+                l.clear() ? "clear view" : "view on a block");
     }
 
     /** The ticks after the click: tries again if the game dropped it, else gives slot and view back. */
@@ -643,8 +645,8 @@ public final class AntiVoid extends Module {
     // The player and the world, for the planner
     // =====================================================================================================
 
-    private long budget() {
-        return (long) (planBudget.get() * 1_000_000.0);
+    private PlanBudget budget() {
+        return new PlanBudget((long) (planBudget.get() * 1_000_000.0));
     }
 
     private VoidPearlPlanner planner(LocalPlayer p, VoidFall.Result fall, VoidFall.Terrain terrain, int delay) {

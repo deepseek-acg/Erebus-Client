@@ -3,6 +3,7 @@ package dev.erebus.client.module.movement.antivoid;
 import dev.erebus.client.module.movement.BridgeMath;
 import dev.erebus.client.module.movement.antivoid.VoidPearlPlanner.Landing;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 /**
  * What Anti Void makes of one tick in the air, before any throw: whether the fall ends in the void, whether anything
@@ -44,12 +45,12 @@ public final class FallWatch {
      * @param spareTicks how long before the end of the fall a throw that waits must have landed you: a slow connection
      *                   can hold up your moves and then let the server have them all at once, while the pearl takes its
      *                   time
-     * @param budget     how long the search may run, in nanoseconds; on a tick that has to find both a throw and one
-     *                   that lasts longer, the second gets at least half of it on top
+     * @param budget     starts the budget of the tick's planning
      */
     public record Look(BridgeMath.Body coast, BridgeMath.Body held, VoidFall.Terrain terrain, double killY,
                        int maxTicks, double deadly, double push, boolean inOwnJump, boolean wings, boolean havePearl,
-                       boolean onCooldown, boolean screenOpen, boolean clutch, int spareTicks, long budget) {
+                       boolean onCooldown, boolean screenOpen, boolean clutch, int spareTicks,
+                       Supplier<PlanBudget> budget) {
     }
 
     /** Makes the planner for a fall whose throw starts {@code delay} ticks from now. */
@@ -61,13 +62,14 @@ public final class FallWatch {
     /**
      * What to do this tick, and what it was decided from.
      *
-     * @param ahead the fall ends in the void, and isn't the arc of your own jump
-     * @param fall  the fall with no key held, or null when none is judged
-     * @param now   the planner for a throw from here, or null when none is wanted
-     * @param plan  the throw to make from here, or null while none is known
+     * @param ahead  the fall ends in the void, and isn't the arc of your own jump
+     * @param fall   the fall with no key held, or null when none is judged
+     * @param now    the planner for a throw from here, or null when none is wanted
+     * @param plan   the throw to make from here, or null while none is known
+     * @param budget what the planning of this tick shares, or null when nothing was planned
      */
     public record Call(DeferRules.Act act, String why, boolean ahead, VoidFall.Result fall, VoidPearlPlanner now,
-                       Landing plan) {
+                       Landing plan, PlanBudget budget) {
     }
 
     private FallWatch() {
@@ -75,24 +77,24 @@ public final class FallWatch {
 
     /** Judges a tick in the air. {@code onItsWay} tells whether a pearl already flying will save you. */
     public static Call judge(Look l, Planners planners, VoidSave save, Predicate<VoidPearlPlanner> onItsWay) {
-        long start = System.nanoTime();
         if (VoidFall.forecast(l.held(), l.terrain(), l.killY(), l.maxTicks()) == null) {
             save.clear();
-            return new Call(DeferRules.Act.NONE, null, false, null, null, null);
+            return new Call(DeferRules.Act.NONE, null, false, null, null, null, null);
         }
         boolean ahead = !l.inOwnJump();
         if (l.wings()) { // you open them, or you meant to: a pearl would take the hands and the camera for nothing
             save.clear();
-            return new Call(DeferRules.Act.NONE, ahead ? "wearing an elytra" : null, false, null, null, null);
+            return new Call(DeferRules.Act.NONE, ahead ? "wearing an elytra" : null, false, null, null, null, null);
         }
         VoidFall.Result fall = toTheEnd(VoidFall.follow(l.coast(), 0, l.terrain(), l.killY(), l.maxTicks()),
                 l.deadly());
         VoidPearlPlanner now = planners.of(fall, 0);
         if (onItsWay.test(now)) {
             save.clear();
-            return new Call(DeferRules.Act.NONE, "pearl in flight", ahead, fall, now, null);
+            return new Call(DeferRules.Act.NONE, "pearl in flight", ahead, fall, now, null, null);
         }
-        Landing plan = l.havePearl() ? save.plan(now, l.budget()) : null;
+        PlanBudget budget = l.budget().get();
+        Landing plan = l.havePearl() ? save.plan(now, budget) : null;
         boolean others = ahead && plan != null && (fall.lands() || l.clutch()
                 || VoidFall.reaches(l.coast(), l.terrain(), l.killY(), l.maxTicks(), l.push()));
         boolean unsure = ahead && plan != null && !plan.good();
@@ -100,8 +102,7 @@ public final class FallWatch {
         // only throws that may miss are known, a search that isn't done may find better ground lower down.
         boolean later = others && (fallFrom(l, MARGIN_TICKS).survived(l.deadly()) || unsure && save.searching())
                 || (others || unsure) && save.landsLater(delay -> planners.of(fallFrom(l, delay), delay), MARGIN_TICKS,
-                        others ? plan.worth() : plan.worth() + 1,
-                        Math.max(l.budget() / 2, l.budget() - (System.nanoTime() - start)));
+                        others ? plan.worth() : plan.worth() + 1, budget);
         DeferRules.Decision d = DeferRules.decide(ahead, l.havePearl(), l.onCooldown(), l.screenOpen(), l.clutch(),
                 others || unsure, later, plan != null);
         String why = d.why();
@@ -109,7 +110,7 @@ public final class FallWatch {
             if (plan == null && save.hopeless()) why = "no landing";
             else if (plan != null && !others) why = "a surer throw is coming";
         }
-        return new Call(d.act(), why, ahead, fall, now, plan);
+        return new Call(d.act(), why, ahead, fall, now, plan, budget);
     }
 
     /**

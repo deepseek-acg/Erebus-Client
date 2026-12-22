@@ -38,7 +38,7 @@ class VoidPearlPlannerTest {
 
     private static Landing plan(Case c, VoidWorld w) {
         VoidPearlPlanner p = c.in(w);
-        assertTrue(p.step(Long.MAX_VALUE));
+        assertTrue(p.step(VoidSim.UNLIMITED));
         return p.best();
     }
 
@@ -105,7 +105,7 @@ class VoidPearlPlannerTest {
         VoidWorld w = new VoidWorld().island(12, 17, -3, 3, 70).island(20, 24, -3, 3, 70);
         VoidPearlPlanner budgeted = setup(60, 4, HOME_X, HOME_Z, List.of()).in(w);
         int calls = 1;
-        while (!budgeted.step(0)) { // the least a call may do: one piece of the search
+        while (!budgeted.step(VoidSim.SPENT)) { // the least a call may do: one piece of the search
             calls++;
             assertTrue(calls < 100_000, "the budgeted search must finish");
         }
@@ -146,8 +146,8 @@ class VoidPearlPlannerTest {
                 HOME_X, HOME_Z, List.of(), 40);
         VoidPearlPlanner now = new VoidPearlPlanner(s, (yaw, pitch) -> 0, w, w, w, w, -128);
         VoidPearlPlanner late = new VoidPearlPlanner(s, (yaw, pitch) -> 5, w, w, w, w, -128);
-        now.step(Long.MAX_VALUE);
-        late.step(Long.MAX_VALUE);
+        now.step(VoidSim.UNLIMITED);
+        late.step(VoidSim.UNLIMITED);
         assertNotNull(now.best());
         assertNotNull(late.best());
         assertEquals(5, late.best().turn());
@@ -184,7 +184,7 @@ class VoidPearlPlannerTest {
     private static boolean givenWhileSearching(VoidPearlPlanner now) {
         VoidSave save = new VoidSave();
         while (!now.finished()) {
-            if (save.plan(now, 0) != null && !now.finished()) return true;
+            if (save.plan(now, VoidSim.SPENT) != null && !now.finished()) return true;
         }
         return false;
     }
@@ -203,9 +203,29 @@ class VoidPearlPlannerTest {
             }
         }
         assertTrue(yaw != only.yaw() && !last.check(yaw, only.pitch()).sure());
-        assertTrue(new VoidSave().aim(last, yaw, only.pitch(), Long.MAX_VALUE).click());
+        assertTrue(new VoidSave().aim(last, yaw, only.pitch(), VoidSim.UNLIMITED).click());
         VoidPearlPlanner early = setup(60, 1, HOME_X, HOME_Z, List.of()).in(w);
-        assertFalse(new VoidSave().aim(early, yaw, only.pitch(), Long.MAX_VALUE).click());
+        assertFalse(new VoidSave().aim(early, yaw, only.pitch(), VoidSim.UNLIMITED).click());
+    }
+
+    /** All but there on the last tick: a view that only may save him is better than none. */
+    @Test
+    void theLastTickTakesAViewThatMayMissInPlaceOfASureThrow() {
+        VoidWorld w = new VoidWorld().island(12, 17, -3, 3, 70);
+        int end = 60;
+        while (plan(setup(end - 1, 0, HOME_X, HOME_Z, List.of()), w).good()) end--;
+        Landing sure = plan(setup(end, 0, HOME_X, HOME_Z, List.of()), w);
+        VoidPearlPlanner last = setup(end, 0, HOME_X, HOME_Z, List.of()).in(w);
+        int tried = 0;
+        for (float off = -20; off < 20; off += 0.1f) {
+            Landing here = last.check(sure.yaw() + off, sure.pitch());
+            if (here == null || here.odds() > 7) continue;
+            tried++;
+            assertTrue(new VoidSave().aim(last, sure.yaw() + off, sure.pitch(), VoidSim.UNLIMITED).click());
+            VoidPearlPlanner early = setup(60, 0, HOME_X, HOME_Z, List.of()).in(w);
+            assertFalse(new VoidSave().aim(early, sure.yaw() + off, sure.pitch(), VoidSim.UNLIMITED).click());
+        }
+        assertTrue(tried > 0);
     }
 
     /** The island's near edge is the soonest landing, a few blocks in there is room for a speed that is a move off. */
@@ -213,8 +233,7 @@ class VoidPearlPlannerTest {
     void theSpotWithMoreRoomOfTheSameGroundWins() {
         VoidWorld w = new VoidWorld().island(12, 34, -3, 4, 70);
         VoidPearlPlanner p = falling(60, 0.3).in(w);
-        p.step(Long.MAX_VALUE);
-        Landing l = p.best(), soonest = at(p, 13.5), deep = at(p, 22.5);
+        Landing l = roomiest(p), soonest = at(p, 13.5), deep = at(p, 22.5);
         assertTrue(soonest.sure() && l.room() > soonest.room(), "room " + l.room() + " and " + soonest.room());
         assertTrue(l.time() > soonest.time() && l.time() <= soonest.time() + VoidPearlPlanner.DEEPER_TICKS,
                 l + " and " + soonest);
@@ -223,29 +242,58 @@ class VoidPearlPlannerTest {
                 deep + " and " + l);
         // with an enemy a few blocks in, no room is worth going near him
         double[] enemy = {21.5, 70, 0.5};
-        Landing wary = plan(falling(60, 0.3, List.of(enemy)), w);
+        Landing wary = roomiest(falling(60, 0.3, List.of(enemy)).in(w));
         assertTrue(wary.sure() && Math.hypot(wary.x() - enemy[0], wary.z() - enemy[2]) > 6, "planned " + wary);
         // ground narrower than the error of a lost move: the best there is
-        assertNotNull(plan(falling(60, 0.3), new VoidWorld().island(12, 14, -3, 4, 70)));
+        assertNotNull(roomiest(falling(60, 0.3).in(new VoidWorld().island(12, 14, -3, 4, 70))));
     }
 
-    /** A throw that will do is given at once, and the next tick goes on searching for a spot with more room. */
+    /** A throw that will do is given at once, and moved to a spot with more room while the camera turns. */
     @Test
-    void theSearchGoesOnForMoreRoomOnceAThrowIsKnown() {
+    void theTurnMovesTheThrowToWhereThereIsMoreRoom() {
         VoidWorld w = new VoidWorld().island(12, 34, -3, 4, 70);
         VoidPearlPlanner.Setup s = falling(60, 0.3).setup();
         VoidPearlPlanner now = falling(60, 0.3).in(w);
-        while (now.best() == null || !now.best().good()) now.step(0);
+        while (now.best() == null || !now.best().good()) now.step(VoidSim.SPENT);
         VoidSave save = new VoidSave();
-        Landing known = save.plan(now, 0);
+        Landing known = save.plan(now, VoidSim.SPENT);
         assertTrue(known.good() && !now.finished());
         VoidPearlPlanner next = new Case(new VoidPearlPlanner.Setup(Arrays.copyOfRange(s.path(), 1, 61), s.path()[0],
                 1.62, 0.08, 59, HOME_X, HOME_Z, List.of(), 40), 0).in(w);
-        assertTrue(save.plan(next, Long.MAX_VALUE).room() > next.again(known, 0).room());
+        Landing deeper = save.aim(next, 0, 0, VoidSim.UNLIMITED).at();
+        assertTrue(deeper.room() > next.counted(next.again(known, 0)).room());
+    }
+
+    /** Room is counted when it comes to aiming: not on a tick that waits. A tick that has planned plans no more. */
+    @Test
+    void whatATickNeedsIsLookedUpOnce() {
+        VoidWorld w = new VoidWorld().island(12, 34, -3, 4, 70);
+        VoidPearlPlanner now = falling(60, 0.3).in(w);
+        VoidSave save = new VoidSave();
+        Landing l = save.plan(now, VoidSim.UNLIMITED);
+        assertEquals(0, l.room());
+        int asked = w.hits;
+        assertNull(now.check(0, 80));
+        now.counted(l);
+        int once = w.hits - asked;
+        asked = w.hits;
+        save.aim(now, 0, 80, VoidSim.SPENT);
+        assertEquals(once, w.hits - asked);
+        asked = w.hits;
+        now.again(l, 0);
+        once = w.hits - asked;
+        asked = w.hits;
+        assertNotNull(save.plan(falling(60, 0.3).in(w), VoidSim.UNLIMITED));
+        assertEquals(once, w.hits - asked);
+    }
+
+    private static Landing roomiest(VoidPearlPlanner p) {
+        assertTrue(p.step(VoidSim.UNLIMITED));
+        return p.roomier(p.best(), VoidSim.UNLIMITED);
     }
 
     private static Landing at(VoidPearlPlanner p, double x) {
-        return p.again(new Landing(0, 0, x, 70, 0.5, 0, 0, 0, true, 0), 0);
+        return p.counted(p.again(new Landing(0, 0, x, 70, 0.5, 0, 0, 0, true, 0), 0));
     }
 
     @Test
@@ -253,8 +301,8 @@ class VoidPearlPlannerTest {
         // a ledge three deep, and right behind it across a gap an island with all the room there is
         VoidWorld w = new VoidWorld().island(12, 15, -3, 4, 70).island(16, 30, -3, 4, 70);
         VoidPearlPlanner p = falling(60, 0.3).in(w);
-        p.step(Long.MAX_VALUE);
-        assertTrue(p.best().x() < 15 && !p.best().roomy(), "planned " + p.best());
+        Landing l = roomiest(p);
+        assertTrue(l.x() < 15 && l.room() > 0 && !l.roomy(), "planned " + l);
     }
 
     /** On its way to the planned view the camera passes others that land for sure, but only just. */
@@ -262,15 +310,15 @@ class VoidPearlPlannerTest {
     void theClickDuringTheTurnNeedsTheRoomOfThePlannedLanding() {
         VoidWorld w = new VoidWorld().island(12, 24, -3, 4, 70);
         VoidPearlPlanner p = new VoidPearlPlanner(falling(60, 0.1).setup(), (yaw, pitch) -> 1, w, w, w, w, -128);
-        p.step(Long.MAX_VALUE);
-        Landing planned = p.best();
+        Landing planned = roomiest(p);
         int close = 0;
         for (float pitch = planned.pitch(); pitch < planned.pitch() + 15; pitch += 0.1f) {
             Landing here = p.check(planned.yaw(), pitch);
             if (here == null || !here.good() || VoidSave.off(planned, planned.yaw(), pitch) < 1) continue;
-            if (here.room() < planned.room()) close++;
-            assertEquals(here.room() >= planned.room() && here.time() <= planned.time(),
-                    new VoidSave().aim(p, planned.yaw(), pitch, Long.MAX_VALUE).click(),
+            int room = p.counted(here).room();
+            if (room < planned.room()) close++;
+            assertEquals(room >= planned.room() && here.time() <= planned.time(),
+                    new VoidSave().aim(p, planned.yaw(), pitch, VoidSim.UNLIMITED).click(),
                     "at " + here + " planned " + planned);
         }
         assertTrue(close > 0, "no view too close to the edge was tried");
@@ -286,7 +334,7 @@ class VoidPearlPlannerTest {
         assertTrue(soon.sure() && !soon.clear(), "planned " + soon);
         // it may be all there is: given, but not before the search is done
         VoidSave save = new VoidSave();
-        assertEquals(soon, save.plan(setup(60, 0, HOME_X, HOME_Z, List.of(), 3).in(w), Long.MAX_VALUE));
+        assertEquals(soon, save.plan(setup(60, 0, HOME_X, HOME_Z, List.of(), 3).in(w), VoidSim.UNLIMITED));
         assertFalse(givenWhileSearching(setup(60, 0, HOME_X, HOME_Z, List.of(), 3).in(w)));
     }
 
@@ -298,7 +346,7 @@ class VoidPearlPlannerTest {
         assertNotNull(c.in(open).check(0, 85));
         assertNull(c.in(chest).check(0, 85));
         VoidPearlPlanner p = c.in(chest);
-        p.step(Long.MAX_VALUE);
+        p.step(VoidSim.UNLIMITED);
         Landing l = p.best();
         assertTrue(l == null || chest.along(0.5, EYE, 0.5, l.yaw(), l.pitch()) != VoidPearlPlanner.Sight.USED);
     }

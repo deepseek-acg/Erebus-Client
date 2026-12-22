@@ -113,6 +113,15 @@ class VoidReplayTest {
         assertFalse(r.start() < 10, "still in the jump's arc on tick " + r.start());
     }
 
+    /** The search for a throw that lasts longer isn't done, and the one it waits with is out of reach for a tick. */
+    @Test
+    void aThrowWaitedForIsNotForgotten() {
+        VoidWorld w = new VoidWorld(depth()).island(298, 303, -2, 3, TOP).island(297, 304, 21, 28, TOP);
+        Player p = new Player(w, 300.5, 0.42, 3.31, 0, 0.3332, 0.33);
+        p.ownJump = true;
+        saved(VoidSim.play(p, hold(SPRINT, 150), turning(90, 10), 150));
+    }
+
     @Test
     void theWarmUpRuns() {
         VoidSave.warmUp(); // made-up searches: they must not fail, as nobody would see it

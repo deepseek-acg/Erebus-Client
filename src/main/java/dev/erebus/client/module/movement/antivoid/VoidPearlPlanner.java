@@ -21,9 +21,9 @@ import java.util.PriorityQueue;
  * puts you beside it, and you fall on. One that also does with the pearl's random spread at its worst is
  * {@link Landing#sure}. A view that is on a block within reach may never throw: servers see a click on that block, and
  * some cancel it. So the throw with the most {@link Landing#worth} wins, among equals the earliest, and within
- * {@value #TIE_TICKS} ticks of it the one nearer your last safe ground and further from enemy players. Of the ground
- * so chosen it is then the spot with the most {@link Landing#room} for a server that has your speed wrong. The work is
- * split by {@link #step(long)}, and {@link #best()} is the best so far.
+ * {@value #TIE_TICKS} ticks of it the one nearer your last safe ground and further from enemy players. The work is
+ * split by {@link #step}, and {@link #best()} is the best so far. Of the ground so chosen {@link #roomier} then finds
+ * the spot with the most {@link Landing#room} for a server that has your speed wrong.
  */
 public final class VoidPearlPlanner {
     /** The longest pearl flight considered, in ticks, unless the player sets another. */
@@ -60,9 +60,7 @@ public final class VoidPearlPlanner {
     /** The throws the room of a landing is tried with: each slip with the spread at its worst in four directions. */
     public static final int ROOM = 4 * SLIPS;
     /** How far around the planned spot one with more room is looked for while the camera turns, in blocks. */
-    private static final int AROUND = 3;
-    /** Stands for no room to compare with (see {@link #flown}). */
-    private static final int ANY = -1;
+    private static final int AROUND = 5;
     /** How many ticks later than the soonest spot of its ground a landing with more room may be. */
     static final int DEEPER_TICKS = 4;
     /**
@@ -117,8 +115,8 @@ public final class VoidPearlPlanner {
      * @param turn  the ticks from now until the click
      * @param odds  how many of {@value #SAMPLES} ways the pearl can scatter save you
      * @param clear whether the view has no block under its crosshair within reach
-     * @param room  how many of {@value #ROOM} throws at a speed that is a move off save you; only counted when
-     *              {@link #sure}, else 0
+     * @param room  how many of {@value #ROOM} throws at a speed that is a move off save you; 0 as long as nobody has
+     *              asked for it, and when it isn't {@link #sure}
      */
     public record Landing(float yaw, float pitch, double x, double y, double z, int ticks, int turn, int odds,
                           boolean clear, int room) {
@@ -180,8 +178,7 @@ public final class VoidPearlPlanner {
     private final double fastest;
     private int ring;
     private int spot;
-    /** The throw that decides which ground it is, and the best one to that ground. */
-    private Landing first, best;
+    private Landing best;
     private boolean done;
 
     /** A search for throws whose turn starts now. */
@@ -209,12 +206,11 @@ public final class VoidPearlPlanner {
         lastRing = (int) Math.ceil(fastest * Math.min(s.maxFlight(), s.ticksToVoid())) + 1;
     }
 
-    /** Runs the search for about {@code budgetNanos} (at least one piece of it per call); true when it is finished. */
-    public boolean step(long budgetNanos) {
-        long start = System.nanoTime();
+    /** Runs the search until the budget is spent (at least one piece of it per call); true when it is finished. */
+    public boolean step(PlanBudget budget) {
         while (!done) {
             advance();
-            if (System.nanoTime() - start >= budgetNanos) break;
+            if (budget.spent()) break;
         }
         return done;
     }
@@ -225,8 +221,8 @@ public final class VoidPearlPlanner {
         boolean flyNow = !open.isEmpty() && (ring > lastRing || open.peek().time() <= soonest(ring));
         if (flyNow) {
             fly(open.poll());
-        } else if (ring <= lastRing && (first == null || !first.good()
-                || soonest(ring) <= earliest(first.worth()) + TIE_TICKS)) {
+        } else if (ring <= lastRing && (best == null || !best.good()
+                || soonest(ring) <= earliest(best.worth()) + TIE_TICKS)) {
             int in = ring; // nearly all columns are empty: looking at the clock after each would take as long again
             for (int i = 0; i < COLUMNS && ring == in; i++) column();
         } else if (!open.isEmpty()) {
@@ -286,18 +282,14 @@ public final class VoidPearlPlanner {
 
     /** Flies a solved throw, unless what is found already beats anything it could be. */
     private void fly(Landing l) {
-        int beat = ANY;
-        if (first != null && first.good()) {
-            if (l.time() > earliest(first.worth()) + TIE_TICKS) { // and so is every throw after it
+        if (best != null && best.good()) {
+            if (l.time() > earliest(best.worth()) + TIE_TICKS) { // and so is every throw after it
                 open.clear();
                 return;
             }
-            if (score(l) <= score(first)) { // no better ground: a spot with more room at most
-                if (best.roomy() || !deeper(l, first)) return;
-                beat = best.room();
-            }
+            if (score(l) <= score(best)) return;
         }
-        Landing real = flown(l, beat);
+        Landing real = flown(l, best == null ? 0 : best.worth()); // one worth less is never chosen
         if (real == null) return;
         found.add(real);
         pick();
@@ -313,20 +305,16 @@ public final class VoidPearlPlanner {
         return best;
     }
 
-    /** Chooses among the throws found: the ground by worth, time and side score, then the spot of it by room. */
+    /** Chooses among the throws found: by worth, then time, then side score. */
     private void pick() {
         int worth = 0;
         for (Landing l : found) worth = Math.max(worth, l.worth());
         int soonest = earliest(worth);
-        first = null;
+        best = null;
         for (Landing l : found) {
             if (l.worth() != worth || l.time() > soonest + TIE_TICKS) continue;
-            double by = first == null ? 1 : score(l) - score(first);
-            if (by > 0 || by == 0 && l.time() < first.time()) first = l;
-        }
-        best = first;
-        for (Landing l : found) {
-            if (l.worth() == worth && l.room() > best.room() && deeper(l, first)) best = l;
+            double by = best == null ? 1 : score(l) - score(best);
+            if (by > 0 || by == 0 && l.time() < best.time()) best = l;
         }
     }
 
@@ -353,74 +341,131 @@ public final class VoidPearlPlanner {
 
     /**
      * The throw to the same block top as {@code to}, from this setup's place and view, when the turn starts
-     * {@code delay} ticks from now. Null if it is out of reach by then.
+     * {@code delay} ticks from now, its room not counted. The flat or the high one, whichever is more like {@code to},
+     * unless the other is worth more. Null if it is out of reach by then.
      */
     public Landing again(Landing to, int delay) {
-        return again(to, delay, true);
+        return again(to, delay, SAMPLES + CLEAR_WORTH, 0);
     }
 
     /** Whether a throw to that top, its turn starting {@code delay} ticks from now, is worth this much. */
     public boolean reaches(Landing to, int delay, int worth) {
-        Landing then = again(to, delay, false);
-        return then != null && then.worth() >= worth;
+        return again(to, delay, worth, worth) != null;
     }
 
-    private Landing again(Landing to, int delay, boolean room) {
-        Landing out = null;
-        for (boolean high : new boolean[]{false, true}) {
-            Landing l = solve(to.x(), to.y(), to.z(), high, delay);
-            if (l != null) l = flown(l, room ? ANY : ROOM);
-            if (l != null && (out == null || beats(l, out))) out = l;
+    /** The same, but takes the first worth {@code enough}, and none that is worth less than {@code least}. */
+    private Landing again(Landing to, int delay, int enough, int least) {
+        Landing one = solve(to.x(), to.y(), to.z(), false, delay), other = solve(to.x(), to.y(), to.z(), true, delay);
+        if (one == null || other != null && Math.abs(other.pitch() - to.pitch()) < Math.abs(one.pitch() - to.pitch())) {
+            Landing flat = one;
+            one = other;
+            other = flat;
         }
-        return out;
+        if (one != null) one = flown(one, least);
+        if (one != null && one.worth() >= enough) return one;
+        if (other != null) other = flown(other, least);
+        return one == null || other != null && (other.worth() > one.worth()
+                || other.worth() == one.worth() && other.time() < one.time()) ? other : one;
     }
 
-    /** The throw planned, as {@link #again} gives it, or one with more room to a spot of the same ground around it. */
-    public Landing roomier(Landing planned) {
-        Landing out = planned;
-        for (int by = 1; by <= AROUND; by++) {
-            for (int dx = -by; dx <= by; dx += by) {
-                for (int dz = -by; dz <= by; dz += by) {
-                    if (out.roomy()) return out;
-                    if (dx == 0 && dz == 0) continue;
-                    for (boolean high : new boolean[]{false, true}) {
-                        Landing l = solve(planned.x() + dx, planned.y(), planned.z() + dz, high, 0);
-                        if (l == null || !deeper(l, planned)) continue;
-                        l = flown(l, out.room());
-                        if (l != null && l.worth() >= planned.worth() && deeper(l, planned)) out = l;
-                    }
+    /** The throw with its room counted. */
+    Landing counted(Landing l) {
+        return with(l, l.sure() ? room(l, 0) : 0);
+    }
+
+    private static Landing with(Landing l, int room) {
+        return new Landing(l.yaw(), l.pitch(), l.x(), l.y(), l.z(), l.ticks(), l.turn(), l.odds(), l.clear(), room);
+    }
+
+    /**
+     * The throw planned with its room counted, or one with more room to a spot of the same ground around it. The room
+     * of a spot is guessed first, without looking anything up, and the most promising are flown until the budget is
+     * spent.
+     */
+    Landing roomier(Landing planned, PlanBudget budget) {
+        Landing out = counted(planned);
+        if (out.roomy() || budget.spent()) return out;
+        record Spot(Landing at, int guess) {
+        }
+        List<Spot> spots = new ArrayList<>();
+        for (int dx = -AROUND; dx <= AROUND && !budget.spent(); dx++) {
+            for (int dz = -AROUND; dz <= AROUND; dz++) {
+                for (boolean high : new boolean[]{false, true}) {
+                    Landing l = solve(planned.x() + dx, planned.y(), planned.z() + dz, high, 0);
+                    if (l == null || !deeper(l, planned)) continue;
+                    int guess = guess(l);
+                    if (guess > out.room()) spots.add(new Spot(l, guess));
                 }
             }
         }
+        // the nearest first among equals: the camera is on its way to the planned one
+        spots.sort(Comparator.comparingInt((Spot s) -> -s.guess()).thenComparingDouble(
+                s -> Math.hypot(s.at().x() - planned.x(), s.at().z() - planned.z())));
+        for (Spot s : spots) {
+            if (s.guess() <= out.room() || budget.spent()) break;
+            int room = room(s.at(), out.room()); // rules a throw out sooner than its odds do
+            Landing l = room <= out.room() ? null : flown(s.at(), planned.worth());
+            if (l != null && l.sure() && deeper(l, planned)) out = with(l, room);
+        }
         return out;
     }
 
-    /** Whether a throw is better than another to the same spot: worth more, or roomier and hardly later, or sooner. */
-    private static boolean beats(Landing l, Landing than) {
-        if (l.worth() != than.worth()) return l.worth() > than.worth();
-        if (l.room() != than.room() && Math.abs(l.time() - than.time()) <= DEEPER_TICKS) return l.room() > than.room();
-        return l.time() < than.time();
+    /** What {@link #room} would count if nothing but the ground the throw goes to were in the way. */
+    private int guess(Landing l) {
+        double[] from = s.path()[l.turn()];
+        int n = 0;
+        for (int slip = 0; slip < SLIPS; slip++) {
+            double[] v = slipped(l.turn(), slip);
+            for (int a = -1; a <= 1; a += 2) {
+                for (int b = -1; b <= 1; b += 2) {
+                    double[] speed = PearlPhysics.launch(l.yaw(), l.pitch(), a, b, v[0], v[1], v[2], false);
+                    if (lands(from, speed, l.y())) n++;
+                }
+            }
+        }
+        return n;
+    }
+
+    /** Whether a pearl comes down on ground at this height that you would be left on where it was a tick before. */
+    private boolean lands(double[] from, double[] speed, double top) {
+        double up = top - (from[1] + s.eye() - PearlPhysics.EYE_DROP);
+        int last = Math.min(s.maxFlight(), TABLE), n = 1;
+        double was = 0, y = 0;
+        for (; n <= last; n++) {
+            was = y;
+            y = speed[1] * CARRIED[n] - DROPPED[n];
+            if (y < up && was >= up) break;
+        }
+        if (n > last) return false;
+        double before = CARRIED[n - 1], hit = before + (CARRIED[n] - before) * (was - up) / (was - y);
+        int under = (int) Math.round(top) - 1;
+        for (double c : new double[]{hit, before}) {
+            int x = (int) Math.floor(from[0] + speed[0] * c), z = (int) Math.floor(from[2] + speed[2] * c);
+            if (!ground.standable(x, under, z)) return false;
+        }
+        return true;
     }
 
     /**
      * What a throw along this exact view right now would do: where the server would put you, or null when it does not
      * save you or a block would take the click. The view at the click is the one the server throws with, as the use
-     * packet carries it.
+     * packet carries it. Its room is not counted.
      */
     public Landing check(float yaw, float pitch) {
         PearlPhysics.Flight f = launch(yaw, pitch, 0, 0, 0);
-        return saves(f, 0) ? judged(yaw, pitch, f.landX(), f.landY(), f.landZ(), f.ticks(), 0, ANY) : null;
+        return saves(f, 0) ? judged(yaw, pitch, f.landX(), f.landY(), f.landZ(), f.ticks(), 0, 0) : null;
     }
 
     /**
      * Whether a throw along the view as it is ({@code here}, from {@link #check}) does what the planned one was chosen
-     * for: it is worth as much, has as much room, is as soon, and no further from home or nearer to enemies than
-     * another spot of the planned ground would be. While the camera turns it sweeps over the edges of that ground, and
-     * over ground nobody chose, an enemy's island as well.
+     * for: it is worth as much, is as soon, no further from home or nearer to enemies than another spot of the planned
+     * ground would be, and has as much room. While the camera turns it sweeps over the edges of that ground, and over
+     * ground nobody chose, an enemy's island as well.
      */
     public boolean asGood(Landing here, Landing planned) {
-        return here.worth() >= planned.worth() && here.room() >= planned.room() && here.time() <= planned.time()
-                && score(here) >= score(planned) - SAME_GROUND;
+        return here.worth() >= planned.worth() && here.time() <= planned.time()
+                && score(here) >= score(planned) - SAME_GROUND
+                && (planned.room() == 0 || counted(here).room() >= planned.room());
     }
 
     /** Whether a pearl on this flight, begun {@code thrownIn} ticks from now, puts you somewhere you stay, in time. */
@@ -502,39 +547,36 @@ public final class VoidPearlPlanner {
     }
 
     /**
-     * The solved throw flown through the world: with its real flight, odds and room, or null if it fails. Also null
-     * when it has no more room than {@code beat}; {@link #ANY} is for one with whatever room, and {@link #ROOM} leaves
-     * the room out.
+     * The solved throw flown through the world: with its real flight and odds, or null if it fails or is worth less than
+     * {@code worth}. Its room is not counted.
      */
-    private Landing flown(Landing l, int beat) {
+    private Landing flown(Landing l, int worth) {
         PearlPhysics.Flight f = launch(l.yaw(), l.pitch(), 0, 0, l.turn());
-        return saves(f, l.turn()) ? judged(l.yaw(), l.pitch(), l.x(), l.y(), l.z(), f.ticks(), l.turn(), beat) : null;
+        return saves(f, l.turn()) ? judged(l.yaw(), l.pitch(), l.x(), l.y(), l.z(), f.ticks(), l.turn(), worth)
+                : null;
     }
 
-    /** A throw whose aimed flight saves you, with everything there is to say about it (see {@link #flown}). */
-    private Landing judged(float yaw, float pitch, double x, double y, double z, int ticks, int at, int beat) {
+    /** A throw whose aimed flight saves you, with its odds and what its view is on (see {@link #flown}). */
+    private Landing judged(float yaw, float pitch, double x, double y, double z, int ticks, int at, int worth) {
         double[] from = s.path()[at];
         Sight sight = views.along(from[0], from[1] + s.eye(), from[2], yaw, pitch);
-        if (sight == Sight.USED) return null;
-        boolean compared = beat != ANY && beat != ROOM; // room is quicker to rule a throw out by than its odds
-        int room = compared ? room(yaw, pitch, at, beat) : 0;
-        if (compared && room <= beat) return null;
-        int odds = odds(yaw, pitch, at);
-        if (beat == ANY && odds == SAMPLES) room = room(yaw, pitch, at, ANY);
-        return new Landing(yaw, pitch, x, y, z, ticks, at, odds, sight == Sight.CLEAR, odds == SAMPLES ? room : 0);
+        int need = sight == Sight.CLEAR ? worth - CLEAR_WORTH : worth;
+        if (sight == Sight.USED || need > SAMPLES) return null;
+        int odds = odds(yaw, pitch, at, need);
+        return odds < need ? null : new Landing(yaw, pitch, x, y, z, ticks, at, odds, sight == Sight.CLEAR, 0);
     }
 
     /**
      * How many of the {@value #ROOM} throws at a speed that is a move off save you. Stops, with a number that isn't
      * over {@code beat}, once that many can't be beaten.
      */
-    private int room(float yaw, float pitch, int at, int beat) {
+    private int room(Landing l, int beat) {
         int n = 0, left = ROOM;
         for (int slip = SLIPS - 1; slip >= 0; slip--) { // two moves at once is the one that most often fails
-            double[] v = slipped(at, slip);
+            double[] v = slipped(l.turn(), slip);
             for (int a = -1; a <= 1; a += 2) {
                 for (int b = -1; b <= 1; b += 2) {
-                    if (saves(launch(yaw, pitch, a, b, at, v), at)) n++;
+                    if (saves(launch(l.yaw(), l.pitch(), a, b, l.turn(), v), l.turn())) n++;
                     if (n + --left <= beat) return n;
                 }
             }
@@ -554,13 +596,15 @@ public final class VoidPearlPlanner {
     /**
      * How many of the sampled throws save you: the pearl's spread at its worst and at half of it, each in four
      * directions, and the aimed throw itself bringing you to rest well in from the edge. Half the spread too, as a
-     * pearl moves in steps, and one of them can end just under an edge in between.
+     * pearl moves in steps, and one of them can end just under an edge in between. Stops, with less than {@code need},
+     * once that many are out of reach.
      */
-    private int odds(float yaw, float pitch, int at) {
-        int n = holds(launch(yaw, pitch, 0, 0, at), at) ? 1 : 0;
+    private int odds(float yaw, float pitch, int at, int need) {
+        int n = holds(launch(yaw, pitch, 0, 0, at), at) ? 1 : 0, left = SAMPLES - 1;
         for (double by : new double[]{0.5, 1}) {
             for (int a = -1; a <= 1; a += 2) {
                 for (int b = -1; b <= 1; b += 2) {
+                    if (n + left-- < need) return n;
                     if (saves(launch(yaw, pitch, a * by, b * by, at), at)) n++;
                 }
             }
