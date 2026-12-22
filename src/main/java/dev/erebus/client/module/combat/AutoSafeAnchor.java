@@ -1,6 +1,7 @@
 package dev.erebus.client.module.combat;
 
 import dev.erebus.client.input.Crosshair;
+import dev.erebus.client.input.HeldView;
 import dev.erebus.client.input.MouseSim;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.WorldRender;
@@ -60,7 +61,7 @@ public final class AutoSafeAnchor extends AnchorSequence {
         repeatWhileHeld = add(new BoolSetting("Repeat while held", "Run safe, shielded sequences continuously while the key is held instead of one per press.", false).visibleWhen(() -> !spamWhileHeld.get()));
         repeatDelay = add(new NumberSetting("Repeat delay", "Ticks between anchors while the key is held.", 2, 0, 40, 1)
                 .visibleWhen(() -> spamWhileHeld.get() || repeatWhileHeld.get()));
-        yieldToMouse = add(new BoolSetting("Yield to mouse", "Flick away from the spot to release it immediately, with no look back. While the key is held, the next anchor goes where you look now.", true));
+        yieldToMouse = add(new BoolSetting("Yield to mouse", "Flick away from the spot to release it immediately, with no look back. Spam while held always goes where you look, with this on or off.", true));
         yieldAmount = add(new NumberSetting("Yield above", "How far you must turn away from the spot within 150 ms to release it. Turning toward the spot does not count.", 20, 5, 90, 1).unit("°").visibleWhen(yieldToMouse::get));
         addSequenceSettings();
         instance = this;
@@ -78,6 +79,15 @@ public final class AutoSafeAnchor extends AnchorSequence {
         if (!a.isEnabled()) return false;
         if (a.press.kind() == KeyPress.Kind.HOLD) return true;
         return a.keyHeld() && (a.spamWhileHeld.get() || a.repeatWhileHeld.get());
+    }
+
+    /**
+     * Whether a held key is spamming anchors: the camera is the player's alone then, also between two anchors, when
+     * nobody has the hands. Crystal Aura stays out of it. Not true yet for a press that may still be a tap.
+     */
+    public static boolean spammingAnchors() {
+        AutoSafeAnchor a = instance;
+        return a != null && a.isEnabled() && a.press.kind() == KeyPress.Kind.HOLD;
     }
 
     @Override
@@ -236,7 +246,8 @@ public final class AutoSafeAnchor extends AnchorSequence {
 
     @Override
     protected Spot spotUnderCrosshair() {
-        HitResult look = Crosshair.current();
+        // with Keep view the crosshair the player sees is the held view's, not their body's
+        HitResult look = HeldView.engaged() ? Crosshair.predict(HeldView.yaw(), HeldView.pitch()) : Crosshair.current();
         if (!(look instanceof BlockHitResult hit) || hit.getType() != HitResult.Type.BLOCK) return null;
         BlockPos looked = hit.getBlockPos();
         BlockState state = mc.level.getBlockState(looked);

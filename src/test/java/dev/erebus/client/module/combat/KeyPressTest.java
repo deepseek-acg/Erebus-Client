@@ -63,6 +63,18 @@ class KeyPressTest {
         assertEquals(KeyPress.Kind.TAP, p.kind());
     }
 
+    /** The same after a few normal frames: only what was seen before the spike counts. */
+    @Test
+    void aLagSpikeLaterInThePressDoesNotEither() {
+        KeyPress p = new KeyPress();
+        p.press(0);
+        for (int t = 16; t <= 48; t += 16) p.frame(t * MS, true, HOLD);
+        p.frame(900 * MS, true, HOLD);
+        assertEquals(KeyPress.Kind.UNDECIDED, p.kind());
+        p.frame(916 * MS, false, HOLD);
+        assertEquals(KeyPress.Kind.TAP, p.kind());
+    }
+
     @Test
     void aHoldStaysAHoldWhenTheKeyComesUp() {
         KeyPress p = run(16, 10_000, 400);

@@ -639,8 +639,9 @@ Safe Anchor adds using an anchor you're looking at, and two ways to use a held k
 - **Spam while held** (on by default): keep the key down and it places and blows up anchors where you
   look, back to back, with **Repeat delay** between them, until you let go. None of them gets a shield,
   the first one included, and **Anti suicide is ignored**, so the blasts can kill you. Your camera is
-  never moved: each click goes out only when your own crosshair is on the spot, the next anchor goes
-  where you look at that moment, and there is no look back. Look away from an anchor before it has gone
+  never moved: each click goes out as soon as your own crosshair is on the spot (**Settle time** isn't
+  waited for), the next anchor goes where you look at that moment, and there is no look back. A turn
+  another module had running stops, and Crystal Aura and Anchor Aura stay out of the way until you let go. Look away from an anchor before it has gone
   off and it is left standing after 3 ticks; look back at it and it is used (**Use existing**).
   An anchor that's already down when you let go is still detonated if your crosshair is on it. A
   failure (looking at the sky, knocked into the air) is retried, and its warning is shown once per
@@ -654,7 +655,7 @@ Safe Anchor adds using an anchor you're looking at, and two ways to use a held k
 - **Yield to mouse** (on): flicking the mouse away from the anchor (net, over 150 ms, more than **Yield
   above**, 20°) gives the spot up there and then, and the look back is skipped for that run, so the
   camera stays where you flicked it instead of being dragged back to where you started. Turning towards
-  the anchor doesn't count.
+  the anchor doesn't count. In the spam of a held key this isn't needed: it always goes where you look.
 
 While you move, a block can slip out from under the crosshair as fast as the camera reaches it:
 strafing circles you around an anchor at your feet. A target that slips away is re-aimed at the

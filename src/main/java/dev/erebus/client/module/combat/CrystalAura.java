@@ -953,6 +953,10 @@ public final class CrystalAura extends Module implements Debuggable {
             ourSlot = -1;
             originalSlot = -1;
         }
+        if (AutoSafeAnchor.spammingAnchors()) {
+            yieldToSafeAnchor();
+            return;
+        }
         if (manualTick()) return;
         if (mode != Mode.IDLE && !InputLock.tryClaim(this)) {
             // another module has the hands for a moment (Auto Totem's swap, Anti D-Tap's totem, Auto Pot's heal):
@@ -2796,6 +2800,19 @@ public final class CrystalAura extends Module implements Debuggable {
         idleTicks = 0;
         handsPaused = 0;
         if (parked.size() > 64) parked.values().removeIf(until -> ticks >= until);
+    }
+
+    /**
+     * Safe Anchor's key is held: its anchors go where the player looks, and nothing may turn their camera or change
+     * their slot, also in the gaps between two anchors when the hands are free. The spot is let go, with no look back,
+     * and the search goes on once the key is up.
+     */
+    private void yieldToSafeAnchor() {
+        if (mode != Mode.IDLE) release(null, 0);
+        if (manualOn) endManual();
+        MouseSim.stopReturn(this);
+        lookPending = false; // the view is wherever the player has turned to by then
+        info = "yielding to Safe Anchor";
     }
 
     /** Another module took the input over: stop without touching the slot, and give the mouse back. */
