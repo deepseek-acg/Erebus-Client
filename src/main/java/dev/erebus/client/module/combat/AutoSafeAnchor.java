@@ -3,6 +3,7 @@ package dev.erebus.client.module.combat;
 import dev.erebus.client.input.Crosshair;
 import dev.erebus.client.input.MouseSim;
 import dev.erebus.client.module.Category;
+import dev.erebus.client.module.WorldRender;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.NumberSetting;
 import net.minecraft.core.BlockPos;
@@ -13,38 +14,49 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 
+import java.util.HashSet;
+import java.util.Set;
+
 /**
  * One press, one anchor: place a respawn anchor where you look, charge it, shield the blast, detonate, then turn
- * off. Held down (with Spam while held), the anchors after the first go back to back with no shield and no Anti
- * suicide check until the key is let go. The first anchor of a press is always the shielded, checked one: a tap and
- * the start of a hold look the same for as long as the key is down, and a tap that a laggy frame or a firm press
- * stretched past a few ticks used to be taken for a hold and blown up unshielded in the player's face. Ported from
- * Mist's AutoSafeAnchor. The sequence itself (and every way it can be tuned) lives in {@link AnchorSequence}; this
- * module only decides where it starts, when it repeats and whether it spams, and tells Anchor Aura when a held key
- * has the hands.
+ * off. Held down (with Spam while held), anchors go back to back with no shield, no Anti suicide check and no camera
+ * movement until the key is let go, wherever the player's own crosshair is.
+ *
+ * <p>A tap and the start of a hold look the same at first, so the first anchor of a press is placed and charged and
+ * then waits, camera untouched, until the key is let go (a tap: shield it) or has been down for Held after (a hold:
+ * set it off). {@link KeyPress} measures that so that a laggy client doesn't take a tap for a hold and blow the anchor
+ * up unshielded in the player's face. Ported from Mist's AutoSafeAnchor. The sequence itself (and every way it can be
+ * tuned) lives in {@link AnchorSequence}; this module only decides where it starts, when it repeats and whether it
+ * spams, and tells Anchor Aura when a held key has the hands.
  */
 public final class AutoSafeAnchor extends AnchorSequence {
     /** The one Safe Anchor, for the modules that yield to its held key. */
     private static AutoSafeAnchor instance;
     private final BoolSetting useExisting;
     private final BoolSetting spamWhileHeld;
+    private final NumberSetting heldAfter;
     private final BoolSetting repeatWhileHeld;
     private final NumberSetting repeatDelay;
     private final BoolSetting yieldToMouse;
     private final NumberSetting yieldAmount;
     private int cooldown;
-    /** Anchors this press has finished: the spam only starts once the first, shielded one is done. */
-    private int pressAnchors;
-    /** Spamming: the key was still down after the first anchor. Lasts until a sequence ends with the key up. */
-    private boolean spamming;
-    /** The last warning shown during this spam, so a failure retried every few ticks isn't shown every time. */
-    private String lastWarning;
+    /** This press: a tap, a hold (the spam), or not known yet. A hold lasts until a sequence ends with the key up. */
+    private final KeyPress press = new KeyPress();
+    /** The warnings shown during this press, so a failure retried every few ticks isn't shown every time. */
+    private final Set<String> warned = new HashSet<>();
 
     public AutoSafeAnchor() {
-        super("Safe Anchor", "With one key press, places a respawn anchor where you look, charges it, shields the blast, and detonates it. Holding the key spams anchors after the first, without a shield or Anti suicide protection.", Category.COMBAT);
+        super("Safe Anchor", "With one key press, places a respawn anchor where you look, charges it, shields the "
+                + "blast, and detonates it. Holding the key spams anchors where you look, without a shield or Anti "
+                + "suicide protection and without moving your camera.", Category.COMBAT);
         group("General");
         useExisting = add(new BoolSetting("Use existing", "If you look at an anchor that is already there, charge and detonate it.", true));
-        spamWhileHeld = add(new BoolSetting("Spam while held", "After the first anchor, keep placing and detonating anchors where you look while the key is held, with no shield and Anti suicide ignored. Every press starts with one shielded, checked anchor. The blasts can kill you.", true));
+        spamWhileHeld = add(new BoolSetting("Spam while held", "Hold the key to keep placing and detonating anchors "
+                + "where you look, with no shield, Anti suicide ignored and your camera left alone. A tap still runs "
+                + "one shielded, checked anchor. The blasts can kill you.", true));
+        heldAfter = add(new NumberSetting("Held after", "How long the key must be down to count as held. The first "
+                + "anchor is placed and charged at once, but waits this long, or until you let go, before it is "
+                + "detonated or shielded.", 200, 100, 500, 10).unit(" ms").visibleWhen(spamWhileHeld::get));
         repeatWhileHeld = add(new BoolSetting("Repeat while held", "Run safe, shielded sequences continuously while the key is held instead of one per press.", false).visibleWhen(() -> !spamWhileHeld.get()));
         repeatDelay = add(new NumberSetting("Repeat delay", "Ticks between anchors while the key is held.", 2, 0, 40, 1)
                 .visibleWhen(() -> spamWhileHeld.get() || repeatWhileHeld.get()));
@@ -64,7 +76,7 @@ public final class AutoSafeAnchor extends AnchorSequence {
         if (a == null) return false;
         if (MouseSim.returningFor(a)) return true; // the held streak's look back is still the camera's
         if (!a.isEnabled()) return false;
-        if (a.spamming) return true;
+        if (a.press.kind() == KeyPress.Kind.HOLD) return true;
         return a.keyHeld() && (a.spamWhileHeld.get() || a.repeatWhileHeld.get());
     }
 
@@ -112,24 +124,26 @@ public final class AutoSafeAnchor extends AnchorSequence {
     }
 
     @Override
-    protected boolean reckless() {
-        // a hold is the key still down once the first anchor is done. Telling a tap from a hold by how long the key
-        // had been down when the shield step came up cost the tap its shield whenever the press ran a little long
-        // (a laggy client saw a 60 ms tap as 4 ticks down), and made every tap wait for its release before shielding
-        if (!spamming && spamWhileHeld.get() && keyHeld() && pressAnchors > 0) {
-            spamming = true;
-            lastWarning = null;
-        }
-        return spamming;
+    protected KeyPress.Kind press() {
+        return press.kind();
+    }
+
+    @Override
+    public void onRenderWorld(WorldRender ctx) {
+        press.frame(System.nanoTime(), keyHeld(), heldAfter.intValue() * 1_000_000L);
+        super.onRenderWorld(ctx);
+    }
+
+    @Override
+    public void onPreTick() {
+        press.tick(keyHeld());
+        super.onPreTick();
     }
 
     @Override
     protected boolean shouldWarn(String reason) {
         // a held key retries every Repeat delay: its failure (still not looking at a block) is shown once
-        if (!heldStreak()) return true;
-        if (reason.equals(lastWarning)) return false;
-        lastWarning = reason;
-        return true;
+        return !heldStreak() || warned.add(reason);
     }
 
     @Override
@@ -142,9 +156,9 @@ public final class AutoSafeAnchor extends AnchorSequence {
     protected void onEnable() {
         super.onEnable();
         cooldown = 0;
-        pressAnchors = 0;
-        spamming = false;
-        lastWarning = null; // a new press: its first warning is shown even if the last streak ended on the same one
+        if (spamWhileHeld.get() && keyHeld()) press.press(System.nanoTime());
+        else press.none();
+        warned.clear();
         if (mc.player == null || mc.level == null) { // e.g. restored from the config at startup
             setEnabled(false, false);
             return;
@@ -152,18 +166,23 @@ public final class AutoSafeAnchor extends AnchorSequence {
         startFromLook();
     }
 
-    /**
-     * Whether a held key is running anchors back to back: spamming, about to (Spam while held, the key still down
-     * before its first shield decision), or the safe repeat.
-     */
+    /** Whether a held key runs anchors back to back: the spam, a press that may become one, or the safe repeat. */
     private boolean heldStreak() {
-        return keyHeld() && (spamming || repeating());
+        return keyHeld() && (mayBeSpam() || safeRepeat());
+    }
+
+    /** A hold, or a press that may still turn out to be one. */
+    private boolean mayBeSpam() {
+        return press.kind() != KeyPress.Kind.TAP;
+    }
+
+    private boolean safeRepeat() {
+        return repeatWhileHeld.get() && !spamWhileHeld.get();
     }
 
     @Override
     protected void idleTick() {
-        // the same streak onSequenceEnd kept the module on for: a first anchor that failed before its shield decision
-        // (not looking at a block yet) is retried while the key is down, not dropped on the next tick
+        // the same streak onSequenceEnd kept the module on for
         if (heldStreak()) {
             if (cooldown > 0) {
                 cooldown--;
@@ -188,39 +207,42 @@ public final class AutoSafeAnchor extends AnchorSequence {
 
     @Override
     protected boolean shouldStop() {
-        // safe repeat: let go of the key and it stops where it is. A spammed anchor is finished instead: leaving it
-        // charged in front of you would hand it to the opponent
-        return repeatWhileHeld.get() && !spamWhileHeld.get() && !keyHeld();
+        // safe repeat: let go of the key and it stops where it is. A spammed anchor that is down already is finished
+        // instead: leaving it charged in front of you would hand it to the opponent
+        if (keyHeld()) return false;
+        return safeRepeat() || press.kind() == KeyPress.Kind.HOLD && stage == Stage.PLACE;
     }
 
     @Override
     protected void onSequenceEnd(boolean completed) {
-        // a held key is the streak, whether or not this sequence got as far as a shield (the first one can abort on
-        // "not looking at a block"): it retries until the key is let go
-        if (completed) pressAnchors++;
-        boolean spam = spamming || spamWhileHeld.get() && keyHeld();
-        boolean more = spam || repeatWhileHeld.get() && !spamWhileHeld.get();
+        // a held key is the streak, however far this sequence got (the first one can end on "not looking at a block"):
+        // it retries until the key is let go
+        boolean spam = mayBeSpam();
         boolean stocked = findItemSlot(Items.RESPAWN_ANCHOR) != -1 && findItemSlot(Items.GLOWSTONE) != -1;
-        if (more && keyHeld() && (completed || spam && stocked)) {
+        if (heldStreak() && (completed || spam && stocked)) {
             cooldown = delay(repeatDelay); // a spammed anchor that failed (blasted floor, nothing to place on) tries the next look
             return;
         }
-        spamming = false;
+        press.none();
         if (owedRestore()) return;
         setEnabled(false, false);
     }
 
     private void startFromLook() {
+        Spot spot = spotUnderCrosshair();
+        if (spot == null) abort(NOT_LOOKING);
+        else beginAt(spot.anchor(), spot.look());
+    }
+
+    @Override
+    protected Spot spotUnderCrosshair() {
         HitResult look = Crosshair.current();
-        if (!(look instanceof BlockHitResult hit) || hit.getType() != HitResult.Type.BLOCK) {
-            abort("you are not looking at a block");
-            return;
-        }
+        if (!(look instanceof BlockHitResult hit) || hit.getType() != HitResult.Type.BLOCK) return null;
         BlockPos looked = hit.getBlockPos();
         BlockState state = mc.level.getBlockState(looked);
         BlockPos anchor;
         if (state.is(Blocks.RESPAWN_ANCHOR) && useExisting.get()) anchor = looked;
         else anchor = state.canBeReplaced() ? looked : looked.relative(hit.getDirection());
-        beginAt(anchor, hit);
+        return new Spot(anchor, hit);
     }
 }
