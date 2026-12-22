@@ -104,9 +104,12 @@ public final class LegacyCombo extends LegacyModule {
                 if (ComboPlan.tapOver(held, min, max, gap(target), keep.get(), LegacyHitMemory.ticksToOpen(target))) {
                     release();
                     startSprint();
-                } else if (back && !groundBehind()) {
-                    back = false;
-                    InputSim.handBack(mc.options.keyDown);
+                } else {
+                    if (back && !groundBehind()) {
+                        back = false;
+                        InputSim.handBack(mc.options.keyDown);
+                    }
+                    holdKeys();
                 }
             }
             case SPRINTING -> {
@@ -129,17 +132,17 @@ public final class LegacyCombo extends LegacyModule {
             return;
         }
         phase = Phase.TAPPING;
-        if (with.is("Sneak")) {
-            sneak = true;
-            InputSim.sneak(true);
-            return;
-        }
-        forward = true;
-        InputSim.setKey(mc.options.keyUp, false);
-        if ((with.is("S") || with.is("By distance") && gap < CLOSE) && mc.player.onGround() && groundBehind()) {
-            back = true;
-            InputSim.setKey(mc.options.keyDown, true);
-        }
+        sneak = with.is("Sneak");
+        forward = !sneak;
+        back = (with.is("S") || with.is("By distance") && gap < CLOSE) && mc.player.onGround() && groundBehind();
+        holdKeys();
+    }
+
+    /** Every tick of the tap: the W you hold repeats like any held key, and each repeat presses it again. */
+    private void holdKeys() {
+        if (sneak) InputSim.sneak(true);
+        if (forward) InputSim.setKey(mc.options.keyUp, false);
+        if (back) InputSim.setKey(mc.options.keyDown, true);
     }
 
     /** Presses sprint for a few ticks, for players who sprint by double-tapping W: the game starts it by its own rules. */

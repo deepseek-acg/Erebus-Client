@@ -202,7 +202,7 @@ public final class LegacyHeal extends LegacyModule {
         int drink = drinks.get() ? find(s -> s.is(Items.POTION) && (gives(s, MobEffects.INSTANT_HEALTH)
                 || !regen && gives(s, MobEffects.REGENERATION))) : -1;
         if (head < 0 && pot < 0 && apple < 0 && drink < 0) {
-            why = "nothing to heal with";
+            why = apples.get() && apple() >= 0 ? "still regenerating" : "nothing to heal with";
             return;
         }
         Way way = HealPlan.choose(hp, health.get(), emergency.get(), nearest(), throwRoom.get(), eatRoom.get(),

@@ -26,6 +26,8 @@ import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.HashMap;
+import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Predicate;
 
@@ -48,6 +50,9 @@ public final class LegacyRod extends LegacyModule {
     private static final int DRAWN_BEHIND = 2;
     /** Within this many ticks of your last hit you are in a combo with them; after it, a throw starts a new one. */
     private static final int COMBO = 30;
+    /** They move steadily when no step differs from the one before by more than this (blocks), for so many ticks. */
+    private static final double STEADY = 0.06;
+    private static final int STEADY_TICKS = 4;
 
     private final BoolSetting starts;
     private final BoolSetting extend;
@@ -66,9 +71,14 @@ public final class LegacyRod extends LegacyModule {
     /** Whether a throw is out and its item still in hand, until which tick, and whether it is a rod. */
     private boolean out, hook, seenHook;
     private int until;
+    /** How each player nearby moved on the last tick, and for how many ticks it has been about the same. */
+    private final Map<Integer, Pace> paces = new HashMap<>();
     private LivingEntity lastHit;
     private int lastHitAt = -1000;
     private String why;
+
+    private record Pace(Vec3 step, int steady) {
+    }
 
     public LegacyRod() {
         super("Rod", "Throws a fishing rod, snowball or egg at an opponent just out of reach to start or continue a combo, "
@@ -121,6 +131,7 @@ public final class LegacyRod extends LegacyModule {
         boolean down = keyDown();
         boolean asked = down && !keyWasDown;
         keyWasDown = down;
+        watch();
         if (out) {
             follow();
             return;
@@ -145,6 +156,27 @@ public final class LegacyRod extends LegacyModule {
         if (flight > 0) throwIt(item, isHook, flight);
     }
 
+    /**
+     * Follows how they move. Someone turning around is, for a moment, standing still in the crosshair, and a throw made
+     * then lands where they were: only a steady movement says where they will be when it arrives.
+     */
+    private void watch() {
+        if (mc.level == null || mc.player == null) {
+            paces.clear();
+            return;
+        }
+        Map<Integer, Pace> now = new HashMap<>();
+        for (Player p : mc.level.players()) {
+            if (p == mc.player || p.distanceTo(mc.player) > 16) continue;
+            Vec3 step = new Vec3(p.getX() - p.xo, 0, p.getZ() - p.zo);
+            Pace old = paces.get(p.getId());
+            boolean same = old != null && step.distanceTo(old.step()) <= STEADY;
+            now.put(p.getId(), new Pace(step, same ? old.steady() + 1 : 0));
+        }
+        paces.clear();
+        paces.putAll(now);
+    }
+
     /** Ticks of the flight that hits the nearest opponent it may throw at, or -1 for none. */
     private int flightToTarget(boolean isHook) {
         TargetFilter rules = TargetFilter.current();
@@ -156,7 +188,9 @@ public final class LegacyRod extends LegacyModule {
             if (gap < distance.low() || gap > distance.high() || gap >= nearest) continue;
             boolean combo = p == lastHit && ticks - lastHitAt <= COMBO;
             if (!(combo ? extend.get() : starts.get()) || rules != null && rules.skips(p)) continue;
-            int flight = flight(p, isHook);
+            Pace pace = paces.get(p.getId());
+            if (pace == null || pace.steady() < STEADY_TICKS) continue;
+            int flight = flight(p, pace.step(), isHook);
             if (flight < 0 || flight < LegacyHitMemory.ticksToOpen(p)) continue; // arrives in their hurt window
             best = flight;
             nearest = gap;
@@ -164,8 +198,7 @@ public final class LegacyRod extends LegacyModule {
         return best;
     }
 
-    private int flight(Player p, boolean isHook) {
-        Vec3 step = new Vec3(p.getX() - p.xo, 0, p.getZ() - p.zo);
+    private int flight(Player p, Vec3 step, boolean isHook) {
         int behind = DRAWN_BEHIND + LegacyCombat.pingTicks(Ping.lowMs());
         double fall = p.onGround() ? 0 : p.getY() - p.yo;
         double floor = fall == 0 ? p.getY() : floorUnder(p);

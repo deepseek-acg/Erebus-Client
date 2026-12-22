@@ -217,7 +217,12 @@ public final class WTap extends Module {
             cancel(); // jumped or let go of W: don't leave it up
             return;
         }
-        if (now < dueAt) return;
+        if (now < dueAt) {
+            // every tick: a held W repeats like any held key, and each repeat presses it again
+            mc.options.keyUp.setDown(false);
+            if (sActive) mc.options.keyDown.setDown(true);
+            return;
+        }
         releaseS();
         mc.options.keyUp.setDown(true);
         dueAt = 0; // the press deadline is done: the next tap starts after the restore, from idle

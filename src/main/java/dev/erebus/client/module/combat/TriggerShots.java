@@ -2,12 +2,9 @@ package dev.erebus.client.module.combat;
 
 import dev.erebus.client.LegacyMode;
 import dev.erebus.client.input.Jitter;
-import dev.erebus.client.module.combat.legacy.LegacyCombat;
-import dev.erebus.client.module.combat.legacy.LegacyHitMemory;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.NumberSetting;
 import dev.erebus.client.setting.RangeSetting;
-import dev.erebus.client.util.Ping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -31,8 +28,7 @@ import java.util.function.BooleanSupplier;
  * rather than landing as a hit. The reaction to a new target, and every click after, is a fresh random time; someone
  * who comes back within {@link #REACQUIRE_TICKS} keeps the click already rolled for them.
  *
- * <p>On the legacy (1.8) side a normal hit into a hurt window you opened is held until the window has no more ticks
- * left than your round trip. With Wait for crit on, a hit or an early swing is held in the air until you are falling
+ * <p>On the legacy (1.8) side a normal hit into a hurt window you opened is held until one counts there again. With Wait for crit on, a hit or an early swing is held in the air until you are falling
  * and charged, so it lands as a crit, for at most Crit wait, and not while a player is hitting you (Hit back first).
  */
 final class TriggerShots {
@@ -265,15 +261,7 @@ final class TriggerShots {
      * window's first legal tick, so the window and not the reaction time sets it.
      */
     private boolean legacyWindowHeld(LivingEntity aim) {
-        if (!LegacyMode.active()) return false;
-        int ping = LegacyCombat.pingTicks(Ping.lowMs());
-        LegacyHitMemory.Last own = LegacyHitMemory.ownWindow(aim);
-        boolean held = own != null
-                ? LegacyCombat.holdsNormalHit(true, aim.hurtTime, ping, critNow(), true, own.crit())
-                // fire or someone else: a full hit can land. But the answer to your own hit may still be on its way,
-                // and a click now would land inside the window it opened
-                : !critNow() && LegacyHitMemory.windowOnTheWay(aim);
-        if (!held) return false;
+        if (!LegacyMode.active() || !LegacyModule.wasted(aim)) return false;
         dueAt = 0;
         return true;
     }

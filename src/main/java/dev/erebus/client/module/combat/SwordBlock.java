@@ -6,7 +6,7 @@ import dev.erebus.client.input.InputSim;
 import dev.erebus.client.input.Jitter;
 import dev.erebus.client.input.PlayerActs;
 import dev.erebus.client.module.combat.legacy.BlockPlan;
-import dev.erebus.client.module.combat.legacy.LegacyCombat;
+import dev.erebus.client.module.combat.legacy.HitClock;
 import dev.erebus.client.module.combat.legacy.LegacyHitMemory;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.ModeSetting;
@@ -118,7 +118,7 @@ public final class SwordBlock extends LegacyModule {
         if (ThreadLocalRandom.current().nextDouble() * 100 >= chance.get()) return;
         int span = length.highInt() - length.lowInt();
         left = mode.is("Tap") ? Math.max(1, Jitter.ticks(length.lowInt() + ThreadLocalRandom.current().nextInt(span + 1)))
-                : LegacyCombat.WINDOW;
+                : HitClock.WINDOW;
     }
 
     @Override

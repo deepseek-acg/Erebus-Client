@@ -27,7 +27,7 @@ import java.util.concurrent.ThreadLocalRandom;
 /**
  * Clicks for you in a 1.8 fight, in place of Auto Clicker, Trigger Bot and Hit Select. A 1.8 weapon has no charge, so
  * what decides a trade is the ten ticks after a hit in which another one does nothing. This keeps a normal click rhythm,
- * but the click that counts doesn't wait for it: it goes out on the first tick a hit lands again, counting your ping
+ * but the click that counts doesn't wait for it: it goes out on the first tick a hit lands again
  * ({@link LegacyHitMemory#ticksToOpen}).
  *
  * <ul>
@@ -328,7 +328,7 @@ public final class LegacyClicker extends LegacyModule {
         LegacyClicker m = instance;
         if (!on() || !m.skipWasted.get() || mc.player == null || !(entity instanceof LivingEntity le)) return true;
         if (!wasted(le)) return true;
-        if (m.spareClick.get() && ClickerPlan.spare(LegacyHitMemory.windowOnTheWay(le), LegacyHitMemory.sinceHit(le),
+        if (m.spareClick.get() && ClickerPlan.spare(LegacyHitMemory.unanswered(le), LegacyHitMemory.sinceHit(le),
                 m.spareLeft)) {
             m.spareLeft = false;
             return true;
