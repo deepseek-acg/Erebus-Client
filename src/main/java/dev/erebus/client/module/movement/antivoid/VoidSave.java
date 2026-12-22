@@ -81,7 +81,7 @@ public final class VoidSave {
         return target = held;
     }
 
-    /** A sure throw with its room counted, or one with more to the same ground: each tick of the fall moves the best. */
+    /** A sure throw with its room counted, or one with more to the same ground: each tick of a fall moves the best. */
     private Landing roomier(VoidPearlPlanner now, Landing planned, PlanBudget budget) {
         long start = budget.used();
         Landing out = now.roomier(planned, budget);

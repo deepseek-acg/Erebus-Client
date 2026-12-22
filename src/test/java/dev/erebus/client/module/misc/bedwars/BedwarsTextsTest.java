@@ -233,6 +233,21 @@ class BedwarsTextsTest {
     }
 
     @Test
+    void privateMessagesAreNotDeaths() {
+        assertNull(BedwarsTexts.chat("&7[Nicky -> me] &fSam died. FINAL KILL!", KNOWN));
+        assertNull(BedwarsTexts.chat("[me -> Nicky] Sam was killed by Alex.", KNOWN));
+        assertEquals("Sam", kill("[VIP] Sam died. FINAL KILL!").victim());
+    }
+
+    @Test
+    void aSenderInFrontOfABedLineIsNoTeam() {
+        assertNull(BedwarsTexts.chat("Nick: bed was gone by now", KNOWN));
+        assertNull(BedwarsTexts.chat("&7Nick&8: &fbed was destroyed by Steve", KNOWN));
+        Event e = BedwarsTexts.chat("Red Bed was iced by Steve!", KNOWN);
+        assertEquals("Red", assertInstanceOf(Event.BedBroken.class, e).team());
+    }
+
+    @Test
     void coloursAndSpacingTolerated() {
         assertEquals("Red", BedwarsTexts.teamLine("§c§lR§f   Red§7:   §a✓").team());
         Event e = BedwarsTexts.chat("§c§lBED DESTRUCTION§7 > §eBlue  Bed was §f§ldestroyed by §aSteve§7!",

@@ -8,6 +8,7 @@ import dev.erebus.client.module.combat.AnchorAura;
 import dev.erebus.client.module.combat.AutoSafeAnchor;
 import dev.erebus.client.module.combat.CrystalAura;
 import dev.erebus.client.module.combat.FireballDeflect;
+import dev.erebus.client.module.movement.AntiVoid;
 import dev.erebus.client.setting.NumberSetting;
 import dev.erebus.client.setting.RangeSetting;
 import dev.erebus.client.setting.Setting;
@@ -97,6 +98,20 @@ class FormerDefaultTest {
             p.reset();
             ConfigManager.loadSettings(m.settings(), saved);
             assertEquals(100, p.get(), 1e-9, m.name);
+        }
+    }
+
+    @Test
+    void aPlanBudgetBelowTheLowestLoadsAsTheLowest() {
+        AntiVoid m = new AntiVoid();
+        NumberSetting b = (NumberSetting) m.settings().stream().filter(s -> s.id.equals("plan_budget")).findFirst()
+                .orElseThrow();
+        assertEquals(1, b.min, 1e-9);
+        assertEquals(2, b.defaultValue(), 1e-9);
+        for (double[] saved : new double[][]{{0.5, 1}, {1, 1}, {1.5, 1.5}, {2, 2}, {5, 5}}) {
+            ConfigManager.loadSettings(m.settings(),
+                    JsonParser.parseString("{\"plan_budget\":" + saved[0] + "}").getAsJsonObject());
+            assertEquals(saved[1], b.get(), 1e-9);
         }
     }
 

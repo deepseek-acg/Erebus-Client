@@ -200,7 +200,8 @@ public final class BedwarsTexts {
         Matcher m = BED_BROKEN.matcher(s);
         if (m.matches()) {
             String team = m.group(1);
-            if (typed(team, known)) return null;
+            // "Nick: bed was gone by now": the sender may be a nickname that is not in the tab list
+            if (typed(team, known) || team.endsWith(":")) return null;
             return new Event.BedBroken(team.equalsIgnoreCase("Your") ? null : team, resolve(m.group(2), known));
         }
         m = TEAM_OUT.matcher(s);
@@ -278,8 +279,9 @@ public final class BedwarsTexts {
         return name;
     }
 
-    /** Whether a tag is one that chat formats write: a level, a channel or a team. */
+    /** Whether a tag is one that chat formats write: a level, a channel, a team or who whispers to whom. */
     private static boolean ofChat(String tag, Set<String> teams) {
+        if (tag.contains("->")) return true;
         if (tag.chars().anyMatch(Character::isDigit)) return true;
         String t = tag.trim();
         if (CHANNELS.contains(t.toLowerCase(Locale.ROOT)) || TeamColors.of(t) != TeamColors.UNKNOWN) return true;

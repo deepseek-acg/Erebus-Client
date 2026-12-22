@@ -547,8 +547,8 @@ public final class VoidPearlPlanner {
     }
 
     /**
-     * The solved throw flown through the world: with its real flight and odds, or null if it fails or is worth less than
-     * {@code worth}. Its room is not counted.
+     * The solved throw flown through the world: with its real flight and odds, or null if it fails or is worth less
+     * than {@code worth}. Its room is not counted.
      */
     private Landing flown(Landing l, int worth) {
         PearlPhysics.Flight f = launch(l.yaw(), l.pitch(), 0, 0, l.turn());

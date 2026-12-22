@@ -36,9 +36,19 @@ public final class EasterEggs {
     private EasterEggs() {
     }
 
+    /** Whether the whole of {@code line} is an easter egg. */
+    static boolean knows(String line) {
+        return ANSWERS.containsKey(said(line)) || SHOWS.containsKey(said(line));
+    }
+
+    /** A line as the easter eggs are written: lowercase, with single spaces. */
+    private static String said(String line) {
+        return line.strip().toLowerCase(Locale.ROOT).replaceAll("\\s+", " ");
+    }
+
     /** Answers {@code line} if the whole of it is an easter egg, in any case and spacing; false if it isn't one. */
     static boolean answer(String line, Terminal.Out out) {
-        String said = line.strip().toLowerCase(Locale.ROOT).replaceAll("\\s+", " ");
+        String said = said(line);
         String text = ANSWERS.get(said);
         if (text != null) {
             out.line(text);

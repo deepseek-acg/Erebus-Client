@@ -179,7 +179,7 @@ public final class AntiVoid extends Module {
         planBudget = add(new NumberSetting("Plan budget", "How long all planning of a throw may take in one "
                 + "tick, in milliseconds. What doesn't fit goes on next tick. What a tick can't do without is done "
                 + "either way, so it can run over, most of all at low values.",
-                2, 0.5, 5, 0.5).unit(" ms"));
+                2, 1, 5, 0.5).unit(" ms"));
         group("Troubleshooting");
         logThrows = add(new BoolSetting("Log throws", "Write what it sees and decides for each fall to the game log "
                 + "(logs/latest.log): the forecast, the throw, the click, and why none went out. Turn it on, play "
@@ -494,6 +494,7 @@ public final class AntiVoid extends Module {
         if (thrownTicks == 1 && p.getInventory().countItem(Items.ENDER_PEARL) >= pearlsBefore
                 && !p.getCooldowns().isOnCooldown(pearl)) {
             log("the game dropped the click, trying again");
+            receipt.clear(); // nothing was sent, so the server's silence must not count as a cancelled throw
             holdOff = 0;
             thrownTicks = 0;
             phase = Phase.AIM;

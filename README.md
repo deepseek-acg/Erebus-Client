@@ -639,10 +639,12 @@ went off. Every part of it can be tuned:
 Safe Anchor adds using an anchor you're looking at, and two ways to use a held key:
 - **Spam while held** (on by default): keep the key down and it places and blows up anchors where you
   look, back to back, with **Repeat delay** between them, until you let go. None of them gets a shield,
-  the first one included, and **Anti suicide is ignored**, so the blasts can kill you. Your camera is
-  never moved: each click goes out as soon as your own crosshair is on the spot (**Settle time** isn't
-  waited for), the next anchor goes where you look at that moment, and there is no look back. A turn
-  another module had running stops, and Crystal Aura and Anchor Aura stay out of the way until you let go.
+  the first one included, and **Anti suicide is ignored**, so the blasts can kill you. Safe Anchor itself
+  never moves your camera then: each click goes out as soon as your own crosshair is on the spot
+  (**Settle time** isn't waited for), the next anchor goes where you look at that moment, and there is no
+  look back. A turn another module had running stops, and Crystal Aura and Anchor Aura stay out of the way
+  until you let go. Between two anchors (**Repeat delay**) another module that aims, such as Aim Lock, Auto
+  Shield, Crystal Guard or Silent Aura, may still turn the camera if it is on.
   A crystal Crystal Aura still had in progress is broken first if your crosshair is on it. One it can't
   break (Weakness), or anyone else's, is in the way until it's gone or you look elsewhere. Look away from an anchor before it has gone
   off and it is left standing after 3 ticks; look back at it and it is used (**Use existing**).
@@ -1567,8 +1569,9 @@ A player's team is found from any word of the tab prefix, and beds are matched t
 A server with another language or very different texts still shows nothing from those lines rather than a guess. What
 players type is not taken for an event: a death or purchase counts only for a name in the tab list, and a team is out
 only if the sidebar has it. Ranks in brackets around the name are read over ("[VIP] Steve", "Steve [VIP]"). A line with
-other words or signs there, a tag with a digit in it (chat shows levels like that) or a tag that names a team or a chat
-channel is ignored, and so is one about a name that is not in the tab list, such as a nickname plugin's.
+other words or signs there, a tag with a digit in it (chat shows levels like that), a tag that names a team or a chat
+channel, or one of a private message (`[Nick -> me]`) is ignored, and so is one about a name that is not in the tab
+list, such as a nickname plugin's.
 
 Press **I** (**Open Bedwars sheet**, rebindable) while the module is on to open the live board, which fills the
 whole window and redraws every frame. It closes on the same key and on Escape; Escape first closes any open
@@ -2811,8 +2814,9 @@ down).
   that work however the pearl scatters go first. The earliest wins; within 5 ticks of it, the one nearer where you last
   stood on safe ground and further from players who are not your teammates. That is often the platform you just left.
 - **Not on the edge.** Of the ground chosen, the pearl goes to the spot with the most room, up to 4 ticks later than the
-  soonest one: a server that has lost or not yet read one of your moves gives the pearl a different speed, and it then
-  comes down blocks shorter or further. On small islands, or once you fall fast, no spot is safe from a lost move.
+  soonest one each time it is worked out again, so it can add up while the camera turns: a server that has lost or not
+  yet read one of your moves gives the pearl a different speed, and it then comes down blocks shorter or further. On
+  small islands, or once you fall fast, no spot is safe from a lost move.
 - **Not at a block in front of you.** Servers count a pearl thrown with the crosshair on a block within reach as a click
   on that block, and some anticheats (NoCheatPlus) cancel it. So the throw goes along a view clear of blocks, over a
   plain block only when no clear view is likely to save you, and never over one a click would use (a chest, a bed, a
@@ -2855,57 +2859,46 @@ down).
 - **Settings.** **Void kill height** (-1, what BedWars1058 uses: counts only while the sidebar shows a BedWars game, and
   stands for the bottom of the world anywhere else, and on a map you have stood below it on; any other height counts
   everywhere), **Pearl range** (40 ticks of flight), **Turn speed** (700-1000 deg/s), **Swap back** (on), **Plan
-  budget** (2 ms), **Log throws** (off). Plan budget is for all planning of a throw in one tick: finding one, finding
-  one that lasts longer, and moving it to a spot with more room. What doesn't fit goes on next tick. The step under way
-  is finished, and whether to click or wait is checked either way, so a tick can run over. In simulated falls, going by
-  how often the world is looked up, 19 of 20 ticks at 2 ms went over by a tenth at most and the worst by half; at 0.5 ms
-  the worst took 5 times as much. The forecast of the fall comes on top, and the first fall after starting the game
-  costs more.
+  budget** (2 ms, at least 1), **Log throws** (off). Plan budget is for all planning of a throw in one tick: finding
+  one, finding one that lasts longer, and moving it to a spot with more room. What doesn't fit goes on next tick. The
+  step under way is finished, and whether to click or wait is checked either way, so a tick can run over. In simulated
+  falls, going by how often the world is looked up, 19 of 20 ticks at 2 ms went over by a tenth at most and the worst by
+  half. The forecast of the fall comes on top, and the first fall after starting the game costs more.
 
 **Rig results.** Local servers with a simple test world: a 5 x 5 platform and a 7 x 7 island at the same height over
 open void, default settings. No real map and no real BedWars sidebar, and only a few falls of each kind.
 
-With the rules above on edges and on blocks in front of you, on Paper 1.21.11 with Grim and NoCheatPlus at their
-defaults. In these runs a tick's planning was not yet kept to Plan budget as a whole:
+On Paper 1.21.11 with Grim and NoCheatPlus at their defaults:
 
 | Fall | Ping added | Result |
 | --- | --- | --- |
-| Hit off the edge | none | 4 of 4 saved (0 of 2 before those rules) |
-| Over the void with only the island to land on | none | 6 of 6 saved, 1.4 to 4.3 blocks in from its edge |
-| Hit off, walked off, over the void with only the island | about 90 ms | 3 of 3, 3 of 3 and 1 of 1 saved |
+| Hit off the edge, walked off | none | 4 of 4 and 3 of 3 saved |
+| Over the void with only the island to land on (6, 14 and 25 blocks away) | none | 6 of 6 saved |
+| Platform 21 blocks thick: hit off, walked off | about 90 ms | 3 of 3 and 2 of 2 saved |
+| Blown off | about 90 ms | 3 of 3 saved |
+| Over the void with only the island to land on | about 90 ms | 3 of 3 saved |
+| Sprint jump over 5 blocks that came up short | about 90 ms | 2 of 2 saved |
+| Walked off before the jump, the key pressed too late | about 90 ms | 5 of 5 saved |
 | Sprint jump over 3 blocks that landed | about 90 ms | no pearl in 4 of 4 |
-| The same jump taken too late | about 90 ms | 2 of 2 saved (2 of 2 dead without Anti Void) |
-| 21 blocks thick: jump that came up short, hit off, blown off | about 90 ms | 2 of 2, 2 of 2 and 4 of 4 saved |
 
-- **Anticheats:** Grim gave no alert, and NoCheatPlus cancelled no throw.
-- **Every first pearl cancelled** by a test plugin, no ping added: the second went out at once each time. It saved 2 of
-  2 hits off the edge. After 2 walks off the edge and 1 fall over the void you were too low by then for any landing.
-- **What it cost:** a tick that planned took 1.3 ms on average and 13.6 ms at worst in the run with thick islands, and
-  17.8 ms at worst in the others at 90 ms (a tick with no search in it), on a loaded machine.
+- With about 90 ms, each fall saved took one pearl.
+- **Anticheat:** no Grim alert came from the throws. Its 4 Timer alerts of that session all came 2 seconds after the
+  player joined, before any fall.
+- **What it cost:** a tick's planning took about 1 ms on average, less than 2.9 ms in 95% of ticks, and 14.5 ms at worst
+  (22.7 ms on the very first tick after starting the game), on a loaded machine.
 
-The version before those two rules, on a vanilla server without an anticheat, about 90 ms of ping added, platform and
-island 21 blocks thick, 14 blocks apart unless noted:
+What only earlier versions were tried with:
 
-| Fall | Result |
-| --- | --- |
-| Sprint jump over 5 blocks, W held, that came up short against the island's side | 3 of 3 saved |
-| Walked off, hit off, blown off (explosion power 3), hit off while pushing back | 2 of 2 saved, each |
-| Over the void with only the island to land on (14 and 25 blocks away) | 3 of 3 saved |
-| Walked off with W held onto an island 24 lower, then off that | 2 of 2: no pearl for the first drop, then saved |
-| Sprint jumps over 3 and 4 blocks that landed | no pearl in 5 of 5 |
-
-- One more sprint jump that fell short was saved.
-
-Earlier versions, on the same vanilla server and islands one block thick:
-
-- **Before the rules on waiting for you:** 14 of 14 falls saved without added ping and 11 of 11 with about 90 ms (walks,
-  hits and blasts off the edge, and falls with only the island to land on). The throw was clicked 2 to 6 ticks after it
-  was found.
-- **With those rules**, about 90 ms: 11 of 11 saved, and no pearl for 5 of 5 jumps that landed.
-- Each fall took one pearl in both.
-- **With Block Clutch, Auto Clutch and Fireball Deflect on too** (the first of these versions): 2 of 2 hits were saved
-  by Block Clutch pushing back and 5 of 5 blasts were hit back by Fireball Deflect, without a pearl; 3 of 3 walks off
-  the edge, which Block Clutch leaves to you, were saved by a pearl.
+- **Every first pearl cancelled** by a test plugin, same server, no ping added: the second went out at once each time.
+  It saved 2 of 2 hits off the edge. After 2 walks off the edge and 1 fall over the void you were too low by then for
+  any landing. NoCheatPlus itself cancelled no throw.
+- **Without Anti Void**, the jump taken too late killed you in 2 of 2.
+- **Where pearls came down** on the island, same server: 1.4 to 4.3 blocks in from its edge.
+- **On a vanilla server**, about 90 ms, islands 21 blocks thick: hit off while pushing back, 2 of 2 saved. Walked off
+  with W held onto an island 24 lower, then off that: no pearl for the first drop, then saved, 2 of 2.
+- **With Block Clutch, Auto Clutch and Fireball Deflect on too** (vanilla server): 2 of 2 hits were saved by Block
+  Clutch pushing back and 5 of 5 blasts were hit back by Fireball Deflect, without a pearl; 3 of 3 walks off the edge,
+  which Block Clutch leaves to you, were saved by a pearl.
 
 Unit tests also play whole falls beside islands 1, 12, 20 and 60 blocks thick: walks, hits, blasts and jumps, servers
 that throw the pearl with the speed of another move or cancel a throw, drops the player lands on a lower island by
@@ -3270,16 +3263,16 @@ Presses attack for you while you hold left click, at a click speed that doesn't 
 Holds the server's position updates for one attacked target so the target stays where you saw them for a moment. It
 holds and replays the server's own position packets about that target and never builds or changes a packet.
 
-- **Unlocking.** Backtrack, FakeLag, KnockbackDelay, Blink, Block Hit and Hit Flick are hidden from the dashboard, module
-  list, search, keybinds, macros and terminal completion until they are unlocked with the owner's passphrase, typed in
-  the terminal after the hidden `unlock` command. The jar holds only a slow, salted hash of the passphrase (PBKDF2,
-  600,000 iterations, in `terminal/UnlockKey`), so reading the code or the jar does not give it away. A wrong or
-  missing passphrase is refused without saying what the command does, the passphrase is shown as `••••••••` in the
-  terminal, and the line is kept out of the history. The right one prints a responsibility notice and unlocks
-  every hidden module for the current game session; type it again after a restart. Saved settings and keybinds stay in
-  the config while a module is hidden. This stops anyone who doesn't know the passphrase, by accident or by reading
-  the source; someone who changes the code and builds their own jar can take any check out, which no check inside the
-  jar can prevent.
+- **Unlocking.** Backtrack, FakeLag, KnockbackDelay, Blink, Block Hit and Hit Flick are hidden from the dashboard,
+  module list, search, keybinds, macros and terminal completion until they are unlocked with the owner's passphrase,
+  typed in the terminal after the hidden `unlock` command. The jar holds only a slow, salted hash of the passphrase
+  (PBKDF2, 600,000 iterations, in `terminal/UnlockKey`), so reading the code or the jar does not give it away. A wrong
+  or missing passphrase is refused without saying what the command does, the passphrase is shown as `••••••••` in the
+  terminal, and the line is kept out of the history, also when the command's name has up to two typos or a sign such as
+  `/` in front. The right one prints a responsibility notice and unlocks every hidden module for the current game
+  session; type it again after a restart. Saved settings and keybinds stay in the config while a module is hidden. This
+  stops anyone who doesn't know the passphrase, by accident or by reading the source; someone who changes the code and
+  builds their own jar can take any check out, which no check inside the jar can prevent.
 - **Setting the passphrase.** Until a hash is set, nothing unlocks the hidden modules. Run `java tools/UnlockHash.java`
   from the repository: it asks for the passphrase twice without showing it (at least 16 characters; four or more
   random words) and prints one `pbkdf2-sha256$…` line. Put that line in `UnlockKey.HASH` and build. The hash is safe to

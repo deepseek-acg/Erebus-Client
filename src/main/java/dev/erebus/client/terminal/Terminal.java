@@ -93,16 +93,17 @@ public final class Terminal {
     /**
      * Runs one line as typed: echoes it, runs the command, prints what it says (or why it couldn't). A hidden
      * command's arguments (the unlock passphrase) are masked in the echo and the line is kept out of the history, so
-     * neither the scrollback nor Up brings it back.
+     * neither the scrollback nor Up brings it back. The same goes for what follows a mistyped hidden command.
      */
     public static void run(String input) {
-        String line = input == null ? "" : input.strip();
-        int sp = line.indexOf(' ');
-        String name = sp < 0 ? line : line.substring(0, sp);
-        String rest = sp < 0 ? "" : line.substring(sp + 1).strip();
+        String line = trim(input == null ? "" : input);
+        int end = wordEnd(line, 0);
+        String name = line.substring(0, end);
+        String rest = trim(line.substring(end));
         Command c = command(name);
-        boolean secret = c != null && c.hidden;
-        print("> " + (secret && !rest.isEmpty() ? name + " " + MASK : line), Kind.INPUT);
+        int shown = c == null ? mistypedHidden(line) : c.hidden && !rest.isEmpty() ? end : -1;
+        boolean secret = shown >= 0 || c != null && c.hidden;
+        print("> " + (shown >= 0 ? line.substring(0, shown) + " " + MASK : line), Kind.INPUT);
         if (line.isEmpty()) return;
         if (!secret && (HISTORY.isEmpty() || !HISTORY.get(HISTORY.size() - 1).equals(line))) HISTORY.add(line);
         while (HISTORY.size() > MAX_HISTORY) HISTORY.remove(0);
@@ -122,15 +123,52 @@ public final class Terminal {
         }
     }
 
+    /** White space of any kind: a pasted no-break space ends a name too, or it would show what was typed after it. */
+    private static boolean space(char c) {
+        return Character.isWhitespace(c) || Character.isSpaceChar(c);
+    }
+
+    /** {@code s} without the white space of any kind around it. */
+    private static String trim(String s) {
+        int from = 0, to = s.length();
+        while (from < to && space(s.charAt(from))) from++;
+        while (to > from && space(s.charAt(to - 1))) to--;
+        return s.substring(from, to);
+    }
+
+    /** Where the word at {@code from} ends: at the next white space, or the end of the line. */
+    private static int wordEnd(String line, int from) {
+        int end = from;
+        while (end < line.length() && !space(line.charAt(end))) end++;
+        return end;
+    }
+
+    /**
+     * Where the first word of a line that runs no command ends, when it looks like a hidden command's name (up to two
+     * typos, signs such as a slash in front) with something after it, else -1. What follows is likely the passphrase.
+     */
+    private static int mistypedHidden(String line) {
+        int from = 0;
+        while (from < line.length() && !Character.isLetterOrDigit(line.charAt(from))) from++;
+        int end = wordEnd(line, from);
+        if (end == line.length() || EasterEggs.knows(line)) return -1;
+        return Parse.closest(line.substring(from, end), names(true)) == null ? -1 : end;
+    }
+
+    /** The names and aliases, lowercase, of the hidden commands or of the others. */
+    private static List<String> names(boolean hidden) {
+        List<String> names = new ArrayList<>();
+        for (Command c : COMMANDS) {
+            if (c.hidden != hidden) continue;
+            names.add(c.name.toLowerCase(Locale.ROOT));
+            for (String alias : c.aliases) names.add(alias.toLowerCase(Locale.ROOT));
+        }
+        return names;
+    }
+
     /** The answer to a name that isn't a command. */
     private static void unknown(String name) {
-        List<String> names = new ArrayList<>();
-        for (Command visible : COMMANDS) {
-            if (visible.hidden) continue;
-            names.add(visible.name.toLowerCase(Locale.ROOT));
-            for (String alias : visible.aliases) names.add(alias.toLowerCase(Locale.ROOT));
-        }
-        String near = Parse.closest(name, names);
+        String near = Parse.closest(name, names(false));
         String hint = near != null ? ". Did you mean " + near + "?" : ". Type help for the list.";
         print("Unknown command: " + name + hint, Kind.ERROR);
     }
