@@ -953,8 +953,9 @@ public final class CrystalAura extends Module implements Debuggable {
             ourSlot = -1;
             originalSlot = -1;
         }
-        if (AutoSafeAnchor.spammingAnchors() && yieldToSafeAnchor()) return;
-        if (manualTick()) return;
+        boolean anchors = AutoSafeAnchor.spammingAnchors();
+        if (anchors && yieldToSafeAnchor()) return;
+        if (!anchors && manualTick()) return;
         if (mode != Mode.IDLE && !InputLock.tryClaim(this)) {
             // another module has the hands for a moment (Auto Totem's swap, Anti D-Tap's totem, Auto Pot's heal):
             // keep the spot and its clocks instead of throwing the engagement away with a cooldown. A hit's second
@@ -2813,7 +2814,7 @@ public final class CrystalAura extends Module implements Debuggable {
         lookPending = false; // the view is wherever the player has turned to by then
         if (mode != Mode.IDLE && !mouseYield.pending()) {
             mouseYield.flick(ticks);
-            if (ownTurn()) MouseSim.stop();
+            if (MouseSim.active() && !MouseSim.returning() && !InputLock.heldByOther(this)) MouseSim.stop();
             enterFinish();
         }
         info = "yielding to Safe Anchor";
@@ -2861,7 +2862,11 @@ public final class CrystalAura extends Module implements Debuggable {
         if (WeaponMath.spear(mc.player.getMainHandItem())) return "holding a spear";
         if (mc.getCameraEntity() != mc.player) return "camera detached";
         if (mc.player.isHandsBusy()) return "hands busy";
-        if (requireWeapon.get() && !holdingWeapon(handItem()) && !ownSwapHeld()) return "no weapon in hand";
+        // seeing its last crystal through for a held Safe Anchor, the hand holds that module's anchor or glowstone
+        boolean anchorsHand = mode == Mode.FINISH && AutoSafeAnchor.spammingAnchors();
+        if (requireWeapon.get() && !anchorsHand && !holdingWeapon(handItem()) && !ownSwapHeld()) {
+            return "no weapon in hand";
+        }
         if (engine.clock.silent(ticks)) return "server not responding";
         if (engine.clock.settling(ticks, engine.latency)) return "setback";
         if (idle) {
