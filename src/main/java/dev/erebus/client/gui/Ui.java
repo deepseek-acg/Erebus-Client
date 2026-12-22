@@ -298,28 +298,18 @@ public final class Ui {
 
     public int mouseX;
     public int mouseY;
-    private Object hoverKey;
-    private long hoverSince;
+    private final HoverTimer hoverTimer = new HoverTimer();
     private String tooltip;
 
     /** Shows {@code text} near the mouse after a short hover over the widget identified by {@code key}. */
     public void tooltip(Object key, String text) {
         if (text == null || text.isBlank()) return;
-        long now = System.currentTimeMillis();
-        if (key != hoverKey) {
-            hoverKey = key;
-            hoverSince = now;
-        }
-        hoverSeenThisFrame = true;
-        if (now - hoverSince >= 450) tooltip = text;
+        if (hoverTimer.hover(key, System.currentTimeMillis())) tooltip = text;
     }
-
-    private boolean hoverSeenThisFrame;
 
     /** Takes the tooltip requested this frame (or null) and resets hover tracking for the next one. */
     public String takeTooltip() {
-        if (!hoverSeenThisFrame) hoverKey = null;
-        hoverSeenThisFrame = false;
+        hoverTimer.endFrame();
         String t = tooltip;
         tooltip = null;
         return t;
