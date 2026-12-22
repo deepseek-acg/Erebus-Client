@@ -18,8 +18,12 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.entity.projectile.hurtingprojectile.AbstractHurtingProjectile;
+import net.minecraft.world.entity.projectile.hurtingprojectile.windcharge.WindCharge;
 import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
@@ -32,14 +36,15 @@ import java.util.Map;
 
 /**
  * Hits incoming fireballs back. Every tick each fireball near you is forecast from its own observed motion (servers
- * such as BedWars1058 launch them faster than vanilla), and one whose path hits you, or blows up close enough to
- * knock you about, is met: the camera turns onto the line from the fireball towards whoever threw it, and the attack
- * key is clicked once the fireball is in reach under the crosshair and the view the server applies the hit with
- * (the one sent at the end of the previous tick) is on that line. A player's hit sends a fireball along their look,
- * so that line is where it goes.
+ * such as BedWars1058 launch them faster than vanilla), and one that will hit you, burst on something else close enough
+ * for the blast to push you, or fly past within reach (Near misses) is met: the camera turns onto the line from the
+ * fireball towards whoever threw it, and the attack key is clicked once the fireball is in reach under the crosshair
+ * and the view the server applies the hit with (the one sent at the end of the previous tick) is on that line. A
+ * player's hit sends a fireball along their look, so that line is where it goes.
  *
  * <p>The camera is only taken when the turn has to start for the fireball to be met in reach; one still far off,
- * or one that misses you, leaves it alone. A screen, Block Clutch or another module's hands drop the turn at once.
+ * one that never comes into reach (a blast 5 blocks short of you), one behind a wall, or a near miss thrown by your
+ * own side leaves it alone. A screen, Block Clutch or another module's hands drop the turn at once.
  * Real input only: {@link MouseSim} for the camera, the game's attack key, the hands held with {@link InputLock}. The
  * stages themselves are {@link DeflectStages}.
  */
@@ -50,11 +55,12 @@ public final class FireballDeflect extends Module {
     private static final int HISTORY = 10;
     /** A server correction moves a fireball by more than its own speed plus this many blocks in one tick. */
     private static final double CORRECTION_JUMP = 2;
-    /** Half a fireball's height: the game moves it by its feet, the maths works on its centre. */
-    private static final double HALF_SIZE = 0.5;
+    /** How far a player's wind charge pushes: twice its explosion radius of 1.2, whatever the server's fireballs do. */
+    private static final double WIND_CHARGE_REACH = 2.4;
 
     private static FireballDeflect instance;
 
+    private final BoolSetting nearMisses;
     private final NumberSetting dangerRadius;
     private final NumberSetting lookahead;
     private final BoolSetting aimAtThrower;
@@ -80,7 +86,7 @@ public final class FireballDeflect extends Module {
     /** Where the player looked before the turn, for Return view. */
     private float startYaw;
     private float startPitch;
-    /** Any fireball, near or far, is on course to hurt you. */
+    /** Any fireball, near or far, is on course to hurt you: a hit or a blast, not one that only flies past. */
     private boolean anyThreat;
     /** Why a threat is being left alone while idle ("hands busy", "screen open"), or null. */
     private String idleReason;
@@ -97,7 +103,10 @@ public final class FireballDeflect extends Module {
         final ArrayDeque<Vec3> vels = new ArrayDeque<>();
     }
 
-    /** One fireball forecast this tick, with its threat and reach window (both null when it misses you). */
+    /**
+     * One fireball forecast this tick, with its threat (null for none) and the ticks it can be hit on (null for none:
+     * no threat, never in reach, or behind a wall all the while).
+     */
     private record Seen(AbstractHurtingProjectile entity, Vec3 vel, Vec3[] path, DeflectMath.Threat threat,
                         DeflectMath.Window window) {
     }
@@ -107,8 +116,12 @@ public final class FireballDeflect extends Module {
                 + "them, with a real camera turn and attack click.", Category.COMBAT);
         instance = this;
         group("Trigger");
-        dangerRadius = add(new NumberSetting("Danger radius", "How close a fireball's explosion must be to you to "
-                + "count, in blocks. BedWars1058's default explosion box is 3.", 3.0, 0.5, 8, 0.5).unit(" blocks"));
+        nearMisses = add(new BoolSetting("Near misses", "Also hit back fireballs that will burst close enough to "
+                + "push you, or fly past within reach.", true));
+        dangerRadius = add(new NumberSetting("Danger radius", "How far a fireball's blast reaches: one that bursts "
+                + "within this many blocks of your feet counts. It is twice the explosion power: 6 for BedWars1058's "
+                + "fireballs, 2 for a ghast's.", 6.0, 0.5, 8, 0.5).unit(" blocks").formerDefault(2, 3));
+        dangerRadius.visibleWhen(nearMisses::get);
         lookahead = add(new NumberSetting("Max lookahead", "How many ticks ahead each fireball's flight is "
                 + "forecast.", 30, 10, 60, 1).unit(" ticks"));
 
@@ -131,7 +144,10 @@ public final class FireballDeflect extends Module {
         return m != null && m.isEnabled() && m.stage != Stage.IDLE && !InputLock.lost(m);
     }
 
-    /** Whether a fireball on course to hurt you is being tracked, whether or not the camera has been taken for it. */
+    /**
+     * Whether a fireball on course to hurt you (a hit or a blast, not one that only flies past) is being tracked,
+     * whether or not the camera has been taken for it.
+     */
     public static boolean threatened() {
         FireballDeflect m = instance;
         return m != null && m.isEnabled() && m.anyThreat;
@@ -242,11 +258,12 @@ public final class FireballDeflect extends Module {
         boolean threat = target != null && target.window() != null;
         if (!threat) return new DeflectStages.Tick(false, false, false, false, false, blocked, deflected(), inStage);
         DeflectMath.Window w = target.window();
-        boolean inReach = w.first() == 0;
         float[] now = deflectView(target);
         boolean onLine = sentValid && DeflectStages.offLine(sentYaw, sentPitch, now[0], now[1]) <= tolerance.get();
         HitResult hit = mc.hitResult;
         boolean crosshair = hit instanceof EntityHitResult e && e.getEntity() == target.entity();
+        // the crosshair on it says it is in reach and in the clear, whatever the forecast's ideal view says
+        boolean inReach = w.first() == 0 || crosshair;
         return new DeflectStages.Tick(true, inReach, onLine, crosshair, DeflectMath.mustHitNow(w, 0), blocked,
                 deflected(), inStage);
     }
@@ -260,9 +277,9 @@ public final class FireballDeflect extends Module {
             for (Seen s : seen) if (s.entity().getId() == targetId) return s;
             return null;
         }
-        // only threats that come into reach count: one that never does can't be clicked, so it is no reason to turn.
-        // Among those, only the ones the camera is needed for now are ranked: a fireball still far off must not hide
-        // one that is in reach now.
+        // only threats that come into reach in the clear count: one that never does can't be clicked, so it is no
+        // reason to turn. Among those, only the ones the camera is needed for now are ranked: a fireball still far off
+        // must not hide one that is in reach now.
         List<Seen> reachable = new ArrayList<>();
         List<DeflectMath.Threat> threats = new ArrayList<>();
         List<DeflectMath.Window> windows = new ArrayList<>();
@@ -377,17 +394,58 @@ public final class FireballDeflect extends Module {
             if (own) tr.turnedBack = true; // once sent back it stays a fireball coming at you, whichever way it turns
             FireballFlight.Model model = FireballFlight.fit(new ArrayList<>(tr.vels));
             Vec3[] path = FireballFlight.forecast(tr.last, vel, model, lookahead.intValue());
-            DeflectMath.Threat threat = DeflectMath.threat(path, mc.player.getBoundingBox(),
-                    firstBlockHit(path, tr.entity), dangerRadius.get());
+            DeflectMath.Burst block = firstBlockHit(path, tr.entity);
+            DeflectMath.Threat threat = DeflectMath.direct(path, mc.player.getBoundingBox(), block);
+            if (threat == null && nearMisses.get()) threat = nearMiss(tr, vel, path, block, own);
             DeflectMath.Window window = null;
             if (threat != null) {
-                anyThreat = true;
-                // contact or a block on tick n means it last exists, and can be hit, on tick n - 1
-                window = DeflectMath.reachWindow(path, eye, reach, Math.max(0, threat.impactTick() - 1));
+                if (threat.kind() != DeflectMath.Kind.PASS) anyThreat = true;
+                Vec3 thrower = throwerEye(tr.entity);
+                window = DeflectMath.clearTicks(DeflectMath.reachWindow(path, eye, reach, threat.lastHitTick()),
+                        t -> pickClear(eye, path[t], DeflectMath.desiredDirection(path[t], vel, thrower), reach));
             }
             out.add(new Seen(tr.entity, vel, path, threat, window));
         }
         return out;
+    }
+
+    /** The blast or pass-by of a fireball that will not hit you itself, or null when it is to be left alone. */
+    private DeflectMath.Threat nearMiss(Track tr, Vec3 vel, Vec3[] path, DeflectMath.Burst block, boolean own) {
+        Vec3 eye = mc.player.getEyePosition();
+        Vec3 before = tr.vels.isEmpty() ? null : tr.last.subtract(vel);
+        boolean friends = tr.entity.getOwner() instanceof Player p && p != mc.player && TriggerBot.spared(p);
+        if (!DeflectStages.nearMissCounts(own, friends, DeflectMath.leaving(path, before, eye), tr.firstVel, vel)) {
+            return null;
+        }
+        double blast = tr.entity instanceof WindCharge ? Math.min(WIND_CHARGE_REACH, dangerRadius.get())
+                : dangerRadius.get();
+        return DeflectMath.nearMiss(path, before, mc.player.position(), eye,
+                DeflectMath.firstBurst(path, block, othersInTheWay(path, tr.entity)), blast);
+    }
+
+    /**
+     * The boxes of the entities the fireball can burst on: not you (a direct hit), not its thrower, whom it starts out
+     * from, and no other projectile, as those will be somewhere else by then.
+     */
+    private List<AABB> othersInTheWay(Vec3[] path, AbstractHurtingProjectile fireball) {
+        AABB around = new AABB(path[0], path[path.length - 1]).inflate(1);
+        Entity owner = fireball.getOwner();
+        List<AABB> out = new ArrayList<>();
+        for (Entity e : mc.level.getEntities(fireball, around, e -> e != mc.player && e != owner && !e.noPhysics
+                && !(e instanceof Projectile) && e.canBeHitByProjectile())) {
+            out.add(e.getBoundingBox());
+        }
+        return out;
+    }
+
+    /**
+     * Whether the crosshair could pick the fireball there with the view asked for: no block outline, which is what the
+     * game's own pick stops at, lies between the eye and the pick box.
+     */
+    private boolean pickClear(Vec3 eye, Vec3 fireballAt, Vec3 desired, double reach) {
+        Vec3 to = DeflectMath.pickPoint(eye, fireballAt, desired, reach);
+        return mc.level.clip(new ClipContext(eye, to, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, mc.player))
+                .getType() == HitResult.Type.MISS;
     }
 
     /**
@@ -395,12 +453,13 @@ public final class FireballDeflect extends Module {
      * a hit first moves it to the hit point and explodes there: that place (feet coordinates, as the game's position)
      * and the tick it happens on.
      */
-    private DeflectMath.BlockHit firstBlockHit(Vec3[] path, Entity fireball) {
+    private DeflectMath.Burst firstBlockHit(Vec3[] path, Entity fireball) {
         for (int i = 0; i + 1 < path.length; i++) {
-            Vec3 from = path[i].subtract(0, HALF_SIZE, 0), to = path[i + 1].subtract(0, HALF_SIZE, 0);
+            Vec3 from = path[i].subtract(0, DeflectMath.HALF_SIZE, 0);
+            Vec3 to = path[i + 1].subtract(0, DeflectMath.HALF_SIZE, 0);
             HitResult r = mc.level.clip(new ClipContext(from, to, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE,
                     fireball));
-            if (r.getType() != HitResult.Type.MISS) return new DeflectMath.BlockHit(i + 1, r.getLocation());
+            if (r.getType() != HitResult.Type.MISS) return new DeflectMath.Burst(i + 1, r.getLocation());
         }
         return null;
     }

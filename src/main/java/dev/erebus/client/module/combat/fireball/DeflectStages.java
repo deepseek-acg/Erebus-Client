@@ -131,6 +131,20 @@ public final class DeflectStages {
     }
 
     /**
+     * Whether a fireball that will not hit you itself may be hit back all the same (its blast, or a pass-by). One of a
+     * teammate or friend is theirs to throw, until an opponent has sent it back (as in {@link #ignoreOwn}). One of
+     * yours that was sent back at you counts only while it comes: once you have hit it, it is yours again and flying
+     * away, and a second hit because it bursts nearby would only turn the camera for nothing.
+     *
+     * @param leaving whether it is on its way out ({@link DeflectMath#leaving})
+     */
+    public static boolean nearMissCounts(boolean ownedByYou, boolean ownedByFriend, boolean leaving, Vec3 firstVel,
+                                         Vec3 vel) {
+        if (ownedByYou && leaving) return false;
+        return !ignoreOwn(ownedByFriend, firstVel, vel);
+    }
+
+    /**
      * Angle in degrees between two views (yaw, pitch as the game has them): how far apart the two look directions
      * are, which near the poles is much less than the yaw difference.
      */

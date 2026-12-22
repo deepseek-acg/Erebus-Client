@@ -22,7 +22,8 @@ Four pieces, built in this order, each shippable on its own:
 ## Goals
 
 - Bow: more hits than today on players who strafe, jump, stop, bridge or get knocked, measured on the test server.
-- Fireball Deflect: a fireball that would hit you is hit back while it is in reach; aimed back at whoever threw it.
+- Fireball Deflect: a fireball that would hit you, or miss but still push you with its blast, is hit back while it is
+  in reach; aimed back at whoever threw it.
 - Anti Void: a fall into the void that Block Clutch cannot save ends on safe ground via a pearl, chosen for the
   earliest landing, before the void kills.
 - Sheet: one key opens a full-screen live report; every fact on it says how fresh it is; each team gets a threat level;
@@ -39,7 +40,8 @@ Four pieces, built in this order, each shippable on its own:
 ## Anti-goals (failure even if it "works")
 
 - Bow aim that jerks the camera visibly or fights the player's own mouse more than today's Aim Assist does.
-- Fireball Deflect that steals the camera in the middle of a melee trade for a fireball that would have missed.
+- Fireball Deflect that steals the camera in the middle of a melee trade for a fireball that can't be hit back, or that
+  would have missed without its blast reaching you or it passing within reach.
 - Anti Void that spends a pearl on a fall Block Clutch or Auto Clutch would have saved, or pearls you onto an enemy
   island full of players when your own side was reachable just as fast.
 - A sheet that states guesses as facts. Unknown stays unknown; old data says how old it is.
@@ -142,8 +144,12 @@ vertical, no shooter motion).
   it and clicks to hit it, through `MouseSim` and a real attack click, holding the hands with `InputLock` meanwhile.
 - The look direction at the hit becomes the fireball's new direction, so the turn ends on a line from the fireball
   towards the thrower (its owner) if known and visible, else back the way it came, else up and away.
-- Does not act for fireballs that will miss you, while a screen is open, or while another module holds the hands for
-  something more urgent (Block Clutch, Anti Void). Gives the camera back afterwards (as other modules do).
+- Near misses count too (owner's call after 0.9.64: the blast's knockback is harmful without a direct hit): one that
+  bursts on a block or entity within the blast reach of your feet (2 x explosion power), or flies past within reach.
+  A direct hit goes first, then the nearer blast, then a pass-by. Near misses of your own side are left alone.
+- Does not act for fireballs that never come into reach or stay behind a wall, while a screen is open, or while another
+  module holds the hands for something more urgent (Block Clutch, Anti Void). Gives the camera back afterwards (as other
+  modules do).
 
 ### 3. Anti Void (Movement)
 

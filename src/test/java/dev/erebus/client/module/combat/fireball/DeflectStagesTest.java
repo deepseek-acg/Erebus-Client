@@ -103,8 +103,8 @@ class DeflectStagesTest {
     @Test
     void inReachThreatNotHiddenByEarlierFarOne() {
         // A lands first but its reach window is 10 ticks off (not due: 10 > 90/30 + 2); B is in reach now.
-        List<DeflectMath.Threat> threats = List.of(new DeflectMath.Threat(5, Vec3.ZERO, true),
-                new DeflectMath.Threat(8, Vec3.ZERO, true));
+        List<DeflectMath.Threat> threats = List.of(new DeflectMath.Threat(5, Vec3.ZERO, DeflectMath.Kind.DIRECT, 0),
+                new DeflectMath.Threat(8, Vec3.ZERO, DeflectMath.Kind.DIRECT, 0));
         List<DeflectMath.Window> windows = List.of(new DeflectMath.Window(10, 12), new DeflectMath.Window(0, 3));
         assertEquals(1, DeflectStages.dueIndex(threats, windows, new double[]{0, 0}, 600));
         // both due: the earlier impact wins (ties: the direct one)
@@ -146,5 +146,20 @@ class DeflectStagesTest {
         assertEquals(8, DeflectStages.offLine(0, 0, 8, 0), 1e-4);
         // near the pole a big yaw step is a small turn of the view
         assertTrue(DeflectStages.offLine(0, 89, 90, 89) < 2);
+    }
+
+    @Test
+    void nearMissesOfYourSideAreLeftAlone() {
+        Vec3 out = new Vec3(0, 0, 1), back = new Vec3(0, 0, -1);
+        // an opponent's counts, coming or already past you (its blast behind you still pushes)
+        assertTrue(DeflectStages.nearMissCounts(false, false, false, out, out));
+        assertTrue(DeflectStages.nearMissCounts(false, false, true, out, out));
+        // a teammate's or friend's does not, until someone has hit it back
+        assertFalse(DeflectStages.nearMissCounts(false, true, false, out, out));
+        assertFalse(DeflectStages.nearMissCounts(false, true, false, null, out));
+        assertTrue(DeflectStages.nearMissCounts(false, true, false, out, back));
+        // yours, sent back at you, counts while it comes; the one you have just hit away is not hit again
+        assertTrue(DeflectStages.nearMissCounts(true, false, false, out, back));
+        assertFalse(DeflectStages.nearMissCounts(true, false, true, back, out));
     }
 }

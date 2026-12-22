@@ -316,8 +316,7 @@ public final class SettingsShare {
                 case CLIENT -> {
                     JsonObject in = filterClient(s.part(p), opt);
                     JsonObject mine = filterClient(ConfigManager.saveSettings(Erebus.client().all()), opt);
-                    int changed = 0;
-                    for (String id : in.keySet()) if (mine.has(id) && differs(in.get(id), mine.get(id))) changed++;
+                    int changed = changedSettings(in, mine);
                     out.add("Client settings: " + changed + (changed == 1 ? " setting" : " settings") + " changed");
                 }
                 case MACROS -> {
@@ -341,6 +340,19 @@ public final class SettingsShare {
         }
         if (out.isEmpty()) out.add("Nothing to change: none of its parts are selected.");
         return out;
+    }
+
+    /**
+     * How many settings of one group applying {@code in} over {@code mine} would change. The version written along with
+     * the group is no setting.
+     */
+    static int changedSettings(JsonObject in, JsonObject mine) {
+        int changed = 0;
+        for (String id : in.keySet()) {
+            if (id.equals(ConfigManager.SETTINGS_VERSION_KEY)) continue;
+            if (mine.has(id) && differs(in.get(id), mine.get(id))) changed++;
+        }
+        return changed;
     }
 
     /**
