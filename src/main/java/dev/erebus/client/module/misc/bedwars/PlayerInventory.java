@@ -112,8 +112,7 @@ public final class PlayerInventory {
             String label = cleanLabel(r.name());
             if (label.isEmpty()) continue;
             String category = ItemCatalog.category(label);
-            boolean permanent = ItemCatalog.GEAR.equals(category) || ItemCatalog.TOOLS.equals(category);
-            if (!permanent && p.lastDeathAt > 0 && r.at() <= p.lastDeathAt) {
+            if (!ItemCatalog.keptOnDeath(label) && p.lastDeathAt > 0 && r.at() <= p.lastDeathAt) {
                 if (ItemCatalog.RESOURCES.equals(category)) lostResources = true;
                 continue;
             }

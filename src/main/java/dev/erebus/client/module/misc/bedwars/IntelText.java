@@ -31,6 +31,7 @@ public final class IntelText {
                     case "pushed" -> k.killer() + " pushed " + k.victim() + " off";
                     case "love bomb" -> k.killer() + " hit " + k.victim() + " with a love bomb";
                     case "fireball" -> k.killer() + " fireballed " + k.victim();
+                    case "disconnected" -> k.victim() + " disconnected while fighting " + k.killer();
                     case "shot" -> k.killer() + " shot " + k.victim();
                     default -> k.killer() + " killed " + k.victim();
                 };

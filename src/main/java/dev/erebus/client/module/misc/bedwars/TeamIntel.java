@@ -1,6 +1,7 @@
 package dev.erebus.client.module.misc.bedwars;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import net.minecraft.core.BlockPos;
 
@@ -23,13 +24,31 @@ public final class TeamIntel {
     public Fact<BedDefence.Layers> defence;
     public String brokenBy;
     public long brokenAt;
-    /** Upgrades seen bought for this team: name to the fact of its name. */
+    /** Upgrades seen bought for this team, one entry each at its highest level: name to the fact of its name. */
     public final Map<String, Fact<String>> upgrades = new LinkedHashMap<>();
     /** The team's known players by name, in the order they were first seen. */
     public final Map<String, PlayerIntel> players = new LinkedHashMap<>();
 
     public TeamIntel(String name) {
         this.name = name;
+    }
+
+    /**
+     * Records an upgrade the team has. Chat and enchanted gear tell of the same one in different words and once per
+     * level, so it takes the place of a lower level, and a level already known is only seen again.
+     */
+    public void addUpgrade(String upgrade, long now) {
+        ItemCatalog.TeamUpgrade added = ItemCatalog.teamUpgrade(upgrade);
+        for (String had : List.copyOf(upgrades.keySet())) {
+            ItemCatalog.TeamUpgrade old = ItemCatalog.teamUpgrade(had);
+            if (!old.family().equals(added.family())) continue;
+            if (old.level() >= added.level()) {
+                upgrades.put(had, new Fact<>(had, now));
+                return;
+            }
+            upgrades.remove(had);
+        }
+        upgrades.put(upgrade, new Fact<>(upgrade, now));
     }
 
     /** Whether the bed stands: a BED line was seen. */

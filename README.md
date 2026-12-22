@@ -1521,22 +1521,24 @@ older versions.
 
 ## Bedwars Intel
 
-Collects what the client sees of a BedWars1058 match while the module is on: the sidebar team lines and next event,
-chat lines (bed breaks, kills, final kills, team outs, purchases, pickups, generator tiers, traps), tab-list names and
-team prefixes, every player in render (team, exact worn armour and held items in both hands, gear tiers,
-enchantments, health, position, facing), you, bed blocks found in loaded chunks with their defence layers, and
-diamond and emerald generator holograms with their block positions, tiers and countdowns. Purchases, pickups,
-kills, final kills, deaths, bed breaks and traps are counted per player, and every item seen in a player's hands or
-armour is kept with the time it was seen. Movement samples track walking, sprinting, sneaking, bridging speed and
-roam area; health samples and near-base time feed survival reads. Teams of 1, 2, 3 or 4 players are supported: the
-board reads the arena team size from the largest roster it has seen (Solo, Doubles, Triples, Squads) and every
-threat, life and attack calculation uses that capacity. Every fact keeps the time it was last seen; a player out of
-view keeps the last gear and position seen with their age. Facts are never invented: lines that don't match the known
-formats are ignored, and an unknown value shows `?`. The player inventory is the one labelled estimate: it compares
-what the player received (purchases and pickups, with standard block pack sizes as a guess when chat gives no count)
-with what they used (worn armour and equipped swords outside the carried inventory, lower gear tiers replaced by a
-better tier, permanent tools, and loose items lost on a death). Held stacks are not treated as consumed; the exact
-Held slots show what is in each hand right now. A final kill clears the carried guess.
+Collects what the client sees of a BedWars1058 match while the module is on: the sidebar team lines and next event, chat
+lines (bed breaks, kills, final kills, team outs, purchases, pickups, generator tiers, traps), tab-list names and team
+prefixes, every player in render (team, exact worn armour and held items in both hands, gear tiers, enchantments,
+health, position, facing), you, bed blocks found in loaded chunks with their defence layers, and diamond and emerald
+generator holograms with their block positions, tiers and countdowns. Purchases, pickups, kills, final kills, deaths,
+bed breaks and traps are counted per player, and every item seen in a player's hands or armour is kept with the time it
+was seen. Movement samples track walking, sprinting, sneaking, bridging speed and roam area; health samples and
+near-base time feed survival reads. Teams of 1, 2, 3 or 4 players are supported: the board reads the arena team size
+from the largest roster it has seen (Solo, Doubles, Triples, Squads) and every threat, life and attack calculation uses
+that capacity. Every fact keeps the time it was last seen; a player out of view keeps the last gear and position seen
+with their age. Facts are never invented: lines that don't match the known formats are ignored, and an unknown value
+shows `?`. The player inventory is the one labelled estimate: it compares what the player received (purchases and
+pickups, with standard block pack sizes as a guess when chat gives no count) with what they used (worn armour and
+equipped swords outside the carried inventory, lower gear tiers replaced by a better tier, permanent tools, and swords,
+bows and loose items lost on a death). Held stacks are not treated as consumed; the exact Held slots show what is in
+each hand right now. A final kill clears the carried guess. After any other death the gear reading (and with it threat
+and advice) keeps only what BedWars surely gives back: armour, enchantments and shears. A sword, pickaxe, axe or fire
+charge counts again once the player is seen with it. A team upgrade is listed once, at its highest level.
 
 **How to open the sheet:** turn **Bedwars Intel** on in the module list, then press **I** in game (closed, with no
 other screen open). The key is "Open Bedwars sheet": change it in the Dashboard under Client → Keybinds, or in
@@ -1546,12 +1548,15 @@ Deflect or Anti Void needs the camera. It needs the module on, because the modul
 module off, pressing the key shows a short message saying so.
 
 **Close to BedWars1058.** The parser takes the small differences other setups use: any letter case, optional
-`BED DESTRUCTION >` / `TEAM ELIMINATED >` prefixes, "broken" or "destroyed", "shot"/"shoot", "slain", "fireballed",
+`BED DESTRUCTION >` / `TEAM ELIMINATED >` prefixes, any wording for a broken bed ("Red Bed was ... by Steve"; the
+defaults are "deep fried" and "iced"), "shot"/"shoot", "slain", "fireballed", "disconnected while fighting with",
 "triggered" or "set off", traps with or without a team, "bought" or "purchased", tiers as a number or Roman numeral,
 tier 4 events, other check and cross marks, "(You)" in any case, holograms on one line ("Emerald III") and
 "Spawning in 5s", and the bed colour aliases in both directions (light blue/aqua/cyan, lime/green, silver/grey/gray).
 A player's team is found from any word of the tab prefix, and beds are matched to teams by colour with the same aliases.
-A server with another language or very different texts still shows nothing from those lines rather than a guess.
+A server with another language or very different texts still shows nothing from those lines rather than a guess. What
+players type is not taken for an event: a death or purchase counts only for a name in the tab list, and a team is out
+only if the sidebar has it. On a server that writes a rank in front of names in its death lines, those are ignored.
 
 Press **I** (**Open Bedwars sheet**, rebindable) while the module is on to open the live board, which fills the
 whole window and redraws every frame. It closes on the same key and on Escape; Escape first closes any open
@@ -1615,28 +1620,31 @@ fireball on course to hit you or to burst close enough to push you, or **Anti Vo
 - **Live feed.** Under the map, the newest events come first with their age: bed breaks, kills, final kills, team
   outs, purchases, pickups, generator upgrades and traps.
 
-- **Settings.** **Scan radius** (128 blocks), **Defence depth** (4 layers), **Forget after** (0 = never, minutes).
-- **State.** The unit tests cover the text parsing and its variants, the model, team colours, gear and defence and
-  the full defence report, item catalog, the inventory guess, skill estimates and the full habit list, team review and
-  attack advice, early threat from tab-list rosters, 1 to 4 player team sizes, threat and suggestions, map fitting and
-  zoom, event wording and the close rules. The board layout, map zoom and fit, roster clicks, dossier, team review
-  and hover card were checked in a development client with sample data earlier; the inventory guess, early threat
-  readout, full-screen player view, bed defence overlay and smooth shape/line rendering are pending a visual check.
-  The collector and board have not yet been checked in a real BedWars1058 match on the test rig.
+- **Settings.** **Scan radius** (128 blocks), **Defence depth** (4 layers), **Forget after** (0 = never, minutes;
+  final kills are kept until the match ends).
+- **State.** The unit tests cover the text parsing with BedWars1058's own default lines and its variants, the model,
+  team colours, gear and defence and the full defence report, item catalog, the inventory guess, skill estimates and the
+  full habit list, team review and attack advice, early threat from tab-list rosters, 1 to 4 player team sizes, threat
+  and suggestions, map fitting and zoom, event wording and the close rules. The board layout, map zoom and fit, roster
+  clicks, dossier, team review and hover card were checked in a development client with sample data earlier; the
+  inventory guess, early threat readout, full-screen player view, bed defence overlay and smooth shape/line rendering
+  are pending a visual check. The collector and board have not yet been checked in a real BedWars1058 match on the test
+  rig.
 
 ## Bed ESP
 
-Shows beds through walls. The module scans the loaded chunks around you (one slice per tick, within a small time
-budget) for bed blocks and keeps them as long as they exist: a broken bed leaves the list at once. Each bed gets a
-box or corner brackets in its team colour (red bed = red, light blue = light blue, and so on), an optional tracer from
-your crosshair, and a label with the bed colour, the distance, and — when Bedwars Intel is on and knows the team —
-how many of the measured defence layers have blocks in them. **Enemy beds only** hides your own team's bed (box and
-label) when Bedwars Intel knows your team.
+Shows beds through walls. The module scans the loaded chunks around you (one slice per tick, within a small time budget)
+for bed blocks and keeps them as long as they exist: a broken bed leaves the list at once. It starts looking as soon as
+it is switched on or the world changes, every second for the first five, then every five seconds. Each bed gets a box or
+corner brackets in its team colour (red bed = red, light blue = light blue, and so on), an optional tracer from your
+crosshair, and a label with the bed colour, the distance, and — when Bedwars Intel is on and knows the team — how many
+of the measured defence layers have blocks in them. **Enemy beds only** hides your own team's bed (box and label) when
+Bedwars Intel knows your team.
 
 - **Settings.** **Box** (Box, Corners, None), **Fill**, **Tracers**, **Line width**, **Labels**, **Range**
   (128 blocks), **Enemy beds only** (off).
-- **State.** The unit tests cover the box, colours, labels, aliases and visibility; the in-game check is still to be
-  run.
+- **State.** The unit tests cover the box, colours, labels, aliases, visibility and when it looks; the in-game check is
+  still to be run.
 
 ## Freecam
 

@@ -209,4 +209,23 @@ class PlayerInventoryTest {
         assertTrue(report.counts().isEmpty());
         assertFalse(report.resourceLine().contains("Emerald"));
     }
+
+    @Test
+    void aDeathTakesTheSwordAndLeavesTheArmour() {
+        IntelModel m = new IntelModel();
+        m.apply(line("&9B&f Blue: &a&l✓"), T0);
+        m.listed("Sam", "Blue", T0);
+        m.apply(new Event.Upgrade("Sam", "Diamond Sword"), T0 + 1000);
+        m.apply(new Event.Upgrade("Sam", "Bow"), T0 + 1000);
+        m.apply(new Event.Upgrade("Sam", "Diamond Armor"), T0 + 1000);
+        Seen worn = armorAnd("minecraft:diamond_sword", "");
+        m.seePlayer("Sam", "Blue", worn, GearReader.read(worn, null), new Vec3(0, 70, 0), 20f, T0 + 2000);
+        m.apply(new Event.Kill("Sam", "Alex", "killed", false), T0 + 3000);
+        PlayerInventory.Report report = PlayerInventory.of(m.player("Sam"), T0 + 4000);
+        assertTrue(find(report, "Gear", "Diamond Sword") == null, report.lines().toString());
+        assertTrue(find(report, "Gear", "Bow") == null, report.lines().toString());
+        assertTrue(report.lines().stream().noneMatch(l -> l.group().equals("Held")), report.lines().toString());
+        assertNotNull(find(report, "Gear", "Diamond Armor"), report.lines().toString());
+        assertNotNull(find(report, "Equipped", "Iron Leggings"), report.lines().toString());
+    }
 }

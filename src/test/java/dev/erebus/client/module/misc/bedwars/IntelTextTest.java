@@ -22,6 +22,8 @@ class IntelTextTest {
                 IntelText.event(new Event.Kill("Sam", "Alex", "knock", false)));
         assertEquals("Sam was killed by Red's BedBug",
                 IntelText.event(new Event.Kill("Sam", "Red's BedBug", "bedbug", false)));
+        assertEquals("Sam disconnected while fighting Alex · FINAL",
+                IntelText.event(new Event.Kill("Sam", "Alex", "disconnected", true)));
         assertEquals("Red team eliminated", IntelText.event(new Event.TeamOut("Red")));
         assertEquals("Sam bought Fire Charge", IntelText.event(new Event.Upgrade("Sam", "Fire Charge")));
         assertEquals("Sam collected 2 Emeralds", IntelText.event(new Event.Pickup("Sam", "2 Emeralds")));

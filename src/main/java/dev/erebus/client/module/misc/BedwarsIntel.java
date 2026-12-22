@@ -89,7 +89,7 @@ public final class BedwarsIntel extends Module {
         defenceDepth = add(new NumberSetting("Defence depth", "How many block layers around a bed are measured.",
                 4, 1, 8, 1).unit(" layers"));
         forgetAfter = add(new NumberSetting("Forget after", "Drop facts not seen for this many minutes; 0 never "
-                + "forgets.", 0, 0, 60, 1).unit(" min"));
+                + "forgets. Final kills are always kept.", 0, 0, 60, 1).unit(" min"));
         // the listener lives as long as the client; it only acts while the module is on
         ClientReceiveMessageEvents.GAME.register((message, overlay) -> {
             if (!overlay && isEnabled() && model != null) onChat(message.getString());
@@ -125,6 +125,7 @@ public final class BedwarsIntel extends Module {
     @Override
     protected void onDisable() {
         model = null;
+        level = null; // or the world left behind stays in memory for as long as the module is off
         scanQueue.clear();
         beds.clear();
         rescan.clear();
@@ -132,6 +133,7 @@ public final class BedwarsIntel extends Module {
 
     @Override
     public void onPreTick() {
+        if (mc.level == null) level = null;
         if (mc.player == null || mc.level == null || model == null) return;
         long now = System.currentTimeMillis();
         if (level != mc.level) { // a new world or server is a new match: nothing from the old one may show
@@ -159,7 +161,8 @@ public final class BedwarsIntel extends Module {
     private void onChat(String line) {
         Set<String> names = new LinkedHashSet<>();
         if (mc.getConnection() != null) {
-            for (PlayerInfo info : mc.getConnection().getListedOnlinePlayers()) {
+            // everyone, also those a tab list plugin keeps off the list: a line about a name not in here is ignored
+            for (PlayerInfo info : mc.getConnection().getOnlinePlayers()) {
                 names.add(info.getProfile().name());
             }
         }

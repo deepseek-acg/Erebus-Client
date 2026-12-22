@@ -219,10 +219,8 @@ class BedwarsTextsTest {
         // a killer nobody has heard of is kept as the server wrote it
         k = kill("&aSam &7was killed by &cStranger&7.");
         assertEquals("Stranger", k.killer());
-        // a victim nobody has heard of falls back to the first word
-        k = kill("&aStranger &7was knocked into the void by &cAlex&7.");
-        assertEquals("Stranger", k.victim());
-        assertEquals("Alex", k.killer());
+        // a victim nobody has heard of may be the start of what a player typed
+        assertNull(BedwarsTexts.chat("&aStranger &7was knocked into the void by &cAlex&7.", KNOWN));
     }
 
     @Test

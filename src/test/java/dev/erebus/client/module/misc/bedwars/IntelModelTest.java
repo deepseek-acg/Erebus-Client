@@ -206,4 +206,123 @@ class IntelModelTest {
         assertNull(m.team("Purple"));
         assertEquals(Set.of("Sharpened Swords"), red.upgrades.keySet());
     }
+
+    private static Seen holding(String main, String off, Map<String, Integer> sword) {
+        return new Seen("minecraft:leather_helmet", "minecraft:leather_chestplate", "minecraft:iron_leggings",
+                "minecraft:iron_boots", main, off, sword, Map.of("minecraft:protection", 2), true);
+    }
+
+    private static void see(IntelModel m, String name, Seen worn, long now) {
+        PlayerIntel old = m.player(name);
+        Gear before = old == null || old.gear == null ? null : old.gear.value();
+        m.seePlayer(name, "Red", worn, GearReader.read(worn, before), new Vec3(0, 64, 0), 20f, now);
+    }
+
+    @Test
+    void aDeathLeavesOnlyWhatBedWarsKeeps() {
+        IntelModel m = new IntelModel();
+        m.apply(line("&cR&f Red: &a&l✓"), 1000);
+        Map<String, Integer> sharp = Map.of("minecraft:sharpness", 1);
+        see(m, "Sam", holding("minecraft:diamond_sword", "minecraft:fire_charge", sharp), 1000);
+        see(m, "Sam", holding("minecraft:shears", "minecraft:tnt", Map.of()), 1500);
+        see(m, "Sam", holding("minecraft:diamond_pickaxe", "", Map.of()), 2000);
+        PlayerIntel sam = m.player("Sam");
+        assertEquals(3, sam.gear.value().sword());
+        assertEquals(Set.of("fire charge", "tnt"), sam.gear.value().specials());
+
+        m.apply(new Event.Kill("Sam", "Alex", "killed", false), 4000);
+        // a pickaxe comes back a tier lower: what they have now is not known
+        assertEquals(new Gear(2, 0, Set.of("shears"), Set.of(), 1, 2, false), sam.gear.value());
+        assertEquals(2000, sam.gear.seenAt(), "a death is no sighting");
+        assertEquals("", sam.worn.value().mainHand());
+        assertEquals("", sam.worn.value().offHand());
+        assertEquals("minecraft:iron_leggings", sam.worn.value().legs());
+
+        // back with the wooden sword: the old one does not return
+        see(m, "Sam", holding("minecraft:wooden_sword", "", sharp), 10_000);
+        assertEquals(0, sam.gear.value().sword());
+        assertEquals(Set.of(), sam.gear.value().specials());
+        assertEquals(PlayerIntel.Life.ALIVE, sam.life.value());
+    }
+
+    @Test
+    void theBodyStillStandingAfterTheDeathLineIsNoSighting() {
+        IntelModel m = new IntelModel();
+        m.apply(line("&cR&f Red: &a&l✓"), 1000);
+        Seen armed = holding("minecraft:diamond_sword", "", Map.of());
+        see(m, "Sam", armed, 1000);
+        m.apply(new Event.Kill("Sam", null, "died", false), 4000);
+        // the chat line is there before the entity's own packets are
+        see(m, "Sam", armed, 4050);
+        assertEquals(0, m.player("Sam").gear.value().sword());
+        assertEquals(PlayerIntel.Life.RESPAWNING, m.player("Sam").life.value());
+        see(m, "Sam", holding("minecraft:stone_sword", "", Map.of()), 9000);
+        assertEquals(1, m.player("Sam").gear.value().sword());
+    }
+
+    @Test
+    void aDisconnectInAFightCountsAsAKill() {
+        IntelModel m = new IntelModel();
+        m.apply(line("&cR&f Red: &a&l✓"), 1000);
+        m.listed("Sam", "Red", 1000);
+        m.apply(new Event.Kill("Sam", "Alex", "disconnected", false), 2000);
+        assertEquals(1, m.player("Alex").kills);
+        assertEquals(PlayerIntel.Life.DEAD, m.player("Sam").life.value(), "nobody respawns while offline");
+        m.apply(new Event.Kill("Sam", "Alex", "disconnected", true), 3000);
+        assertEquals(1, m.player("Alex").finals);
+        assertEquals(PlayerIntel.Life.FINAL, m.player("Sam").life.value());
+    }
+
+    @Test
+    void aFinalKillIsNeverForgotten() {
+        IntelModel m = new IntelModel();
+        m.apply(line("&cR&f Red: &a2"), 1000);
+        m.listed("Sam", "Red", 1000);
+        m.listed("Alex", "Red", 1000);
+        m.apply(new Event.Kill("Sam", "Alex", "killed", true), 2000);
+        m.listed("Sam", "Red", 400_000); // a spectator stays in the tab list
+        m.prune(300_000);
+        assertEquals(PlayerIntel.Life.FINAL, m.player("Sam").life.value());
+        // and one who left it is still out when they come back
+        m.prune(500_000);
+        m.listed("Sam", "Red", 600_000);
+        assertEquals(PlayerIntel.Life.FINAL, m.player("Sam").life.value());
+        assertTrue(m.team("Red").players.containsKey("Sam"));
+        assertNull(m.player("Alex"), "others are forgotten as before");
+    }
+
+    @Test
+    void anUpgradeIsOneEntryWhateverItsLevelAndSource() {
+        IntelModel m = new IntelModel();
+        m.apply(line("&cR&f Red: &a&l✓"), 1000);
+        m.listed("Sam", "Red", 1000);
+        m.seePlayer("Sam", "Red", new Gear(2, 1, Set.of(), Set.of(), 1, 1, false), new Vec3(0, 64, 0), 20f, 1500);
+        m.apply(new Event.Upgrade("Sam", "Sharpened Swords"), 2000);
+        m.apply(new Event.Upgrade("Sam", "Reinforced Armor I"), 2000);
+        m.apply(new Event.Upgrade("Sam", "Reinforced Armor II"), 3000);
+        m.seePlayer("Sam", "Red", new Gear(2, 1, Set.of(), Set.of(), 1, 2, false), new Vec3(0, 64, 0), 20f, 4000);
+        assertEquals(Set.of("Sharpened Swords", "Reinforced Armor II"), m.team("Red").upgrades.keySet());
+        assertEquals(4000, m.team("Red").upgrades.get("Reinforced Armor II").seenAt());
+        // a teammate still in the lower level does not take it back
+        m.seePlayer("Alex", "Red", new Gear(2, 1, Set.of(), Set.of(), 0, 1, false), new Vec3(0, 64, 0), 20f, 5000);
+        assertEquals(Set.of("Sharpened Swords", "Reinforced Armor II"), m.team("Red").upgrades.keySet());
+        // the forge has a name for each level, a trap is something else
+        for (String name : new String[]{"Iron Forge", "Golden Forge", "Emerald Forge", "Molten Forge",
+                "Maniac Miner I", "Maniac Miner II", "Alarm Trap", "Miner Fatigue Trap"}) {
+            m.apply(new Event.Upgrade("Sam", name), 6000);
+        }
+        assertEquals(Set.of("Sharpened Swords", "Reinforced Armor II", "Molten Forge", "Maniac Miner II",
+                "Alarm Trap", "Miner Fatigue Trap"), m.team("Red").upgrades.keySet());
+    }
+
+    @Test
+    void onlyTeamsOfTheSidebarGoOut() {
+        IntelModel m = new IntelModel();
+        m.apply(line("&cR&f Red: &a&l✓"), 1000);
+        m.apply(new Event.TeamOut("Steve: red"), 2000);
+        assertEquals(1, m.teams().size());
+        assertTrue(m.recent(5).isEmpty());
+        m.apply(new Event.TeamOut("RED"), 3000);
+        assertEquals(Status.OUT, m.team("Red").bed.value());
+    }
 }

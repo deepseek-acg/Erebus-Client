@@ -44,7 +44,6 @@ import net.minecraft.gizmos.Gizmos;
  * block-change event. With "Enemy beds only" your own team's bed is hidden when Bedwars Intel knows your team.
  */
 public final class BedESP extends Module {
-    private static final int RESCAN_EVERY = 100;
     private static final long SCAN_BUDGET_NANOS = 1_000_000;
 
     private final ModeSetting box;
@@ -63,6 +62,7 @@ public final class BedESP extends Module {
     private final Deque<Long> queue = new ArrayDeque<>();
     /** Feet seen in the running scan pass: after a pass, beds not in here are gone or unloaded. */
     private final Set<BlockPos> seen = new HashSet<>();
+    /** Ticks in this world since the module came on. */
     private int ticks;
     private net.minecraft.client.multiplayer.ClientLevel level;
 
@@ -97,18 +97,22 @@ public final class BedESP extends Module {
     protected void onDisable() {
         beds.clear();
         queue.clear();
+        ticks = 0;
+        level = null; // or the world left behind stays in memory for as long as the module is off
     }
 
     @Override
     public void onPreTick() {
+        if (mc.level == null) level = null;
         if (mc.player == null || mc.level == null) return;
         if (level != mc.level) {
             level = mc.level;
             beds.clear();
             queue.clear();
+            ticks = 0;
         }
         ticks++;
-        if ((ticks == 1 || ticks % RESCAN_EVERY == 0) && queue.isEmpty()) startScan();
+        if (BedEspRules.scanDue(ticks) && queue.isEmpty()) startScan();
         process();
     }
 

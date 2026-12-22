@@ -86,4 +86,13 @@ public final class BedEspRules {
         if (distSq > range * range) return false;
         return !enemyOnly || !own;
     }
+
+    /**
+     * Whether to look through the chunks on this tick, counted from 1 since the module came on or the world changed:
+     * at once and then every second for the first five, as a new world's chunks are still coming in, after that every
+     * five seconds.
+     */
+    public static boolean scanDue(int ticks) {
+        return ticks % (ticks <= 100 ? 20 : 100) == 1;
+    }
 }
