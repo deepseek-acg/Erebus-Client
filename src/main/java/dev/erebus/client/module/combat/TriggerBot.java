@@ -123,7 +123,7 @@ public final class TriggerBot extends Module {
 
     @Override
     public String modernOnly() {
-        return "Left Clicker does this on the 1.8 side, with Click while set to Aiming at them.";
+        return "Auto Clicker does this on the 1.8 side, with Click while set to Aiming at them.";
     }
 
     @Override
@@ -213,7 +213,7 @@ public final class TriggerBot extends Module {
         if (mc.player.isSpectator() || mc.player.isDeadOrDying() || mc.player.isHandsBusy()) return idle(null);
         if (Freecam.active() != null) return idle("freecam"); // attack clicks are blocked while the camera is out
         // a turn that is still moving the view: the click would go where the crosshair was a frame ago. A turn that has
-        // arrived only holds the view (Aim Lock), so Trigger Bot may click on it.
+        // arrived only holds the view, so Trigger Bot may click on it.
         if (MouseSim.active() && !MouseSim.settled()) return idle("camera busy");
         if (InputLock.heldByOther(this)) return idle(InputLock.holderName() + " has the hands");
         // the game throws attack clicks away while an item is in use, and for a while after a swing at nothing while
@@ -320,38 +320,20 @@ public final class TriggerBot extends Module {
     }
 
     /**
-     * Whether the open side's target filters skip this opponent right now (no distance, no walls): Aim Lock uses the
-     * same rules, so the two never disagree on who is a target.
+     * Whether the open side's target filters skip this opponent right now (no distance, no walls), for the
+     * modules that share its idea of who is a target.
      */
     public static boolean filtered(LivingEntity le) {
         TargetFilter rules = TargetFilter.current();
         return rules != null && mc.player != null && rules.skips(le);
     }
 
-    /** Whether Target mobs is on, so Aim Lock aims at the same kinds of opponents the module clicks. */
-    public static boolean targetsMobs() {
-        TargetFilter rules = TargetFilter.current();
-        return rules != null && rules.mobs.get();
-    }
-
-    /** The opponent Trigger Bot, or Left Clicker on the legacy side, is clicking at right now (its live target), or null. */
+    /** The opponent Trigger Bot, or Auto Clicker on the legacy side, is clicking at right now (its live target), or null. */
     public static LivingEntity aimTarget() {
         TriggerBot bot = instance;
         if (LegacyMode.active()) return LegacyClicker.aimTarget();
         LivingEntity t = bot == null ? null : bot.shots.target();
         return bot != null && bot.isEnabled() && t != null && t.isAlive() ? t : null;
-    }
-
-    /**
-     * Whether this opponent is inside the module's Distance range right now (in reach on the legacy side), so a click
-     * could land on them.
-     */
-    public static boolean clickable(LivingEntity le) {
-        TriggerBot bot = instance;
-        if (bot == null || mc.player == null) return false;
-        double d = reachTo(le);
-        if (LegacyMode.active()) return d <= mc.player.entityInteractionRange(); // it clicks anywhere in reach
-        return d >= bot.distance.low() && d <= bot.distance.high();
     }
 
     /** From your eyes to the nearest point of their hitbox: how the game measures attack reach. */
@@ -364,7 +346,7 @@ public final class TriggerBot extends Module {
         if (!(le instanceof Player) && !(targets.mobs.get() && le instanceof Enemy)) return false;
         double dist = reachTo(le);
         if (dist < lo || dist > hi) return false;
-        return !filtered(le); // the same skips Aim Lock uses, so the two never disagree on who is a target
+        return !filtered(le); // the same skips the other modules ask about
     }
 
     /** Whether the game's own crosshair is on them: what its attack step will use when the click goes out. */

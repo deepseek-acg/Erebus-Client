@@ -106,7 +106,7 @@ public final class AutoClicker extends Module {
 
     @Override
     public String modernOnly() {
-        return "Left Clicker does this on the 1.8 side.";
+        return "The 1.8 side has an Auto Clicker of its own.";
     }
 
     @Override

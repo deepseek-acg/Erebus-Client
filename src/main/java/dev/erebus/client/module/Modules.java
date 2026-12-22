@@ -61,17 +61,17 @@ public final class Modules {
         modules.register(new dev.erebus.client.module.combat.KnockbackDelay()); // holds the knockback your hits deal; no hands
         modules.register(new dev.erebus.client.module.combat.Blink()); // chokes outgoing (and optionally incoming) packets; no hands
         modules.register(new dev.erebus.client.module.combat.TriggerBot());
-        modules.register(new dev.erebus.client.module.combat.AimLock()); // after Trigger Bot: its click check sees the aim that landed, then this turns onto where they moved
         modules.register(new dev.erebus.client.module.combat.WTap());
         modules.register(new dev.erebus.client.module.combat.JumpReset());
         modules.register(new dev.erebus.client.module.combat.WindJump()); // after Jump Reset: both tap the jump key, this one for a wind charge
         modules.register(new dev.erebus.client.module.combat.AutoClicker()); // after Trigger Bot, so its pause reads this tick's target
-        modules.register(new dev.erebus.client.module.combat.SwordBlock()); // before Left Clicker: it lowers the sword the tick before its hit
+        modules.register(new dev.erebus.client.module.combat.SwordBlock()); // before the 1.8 Auto Clicker: it lowers the sword the tick before its hit
         modules.register(new dev.erebus.client.module.combat.LegacyClicker()); // after Auto Block and Auto Rod: it sees whether the hands and the sword are free
-        modules.register(new dev.erebus.client.module.combat.LegacyCombo()); // after Left Clicker: its tap yields to a sword that is up
-        modules.register(new dev.erebus.client.module.combat.LegacyKnockback());
+        modules.register(new dev.erebus.client.module.combat.LegacyCombo()); // after the 1.8 Auto Clicker: its tap yields to a sword that is up
+        modules.register(new dev.erebus.client.module.combat.Velocity()); // after Jump Reset: the jump is that module's while it is on
         modules.register(new dev.erebus.client.module.combat.SpearSwap()); // after the click modules: it sees every attack click queued this tick
         modules.register(new dev.erebus.client.module.misc.BedwarsIntel()); // reads scoreboard, chat and world only
+        modules.register(new dev.erebus.client.module.player.FastPlace()); // after everything that takes the hands, before Auto Mend, whose own throwing pace wins
         modules.register(new dev.erebus.client.module.player.XpOptimizer());
         modules.register(new dev.erebus.client.module.movement.AutoSprint());
         modules.register(new dev.erebus.client.module.movement.ElytraFly()); // after the click modules: while it flies it holds the camera

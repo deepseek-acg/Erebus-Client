@@ -72,6 +72,10 @@ public final class JumpReset extends Module {
         m.dueIn = Jitter.ticks(lo + (hi > lo ? ThreadLocalRandom.current().nextInt(hi - lo + 1) : 0));
     }
 
+    static boolean on() {
+        return instance != null && instance.isEnabled();
+    }
+
     @Override
     public String modernOnly() {
         return "Velocity does this on the 1.8 side.";

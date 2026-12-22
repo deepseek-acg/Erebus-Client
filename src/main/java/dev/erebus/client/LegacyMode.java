@@ -25,14 +25,14 @@ import java.util.List;
  * client's.
  *
  * <p>Fighting there has its own modules, built around the ten ticks after a hit in which an equal one does nothing:
- * Left Clicker, Auto Block, Sprint Reset, Velocity, Auto Rod and Auto Heal (see {@link
+ * Auto Clicker, Auto Block, Sprint Reset, Velocity, Auto Rod and Auto Heal (see {@link
  * dev.erebus.client.module.combat.LegacyModule}). They exist only on this side, and the modules they stand in for only
  * on the modern one: Auto Clicker, Trigger Bot, Hit Select, W Tap and Jump Reset. Auto Pot is on both, and keeps
  * potting under pressure here.
  *
  * <p>Only combat is different on the legacy side. Modules that need something a 1.8 server doesn't have are kept off
  * and out of its list as well (see {@link Module#modernOnly()}): Shield Breaker, Auto Stun Slam, Crystal Aura,
- * Anti Crystal, Pearl Catch, Auto Hit Crystal, Anchor Aura, Safe Anchor, Auto Totem, Auto Double Hand, Auto Shield,
+ * Anti Crystal, Pearl Catch, Auto Hit Crystal, Anchor Aura, Safe Anchor, Auto Totem, Anti D-Tap, Auto Shield,
  * Auto Mace, Wind Jump, Lunge Swap and Spear Swap. Whatever of the other side was on is remembered, and will
  * switch back on when that side is opened again; a saved config that has it on keeps it on for that too.
  * Movement, render, player, world and basefinding modules are the same modules on both sides and are never touched.

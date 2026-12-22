@@ -91,7 +91,7 @@ public final class ClientPage extends Page {
 
         py = SettingsBuilder.section(pane, "Interface", px, py, pw);
         py = SettingsBuilder.build(pane, Erebus.client().interfaceSettings(), px, py, pw, DashboardScreen.W, DashboardScreen.H, screen::rebuild);
-        py = screen.paragraph(pane, px, py + 2, pw, "Menu scale applies the next time you open the menu.");
+        py = screen.paragraph(pane, px, py + 2, pw, "Menu style and Menu scale apply the next time you open the menu.");
 
         py = SettingsBuilder.section(pane, "Messages", px, py, pw);
         py = SettingsBuilder.build(pane, Erebus.client().messageSettings(), px, py, pw, DashboardScreen.W, DashboardScreen.H, screen::rebuild);

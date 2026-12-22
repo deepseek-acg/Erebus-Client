@@ -45,12 +45,24 @@ unbound modules on or off. They also stay out of the game's debug shortcuts whil
 (F3 by default): F3+B, F3+G and F3+F6 do only the game's debug action. While binding, an unknown key or a game debug
 key keeps the button listening; press Escape to cancel.
 
-### Dashboard
+### Menu
+
+The menu comes in two styles, picked with **Menu style** on the Client page or with the button at the top right of either:
+the dashboard window, and the [dropdown menu](#dropdown-menu).
+
 
 - **Module categories** (Combat, Movement, Render, Player, World, Basefinding, Misc) list modules on the left
   and the selected module's settings on the right. Settings render automatically from the module's
   setting definitions: switches, sliders, two-ended range sliders (one slider for every Min/Max pair
   of the same value), mode pickers, color pickers, text fields and keybinds.
+- **Finding a module.** Every module has a symbol of its own, also in the dropdown menu. Combat is split into groups with a
+  header each: Aim & clicks, Knockback & combos, Crystals & anchors, Mace, axe & spear, Defense, Healing & throwables, and
+  Packets once those are unlocked. The strip above a long list shows only one group, or only what is on; press the button
+  again for everything.
+- **Favorites.** Point at a module and click its star to keep it on the **Favorites** page, at the top of the sidebar.
+- **Search** puts the best match first and knows initials: "ca" finds Crystal Aura. Groups, old names and descriptions
+  count too.
+- **Compact module list** (Client page) uses slimmer rows, so about twice as many modules fit.
 - **HUD** turns elements on and off, applies layout presets (PvP, Travel, Base, All), edits each
   element's settings and opens the HUD editor.
 - **Theme** starts from a preset (Void, Abyss, Ember, Mono). You can then change every color with an
@@ -70,6 +82,17 @@ key keeps the button listening; press Escape to cancel.
   or the whole message. The sidebar shows how many came in since you last looked.
 - **Client** has the menu scale, menu keybind and general preferences, the Teams and World tags settings, the
   camera style, **Timing jitter** and **Also in chat**.
+
+#### Dropdown menu
+
+A panel for each category over the whole screen, plus one for your favorites and one with the Client pages.
+
+- **Left click** turns a module on or off, **right click** opens its settings under it, **middle click** makes it a
+  favorite. Combat's groups fold when you click their name.
+- **Drag** a panel by its title, and right click the title to fold it. Both are remembered. The grid button at the top
+  puts every panel back in place, and shows once you moved one.
+- Type anywhere to search. The other buttons at the top switch sides, open the map and go to the window.
+- The Client panel opens that page in the window; closing it brings you back.
 - **Legacy mode** (the button under Client in the sidebar) opens the client's 1.8 side: a square, hard-framed
   dashboard with its own look, and only the combat modules a 1.8 server can use. A short cinematic squeezes the window
   shut behind letterbox bars, cuts to a title card and opens on the other side; the same button, now **Modern mode**,
@@ -263,7 +286,7 @@ set: turning them on is using them.
 
   | Set | Modules |
   | --- | --- |
-  | Crystal | Crystal Aura, Anti Crystal, Auto Hit Crystal, Anchor Aura, Auto Totem, Auto Double Hand |
+  | Crystal | Crystal Aura, Anti Crystal, Auto Hit Crystal, Anchor Aura, Auto Totem, Anti D-Tap |
   | Sword | Auto P-Crit and the melee five: Trigger Bot, Aim Assist, W Tap, Jump Reset, Hit Select |
   | Axe | Shield Breaker and the melee five |
   | UHC | Shield Breaker, Auto P-Crit and the melee five |
@@ -271,7 +294,7 @@ set: turning them on is using them.
   | Neth Pot | Auto Pot, Auto Totem and the melee five |
   | SMP | Shield Breaker, Auto Shield, Auto Totem, Auto Pot and the melee five |
   | Mace | Auto Mace, Auto Stun Slam, Shield Breaker, Auto Shield, Wind Jump, Auto Totem, Aim Assist, Hit Select, Jump Reset |
-  | 1.8 | Left Clicker, Sprint Reset, Auto Block, Velocity, Auto Rod, Auto Heal, Aim Assist (for the 1.8 side; no kit picks it by itself) |
+  | 1.8 | Auto Clicker, Sprint Reset, Auto Block, Velocity, Auto Rod, Auto Heal, Aim Assist (for the 1.8 side; no kit picks it by itself) |
 - **Your own sets.** **New set from modules on** starts one with the modules on right now (and the kit items those
   modules use); **New empty set** starts blank. Name a set in its **Name** field (up to 32 characters, each name
   used once), pick its modules with the switches under Modules, and **Duplicate** one to make a variant.
@@ -392,7 +415,7 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
   runs or add wobble.
 - **What it changes:** every module's turn through the mouse now takes that shape. The top of the turn speed range you
   set for the module is never exceeded and the main exponential speed profile is unchanged apart from the hand layer
-  below, which every turn gets; the style shapes the path between the two ends, so Aim Lock still turns no faster
+  below, which every turn gets; the style shapes the path between the two ends, so a module still turns no faster
   than you set it. What changes is the flick's easing, the bend's strength and where it turns hardest (starts and ends
   straight; the recorded strength is capped and its point is kept between 25% and 36%, with later recorded peaks using
   36%), whether it overshoots, and how fast the return from an overshoot runs when you correct faster than the
@@ -471,9 +494,10 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 | Anti Void | Movement | Pearls you back to safety when you're falling into the void and Block Clutch can't save you. |
 | Scaffold | Movement | Ninja bridges for you while you walk backwards. It sneaks at the edge and places the blocks without slowing you down. |
 | Block Clutch | Movement | Saves you by placing blocks under you when you get knocked off a bridge or jump into the void. |
+| Fast Place | Player | Places blocks faster while you hold right click, either with no delay at all or by clicking at a speed you set. |
 | Auto Mend | Player | Throws XP bottles to repair your gear, and can stop before it wastes any. |
 | Auto Totem | Combat | Keeps a totem in your offhand. Smart mode only swaps one in when your offhand is empty or you're in danger. |
-| Auto Double Hand | Combat | Switches to a totem in your hotbar when a crystal is about to hurt you, which helps you survive double taps. Restocks the slot when it's safe. |
+| Anti D-Tap | Combat | Switches to a totem in your hotbar when a crystal is about to hurt you, which helps you survive double taps. Restocks the slot when it's safe. |
 | Auto Pot | Combat | Throws splash potions at your feet to heal you and keep your buffs up. Can also refill your hotbar from your inventory. |
 | CPvP Tweaks | Combat | Extra helpers for crystal PvP. Auto Regear drops a regear shulker when you're low on supplies, and Turtle Master throws a Turtle Master potion when you're low on totems. |
 | Safe Anchor | Combat | Places, charges, shields and blows up a respawn anchor with a single key press. Hold the key to spam anchors without a shield, but be careful, as those can kill you. |
@@ -481,7 +505,6 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 | Anti Crystal | Combat | Protects you from enemy crystals by placing obsidian in the way, or by raising your shield when blocks aren't enough. |
 | Anti Fireball | Combat | Hits fireballs back at whoever threw them before they reach you. |
 | Aim Assist | Combat | Helps you aim at nearby opponents without taking over your mouse. |
-| Aim Lock | Combat | Locks onto the opponent closest to your crosshair, but never through walls. Made to be used with Trigger Bot, or with Left Clicker on the 1.8 side. |
 | Auto Pearl | Combat | Pearls to the best spot near your opponent and hits them as you land. Won't throw if the landing isn't safe or if you're better off staying where you are. |
 | Pearl Catch | Combat | Throws a pearl straight up and hits it with a wind charge, so you teleport up almost instantly. Won't throw if there's no catch to make. |
 | Auto Hit Crystal | Combat | Hits your opponent after you pearl to them, then follows up with a hit crystal. Works even with Crystal Aura off. |
@@ -507,17 +530,18 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 | Blink | Combat | Hidden until unlocked with the owner's passphrase (see [Unlocking](#backtrack)). Holds back your packets while it's on, so you stand still for everyone else and then teleport to where you really are. |
 | Silent Aura | Combat | Attacks opponents all around you without moving your screen. Think of it as Aim Assist, Trigger Bot and Auto Clicker in one. |
 | Auto Clicker | Combat | Clicks for you while you hold left click. |
-| Left Clicker | Combat | 1.8 side. Clicks for you in 1.8 fights, with every hit timed for the moment your opponent can be hurt again. Works best together with Sprint Reset. |
+| Auto Clicker (1.8) | Combat | 1.8 side, where it is listed as plain Auto Clicker. Clicks for you in 1.8 fights, with every hit timed for the moment your opponent can be hurt again. Works best together with Sprint Reset. |
 | Sprint Reset | Combat | 1.8 side. Resets your sprint after your hits by tapping W, S or sneak, so you deal more knockback and keep your opponent at the edge of your reach. |
 | Auto Block | Combat | 1.8 side. Blocks with your sword between your hits. Only works on servers that allow sword blocking, and slows you down while you block. |
-| Velocity | Combat | 1.8 side. Reduces the knockback you take by jumping as you get hit. Works while you sprint at your opponent, and only presses jump, so your packets aren't touched. |
+| Velocity | Combat | Reduces the knockback you take when you get hit, by jumping as the hit lands. A second mode that takes it off the knockback itself is hidden until unlocked with the owner's passphrase (see [Unlocking](#backtrack)). |
 | Auto Rod | Combat | 1.8 side. Throws a rod, snowball or egg at opponents just out of reach to start or extend a combo, then goes back to your sword. You still have to aim. |
 | Auto Heal | Combat | 1.8 side. Heals you with golden heads, golden apples and potions when there's a gap in the fight. Attacking or switching slots cancels it. |
 | Anchor Aura | Combat | Places, charges and blows up respawn anchors on nearby opponents while shielding you from the blast. |
 
-Some modules were renamed in 0.9.66: Auto Clutch is Auto MLG, Auto Bridge is Scaffold, Stash ESP is Storage ESP, Anti
-D-Tap is Auto Double Hand, Attribute Swap is Lunge Swap and Fireball Deflect is Anti Fireball. Saved settings, keybinds,
-module sets, macros and shared settings follow, and the old names still work in the search box and the terminal.
+Some modules were renamed in 0.9.66: Auto Clutch is Auto MLG, Auto Bridge is Scaffold, Stash ESP is Storage ESP,
+Attribute Swap is Lunge Swap and Fireball Deflect is Anti Fireball. Anti D-Tap was called Auto Double Hand in that
+version. Saved settings, keybinds, module sets, macros and shared settings follow, and the old names still work in the
+search box and the terminal.
 
 Map, Storage ESP, Player Blocks, Old Chunks and Logout Spots are ported from Nyx and adapted to
 1.21.11. Compared with Nyx: the minimap is a HUD element you can place anywhere, there are personal
@@ -541,7 +565,7 @@ standard deviation. The noise is cut off at 2.5 standard deviations, so a time n
   same-tick actions such as Crystal Aura's double pop intact, and a delay of one tick or more never drops to 0.
 - **Millisecond times** (reaction ranges, pauses, Auto Clicker and Auto Mend gaps, W Tap's tap): the noise is added
   to the time drawn, under each module's own jitter where it has one.
-- **Inventory input** (Auto Totem, Auto Double Hand, Auto Pot and CPvP Tweaks): a key press or cursor move in an open
+- **Inventory input** (Auto Totem, Anti D-Tap, Auto Pot and CPvP Tweaks): a key press or cursor move in an open
   inventory reaches the server the moment it happens rather than at a tick. Here it is held back by a small Gaussian
   amount, at most 40 ms, and sent from the next frame that reaches that moment, so it lands between ticks. A tick's
   input always goes out in order and before the next tick. Closing the inventory first sends whatever is still waiting.
@@ -568,7 +592,7 @@ test. The HUD's module list is rebuilt once a tick instead of every frame.
 ## Combat modules and simulated input
 
 Safe Anchor, Anchor Aura, Crystal Aura, Anti Crystal, Auto Pearl, Pearl Catch, Auto Hit Crystal, Auto Pot, CPvP Tweaks,
-Auto Double Hand, Aim Assist, Aim Lock, Trigger Bot, Auto P-Crit, Auto Mace, Auto Stun Slam, Auto Shield, Lunge Swap,
+Anti D-Tap, Aim Assist, Trigger Bot, Auto P-Crit, Auto Mace, Auto Stun Slam, Auto Shield, Lunge Swap,
 Spear Swap, Wind Jump, W Tap, Auto Clicker, Hit Select, Block Hit, Hit Flick, Silent Aura, Auto Sprint, Auto MLG, Block
 Clutch and Scaffold never build interactions or packets themselves. Almost everything they do is simulated input that
 the game then handles exactly like a player's:
@@ -628,13 +652,12 @@ default; the game and the server both use the rotation of the tick the click is 
 right-click does something else (containers, doors, crafting stations, berry bushes, cake, beds...)
 are never used as a support to place against.
 
-Aim Assist and Aim Lock never click at all, and Trigger Bot, Auto P-Crit and Auto Clicker never turn the camera:
+Aim Assist never clicks at all, and Trigger Bot, Auto P-Crit and Auto Clicker never turn the camera:
 every tick Trigger Bot asks the game for that same raycast on the view it already has
 (`LocalPlayer.raycastHitResult`, what the attack step will see when the click lands) and only presses attack; Auto P
-Crit asks the game's crosshair (`input/Crosshair`) whether a player is under it. Aim Lock only turns the view, so
-Trigger Bot stands down while its turn is still moving the crosshair, and clicks once it has landed. Trigger Bot never
-picks a block face; waiting for a turn to land is the one camera settle a combat click makes, because a click made
-mid-turn would go where the crosshair was a frame ago.
+Crit asks the game's crosshair (`input/Crosshair`) whether a player is under it. Trigger Bot never
+picks a block face. While another module's turn is still moving the crosshair it stands down and clicks once the turn has
+landed, because a click made mid-turn would go where the crosshair was a frame ago.
 
 Both share one sequence (`module/combat/AnchorSequence`): place, charge, shield, detonate, check it
 went off. Every part of it can be tuned:
@@ -655,7 +678,7 @@ Safe Anchor adds using an anchor you're looking at, and two ways to use a held k
   never moves your camera then: each click goes out as soon as your own crosshair is on the spot
   (**Settle time** isn't waited for), the next anchor goes where you look at that moment, and there is no
   look back. A turn another module had running stops, and Crystal Aura and Anchor Aura stay out of the way
-  until you let go. Between two anchors (**Repeat delay**) another module that aims, such as Aim Lock, Auto
+  until you let go. Between two anchors (**Repeat delay**) another module that aims, such as Auto
   Shield, Crystal Guard or Silent Aura, may still turn the camera if it is on.
   A crystal Crystal Aura still had in progress is broken first if your crosshair is on it. One it can't
   break (Weakness), or anyone else's, is in the way until it's gone or you look elsewhere. Look away from an anchor before it has gone
@@ -712,9 +735,7 @@ glowstone in your hotbar", "no good spot"...).
 The three share the camera, hotbar and keys through one lock (`input/InputLock`): only one of them
 clicks at a time, the automatic ones wait for each other, and pressing Safe Anchor's key takes
 over from whatever is running. Trigger Bot, Auto P-Crit and Auto Clicker only click while that lock is free, and
-Auto Clicker stands down while Trigger Bot has a target (with its Pause for Trigger Bot on). Aim Lock only turns
-the camera through the same simulated mouse movement and steps aside while another module has the hands; Trigger
-Bot waits while its turn is still moving. Block Hit takes the lock only while its 1.21 shield is up, so click modules
+Auto Clicker stands down while Trigger Bot has a target (with its Pause for Trigger Bot on). Block Hit takes the lock only while its 1.21 shield is up, so click modules
 wait for it to come down; Silent Aura claims the lock only for the tick it queues a click, and keeps aiming through a
 Block Hit shield; Hit Flick takes the lock for its flick and click and hands Silent Aura back afterwards. W Tap doesn't need the lock: it only lifts and presses the forward key
 and holds the sprint key after the tap.
@@ -817,7 +838,7 @@ placed is left where it stands.
 **Wait for your hit** turns it off for players who would rather it kept working while they hold a weapon.
 
 **Sharing the hands.** When another module takes the controls for a moment mid-fight (Auto Totem
-swapping a totem in, Auto Double Hand picking one, Auto Pot healing), it keeps its spot and its timing and
+swapping a totem in, Anti D-Tap picking one, Auto Pot healing), it keeps its spot and its timing and
 carries on when they let go, instead of starting the search over. Only a module that holds on for three
 seconds makes it give the spot up.
 
@@ -1958,10 +1979,10 @@ Keeps a totem in your offhand, as you would by hand (ported from Nyx's Smarter A
   inventory closes: press 3 and you're holding the sword in slot 3 when it's over.
 - **Pop alerts** say how many totems are left.
 
-## Auto Double Hand
+## Anti D-Tap
 
 A double pop (d-tap) is two crystals in a row: the first pops the totem in your offhand, the second comes
-the moment your hurt time is over, about 10 ticks later, and kills you before a refill gets there. Auto Double Hand
+the moment your hurt time is over, about 10 ticks later, and kills you before a refill gets there. Anti D-Tap
 keeps a second totem in a hotbar slot (**Totem slot**, 9) and picks it for that second crystal:
 
 - **The hand's totem pops first.** The game spends a totem in the main hand before the one in the offhand.
@@ -2170,30 +2191,6 @@ Clicks attack for you while your crosshair is on an opponent inside a distance r
   can reset the weapon's charge and start the game's 10-tick pause before someone enters range (its Preemptive stops
   that 0.3 s before they arrive, too short for a full charge). Turn one off when you want Trigger Bot's charged hit at
   the end of an approach.
-
-## Aim Lock
-
-Turns your view onto the opponent nearest your crosshair, so Trigger Bot's clicks don't wait for your mouse: the
-first hit of a fight and every hit of a combo land on a crosshair that is already on them.
-
-- **Why it exists.** Trigger Bot only clicks with the game's own crosshair on the opponent, and Aim Assist only
-  helps while you move the mouse. A first hit or a combo hit therefore depended on your own aim. Aim Lock turns
-  the view itself with simulated mouse movement (through your sensitivity, in whole mouse steps). Once the
-  camera has arrived it only holds the view, so Trigger Bot can click; when they move off it, it turns again,
-  and it lets go when nobody is left.
-- **Targets.** Trigger Bot's own filters as it has them set (Friends, teammate, invisible, bot and creative skips),
-  within **Range** (default 6 blocks, feet to feet, past Trigger Bot's Distance so the turn starts early) and the
-  **FOV** cone (default 60°), never through walls. It follows whoever Trigger Bot is clicking at; otherwise
-  someone it can click is preferred over one it can only pre-aim at, and a view already on someone clickable is
-  kept. **Target mobs** (off) adds hostile mobs, and also needs Trigger Bot's Target mobs. It keeps the current
-  target while it's valid.
-- **Aim.** **Turn speed** (25–900 °/s by default) is the fastest the path turns at the high end, easing down to
-  the low end so the last degrees don't crawl; the path bows slightly so it doesn't look mechanical. **Hold mouse** (on) ignores your own movement while it
-  turns, so a flick can't fight the lock; off, your movement is added to the turn. Either way the mouse is
-  yours once nobody is left.
-- **Activation.** **Only with Trigger Bot** (on) makes it Trigger Bot's aim, not a general lock; **Weapon
-  only** (on) requires a sword, axe, spear, mace or trident. It steps aside while another module is turning
-  the camera or has the hands. The module list shows the target and distance, or why it is idle.
 
 ## Auto P-Crit
 
@@ -3030,7 +3027,7 @@ it under where you're flying, before you're below it.
 - **With Auto MLG.** Auto MLG waits while Block Clutch is catching you. When the run can't be done (too far out,
   no time, no blocks), Block Clutch lets go and Auto MLG plans the fall with your water, wind charges or pearls. Over
   the void the hands are taken from anything but Auto Totem, Auto MLG and a pearl catch that is already throwing.
-- **With the other modules.** Auto Pot's low-health takeover, Crystal Guard's lethal takeover and Auto Double Hand's
+- **With the other modules.** Auto Pot's low-health takeover, Crystal Guard's lethal takeover and Anti D-Tap's
   lethal takeover leave an active catch alone, so none of them can stop it halfway through the fall. Auto Totem can
   still take the hands for a totem swap: Block Clutch waits a few ticks for the swap and goes on with the fall if it is
   still on. W Tap, Jump Reset, Wind Jump and Auto Mace leave the movement and jump keys to the catch and to the keys-up
@@ -3244,12 +3241,45 @@ Presses attack for you while you hold left click, at a click speed that doesn't 
   Freecam, while another module has the hands, and while you're eating or blocking, and picks up with a click the
   moment it can again (never sooner than one click at the high end of the range).
 
+## Velocity
+
+Takes less knockback from the hits you get, on both sides. **Mode** picks how:
+
+- **Jump reset** (default) jumps on the tick the knockback arrives, which takes off the most while you sprint at your
+  opponent. **Delay** waits a tick or more first, **Jump when you land** makes up for a hit that caught you in the air. It
+  only presses your jump key. With the Jump Reset module on as well, Jump Reset does the jumping.
+- **Packet** changes the knockback the server sends before your game applies it. **Horizontal** and **Vertical** are how
+  much of it you still take (0% each by default, where you keep moving as you were), **Only from hits** leaves launch
+  pads and the like alone, and **Explosions** does the same to crystals, anchors and TNT. A wind charge always pushes you
+  as usual. The server knows how far you should have moved, so an anticheat that checks velocity will notice. That is why
+  this mode is hidden with the packet modules: it can only be picked once they are unlocked (see
+  [Unlocking](#backtrack)), and a saved Packet mode plays as Jump reset until then.
+
+**Chance** is rolled once per hit in both modes. **Measured** in singleplayer: a hit that pushes you back 1.99 blocks
+does so by 0 at 0%, and by 1.00 at 50% Horizontal. Packet mode was not tried on a server with an anticheat.
+
+## Fast Place
+
+Holding right click uses an item every 4 ticks, 5 times a second. Fast Place speeds that up while your own finger is on
+the button:
+
+- **No delay** (default) uses it every tick, 20 times a second.
+- **Clicker** clicks for you instead, with Auto Clicker's **CPS**, **Jitter** and **Speed change**, and keeps the game's
+  own repeat from adding uses in between.
+
+**Blocks only** (on) leaves everything but blocks at the normal speed; off, snowballs, XP bottles and the rest go faster
+too (Auto Mend keeps throwing its bottles at its own speed). It stands down while another module uses your hands, and a
+respawn anchor under your crosshair is left alone, since a use too many blows it up. **Measured** in singleplayer over 4
+seconds: 21 blocks without it, 82 with No delay, 42 with Clicker at 8 to 12 CPS and 54 at 14 to 16. An anticheat that
+counts placements can notice No delay.
+
 ## The 1.8 side
 
 For servers that fight the 1.8 way: no attack cooldown, and half a second after each hit in which an equal hit does
-nothing. The dashboard's **Legacy mode** button opens this side. It has its own six combat modules, made for these rules:
+nothing. The dashboard's **Legacy mode** button opens this side. It has six combat modules, made for these rules:
 
-- **Left Clicker** takes the place of Auto Clicker, Trigger Bot and Hit Select. It clicks while you hold attack, or with
+- **Auto Clicker** (called **Auto Clicker (1.8)** in the terminal, module sets and saved settings) takes the place of the
+  modern Auto Clicker, Trigger Bot and Hit Select. It clicks while you hold attack, or with
   **Click while** on Aiming at them by itself. **Time the hit** (on) lands a click on the first tick your opponent can
   be hurt again, counted from your last click, so ping doesn't shift it. **Skip wasted clicks** (on) turns clicks they
   would ignore into arm swings, yours too, because such a click slows you down for nothing. Crits still go out, and
@@ -3260,8 +3290,8 @@ nothing. The dashboard's **Legacy mode** button opens this side. It has its own 
 - **Auto Block** blocks with a real right-click after your hit and lowers the sword a tick before the next one. It only
   works where the server lets swords block. Servers that put a shield in your offhand instead need **Always try**. You
   move slowly while blocking, so by default it only blocks when a player hit you in the last 1.5 seconds.
-- **Velocity** takes the place of Jump Reset. It jumps on the tick a hit's knockback arrives, and can jump as you land
-  if the hit caught you in the air.
+- **[Velocity](#velocity)** takes the place of Jump Reset. It jumps on the tick a hit's knockback arrives, and can jump as
+  you land if the hit caught you in the air. This one is on the modern side too.
 - **Auto Rod** throws a fishing rod, snowball or egg (**Items**) at someone just out of reach, then goes back to your
   sword. It never moves your camera: it throws only when the flight along your aim would hit, and only at someone who
   has moved steadily for a moment. **Throw key** throws right away wherever you look.
@@ -3273,25 +3303,25 @@ Only one of them uses your hands at a time, and your own input wins: attacking o
 you pick stays, and keys come back as you hold them. They are off until you turn them on; the default module set **1.8**
 turns on all six with Aim Assist.
 
-**Measured** on a local test server at 90 ms ping. On a still target Left Clicker landed a hit every 10 ticks, the most
+**Measured** on a local test server at 90 ms ping. On a still target Auto Clicker landed a hit every 10 ticks, the most
 the rules allow (20 of 20). In 8-second duels against a simple bot with a 100–200 ms reaction (two runs each):
 
 | | Hits dealt | Hits taken |
 | --- | --- | --- |
 | Plain clicking, no timing | 25, 25 | 17, 19 |
-| Left Clicker | 21, 24 | 25, 23 |
-| Left Clicker and Velocity | 25, 25 | 21, 17 |
+| Auto Clicker | 21, 24 | 25, 23 |
+| Auto Clicker and Velocity | 25, 25 | 21, 17 |
 | Plain clicking and Sprint Reset | 13, 13 | 15, 14 |
-| Left Clicker and Sprint Reset | 14, 13 | 6, 3 |
+| Auto Clicker and Sprint Reset | 14, 13 | 6, 3 |
 
-So use Left Clicker together with Sprint Reset: by itself it was no better than plain clicking, probably because wasted
+So use Auto Clicker together with Sprint Reset: by itself it was no better than plain clicking, probably because wasted
 clicks also slow you, which keeps you out of their reach. A real opponent will do better than that bot.
 
 On a Paper server Grim raised no alert for any of the six in these short tests. NoCheatPlus sometimes logged
 SurvivalFly for a jump into knockback (3 of 7 runs with Velocity, 2 of 3 with the jump key pressed by hand).
 Not tried yet: a real 1.8-combat plugin, anarchy.place, or human opponents.
 
-**What else is on this side.** Aim Assist, Aim Lock (with Left Clicker), Silent Aura, Auto P-Crit, Auto Pot, Auto Pearl
+**What else is on this side.** Aim Assist, Silent Aura, Auto P-Crit, Auto Pot, Auto Pearl
 and Anti Fireball. A 1.8 server's crit has no sprint rule, so a sprinting fall counts as a crit; Auto Pot keeps buffing
 while a player hits you; Auto Pearl hits as it lands, with no crystal chain. Modules that need something a 1.8 server
 doesn't have, such as Crystal Aura or Auto Mace, are left out, and so are the modern versions of the ones above. What was
@@ -3304,14 +3334,15 @@ the server, not the game version you play on.
 Holds the server's position updates for one attacked target so the target stays where you saw them for a moment. It
 holds and replays the server's own position packets about that target and never builds or changes a packet.
 
-- **Unlocking.** Backtrack, FakeLag, KnockbackDelay, Blink, Block Hit and Hit Flick are hidden from the dashboard,
+- **Unlocking.** Backtrack, FakeLag, KnockbackDelay, Blink, Block Hit and Hit Flick are hidden from the menu,
   module list, search, keybinds, macros and terminal completion until they are unlocked with the owner's passphrase,
   typed in the terminal after the hidden `unlock` command. The jar holds only a slow, salted hash of the passphrase
   (PBKDF2, 600,000 iterations, in `terminal/UnlockKey`), so reading the code or the jar does not give it away. A wrong
   or missing passphrase is refused without saying what the command does, the passphrase is shown as `••••••••` in the
   terminal, and the line is kept out of the history, also when the command's name has up to two typos or a sign such as
   `/` in front. The right one prints a responsibility notice and unlocks every hidden module for the current game
-  session; type it again after a restart. Saved settings and keybinds stay in the config while a module is hidden. This
+  session; type it again after a restart. Saved settings and keybinds stay in the config while a module is hidden.
+  [Velocity](#velocity)'s Packet mode is hidden and unlocked the same way. This
   stops anyone who doesn't know the passphrase, by accident or by reading the source; someone who changes the code and
   builds their own jar can take any check out, which no check inside the jar can prevent.
 - **Setting the passphrase.** Until a hash is set, nothing unlocks the hidden modules. Run `java tools/UnlockHash.java`
@@ -3606,7 +3637,7 @@ Vercel, subset for the client, with tabular digits by default (so numbers on the
 jitter) and a set of UI icons added in the Private Use Area. It is drawn by the client's own
 renderer, which rasterizes glyphs with stb_truetype at the exact on-screen pixel size, so text stays
 sharp and smoothly anti-aliased at every GUI scale. It can be switched off in Theme. Rebuild it
-with `tools/build_font.py`. Licensed under the SIL Open Font License 1.1 (`erebus/font/OFL.txt`).
+with `tools/build_font.py`; `tools/build_font.py --icons src/main/resources/erebus/font` redraws only the icons. Licensed under the SIL Open Font License 1.1 (`erebus/font/OFL.txt`).
 
 ## Configuration
 
@@ -3647,6 +3678,7 @@ src/main/java/dev/erebus/client/
   gui/                   UiScreen base, Ui context
     widget/              widget toolkit (buttons, switches, sliders, text field, color picker, ...)
     dashboard/           dashboard screen and pages
+    dropdown/            dropdown menu: draggable category panels
     hud/                 HUD editor screen
     macro/               full-screen macro editor, the ELI5 block canvas
   hud/                   HUD element base, manager and built-in elements

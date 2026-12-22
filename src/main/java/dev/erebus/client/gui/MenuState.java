@@ -1,0 +1,107 @@
+package dev.erebus.client.gui;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+
+import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * How the player arranged the menus, saved in menu.json: the favorite modules, and where the dropdown menu's panels
+ * were dragged and which of them are folded. Modules are kept by {@link dev.erebus.client.module.Module#name}.
+ */
+public final class MenuState {
+    /** Where a dropdown panel was dragged, in the menu's own units. */
+    public record Spot(int x, int y) {
+    }
+
+    private static final Set<String> FAVORITES = new LinkedHashSet<>();
+    private static final Map<String, Spot> SPOTS = new HashMap<>();
+    /** Folded panels and groups, by id. */
+    private static final Set<String> FOLDED = new LinkedHashSet<>();
+
+    private MenuState() {
+    }
+
+    public static boolean favorite(String module) {
+        return FAVORITES.contains(module);
+    }
+
+    public static void toggleFavorite(String module) {
+        if (!FAVORITES.remove(module)) FAVORITES.add(module);
+    }
+
+    /** Where the panel was dragged, or null while it is still in its own place. */
+    public static Spot spot(String panel) {
+        return SPOTS.get(panel);
+    }
+
+    public static void spot(String panel, int x, int y) {
+        SPOTS.put(panel, new Spot(x, y));
+    }
+
+    public static boolean moved() {
+        return !SPOTS.isEmpty();
+    }
+
+    /** Puts every dropdown panel back in its own place. */
+    public static void tidy() {
+        SPOTS.clear();
+    }
+
+    public static boolean folded(String id) {
+        return FOLDED.contains(id);
+    }
+
+    public static void toggleFolded(String id) {
+        if (!FOLDED.remove(id)) FOLDED.add(id);
+    }
+
+    public static JsonObject save() {
+        JsonObject o = new JsonObject();
+        o.add("favorites", array(FAVORITES));
+        o.add("folded", array(FOLDED));
+        JsonObject panels = new JsonObject();
+        SPOTS.forEach((id, s) -> {
+            JsonObject p = new JsonObject();
+            p.addProperty("x", s.x());
+            p.addProperty("y", s.y());
+            panels.add(id, p);
+        });
+        o.add("panels", panels);
+        return o;
+    }
+
+    /** Reads what {@link #save} wrote, leaving out whatever a hand-edited file got wrong. */
+    public static void load(JsonObject o) {
+        FAVORITES.clear();
+        FOLDED.clear();
+        SPOTS.clear();
+        strings(o.get("favorites"), FAVORITES);
+        strings(o.get("folded"), FOLDED);
+        if (!(o.get("panels") instanceof JsonObject panels)) return;
+        for (Map.Entry<String, JsonElement> e : panels.entrySet()) {
+            if (e.getValue() instanceof JsonObject p && number(p.get("x")) && number(p.get("y"))) {
+                SPOTS.put(e.getKey(), new Spot(p.get("x").getAsInt(), p.get("y").getAsInt()));
+            }
+        }
+    }
+
+    private static JsonArray array(Set<String> values) {
+        JsonArray a = new JsonArray();
+        values.forEach(a::add);
+        return a;
+    }
+
+    private static void strings(JsonElement from, Set<String> into) {
+        if (!(from instanceof JsonArray a)) return;
+        for (JsonElement e : a) if (e.isJsonPrimitive()) into.add(e.getAsString());
+    }
+
+    private static boolean number(JsonElement e) {
+        return e != null && e.isJsonPrimitive() && e.getAsJsonPrimitive().isNumber();
+    }
+}

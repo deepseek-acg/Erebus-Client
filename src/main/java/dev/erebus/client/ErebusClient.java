@@ -1,7 +1,7 @@
 package dev.erebus.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
-import dev.erebus.client.gui.dashboard.DashboardScreen;
+import dev.erebus.client.gui.Menus;
 import dev.erebus.client.input.InputSim;
 import dev.erebus.client.module.Modules;
 import dev.erebus.client.module.world.MapModule;
@@ -78,7 +78,7 @@ public final class ErebusClient implements ClientModInitializer {
             Erebus.hud().tick(mc);
             Erebus.modules().tick();
             while (menu.consumeClick()) {
-                if (mc.screen == null) mc.setScreen(new DashboardScreen());
+                if (mc.screen == null) Menus.open();
             }
             while (map.consumeClick()) {
                 if (mc.screen == null) MapModule.openFullMap();

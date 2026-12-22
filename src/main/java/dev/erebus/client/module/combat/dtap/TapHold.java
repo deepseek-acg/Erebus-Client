@@ -1,7 +1,7 @@
 package dev.erebus.client.module.combat.dtap;
 
 /**
- * The slot record behind Auto Double Hand: what was picked, whether this module should still be holding the hands, and
+ * The slot record behind Anti D-Tap: what was picked, whether this module should still be holding the hands, and
  * whether the player's slot is still to be put back. Pure, so the switch/hold/restore table can be tested.
  *
  * <p>A queued hotbar key is not a switch yet: in survival the game applies it later in the same tick, so a record made

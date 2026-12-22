@@ -37,7 +37,7 @@ import java.util.concurrent.ThreadLocalRandom;
 public final class SwordBlock extends LegacyModule {
     private static SwordBlock instance;
 
-    /** Ticks after a click of yours in which you still count as fighting, with no Left Clicker to tell. */
+    /** Ticks after a click of yours in which you still count as fighting, with no Auto Clicker to tell. */
     private static final int CLICKING = 12;
     /** How recently a player has to have hit you for Only in trades. */
     private static final int TRADE = 30;

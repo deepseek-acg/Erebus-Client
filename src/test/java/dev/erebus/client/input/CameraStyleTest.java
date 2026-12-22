@@ -18,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** Pure: the learned style as it reshapes a module's own profile, and the storage around it. */
 class CameraStyleTest {
     private static final double FRAME_MS = 1000.0 / 120;
-    /** A module's profile as Aim Lock builds it: the range's high end, its low end, and Aim Lock's own shape. */
+    /** A module's profile: the range's high end, its low end, and a shape of the module's own. */
     private static final MouseSim.Profile MODULE = new MouseSim.Profile(900, 25, 14, 0.15f, 0, 1.5f, 1e9f);
 
     @BeforeEach

@@ -44,6 +44,25 @@ public abstract class Module {
         return new String[0];
     }
 
+    /**
+     * The name shown wherever only this module can be meant. {@link #name} is what configs, sets and macros refer to,
+     * so it is unique; the two sides can each have a module with the same label.
+     */
+    public String label() {
+        return name;
+    }
+
+    /** Its symbol in the menus (its category's for a module the catalog doesn't know). */
+    public final dev.erebus.client.render.font.Icon icon() {
+        dev.erebus.client.render.font.Icon own = ModuleCatalog.icon(name);
+        return own == null ? category.icon : own;
+    }
+
+    /** The group it is listed under inside its category, or null for none. */
+    public final ModuleGroup listGroup() {
+        return ModuleCatalog.group(name);
+    }
+
     protected Module(String name, String description, Category category) {
         this(name, description, category, false);
     }
@@ -206,7 +225,7 @@ public abstract class Module {
         // the toast nor a macro watching its on/off should hear about it
         boolean now = isEnabled();
         if (now == was) return;
-        if (announce && announcesToggle()) Notifications.moduleToggled(name, now);
+        if (announce && announcesToggle()) Notifications.moduleToggled(label(), now);
         dev.erebus.client.macro.Macros.moduleToggled(this, now); // macros triggered by this module turning on or off
     }
 
@@ -282,12 +301,12 @@ public abstract class Module {
 
     /** A message from this module: a toast, and kept on the dashboard's Messages page. */
     protected void chat(String message, dev.erebus.client.notify.Notifications.Action... actions) {
-        Chat.info(name, message, actions);
+        Chat.info(label(), message, actions);
     }
 
     /** A message worth noticing (a find, someone nearby), from this module. */
     protected void alert(String message, dev.erebus.client.notify.Notifications.Action... actions) {
-        Chat.alert(name, message, actions);
+        Chat.alert(label(), message, actions);
     }
 
     protected void onEnable() {

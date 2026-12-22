@@ -209,7 +209,7 @@ public final class Parse {
         if (s instanceof BoolSetting) return "on or off";
         if (s instanceof NumberSetting n) return "a number from " + trim(n.min) + " to " + trim(n.max);
         if (s instanceof RangeSetting r) return "two numbers from " + trim(r.min) + " to " + trim(r.max) + " (low then high)";
-        if (s instanceof ModeSetting m) return "one of " + String.join(", ", m.modes);
+        if (s instanceof ModeSetting m) return "one of " + String.join(", ", m.modes());
         if (s instanceof ColorSetting) return "a color like #FF7457F5 or #7457F5";
         if (s instanceof KeybindSetting) return "a key name like R, F4 or right shift, or none";
         if (s instanceof TextSetting t) return "text, up to " + t.maxLength + " characters";
@@ -249,9 +249,9 @@ public final class Parse {
         }
         if (s instanceof ModeSetting m) {
             String found = null;
-            for (String mode : m.modes) if (mode.equalsIgnoreCase(v) || compact(mode).equals(compact(v))) found = mode;
+            for (String mode : m.modes()) if (mode.equalsIgnoreCase(v) || compact(mode).equals(compact(v))) found = mode;
             if (found == null) {
-                for (String mode : m.modes) {
+                for (String mode : m.modes()) {
                     if (compact(mode).startsWith(compact(v))) {
                         if (found != null) return "\"" + v + "\" could be " + found + " or " + mode + ".";
                         found = mode;

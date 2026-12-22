@@ -1,5 +1,6 @@
 package dev.erebus.client.module;
 
+import dev.erebus.client.render.font.Icon;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -15,6 +16,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -27,7 +29,7 @@ class ModuleNamesTest {
     private static final Path MODULES = Path.of("src/main/java/dev/erebus/client/module");
     private static final Pattern NAME = Pattern.compile("super\\(\\s*\"([^\"]+)\"\\s*,\\s*\"");
     private static final Pattern FORMER = Pattern.compile("formerNames\\(\\)\\s*\\{\\s*return new String\\[]\\{([^}]*)}");
-    private static final Pattern PRESETS = Pattern.compile("List\\.of\\(([^()]*)\\)");
+    private static final Pattern PRESETS = Pattern.compile("List\\.of\\(((?:\\s*\"[^\"]*\"\\s*,?)+)\\)");
     private static final Pattern QUOTED = Pattern.compile("\"([^\"]+)\"");
 
     /** Every module file's current name, then its former ones. */
@@ -74,5 +76,21 @@ class ModuleNamesTest {
             while (each.find()) if (!current.contains(each.group(1))) unknown.add(each.group(1));
         }
         assertEquals(List.of(), unknown);
+    }
+
+    /** Every module has a symbol no other module has, and every Combat module a group to be listed under. */
+    @Test
+    void everyModuleHasItsOwnSymbol() throws IOException {
+        Map<Icon, String> seen = new HashMap<>();
+        for (Map.Entry<Path, List<String>> module : names().entrySet()) {
+            String name = module.getValue().get(0);
+            if (name.equals("Auto Clicker (1.8)")) continue; // shown as the 1.8 side's Auto Clicker, symbol included
+            Icon icon = ModuleCatalog.icon(name);
+            assertNotNull(icon, name + " has no symbol in ModuleCatalog");
+            assertNull(seen.put(icon, name), name + " shares its symbol with another module");
+            boolean combat = Files.readString(module.getKey()).contains("Category.COMBAT")
+                    || Files.readString(module.getKey()).contains("extends LegacyModule");
+            assertEquals(combat, ModuleCatalog.group(name) != null, name + "'s group");
+        }
     }
 }

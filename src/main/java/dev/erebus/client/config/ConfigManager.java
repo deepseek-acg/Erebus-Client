@@ -63,6 +63,7 @@ public final class ConfigManager {
         }
         // after the modules: a set's module names are checked against them
         read("sets.json", dev.erebus.client.sets.ModuleSets::load);
+        read("menu.json", dev.erebus.client.gui.MenuState::load);
         if (Erebus.hud().get("notifications") instanceof NotificationsElement n) n.syncDuration();
     }
 
@@ -73,6 +74,7 @@ public final class ConfigManager {
         write("macros.json", dev.erebus.client.macro.Macros.save());
         write("modules.json", saveModules());
         write("sets.json", dev.erebus.client.sets.ModuleSets.save());
+        write("menu.json", dev.erebus.client.gui.MenuState.save());
         saveCamera();
     }
 

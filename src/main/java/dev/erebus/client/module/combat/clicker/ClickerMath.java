@@ -8,6 +8,8 @@ import net.minecraft.world.phys.Vec3;
  * the gap, the ticks until they come into reach, whether a click may go out now, and when to clear an attack lockout.
  */
 public final class ClickerMath {
+    private static final long TICK = 50_000_000L;
+
     /** The latest a click is held for someone, in ticks before they arrive (see {@link #loads}). */
     private static final double LAST_TICK = 1.5;
 
@@ -104,7 +106,17 @@ public final class ClickerMath {
         };
     }
 
-    /** The earliest another rhythm click may go out: one click at {@code fastestCps} after the last one, never sooner. */
+    /**
+     * Where on the rhythm's own timeline a click sent on tick {@code now} belongs, for the gap to the next one to start
+     * from: the moment it was due, since a click can only go out on the first tick after it. Measured from the tick
+     * itself, every gap would be rounded up to whole ticks, and every speed from 11 to 19 would come out as 10. Only the
+     * wait for that one tick is made up for, so a stall is not followed by a burst.
+     */
+    public static long slot(long due, long now) {
+        return due == 0 || due > now ? now : Math.max(due, now - TICK);
+    }
+
+    /** The earliest another rhythm click may go out: one click at {@code fastestCps} after the last one's {@link #slot}. */
     public static long earliest(long lastClick, long now, double fastestCps) {
         if (lastClick == 0) return now;
         long gap = (long) (1000.0 / Math.max(1, fastestCps) * 1_000_000L);

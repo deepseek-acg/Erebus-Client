@@ -249,7 +249,7 @@ public final class AutoPearl extends Module {
 
     @Override
     protected void onDisable() {
-        // only stop a turn this module started: with no stage it never aimed, and the camera may be AimLock's
+        // only stop a turn this module started: with no stage it never aimed, and the camera may be another module's
         boolean ours = stage != null && !InputLock.heldByOther(this);
         // a throw that never went out leaves the pearl in hand: put the player's slot back, unless they picked one
         boolean neverThrew = stage == Stage.PLAN || stage == Stage.AIM || (stage == Stage.FLY && !throwConfirmed);

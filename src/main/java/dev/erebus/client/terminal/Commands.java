@@ -439,7 +439,7 @@ final class Commands {
         return Parse.complete(rest, Erebus.modules().all(), Args::names, (m, afterModule) ->
                 Parse.complete(afterModule, settingsOf(m), Args::names, values ? (s, afterSetting) -> {
                     if (s instanceof BoolSetting) return Parse.words(afterSetting, List.of("on", "off", "toggle"));
-                    if (s instanceof ModeSetting ms) return Parse.words(afterSetting, ms.modes);
+                    if (s instanceof ModeSetting ms) return Parse.words(afterSetting, ms.modes());
                     return List.of();
                 } : (s, after) -> List.of()));
     }
