@@ -263,11 +263,12 @@ the others), and:
 | Effects | Potion effects with their level and time left, each with a bar running down; good ones first, harmful ones tinted, ones about to run out blink. |
 | Target | The player you're fighting (looking at, last hit, or nearest in range): face, health with the part just lost draining away and absorption in gold, distance, totem pops, totem in hand, armor wear. |
 | Speed graph | Your speed over the last few seconds as a filled graph, with now, average and peak, in blocks/s or km/h. |
+| Bedwars | Every team in your BedWars match: players left, bed and how long its cover takes to break, nearest player, enemies at your bed and the next generator drops. Needs Bedwars Intel on and only shows in a match. |
 | World info | Day and time, moon phase, biome, block and sky light at your feet (and whether monsters can spawn there, or will at night), chunk, your spot in it and region file. |
 | Inventory | Your 27 storage slots as a 9×3 grid and the hotbar as a row under it, items left where they are in your inventory, counts in the corner, a wear bar under what's damaged, and the slot you're holding outlined. |
 | Inputs | W, A, S and D as keycaps that light up while you hold them, and the left and right mouse buttons with your clicks per second. It reads the keyboard and mouse themselves, so a key a module presses never shows up as one of yours. |
 
-The new elements start off; turn them on from the HUD page, or with a layout preset (PvP adds Target,
+The new elements start off (Bedwars starts on, but stays out of sight until you are in a match); turn them on from the HUD page, or with a layout preset (PvP adds Target,
 Effects, Hunger, Inventory and Inputs; Travel adds Compass, Rotation and Speed graph; Base adds
 Compass and World info).
 
@@ -494,6 +495,8 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 | Anti Void | Movement | Pearls you back to safety when you're falling into the void and Block Clutch can't save you. |
 | Scaffold | Movement | Ninja bridges for you while you walk backwards. It sneaks at the edge and places the blocks without slowing you down. |
 | Block Clutch | Movement | Saves you by placing blocks under you when you get knocked off a bridge or jump into the void. |
+| Auto Burrow | Player | Boxes you in with your strongest blocks while you break through a big bed defense, so nobody can hit you from behind. |
+| Auto Tool | Player | Switches to the best tool in your hotbar when you start mining a block, after a random delay you set. |
 | Fast Place | Player | Places blocks faster while you hold right click, either with no delay at all or by clicking at a speed you set. |
 | Auto Mend | Player | Throws XP bottles to repair your gear, and can stop before it wastes any. |
 | Auto Totem | Combat | Keeps a totem in your offhand. Smart mode only swaps one in when your offhand is empty or you're in danger. |
@@ -521,6 +524,7 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 | Hit Select | Combat | Holds back clicks that wouldn't do anything, so you only hit when it counts. Can also let your opponent hit first. |
 | Block Hit | Combat | Hidden until unlocked with the owner's passphrase (see [Unlocking](#backtrack)). Blocks around your hits, with your sword on 1.8 and with your shield on 1.21. |
 | Bedwars Intel | Misc | Keeps track of every team in your BedWars game and shows you their players, beds, how dangerous they are and what to do next, all on one screen. |
+| Greyscale | Misc | Makes your whole screen black and white. |
 | Bed ESP | Render | Shows beds through walls in their team's color. With Bedwars Intel on, you can also see how many layers of defense they have. |
 | Backtrack | Combat | Hidden until unlocked with the owner's passphrase (see [Unlocking](#backtrack)). Lets you hit players where they were a moment ago by delaying their movement on your screen. |
 | FakeLag | Combat | Hidden until unlocked with the owner's passphrase (see [Unlocking](#backtrack)). Delays your packets so you appear further back on your opponent's screen, giving you the first hit. |
@@ -1673,15 +1677,27 @@ fireball on course to hit you or to burst close enough to push you, or **Anti Vo
   member list with each player's life state, skill and gear, plus team upgrades, gear averages, special items,
   resources, purchases and match record. Your own team shows its cards without attack advice. Click a member to open
   their dossier. Close with its X or open another team.
-- **Live feed.** Under the map, the newest events come first with their age: bed breaks, kills, final kills, team
-  outs, purchases, pickups, generator upgrades and traps.
+- **Right now.** Under the map, a table with one row per team that shows how things stand this moment. **In** is how many
+  players are still in the game (yellow while one of them is dead and about to respawn). **Bed** is what covers it, from
+  the inside out, or that it is broken. **Break** is how long the quickest way through that cover takes with the best
+  tools in your hotbar, digging in from below included; for your own bed it is the time someone with iron tools needs.
+  **Nearest** is their closest player and how far away they are, or were when last seen, with the age. The line along
+  the bottom warns of enemies within 20 blocks of your bed and counts down to the next diamonds and emeralds. Click a
+  row to open the team, its bed cover or its nearest player. **Show events** turns the panel into the list of what
+  happened, newest first.
+- **On the HUD.** The **Bedwars** element shows the same rows and warnings while you play, whenever a match is on. Turn
+  off **Nearest player** or **Alerts** in its settings, or hide it on the HUD page.
+- **How current it is.** Players are read 10 times a second, the sidebar 4 times and generators twice; bed covers are
+  measured again every second and as soon as a block near one changes. Someone out of your render distance can't be
+  seen, so their row keeps the last sighting and says how old it is.
 
 - **Settings.** **Scan radius** (128 blocks), **Defence depth** (4 layers), **Forget after** (0 = never, minutes;
   final kills are kept until the match ends).
 - **State.** The unit tests cover the text parsing with BedWars1058's own default lines and its variants, the model,
   team colours, gear and defence and the full defence report, item catalog, the inventory guess, skill estimates and the
   full habit list, team review and attack advice, early threat from tab-list rosters, 1 to 4 player team sizes, threat
-  and suggestions, map fitting and zoom, event wording and the close rules. The board layout, map zoom and fit, roster
+  and suggestions, map fitting and zoom, event wording and the close rules. The live table, its clicks and the HUD element
+  were checked in game with a made-up match. The board layout, map zoom and fit, roster
   clicks, dossier, team review and hover card were checked in a development client with sample data earlier; the
   inventory guess, early threat readout, full-screen player view, bed defence overlay and smooth shape/line rendering
   are pending a visual check. The collector and board have not yet been checked in a real BedWars1058 match on the test
@@ -3278,6 +3294,49 @@ Jump Reset used to be a module of its own. Its settings, key, module sets and ma
 
 **Chance** is rolled once per hit in both modes. **Measured** in singleplayer: a hit that pushes you back 1.99 blocks
 does so by 0 at 0%, and by 1.00 at 50% Horizontal. Packet mode was not tried on a server with an anticheat.
+
+## Auto Tool
+
+Hold left click on a block and Auto Tool switches to the hotbar item that breaks it soonest, using the game's own sum:
+tool and tier, Efficiency, and whether the block needs the right tool.
+
+- **Switch delay** (50 to 150 ms) is how long you mine before it switches. Every switch takes a new random time in the
+  range; set both ends the same for a fixed delay.
+- **Swap back** (on) returns to what you were holding once you stop, after **Swap back delay** (150 to 300 ms, random too).
+- **Save tools** (on) leaves a tool with 5 uses or fewer alone.
+
+A switch starts the block over, so it stays on what you hold when that would finish sooner, and never switches for blocks
+that break at once. Pick a slot yourself while mining and it keeps your pick until you let go. For a second after you hit
+someone it leaves your weapon in hand, so a click that slips onto a block doesn't cost you your sword. It waits while
+another module uses your hands and does nothing in creative.
+
+## Auto Burrow
+
+Walls you in while you dig through a bed defense that takes long enough to be worth it. Hold left click on a block on the
+way to an enemy bed: it works out how long the rest of the way takes with the tools in your hotbar, and if that is at least
+**Min break time** (3 seconds) it closes the open sides around you at your feet and head, looks back at the block and
+goes on mining. Wool, wood and end stone take less than that; one layer of obsidian takes 9.4 seconds with a diamond
+pickaxe. The way to the bed stays open, and as you move up the tunnel it closes the gap behind you.
+
+- **Best block.** It uses the hotbar block that takes someone with iron tools the longest to break, and the next best when
+  that runs out. Obsidian counts, so keep it out of your hotbar if you are saving it.
+- **Place delay** (50 to 120 ms) is the random wait between blocks, **Turn speed** (900 to 1300°/s) how fast it turns.
+- **Keep view** (off) keeps your screen still while your player turns. Others still see you turn.
+
+**When it stays out.** Not while you move or are in the air, not on a block you have already put half a second or more of
+mining into (looking away starts it over), and not when another module has your hands. Letting go of left click ends it at
+once. It leaves your own bed alone when **Bedwars Intel** is on and knows your team; without it, it can't tell whose bed
+it is. The module list shows why it does nothing: the time left when that is too short, "no blocks", or "burrowed".
+
+**Limits.** A roof is only placed where there is a block beside or above that spot to place it against, so in the open
+your head stays uncovered. **Measured** in singleplayer: ten blocks around a player standing across two blocks in 1.7 to
+1.9 seconds, with nothing of the obsidian lost. Not tried against real opponents or with an anticheat; a server that
+checks fast turns can notice it, so lower Turn speed if it does.
+
+## Greyscale
+
+Makes the whole screen black and white: the world, your hand, the HUD and menus. It is only for looks and changes nothing
+else.
 
 ## Fast Place
 

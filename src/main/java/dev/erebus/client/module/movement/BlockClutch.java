@@ -1777,7 +1777,7 @@ public final class BlockClutch extends Module {
      * A full block a click places against rather than uses: one with a menu (a crafting table, a chest) or a reaction
      * (a note block, a respawn anchor) would take the click instead.
      */
-    static boolean supports(BlockState state, BlockPos pos) {
+    public static boolean supports(BlockState state, BlockPos pos) {
         if (!state.isCollisionShapeFullBlock(mc.level, pos) || state.hasBlockEntity()) return false;
         Block b = state.getBlock();
         if (b instanceof NoteBlock || b instanceof RespawnAnchorBlock) return false;
@@ -1802,7 +1802,7 @@ public final class BlockClutch extends Module {
         return best;
     }
 
-    static boolean usable(ItemStack s) {
+    public static boolean usable(ItemStack s) {
         if (s.isEmpty() || !(s.getItem() instanceof BlockItem bi)) return false;
         Block b = bi.getBlock();
         if (b instanceof FallingBlock || b instanceof TntBlock || b instanceof MagmaBlock) return false;

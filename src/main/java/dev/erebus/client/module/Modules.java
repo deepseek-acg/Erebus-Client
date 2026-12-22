@@ -70,6 +70,9 @@ public final class Modules {
         modules.register(new dev.erebus.client.module.combat.LegacyCombo()); // after the 1.8 Auto Clicker: its tap yields to a sword that is up
         modules.register(new dev.erebus.client.module.combat.SpearSwap()); // after the click modules: it sees every attack click queued this tick
         modules.register(new dev.erebus.client.module.misc.BedwarsIntel()); // reads scoreboard, chat and world only
+        modules.register(new dev.erebus.client.module.misc.Greyscale()); // drawing only
+        modules.register(new dev.erebus.client.module.player.AutoBurrow()); // after everything that defends or attacks: they take the hands first
+        modules.register(new dev.erebus.client.module.player.AutoTool()); // after Auto Burrow, which gives the tool's slot back before this looks at it
         modules.register(new dev.erebus.client.module.player.FastPlace()); // after everything that takes the hands, before Auto Mend, whose own throwing pace wins
         modules.register(new dev.erebus.client.module.player.XpOptimizer());
         modules.register(new dev.erebus.client.module.movement.AutoSprint());

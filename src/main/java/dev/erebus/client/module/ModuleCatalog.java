@@ -80,6 +80,8 @@ public final class ModuleCatalog {
 
         put("Fast Place", Icon.PLACE);
         put("Auto Mend", Icon.ANVIL);
+        put("Auto Tool", Icon.PICKAXE);
+        put("Auto Burrow", Icon.BURROW);
 
         put("Player ESP", Icon.PLAYER_BOX);
         put("Bed ESP", Icon.BED);
@@ -99,6 +101,7 @@ public final class ModuleCatalog {
         put("Activity Radar", Icon.PULSE);
 
         put("Bedwars Intel", Icon.SHEET);
+        put("Greyscale", Icon.CONTRAST);
     }
 
     private ModuleCatalog() {

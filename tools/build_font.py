@@ -788,6 +788,27 @@ def icon_sheet(p):
         rect_hole(p, 320, y, 250, 76)
 
 
+def icon_pickaxe(p):
+    stroke(p, 90, 10, 440, 360, 100)
+    arc(p, 270, 190, 400, 110, -8, 98)
+
+
+def icon_burrow(p):
+    for x in (10, 570):
+        rect(p, x, 20, 180, 200)
+        rect(p, x, 270, 180, 200)
+    rect(p, 10, 520, 340, 170)
+    rect(p, 400, 520, 350, 170)
+    disc(p, 380, 350, 95)
+    rounded(p, 270, 20, 220, 200, 70)
+
+
+def icon_contrast(p):
+    ring(p, C, M, 295, W)
+    a = [math.radians(d) for d in range(-90, 91, 10)]
+    polygon(p, [(C + 295 * math.cos(t), M + 295 * math.sin(t)) for t in a])
+
+
 ICONS = [
     (0xE000, "search", icon_search),
     (0xE001, "close", icon_close),
@@ -881,6 +902,9 @@ ICONS = [
     (0xE059, "bricks", icon_bricks),
     (0xE05A, "chest", icon_chest),
     (0xE05B, "sheet", icon_sheet),
+    (0xE05C, "pickaxe", icon_pickaxe),
+    (0xE05D, "burrow", icon_burrow),
+    (0xE05E, "contrast", icon_contrast),
 ]
 
 
