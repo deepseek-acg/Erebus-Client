@@ -469,12 +469,16 @@ public final class AutoClutch extends Module {
         act(p);
     }
 
-    /** Takes the hands for the clutch: when they are free, or from anyone but Auto Totem or a pearl catch when the fall would kill. */
+    /**
+     * Takes the hands for the clutch: when they are free, or when the fall would kill from anyone but Auto Totem, a
+     * pearl catch or Anti Void.
+     */
     private boolean claim(Plan next) {
         if (InputLock.tryClaim(this)) return true;
         Object holder = InputLock.holder();
-        // a pearl catch is using the hands for a throw that can save the fall: let it finish first
-        if (next.lethal() && lethal.get() && !(holder instanceof AutoTotem) && !(holder instanceof AutoPearlCatch)) {
+        // a pearl catch or Anti Void is using the hands for a throw that can save the fall: let it finish first
+        if (next.lethal() && lethal.get() && !(holder instanceof AutoTotem) && !(holder instanceof AutoPearlCatch)
+                && !(holder instanceof AntiVoid)) {
             InputLock.take(this);
             return true;
         }

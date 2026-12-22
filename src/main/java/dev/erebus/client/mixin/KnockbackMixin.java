@@ -14,10 +14,10 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Passes the player's own knockback on to {@link AutoPCrit}, Jump Reset, Auto Clutch and Block Clutch, after the client
- * has applied it; explosions that pushed the player on to Auto Clutch and Block Clutch; and the player's damage on to
- * Auto Clutch and Block Clutch, which tell a hit's knockback from the motion the server also sends after fall damage,
- * and to Crystal Aura, which remembers a target whose Thorns hurt the player.
+ * Passes the player's own knockback on to {@link AutoPCrit}, Jump Reset, Auto Clutch, Block Clutch and Anti Void,
+ * after the client has applied it; explosions that pushed the player on to Auto Clutch, Block Clutch and Anti Void; and
+ * the player's damage on to Auto Clutch and Block Clutch, which tell a hit's knockback from the motion the server also
+ * sends after fall damage, and to Crystal Aura, which remembers a target whose Thorns hurt the player.
  */
 @Mixin(ClientPacketListener.class)
 public abstract class KnockbackMixin {
@@ -31,6 +31,7 @@ public abstract class KnockbackMixin {
             dev.erebus.client.module.combat.JumpReset.knocked(packet.getMovement());
             dev.erebus.client.module.movement.AutoClutch.motion(packet.getMovement());
             dev.erebus.client.module.movement.BlockClutch.moved();
+            dev.erebus.client.module.movement.AntiVoid.knocked();
         }
     }
 
@@ -47,6 +48,9 @@ public abstract class KnockbackMixin {
     @Inject(method = "handleExplosion", at = @At("RETURN"))
     private void erebus$explosion(ClientboundExplodePacket packet, CallbackInfo ci) {
         dev.erebus.client.module.movement.AutoClutch.exploded(packet);
-        if (packet.playerKnockback().isPresent()) dev.erebus.client.module.movement.BlockClutch.blasted(packet);
+        if (packet.playerKnockback().isPresent()) {
+            dev.erebus.client.module.movement.BlockClutch.blasted(packet);
+            dev.erebus.client.module.movement.AntiVoid.knocked();
+        }
     }
 }

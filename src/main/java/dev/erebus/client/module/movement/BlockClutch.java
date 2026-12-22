@@ -161,6 +161,8 @@ public final class BlockClutch extends Module {
      * back on the block, so nothing has to be turned to or placed. {@link #pushForward}/{@link #pushStrafe}: the keys.
      */
     private boolean pushBack;
+    /** Whether a fall of your own is left to you this tick, with a save still to come. */
+    private boolean holdingOff;
     private int pushForward;
     private int pushStrafe;
     private int pushTicks;
@@ -287,6 +289,15 @@ public final class BlockClutch extends Module {
     }
 
     /**
+     * Whether it still means to save this fall: catching it, pushing you back or holding the keys up, or holding off
+     * because you can still steer back or a catch will still work a little later. Anti Void leaves it the first go.
+     */
+    public static boolean saving() {
+        BlockClutch m = instance;
+        return m != null && m.isEnabled() && (m.active || m.pushBack || m.heldBack || m.holdingOff);
+    }
+
+    /**
      * Whether a catch or its keys-up save is steering the movement keys now: W Tap, Jump Reset, Wind Jump and Auto Mace
      * leave them alone meanwhile. The keys go back when the catch or the save ends.
      */
@@ -401,6 +412,7 @@ public final class BlockClutch extends Module {
     }
 
     private void tick() {
+        holdingOff = false;
         LocalPlayer p = mc.player;
         if (p == null || mc.level == null || mc.gameMode == null) {
             clearSettle();
@@ -654,6 +666,7 @@ public final class BlockClutch extends Module {
         boolean later = own && !leap && !p.onGround() && steering != steerable && laterCatch(p, planned, world);
         boolean yours = !leap && own && (steerable || steering && later);
         if (yours && (p.onGround() || steering || later)) {
+            holdingOff = !p.onGround() && (steerable || slot >= 0);
             why = null;
             return;
         }
@@ -804,10 +817,14 @@ public final class BlockClutch extends Module {
 
     /** Whether a fall can hurt here at all, and the module may act. */
     private boolean eligible(LocalPlayer p) {
-        if (p.isCreative() || p.isSpectator() || p.getAbilities().mayfly || p.getAbilities().invulnerable) return false;
-        if (p.isFallFlying() || p.hasEffect(MobEffects.SLOW_FALLING) || p.hasEffect(MobEffects.LEVITATION)) return false;
-        if (mc.screen != null || Freecam.active() != null) return false;
+        if (!fallsHurt(p) || mc.screen != null || Freecam.active() != null) return false;
         return active || knocked || !ownFalls.is("Off");
+    }
+
+    /** Whether you fall as usual and it can kill you: not flying, invulnerable, gliding, floating down or up. */
+    static boolean fallsHurt(LocalPlayer p) {
+        return !p.isCreative() && !p.isSpectator() && !p.getAbilities().mayfly && !p.getAbilities().invulnerable
+                && !p.isFallFlying() && !p.hasEffect(MobEffects.SLOW_FALLING) && !p.hasEffect(MobEffects.LEVITATION);
     }
 
     /**
@@ -870,12 +887,16 @@ public final class BlockClutch extends Module {
         return Edges.push(k[0], k[1], p.getYRot(), speed);
     }
 
-    /** Takes the hands: when they are free, or over the void from anyone but Auto Totem, Auto Clutch or a pearl catch. */
+    /**
+     * Takes the hands: when they are free, or over the void from anyone but Auto Totem, Auto Clutch, a pearl catch or
+     * Anti Void.
+     */
     private boolean claim(boolean deadly) {
         if (InputLock.tryClaim(this)) return true;
-        // a pearl catch is a throw and a teleport in the next few ticks: let it finish, then catch what is left
+        // a pearl catch is a throw and a teleport in the next few ticks: let it finish, then catch what is left. Anti
+        // Void only throws once waiting for a catch would have cost the pearl's landing
         if (deadly && !(InputLock.holder() instanceof AutoTotem) && !(InputLock.holder() instanceof AutoClutch)
-                && !(InputLock.holder() instanceof AutoPearlCatch)) {
+                && !(InputLock.holder() instanceof AutoPearlCatch) && !(InputLock.holder() instanceof AntiVoid)) {
             InputLock.take(this);
             return true;
         }
@@ -1235,7 +1256,7 @@ public final class BlockClutch extends Module {
      * The vertical speed the player's next jump would start with (LivingEntity.getJumpPower): the jump strength of the
      * block under them or in them (the one they stand in wins unless it is the usual 1), and Jump Boost.
      */
-    private double jumpPower(LocalPlayer p) {
+    static double jumpPower(LocalPlayer p) {
         float inBlock = mc.level.getBlockState(p.blockPosition()).getBlock().getJumpFactor();
         double below = mc.level.getBlockState(p.getBlockPosBelowThatAffectsMyMovement()).getBlock().getJumpFactor();
         return p.getAttributeValue(Attributes.JUMP_STRENGTH) * (inBlock == 1f ? below : inBlock)

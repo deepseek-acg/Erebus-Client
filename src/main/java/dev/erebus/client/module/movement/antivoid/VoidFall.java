@@ -1,77 +1,88 @@
 package dev.erebus.client.module.movement.antivoid;
 
-import java.util.Arrays;
+import dev.erebus.client.module.movement.BridgeMath;
+import dev.erebus.client.module.movement.ClutchMath;
+import java.util.List;
 
 /**
- * Forecasts your own fall: where the feet go tick by tick with air physics and no keys held, and how many ticks are
- * left before the feet pass the void kill height. A fall that lands first is no void fall: a standable block under any
- * corner of the player's 0.6-wide box at any point of the path, with its top between the feet and the kill height,
- * returns no forecast.
+ * Forecasts your own fall: where the feet go tick by tick with the game's air physics ({@link BridgeMath#fly}), and how
+ * many ticks are left before they pass the height that kills you. A fall that comes down on anything first is no void
+ * fall: any collision shape counts, so slabs, stairs, carpet, farmland, chests and beds do, and water does too.
  */
 public final class VoidFall {
-    /** Half the player's width: the box's corner columns. */
-    private static final double HALF_WIDTH = 0.3;
-    private static final double GRAVITY = 0.08;
-    private static final double AIR_DRAG = 0.91;
-    private static final double VERTICAL_DRAG = 0.98;
-
     private VoidFall() {
     }
 
-    /** Safe ground: a solid top at block (x, y, z) with two free blocks above it. */
+    /** Ground a pearl may land you on: a solid top at block (x, y, z) with two free blocks above it. */
     public interface Ground {
+        /** What {@link #next} says for a column with nothing in it. */
+        int NONE = Integer.MIN_VALUE;
+
         boolean standable(int x, int y, int z);
-    }
 
-    /**
-     * A void fall: {@code ticksToVoid} is the first tick the feet are below the kill height; {@code path} holds the
-     * feet position per tick, x y z interleaved, the start first ({@code path[3t..3t+2]} is after tick t).
-     */
-    public record Result(int ticksToVoid, double[] path) {
-    }
-
-    /**
-     * Steps the fall from the feet position {@code (x, y, z)} and motion {@code (vx, vy, vz)} with air physics and no
-     * keys held until the feet pass {@code killY} or {@code maxTicks} pass. Null when the fall lands first (ground
-     * under a corner column) or is still falling at {@code maxTicks}.
-     */
-    public static Result forecast(double x, double y, double z, double vx, double vy, double vz, double killY,
-                                  Ground ground, int maxTicks) {
-        double[] path = new double[(maxTicks + 1) * 3];
-        path[0] = x;
-        path[1] = y;
-        path[2] = z;
-        if (hasGround(x, y, z, killY, ground)) return null;
-        for (int tick = 1; tick <= maxTicks; tick++) {
-            vy = (vy - GRAVITY) * VERTICAL_DRAG;
-            vx *= AIR_DRAG;
-            vz *= AIR_DRAG;
-            x += vx;
-            y += vy;
-            z += vz;
-            path[tick * 3] = x;
-            path[tick * 3 + 1] = y;
-            path[tick * 3 + 2] = z;
-            if (y < killY) return new Result(tick, Arrays.copyOf(path, (tick + 1) * 3));
-            if (hasGround(x, y, z, killY, ground)) return null;
-        }
-        return null;
-    }
-
-    /** Whether any corner column of the box has a standable top between the feet and the kill height. */
-    private static boolean hasGround(double x, double y, double z, double killY, Ground ground) {
-        int from = (int) Math.ceil(killY);
-        int to = (int) Math.floor(y);
-        if (from > to) return false;
-        int x0 = (int) Math.floor(x - HALF_WIDTH), x1 = (int) Math.floor(x + HALF_WIDTH);
-        int z0 = (int) Math.floor(z - HALF_WIDTH), z1 = (int) Math.floor(z + HALF_WIDTH);
-        for (int bx = x0; bx <= x1; bx++) {
-            for (int bz = z0; bz <= z1; bz++) {
-                for (int top = from; top <= to; top++) {
-                    if (ground.standable(bx, top - 1, bz)) return true;
-                }
+        /** The highest standable block of the column at or below {@code fromY}, not under {@code toY}, or NONE. */
+        default int next(int x, int z, int fromY, int toY) {
+            for (int y = fromY; y >= toY; y--) {
+                if (standable(x, y, z)) return y;
             }
+            return NONE;
         }
-        return false;
+    }
+
+    /**
+     * A void fall: {@code ticksToVoid} is the first tick the feet are below the kill height; {@code path[t]} is where
+     * the feet are after {@code t} ticks as {x, y, z}, the start first.
+     */
+    public record Result(int ticksToVoid, double[][] path) {
+    }
+
+    /**
+     * The fall of this body with its own push (the keys it holds, or none) until the feet pass {@code killY}. Null when
+     * it comes down on something above that height first, or is still falling after {@code maxTicks}.
+     */
+    public static Result forecast(BridgeMath.Body b, ClutchMath.Floor floor, double killY, int maxTicks) {
+        int ticks = ticksTo(b, killY, maxTicks);
+        if (ticks < 0) return null;
+        BridgeMath.Flight f = BridgeMath.fly(b, world(floor, killY), List.of(), ticks);
+        return f.touch() >= 0 ? null : new Result(ticks, f.path());
+    }
+
+    /** Whether pushing back the way you came, at {@code air} a tick, would still bring the fall down on something. */
+    public static boolean steersBack(BridgeMath.Body b, ClutchMath.Floor floor, double killY, int maxTicks,
+                                     double air) {
+        int ticks = ticksTo(b, killY, maxTicks);
+        return ticks < 0 || BridgeMath.steerBack(b, world(floor, killY), ticks, air, air).touch() >= 0;
+    }
+
+    /** Ticks until the feet are below {@code killY} with nothing in the way, or -1 if not within {@code maxTicks}. */
+    private static int ticksTo(BridgeMath.Body b, double killY, int maxTicks) {
+        double y = b.y(), vy = b.vy();
+        for (int tick = 1; tick <= maxTicks; tick++) {
+            y += vy;
+            vy = (vy - b.gravity()) * BridgeMath.DRAG;
+            if (y < killY) return tick;
+        }
+        return -1;
+    }
+
+    /** The world as a falling body meets it: only its floors, and none that lie below the kill height. */
+    static BridgeMath.World world(ClutchMath.Floor floor, double killY) {
+        return new BridgeMath.World() {
+            @Override
+            public boolean empty(int x, int y, int z) {
+                return false;
+            }
+
+            @Override
+            public boolean support(int x, int y, int z) {
+                return false;
+            }
+
+            @Override
+            public double floor(double minX, double minZ, double maxX, double maxZ, double fromY, double toY) {
+                double top = floor.below(minX, minZ, maxX, maxZ, fromY, toY);
+                return top < killY ? Double.NEGATIVE_INFINITY : top;
+            }
+        };
     }
 }

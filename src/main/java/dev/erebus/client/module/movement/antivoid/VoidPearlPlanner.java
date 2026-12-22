@@ -1,109 +1,220 @@
 package dev.erebus.client.module.movement.antivoid;
 
 import dev.erebus.client.module.combat.pearl.PearlPhysics;
+import dev.erebus.client.module.movement.BridgeMath;
+import dev.erebus.client.module.movement.ClutchMath;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.PriorityQueue;
 
 /**
  * Searches pearl throws for the earliest landing on standable ground that comes before the void kills you.
  *
- * <p>Coarse pass first: every 6 degrees of yaw and every 3 degrees of pitch from 30 below the horizon to 80 above,
- * each throw flown with {@link PearlPhysics} from your eye with your motion added. Then a fine pass (1 degree of yaw
- * and half a degree of pitch) around the five best coarse landings. A throw lands when the pearl hits the top face of
- * a block {@link VoidFall.Ground} accepts and {@code leadTicks + flight < ticksToVoid}: the turn and the round trip
- * come first, and a landing after the void is no save. Among the landings the earliest wins; within 5 ticks of it
- * the one nearer your last safe ground and further from enemy players. The work is split by {@link #step(long)} so
- * a plan fits in a few milliseconds a tick.
+ * <p>Ground first, throws second: the columns around you are looked through from the nearest outwards, and for each
+ * standable top the view that reaches it is solved directly (without anything in the way a pearl's flight is linear in
+ * its launch speed), once flat and once high. The throw starts from where you will be on the forecast fall when the
+ * camera has got to that view. The throws are then flown through the world, soonest landing first, with
+ * {@link PearlPhysics}, and the search ends as soon as nothing further out can be sooner.
+ *
+ * <p>A landing counts when it comes before the void and you would come to rest there: the server puts you where the
+ * pearl was on the tick before it hit, and you keep the speed of your fall. One that also does with the pearl's random
+ * spread at its worst is {@link Landing#sure}, and beats any that doesn't; with none of those, the best odds win. Among
+ * equals the earliest wins; within {@value #TIE_TICKS} ticks of it the one nearer your last safe ground and further
+ * from enemy players. The work is split by {@link #step(long)}, and {@link #best()} is the best so far.
  */
 public final class VoidPearlPlanner {
-    /** Pearl flight ticks considered when the setup gives no range. */
+    /** The longest pearl flight considered, in ticks, unless the player sets another. */
     public static final int DEFAULT_MAX_FLIGHT = 40;
-    private static final int COARSE_YAW_STEP = 6;
-    private static final int COARSE_PITCH_STEP = 3;
-    private static final float MIN_PITCH = -30f;
-    private static final float MAX_PITCH = 80f;
-    private static final int FINE_KEEP = 5;
-    private static final int FINE_YAW_HALF = 6;
-    private static final float FINE_YAW_STEP = 1f;
-    private static final float FINE_PITCH_HALF = 2f;
-    private static final float FINE_PITCH_STEP = 0.5f;
-    private static final int TIE_TICKS = 5;
+    /** The views searched, in the game's pitch (negative is up): once you have dropped, only a high throw gets back. */
+    private static final float MIN_PITCH = -80f, MAX_PITCH = 30f;
+    static final int TIE_TICKS = 5;
     private static final double ENEMY_RANGE = 6;
     private static final double ENEMY_WEIGHT = 8;
-    private static final double TOP_SLACK = 0.05;
+    /** No throw rises further than this above where it starts. */
+    private static final int MAX_RISE = 36;
+    /** Ticks after the teleport in which you have to come to rest. */
+    private static final int REST_TICKS = 30;
+    /** The scattered throws a landing is tried with, and one for coming to rest well in from the edge. */
+    private static final int SAMPLES = 9;
+    /** The longest flight worked out ahead, in ticks. */
+    private static final int TABLE = 128;
+    /**
+     * With nothing in the way, a pearl is after n ticks {@code CARRIED[n]} times its launch speed on, less
+     * {@code DROPPED[n]} down for gravity.
+     */
+    private static final double[] CARRIED = new double[TABLE + 1], DROPPED = new double[TABLE + 1];
 
-    /** A landing throw: the view to throw with, where the pearl lands (a point on the block top), its flight ticks. */
-    public record Landing(float yaw, float pitch, double x, double y, double z, int ticks) {
+    static {
+        double share = 1, fall = 0;
+        for (int n = 1; n <= TABLE; n++) {
+            share *= PearlPhysics.AIR_DRAG;
+            fall = (fall + PearlPhysics.GRAVITY) * PearlPhysics.AIR_DRAG;
+            CARRIED[n] = CARRIED[n - 1] + share;
+            DROPPED[n] = DROPPED[n - 1] + fall;
+        }
+    }
+
+    /** Rounds in which the turn a view needs and the place it is thrown from are made to agree. */
+    private static final int TURN_ROUNDS = 4;
+
+    /** Ticks the camera needs to get to a view from where it is now. */
+    @FunctionalInterface
+    public interface Turn {
+        int ticks(float yaw, float pitch);
     }
 
     /**
-     * What a plan is made from: your eye position and motion per tick (the pearl starts at this x and z at eye height
-     * minus 0.1 and takes your motion on, y too as you are airborne), the forecast fall (ticks until the void kills
-     * and its path; the planner reads only the eye and motion), the lead the turn and the round trip need in ticks,
-     * where you last stood on safe ground, the feet of the players who are not your teammates, and the longest pearl
-     * flight to consider in ticks.
+     * A landing throw: the view to throw with, the middle of the block top it goes to, its flight ticks, the ticks from
+     * now until the click, and its odds: how many of {@value #SAMPLES} ways the pearl can scatter save you.
      */
-    public record Setup(double eyeX, double eyeY, double eyeZ, double vx, double vy, double vz, int ticksToVoid,
-                        double[] fallPath, int leadTicks, double homeX, double homeZ, List<double[]> enemies,
-                        int maxFlight) {
-        /** A setup with the default pearl range ({@value #DEFAULT_MAX_FLIGHT} ticks of flight). */
-        public Setup(double eyeX, double eyeY, double eyeZ, double vx, double vy, double vz, int ticksToVoid,
-                     double[] fallPath, int leadTicks, double homeX, double homeZ, List<double[]> enemies) {
-            this(eyeX, eyeY, eyeZ, vx, vy, vz, ticksToVoid, fallPath, leadTicks, homeX, homeZ, enemies,
-                    DEFAULT_MAX_FLIGHT);
+    public record Landing(float yaw, float pitch, double x, double y, double z, int ticks, int turn, int odds) {
+        /** Whether it saves you however the pearl scatters. */
+        public boolean sure() {
+            return odds == SAMPLES;
         }
+
+        /** Ticks from now until you are there. */
+        public int time() {
+            return turn + ticks;
+        }
+    }
+
+    /**
+     * What a plan is made from.
+     *
+     * @param path        the forecast fall with no key held: the feet after each tick, now first
+     * @param before      the feet one tick ago: a pearl takes on your last move, not the speed of your next
+     * @param eye         eye height above the feet
+     * @param gravity     your own fall's gravity
+     * @param ticksToVoid the tick of the path the void kills you on
+     * @param homeX       where you last stood on safe ground
+     * @param enemies     the feet of the players who are not your teammates
+     * @param maxFlight   the longest pearl flight to consider, in ticks
+     */
+    public record Setup(double[][] path, double[] before, double eye, double gravity, int ticksToVoid, double homeX,
+                        double homeZ, List<double[]> enemies, int maxFlight) {
     }
 
     private final Setup s;
+    private final Turn turn;
     private final PearlPhysics.World world;
     private final VoidFall.Ground ground;
-    /** Flight ticks a throw is flown for: the pearl range and the ticks the fall has left. */
-    private final int limit;
-    private final List<Landing> coarse = new ArrayList<>();
-    private final List<Landing> fine = new ArrayList<>();
+    private final BridgeMath.World floor;
+    private final double killY;
+    private final PriorityQueue<Landing> open = new PriorityQueue<>(Comparator.comparingInt(Landing::time));
     private final List<Landing> found = new ArrayList<>();
-    private int next;
-    private int fineNext;
-    private boolean coarseDone;
+    private final int midX, midZ, lastRing;
+    /** The fastest a pearl of yours can go sideways: what the nearest possible landing of a ring is judged by. */
+    private final double fastest;
+    private int ring;
+    private int spot;
+    private Landing best;
     private boolean done;
 
-    public VoidPearlPlanner(Setup s, PearlPhysics.World world, VoidFall.Ground ground) {
+    public VoidPearlPlanner(Setup s, Turn turn, PearlPhysics.World world, VoidFall.Ground ground,
+                            ClutchMath.Floor floor, double killY) {
         this.s = s;
+        this.turn = turn;
         this.world = world;
         this.ground = ground;
-        this.limit = Math.max(1, Math.min(s.maxFlight(), Math.max(1, s.ticksToVoid())));
+        this.floor = VoidFall.world(floor, killY);
+        this.killY = killY;
+        double[] now = s.path()[0];
+        midX = (int) Math.floor(now[0]);
+        midZ = (int) Math.floor(now[2]);
+        double[] v = move(0);
+        fastest = PearlPhysics.SPEED + Math.max(Math.hypot(v[0], v[2]), 0.4);
+        lastRing = (int) Math.ceil(fastest * Math.min(s.maxFlight(), s.ticksToVoid())) + 1;
     }
 
-    /** Runs the search for about {@code budgetNanos} (at least one throw per call); true when it is finished. */
+    /** Runs the search for about {@code budgetNanos} (at least one piece of it per call); true when it is finished. */
     public boolean step(long budgetNanos) {
-        if (done) return true;
         long start = System.nanoTime();
-        if (!coarseDone) {
-            int pitches = Math.round((MAX_PITCH - MIN_PITCH) / COARSE_PITCH_STEP) + 1;
-            int total = (360 / COARSE_YAW_STEP) * pitches;
-            while (next < total) {
-                float yaw = (next / pitches) * COARSE_YAW_STEP;
-                float pitch = MIN_PITCH + (next % pitches) * COARSE_PITCH_STEP;
-                next++;
-                Landing l = throwTo(yaw, pitch);
-                if (l != null) {
-                    coarse.add(l);
-                    found.add(l);
+        while (!done) {
+            advance();
+            if (System.nanoTime() - start >= budgetNanos) break;
+        }
+        return done;
+    }
+
+    /** One piece of the search: a column of blocks looked through, or a throw flown. */
+    private void advance() {
+        // a throw that lands sooner than anything a ring still to come can offer is flown before looking further out
+        boolean flyNow = !open.isEmpty() && (ring > lastRing || open.peek().time() <= soonest(ring));
+        if (flyNow) {
+            fly(open.poll());
+        } else if (ring <= lastRing && (best == null || !best.sure()
+                || soonest(ring) <= earliest(SAMPLES) + TIE_TICKS)) {
+            column();
+        } else if (!open.isEmpty()) {
+            fly(open.poll());
+        } else {
+            done = true;
+        }
+    }
+
+    /** The least ticks any column of this ring (a square around you) can take to land on. */
+    private double soonest(int r) {
+        return (r - 1) / fastest;
+    }
+
+    /** Looks through the next column of the ring, and solves a flat and a high throw to each top in it. */
+    private void column() {
+        int side = 2 * ring;
+        int dx, dz;
+        if (ring == 0) {
+            dx = dz = 0;
+        } else {
+            int along = spot % side - ring;
+            switch (spot / side) {
+                case 0 -> {
+                    dx = along;
+                    dz = -ring;
                 }
-                if (System.nanoTime() - start >= budgetNanos) return false;
+                case 1 -> {
+                    dx = ring;
+                    dz = along;
+                }
+                case 2 -> {
+                    dx = -along;
+                    dz = ring;
+                }
+                default -> {
+                    dx = -ring;
+                    dz = -along;
+                }
             }
-            coarseDone = true;
-            buildFine();
         }
-        while (fineNext < fine.size()) {
-            Landing c = fine.get(fineNext++);
-            Landing l = throwTo(c.yaw(), c.pitch());
-            if (l != null) found.add(l);
-            if (System.nanoTime() - start >= budgetNanos) return false;
+        if (++spot >= Math.max(1, 4 * side)) {
+            spot = 0;
+            ring++;
         }
-        done = true;
-        return true;
+        int x = midX + dx, z = midZ + dz;
+        int low = (int) Math.ceil(killY) - 1;
+        int y = (int) Math.floor(s.path()[0][1]) + MAX_RISE;
+        while ((y = ground.next(x, z, y, low)) != VoidFall.Ground.NONE) {
+            for (boolean high : new boolean[]{false, true}) {
+                Landing l = solve(x + 0.5, y + 1, z + 0.5, high, 0);
+                if (l != null) open.add(l);
+            }
+            y--;
+        }
+    }
+
+    /** Flies a solved throw, unless what is found already beats anything it could be. */
+    private void fly(Landing l) {
+        if (best != null && best.sure()) {
+            if (l.time() > earliest(SAMPLES) + TIE_TICKS) { // and so is every throw after it
+                open.clear();
+                return;
+            }
+            if (score(l) <= score(best)) return;
+        }
+        Landing real = flown(l);
+        if (real == null) return;
+        found.add(real);
+        best = pick();
     }
 
     /** Whether the search has finished (then {@link #best()} will not change any more). */
@@ -111,68 +222,183 @@ public final class VoidPearlPlanner {
         return done;
     }
 
-    /** The throw to make now, or null when no throw saves you: the earliest landing, near-ties by side score. */
+    /** The best throw so far, or null for none: the best odds first, then the earliest, near-ties by side score. */
     public Landing best() {
-        int earliest = Integer.MAX_VALUE;
-        for (Landing l : found) earliest = Math.min(earliest, s.leadTicks() + l.ticks());
-        Landing best = null;
-        double bestScore = 0;
-        for (Landing l : found) {
-            int time = s.leadTicks() + l.ticks();
-            if (time > earliest + TIE_TICKS) continue;
-            double score = score(l);
-            if (best == null || score > bestScore || (score == bestScore && time < s.leadTicks() + best.ticks())) {
-                best = l;
-                bestScore = score;
-            }
-        }
         return best;
     }
 
-    /**
-     * One throw along this exact view with this setup's motion: the landing it makes, or null. Used at the click
-     * tick, when the view and the motion are what the server gets: give the setup the ticks the fall has left and a
-     * lead of zero, and the time rule reads "lands before the void".
-     */
-    public static Landing check(Setup s, PearlPhysics.World world, VoidFall.Ground ground, float yaw, float pitch) {
-        return new VoidPearlPlanner(s, world, ground).throwTo(yaw, pitch);
+    private Landing pick() {
+        int odds = 0;
+        for (Landing l : found) odds = Math.max(odds, l.odds());
+        int first = earliest(odds);
+        Landing out = null;
+        for (Landing l : found) {
+            if (l.odds() != odds || l.time() > first + TIE_TICKS) continue;
+            double by = out == null ? 1 : score(l) - score(out);
+            if (by > 0 || by == 0 && l.time() < out.time()) out = l;
+        }
+        return out;
     }
 
-    private void buildFine() {
-        List<Landing> ranked = new ArrayList<>(coarse);
-        ranked.sort(Comparator.comparingInt((Landing l) -> s.leadTicks() + l.ticks())
-                .thenComparing(Comparator.comparingDouble(this::score).reversed()));
-        List<Landing> kept = new ArrayList<>();
-        for (Landing l : ranked) {
-            boolean same = false;
-            for (Landing k : kept) same |= k.x() == l.x() && k.z() == l.z();
-            if (same) continue;
-            kept.add(l);
-            if (kept.size() == FINE_KEEP) break;
+    /** The earliest landing found with these odds. */
+    private int earliest(int odds) {
+        int first = Integer.MAX_VALUE;
+        for (Landing l : found) {
+            if (l.odds() == odds) first = Math.min(first, l.time());
         }
-        for (Landing k : kept) {
-            for (int dy = -FINE_YAW_HALF; dy <= FINE_YAW_HALF; dy++) {
-                for (float dp = -FINE_PITCH_HALF; dp <= FINE_PITCH_HALF + 1e-4f; dp += FINE_PITCH_STEP) {
-                    float pitch = k.pitch() + dp;
-                    if (pitch < MIN_PITCH || pitch > MAX_PITCH) continue;
-                    fine.add(new Landing(k.yaw() + dy * FINE_YAW_STEP, pitch, 0, 0, 0, 0));
+        return first;
+    }
+
+    /**
+     * The throw to the same block top as {@code to}, from this setup's place and view, when the turn starts
+     * {@code delay} ticks from now. Null if it is out of reach by then.
+     */
+    public Landing again(Landing to, int delay) {
+        Landing out = null;
+        for (boolean high : new boolean[]{false, true}) {
+            Landing l = solve(to.x(), to.y(), to.z(), high, delay);
+            if (l != null) l = flown(l);
+            if (l == null) continue;
+            if (out == null || l.odds() > out.odds() || l.odds() == out.odds() && l.time() < out.time()) out = l;
+        }
+        return out;
+    }
+
+    /**
+     * What a throw along this exact view right now would do: where the server would put you, or null when it does not
+     * save you. The view at the click is the one the server throws with, as the use packet carries it.
+     */
+    public Landing check(float yaw, float pitch) {
+        PearlPhysics.Flight f = launch(yaw, pitch, 0, 0, 0);
+        if (!saves(f, 0)) return null;
+        return new Landing(yaw, pitch, f.landX(), f.landY(), f.landZ(), f.ticks(), 0, odds(yaw, pitch, 0));
+    }
+
+    /** Whether a pearl on this flight, begun {@code thrownIn} ticks from now, puts you somewhere you stay, in time. */
+    public boolean saves(PearlPhysics.Flight f, int thrownIn) {
+        int at = thrownIn + f.ticks();
+        if (!f.landed() || at >= s.ticksToVoid() || at >= s.path().length) return false;
+        BridgeMath.Body b = arriving(f, at);
+        BridgeMath.Flight rest = BridgeMath.fly(b, floor, List.of(), REST_TICKS);
+        return rest.lands();
+    }
+
+    /**
+     * The view and tick of the throw to a point, or null if it can't be reached: the place it is thrown from depends on
+     * how long the camera takes to the view, and the view on the place, so the two are worked out in turn.
+     */
+    private Landing solve(double x, double y, double z, boolean high, int delay) {
+        double[] now = s.path()[0];
+        int wait = delay + turn.ticks((float) Math.toDegrees(Math.atan2(-(x - now[0]), z - now[2])), 0);
+        for (int i = 1; i <= TURN_ROUNDS; i++) {
+            if (wait >= s.ticksToVoid() || wait >= s.path().length) return null;
+            double[] a = aim(x, y, z, high, wait);
+            if (a == null) return null;
+            int need = delay + turn.ticks((float) a[0], (float) a[1]);
+            if (need == wait || need < wait && i > 2) {
+                int ticks = (int) a[2];
+                if (wait + ticks >= s.ticksToVoid()) return null; // lands after you are already gone
+                return new Landing((float) a[0], (float) a[1], x, y, z, ticks, wait, 0);
+            }
+            wait = need;
+        }
+        return null;
+    }
+
+    /**
+     * The view that brings a pearl thrown {@code at} ticks from now to a point with nothing in the way, as {yaw, pitch,
+     * flight ticks}: the flat throw, or the high one. The launch speed needed to be there after n ticks is worked out
+     * for each n; the pearl's own part of it is always 1.5, so a throw exists where the need passes through that.
+     */
+    private double[] aim(double x, double y, double z, boolean high, int at) {
+        double[] from = s.path()[at];
+        double[] v = move(at);
+        double dx = x - from[0], dy = y - (from[1] + s.eye() - PearlPhysics.EYE_DROP), dz = z - from[2];
+        boolean tooFast = true;
+        int last = Math.min(s.maxFlight(), TABLE);
+        for (int n = 1; n <= last; n++) {
+            boolean fast = tooFast(dx, dy + DROPPED[n], dz, CARRIED[n], v);
+            if (fast == tooFast) continue;
+            tooFast = fast;
+            // the need falls through 1.5 for the flat throw and rises through it for the high one
+            if (fast != high) continue;
+            double carried0 = CARRIED[n - 1], dropped0 = DROPPED[n - 1];
+            double carried = CARRIED[n], dropped = DROPPED[n];
+            double lo = 0, hi = 1; // the part of tick n at which it gets there: a tick's move is a straight line
+            for (int i = 0; i < 16; i++) {
+                double mid = (lo + hi) / 2;
+                boolean f = tooFast(dx, dy + dropped0 + (dropped - dropped0) * mid, dz,
+                        carried0 + (carried - carried0) * mid, v);
+                if (f == fast) hi = mid;
+                else lo = mid;
+            }
+            double c = carried0 + (carried - carried0) * hi, g = dropped0 + (dropped - dropped0) * hi;
+            // still going up there: it would meet the side of the block, not its top
+            if ((dy + g) / c * (carried - carried0) >= dropped - dropped0) return null;
+            double lx = dx / c - v[0], ly = (dy + g) / c - v[1], lz = dz / c - v[2];
+            double pitch = -Math.toDegrees(Math.atan2(ly, Math.hypot(lx, lz)));
+            if (pitch < MIN_PITCH || pitch > MAX_PITCH) return null;
+            return new double[]{Math.toDegrees(Math.atan2(-lx, lz)), pitch, n};
+        }
+        return null;
+    }
+
+    /** Whether covering this way in ticks that carry a pearl {@code c} times its speed takes more than a throw has. */
+    private static boolean tooFast(double x, double y, double z, double c, double[] v) {
+        double a = x / c - v[0], b = y / c - v[1], d = z / c - v[2];
+        return a * a + b * b + d * d > PearlPhysics.SPEED * PearlPhysics.SPEED;
+    }
+
+    /** The solved throw flown through the world: with its real flight and odds, or null if it fails. */
+    private Landing flown(Landing l) {
+        PearlPhysics.Flight f = launch(l.yaw(), l.pitch(), 0, 0, l.turn());
+        if (!saves(f, l.turn())) return null;
+        return new Landing(l.yaw(), l.pitch(), l.x(), l.y(), l.z(), f.ticks(), l.turn(),
+                odds(l.yaw(), l.pitch(), l.turn()));
+    }
+
+    /**
+     * How many of the sampled throws save you: the pearl's spread at its worst and at half of it, each in four
+     * directions, and the aimed throw itself bringing you to rest well in from the edge. Half the spread too, as a
+     * pearl moves in steps, and one of them can end just under an edge in between.
+     */
+    private int odds(float yaw, float pitch, int at) {
+        int n = holds(launch(yaw, pitch, 0, 0, at), at) ? 1 : 0;
+        for (double by : new double[]{0.5, 1}) {
+            for (int a = -1; a <= 1; a += 2) {
+                for (int b = -1; b <= 1; b += 2) {
+                    if (saves(launch(yaw, pitch, a * by, b * by, at), at)) n++;
                 }
             }
         }
+        return n;
     }
 
-    private Landing throwTo(float yaw, float pitch) {
-        double[] v = PearlPhysics.launch(yaw, pitch, 0, 0, s.vx(), s.vy(), s.vz(), false);
-        PearlPhysics.Flight f = PearlPhysics.fly(s.eyeX(), s.eyeY() - PearlPhysics.EYE_DROP, s.eyeZ(), v, limit, world,
-                true);
-        if (!f.landed()) return null;
-        double[] p = f.path();
-        double ix = p[p.length - 3], iy = p[p.length - 2], iz = p[p.length - 1];
-        double top = Math.rint(iy);
-        if (Math.abs(iy - top) > TOP_SLACK) return null; // came in from the side or below: nothing to stand on there
-        if (!ground.standable((int) Math.floor(ix), (int) top - 1, (int) Math.floor(iz))) return null;
-        if (s.leadTicks() + f.ticks() >= s.ticksToVoid()) return null; // lands after you are already gone
-        return new Landing(yaw, pitch, ix, top, iz, f.ticks());
+    /** Whether you come to rest well in from the edge of what the flight lands you on. */
+    private boolean holds(PearlPhysics.Flight f, int thrownIn) {
+        BridgeMath.Body b = arriving(f, thrownIn + f.ticks());
+        return BridgeMath.holds(BridgeMath.fly(b, floor, List.of(), REST_TICKS), b, floor, List.of());
+    }
+
+    /** You where the pearl puts you on tick {@code at}, with the speed your fall has by then: a teleport keeps it. */
+    private BridgeMath.Body arriving(PearlPhysics.Flight f, int at) {
+        double[] v = move(at);
+        return new BridgeMath.Body(f.landX(), f.landY(), f.landZ(), v[0], v[1], v[2], s.gravity(), 0.3,
+                BridgeMath.HEIGHT, s.eye(), 0, false, BridgeMath.GROUND_DRAG, 0, 0);
+    }
+
+    private PearlPhysics.Flight launch(float yaw, float pitch, double a, double b, int at) {
+        double[] from = s.path()[at];
+        double[] v = move(at);
+        double[] speed = PearlPhysics.launch(yaw, pitch, a, b, v[0], v[1], v[2], false);
+        return PearlPhysics.fly(from[0], from[1] + s.eye() - PearlPhysics.EYE_DROP, from[2], speed, s.maxFlight(),
+                world, false);
+    }
+
+    /** Your move that ended at tick {@code t} of the path: what a pearl thrown then takes on. */
+    private double[] move(int t) {
+        double[] to = s.path()[t], from = t == 0 ? s.before() : s.path()[t - 1];
+        return new double[]{to[0] - from[0], to[1] - from[1], to[2] - from[2]};
     }
 
     /** Side score: closer to home is better, and every enemy within 6 blocks of the landing costs 8 blocks of home. */
@@ -185,5 +411,10 @@ public final class VoidPearlPlanner {
             if (dx * dx + dy * dy + dz * dz <= ENEMY_RANGE * ENEMY_RANGE) near++;
         }
         return -home - ENEMY_WEIGHT * near;
+    }
+
+    /** The setup the throws are planned from. */
+    public Setup setup() {
+        return s;
     }
 }
