@@ -339,8 +339,6 @@ public final class CrystalAura extends Module implements Debuggable {
     /** Crystals we put back ourselves: one seen again on its base is not the answer to a place click. */
     private final LinkedHashSet<Integer> restoredIds = new LinkedHashSet<>();
     private int removeOnHitSuspendedUntil = -1;
-    /** When the server's last time packet came in (-1: none yet). A long gap is a lag spike, not a refused break. */
-    private int lastTimePacketTick = -1;
 
     // ---- input ----
     private int originalSlot = -1;
@@ -574,7 +572,11 @@ public final class CrystalAura extends Module implements Debuggable {
             public void time(long gameTime) {
                 if (!isEnabled()) return;
                 engine.clock.onTimePacket(gameTime, packetTick());
-                lastTimePacketTick = packetTick();
+            }
+
+            @Override
+            public void heard() {
+                if (isEnabled()) engine.clock.onHeard(packetTick());
             }
 
             @Override
@@ -723,7 +725,6 @@ public final class CrystalAura extends Module implements Debuggable {
         engine.reset();
         engine.ghosts.clear();
         restoredIds.clear();
-        lastTimePacketTick = -1;
         obsOpen = false;
         mode = Mode.IDLE;
         spot = null;
@@ -1132,13 +1133,11 @@ public final class CrystalAura extends Module implements Debuggable {
     }
 
     /**
-     * No time packet for well over the usual 20 server ticks: the server (or the connection) has stalled, and every
-     * answer is late. Shorter stalls can't be told apart from a quiet server this way.
+     * Nothing from the server for longer than its usual time packets leave between them: it (or the connection) has
+     * stalled, and every answer is late. Shorter stalls can't be told apart from a quiet server this way.
      */
     private boolean serverStalled() {
-        if (lastTimePacketTick < 0) return false;
-        double factor = 20.0 / Math.max(1.0, engine.clock.tps());
-        return ticks - lastTimePacketTick > 20 * factor + 10;
+        return engine.clock.overdue(ticks);
     }
 
     /**

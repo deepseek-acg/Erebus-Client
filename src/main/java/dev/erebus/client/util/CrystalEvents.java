@@ -30,9 +30,13 @@ public final class CrystalEvents {
 
         /**
          * One of the server's time packets: one every 20 of its ticks, plus one on join, respawn and dimension change
-         * and on every /time command. Under /tick freeze they keep coming with the same game time.
+         * and on every /time command. Under /tick freeze they keep coming with the same game time. That is vanilla's
+         * habit, not a promise: some servers only send it on join, or at a pace of their own.
          */
         void time(long gameTime);
+
+        /** Something the server only sends from its own tick arrived (an entity moved, a click was answered). */
+        void heard();
 
         /** The server moved the player (a teleport or a setback). */
         void teleported();
@@ -65,6 +69,11 @@ public final class CrystalEvents {
     public static void time(long gameTime) {
         Sink s = sink;
         if (s != null) s.time(gameTime);
+    }
+
+    public static void heard() {
+        Sink s = sink;
+        if (s != null) s.heard();
     }
 
     public static void teleported() {

@@ -62,6 +62,12 @@ public abstract class CrystalPacketsMixin {
         CrystalEvents.time(packet.gameTime());
     }
 
+    /** Signs of life: the server sends these from its own tick only, so it is running even if it keeps no time. */
+    @Inject(method = {"handleMoveEntity", "handleEntityPositionSync", "handleBlockChangedAck"}, at = @At("RETURN"))
+    private void erebus$heard(CallbackInfo ci) {
+        CrystalEvents.heard();
+    }
+
     @Inject(method = "handleMovePlayer", at = @At("RETURN"))
     private void erebus$movePlayer(ClientboundPlayerPositionPacket packet, CallbackInfo ci) {
         CrystalEvents.teleported();

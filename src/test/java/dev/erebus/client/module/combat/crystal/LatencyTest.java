@@ -121,6 +121,44 @@ class LatencyTest {
     }
 
     @Test
+    void aServerThatSendsTheTimeOnlyOnJoinIsNotSilent() {
+        ServerClock once = new ServerClock();
+        once.onTimePacket(5000, 100);
+        assertFalse(once.silent(100_000));
+        assertFalse(once.overdue(100_000));
+        // a few in a row on join (join, world change, a plugin's own sync) are no rhythm either
+        ServerClock burst = new ServerClock();
+        for (int t : new int[]{100, 100, 101, 104, 109}) burst.onTimePacket(5000, t);
+        assertFalse(burst.silent(100_000));
+        assertFalse(burst.overdue(100_000));
+    }
+
+    @Test
+    void aSlowRhythmOfItsOwnIsWaitedFor() {
+        // a server that syncs the time every 5 seconds: 100 ticks without one are normal there
+        ServerClock c = new ServerClock();
+        for (int i = 0; i < 4; i++) c.onTimePacket(100L * i, 100 * i);
+        assertFalse(c.silent(300 + 250));
+        assertTrue(c.silent(300 + 251));
+        assertFalse(c.overdue(300 + 110));
+        assertTrue(c.overdue(300 + 111));
+    }
+
+    @Test
+    void anythingElseFromTheWorldProvesTheServerAlive() {
+        ServerClock c = new ServerClock();
+        for (int i = 0; i < 5; i++) c.onTimePacket(20L * i, 20 * i);
+        // the time stops coming (a plugin froze it) while entities still move
+        c.onHeard(500);
+        assertFalse(c.silent(550));
+        assertTrue(c.silent(551));
+        assertFalse(c.overdue(530));
+        assertTrue(c.overdue(531));
+        c.reset();
+        assertFalse(c.silent(100_000));
+    }
+
+    @Test
     void settling() {
         ServerClock c = new ServerClock();
         Latency l = new Latency();
