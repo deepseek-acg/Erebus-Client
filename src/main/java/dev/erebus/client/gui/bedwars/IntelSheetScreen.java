@@ -28,6 +28,7 @@ import static dev.erebus.client.gui.bedwars.IntelGraphics.stack;
 import static dev.erebus.client.gui.bedwars.IntelGraphics.swordIcon;
 import static dev.erebus.client.gui.bedwars.IntelGraphics.swordText;
 import static dev.erebus.client.gui.bedwars.IntelGraphics.team;
+import static dev.erebus.client.gui.bedwars.SheetCover.inside;
 
 import com.mojang.blaze3d.platform.cursor.CursorTypes;
 import dev.erebus.client.Erebus;
@@ -180,6 +181,12 @@ public final class IntelSheetScreen extends UiScreen {
     /** Whether a player dossier, full-screen player view, team review or bed defence covers the map. */
     boolean detailOpen() {
         return selectedPlayer != null || selectedTeam != null || selectedBed != null;
+    }
+
+    /** The map, the roster and the close button get no hover or tooltip through a view that is over them. */
+    @Override
+    protected boolean covered(int mx, int my) {
+        return SheetCover.covers(mx, my, dossierRect, expandedRect, teamOverlayRect, bedOverlayRect);
     }
 
     private void closeDetail() {
@@ -1539,10 +1546,6 @@ public final class IntelSheetScreen extends UiScreen {
         }
         if (p.listed != null) return "In tab list · no world sighting yet";
         return "";
-    }
-
-    private static boolean inside(int mx, int my, int[] r) {
-        return r != null && mx >= r[0] && mx < r[0] + r[2] && my >= r[1] && my < r[1] + r[3];
     }
 
     private static void drawScrollbar(Ui ui, int x, int y, int h, int scroll, int maxScroll, int color) {

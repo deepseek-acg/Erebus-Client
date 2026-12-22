@@ -51,6 +51,11 @@ public abstract class UiScreen extends net.minecraft.client.gui.screens.Screen {
     protected void renderOverlay(Ui ui, int mx, int my) {
     }
 
+    /** Whether something {@link #renderOverlay} drew lies over a place, so the widgets there don't see the mouse. */
+    protected boolean covered(int mx, int my) {
+        return false;
+    }
+
     /**
      * A theme this screen draws with instead of the client's own, or null for the client's. Applied every frame, so
      * clicks between frames see the same colors the widgets were drawn with.
@@ -165,7 +170,8 @@ public abstract class UiScreen extends net.minecraft.client.gui.screens.Screen {
         ui.alpha = Math.max(0f, Math.min(1f, frameAlpha()));
         try {
             renderFrame(ui, wmx, wmy);
-            root.render(ui, wmx, wmy);
+            boolean under = covered(wmx, wmy);
+            root.render(ui, under ? -10000 : wmx, under ? -10000 : wmy);
             renderOverlay(ui, wmx, wmy);
             if (pop != null) pop.render(ui, mx, my);
             String tip = ui.takeTooltip();

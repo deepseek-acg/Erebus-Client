@@ -1,6 +1,7 @@
 package dev.erebus.client.module.misc.bedwars;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -18,7 +19,8 @@ import java.util.regex.Pattern;
  * edited texts is ignored, never guessed at.
  *
  * <p>Servers send what players type as system lines too, with the player's name in front. So a line about a player has
- * to be about exactly a known one, and none may stand in front of a team's or a trap's name.
+ * to be about exactly a known one, with nothing around the name but a rank in brackets, and none may stand in
+ * front of a team's or a trap's name.
  */
 public final class BedwarsTexts {
     private static final Pattern COLOURS = Pattern.compile("[&§][0-9a-fk-orA-FK-OR]");
@@ -42,6 +44,13 @@ public final class BedwarsTexts {
     private static final Pattern PURCHASE = Pattern.compile("(?i)^(.+?) (?:purchased|bought) (.+?)\\.?$");
     private static final Pattern PICKUP = Pattern.compile(
             "(?i)^(.+?) (?:picked up|collected|grabbed|looted|found) (.+?)\\.?$");
+    /** Tags in brackets with nothing between them. Not {@code <..>}: chat puts a sender's name in those. */
+    private static final Pattern TAGS = Pattern.compile(
+            "(?:\\s*(?:\\[[^\\[\\](){}]+]|\\([^\\[\\](){}]+\\)|\\{[^\\[\\](){}]+}))*\\s*");
+    private static final Pattern TAG_BREAK = Pattern.compile("[\\[\\](){}]");
+    /** Tags that chat formats put in front of what a player types. */
+    private static final Set<String> CHANNELS = Set.of("shout", "spectator", "spec", "team", "all", "global", "party",
+            "guild", "lobby", "dead");
     private static final Pattern FINAL = Pattern.compile("(?i)\\s+FINAL KILL!?\\s*$");
     /** The death lines, first match wins: a pet's line would otherwise pass for one of a player called "Red's". */
     private static final List<DeathLine> DEATHS = List.of(
@@ -152,9 +161,9 @@ public final class BedwarsTexts {
 
     /** Canonical casing for an event or generator name matched without regard to case. */
     private static String title(String s) {
-        String low = s.toLowerCase(java.util.Locale.ROOT);
-        if (low.startsWith("diamond")) return "Diamond" + s.substring(7).toUpperCase(java.util.Locale.ROOT);
-        if (low.startsWith("emerald")) return "Emerald" + s.substring(7).toUpperCase(java.util.Locale.ROOT);
+        String low = s.toLowerCase(Locale.ROOT);
+        if (low.startsWith("diamond")) return "Diamond" + s.substring(7).toUpperCase(Locale.ROOT);
+        if (low.startsWith("emerald")) return "Emerald" + s.substring(7).toUpperCase(Locale.ROOT);
         if (low.equals("bed destruction")) return "Bed Destruction";
         if (low.equals("sudden death")) return "Sudden Death";
         if (low.equals("game end")) return "Game End";
@@ -180,6 +189,11 @@ public final class BedwarsTexts {
      * the line has it, and whether there is such a team is for the caller to check.
      */
     public static Event chat(String line, Set<String> knownNames) {
+        return chat(line, knownNames, Set.of());
+    }
+
+    /** The same with the names of the teams in the match, which stand in front of what players type. */
+    public static Event chat(String line, Set<String> knownNames, Set<String> teams) {
         String s = clean(line);
         if (s.isEmpty()) return null;
         Set<String> known = knownNames == null ? Set.of() : knownNames;
@@ -207,26 +221,26 @@ public final class BedwarsTexts {
             fin = true;
             s = s.substring(0, f.start()).trim();
         }
-        Event.Kill k = kill(s, known, fin);
+        Event.Kill k = kill(s, known, teams, fin);
         if (k != null) return k;
         m = PURCHASE.matcher(s);
         if (m.matches()) {
-            String player = knownName(m.group(1), known);
+            String player = ranked(m.group(1), known, teams);
             return player == null ? null : new Event.Upgrade(player, m.group(2));
         }
         m = PICKUP.matcher(s);
         if (m.matches()) {
-            String player = knownName(m.group(1), known);
+            String player = ranked(m.group(1), known, teams);
             if (player != null) return new Event.Pickup(player, m.group(2));
         }
         return null;
     }
 
-    private static Event.Kill kill(String s, Set<String> known, boolean fin) {
+    private static Event.Kill kill(String s, Set<String> known, Set<String> teams, boolean fin) {
         for (DeathLine line : DEATHS) {
             Matcher m = line.text().matcher(s);
             if (!m.matches()) continue;
-            String victim = knownName(m.group(1), known);
+            String victim = ranked(m.group(1), known, teams);
             if (victim == null) return null;
             String killer = m.groupCount() < 2 ? null
                     : line.pet() != null ? m.group(2) + line.pet() : resolve(m.group(2), known);
@@ -244,20 +258,53 @@ public final class BedwarsTexts {
         return null;
     }
 
+    /**
+     * The known player a part names when only ranks in brackets stand around the name ("[VIP] Steve", "Steve [VIP]"),
+     * else null. A rank plugin puts those in the display names that the plugin's lines use. Chat formats have tags in
+     * front too, so a level (anything with a digit), a channel or a team as a tag means that a player typed the line.
+     */
+    private static String ranked(String part, Set<String> known, Set<String> teams) {
+        String exact = knownName(part, known);
+        if (exact != null) return exact;
+        String name = nameIn(part, known);
+        if (name == null) return null;
+        int at = standing(part, name);
+        for (String around : List.of(part.substring(0, at), part.substring(at + name.length()))) {
+            if (!TAGS.matcher(around).matches() || nameIn(around, known) != null) return null;
+            for (String tag : TAG_BREAK.split(around)) {
+                if (ofChat(tag, teams)) return null;
+            }
+        }
+        return name;
+    }
+
+    /** Whether a tag is one that chat formats write: a level, a channel or a team. */
+    private static boolean ofChat(String tag, Set<String> teams) {
+        if (tag.chars().anyMatch(Character::isDigit)) return true;
+        String t = tag.trim();
+        if (CHANNELS.contains(t.toLowerCase(Locale.ROOT)) || TeamColors.of(t) != TeamColors.UNKNOWN) return true;
+        return teams.stream().anyMatch(t::equalsIgnoreCase);
+    }
+
     /** The longest known name standing on its own in a text part ("[VIP] Sam", "Sam's", not "Sam2"), or null. */
     private static String nameIn(String part, Set<String> known) {
         String best = null;
         for (String n : known) {
             if (n == null || n.isEmpty() || best != null && n.length() <= best.length()) continue;
-            for (int at = part.indexOf(n); at >= 0; at = part.indexOf(n, at + 1)) {
-                int end = at + n.length();
-                if ((at == 0 || !inName(part.charAt(at - 1))) && (end == part.length() || !inName(part.charAt(end)))) {
-                    best = n;
-                    break;
-                }
-            }
+            if (standing(part, n) >= 0) best = n;
         }
         return best;
+    }
+
+    /** Where a name first stands on its own in a text part, not as a piece of a longer one, or -1. */
+    private static int standing(String part, String name) {
+        for (int at = part.indexOf(name); at >= 0; at = part.indexOf(name, at + 1)) {
+            int end = at + name.length();
+            if ((at == 0 || !inName(part.charAt(at - 1))) && (end == part.length() || !inName(part.charAt(end)))) {
+                return at;
+            }
+        }
+        return -1;
     }
 
     /** Whether a known player stands beside the team or trap a line names: then it is something they typed. */
@@ -308,7 +355,7 @@ public final class BedwarsTexts {
     /** A tier as a digit or a Roman numeral up to V, 0 when it is neither. */
     static int roman(String s) {
         if (s.matches("\\d")) return Integer.parseInt(s);
-        return switch (s.toUpperCase(java.util.Locale.ROOT)) {
+        return switch (s.toUpperCase(Locale.ROOT)) {
             case "I" -> 1;
             case "II" -> 2;
             case "III" -> 3;

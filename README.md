@@ -1553,10 +1553,14 @@ defaults are "deep fried" and "iced"), "shot"/"shoot", "slain", "fireballed", "d
 "triggered" or "set off", traps with or without a team, "bought" or "purchased", tiers as a number or Roman numeral,
 tier 4 events, other check and cross marks, "(You)" in any case, holograms on one line ("Emerald III") and
 "Spawning in 5s", and the bed colour aliases in both directions (light blue/aqua/cyan, lime/green, silver/grey/gray).
+Sidebar lines are read with the text of their scoreboard team and with a text sent in place of the line's score, where
+the plugin puts a team's tick, cross or player count on servers from 1.20.3 on; ordinary score numbers are left out.
 A player's team is found from any word of the tab prefix, and beds are matched to teams by colour with the same aliases.
 A server with another language or very different texts still shows nothing from those lines rather than a guess. What
 players type is not taken for an event: a death or purchase counts only for a name in the tab list, and a team is out
-only if the sidebar has it. On a server that writes a rank in front of names in its death lines, those are ignored.
+only if the sidebar has it. Ranks in brackets around the name are read over ("[VIP] Steve", "Steve [VIP]"). A line with
+other words or signs there, a tag with a digit in it (chat shows levels like that) or a tag that names a team or a chat
+channel is ignored, and so is one about a name that is not in the tab list, such as a nickname plugin's.
 
 Press **I** (**Open Bedwars sheet**, rebindable) while the module is on to open the live board, which fills the
 whole window and redraws every frame. It closes on the same key and on Escape; Escape first closes any open

@@ -12,9 +12,11 @@ import dev.erebus.client.util.Sidebar;
 import java.util.List;
 import java.util.Set;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.numbers.FixedFormat;
 import net.minecraft.world.scores.DisplaySlot;
 import net.minecraft.world.scores.Objective;
 import net.minecraft.world.scores.PlayerTeam;
+import net.minecraft.world.scores.ScoreAccess;
 import net.minecraft.world.scores.ScoreHolder;
 import net.minecraft.world.scores.Scoreboard;
 import net.minecraft.world.scores.criteria.ObjectiveCriteria;
@@ -124,21 +126,94 @@ class BedwarsUpstreamTest {
         assertNull(chat("&aStranger purchased &6Wool"));
     }
 
+    /** The plugin writes display names, where a rank plugin puts its tags; the codes around them are its own. */
+    @Test
+    void aRankAroundANameIsReadOver() {
+        String[] ranked = {"&6[VIP] &f%s", "%s &6[VIP]", "&6[VIP] &f%s &d(Bee)", "&b[MVP&c++&b] %s", "[Head Admin]%s",
+                "{Owner} [VIP] %s", "&8[&6\u2726&8] %s"};
+        for (String name : KNOWN) {
+            for (String form : ranked) {
+                String shown = form.formatted(name);
+                String other = name.equals("Sam") ? DOT : "Sam";
+                death("&c" + shown + " &7was killed by &9" + other + "&7.", name, other, "killed");
+                death("&c" + other + " &7was killed by &9" + shown + "&7.", other, name, "killed");
+                death("&c" + shown + " &7was knocked into the void by &9" + form.formatted(other) + "&7.", name, other,
+                        "knock");
+                death("&c" + shown + " &7fell into the void.", name, null, "void");
+                assertEquals(new Event.Upgrade(name, "Wool"), chat("&a" + shown + " &epurchased &6Wool"), shown);
+                assertEquals(new Event.Pickup(name, "2 Diamonds"), chat(shown + " picked up 2 Diamonds"), shown);
+            }
+        }
+    }
+
+    /** The plugin's four chat formats (English.java) around whole event lines, the sender known or nicknamed. */
+    @Test
+    void theChatFormatsGiveNoEvent() {
+        String[] formats = {"%s&7%s%s: ", // lobby and waiting
+                "%s&6[SHOUT] &c[RED] &7%s&f%s: ", "%s&f&c[RED]&7 %s%s ", "%s&7[SPECTATOR] %s%s: "};
+        String[] typed = {"died.", "Sam died.", "Sam died. FINAL KILL!", "[VIP] Sam2 was killed by " + DOT + ".",
+                "fell into the void.", "was killed by Sam2.", "purchased Wool", "Sam purchased Wool", "found a bow"};
+        for (String format : formats) {
+            for (String level : new String[]{"&7[1\u2729] ", "&7[1] ", "&7[1\u2729] &6[VIP] "}) {
+                for (String sender : new String[]{"Sam", ODD, "Nick"}) {
+                    for (String suffix : new String[]{"", " &d[Bee]"}) {
+                        for (String text : typed) {
+                            String line = format.formatted(level, sender, suffix) + text;
+                            assertNull(chat(line), line);
+                        }
+                    }
+                }
+            }
+        }
+        // levels off: the team or channel tag still tells
+        assertNull(chat("&f&c[RED]&7 Sam died."));
+        assertNull(chat("&f[LIGHT BLUE] Sam purchased Wool"));
+        assertNull(chat("&7[SPECTATOR] Sam died."));
+    }
+
+    @Test
+    void aNameAmongOtherTextIsNoEvent() {
+        for (String line : new String[]{"[1] [RED] Sam died. FINAL KILL!", "[RED] Sam: Sam2 died.", "Sam > Sam2 died.",
+                "Nick > Sam died.", "[VIP] Nick: Sam died.", "Sam he died.", "Nick Sam died.", "<Sam> died.",
+                "<Nick> Sam died.", "[Sam] died.", "[Sam2] Sam died.", "[VIP Sam died.", "[VIP] \u00bb Sam died.",
+                "[] Sam died.", "[VIP]: Sam purchased Wool"}) {
+            assertNull(chat(line), line);
+        }
+    }
+
+    /** Teams with names of the server's own are known from the sidebar. */
+    @Test
+    void aTeamOfTheSidebarIsNoRank() {
+        assertNull(BedwarsTexts.chat("[ROT] Sam died.", KNOWN, Set.of("Rot")));
+        assertEquals(new Event.Kill("Sam", null, "died", false),
+                BedwarsTexts.chat("[VIP] Sam died.", KNOWN, Set.of("Rot")));
+    }
+
+    /** Up to 1.20.2 the plugin puts a team's status in the line, from 1.20.3 on in place of the line's score. */
     @Test
     void theSidebarIsReadWholeWhenItsTextIsInTeams() {
+        sidebar(false);
+        sidebar(true);
+    }
+
+    private static void sidebar(boolean statusAsScore) {
         Scoreboard board = new Scoreboard();
         Objective o = board.addObjective("bw", ObjectiveCriteria.DUMMY, Component.literal("BED WARS"),
                 ObjectiveCriteria.RenderType.INTEGER, false, null);
         board.setDisplayObjective(DisplaySlot.SIDEBAR, o);
-        String[][] lines = {{"\u00a7fDiamond II in ", "\u00a7a04:59"},
-                {"\u00a7cR\u00a7f Red: ", "\u00a7a\u00a7l\u2713"},
-                {"\u00a79B\u00a7f Blue: ", "\u00a7a2\u00a77 YOU"}, {"\u00a7aG\u00a7f Green: ", "\u00a7c\u00a7l\u2718"}};
+        String[][] lines = {{"\u00a7fDiamond II in \u00a7a04:59", ""},
+                {"\u00a7cR\u00a7f Red\u00a7f: ", "\u00a7a\u00a7l\u2713"},
+                {"\u00a79B\u00a7f Blue\u00a7f: ", "\u00a7a2\u00a77 YOU"},
+                {"\u00a7aG\u00a7f Green\u00a7f: ", "\u00a7c\u00a7l\u2718"}};
         for (int i = 0; i < lines.length; i++) {
             String entry = "\u00a7" + i;
-            board.getOrCreatePlayerScore(ScoreHolder.forNameOnly(entry), o).set(10 - i);
+            ScoreAccess score = board.getOrCreatePlayerScore(ScoreHolder.forNameOnly(entry), o);
+            score.set(10 - i);
             PlayerTeam team = board.addPlayerTeam("line" + i);
             team.setPlayerPrefix(Component.literal(lines[i][0]));
-            team.setPlayerSuffix(Component.literal(lines[i][1]));
+            Component status = Component.literal(lines[i][1]);
+            if (statusAsScore) score.numberFormatOverride(new FixedFormat(status));
+            else team.setPlayerSuffix(status);
             board.addPlayerToTeam(entry, team);
         }
         IntelModel m = new IntelModel();

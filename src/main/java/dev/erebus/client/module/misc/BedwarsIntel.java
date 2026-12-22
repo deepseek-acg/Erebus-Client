@@ -17,6 +17,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -168,7 +169,9 @@ public final class BedwarsIntel extends Module {
         }
         String self = mc.player == null ? null : mc.player.getGameProfile().name();
         if (self != null && !self.isEmpty()) names.add(self);
-        BedwarsTexts.Event e = BedwarsTexts.chat(BedwarsTexts.selfLine(line, self), names);
+        Set<String> teams = new HashSet<>();
+        for (TeamIntel team : model.teams()) teams.add(team.name);
+        BedwarsTexts.Event e = BedwarsTexts.chat(BedwarsTexts.selfLine(line, self), names, teams);
         if (e != null) model.apply(e, System.currentTimeMillis());
     }
 
