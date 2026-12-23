@@ -7,6 +7,7 @@ import dev.erebus.client.input.HeldViewKeys;
 import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
 import dev.erebus.client.input.MouseSim;
+import dev.erebus.client.input.TurnPace;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
 import dev.erebus.client.module.combat.AutoPearlCatch;
@@ -79,14 +80,15 @@ import java.util.concurrent.ThreadLocalRandom;
  * meets the side of the far platform and drops down it, which is a fall, not a landing.
  *
  * <p>All real input: the hotbar slot picked with its number key (and put back with the scroll wheel at once), the
- * camera turned by simulated mouse movement, and a use click when the crosshair is on the face. The turn is a flick
- * (most of the gap closed in the first tick) aimed at the nearest point of the face, and the plan times each block by
- * how long that turn really takes ({@link BridgeMath#turnTicks}); after each click the camera heads for the next
- * face at once, so a run can go down a block a tick when it must. Of the runs that fit, one with ticks to spare before
- * the landing is preferred to a shorter one that needs that. The movement keys are let go while it places, so you fly
- * the way it planned. Keys, slot and view go back as soon as the keys you hold would still land you on the new blocks,
- * or at the latest when you touch down. Until the camera has turned back the keys mean your own view ({@link HeldViewKeys}), so W
- * carries on the way you were going.
+ * camera turned by simulated mouse movement, and a use click when the crosshair is on the face. The turn
+ * goes to the nearest point of the face, only as fast as it must to be there for the block's tick ({@link TurnPace}):
+ * the plan counts on the quickest one ({@link BridgeMath#turnTicks}), and the time left over goes into a calmer turn.
+ * The first block even waits a few ticks for that when the catch is just as good ({@link BridgeMath#later}). After
+ * each click the camera heads for the next face at once, so a run can go down a block a tick when it must. Of the
+ * runs that fit, one with ticks to spare before the landing is preferred to a shorter one that needs that. The
+ * movement keys are let go while it places, so you fly the way it planned. Keys, slot and view go back as soon as the
+ * keys you hold would still land you on the new blocks, or at the latest when you touch down. Until the camera has
+ * turned back the keys mean your own view ({@link HeldViewKeys}), so W carries on the way you were going.
  *
  * <p>A landing is planned to leave {@link BridgeMath#GOOD_MARGIN} of room in front of the player, with up to two spare
  * blocks past the run: without that room, a catch that leaves them on the edge only puts the fall off by a moment. And
@@ -120,6 +122,23 @@ public final class BlockClutch extends Module {
     private static final int STALL_LIMIT = 4;
     /** How fast the turn closes the gap (MouseSim's ease): 30 closes about 78% of it each tick, as Pearl Catch does. */
     private static final float EASE = 30f;
+    /**
+     * The ease of a turn that has time (see {@link #keepAim}). Its top speed is the lowest that arrives in time, so a
+     * long tail would only make the rest of the turn faster: this one goes evenly and slows down just before the face.
+     */
+    private static final float PACED_EASE = 60f;
+    /** Degrees off the aim that still count as there when a turn is paced: well inside the face's edges. */
+    private static final double PACED_TOL = 3;
+    /** A turn at this speed (degrees a second) or less is easy on the eye: no need to put a block off for a slower one. */
+    private static final double EASY_PACE = 450;
+    /** The most ticks the first block is put off for an easier turn. */
+    private static final int MAX_WAIT = 3;
+    /** The look back: a gentle ease and slow end, and the seconds it takes, more for a bigger turn. */
+    private static final float BACK_EASE = 12f;
+    private static final float BACK_MIN = 40f;
+    private static final double BACK_TOL = 5;
+    private static final double BACK_SECONDS = 0.2;
+    private static final double BACK_SECONDS_PER_DEGREE = 1 / 900.0;
     /**
      * Ticks after the last block's click before the slot and the view go back. NoCheatPlus's Scaffold check looks
      * at the held slot and the yaw on the server tick after each block under you, and a slot changed or a turn of
@@ -273,8 +292,8 @@ public final class BlockClutch extends Module {
         guardFor = add(new NumberSetting("Guard for", "How long the bridge guard stays active after a catch. Used only "
                 + "with After catches.", 3, 0, 10, 0.5).unit(" s").visibleWhen(() -> bridgeGuard.is("After catches")));
         group("Camera");
-        turnSpeed = add(new RangeSetting("Turn speed", "How fast to turn to the bridge, in degrees per second. It "
-                + "starts fast and slows down as it lines up.", 300, 2400, 60, 3600, 10).unit("°/s").logScale());
+        turnSpeed = add(new RangeSetting("Turn speed", "The fastest it may turn to the bridge, in degrees per "
+                + "second. It turns slower when there's time.", 300, 2400, 60, 3600, 10).unit("°/s").logScale());
         keepView = add(new BoolSetting("Keep view", "Keep your screen where you're looking while your player turns to "
                 + "place blocks.",
                 false));
@@ -402,7 +421,7 @@ public final class BlockClutch extends Module {
             InputSim.scrollTo(settleSlot);
         }
         // a view still waiting to settle goes back now too, as Look back always did when the module was turned off
-        if (settleLook && mc.player != null) MouseSim.returnTo(settleYaw, settlePitch, profile(), 0);
+        if (settleLook && mc.player != null) lookBack();
         clearSettle();
         restoreAttackKey();
         if (heldBack || pushBack) {
@@ -440,6 +459,10 @@ public final class BlockClutch extends Module {
             return;
         }
         settle(p);
+        if (MouseSim.returningFor(this)) { // your mouse may have moved the view it goes back to
+            settleYaw = MouseSim.goal()[0];
+            settlePitch = MouseSim.goal()[1];
+        }
         if (settleLook || MouseSim.returningFor(this)) HeldViewKeys.heading(p, settleYaw);
         else if (active && turned && !viewKept && lookBack.get()) HeldViewKeys.heading(p, startYaw);
         else HeldViewKeys.headingOver();
@@ -642,7 +665,7 @@ public final class BlockClutch extends Module {
                     return;
                 }
                 letGoOfMovement();
-                keepAim();
+                keepAim(SETTLE);
                 return;
             }
             if (active) { // caught some other way before a block went down
@@ -751,6 +774,7 @@ public final class BlockClutch extends Module {
                         leap, ys);
             }
         }
+        plan = unhurried(p, plan, planned, world);
         catchPlan = plan;
         nextStep = 0;
         stalled = 0;
@@ -758,6 +782,26 @@ public final class BlockClutch extends Module {
         int before = placed;
         act(p, slot, plan, plan.first(), false);
         if (placed > before) nextStep++;
+    }
+
+    /**
+     * The run with its first block up to {@link #MAX_WAIT} ticks later, when the camera would have to rush to it and the
+     * catch is just as good that way ({@link BridgeMath#later}): half a turn in the two ticks a flick takes is what
+     * makes the screen jump. No later than the turn needs to be an easy one.
+     */
+    private BridgeMath.Plan unhurried(LocalPlayer p, BridgeMath.Plan plan, BridgeMath.Body planned,
+                                      BridgeMath.World world) {
+        BridgeMath.Step s = plan.first();
+        aimAt(p, s, plan, new BlockPos(s.sx(), s.sy(), s.sz()), Direction.from3DDataValue(s.face()), false);
+        BridgeMath.Plan best = plan;
+        for (int tick = s.tick(); tick <= s.tick() + MAX_WAIT; tick++) {
+            BridgeMath.Plan q = tick == s.tick() ? plan
+                    : BridgeMath.later(plan, planned, world, tick, p.blockInteractionRange(), FLIGHT);
+            if (q == null) break;
+            best = q;
+            if (pace(tick, turnSpeed.high()) <= EASY_PACE) break;
+        }
+        return best;
     }
 
     /**
@@ -1022,7 +1066,7 @@ public final class BlockClutch extends Module {
         BlockPos cell = new BlockPos(s.x(), s.y(), s.z());
         Direction face = Direction.from3DDataValue(s.face());
         aimAt(p, s, plan, support, face, late);
-        keepAim();
+        keepAim(late ? 1 : s.tick() - at(plan));
         why = String.format(Locale.ROOT, "%d block%s", plan.steps().size(), plan.steps().size() == 1 ? "" : "s");
         // the click goes out before this tick's move (Minecraft.tick: handleKeybinds, then tickEntities), so it is
         // checked against the hitbox where it is now: the game refuses a block that would go into it
@@ -1061,8 +1105,13 @@ public final class BlockClutch extends Module {
         // its click comes on the next tick at the soonest: from that tick's eye, the plan's if the step is still to
         // come, else where the eye really is moved on by this tick's motion
         aimAt(p, next, plan, new BlockPos(next.sx(), next.sy(), next.sz()), Direction.from3DDataValue(next.face()),
-                next.tick() <= age - planStart);
-        keepAim();
+                next.tick() <= at(plan));
+        keepAim(next.tick() - at(plan));
+    }
+
+    /** The tick a plan is at: a run under way counts from when it was timed, a spare block's plan is made afresh. */
+    private int at(BridgeMath.Plan plan) {
+        return plan == catchPlan ? age - planStart : 0;
     }
 
     /**
@@ -1091,10 +1140,35 @@ public final class BlockClutch extends Module {
         turned = true;
     }
 
-    private void keepAim() {
+    /**
+     * Turns to the aim in the ticks there are until its click, and no faster than that takes: a block that can only go
+     * in three ticks from now (your eye has to be past its face first) needs no flick. Half a tick is kept back, since
+     * the camera moves once a frame and the last one comes a little before the tick. With no time left it goes at
+     * the top of Turn speed.
+     */
+    private void keepAim(int ticksLeft) {
         if (!turned || mc.player == null) return;
         float yaw = mc.player.getYRot();
-        MouseSim.aim(yaw + Mth.wrapDegrees(aimYaw - yaw), aimPitch, profile(), true);
+        double pace = pace(ticksLeft, topSpeed());
+        MouseSim.aim(yaw + Mth.wrapDegrees(aimYaw - yaw), aimPitch, new MouseSim.Profile((float) pace, turnSpeed.lowFloat(), PACED_EASE, 0.05f,
+                0f, 0f, 1e9f).promptly(), true);
+        MouseSim.retime((float) pace, turnSpeed.lowFloat()); // a turn whose aim stood still keeps its speeds otherwise
+    }
+
+    /** The top speed, up to {@code high}, that turns the camera to the aim in this many ticks. */
+    private double pace(int ticksLeft, double high) {
+        double angle = Math.hypot(Mth.wrapDegrees(aimYaw - mc.player.getYRot()), aimPitch - mc.player.getXRot());
+        return TurnPace.topSpeed(angle, PACED_TOL, (Math.max(1, ticksLeft) - 0.5) / 20, PACED_EASE, turnSpeed.low(),
+                high);
+    }
+
+    /** Glides back to the view the catch turned away from; your own mouse moves that view along instead of ending it. */
+    private void lookBack() {
+        double angle = Math.hypot(Mth.wrapDegrees(settleYaw - mc.player.getYRot()), settlePitch - mc.player.getXRot());
+        double pace = TurnPace.topSpeed(angle, BACK_TOL, BACK_SECONDS + angle * BACK_SECONDS_PER_DEGREE, BACK_EASE,
+                BACK_MIN, topSpeed());
+        MouseSim.returnWithHand(settleYaw, settlePitch, new MouseSim.Profile((float) pace, BACK_MIN, BACK_EASE, 0.05f,
+                0f, 0f, 1e9f), this);
     }
 
     /**
@@ -1211,15 +1285,19 @@ public final class BlockClutch extends Module {
 
     /** The turn of a catch: its top speed a little different every time, as a hand's is. */
     private MouseSim.Profile profile() {
-        float top = (float) (turnSpeed.high() * (1 + ThreadLocalRandom.current().nextGaussian() * 0.04));
-        return turnProfile((float) Mth.clamp(top, turnSpeed.low(), turnSpeed.high()));
+        return turnProfile((float) topSpeed());
+    }
+
+    /** The fastest a turn may go this time: the top of Turn speed, or a little less. */
+    private double topSpeed() {
+        double top = turnSpeed.high() * (1 + ThreadLocalRandom.current().nextGaussian() * 0.04);
+        return Mth.clamp(top, turnSpeed.low(), turnSpeed.high());
     }
 
     /**
-     * A flick, not a glide: most of the gap closed in the first tick ({@link #EASE}), as a player clutching does, with
-     * no overshoot to come back from, and prompt, so it takes the ticks {@link #turnTicks} plans. The slow
-     * glide of an aim assist took four ticks to look down at the bridge and three more between blocks, and a sprint
-     * hit's flight is past the bridge by then.
+     * The quickest turn there is: most of the gap closed in the first tick ({@link #EASE}), with no overshoot to come
+     * back from, and prompt, so it takes the ticks {@link #turnTicks} plans. A catch that has more time than that paces
+     * its turn instead ({@link #pace}).
      */
     private MouseSim.Profile turnProfile(float top) {
         return new MouseSim.Profile(top, turnSpeed.lowFloat(), EASE, 0.05f, 0f, 0f, 1e9f).promptly();
@@ -1632,7 +1710,7 @@ public final class BlockClutch extends Module {
                 if (lookBackNow) {
                     settleYaw = startYaw;
                     settlePitch = startPitch;
-                    MouseSim.returnTo(startYaw, startPitch, profile(), 0, this);
+                    lookBack();
                 }
             }
             if (turned && !heldView && !lookBack.get() && MouseSim.aimingAt(aimYaw, aimPitch)) MouseSim.stop();
@@ -1662,7 +1740,7 @@ public final class BlockClutch extends Module {
             if (settleSlot >= 0 && InputSim.selectedSlot() == settleOurSlot && mc.screen == null) {
                 InputSim.scrollTo(settleSlot);
             }
-            if (settleLook) MouseSim.returnTo(settleYaw, settlePitch, profile(), 0, this);
+            if (settleLook) lookBack();
         }
         clearSettle();
     }

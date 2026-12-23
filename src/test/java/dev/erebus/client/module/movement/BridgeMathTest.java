@@ -890,6 +890,23 @@ class BridgeMathTest {
         }
     }
 
+    /** The first block may wait for an easier turn, but never at the cost of the catch. */
+    @Test
+    void theFirstBlockWaitsOnlyWhenTheCatchIsAsGood() {
+        Blocks w = bridge();
+        BridgeMath.Body b = hit(0, 0.36, 0.4);
+        BridgeMath.Plan soon = BridgeMath.plan(b, w, NOW, 6, 1.5, REACH, 40, 200, true, 64);
+        assertNotNull(soon);
+        int first = soon.first().tick(), landing = soon.flight().land();
+        BridgeMath.Plan later = BridgeMath.later(soon, b, w, first + 1, REACH, 200);
+        assertNotNull(later, "there is time for one more tick");
+        assertEquals(first + 1, later.first().tick());
+        assertEquals(soon.steps().size(), later.steps().size());
+        assertTrue(BridgeMath.margin(later.flight(), b, w, later.steps())
+                >= BridgeMath.margin(soon.flight(), b, w, soon.steps()) - 1e-6);
+        assertNull(BridgeMath.later(soon, b, w, landing, REACH, 200), "a block at the landing is too late");
+    }
+
     /** A far knock that needs five blocks is timed against the blocks before each step, not the empty flight. */
     @Test
     void farKnockWithLiftIsCaughtWithFiveBlocks() {

@@ -50,8 +50,9 @@ import java.util.concurrent.ThreadLocalRandom;
  * slam) and leaves the hit to this module.
  *
  * <p>The gap is rolled from the Mace gap range for each fall, so not every slam looks the same. When the fall is too
- * fast
- * for the one rolled, the slam goes out with the largest gap in the range that still fits instead of being lost.
+ * fast for the one rolled, the slam goes out with the largest gap in the range that still fits instead of being lost.
+ * The range starts at 1 by default: a gap of 0 changes the slot between two attacks of one tick, which the game's own
+ * input never does (it reads the hotbar keys before the clicks), and Grim's PacketOrderE flags every one.
  *
  * <p>The axe only goes out when the fall leaves room for the mace: each tick it flies your fall on, through the
  * blocks, and checks you will still be in the air, in reach and past the smash's fall when the mace is due. With Hit
@@ -148,7 +149,8 @@ public final class AutoStunSlam extends Module {
                 + "for the last moment that works.", "Early", "Early", "Late"));
         maceGap = add(new RangeSetting("Mace gap",
                 "Ticks between the axe and the mace, picked at random from this range "
-                + "for each slam. 0 hits with both in the same tick.", 0, 1, 0, 4, 1).unit(" ticks").legacyExact());
+                + "for each slam. 0 hits with both in the same tick, which some anticheats notice.",
+                1, 2, 0, 4, 1).unit(" ticks").legacyExact(0).formerDefault(4, 0, 1));
         minFall = add(new NumberSetting("Min fall", "Minimum fall distance behind the mace hit.", 2, 1.5, 20, 0.5)
                 .unit(" blocks"));
         group("Fast dives");

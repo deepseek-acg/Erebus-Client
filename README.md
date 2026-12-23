@@ -2679,13 +2679,15 @@ them; it never turns the camera.
   the axe may go out. It runs while you fall towards them, so the hit still waits for reach.
 - **Hit timing.** **Early** (default) hits as soon as the slam fits. **Late** waits for the last tick that still leaves
   room for the mace, so the smash has the most fall behind it.
-- **Mace gap** (default 0–1 ticks) is picked at random from the range for each slam, so they aren't all alike: at 0 both
+- **Mace gap** (default 1–2 ticks) is picked at random from the range for each slam, so they aren't all alike: at 0 both
   hits go out in the same tick, and at 1 to 4 the mace is picked by its number key that many ticks after the axe. A
   wider range makes same-tick slams rarer (0–1 about half of them, 0–3 about a quarter), 0–0 makes every slam a
   same-tick one, and a range from 1 up never does one, for a server that objects to two hits in one tick. Grim's
-  experimental PacketOrderE check, for one, logged 4 of 4 same-tick slams in a test and none of 12 with a gap; all 16 landed. When the fall
+  experimental PacketOrderE check, for one, flags every same-tick slam (18 of 18 in tests) and none of 18 with a gap. A
+  same-tick slam still fits the fastest dives best (from about 20 blocks up without a spear), so start the range at 0
+  for those where nothing checks for it. When the fall
   is too fast for the gap picked, the slam uses the largest one in the range that still fits instead of being lost. A
-  gap you had set above 0 is kept as it was; a saved 0, the old default, becomes 0–1. **Min fall** (default 2 blocks; the game needs more than 1.5 for a
+  gap you had set above 0 is kept as it was; a saved 0 or 0–1, the old defaults, becomes 1–2. **Min fall** (default 2 blocks; the game needs more than 1.5 for a
   smash at all). The mace does the same damage either way: its smash bonus isn't cut by the charge the axe used up,
   and a tick later the charge has barely come back. Mace gap replaces Mace delay, so a saved Mace delay of 1 is not
   carried over.
@@ -3016,8 +3018,9 @@ it under where you're flying, before you're below it.
   Knockback I hit would come to rest 0.12 past the end of its third block: the fourth goes under you before you need
   it (a fifth where the flight still leaves too little). A landing that stops with your hitbox already over the next
   cell can't get one there (the game refuses a block that would go into you); the bridge guard covers its slide.
-- **The click.** The camera flicks: most of the turn is done in the first tick, as a player clutching does, where an
-  aim assist's glide took four ticks to look down at the bridge. It aims at the point of the face nearest where you
+- **The click.** The camera turns only as fast as it has to: the turn is spread over the ticks left until the block has
+  to go in, and the first block waits up to 3 ticks for that when the catch is just as good. A catch with no time to
+  spare still gets a quick flick, up to your **Turn speed**. It aims at the point of the face nearest where you
   already look (kept 0.2 inside its edges), from where your eye will be on the next tick: flying out, the view to the
   face gets flatter every tick, and one worked out from where you are now passes under the bridge. The plan times each
   block by how long that turn really takes at your **Turn speed**. The use click goes when the crosshair is on that
@@ -3029,8 +3032,8 @@ it under where you're flying, before you're below it.
   or concrete powder (they fall), slime or ice (you'd bounce or slide off), magma or TNT.
 - **Your keys.** **Let go of movement** (on) lets go of the movement keys while it places, so you fly the way it
   planned. Once the last block is down, the keys, camera and slot (**Look back**, **Swap back**) go back as soon as the keys you're holding
-  would still land you on the new blocks, and at the latest when you touch down. While the camera turns back, W still
-  means the way you were
+  would still land you on the new blocks, and at the latest when you touch down. The look back is a glide of about a quarter of a second, and moving your mouse doesn't stop it: it
+  goes where your mouse takes your view. While the camera turns back, W still means the way you were
   looking, not the way the camera faces at that moment. Keys go back as you hold them, even if
   another module had let one go: W Tap, Velocity, Wind Jump and Auto Mace leave the movement and jump keys alone while
   a catch or its keys-up save runs. The slot pick is a number key; the swap back turns the wheel at once, so a module

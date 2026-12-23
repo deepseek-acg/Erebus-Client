@@ -504,6 +504,15 @@ public final class BridgeMath {
     }
 
     /**
+     * The same run with its first block going in at {@code firstTick}, for a camera that would like more time to turn to
+     * it; null when that would make the catch any worse: more fall, less room, a last block too close to the landing.
+     */
+    static Plan later(Plan p, Body b, World w, int firstTick, double reach, int maxTicks) {
+        Plan q = retime(b, w, (x, y, z, face) -> firstTick, p.steps(), 0, reach, maxTicks);
+        return q != null && score(q, b, w) <= score(p, b, w) + 1.0E-6 ? q : null;
+    }
+
+    /**
      * How good a run is: lower is better. Any run that leaves {@link #FAIR_MARGIN} beats any that doesn't, however many
      * blocks it takes; among those, room short of {@link #GOOD_MARGIN} costs up to about two blocks; then the fewest
      * blocks, where landing a block lower counts for a little more than one block placed ({@link #LOWER}), and about as
