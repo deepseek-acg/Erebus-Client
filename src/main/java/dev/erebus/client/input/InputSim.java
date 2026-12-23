@@ -51,6 +51,8 @@ public final class InputSim {
     public static void beginTick() {
         simulatedAttacks = 0;
         notePlayerSlot();
+        int back = SLOT_RETURN.due(mc().screen != null, mc().player == null ? -1 : selectedSlot());
+        if (back >= 0) selectSlot(back);
     }
 
     /** How many attack clicks a macro or a module has queued since the client tick began. */
@@ -117,6 +119,16 @@ public final class InputSim {
     }
 
     /**
+     * Gives the player's slot back from a module that is being switched off: at once, or when the menu it was switched
+     * off from closes, since {@link #selectSlot} does nothing in a screen.
+     */
+    public static void returnSlot(int slot) {
+        if (mc().player == null) return;
+        if (mc().screen == null) selectSlot(slot);
+        else SLOT_RETURN.owe(slot, selectedSlot());
+    }
+
+    /**
      * Turns the hotbar selection to a slot the way the scroll wheel does: at once, between ticks, rather than in the
      * game's input step the way a number key is. {@code MouseHandler.onScroll} sets the selected slot the moment the
      * wheel turns, and the game sends the slot itself the next time it checks ({@code ensureHasSentCarriedItem}).
@@ -157,6 +169,7 @@ public final class InputSim {
     }
 
     private static final KeyHold HOLD = new KeyHold();
+    private static final SlotReturn SLOT_RETURN = new SlotReturn();
 
     /** Holds a key or lets go of it for a module, with the game's toggle options on or off (see {@link KeyHold}). */
     public static void setKey(KeyMapping mapping, boolean down) {
@@ -173,6 +186,12 @@ public final class InputSim {
         var o = mc().options;
         return mapping == o.keyShift ? o.toggleCrouch().get() : mapping == o.keySprint ? o.toggleSprint().get()
                 : mapping == o.keyUse ? o.toggleUse().get() : mapping == o.keyAttack && o.toggleAttack().get();
+    }
+
+    /** Whether the player is attacking by their own key: held down for real, or on with the game's Toggle Attack. */
+    public static boolean attackHeldPhysically() {
+        KeyMapping key = mc().options.keyAttack;
+        return HOLD.wanted(key, toggles(key), heldPhysically(key));
     }
 
     /** Holds or lets go of the sneak key, as if it were pressed on the keyboard. */

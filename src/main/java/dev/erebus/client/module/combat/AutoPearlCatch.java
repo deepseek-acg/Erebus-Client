@@ -601,7 +601,7 @@ public final class AutoPearlCatch extends Module {
         if (InputLock.heldByOther(this)) return; // someone else's hands: not ours to put the slot back
         if (pickedSlot < 0 || originalSlot < 0 || pickedSlot == originalSlot) return;
         if (InputSim.selectedSlot() != pickedSlot || InputSim.pickCount() != pickMark) return; // the player picked another
-        InputSim.selectSlot(originalSlot);
+        InputSim.returnSlot(originalSlot);
         pickedSlot = -1;
     }
 

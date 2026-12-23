@@ -3298,7 +3298,8 @@ Takes less knockback from the hits you get, on both sides. **Mode** picks how.
 Jump Reset used to be a module of its own. Its settings, key, module sets and macros carry over to Velocity.
 
 **Chance** is rolled once per hit in both modes. **Measured** in singleplayer: a hit that pushes you back 1.99 blocks
-does so by 0 at 0%, and by 1.00 at 50% Horizontal. Packet mode was not tried on a server with an anticheat.
+does so by 0 at 0%, and by 1.00 at 50% Horizontal. On a Paper server with Grim, Packet at 0% was flagged as AntiKB
+8 times in 8 seconds of being hit, and Jump reset not once.
 
 ## Auto Tool
 

@@ -476,7 +476,7 @@ public final class AutoMace extends Module implements Debuggable {
         if (mc.player != null) {
             reEquip();
             if (originalSlot >= 0 && swapBack.get() && InputSim.selectedSlot() == maceSlot) {
-                InputSim.selectSlot(originalSlot); // switching off mid-run still gives the slot back
+                InputSim.returnSlot(originalSlot); // switching off mid-run still gives the slot back
             }
         }
         releaseAim();

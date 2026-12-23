@@ -786,7 +786,7 @@ public final class CrystalAura extends Module implements Debuggable {
         if (mc.player != null && !InputLock.heldByOther(this)) {
             // a manual session gives the player's slot back whatever Swap back says
             int back = !manualOn && !manualSlotDue ? restoreTarget() : ownSwapHeld() ? originalSlot : -1;
-            if (back >= 0) InputSim.selectSlot(back);
+            if (back >= 0) InputSim.returnSlot(back);
         }
         InputLock.release(this);
         forgetManual();
@@ -1466,7 +1466,7 @@ public final class CrystalAura extends Module implements Debuggable {
                 if (back >= 0 && InputLock.tryClaim(this)) {
                     // only a real press holds the search back a tick: the slot already in hand sends nothing
                     queued = InputSim.selectedSlot() != back;
-                    InputSim.selectSlot(back);
+                    InputSim.returnSlot(back);
                     InputLock.release(this);
                 }
                 originalSlot = -1;

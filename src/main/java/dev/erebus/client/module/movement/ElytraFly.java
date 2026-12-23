@@ -307,9 +307,7 @@ public final class ElytraFly extends Module {
     private void restoreSlot() {
         if (switchedTo >= 0 && switchedFrom >= 0 && switchedTo != switchedFrom && mc.player != null
                 && InputSim.selectedSlot() == switchedTo) {
-            // turning it off from the dashboard is the usual way, and selectSlot won't work in a screen
-            if (mc.screen != null) mc.player.getInventory().setSelectedSlot(switchedFrom);
-            else InputSim.selectSlot(switchedFrom);
+            InputSim.returnSlot(switchedFrom);
         }
         switchedFrom = switchedTo = -1;
     }

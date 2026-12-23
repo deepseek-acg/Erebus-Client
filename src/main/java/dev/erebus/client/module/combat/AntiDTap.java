@@ -228,9 +228,9 @@ public final class AntiDTap extends Module {
             releaseStock();
         }
         // the player switched the module off: give the slot back if it is still the one this module picked
-        if (hold.state() != TapHold.State.NONE && mc.player != null && mc.screen == null && !InputLock.heldByOther(this)
+        if (hold.state() != TapHold.State.NONE && mc.player != null && !InputLock.heldByOther(this)
                 && TapMath.mayRestore(hold.original(), hold.slot(), InputSim.selectedSlot())) {
-            InputSim.selectSlot(hold.original());
+            InputSim.returnSlot(hold.original());
         }
         forgetHold();
         // whatever path led here: no guard may outlive the module

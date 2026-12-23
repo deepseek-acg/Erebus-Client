@@ -77,7 +77,7 @@ public final class AutoTool extends Module {
 
     @Override
     protected void onDisable() {
-        if (ours >= 0 && swapBack.get() && InputSim.selectedSlot() == ours) InputSim.selectSlot(own);
+        if (ours >= 0 && swapBack.get() && InputSim.selectedSlot() == ours) InputSim.returnSlot(own);
         forget();
     }
 

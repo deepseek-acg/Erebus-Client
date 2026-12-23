@@ -2,6 +2,11 @@ Erebus for Minecraft **1.21.11** (Fabric).
 
 **Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11. Requires Fabric Loader 0.20+ and Java 21. Open the dashboard with Right Shift.
 
+### Next
+- **FakeLag and Blink no longer kick you out of your own world.** In singleplayer and in LAN worlds you host, a held packet could go out through the server's connection instead of yours, which ended the game with "Sending unknown packet". Other servers were never affected.
+- **Switching a module off from the menu gives your slot back.** Crystal Aura, Auto Tool, Auto Mace, Auto Pearl, Pearl Catch, Anti D-Tap, Anti Crystal and Auto Hit Crystal could leave you holding their item, because number keys don't work in a menu. Your slot now comes back when the menu closes, unless you picked another one.
+- **Auto Burrow works with the game's Toggle Attack option.**
+
 ### New in 0.9.68
 - **CPvP Tweaks: Auto Regear no longer starts the moment a fight does.** It counted a kit without healing potions as low on them, so it tried to regear in every fight. Now it only starts when you had enough totems or healing potions in this life and used them up, and only drops a shulker that holds what you're low on.
 - **The module list no longer shuffles.** With **Sort** on Width it goes by the length of the name alone, so a target, distance or count next to a name can change without moving any line.

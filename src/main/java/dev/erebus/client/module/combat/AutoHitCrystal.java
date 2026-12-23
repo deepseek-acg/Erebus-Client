@@ -308,7 +308,7 @@ public final class AutoHitCrystal extends Module {
     private void undoPreSwap() {
         if (mc.player == null || InputLock.heldByOther(this)) return;
         if (originalSlot < 0 || ourSlot < 0) return;
-        if (InputSim.selectedSlot() == ourSlot && ourSlot != originalSlot) InputSim.selectSlot(originalSlot);
+        if (InputSim.selectedSlot() == ourSlot && ourSlot != originalSlot) InputSim.returnSlot(originalSlot);
     }
 
     private void land() {
@@ -430,7 +430,7 @@ public final class AutoHitCrystal extends Module {
     private void restoreSlot() {
         if (!swapBack.get() || mc.player == null || originalSlot < 0 || ourSlot < 0) return;
         if (InputSim.selectedSlot() == ourSlot && InputSim.selectedSlot() != originalSlot) {
-            InputSim.selectSlot(originalSlot);
+            InputSim.returnSlot(originalSlot);
         }
     }
 
