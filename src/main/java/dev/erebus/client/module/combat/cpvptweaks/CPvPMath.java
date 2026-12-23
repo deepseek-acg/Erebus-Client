@@ -10,18 +10,9 @@ public final class CPvPMath {
     private CPvPMath() {
     }
 
-    /**
-     * Whether supplies are low: totems or splash healing potions below their thresholds. A threshold of 0 turns that
-     * check off.
-     */
-    public static boolean lowSupplies(int totems, int healing, int minTotems, int minHealing) {
-        return (minTotems > 0 && totems < minTotems) || (minHealing > 0 && healing < minHealing);
-    }
-
-    /** Whether Auto Regear has every condition it needs to start: a fight, fire at the feet, a shulker and low supplies. */
-    public static boolean regearTriggered(boolean inFight, boolean onFire, boolean hasShulker,
-                                          int totems, int healing, int minTotems, int minHealing) {
-        return inFight && onFire && hasShulker && lowSupplies(totems, healing, minTotems, minHealing);
+    /** Whether a shulker holds something you ran low on: any other box can't help, however much gear is in it. */
+    public static boolean refills(boolean lowTotems, boolean lowHealing, boolean hasTotems, boolean hasHealing) {
+        return lowTotems && hasTotems || lowHealing && hasHealing;
     }
 
     /** Whether Turtle Master should act: below the totem threshold, not already active, and a potion is held. */

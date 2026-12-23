@@ -2,6 +2,9 @@ Erebus for Minecraft **1.21.11** (Fabric).
 
 **Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11. Requires Fabric Loader 0.20+ and Java 21. Open the dashboard with Right Shift.
 
+### Next
+- **CPvP Tweaks: Auto Regear no longer starts the moment a fight does.** It counted a kit without healing potions as low on them, so it tried to regear in every fight. Now it only starts when you had enough totems or healing potions in this life and used them up, and only drops a shulker that holds what you're low on.
+
 ### New in 0.9.67
 - **A dropdown menu.** Set **Menu style** to Dropdown on the Client page, or press the panels button at the top right of the menu. Each category is a panel you can drag and fold. Left click turns a module on, right click opens its settings under it, middle click makes it a favorite, and typing searches.
 - **Every module has its own symbol,** in both menus.

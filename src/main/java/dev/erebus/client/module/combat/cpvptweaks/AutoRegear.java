@@ -49,6 +49,9 @@ final class AutoRegear extends CPvPSubmodule {
     private final NumberSetting lowHealing;
     private final RangeSetting reaction;
 
+    private final Supply totems = new Supply(), healing = new Supply();
+    private boolean outOfTotems, outOfHealing;
+
     private Phase phase = Phase.IDLE;
     private int wait, openTicks, steps, step, pressTries, targetIndex = -1;
     private boolean openedByUs, pending, turned;
@@ -70,10 +73,12 @@ final class AutoRegear extends CPvPSubmodule {
                 + "fight and standing in fire.", true));
         namedOnly = parent.addSub(new BoolSetting("Named only", "Only drop a shulker whose custom name contains "
                 + "\"regear\" or \"gear\".", false).visibleWhen(toggle::get));
-        lowTotems = parent.addSub(new NumberSetting("Low totems", "Regear when your totems (inventory and offhand) are "
-                + "below this. 0 turns this check off.", 2, 0, 10, 1).visibleWhen(toggle::get));
-        lowHealing = parent.addSub(new NumberSetting("Low healing", "Regear when your splash Instant Health potions "
-                + "are below this. 0 turns this check off.", 2, 0, 36, 1).visibleWhen(toggle::get));
+        lowTotems = parent.addSub(new NumberSetting("Low totems", "Regear when you're down to fewer totems than this. "
+                + "Only counts once you've had this many. 0 turns this check off.", 2, 0, 10, 1)
+                .visibleWhen(toggle::get));
+        lowHealing = parent.addSub(new NumberSetting("Low healing", "Regear when you're down to fewer splash healing "
+                + "potions than this. Only counts once you've had this many. 0 turns this check off.", 2, 0, 36, 1)
+                .visibleWhen(toggle::get));
         reaction = parent.addSub(new RangeSetting("Regear reaction", "Reaction time before starting to regear, in "
                 + "milliseconds.", 30, 90, 0, 500, 5).unit(" ms").visibleWhen(toggle::get));
     }
@@ -88,6 +93,7 @@ final class AutoRegear extends CPvPSubmodule {
 
     void onEnable() {
         clearState();
+        forgetSupplies();
         InputLock.release(this);
     }
 
@@ -119,7 +125,30 @@ final class AutoRegear extends CPvPSubmodule {
         if (turned) stopOurTurn();
         InputLock.release(this);
         clearState();
+        forgetSupplies();
         cooldownUntil = 0;
+    }
+
+    private void forgetSupplies() {
+        totems.forget();
+        healing.forget();
+        outOfTotems = outOfHealing = false;
+    }
+
+    /** Counts what you carry, every tick and whatever is open, so a kit you put on between fights is known too. */
+    private void watchSupplies() {
+        // a server that respawns you at once never shows you dead: the new player is the only sign
+        if (mc.player != watchedPlayer) {
+            watchedPlayer = mc.player;
+            lastAttackedTick = -1000; // its tick count starts over
+            lastHitTick = -1000;
+            forgetSupplies();
+        }
+        int t = countTotems(), h = countHealing();
+        totems.see(t);
+        healing.see(h);
+        outOfTotems = totems.low(t, lowTotems.intValue());
+        outOfHealing = healing.low(h, lowHealing.intValue());
     }
 
     private void clearState() {
@@ -162,6 +191,7 @@ final class AutoRegear extends CPvPSubmodule {
             reset();
             return;
         }
+        watchSupplies();
         if (phase != Phase.IDLE && InputLock.lost(this)) {
             cancel(false);
             why = null;
@@ -192,11 +222,7 @@ final class AutoRegear extends CPvPSubmodule {
             pending = false;
             return;
         }
-        int totems = countTotems();
-        int healing = countHealing();
-        int minTotems = lowTotems.intValue();
-        int minHealing = lowHealing.intValue();
-        if (!CPvPMath.lowSupplies(totems, healing, minTotems, minHealing)) {
+        if (!outOfTotems && !outOfHealing) {
             pending = false;
             return;
         }
@@ -217,9 +243,10 @@ final class AutoRegear extends CPvPSubmodule {
             return;
         }
         int shulker = findShulker();
-        if (!CPvPMath.regearTriggered(fight, fire, shulker >= 0, totems, healing, minTotems, minHealing)) {
+        if (shulker < 0) {
             pending = false;
-            why = "no regear shulker";
+            why = outOfTotems && outOfHealing ? "no shulker with either" : outOfTotems ? "no shulker with totems"
+                    : "no shulker with healing";
             return;
         }
         why = "low supplies";
@@ -272,8 +299,8 @@ final class AutoRegear extends CPvPSubmodule {
         }
         Player p = mc.player;
         // the chance to regear can pass while the camera turns: fire gone out, supplies picked up, or the fight over
-        if (!canAct() || targetIndex < 0 || !isRegearShulker(p.getInventory().getItem(targetIndex))
-                || !standingOnFire() || !hasLowSupplies() || !inFight()) {
+        if (!canAct() || targetIndex < 0 || !refills(p.getInventory().getItem(targetIndex))
+                || !standingOnFire() || !inFight()) {
             cancel(true);
             return;
         }
@@ -431,10 +458,6 @@ final class AutoRegear extends CPvPSubmodule {
     // Conditions
     // =====================================================================================================
 
-    private boolean hasLowSupplies() {
-        return CPvPMath.lowSupplies(countTotems(), countHealing(), lowTotems.intValue(), lowHealing.intValue());
-    }
-
     private int countTotems() {
         int n = 0;
         for (int i = 0; i < 36; i++) {
@@ -450,16 +473,18 @@ final class AutoRegear extends CPvPSubmodule {
         int n = 0;
         for (int i = 0; i < 36; i++) {
             ItemStack s = mc.player.getInventory().getItem(i);
-            if (!s.is(Items.SPLASH_POTION)) continue;
-            PotionContents c = s.getOrDefault(DataComponents.POTION_CONTENTS, PotionContents.EMPTY);
-            for (MobEffectInstance fx : c.getAllEffects()) {
-                if (fx.is(MobEffects.INSTANT_HEALTH)) {
-                    n += s.getCount();
-                    break;
-                }
-            }
+            if (heals(s)) n += s.getCount();
         }
         return n;
+    }
+
+    private static boolean heals(ItemStack s) {
+        if (!s.is(Items.SPLASH_POTION)) return false;
+        PotionContents c = s.getOrDefault(DataComponents.POTION_CONTENTS, PotionContents.EMPTY);
+        for (MobEffectInstance fx : c.getAllEffects()) {
+            if (fx.is(MobEffects.INSTANT_HEALTH)) return true;
+        }
+        return false;
     }
 
     /** Standing on top of fire with both feet on the ground. */
@@ -475,11 +500,6 @@ final class AutoRegear extends CPvPSubmodule {
      * you. The same fight test Auto Pot uses.
      */
     private boolean inFight() {
-        if (mc.player != watchedPlayer) { // a respawn makes a new player, whose tick count starts over
-            watchedPlayer = mc.player;
-            lastAttackedTick = -1000;
-            lastHitTick = -1000;
-        }
         int now = mc.player.tickCount;
         if (mc.player.hurtTime > 0 && hurtByPlayer()) lastAttackedTick = now;
         if (PotMath.recentlyAttacked(now, lastAttackedTick) || PotMath.recentlyAttacked(now, lastHitTick)) return true;
@@ -507,13 +527,16 @@ final class AutoRegear extends CPvPSubmodule {
         return src.getEntity() instanceof Player p && p != mc.player || src.getDirectEntity() instanceof Player;
     }
 
-    /** Inventory index of the shulker to drop, or -1: a named regear shulker first, otherwise the fullest one. */
+    /**
+     * Inventory index of the shulker to drop, or -1: of those holding what you ran out of, a named regear shulker
+     * first, otherwise the fullest one.
+     */
     private int findShulker() {
         int[] contents = new int[36];
         boolean[] named = new boolean[36];
         for (int i = 0; i < 36; i++) {
             ItemStack s = mc.player.getInventory().getItem(i);
-            if (!isRegearShulker(s)) continue;
+            if (!refills(s)) continue;
             ItemContainerContents c = s.get(DataComponents.CONTAINER);
             int count = 0;
             if (c != null) for (ItemStack ignored : c.nonEmptyItems()) count++;
@@ -521,6 +544,17 @@ final class AutoRegear extends CPvPSubmodule {
             named[i] = isRegearName(s);
         }
         return CPvPMath.chooseShulker(contents, named);
+    }
+
+    /** Whether this is a regear shulker holding something you are out of. */
+    private boolean refills(ItemStack s) {
+        if (!isRegearShulker(s)) return false;
+        boolean hasTotems = false, hasHealing = false;
+        for (ItemStack in : s.getOrDefault(DataComponents.CONTAINER, ItemContainerContents.EMPTY).nonEmptyItems()) {
+            hasTotems |= in.is(Items.TOTEM_OF_UNDYING);
+            hasHealing |= heals(in);
+        }
+        return CPvPMath.refills(outOfTotems, outOfHealing, hasTotems, hasHealing);
     }
 
     /**

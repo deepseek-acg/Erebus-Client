@@ -2107,9 +2107,11 @@ nor while you glide or have no ground within 6 blocks below you, where the potio
 A Combat module with two submodules, each with its own switch, for crystal and pot PvP. Everything is real
 input; on the 1.8 side the module is not listed, since 1.8 has no shulker boxes or Turtle Master potions.
 
-- **Auto Regear** watches your supplies in a fight. When your totems (counted in the inventory and offhand)
-  or your splash Instant Health potions fall below **Low totems** (2) or **Low healing** (2), you are standing
-  on fire or soul fire, and a regear shulker box is in your inventory, it starts after **Regear reaction**.
+- **Auto Regear** watches your supplies in a fight. When you run low on totems (counted in the inventory and
+  offhand) or splash Instant Health potions, below **Low totems** (2) or **Low healing** (2), you are standing
+  on fire or soul fire, and a regear shulker box with what you're low on is in your inventory, it starts after
+  **Regear reaction**. Running low means you had that many earlier in this life and used them up: a kit without
+  healing potions is never low on them.
   A regear shulker is a non-empty shulker named with "regear" or "gear", or one that holds gear such as
   armour, weapons, potions, totems, pearls, crystals or food; **Named only** leaves unnamed shulkers alone.
   It looks down by simulated mouse movement to at least 84°, opens your inventory, moves the cursor over the
@@ -2142,8 +2144,9 @@ input; on the 1.8 side the module is not listed, since 1.8 has no shulker boxes 
   still needs putting back, the revert resumes when it is switched on again; it does not throw after it is
   switched off.
 
-The pure decisions (supply thresholds, trigger combinations using fight/fire/potion flags, shulker choice,
-regear name and least-used slot) are unit-tested; the module was not run in game here.
+The pure decisions (when supplies are low, which shulkers help, when Turtle Master acts, shulker choice,
+regear name and least-used slot) are unit-tested. Auto Regear was also run in game, in singleplayer; Turtle
+Master was not.
 
 ## Trigger Bot
 

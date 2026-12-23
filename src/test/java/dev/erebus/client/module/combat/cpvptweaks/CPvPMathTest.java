@@ -9,23 +9,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** Pure: CPvP Tweaks' trigger conditions, shulker choice and least-used hotbar slot. */
 class CPvPMathTest {
     @Test
-    void lowSuppliesChecksTotemsAndHealing() {
-        assertFalse(CPvPMath.lowSupplies(2, 2, 2, 2));
-        assertTrue(CPvPMath.lowSupplies(1, 2, 2, 2));
-        assertTrue(CPvPMath.lowSupplies(2, 1, 2, 2));
-        assertFalse(CPvPMath.lowSupplies(0, 0, 0, 0)); // both checks off
-        assertTrue(CPvPMath.lowSupplies(0, 5, 1, 0));  // healing check off: totems only
-        assertTrue(CPvPMath.lowSupplies(5, 0, 0, 1));  // totems check off: healing only
-        assertFalse(CPvPMath.lowSupplies(5, 0, 1, 0)); // 5 totems is not below 1
-    }
-
-    @Test
-    void regearNeedsEveryCondition() {
-        assertTrue(CPvPMath.regearTriggered(true, true, true, 1, 1, 2, 2));
-        assertFalse(CPvPMath.regearTriggered(false, true, true, 1, 1, 2, 2)); // not in a fight
-        assertFalse(CPvPMath.regearTriggered(true, false, true, 1, 1, 2, 2)); // not on fire
-        assertFalse(CPvPMath.regearTriggered(true, true, false, 1, 1, 2, 2)); // no shulker
-        assertFalse(CPvPMath.regearTriggered(true, true, true, 2, 2, 2, 2));  // supplies fine
+    void onlyAShulkerWithWhatYouRanOutOfHelps() {
+        assertTrue(CPvPMath.refills(true, false, true, false));
+        assertTrue(CPvPMath.refills(false, true, false, true));
+        assertTrue(CPvPMath.refills(true, true, false, true)); // one of the two is worth it
+        assertFalse(CPvPMath.refills(true, false, false, true)); // healing doesn't replace a totem
+        assertFalse(CPvPMath.refills(false, false, true, true)); // nothing is low
+        assertFalse(CPvPMath.refills(true, true, false, false));
     }
 
     @Test
