@@ -17,6 +17,12 @@ public final class ClientSettings {
             "The 1.8 side of the client: its own dashboard and combat rules for servers without an attack cooldown. "
             + "Switch with the Legacy mode button under Client.", false);
 
+    /** Whether the menu key opens the dropdown menu instead of the dashboard window. */
+    public final ModeSetting menuStyle = new ModeSetting("Menu style", "Window: one window with pages and a settings "
+            + "pane. Dropdown: a panel for each category you can drag around, with settings under each module.",
+            "Window", "Window", "Dropdown");
+    public final BoolSetting compactList = new BoolSetting("Compact module list",
+            "Use slimmer rows in the window's module lists, so more modules fit without scrolling.", false);
     public final NumberSetting uiScale = new NumberSetting("Menu scale",
             "Dashboard size relative to Minecraft's GUI scale. It still shrinks to fit small windows.", 1.0, 0.6, 1.6, 0.05)
             .unit("x");
@@ -116,7 +122,8 @@ public final class ClientSettings {
     }
 
     public List<Setting<?>> interfaceSettings() {
-        return List.of(uiScale, menuKeyCloses, clickSounds, rememberPage, betterVisuals, hudApart);
+        return List.of(menuStyle, uiScale, compactList, menuKeyCloses, clickSounds, rememberPage, betterVisuals,
+                hudApart);
     }
 
     public List<Setting<?>> messageSettings() {

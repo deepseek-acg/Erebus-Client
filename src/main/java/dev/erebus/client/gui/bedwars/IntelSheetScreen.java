@@ -77,13 +77,13 @@ import org.lwjgl.glfw.GLFW;
 /**
  * The Bedwars Intel board: a full-window command view of the current match. A large tactical map fills the left and
  * centre, showing beds, diamond and emerald generators, every player in view and yourself; the right column holds a
- * threat readout and a live roster of every team and player, and a dossier opens for the selected player. The bottom
- * of the map carries the live event feed. Clicking a player on the map or in the roster shows everything observed of
- * them: gear, held items, purchases, pickups, kills and where they were last seen; the dossier can expand to a
- * full-screen view with every known habit and the entire known inventory. Clicking a bed on the map or a team's bed
- * badge in the roster shows its full measured defence layer by layer. The board closes on the key that opens it (I
- * unless rebound), on Esc after any open detail closes, and by itself when Anti Fireball or Anti Void needs the
- * camera or the collector is turned off.
+ * threat readout and a live roster of every team and player, and a dossier opens for the selected player. Under the
+ * map a table shows how every team stands this moment ({@link LivePanel}). Clicking a player on the map or in the
+ * roster shows everything observed of them: gear, held items, purchases, pickups, kills and where they were last
+ * seen; the dossier can expand to a full-screen view with every known habit and the entire known inventory. Clicking
+ * a bed on the map or a team's bed badge in the roster shows its full measured defence layer by layer. The board
+ * closes on the key that opens it (I unless rebound), on Esc after any open detail closes, and by itself when Anti
+ * Fireball or Anti Void needs the camera or the collector is turned off.
  */
 public final class IntelSheetScreen extends UiScreen {
     private static final int HEADER = 42;
@@ -93,7 +93,10 @@ public final class IntelSheetScreen extends UiScreen {
     private static final int ROW_H = 34;
     private static final int INV_ROW = 18;
 
-    private int mapX, mapY, mapW, mapH, mapViewH, feedH;
+    private int mapX, mapY, mapW, mapH, mapViewH;
+    /** The teams the panel under the map was given room for. */
+    private int liveTeams;
+    private final LivePanel live = new LivePanel(this);
     private int sideX, sideY, sideW, sideH, summaryH, rosterY, rosterH;
     private IntelMapPanel map;
     private ScrollPanel rosterScroll;
@@ -228,8 +231,10 @@ public final class IntelSheetScreen extends UiScreen {
         sideY = mapY;
         sideH = mapH;
         mapW = Math.max(100, sideX - GAP - mapX);
-        feedH = Math.min(66, Math.max(34, mapH / 5));
-        mapViewH = Math.max(40, mapH - feedH);
+        IntelModel model = BedwarsIntel.model();
+        liveTeams = model == null ? 0 : model.teams().size();
+        mapViewH = Math.max(40, mapH - Math.min(LivePanel.height(liveTeams), mapH * 45 / 100));
+        live.place(mapX + 1, mapY + mapViewH, mapW - 2, mapH - mapViewH);
         summaryH = sideH >= 430 ? 150 : sideH >= 330 ? 128 : sideH >= 280 ? 118 : sideH >= 220 ? 108 : 96;
         rosterY = sideY + summaryH + 6;
         rosterH = Math.max(20, sideH - summaryH - 6);
@@ -246,10 +251,11 @@ public final class IntelSheetScreen extends UiScreen {
         long now = System.currentTimeMillis();
         IntelModel model = BedwarsIntel.model();
         frameScores = computeScores(model, now);
+        if (model != null && model.teams().size() != liveTeams) rebuild(); // the match just showed its teams
         Render2D.gradientV(ui.g, 0, 0, width, height, 0xFF0A111D, 0xFF05080E);
         drawHeader(ui, model, now);
         drawSidebarPanels(ui, model, now);
-        drawMapBackdrop(ui, model, now);
+        drawMapBackdrop(ui, model, mx, my, now);
         drawFooter(ui);
     }
 
@@ -437,48 +443,9 @@ public final class IntelSheetScreen extends UiScreen {
 
     // ------------------------------------------------------------------------------------------------ map frame
 
-    private void drawMapBackdrop(Ui ui, IntelModel model, long now) {
+    private void drawMapBackdrop(Ui ui, IntelModel model, int mx, int my, long now) {
         panel(ui, mapX, mapY, mapW, mapH, 8, PANEL, BORDER);
-        int fy = mapY + mapViewH;
-        int fh = mapH - mapViewH;
-        int fx = mapX + 1, fw = mapW - 2;
-        Render2D.roundRect(ui.g, fx, fy, fw, fh - 1, 8, 0xF20B1320);
-        ui.g.fill(fx, fy, fx + fw, fy + 1, BORDER);
-        ui.g.fill(fx + 1, fy + 1, fx + fw - 1, fy + fh - 2, 0xF20B1320);
-        int hx = fx + 10, hy = fy + 6;
-        ui.icon(Icon.DOTS, hx, hy, 7, ACCENT);
-        ui.textBold("Live feed", hx + 12, hy, TEXT);
-        ui.textRight("newest first", fx + fw - 10, hy, FAINT);
-        List<IntelModel.Timed> events = model == null ? List.of() : model.recentEvents(4);
-        int rows = Math.max(1, (fh - 22) / 13);
-        if (events.isEmpty()) {
-            ui.text("No events seen yet", hx, fy + 21, MUTED);
-            return;
-        }
-        int from = Math.max(0, events.size() - rows);
-        int row = 0;
-        for (int i = events.size() - 1; i >= from; i--, row++) {
-            IntelModel.Timed te = events.get(i);
-            int rowY = fy + 20 + row * 13;
-            int color = feedColor(te.event());
-            Render2D.circle(ui.g, hx + 3, rowY + 5, 3, color);
-            String when = ago(te.at(), now);
-            int lineW = fw - 28 - ui.width(when) - 12;
-            String line = ui.ellipsize(IntelText.event(te.event()), Math.max(30, lineW));
-            ui.text(line, hx + 11, rowY, row == 0 ? TEXT : MUTED);
-            ui.textRight(when, fx + fw - 10, rowY, FAINT);
-        }
-    }
-
-    private static int feedColor(BedwarsTexts.Event e) {
-        if (e instanceof BedwarsTexts.Event.BedBroken) return GOLD;
-        if (e instanceof BedwarsTexts.Event.Kill k) return k.fin() ? DANGER : WARN;
-        if (e instanceof BedwarsTexts.Event.TeamOut) return DANGER;
-        if (e instanceof BedwarsTexts.Event.Pickup) return GOOD;
-        if (e instanceof BedwarsTexts.Event.Upgrade) return ACCENT;
-        if (e instanceof BedwarsTexts.Event.GeneratorTier) return DIAMOND;
-        if (e instanceof BedwarsTexts.Event.Trap) return WARN;
-        return MUTED;
+        live.draw(ui, model, mx, my, now);
     }
 
     // ------------------------------------------------------------------------------------------------ overlay
@@ -1638,6 +1605,7 @@ public final class IntelSheetScreen extends UiScreen {
             }
             return true;
         }
+        if (event.button() == 0 && live.click(ix, iy)) return true;
         return super.mouseClicked(event, doubleClick);
     }
 
@@ -1663,6 +1631,7 @@ public final class IntelSheetScreen extends UiScreen {
             dossierScroll = Math.max(0, Math.min(dossierMaxScroll, dossierScroll - step));
             return true;
         }
+        if (live.scrolled(ix, iy, scrollY)) return true;
         return super.mouseScrolled(x, y, scrollX, scrollY);
     }
 

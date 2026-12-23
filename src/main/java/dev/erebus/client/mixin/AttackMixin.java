@@ -44,6 +44,7 @@ public abstract class AttackMixin {
             dev.erebus.client.module.combat.HitSelect.attacked(target);
         }
         AnchorAura.playerAttacked(player, target);
+        dev.erebus.client.module.player.AutoTool.attacked(player);
         CrystalEvents.attackStart(player, target);
     }
 

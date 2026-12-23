@@ -240,4 +240,38 @@ class ClickerMathTest {
         assertEquals(INF, ClickerMath.arrival(body.move(0, 0, -2), eye, ahead, 3, 6, closing)); // in reach already
         assertEquals(INF, ClickerMath.arrival(body.move(0, 0, -4.2), eye, ahead, 3, 6, closing)); // around your eye
     }
+
+    /** Clicks land on ticks, but every speed up to one a tick still has to come out as set over a few seconds. */
+    @Test
+    void everySpeedIsReachedOnTicks() {
+        long tick = 50_000_000L;
+        for (double cps = 1; cps <= 20; cps += 0.5) {
+            assertEquals(cps * 60, clicks((long) (1e9 / cps), cps, 1200, tick), cps * 60 * 0.02 + 1, cps + " CPS");
+        }
+    }
+
+    /** Clicks missed while the game stood still are not made up for with a burst. */
+    @Test
+    void aStallIsNotMadeUpFor() {
+        long gap = 100_000_000L, due = 1_100_000_000L;
+        long late = 1_300_000_000L; // the tick came 200 ms after the click was due
+        long slot = ClickerMath.slot(due, late);
+        assertTrue(slot >= late - 50_000_000L, "at most a tick is made up for");
+        assertTrue(slot + gap > late + 49_000_000L, "and the next click is not on the very next tick's heels");
+        assertEquals(late, ClickerMath.slot(0, late), "the first click of a run starts the timeline");
+        assertEquals(late, ClickerMath.slot(late + 5, late), "a click sent early starts it anew");
+    }
+
+    private static int clicks(long gap, double cps, int ticks, long tick) {
+        long due = 0, last = 0;
+        int n = 0;
+        for (int t = 1; t <= ticks; t++) {
+            long now = t * tick;
+            if (!ClickerMath.dueNow(false, due, now, ClickerMath.earliest(last, now, cps))) continue;
+            last = ClickerMath.slot(due, now);
+            due = last + gap;
+            n++;
+        }
+        return n;
+    }
 }

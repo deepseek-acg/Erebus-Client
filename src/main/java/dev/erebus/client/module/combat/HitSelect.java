@@ -130,7 +130,7 @@ public final class HitSelect extends Module {
 
     @Override
     public String modernOnly() {
-        return "Left Clicker does this on the 1.8 side, with Skip wasted clicks.";
+        return "Auto Clicker does this on the 1.8 side, with Skip wasted clicks.";
     }
 
     @Override

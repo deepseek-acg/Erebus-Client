@@ -60,4 +60,48 @@ class CombatRulesTest {
         assertFalse(CombatRules.savedOn(false, false, false));  // off, and no side is holding it
         assertFalse(CombatRules.savedOn(true, true, true));     // borrowed for a hit window: never the player's on
     }
+
+    private static JsonObject merged(String velocity, String jumpReset) {
+        JsonObject o = JsonParser.parseString("{\"Velocity\":" + velocity + ",\"Jump Reset\":" + jumpReset + "}")
+                .getAsJsonObject();
+        CombatRules.mergeJumpReset(o);
+        assertFalse(o.has("Jump Reset"));
+        return o.getAsJsonObject("Velocity");
+    }
+
+    @Test
+    void aSavedJumpResetMovesIntoVelocity() {
+        JsonObject v = merged("{\"enabled\":false,\"keybind\":-1,\"settings\":{\"chance\":100,\"horizontal\":20}}",
+                "{\"enabled\":true,\"keybind\":71,\"settings\":{\"chance\":60,\"players_only\":false}}");
+        assertTrue(v.get("enabled").getAsBoolean());
+        assertEquals(71, v.get("keybind").getAsInt());
+        JsonObject s = v.getAsJsonObject("settings");
+        assertEquals(60, s.get("chance").getAsInt());
+        assertFalse(s.get("players_only").getAsBoolean());
+        assertEquals(20, s.get("horizontal").getAsInt());
+    }
+
+    @Test
+    void aVelocityInUseKeepsWhatItHad() {
+        JsonObject v = merged("{\"enabled\":true,\"keybind\":72,\"settings\":{\"chance\":80}}",
+                "{\"enabled\":false,\"keybind\":71,\"settings\":{\"chance\":60,\"min_knockback\":0.3}}");
+        assertTrue(v.get("enabled").getAsBoolean());
+        assertEquals(72, v.get("keybind").getAsInt());
+        assertEquals(80, v.getAsJsonObject("settings").get("chance").getAsInt());
+        assertEquals(0.3, v.getAsJsonObject("settings").get("min_knockback").getAsDouble());
+        // on Packet the chance was Velocity's own, even with Jump Reset on beside it
+        v = merged("{\"enabled\":true,\"settings\":{\"mode\":\"Packet\",\"chance\":80}}",
+                "{\"enabled\":true,\"settings\":{\"chance\":60}}");
+        assertEquals(80, v.getAsJsonObject("settings").get("chance").getAsInt());
+    }
+
+    /** With no Velocity saved the entry is left: it loads as an older name of Velocity. Broken files change nothing. */
+    @Test
+    void aJumpResetOnItsOwnIsLeftToTheRename() {
+        JsonObject o = JsonParser.parseString("{\"Jump Reset\":{\"enabled\":true}}").getAsJsonObject();
+        CombatRules.mergeJumpReset(o);
+        assertTrue(o.has("Jump Reset"));
+        CombatRules.mergeJumpReset(null);
+        CombatRules.mergeJumpReset(JsonParser.parseString("{\"Velocity\":3,\"Jump Reset\":[]}").getAsJsonObject());
+    }
 }

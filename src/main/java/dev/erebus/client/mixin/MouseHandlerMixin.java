@@ -47,6 +47,13 @@ public abstract class MouseHandlerMixin {
         }
     }
 
+    @Inject(method = "onScroll", at = @At("HEAD"), cancellable = true)
+    private void erebus$freezeWheel(long window, double dx, double dy, CallbackInfo ci) {
+        // a module is placing blocks: the wheel would change them under it
+        if (net.minecraft.client.Minecraft.getInstance().screen == null
+                && dev.erebus.client.input.InputFreeze.active()) ci.cancel();
+    }
+
     @Inject(method = "onScroll", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/world/entity/player/Inventory;setSelectedSlot(I)V", shift = At.Shift.AFTER))
     private void erebus$playerScrolledSlot(long window, double dx, double dy, CallbackInfo ci) {
@@ -106,7 +113,8 @@ public abstract class MouseHandlerMixin {
             }
             return;
         }
-        if (MouseSim.returning() && moved) { // the player took the mouse back
+        // the player took the mouse back, unless it is held still for the module that is looking back
+        if (MouseSim.returning() && moved && !dev.erebus.client.input.InputFreeze.active()) {
             MouseSim.stop();
             return;
         }

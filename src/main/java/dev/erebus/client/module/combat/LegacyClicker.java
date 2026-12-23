@@ -81,7 +81,7 @@ public final class LegacyClicker extends LegacyModule {
     private String why;
 
     public LegacyClicker() {
-        super("Left Clicker", "Clicks for you in 1.8 fights, with every hit timed for the moment your opponent can be "
+        super("Auto Clicker (1.8)", "Clicks for you in 1.8 fights, with every hit timed for the moment your opponent can be "
                 + "hurt again. Works best together with Sprint Reset.");
         instance = this;
         group("Clicking");
@@ -119,7 +119,13 @@ public final class LegacyClicker extends LegacyModule {
 
     @Override
     public String[] formerNames() {
-        return new String[]{"Clicker"};
+        return new String[]{"Left Clicker", "Clicker"};
+    }
+
+    /** Only one side's clicker is ever listed, so on this side it is simply the Auto Clicker. */
+    @Override
+    public String label() {
+        return "Auto Clicker";
     }
 
     private boolean byAim() {

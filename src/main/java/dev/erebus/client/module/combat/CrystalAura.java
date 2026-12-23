@@ -958,7 +958,7 @@ public final class CrystalAura extends Module implements Debuggable {
         if (anchors && yieldToSafeAnchor()) return;
         if (!anchors && manualTick()) return;
         if (mode != Mode.IDLE && !InputLock.tryClaim(this)) {
-            // another module has the hands for a moment (Auto Totem's swap, Auto Double Hand's totem, Auto Pot's heal):
+            // another module has the hands for a moment (Auto Totem's swap, Anti D-Tap's totem, Auto Pot's heal):
             // keep the spot and its clocks instead of throwing the engagement away with a cooldown. A hit's second
             // crystal is due within a few ticks, and a fresh search after the wait is usually too late for it. Only
             // a holder that never lets go costs the spot. The aura's own turn is stopped, but a turn the holder has

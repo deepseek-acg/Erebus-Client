@@ -1,6 +1,5 @@
 package dev.erebus.client.mixin;
 
-import dev.erebus.client.input.HeldView;
 import dev.erebus.client.input.HeldViewKeys;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.ClientInput;
@@ -27,7 +26,7 @@ public abstract class HeldViewKeysMixin extends ClientInput {
         Input k = this.keyPresses;
         int forward = (k.forward() ? 1 : 0) - (k.backward() ? 1 : 0);
         int strafe = (k.left() ? 1 : 0) - (k.right() ? 1 : 0);
-        int[] t = HeldViewKeys.translate(forward, strafe, player.getYRot(), HeldView.yaw());
+        int[] t = HeldViewKeys.translate(forward, strafe, player.getYRot(), HeldViewKeys.yaw());
         this.keyPresses = new Input(t[0] > 0, t[0] < 0, t[1] > 0, t[1] < 0, k.jump(), k.shift(), k.sprint());
         this.moveVector = new Vec2(t[1], t[0]).normalized();
     }

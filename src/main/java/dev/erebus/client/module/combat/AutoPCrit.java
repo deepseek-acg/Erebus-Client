@@ -193,7 +193,7 @@ public final class AutoPCrit extends Module {
         if (mc.player.isUsingItem() || ((dev.erebus.client.mixin.MinecraftAccess) mc).erebus$missTime() > 0) return false;
         if (mc.player.isSpectator() || mc.player.isDeadOrDying() || mc.player.isHandsBusy()) return false;
         if (Freecam.active() != null) return false;
-        // a turn still moving the view: the click would go at a view it is still moving. A settled hold (Aim Lock)
+        // a turn still moving the view: the click would go at a view it is still moving. A settled hold
         // leaves the crosshair on them, so the p-crit's own crosshair check is the one that counts.
         if (MouseSim.active() && !MouseSim.settled()) return false;
         return !InputLock.heldByOther(this); // another module has the hands (Auto Totem)

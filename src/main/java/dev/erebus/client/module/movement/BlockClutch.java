@@ -11,6 +11,8 @@ import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
 import dev.erebus.client.module.combat.AutoPearlCatch;
 import dev.erebus.client.module.combat.AutoTotem;
+import dev.erebus.client.module.movement.antivoid.Footing;
+import dev.erebus.client.module.movement.antivoid.VoidFall;
 import dev.erebus.client.module.render.Freecam;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.ModeSetting;
@@ -23,6 +25,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.protocol.game.ClientboundExplodePacket;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.core.Direction;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.damagesource.DamageSource;
@@ -65,18 +68,25 @@ import java.util.concurrent.ThreadLocalRandom;
  * until you stand again, with no turn and no block ({@link #pushBackKeys}), and the block catch takes over on any tick
  * it stops being enough. A fall of your own (walking or jumping off) is only caught over the void by default (<b>Own
  * falls</b>), and only once nothing you could press would still save it (letting the keys go, or pushing back). With a
- * movement key held the fall is yours up to exactly that point, so a hop along a bridge or a strafe you are about to
- * correct is never cut short, then it is caught on the last tick a catch still can be (a diagonal jump off a lone block
- * into open air included); with no key held it starts on that tick too. A jump with no movement key held is taken over
- * as it takes off when its whole arc comes down in the void and no key in the air could change that.
+ * movement key held the fall is yours while any key press could still land it ({@link #couldLand}), so a hop along a
+ * bridge or a strafe you are about to correct is never cut short. A jump nothing could land is caught at once
+ * (<b>Catch timing</b>): early on there is time to put the run in block by block, level with where you jumped, where
+ * the last tick a catch still works leaves one burst with nothing to spare. While you are placing, throwing or gliding
+ * yourself it does wait for that last tick. A jump with no movement key held is taken over as it takes off when its
+ * whole arc comes down in the void and no key in the air could change that.
+ *
+ * <p>The flight is followed against walls as well as floors ({@link LevelFooting}): a jump that comes up just short
+ * meets the side of the far platform and drops down it, which is a fall, not a landing.
  *
  * <p>All real input: the hotbar slot picked with its number key (and put back with the scroll wheel at once), the
  * camera turned by simulated mouse movement, and a use click when the crosshair is on the face. The turn is a flick
  * (most of the gap closed in the first tick) aimed at the nearest point of the face, and the plan times each block by
  * how long that turn really takes ({@link BridgeMath#turnTicks}); after each click the camera heads for the next
- * face at once, so a run goes down a block a tick. The movement keys are let go while it places, so you fly the way it
- * planned. Keys, slot and view go back as soon as the keys you hold would still land you on the new blocks, or at the
- * latest when you touch down.
+ * face at once, so a run can go down a block a tick when it must. Of the runs that fit, one with ticks to spare before
+ * the landing is preferred to a shorter one that needs that. The movement keys are let go while it places, so you fly
+ * the way it planned. Keys, slot and view go back as soon as the keys you hold would still land you on the new blocks,
+ * or at the latest when you touch down. Until the camera has turned back the keys mean your own view ({@link HeldViewKeys}), so W
+ * carries on the way you were going.
  *
  * <p>A landing is planned to leave {@link BridgeMath#GOOD_MARGIN} of room in front of the player, with up to two spare
  * blocks past the run: without that room, a catch that leaves them on the edge only puts the fall off by a moment. And
@@ -100,6 +110,8 @@ public final class BlockClutch extends Module {
     private static final int HIT_WINDOW = 15;
     /** Ticks to spare when a fall of your own is caught at the last moment it can be. */
     private static final int SPARE = 4;
+    /** How far from a jump's path something to hold on to still counts as where it may be headed, in blocks. */
+    private static final double HOLD_REACH = 4;
     /** Ticks one save may go without placing a block before it gives up. */
     private static final int TIMEOUT = 120;
     /** Ticks a step may be late, a normal one included, before the catch plans again from where the player is. */
@@ -120,6 +132,7 @@ public final class BlockClutch extends Module {
 
     private final NumberSetting minFall;
     private final ModeSetting ownFalls;
+    private final ModeSetting timing;
     private final NumberSetting maxBlocks;
     private final BoolSetting spare;
     private final BoolSetting letGo;
@@ -215,6 +228,7 @@ public final class BlockClutch extends Module {
     private int settleSlot = -1;
     private int settleOurSlot = -1;
     private boolean settleLook;
+    /** The view the last catch turned away from: the movement keys mean it until the camera is back. */
     private float settleYaw, settlePitch;
     private static final ItemStack WIND_CHARGE = new ItemStack(Items.WIND_CHARGE);
     /** One line per catch start and first air tick, with {@code -Derebus.clutch.debug=true}, to see what it decided. */
@@ -239,8 +253,13 @@ public final class BlockClutch extends Module {
                 + "or more blocks hurt.", 6, 4, 40, 1).unit(" blocks"));
         ownFalls = add(new ModeSetting("Own falls", "Whether to save you when you walk or jump off yourself. Void: "
                 + "only over the void. Void and drops: also over drops of at least Min fall. Off: only when you get "
-                + "knocked off. Waits until you can't save yourself anymore.",
+                + "knocked off. Only when nothing you press could save you.",
                 "Void", "Void", "Void and drops", "Off"));
+        timing = add(new ModeSetting("Catch timing", "When to start on a jump you can't make. Right away: as soon as "
+                + "nothing you press would land it, placing blocks as you go. Last moment: as late as it can, all in "
+                + "one go. It always waits while you're placing by hand, holding a pearl or wind charge, or wearing an "
+                + "elytra.", "Right away", "Right away", "Last moment")
+                .visibleWhen(() -> !ownFalls.is("Off")));
         group("Placing");
         maxBlocks = add(new NumberSetting("Max blocks", "Maximum blocks one catch can place. Six covers Knockback II "
                 + "with room to spare.", 6, 1, 8, 1));
@@ -294,7 +313,7 @@ public final class BlockClutch extends Module {
     }
 
     /**
-     * Whether a catch or its keys-up save is steering the movement keys now: W Tap, Jump Reset, Wind Jump and Auto Mace
+     * Whether a catch or its keys-up save is steering the movement keys now: W Tap, Velocity, Wind Jump and Auto Mace
      * leave them alone meanwhile. The keys go back when the catch or the save ends.
      */
     public static boolean holdsMovementKeys() {
@@ -421,6 +440,9 @@ public final class BlockClutch extends Module {
             return;
         }
         settle(p);
+        if (settleLook || MouseSim.returningFor(this)) HeldViewKeys.heading(p, settleYaw);
+        else if (active && turned && !viewKept && lookBack.get()) HeldViewKeys.heading(p, startYaw);
+        else HeldViewKeys.headingOver();
         if (active) {
             holdAttackBack();
             age++; // elapsed ticks count even while another module holds the hands for a few ticks
@@ -654,12 +676,16 @@ public final class BlockClutch extends Module {
         // your own fall: yours to stop while steering back still can, unless the catch has to start now or never
         // crouched on the ground (or Scaffold working the crouch key), vanilla's edge back-off keeps you on: the
         // forecast doesn't know that
-        // steering yourself: the fall stays yours for as long as you could still save it, and after that for as long
-        // as a catch would still work a few ticks from now (laterTurnTicks): it starts on the last tick it safely can
+        // steering yourself: the fall stays yours for as long as you could still save it. Once no key could land it
+        // any more (a gap too wide) the catch starts at once, and the blocks go down one by one as you fly over them;
+        // left to the last tick it could still work, they all went down in a burst, and often too late. Where that is
+        // not sure yet, or you have a plan of your own (ownPlan), it does wait for that last tick (laterTurnTicks)
         boolean steerable = own && (p.onGround() && (InputSim.sneakKeyDown() || AutoBridge.steering())
                 || canSteerBack(p, body, world));
         // asked only where it decides anything (a plan is the costly part of a tick)
-        boolean later = own && !leap && !p.onGround() && steering != steerable && laterCatch(p, planned, world);
+        boolean later = own && !leap && !p.onGround() && steering != steerable
+                && (!steering || timing.is("Last moment") || ownPlan(p) || couldLand(p, body))
+                && laterCatch(p, planned, world);
         boolean yours = !leap && own && (steerable || steering && later);
         if (yours && (p.onGround() || steering || later)) {
             holdingOff = !p.onGround() && (steerable || slot >= 0);
@@ -837,10 +863,25 @@ public final class BlockClutch extends Module {
      * of Min fall or more, nor on the very edge of a block, where the slide goes on off it.
      */
     private boolean safe(BridgeMath.Flight f, BridgeMath.Body body, BridgeMath.World world, boolean own) {
+        if (own && grabs(f)) return true;
         if (!f.lands() || f.at(f.land())[1] < mc.level.getMinY()) return false;
         if (own && !ownFalls.is("Void and drops")) return true;
         return !BridgeMath.fallsFar(f.fall(), minFall.get())
                 && (f.land() <= 1 || BridgeMath.holds(f, body, world, java.util.List.of()));
+    }
+
+    /**
+     * Whether a jump of your own takes you onto a ladder or vines, or into a cobweb, before it is a fall of Min fall:
+     * the forecast has no floor there, but it is what the jump is for.
+     */
+    private boolean grabs(BridgeMath.Flight f) {
+        double low = (Double.isNaN(takeOffY) ? f.at(0)[1] : takeOffY) - minFall.get();
+        for (double[] at : f.path()) {
+            if (at[1] < low) return false;
+            BlockState feet = mc.level.getBlockState(BlockPos.containing(at[0], at[1], at[2]));
+            if (feet.is(BlockTags.CLIMBABLE) || feet.is(Blocks.COBWEB)) return true;
+        }
+        return false;
     }
 
     /**
@@ -855,6 +896,29 @@ public final class BlockClutch extends Module {
         double ground = Edges.groundSpeed(p) / (p.isSprinting() ? 1.3 : 1);
         return safe(BridgeMath.fly(coast(body), world, java.util.List.of(), FLIGHT), body, world, true) // letting go
                 || safe(BridgeMath.steerBack(body, world, FLIGHT, 0.02, ground), body, world, true);
+    }
+
+    /**
+     * Whether any use of the movement keys could still land this jump, no more than Min fall below where it left the
+     * ground: a far side or a block beside the path that the keys held now miss, but others would reach. A ladder,
+     * vines or a cobweb near the path count too.
+     */
+    private boolean couldLand(LocalPlayer p, BridgeMath.Body body) {
+        AABB near = p.getBoundingBox().inflate(HOLD_REACH, 0, HOLD_REACH).expandTowards(0, -minFall.get(), 0);
+        if (mc.level.getBlockStates(near).anyMatch(b -> b.is(BlockTags.CLIMBABLE) || b.is(Blocks.COBWEB))) return true;
+        double from = Double.isNaN(takeOffY) ? body.y() : takeOffY;
+        return VoidFall.reaches(body, LevelFooting.of(p), Math.max(mc.level.getMinY(), from - minFall.get()), FLIGHT,
+                p.isSprinting() ? 0.026 : 0.02);
+    }
+
+    /**
+     * Whether the player looks to have a landing of their own in mind for a jump into the open: placing blocks by hand
+     * or with Scaffold, a pearl or a wind charge in hand, or an elytra on.
+     */
+    private boolean ownPlan(LocalPlayer p) {
+        ItemStack hand = p.getMainHandItem();
+        return AutoBridge.steering() || InputSim.heldPhysically(mc.options.keyUse) || ElytraFly.hasWings(p)
+                || hand.is(Items.ENDER_PEARL) || hand.is(Items.WIND_CHARGE);
     }
 
     /** Whether a catch of this flight would still work if it started {@link #SPARE} ticks from now. */
@@ -917,7 +981,7 @@ public final class BlockClutch extends Module {
         ourSlot = -1;
         startYaw = p.getYRot();
         startPitch = p.getXRot();
-        if (settleLook) { // the last catch's view never went back: that is still the one to return to
+        if (settleLook || MouseSim.returningFor(this)) { // the last catch's view never went back: it is still the one
             startYaw = settleYaw;
             startPitch = settlePitch;
         }
@@ -1565,7 +1629,11 @@ public final class BlockClutch extends Module {
                 // as the scroll wheel does: at once, so a module that acts later this tick reads the right slot and its
                 // own pick is not queued beside this one
                 if (slotBack) InputSim.scrollTo(originalSlot);
-                if (lookBackNow) MouseSim.returnTo(startYaw, startPitch, profile(), 0);
+                if (lookBackNow) {
+                    settleYaw = startYaw;
+                    settlePitch = startPitch;
+                    MouseSim.returnTo(startYaw, startPitch, profile(), 0, this);
+                }
             }
             if (turned && !heldView && !lookBack.get() && MouseSim.aimingAt(aimYaw, aimPitch)) MouseSim.stop();
         } else if (turned && !heldView && MouseSim.aimingAt(aimYaw, aimPitch)) {
@@ -1594,7 +1662,7 @@ public final class BlockClutch extends Module {
             if (settleSlot >= 0 && InputSim.selectedSlot() == settleOurSlot && mc.screen == null) {
                 InputSim.scrollTo(settleSlot);
             }
-            if (settleLook) MouseSim.returnTo(settleYaw, settlePitch, profile(), 0);
+            if (settleLook) MouseSim.returnTo(settleYaw, settlePitch, profile(), 0, this);
         }
         clearSettle();
     }
@@ -1651,6 +1719,7 @@ public final class BlockClutch extends Module {
     }
 
     private BridgeMath.World world(LocalPlayer p) {
+        Footing footing = LevelFooting.of(p);
         return new BridgeMath.World() {
             @Override
             public boolean empty(int x, int y, int z) {
@@ -1664,7 +1733,21 @@ public final class BlockClutch extends Module {
 
             @Override
             public double floor(double minX, double minZ, double maxX, double maxZ, double fromY, double toY) {
-                return AutoClutch.floorShape(p, minX, minZ, maxX, maxZ, fromY, toY);
+                return footing.below(minX, minZ, maxX, maxZ, fromY, toY);
+            }
+
+            /**
+             * A jump that comes up short goes down the side of the far platform: without its sides, the forecast came
+             * down on a block inside it and took the jump for a safe one.
+             */
+            @Override
+            public double slide(int axis, double[] box, double by) {
+                return footing.slide(axis, box, by);
+            }
+
+            @Override
+            public double bottom() {
+                return mc.level.getMinY() - 1;
             }
         };
     }
@@ -1694,7 +1777,7 @@ public final class BlockClutch extends Module {
      * A full block a click places against rather than uses: one with a menu (a crafting table, a chest) or a reaction
      * (a note block, a respawn anchor) would take the click instead.
      */
-    static boolean supports(BlockState state, BlockPos pos) {
+    public static boolean supports(BlockState state, BlockPos pos) {
         if (!state.isCollisionShapeFullBlock(mc.level, pos) || state.hasBlockEntity()) return false;
         Block b = state.getBlock();
         if (b instanceof NoteBlock || b instanceof RespawnAnchorBlock) return false;
@@ -1719,7 +1802,7 @@ public final class BlockClutch extends Module {
         return best;
     }
 
-    static boolean usable(ItemStack s) {
+    public static boolean usable(ItemStack s) {
         if (s.isEmpty() || !(s.getItem() instanceof BlockItem bi)) return false;
         Block b = bi.getBlock();
         if (b instanceof FallingBlock || b instanceof TntBlock || b instanceof MagmaBlock) return false;

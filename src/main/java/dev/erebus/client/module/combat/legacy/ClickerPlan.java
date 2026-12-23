@@ -1,7 +1,7 @@
 package dev.erebus.client.module.combat.legacy;
 
 /**
- * Left Clicker's decisions, free of game state so they can be tested. All of them turn on the ticks until a hit counts
+ * Auto Clicker's decisions, free of game state so they can be tested. All of them turn on the ticks until a hit counts
  * again ({@link LegacyHitMemory#ticksToOpen}): a click before that does nothing, and one that waits for the click
  * rhythm after it hands the opponent the next hit.
  */

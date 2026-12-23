@@ -1,15 +1,16 @@
 package dev.erebus.client.module;
 
 import dev.erebus.client.LegacyMode;
+import dev.erebus.client.gui.MenuState;
 import dev.erebus.client.setting.KeybindSetting;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Set;
 
 public final class ModuleManager {
@@ -54,8 +55,18 @@ public final class ModuleManager {
     public List<Module> byCategory(Category category, boolean legacy) {
         List<Module> out = new ArrayList<>();
         for (Module m : modules) {
-            if (!m.isAvailable() || m.category != category || !onSide(m, legacy)) continue;
-            out.add(m);
+            if (m.isAvailable() && m.category == category && onSide(m, legacy)) out.add(m);
+        }
+        // grouped, and in the order they were registered inside a group
+        out.sort(Comparator.comparing(Module::listGroup, Comparator.nullsLast(Comparator.naturalOrder())));
+        return out;
+    }
+
+    /** The side's favorite modules, by category. */
+    public List<Module> favorites(boolean legacy) {
+        List<Module> out = new ArrayList<>();
+        for (Category c : Category.values()) {
+            for (Module m : byCategory(c, legacy)) if (MenuState.favorite(m.name)) out.add(m);
         }
         return out;
     }
@@ -65,21 +76,14 @@ public final class ModuleManager {
         return LegacyMode.blocked(m, legacy) == null;
     }
 
+    /** The side's modules that fit what was typed, best match first (see {@link ModuleSearch}). */
     public List<Module> search(String query, boolean legacy) {
-        String q = query.trim().toLowerCase(Locale.ROOT);
         List<Module> out = new ArrayList<>();
         for (Module m : modules) {
-            if (!m.isAvailable() || !onSide(m, legacy)) continue;
-            if (m.name.toLowerCase(Locale.ROOT).contains(q) || m.category.label.toLowerCase(Locale.ROOT).contains(q)
-                    || m.description.toLowerCase(Locale.ROOT).contains(q) || formerly(m, q)) out.add(m);
+            if (m.isAvailable() && onSide(m, legacy) && ModuleSearch.matches(m, query)) out.add(m);
         }
+        out.sort(Comparator.comparingInt(m -> ModuleSearch.rank(m, query)));
         return out;
-    }
-
-    /** Whether a name the module had before a rename contains {@code q} (lowercase), so an old name still finds it. */
-    private static boolean formerly(Module m, String q) {
-        for (String former : m.formerNames()) if (former.toLowerCase(Locale.ROOT).contains(q)) return true;
-        return false;
     }
 
     public List<Module> enabled() {
@@ -109,7 +113,7 @@ public final class ModuleManager {
      * as -1 (GLFW_KEY_UNKNOWN), the same value as an unbound keybind, so they must never be matched: that would toggle
      * every module with no key bound at once.
      *
-     * <p>A key can be bound to a module of each side (Auto Clicker and Clicker, say): it then toggles the one the open
+     * <p>A key can be bound to a module of each side (the two Auto Clickers, say): it then toggles the one the open
      * side has, and the other isn't reported as unavailable every time.
      */
     public void onKey(int key) {

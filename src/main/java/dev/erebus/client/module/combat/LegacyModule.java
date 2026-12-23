@@ -10,7 +10,6 @@ import dev.erebus.client.module.render.Freecam;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -18,10 +17,10 @@ import java.util.List;
 /**
  * A combat module of the legacy (1.8) side: built around the ten ticks after a hit in which an equal hit does nothing,
  * and only there while that side is open (see {@link #legacyOnly()}). The set shares the hands through
- * {@link InputLock}: Auto Heal and Auto Rod take them for a slot of their own, and Left Clicker and Auto Block wait
+ * {@link InputLock}: Auto Heal and Auto Rod take them for a slot of their own, and Auto Clicker and Auto Block wait
  * meanwhile.
  *
- * <p>Each one hears about your hits and the knockback you take from here, so what counts as a hit is decided once.
+ * <p>Each one hears about your hits from here, so what counts as a hit is decided once.
  */
 public abstract class LegacyModule extends Module {
     private static final List<LegacyModule> SET = new ArrayList<>();
@@ -47,18 +46,8 @@ public abstract class LegacyModule extends Module {
         for (LegacyModule m : SET) if (m.isEnabled()) m.onHit(le, counts);
     }
 
-    /** Called by the knockback hook when the server sets your motion, before the tick that applies it. */
-    public static void knocked(Vec3 motion) {
-        if (!LegacyMode.active() || mc.player == null) return;
-        for (LegacyModule m : SET) if (m.isEnabled()) m.onKnock(motion);
-    }
-
     /** Your attack on {@code target} is going out; {@code counts} is false for one into a window it can't land in. */
     protected void onHit(LivingEntity target, boolean counts) {
-    }
-
-    /** The server set your motion: a hit's knockback, or something else that pushed you. */
-    protected void onKnock(Vec3 motion) {
     }
 
     /** Whether a hit on them now would do nothing (see {@link ClickerPlan#wasted}). */

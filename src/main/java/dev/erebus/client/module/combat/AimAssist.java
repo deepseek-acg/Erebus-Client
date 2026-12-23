@@ -13,6 +13,7 @@ import dev.erebus.client.module.combat.bow.Futures;
 import dev.erebus.client.module.combat.bow.Intercept;
 import dev.erebus.client.module.combat.bow.LaunchTiming;
 import dev.erebus.client.module.combat.bow.MotionTrack;
+import dev.erebus.client.module.misc.bedwars.BedCover;
 import dev.erebus.client.render.Projection;
 import dev.erebus.client.render.Visuals;
 import dev.erebus.client.render.font.Icon;
@@ -21,6 +22,7 @@ import dev.erebus.client.setting.ModeSetting;
 import dev.erebus.client.setting.NumberSetting;
 import dev.erebus.client.setting.TextSetting;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.BlockPos;
 import net.minecraft.gizmos.Gizmos;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
@@ -32,6 +34,8 @@ import net.minecraft.world.item.CrossbowItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
@@ -111,6 +115,14 @@ public final class AimAssist extends Module {
 
     // per frame
     private final AimPull pull = new AimPull();
+    /** Ticks it stays off you after you looked away from a bed or its cover, and while left click is still down. */
+    private static final int BED_GRACE = 4, BED_GRACE_MINING = 10;
+    /** Ticks after which the block you look at is checked for a bed again. */
+    private static final int BED_RECHECK = 10;
+    /** The block last looked at, whether it belonged to a bed, and the last tick one did. */
+    private BlockPos bedLook;
+    private boolean bedMining, bedThere;
+    private int bedLookAt, bedSeen = -1000;
     private NumberSetting tracking;
     private double userSpeed; // the player's own mouse speed, degrees per second, smoothed
     /** What the last frame aimed at, for the visuals. */
@@ -237,6 +249,7 @@ public final class AimAssist extends Module {
         }
         ticks++;
         learnHabits();
+        atBed(); // also without a target, so whoever steps in front of the bed you mine finds it paused
         long now = System.currentTimeMillis();
         double reach = projectile() > 0 ? projectileRange.get() : range.get();
         Set<String> friendNames = Targets.names(friends.get());
@@ -392,6 +405,25 @@ public final class AimAssist extends Module {
     /** Why the pull is held back this frame (for the module list), or null when it may pull. */
     private volatile String pausedWhy;
 
+    /** Whether you are at a bed or its cover, or were a moment ago: a breaking block lets the crosshair through. */
+    private boolean atBed() {
+        boolean mining = mc.options.keyAttack.isDown();
+        if (mc.hitResult instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK) {
+            BlockPos at = hit.getBlockPos();
+            // looked up once per block and again now and then, as this runs every frame
+            if (!at.equals(bedLook) || mining != bedMining || ticks - bedLookAt >= BED_RECHECK) {
+                bedLook = at.immutable();
+                bedMining = mining;
+                bedLookAt = ticks;
+                bedThere = BedCover.covers(mc.level, at, mining);
+            }
+            if (bedThere) bedSeen = ticks;
+        } else {
+            bedLook = null;
+        }
+        return ticks - bedSeen <= (mining ? BED_GRACE_MINING : BED_GRACE);
+    }
+
     private String pauseReason() {
         if (mc.player == null || mc.screen != null || !mc.mouseHandler.isMouseGrabbed()) return "menu open";
         if (dev.erebus.client.module.render.Freecam.active() != null) return "freecam";
@@ -399,6 +431,7 @@ public final class AimAssist extends Module {
         // a sequence (Crystal Aura, Anchor Aura...) between its turns: pulling now drags the crosshair off the block
         // it is about to click, and its next stage has to turn back
         if (InputLock.heldByOther(this)) return InputLock.holderName() + " working";
+        if (atBed()) return "at a bed"; // breaking or covering a bed comes first, whoever walks past
         if (attackHeld.get() && !mc.options.keyAttack.isDown()) return "hold attack";
         int proj = projectile();
         if (weaponsOnly.get() && proj == 0 && !Targets.weapon(mc.player.getMainHandItem())) return "no weapon";

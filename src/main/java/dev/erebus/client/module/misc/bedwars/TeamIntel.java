@@ -22,6 +22,8 @@ public final class TeamIntel {
     public long playersLeftAt;
     public Fact<BlockPos> bedPos;
     public Fact<BedDefence.Layers> defence;
+    /** The mining ticks on the quickest way through the cover ({@link BedPath}). */
+    public Fact<Integer> breakTicks;
     public String brokenBy;
     public long brokenAt;
     /** Upgrades seen bought for this team, one entry each at its highest level: name to the fact of its name. */

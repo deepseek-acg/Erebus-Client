@@ -169,6 +169,16 @@ public final class IntelModel {
     /** Records a player seen in the world, with the exact items they wear and hold and which way they face. */
     public void seePlayer(String name, String teamName, GearReader.Seen worn, GearReader.Gear g, Vec3 pos, float yaw,
                           float health, long now) {
+        seePlayer(name, teamName, worn, g, pos, yaw, health, now, true);
+    }
+
+    /**
+     * Records where a player is and what they hold, {@code sample} saying whether this sighting also counts for their
+     * averages. Those (time near their base, health) expect sightings half a second apart; the ones between only keep
+     * the board current.
+     */
+    public void seePlayer(String name, String teamName, GearReader.Seen worn, GearReader.Gear g, Vec3 pos, float yaw,
+                          float health, long now, boolean sample) {
         if (name == null || name.isEmpty()) return;
         PlayerIntel p = playerOrCreate(name, now);
         putInTeam(p, teamName);
@@ -192,8 +202,8 @@ public final class IntelModel {
         if (pos != null) {
             p.pos = new Fact<>(pos, now);
             p.yaw = new Fact<>(yaw, now);
-            p.posSamples++;
-            if (t != null && t.bedPos != null && pos.distanceTo(Vec3.atCenterOf(t.bedPos.value())) <= 24) {
+            if (sample) p.posSamples++;
+            if (sample && t != null && t.bedPos != null && pos.distanceTo(Vec3.atCenterOf(t.bedPos.value())) <= 24) {
                 p.nearBaseSamples++;
             }
             if (Double.isNaN(p.roamMinX)) {
@@ -206,7 +216,7 @@ public final class IntelModel {
                 p.roamMaxZ = Math.max(p.roamMaxZ, pos.z);
             }
         }
-        if (health > 0f && health <= 20f) {
+        if (sample && health > 0f && health <= 20f) {
             p.healthSamples++;
             p.healthSum += health;
             p.lowestHealth = Math.min(p.lowestHealth, health);
@@ -229,6 +239,12 @@ public final class IntelModel {
         t.bedPos = new Fact<>(pos, now);
         if (layers != null) t.defence = new Fact<>(layers, now);
         if (t.bed == null) t.bed = new Fact<>(BedwarsTexts.Status.BED, now);
+    }
+
+    /** Records how long the quickest way through a team's bed cover takes. */
+    public void seeBreakTime(String teamName, int ticks, long now) {
+        TeamIntel t = teamName == null ? null : team(teamName);
+        if (t != null) t.breakTicks = new Fact<>(ticks, now);
     }
 
     public void setNextEvent(BedwarsTexts.NextEvent e, long now) {

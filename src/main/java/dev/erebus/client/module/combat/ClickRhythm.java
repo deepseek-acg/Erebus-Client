@@ -15,29 +15,30 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
 /**
- * Auto Clicker's click rhythm, shared with Silent Aura's CPS mode: a click speed that wanders between the two ends of
- * the CPS range, Gaussian jitter on every gap, and the finger lift that clears the game's attack lockout. Both modules
- * use the same code and the same CPS settings ({@link Knobs}), so a CPS set in one clicks the same way in the other.
- * Realistic mode belongs to Auto Clicker only: the module passes its switch and values in, and Silent Aura has none.
+ * Auto Clicker's click rhythm, shared with Silent Aura's CPS mode and Fast Place's clicker: a click speed
+ * that wanders between the two ends of the CPS range, Gaussian jitter on every gap, and the finger lift that clears the
+ * game's attack lockout. They use the same code and the same CPS settings ({@link Knobs}), so a CPS set in one clicks
+ * the same way in the others. Realistic mode belongs to Auto Clicker only: the module passes its switch and values in,
+ * and the others have none.
  *
- * <p>No two clicks are closer than one click at the high end of the range, and the schedule runs on its own timeline
- * rather than from the tick a click went out on, so the rate averages out at the set speed. A pause longer than
- * {@link #PAUSE} starts the rhythm fresh instead of making up a backlog.
+ * <p>The schedule runs on its own timeline rather than from the tick a click went out on (see {@link ClickerMath#slot}),
+ * so the rate averages out at the set speed. On it, no two clicks are closer than one click at the high end of the
+ * range. A pause longer than {@link #PAUSE} starts the rhythm fresh instead of making up a backlog.
  */
-final class ClickRhythm {
+public final class ClickRhythm {
     private static final Minecraft mc = Minecraft.getInstance();
 
     /** A pause longer than this starts the rhythm fresh: a click already due is dropped rather than made up for. */
     static final long PAUSE = 250_000_000L;
 
     /** Auto Clicker's rhythm settings, made once for each module that clicks this way. */
-    static final class Knobs {
-        final RangeSetting cps;
-        final NumberSetting jitter;
-        final NumberSetting drift;
+    public static final class Knobs {
+        public final RangeSetting cps;
+        public final NumberSetting jitter;
+        public final NumberSetting drift;
 
         /** The settings, shown only while {@code shown} says so. */
-        Knobs(BooleanSupplier shown) {
+        public Knobs(BooleanSupplier shown) {
             cps = new RangeSetting("CPS", "How many times to click per second.", 8, 12, 1, 20, 0.5).visibleWhen(shown);
             jitter = new NumberSetting("Jitter", "Random timing variation added to each gap between clicks.", 16, 0,
                     60, 1).unit(" ms").visibleWhen(shown);
@@ -56,6 +57,7 @@ final class ClickRhythm {
     /** When the next click is due (0 = not started), when the speed picks its next value, and where it is heading. */
     private long nextClick;
     private long nextDrift;
+    /** The last click's place on that timeline (0 = none). */
     private long lastClick;
     private double cps;
     private double targetCps;
@@ -64,7 +66,7 @@ final class ClickRhythm {
     /** Whether the attack key was let go of for a tick to clear the game's miss lockout (pressed again next tick). */
     private boolean released;
 
-    ClickRhythm(Knobs knobs) {
+    public ClickRhythm(Knobs knobs) {
         this(knobs, null, null);
     }
 
@@ -75,7 +77,7 @@ final class ClickRhythm {
     }
 
     /** Starts over: no rhythm and no speed yet. The key itself is {@link #putBack put back} separately. */
-    void reset() {
+    public void reset() {
         lastClick = 0;
         nextClick = 0;
         nextDrift = 0;
@@ -86,7 +88,7 @@ final class ClickRhythm {
     }
 
     /** Not clicking right now: the next click is the first of a new run, which goes out at once. */
-    void stop() {
+    public void stop() {
         nextClick = 0;
         pace.reset();
     }
@@ -99,17 +101,17 @@ final class ClickRhythm {
     }
 
     /** Whether a rhythm is running (a click has been scheduled). */
-    boolean running() {
+    public boolean running() {
         return nextClick != 0;
     }
 
     /** The current speed, after Realistic mode, for the module list. */
-    double cps() {
+    public double cps() {
         return speed;
     }
 
     /** Your own press went down this tick, and the game clicks for it: the next click comes one gap later. */
-    void pressed(long now) {
+    public void pressed(long now) {
         nextClick = now + gapNanos(now);
     }
 
@@ -118,7 +120,7 @@ final class ClickRhythm {
      * speed after the last one, at the soonest). A {@code loaded} click was held for an opponent coming into reach
      * and goes out whatever the rhythm says (see {@link ClickerMath#dueNow}).
      */
-    boolean due(long now, boolean loaded) {
+    public boolean due(long now, boolean loaded) {
         if (nextClick != 0 && now - nextClick > PAUSE) {
             nextClick = now; // stalled for a while: start fresh, no backlog, and a new hold
             pace.reset();
@@ -138,14 +140,9 @@ final class ClickRhythm {
     }
 
     /** A click went out now: schedules the next one. */
-    void clicked(long now) {
-        lastClick = now;
-        // On the schedule's own timeline, not from the tick the click went out on: clicks land on 50 ms ticks, and
-        // measuring from the tick held every setting under 20 CPS to two ticks a click, at most 10 CPS. Each gap is
-        // still no shorter than one click at the high end, so the rate averages out at the set speed without bursting
-        // after a late tick.
-        long base = nextClick == 0 ? now : Math.min(nextClick, now);
-        nextClick = Math.max(base + gapNanos(now), ClickerMath.earliest(lastClick, now, knobs.cps.high()));
+    public void clicked(long now) {
+        lastClick = ClickerMath.slot(nextClick, now);
+        nextClick = lastClick + gapNanos(now);
     }
 
     /**

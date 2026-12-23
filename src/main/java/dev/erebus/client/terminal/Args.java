@@ -1,10 +1,12 @@
 package dev.erebus.client.terminal;
 
 import dev.erebus.client.Erebus;
+import dev.erebus.client.LegacyMode;
 import dev.erebus.client.module.Module;
 import dev.erebus.client.setting.Setting;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 
 /** What was typed after a command's name, read from the left: words, numbers, module and setting names. */
@@ -73,6 +75,7 @@ public final class Args {
     static List<String> names(Module m) {
         List<String> n = new ArrayList<>();
         n.add(m.name);
+        if (!m.label().equals(m.name)) n.add(m.label());
         for (String f : m.formerNames()) n.add(f);
         return n;
     }
@@ -84,7 +87,10 @@ public final class Args {
     /** A module name next (it may have spaces in it). */
     public Module module() {
         if (empty()) throw usage("Which module?");
-        Parse.Match<Module> m = Parse.match(rest, Erebus.modules().all(), Args::names);
+        // the open side's modules first: a label both sides have (Auto Clicker) means the one you can see
+        List<Module> mods = new ArrayList<>(Erebus.modules().all());
+        mods.sort(Comparator.comparing(x -> LegacyMode.blocked(x) != null));
+        Parse.Match<Module> m = Parse.match(rest, mods, Args::names);
         if (m == null) {
             List<String> all = new ArrayList<>();
             for (Module mod : Erebus.modules().all()) all.add(mod.name);

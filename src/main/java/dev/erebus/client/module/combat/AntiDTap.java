@@ -146,7 +146,7 @@ public final class AntiDTap extends Module {
     private long seenPopAt;
 
     public AntiDTap() {
-        super("Auto Double Hand",
+        super("Anti D-Tap",
                 "Switches to a totem in your hotbar when a crystal is about to hurt you, which helps you "
                 + "survive double taps. Restocks the slot when it's safe.",
                 Category.COMBAT);
@@ -186,7 +186,7 @@ public final class AntiDTap extends Module {
 
     @Override
     public String[] formerNames() {
-        return new String[]{"Anti D-Tap"};
+        return new String[]{"Auto Double Hand"};
     }
 
     // =====================================================================================================

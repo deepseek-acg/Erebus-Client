@@ -31,6 +31,9 @@ public final class ListRow extends Widget {
     private Supplier<String> trailing = () -> null;
     private Supplier<String> detail = () -> null;
     private Icon icon = Icon.DOTS;
+    private boolean denseIcon;
+    private BooleanSupplier favorite;
+    private Runnable onFavorite;
     private boolean glided;
     private boolean chevron;
 
@@ -89,6 +92,20 @@ public final class ListRow extends Widget {
         return this;
     }
 
+    /** Icon of a dense row, drawn in place of its on/off dot and lit while the row is on. */
+    public ListRow denseIcon(Icon icon) {
+        this.icon = icon;
+        this.denseIcon = true;
+        return this;
+    }
+
+    /** A star that marks the row as a favorite. It shows while it is one, or while the mouse is on the row. */
+    public ListRow favorite(BooleanSupplier favorite, Runnable toggle) {
+        this.favorite = favorite;
+        this.onFavorite = toggle;
+        return this;
+    }
+
     /** A chevron at the right edge, for a card that opens something instead of selecting a row. */
     public ListRow chevron() {
         this.chevron = true;
@@ -118,13 +135,34 @@ public final class ListRow extends Widget {
                 && mx >= switchX() && mx < switchX() + Switch.W && my >= switchY() && my < switchY() + Switch.H;
     }
 
+    private static final int STAR = 9;
+
+    private int starX() {
+        return (card() && enabled != null && onSecondary != null ? switchX() : right() - 3) - STAR - 6;
+    }
+
+    private boolean overStar(double mx, double my) {
+        return favorite != null && mx >= starX() - 3 && mx < starX() + STAR + 3 && my >= y && my < y + height;
+    }
+
+    /** Draws the star when it has one to draw, and returns where the space left of it ends. */
+    private int star(Ui ui, int mx, int my, int rightX) {
+        boolean fav = favorite != null && favorite.getAsBoolean();
+        if (favorite == null || !fav && !contains(mx, my)) return rightX;
+        boolean hot = overStar(mx, my);
+        if (hot) ui.tooltip(favorite, fav ? "Remove from Favorites" : "Add to Favorites");
+        ui.icon(fav ? Icon.STAR : Icon.STAR_OUTLINE, starX(), y + (height - STAR) / 2f, STAR,
+                fav || hot ? ui.theme.accent2() : Colors.mulAlpha(ui.theme.dim(), 0.7f));
+        return starX() - 4;
+    }
+
     @Override
     public void render(Ui ui, int mx, int my) {
         boolean hot = contains(mx, my);
         if (hot) ui.cursor(CursorTypes.POINTING_HAND);
         String warn = warning.get();
         String tip = tooltip == null ? warn : warn == null ? tooltip : tooltip + "  " + warn;
-        if (hot && tip != null) ui.tooltip(this, tip);
+        if (hot && tip != null && !overStar(mx, my)) ui.tooltip(this, tip);
         hover.target(hot ? 1f : 0f);
         float h = hover.update(ui.dt);
         boolean sel = selected.getAsBoolean();
@@ -132,7 +170,7 @@ public final class ListRow extends Widget {
         if (card()) {
             renderCard(ui, mx, my, h, sel, on, warn);
         } else {
-            renderDense(ui, h, sel, on, warn);
+            renderDense(ui, mx, my, h, sel, on, warn);
         }
     }
 
@@ -169,6 +207,7 @@ public final class ListRow extends Widget {
             }
             rightX -= 2;
         }
+        rightX = star(ui, mx, my, rightX);
         if (warn != null) {
             rightX -= 14;
             ui.warningSign(rightX + 2, Ui.centerY(y, height), Theme.WARN);
@@ -202,7 +241,7 @@ public final class ListRow extends Widget {
         }
     }
 
-    private void renderDense(Ui ui, float h, boolean sel, boolean on, String warn) {
+    private void renderDense(Ui ui, int mx, int my, float h, boolean sel, boolean on, String warn) {
         int r = ui.smallRadius();
         if (sel && !glided) {
             ui.round(x, y, width, height, r, ui.theme.selected());
@@ -211,14 +250,18 @@ public final class ListRow extends Widget {
             ui.round(x, y, width, height, r, Colors.mulAlpha(ui.theme.hover(), h));
         }
         int tx = x + 8;
-        if (enabled != null) {
+        if (denseIcon) {
+            ui.icon(icon, tx - 1, y + (height - 10) / 2f, 10,
+                    on ? ui.theme.accent() : Colors.mulAlpha(ui.theme.dim(), 0.6f + 0.3f * h));
+            tx += 14;
+        } else if (enabled != null) {
             int dot = on ? ui.theme.accent() : ui.theme.track();
             if (on) ui.round(tx - 1, y + height / 2 - 4, 8, 8, 4, Colors.withAlpha(ui.theme.accent(), 0x40));
             ui.round(tx + 1, y + height / 2 - 2, 4, 4, 2, dot);
             tx += 11;
         }
         int textColor = sel || on ? ui.theme.text() : Colors.lerp(ui.theme.dim(), ui.theme.text(), h * 0.6f);
-        int rightX = right() - 6;
+        int rightX = star(ui, mx, my, right() - 6);
         if (swatches.length > 0) {
             for (int i = swatches.length - 1; i >= 0; i--) {
                 ui.round(rightX - 8, y + height / 2 - 4, 8, 8, 4, swatches[i].getAsInt());
@@ -247,6 +290,10 @@ public final class ListRow extends Widget {
     public boolean mouseClicked(Ui ui, double mx, double my, int button) {
         if (!contains(mx, my)) return false;
         if (button == 0) {
+            if (overStar(mx, my)) {
+                onFavorite.run();
+                return true;
+            }
             if (overSwitch(mx, my)) {
                 onSecondary.run();
                 return true;

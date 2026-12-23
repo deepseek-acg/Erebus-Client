@@ -10,6 +10,9 @@ Usage:
     pip install fonttools
     python tools/build_font.py <path to geist-sans folder> src/main/resources/erebus/font
 
+After changing only the icons, the letters can stay as they are and Geist isn't needed:
+    python tools/build_font.py --icons src/main/resources/erebus/font
+
 The Geist TTFs come from the `geist` npm package (dist/fonts/geist-sans).
 """
 
@@ -266,6 +269,546 @@ def icon_warning(p):
     ellipse(p, 380, 150, 65, 65, clockwise=False)  # exclamation dot
 
 
+def arc(pen, cx, cy, r, w, a0, a1, ry=None):
+    """Part of a ring from angle a0 to a1 in degrees (counter-clockwise from the right), with flat ends."""
+    ry = r if ry is None else ry
+    n = max(4, int(abs(a1 - a0) / 12))
+    at = [math.radians(a0 + (a1 - a0) * i / n) for i in range(n + 1)]
+    outer = [(cx + (r + w / 2) * math.cos(a), cy + (ry + w / 2) * math.sin(a)) for a in at]
+    inner = [(cx + (r - w / 2) * math.cos(a), cy + (ry - w / 2) * math.sin(a)) for a in at]
+    polygon(pen, outer + inner[::-1])
+
+
+def hole(pen, pts):
+    polygon(pen, pts, clockwise=False)
+
+
+def rect_hole(pen, x, y, w, h):
+    hole(pen, [(x, y), (x, y + h), (x + w, y + h), (x + w, y)])
+
+
+def box(pen, x, y, w, h, line):
+    """A square-cornered frame."""
+    rect(pen, x, y, w, h)
+    rect_hole(pen, x + line, y + line, w - 2 * line, h - 2 * line)
+
+
+def diamond(cx, cy, rx, ry):
+    return [(cx, cy + ry), (cx + rx, cy), (cx, cy - ry), (cx - rx, cy)]
+
+
+def shield_points(cx, cy, s):
+    """A heater shield around (cx, cy), s = 1 for the full height of an icon."""
+    pts = [(-270, 260), (-130, 290), (0, 350), (130, 290), (270, 260), (270, 0), (225, -140), (130, -250), (0, -345),
+           (-130, -250), (-225, -140), (-270, 0)]
+    return [(cx + x * s, cy + y * s) for x, y in pts]
+
+
+def head(pen, x, y, angle, size):
+    """A solid arrow head whose tip is at (x, y), pointing along angle (degrees)."""
+    a = math.radians(angle)
+    ux, uy = math.cos(a), math.sin(a)
+    bx, by = x - ux * size, y - uy * size
+    k = size * 0.72
+    polygon(pen, [(x, y), (bx - uy * k, by + ux * k), (bx + uy * k, by - ux * k)])
+
+
+def sword(pen, x1, y1, x2, y2, w=80):
+    """A sword from the pommel to the point."""
+    dx, dy = x2 - x1, y2 - y1
+    n = math.hypot(dx, dy)
+    ux, uy = dx / n, dy / n
+    stroke(pen, x1, y1, x2 - ux * w, y2 - uy * w, w * 0.92, cap=False)
+    head(pen, x2, y2, math.degrees(math.atan2(dy, dx)), w)
+    gx, gy = x1 + ux * n * 0.27, y1 + uy * n * 0.27
+    stroke(pen, gx - uy * w * 1.5, gy + ux * w * 1.5, gx + uy * w * 1.5, gy - ux * w * 1.5, w * 0.85, cap=False)
+
+
+# ---- the interface
+
+def star_points(cx, cy, r, inner, points=5):
+    return [(cx + (r if i % 2 == 0 else inner) * math.sin(math.pi * i / points),
+             cy + (r if i % 2 == 0 else inner) * math.cos(math.pi * i / points)) for i in range(points * 2)]
+
+
+def icon_star(p):
+    polygon(p, star_points(C, 320, 380, 160))
+
+
+def icon_star_outline(p):
+    polygon(p, star_points(C, 320, 380, 165))
+    hole(p, star_points(C, 320, 235, 100))
+
+
+def icon_panels(p):
+    for x, h in ((30, 560), (275, 380), (520, 470)):
+        rect(p, x, 590, 210, 110)
+        rect(p, x, 550 - h + 10, 210, h)
+
+
+def icon_window(p):
+    rounded(p, 30, 20, 700, 640, 60)
+    rect_hole(p, 110, 100, 540, 390)
+
+
+def icon_power(p):
+    arc(p, C, 300, 260, 86, 125, 415)
+    stroke(p, C, 330, C, 690, 90, cap=False)
+
+
+# ---- modules: aim and clicks
+
+def icon_aim(p):
+    for sx, sy in ((1, 1), (-1, 1), (1, -1), (-1, -1)):
+        x, y = C + sx * 290, M + sy * 290
+        stroke(p, x, y, x - sx * 150, y, W, cap=True)
+        stroke(p, x, y, x, y - sy * 150, W, cap=True)
+    disc(p, C, M, 105)
+
+
+def icon_aura(p):
+    disc(p, C, M, 100)
+    for a in range(0, 360, 60):
+        arc(p, C, M, 215, 66, a + 8, a + 52)
+    for a in range(30, 390, 120):
+        arc(p, C, M, 330, 62, a + 12, a + 108)
+
+
+def icon_bot(p):
+    rounded(p, 70, 20, 620, 460, 110)
+    ellipse(p, 245, 270, 72, 72, clockwise=False)
+    ellipse(p, 515, 270, 72, 72, clockwise=False)
+    stroke(p, C, 470, C, 620, 66, cap=False)
+    disc(p, C, 640, 72)
+
+
+def icon_mouse(p):
+    rounded(p, 130, -10, 500, 700, 250)
+    rounded_hole(p, 210, 70, 340, 290, 150)
+    rect_hole(p, 420, 420, 130, 110)
+    rect_hole(p, 210, 350, 340, 62)
+
+
+def rounded_hole(pen, x, y, w, h, r):
+    """A hole with its two lower corners rounded."""
+    n = 6
+    pts = [(x, y + h), (x, y + r)]
+    pts += [(x + r - r * math.cos(math.pi / 2 * i / n), y + r - r * math.sin(math.pi / 2 * i / n)) for i in range(1, n + 1)]
+    pts += [(x + w - r + r * math.sin(math.pi / 2 * i / n), y + r - r * math.cos(math.pi / 2 * i / n)) for i in range(1, n + 1)]
+    pts += [(x + w, y + h)]
+    hole(pen, pts)
+
+
+def icon_hourglass(p):
+    rect(p, 110, 610, 540, 85)
+    rect(p, 110, -30, 540, 85)
+    polygon(p, [(170, 570), (590, 570), (C + 40, 330), (590, 95), (170, 95), (C - 40, 330)])
+
+
+def icon_crit(p):
+    polygon(p, star_points(310, 290, 320, 95, 4))
+    polygon(p, star_points(610, 570, 150, 50, 4))
+
+
+# ---- modules: knockback and combos
+
+def icon_key_w(p):
+    rounded(p, 40, -10, 680, 680, 120)
+    hole(p, [(150, 500), (235, 500), (292, 268), (345, 440), (415, 440), (468, 268), (525, 500), (610, 500), (515, 150),
+             (430, 150), (C, 312), (330, 150), (245, 150)])
+
+
+def icon_reset(p):
+    arc(p, C, 320, 255, 88, 60, 345)
+    head(p, 640, 610, 62, 270)
+
+
+def icon_jump(p):
+    head(p, C, 700, 90, 300)
+    rect(p, 325, 210, 110, 220)
+    rect(p, 90, 0, 580, 95)
+
+
+def icon_gauge(p):
+    arc(p, C, 190, 300, 90, -8, 188)
+    stroke(p, C, 190, 555, 420, 80)
+    disc(p, C, 190, 82)
+
+
+def icon_flick(p):
+    polyline(p, [(150, 10), (150, 400), (450, 400)], 100)
+    head(p, 740, 400, 0, 300)
+
+
+# ---- modules: crystals and anchors
+
+def icon_crystal(p):
+    polygon(p, diamond(C, 420, 290, 290))
+    hole(p, diamond(C, 420, 175, 175))
+    polygon(p, diamond(C, 420, 95, 95))
+    rect(p, 130, -10, 500, 95)
+
+
+def icon_crystal_hit(p):
+    polygon(p, diamond(490, 460, 250, 250))
+    hole(p, diamond(490, 460, 125, 125))
+    sword(p, 20, -10, 390, 360, 84)
+
+
+def icon_anchor(p):
+    ring(p, C, 580, 80, 66)
+    stroke(p, C, 500, C, 30, 86, cap=False)
+    stroke(p, 210, 400, 550, 400, 76, cap=False)
+    arc(p, C, 290, 270, 84, 190, 350)
+    head(p, 60, 400, 105, 190)
+    head(p, 700, 400, 75, 190)
+
+
+def icon_anchor_safe(p):
+    polygon(p, shield_points(C, 340, 1.05))
+    ellipse(p, C, 505, 62, 62, clockwise=False)
+    rect_hole(p, 345, 130, 70, 285)
+    rect_hole(p, 245, 345, 72, 66)
+    rect_hole(p, 443, 345, 72, 66)
+    hole(p, [(215, 260), (290, 215), (317, 180), (317, 95), (255, 150)])
+    hole(p, [(545, 260), (505, 150), (443, 95), (443, 180), (470, 215)])
+
+
+def icon_wrench(p):
+    stroke(p, 110, 60, 450, 400, 130)
+    arc(p, 530, 480, 160, 110, 85, 365)
+
+
+# ---- modules: mace, axe and spear
+
+def icon_mace(p):
+    stroke(p, 60, 0, 400, 340, 92)
+    disc(p, 500, 440, 175)
+    for a in range(0, 360, 45):
+        r = math.radians(a)
+        x, y = 500 + 180 * math.cos(r), 440 + 180 * math.sin(r)
+        stroke(p, 500, 440, x, y, 92)
+
+
+def icon_slam(p):
+    rect(p, 320, 430, 120, 270)
+    head(p, C, 160, 270, 290)
+    rect(p, 40, -10, 680, 85)
+    stroke(p, 150, 150, 70, 270, 66)
+    stroke(p, 610, 150, 690, 270, 66)
+
+
+def icon_shield_split(p):
+    left = [(-300, 250), (-150, 285), (-40, 330), (-100, 170), (-10, 60), (-110, -70), (-40, -190), (-70, -290),
+            (-170, -215), (-250, -120), (-300, 10)]
+    right = [(40, 340), (150, 285), (300, 250), (300, 10), (250, -120), (170, -215), (20, -335), (60, -190), (-15, -70),
+             (90, 60), (0, 170)]
+    polygon(p, [(C + x - 12, 335 + y) for x, y in left])
+    polygon(p, [(C + x + 12, 335 + y) for x, y in right])
+
+
+def icon_spear(p):
+    stroke(p, 60, 10, 520, 470, 74)
+    polygon(p, [(740, 690), (650, 380), (555, 435), (485, 505), (430, 600)])
+
+
+def icon_swap(p):
+    stroke(p, 60, 480, 480, 480, 92, cap=False)
+    head(p, 740, 480, 0, 280)
+    stroke(p, 280, 160, 700, 160, 92, cap=False)
+    head(p, 20, 160, 180, 280)
+
+
+def icon_wind(p):
+    for y, x, r, up in ((440, 420, 115, True), (290, 560, 105, True), (140, 380, 100, False)):
+        stroke(p, 30, y, x, y, 78, cap=False)
+        if up:
+            arc(p, x, y + r, r, 78, -92, 170)
+        else:
+            arc(p, x, y - r, r, 78, 92, -150)
+
+
+# ---- modules: defense
+
+def icon_totem(p):
+    rounded(p, 230, 380, 300, 320, 60)
+    rect_hole(p, 290, 510, 62, 62)
+    rect_hole(p, 408, 510, 62, 62)
+    polygon(p, [(20, 370), (740, 370), (690, 230), (530, 230), (470, -10), (290, -10), (230, 230), (70, 230)])
+
+
+def icon_double_tap(p):
+    disc(p, 210, 330, 150)
+    disc(p, 550, 330, 150)
+    hole(p, [(75, 40), (0, 115), (610, 690), (685, 615)])
+    stroke(p, 110, 60, 650, 600, 74)
+
+
+def icon_shield(p):
+    polygon(p, shield_points(C, 340, 1.05))
+
+
+def icon_crystal_off(p):
+    polygon(p, diamond(C, 340, 330, 330))
+    hole(p, diamond(C, 340, 215, 215))
+    stroke(p, 110, 60, 650, 620, 86)
+
+
+def icon_fireball(p):
+    disc(p, 280, 230, 240)
+    ellipse(p, 280, 230, 110, 110, clockwise=False)
+    for x1, y1, x2, y2 in ((330, 560, 440, 670), (505, 435, 690, 620), (590, 270, 700, 380)):
+        stroke(p, x1, y1, x2, y2, 84)
+
+
+def icon_swords(p):
+    sword(p, 70, -10, 700, 660, 84)
+    sword(p, 690, -10, 60, 660, 84)
+
+
+# ---- modules: healing, pearls and throwables
+
+def icon_potion(p):
+    rect(p, 250, 610, 260, 85)
+    rect(p, 300, 440, 160, 190)
+    disc(p, C, 230, 250)
+    hole(p, [(225, 300), (535, 300), (520, 360), (440, 410), (320, 410), (240, 360)])
+
+
+def icon_heart(p):
+    disc(p, 220, 455, 185)
+    disc(p, 540, 455, 185)
+    polygon(p, [(62, 360), (C, 520), (698, 360), (C, -10)])
+
+
+def icon_pearl(p):
+    disc(p, C, 335, 340)
+    ellipse(p, C, 335, 235, 235, clockwise=False)
+    ellipse(p, 330, 285, 175, 175)
+    ellipse(p, 270, 330, 60, 60, clockwise=False)
+
+
+def icon_catch(p):
+    disc(p, C, 520, 165)
+    arc(p, C, 360, 300, 96, 185, 355)
+
+
+def icon_hook(p):
+    stroke(p, 500, 690, 500, 230, 84, cap=False)
+    arc(p, 330, 230, 170, 84, 180, 360)
+    head(p, 160, 440, 90, 230)
+
+
+# ---- modules: packets
+
+def icon_sword(p):
+    sword(p, 60, 0, 710, 650, 118)
+
+
+def icon_rewind(p):
+    head(p, 20, M, 180, 350)
+    head(p, 370, M, 180, 350)
+
+
+def icon_signal(p):
+    for i, h in enumerate((180, 340, 510, 690)):
+        rect(p, 40 + i * 180, 0, 130, h)
+
+
+def icon_snowflake(p):
+    for a in (90, 30, 150):
+        r = math.radians(a)
+        dx, dy = 340 * math.cos(r), 340 * math.sin(r)
+        stroke(p, C - dx, M - dy, C + dx, M + dy, 70, cap=False)
+    for a in range(30, 390, 60):
+        r = math.radians(a)
+        x, y = C + 180 * math.cos(r), M + 180 * math.sin(r)
+        for s in (50, -50):
+            b = math.radians(a + s)
+            stroke(p, x, y, x + 120 * math.cos(b), y + 120 * math.sin(b), 58, cap=False)
+
+
+def icon_ghost(p):
+    n = 12
+    top = [(C - 290 * math.cos(math.pi * i / n), 400 + 290 * math.sin(math.pi * i / n)) for i in range(n + 1)]
+    polygon(p, top + [(670, -20), (575, 80), (477, -20), (C, 80), (283, -20), (185, 80), (90, -20)])
+    ellipse(p, 275, 400, 66, 80, clockwise=False)
+    ellipse(p, 485, 400, 66, 80, clockwise=False)
+
+
+# ---- modules: movement
+
+def icon_bucket(p):
+    arc(p, C, 430, 250, 66, 0, 180)
+    polygon(p, [(60, 450), (700, 450), (610, -20), (150, -20)])
+    hole(p, [(160, 365), (600, 365), (585, 290), (175, 290)])
+
+
+def icon_stairs(p):
+    polygon(p, [(20, 0), (20, 210), (260, 210), (260, 420), (500, 420), (500, 650), (740, 650), (740, 420), (590, 330),
+                (590, 330), (500, 210), (350, 120), (260, 0)])
+
+
+def icon_bolt(p):
+    polygon(p, [(470, 710), (110, 290), (340, 290), (270, -30), (650, 420), (410, 420)])
+
+
+def icon_block_catch(p):
+    rect(p, 60, -10, 640, 230)
+    head(p, C, 290, 270, 220)
+    rect(p, 325, 480, 110, 220)
+
+
+def icon_void(p):
+    ring(p, C, 130, 300, 84, ry=110)
+    head(p, C, 710, 90, 260)
+    rect(p, 322, 130, 116, 330)
+
+
+def icon_wings(p):
+    left = [(345, 640), (345, 330), (290, 40), (190, -10), (190, 90), (90, 60), (110, 180), (20, 180), (60, 380), (190, 580)]
+    polygon(p, left)
+    polygon(p, [(760 - x, y) for x, y in left])
+
+
+# ---- modules: player
+
+def icon_place(p):
+    rect(p, 330, 60, 410, 540)
+    for y, x in ((520, 60), (330, 0), (140, 110)):
+        rect(p, x, y - 42, 270 - x, 84)
+
+
+def icon_anvil(p):
+    polygon(p, [(150, 610), (740, 610), (740, 480), (530, 400), (480, 250), (480, 170), (620, 110), (620, 0), (140, 0),
+                (140, 110), (280, 170), (280, 260), (200, 380), (20, 480), (20, 550), (150, 550)])
+
+
+# ---- modules: seeing things
+
+def icon_player_box(p):
+    for sx, sy in ((1, 1), (-1, 1), (1, -1), (-1, -1)):
+        x, y = C + sx * 320, M + sy * 330
+        stroke(p, x, y, x - sx * 100, y, 66)
+        stroke(p, x, y, x, y - sy * 100, 66)
+    disc(p, C, 465, 105)
+    rounded(p, 215, 85, 330, 240, 110)
+
+
+def icon_bed(p):
+    rect(p, 20, 20, 90, 580)
+    rect(p, 650, 20, 90, 330)
+    rect(p, 20, 150, 720, 130)
+    rounded(p, 150, 320, 190, 140, 50)
+    rounded(p, 370, 320, 370, 140, 60)
+
+
+def icon_camera(p):
+    rounded(p, 20, 20, 720, 510, 90)
+    polygon(p, [(230, 520), (290, 660), (470, 660), (530, 520)])
+    ellipse(p, C, 275, 180, 180, clockwise=False)
+    disc(p, C, 275, 95)
+
+
+def icon_sun(p):
+    disc(p, C, M, 165)
+    for a in range(0, 360, 45):
+        r = math.radians(a)
+        stroke(p, C + 235 * math.cos(r), M + 235 * math.sin(r), C + 350 * math.cos(r), M + 350 * math.sin(r), 78, cap=False)
+
+
+def icon_exit(p):
+    rect(p, 40, -10, 380, 700)
+    rect_hole(p, 126, 76, 208, 528)
+    rect_hole(p, 330, 230, 95, 200)
+    rect(p, 250, 285, 300, 90)
+    head(p, 750, M, 0, 230)
+
+
+def icon_arc_path(p):
+    for x, y, r in ((70, 60, 74), (165, 330, 74), (370, 490, 74)):
+        disc(p, x, y, r)
+    ring(p, 580, 210, 140, 86)
+    disc(p, 580, 210, 48)
+
+
+def icon_ore(p):
+    box(p, 30, -20, 700, 700, 84)
+    for x, y, r in ((255, 450, 88), (520, 390, 76), (330, 200, 76)):
+        disc(p, x, y, r)
+
+
+# ---- modules: the world and other people's bases
+
+def icon_seed(p):
+    stroke(p, C, -10, C, 380, 84, cap=False)
+    polygon(p, [(C, 300), (420, 470), (560, 590), (740, 620), (710, 450), (590, 330)])
+    polygon(p, [(C, 180), (330, 330), (200, 440), (20, 460), (50, 300), (180, 190)])
+
+
+def icon_chunks(p):
+    for row, cells in enumerate(("101", "110", "011")):
+        for col, on in enumerate(cells):
+            x, y = 40 + col * 240, 20 + row * 240
+            if on == "1":
+                rect(p, x, y, 200, 200)
+            else:
+                box(p, x, y, 200, 200, 52)
+
+
+def icon_bulb(p):
+    disc(p, C, 430, 260)
+    polygon(p, [(190, 300), (570, 300), (480, 130), (280, 130)])
+    rect(p, 270, 30, 220, 66)
+    rect(p, 310, -45, 140, 50)
+
+
+def icon_pulse(p):
+    polyline(p, [(20, 310), (190, 310), (290, 590), (440, 60), (550, 310), (740, 310)], 84)
+
+
+def icon_bricks(p):
+    for x, y, w in ((20, 480, 430), (490, 480, 250), (20, 250, 210), (270, 250, 470), (20, 20, 430), (490, 20, 250)):
+        rect(p, x, y, w, 190)
+
+
+def icon_chest(p):
+    rounded(p, 30, 380, 700, 270, 110)
+    rect(p, 30, 380, 700, 90)
+    rect(p, 30, 10, 700, 310)
+    rect_hole(p, 305, 200, 150, 120)
+    rect(p, 340, 235, 80, 160)
+
+
+def icon_sheet(p):
+    rounded(p, 90, -20, 580, 640, 60)
+    rect(p, 250, 580, 260, 120)
+    for y in (420, 270, 120):
+        rect_hole(p, 190, y, 80, 76)
+        rect_hole(p, 320, y, 250, 76)
+
+
+def icon_pickaxe(p):
+    stroke(p, 90, 10, 440, 360, 100)
+    arc(p, 270, 190, 400, 110, -8, 98)
+
+
+def icon_burrow(p):
+    for x in (10, 570):
+        rect(p, x, 20, 180, 200)
+        rect(p, x, 270, 180, 200)
+    rect(p, 10, 520, 340, 170)
+    rect(p, 400, 520, 350, 170)
+    disc(p, 380, 350, 95)
+    rounded(p, 270, 20, 220, 200, 70)
+
+
+def icon_contrast(p):
+    ring(p, C, M, 295, W)
+    a = [math.radians(d) for d in range(-90, 91, 10)]
+    polygon(p, [(C + 295 * math.cos(t), M + 295 * math.sin(t)) for t in a])
+
+
 ICONS = [
     (0xE000, "search", icon_search),
     (0xE001, "close", icon_close),
@@ -294,10 +837,114 @@ ICONS = [
     (0xE018, "copy", icon_copy),
     (0xE019, "target", icon_target),
     (0xE01A, "warning", icon_warning),
+    (0xE01B, "star", icon_star),
+    (0xE01C, "star_outline", icon_star_outline),
+    (0xE01D, "panels", icon_panels),
+    (0xE01E, "window", icon_window),
+    (0xE01F, "power", icon_power),
+    (0xE020, "aim", icon_aim),
+    (0xE021, "aura", icon_aura),
+    (0xE022, "bot", icon_bot),
+    (0xE023, "mouse", icon_mouse),
+    (0xE024, "hourglass", icon_hourglass),
+    (0xE025, "crit", icon_crit),
+    (0xE026, "key_w", icon_key_w),
+    (0xE027, "reset", icon_reset),
+    (0xE028, "jump", icon_jump),
+    (0xE029, "gauge", icon_gauge),
+    (0xE02A, "flick", icon_flick),
+    (0xE02B, "crystal", icon_crystal),
+    (0xE02C, "crystal_hit", icon_crystal_hit),
+    (0xE02D, "anchor", icon_anchor),
+    (0xE02E, "anchor_safe", icon_anchor_safe),
+    (0xE02F, "wrench", icon_wrench),
+    (0xE030, "mace", icon_mace),
+    (0xE031, "slam", icon_slam),
+    (0xE032, "shield_split", icon_shield_split),
+    (0xE033, "spear", icon_spear),
+    (0xE034, "swap", icon_swap),
+    (0xE035, "wind", icon_wind),
+    (0xE036, "totem", icon_totem),
+    (0xE037, "double_tap", icon_double_tap),
+    (0xE038, "shield", icon_shield),
+    (0xE039, "crystal_off", icon_crystal_off),
+    (0xE03A, "fireball", icon_fireball),
+    (0xE03B, "swords", icon_swords),
+    (0xE03C, "potion", icon_potion),
+    (0xE03D, "heart", icon_heart),
+    (0xE03E, "pearl", icon_pearl),
+    (0xE03F, "catch", icon_catch),
+    (0xE040, "hook", icon_hook),
+    (0xE041, "sword", icon_sword),
+    (0xE042, "rewind", icon_rewind),
+    (0xE043, "signal", icon_signal),
+    (0xE044, "snowflake", icon_snowflake),
+    (0xE045, "ghost", icon_ghost),
+    (0xE046, "bucket", icon_bucket),
+    (0xE047, "stairs", icon_stairs),
+    (0xE048, "bolt", icon_bolt),
+    (0xE049, "block_catch", icon_block_catch),
+    (0xE04A, "void", icon_void),
+    (0xE04B, "wings", icon_wings),
+    (0xE04C, "place", icon_place),
+    (0xE04D, "anvil", icon_anvil),
+    (0xE04E, "player_box", icon_player_box),
+    (0xE04F, "bed", icon_bed),
+    (0xE050, "camera", icon_camera),
+    (0xE051, "sun", icon_sun),
+    (0xE052, "exit", icon_exit),
+    (0xE053, "arc_path", icon_arc_path),
+    (0xE054, "ore", icon_ore),
+    (0xE055, "seed", icon_seed),
+    (0xE056, "chunks", icon_chunks),
+    (0xE057, "bulb", icon_bulb),
+    (0xE058, "pulse", icon_pulse),
+    (0xE059, "bricks", icon_bricks),
+    (0xE05A, "chest", icon_chest),
+    (0xE05B, "sheet", icon_sheet),
+    (0xE05C, "pickaxe", icon_pickaxe),
+    (0xE05D, "burrow", icon_burrow),
+    (0xE05E, "contrast", icon_contrast),
 ]
 
 
 # ---------------------------------------------------------------------------------------------------- build
+
+def add_icons(font):
+    """Draws every icon into the font, replacing the ones it already has."""
+    glyf = font["glyf"]
+    hmtx = font["hmtx"]
+    order = list(font.getGlyphOrder())
+    for code, name, draw in ICONS:
+        gname = "icon_" + name
+        pen = TTGlyphPen(None)
+        draw(pen)
+        glyph = pen.glyph()
+        glyf.glyphs[gname] = glyph
+        if gname not in order:
+            order.append(gname)
+        glyph.recalcBounds(glyf)
+        hmtx.metrics[gname] = (ICON_ADVANCE, getattr(glyph, "xMin", 0))
+        for table in font["cmap"].tables:
+            if table.isUnicode():
+                table.cmap[code] = gname
+    font.setGlyphOrder(order)
+    glyf.glyphOrder = order
+    font["maxp"].numGlyphs = len(order)
+    if "post" in font:
+        font["post"].formatType = 2.0
+        font["post"].extraNames = []
+        font["post"].mapping = {}
+
+
+def redraw(out: Path, style: str):
+    """Redraws the icons in a font this script built before, leaving its letters as they are."""
+    path = out / f"ErebusSans-{style}.ttf"
+    font = TTFont(path)
+    add_icons(font)
+    font.save(path)
+    print(f"redrew {len(ICONS)} icons in {path} ({path.stat().st_size // 1024} KB)")
+
 
 def build(src: Path, out: Path, style: str):
     font = TTFont(src)
@@ -322,28 +969,7 @@ def build(src: Path, out: Path, style: str):
     sub.populate(unicodes=UNICODES)
     sub.subset(font)
 
-    glyf = font["glyf"]
-    hmtx = font["hmtx"]
-    order = list(font.getGlyphOrder())
-    for code, name, draw in ICONS:
-        gname = "icon_" + name
-        pen = TTGlyphPen(None)
-        draw(pen)
-        glyph = pen.glyph()
-        glyf.glyphs[gname] = glyph
-        order.append(gname)
-        glyph.recalcBounds(glyf)
-        hmtx.metrics[gname] = (ICON_ADVANCE, getattr(glyph, "xMin", 0))
-        for table in font["cmap"].tables:
-            if table.isUnicode():
-                table.cmap[code] = gname
-    font.setGlyphOrder(order)
-    glyf.glyphOrder = order
-    font["maxp"].numGlyphs = len(order)
-    if "post" in font:
-        font["post"].formatType = 2.0
-        font["post"].extraNames = []
-        font["post"].mapping = {}
+    add_icons(font)
 
     family = "Erebus Sans"
     ps = "ErebusSans-" + style
@@ -371,6 +997,10 @@ def build(src: Path, out: Path, style: str):
 
 
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == "--icons":
+        for style in STYLES:
+            redraw(Path(sys.argv[2]), style)
+        return
     if len(sys.argv) != 3:
         print(__doc__)
         sys.exit(1)

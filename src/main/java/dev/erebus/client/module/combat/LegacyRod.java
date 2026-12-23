@@ -40,7 +40,7 @@ import java.util.function.Predicate;
  * ({@link ThrowPath}), with no block in the way, and not while your last hit still protects them on arrival. A rod is
  * held until its hook has had time to arrive, since putting it away takes the hook back; the others go at once.
  *
- * <p>Who it throws at follows Left Clicker's Targets settings. Your own slot pick stops it, and so does an attack press
+ * <p>Who it throws at follows Auto Clicker's Targets settings. Your own slot pick stops it, and so does an attack press
  * at someone in reach: the sword is back in hand for that click.
  */
 public final class LegacyRod extends LegacyModule {

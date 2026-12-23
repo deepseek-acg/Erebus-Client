@@ -48,6 +48,7 @@
     "LocalPlayerAccess",
     "LogoRendererMixin",
     "SplashRendererMixin",
+    "GreyscaleMixin",
     "TitleScreenMixin"
   ],
   "injectors": {

@@ -63,6 +63,10 @@ public final class ConfigManager {
         }
         // after the modules: a set's module names are checked against them
         read("sets.json", dev.erebus.client.sets.ModuleSets::load);
+        read("menu.json", json -> dev.erebus.client.gui.MenuState.load(json, name -> {
+            dev.erebus.client.module.Module m = Erebus.modules().byName(name); // follows a module's rename
+            return m == null ? name : m.name;
+        }));
         if (Erebus.hud().get("notifications") instanceof NotificationsElement n) n.syncDuration();
     }
 
@@ -73,6 +77,7 @@ public final class ConfigManager {
         write("macros.json", dev.erebus.client.macro.Macros.save());
         write("modules.json", saveModules());
         write("sets.json", dev.erebus.client.sets.ModuleSets.save());
+        write("menu.json", dev.erebus.client.gui.MenuState.save());
         saveCamera();
     }
 
@@ -108,6 +113,7 @@ public final class ConfigManager {
     }
 
     void loadModules(JsonObject o, java.util.Set<String> loaded) {
+        dev.erebus.client.CombatRules.mergeJumpReset(o); // two saved modules that are one now
         // settings first for every module, so a saved on/off meets the side it was saved with whichever order the two
         // happen to be stored in (the side decides which combat modules may run)
         java.util.Map<dev.erebus.client.module.Module, Boolean> saved = new java.util.LinkedHashMap<>();

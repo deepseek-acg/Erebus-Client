@@ -16,6 +16,8 @@ import java.util.List;
 public final class SettingsBuilder {
     public static final int ROW = 20;
     private static final int CONTROL_W = 96;
+    /** Narrower than this, a control goes under its name instead of beside it. */
+    private static final int BESIDE = 170;
 
     private SettingsBuilder() {
     }
@@ -63,25 +65,33 @@ public final class SettingsBuilder {
                     r::setLowFraction, r::setHighFraction));
             return y + 31;
         }
-        into.add(label(x, y, w - CONTROL_W - 6, s, null));
+        boolean under = w < BESIDE && !(s instanceof BoolSetting);
+        int beside = s instanceof BoolSetting && w < BESIDE ? Switch.W : CONTROL_W;
+        into.add(label(x, y, under ? w : w - beside - 6, s, null));
+        int cw = CONTROL_W;
+        if (under) {
+            y += ROW - 5;
+            cx = x;
+            cw = w;
+        }
         if (s instanceof BoolSetting b) {
             into.add(new Switch(x + w - Switch.W, y + (ROW - Switch.H) / 2 - 1, b::get, v -> {
                 b.set(v);
                 relayout.run();
             }));
         } else if (s instanceof ModeSetting m) {
-            into.add(new CycleButton(cx, y + 1, CONTROL_W, 16, m::get, dir -> {
+            into.add(new CycleButton(cx, y + 1, cw, 16, m::get, dir -> {
                 m.cycle(dir);
                 relayout.run();
             }));
         } else if (s instanceof ColorSetting c) {
-            into.add(new ColorButton(cx, y + 1, CONTROL_W, 16, c::get, c::set, designW, designH));
+            into.add(new ColorButton(cx, y + 1, cw, 16, c::get, c::set, designW, designH));
         } else if (s instanceof TextSetting t) {
-            into.add(new TextField(cx, y + 1, CONTROL_W, 16, t.get(), t.name, t.maxLength).onChange(t::set));
+            into.add(new TextField(cx, y + 1, cw, 16, t.get(), t.name, t.maxLength).onChange(t::set));
         } else if (s instanceof KeybindSetting k) {
-            into.add(new KeybindButton(cx, y + 1, CONTROL_W, 16, k::get, k::set));
+            into.add(new KeybindButton(cx, y + 1, cw, 16, k::get, k::set));
         }
-        return y + ROW;
+        return y + ROW + (under ? 1 : 0);
     }
 
     private static Drawable label(int x, int y, int w, Setting<?> s, java.util.function.Supplier<String> value) {
@@ -101,7 +111,9 @@ public final class SettingsBuilder {
     /** Uppercase, letterspaced section label with a hairline divider underneath. */
     public static int section(Container into, String title, int x, int y, int w) {
         into.add(new Drawable(x, y, w, 14, (ui, self, mx, my) -> {
-            ui.textSpaced(title.toUpperCase(java.util.Locale.ROOT), self.x, self.y + 1,
+            // letterspacing adds a pixel after every letter: leave room for it too
+            String shown = ui.ellipsize(title.toUpperCase(java.util.Locale.ROOT), self.width - title.length());
+            ui.textSpaced(shown, self.x, self.y + 1,
                     dev.erebus.client.util.Colors.mulAlpha(ui.theme.dim(), 0.85f), 1);
             ui.rect(self.x, self.y + 12, self.width, 1, dev.erebus.client.util.Colors.mulAlpha(ui.theme.divider(), 0.6f));
         }));

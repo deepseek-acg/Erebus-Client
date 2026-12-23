@@ -31,7 +31,7 @@ public final class SetPresets {
     }
 
     /** The melee modules every sword or axe gamemode uses. */
-    private static final List<String> MELEE = List.of("Trigger Bot", "Aim Assist", "W Tap", "Jump Reset", "Hit Select");
+    private static final List<String> MELEE = List.of("Trigger Bot", "Aim Assist", "W Tap", "Velocity", "Hit Select");
 
     private static List<String> melee(String... more) {
         List<String> l = new ArrayList<>(List.of(more));
@@ -41,7 +41,7 @@ public final class SetPresets {
 
     public static final List<Preset> ALL = List.of(
             new Preset("crystal", "Crystal",
-                    List.of("Crystal Aura", "Anti Crystal", "Auto Hit Crystal", "Anchor Aura", "Auto Totem", "Auto Double Hand"),
+                    List.of("Crystal Aura", "Anti Crystal", "Auto Hit Crystal", "Anchor Aura", "Auto Totem", "Anti D-Tap"),
                     EnumSet.of(CRYSTAL, OBSIDIAN, ANCHOR, GLOWSTONE, TOTEM, PEARL, XP, GAPPLE, NETHERITE)),
             new Preset("sword", "Sword", melee("Auto P-Crit"), EnumSet.of(SWORD)),
             new Preset("axe", "Axe", melee("Shield Breaker"), EnumSet.of(AXE, SHIELD, SWORD, BOW)),
@@ -54,10 +54,10 @@ public final class SetPresets {
                     EnumSet.of(SWORD, AXE, SHIELD, TOTEM, PEARL, GAPPLE, XP, NETHERITE, BUFF_SPLASH)),
             new Preset("mace", "Mace",
                     List.of("Auto Mace", "Auto Stun Slam", "Shield Breaker", "Auto Shield", "Wind Jump", "Auto Totem", "Aim Assist",
-                            "Hit Select", "Jump Reset"),
+                            "Hit Select", "Velocity"),
                     EnumSet.of(MACE, WIND_CHARGE, AXE, SHIELD, SWORD, TOTEM, PEARL, ELYTRA)),
             // no kit: a 1.8 fight looks like Sword by its items, and which side to be on isn't for a kit to decide
-            new Preset("legacy", "1.8", List.of("Left Clicker", "Sprint Reset", "Auto Block", "Velocity", "Auto Rod",
+            new Preset("legacy", "1.8", List.of("Auto Clicker (1.8)", "Sprint Reset", "Auto Block", "Velocity", "Auto Rod",
                     "Auto Heal", "Aim Assist"),
                     EnumSet.noneOf(Material.class)));
 
@@ -75,7 +75,7 @@ public final class SetPresets {
             Map.entry("Anchor Aura", EnumSet.of(ANCHOR, GLOWSTONE)),
             Map.entry("Safe Anchor", EnumSet.of(ANCHOR, GLOWSTONE)),
             Map.entry("Auto Totem", EnumSet.of(TOTEM)),
-            Map.entry("Auto Double Hand", EnumSet.of(TOTEM)),
+            Map.entry("Anti D-Tap", EnumSet.of(TOTEM)),
             Map.entry("Auto Pot", EnumSet.of(HEAL_SPLASH)),
             Map.entry("Auto Pearl", EnumSet.of(PEARL)),
             Map.entry("Pearl Catch", EnumSet.of(PEARL, WIND_CHARGE)),
@@ -84,7 +84,7 @@ public final class SetPresets {
             Map.entry("Shield Breaker", EnumSet.of(AXE)),
             Map.entry("Auto Shield", EnumSet.of(SHIELD)),
             Map.entry("Wind Jump", EnumSet.of(WIND_CHARGE)),
-            Map.entry("Lunge Swap", EnumSet.of(SPEAR)),
+            Map.entry("Attribute Swap", EnumSet.of(SPEAR)),
             Map.entry("Auto Mend", EnumSet.of(XP)),
             Map.entry("Elytra Fly", EnumSet.of(ELYTRA)));
 

@@ -459,6 +459,8 @@ public final class SettingsShare {
      * personal settings dropped (the player's own stay). Names this version has no module for go into {@code unknown}.
      */
     static JsonObject filterModules(JsonObject in, Options opt, Set<String> unknown) {
+        in = in.deepCopy();
+        dev.erebus.client.CombatRules.mergeJumpReset(in);
         JsonObject out = new JsonObject();
         Set<String> used = new HashSet<>();
         for (Module m : Erebus.modules().all()) {
@@ -469,7 +471,7 @@ public final class SettingsShare {
             }
             if (key == null) continue;
             used.add(key);
-            JsonObject j = in.getAsJsonObject(key).deepCopy();
+            JsonObject j = in.getAsJsonObject(key);
             // as it is now when not asked for, or when the share doesn't say: loading a module without it would reset it
             // to its default
             if (!opt.onOff() || !j.has("enabled")) j.addProperty("enabled", m.isEnabled());

@@ -11,7 +11,7 @@ import net.minecraft.world.entity.player.Player;
 
 /**
  * Who a click may be for: the target settings of the side's own clicking module, Trigger Bot on the modern side and
- * Left Clicker on the legacy one. The modules that share these rules (Aim Lock, Auto P-Crit, Auto Rod and others) ask
+ * Auto Clicker on the legacy one. The modules that share these rules (Auto P-Crit, Auto Rod and others) ask
  * the side that is open ({@link #current()}), so a rule is never set on a page the open side doesn't show.
  */
 final class TargetFilter {

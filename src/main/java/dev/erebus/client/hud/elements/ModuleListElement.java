@@ -93,7 +93,8 @@ public final class ModuleListElement extends HudElement {
 
     private void buildEntries(Ui ui, boolean preview) {
         entries.clear();
-        for (Module m : Erebus.modules().enabled()) entries.add(new Entry(ui, m.name, suffixes.get() ? m.suffix() : null));
+        for (Module m : Erebus.modules().enabled())
+            entries.add(new Entry(ui, m.label(), suffixes.get() ? m.suffix() : null));
         if (entries.isEmpty() && preview) {
             entries.add(new Entry(ui, "Crystal Aura", suffixes.get() ? "Damage" : null));
             entries.add(new Entry(ui, "Auto Totem", null));

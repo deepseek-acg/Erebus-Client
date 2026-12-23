@@ -15,8 +15,8 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
- * Hit Select's hold, and Left Clicker's on the legacy side: an attack click on an entity that either holds back doesn't
- * reach the game's attack step (nothing is sent; Left Clicker still swings the arm).
+ * Hit Select's hold, and Auto Clicker's on the legacy side: an attack click on an entity that either holds back doesn't
+ * reach the game's attack step (nothing is sent; Auto Clicker still swings the arm).
  */
 @Mixin(Minecraft.class)
 public abstract class HitSelectMixin {

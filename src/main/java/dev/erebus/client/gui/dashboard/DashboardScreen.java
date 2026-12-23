@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.cursor.CursorTypes;
 import dev.erebus.client.Erebus;
 import dev.erebus.client.LegacyMode;
 import dev.erebus.client.gui.MenuBackdropRenderer;
+import dev.erebus.client.gui.Menus;
 import dev.erebus.client.gui.Ui;
 import dev.erebus.client.gui.UiScreen;
 import dev.erebus.client.gui.widget.Button;
@@ -19,14 +20,14 @@ import dev.erebus.client.module.Module;
 import dev.erebus.client.module.ModuleManager;
 import dev.erebus.client.render.Render2D;
 import dev.erebus.client.render.brand.ErebusLogo;
-import dev.erebus.client.setting.KeybindSetting;
+import dev.erebus.client.render.font.Icon;
 import dev.erebus.client.theme.LegacyTheme;
 import dev.erebus.client.theme.Theme;
 import dev.erebus.client.util.Anim;
 import dev.erebus.client.util.Colors;
-import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.InputQuirks;
 import net.minecraft.network.chat.Component;
 import org.lwjgl.glfw.GLFW;
@@ -72,11 +73,14 @@ public final class DashboardScreen extends UiScreen {
     /** 0 closed, 1 open; a spring, so the window lands with a little give. */
     private final dev.erebus.client.util.Spring open = new dev.erebus.client.util.Spring(0f, 300f, 26f);
     private boolean closing;
+    /** The screen to go back to, or null for the game. */
+    private Screen parent;
     /** The page built this frame, so the frame knows whether it had anything to list. */
     private Page builtPage;
 
     public DashboardScreen() {
         super(Component.translatable("erebus.screen.dashboard"));
+        modulePages.add(new ModulesPage(this, ModulesPage.FAVORITES));
         for (Category c : Category.values()) modulePages.add(new ModulesPage(this, c));
         clientPages.add(new MessagesPage(this));
         clientPages.add(new HudPage(this));
@@ -90,13 +94,39 @@ public final class DashboardScreen extends UiScreen {
         legacyClientPages.addAll(clientPages);
         legacyClientPages.remove(themePage);
         legacy = LegacyMode.active();
-        searchPage = new ModulesPage(this, null);
-        String wanted = Erebus.client().rememberPage.get() ? lastPageId : "combat";
-        current = modulePages.get(0);
-        for (Page p : allPages()) {
-            if (p.id().equals(wanted)) current = p;
-        }
+        searchPage = new ModulesPage(this, ModulesPage.SEARCH);
+        current = page(Erebus.client().rememberPage.get() ? lastPageId : "combat");
         open.target(1f);
+    }
+
+    /** The window on one page, opened from another screen that comes back when it is closed. */
+    public DashboardScreen(String pageId, Screen parent) {
+        this();
+        current = page(pageId);
+        this.parent = parent;
+    }
+
+    /** A Client page as another menu lists it. */
+    public record Entry(String id, String label, Icon icon) {
+    }
+
+    /** The Client pages of a side, for a menu that leads to them. The legacy side has a look of its own, so no Theme. */
+    public static List<Entry> clientEntries(boolean legacy) {
+        List<Entry> all = new ArrayList<>(List.of(new Entry("messages", "Messages", Icon.INFO),
+                new Entry("hud", "HUD", Icon.GRID), new Entry("theme", "Theme", Icon.DROP),
+                new Entry("client", "Client settings", Icon.SLIDERS),
+                new Entry(ModuleSetsPage.ID, "Module Sets", Icon.FLAG),
+                new Entry(MacroEditorPage.ID, "Macro Editor", Icon.RESET),
+                new Entry("share", "Share settings", Icon.COPY),
+                new Entry("terminal", "Terminal", Icon.CHEVRON_RIGHT)));
+        if (legacy) all.removeIf(e -> e.id().equals("theme"));
+        return all;
+    }
+
+    /** The page with this id on the side that is open, or Combat. */
+    private Page page(String id) {
+        for (Page p : allPages()) if (p.id().equals(id)) return p;
+        return modulePages.get(1);
     }
 
     /**
@@ -211,20 +241,22 @@ public final class DashboardScreen extends UiScreen {
     @Override
     protected void build() {
         searchField = root.add(new TextField(120, 8, 230, 18, search, legacy ? "Search the 1.8 side" : "Search modules", 40)
-                .icon(dev.erebus.client.render.font.Icon.SEARCH)
+                .icon(Icon.SEARCH)
                 .onChange(s -> {
                     search = s;
                     rebuild();
                 }));
         // window actions, as quiet icon buttons in the top right corner
         root.add(new Button(W - 32, 6, 22, 22, "", Button.Style.GHOST, this::onClose)
-                .icon(dev.erebus.client.render.font.Icon.CLOSE).tooltip("Close"));
+                .icon(Icon.CLOSE).tooltip("Close"));
         if (!legacy) { // the legacy side has a fixed look: there is no theme to edit there
             root.add(new Button(W - 58, 6, 22, 22, "", Button.Style.GHOST, () -> show(themePage))
-                    .icon(dev.erebus.client.render.font.Icon.SLIDERS).tooltip("Theme"));
+                    .icon(Icon.SLIDERS).tooltip("Theme"));
         }
         root.add(new Button(W - 84, 6, 22, 22, "", Button.Style.GHOST, this::openMap)
-                .icon(dev.erebus.client.render.font.Icon.MAP).tooltip("Open map"));
+                .icon(Icon.MAP).tooltip("Open map"));
+        root.add(new Button(W - 110, 6, 22, 22, "", Button.Style.GHOST, () -> Menus.use("Dropdown"))
+                .icon(Icon.PANELS).tooltip("Switch to the dropdown menu"));
 
         // pages are listed as plain text, stepping a little closer together when they would not all fit; the side
         // switch keeps its own strip at the bottom, under Client
@@ -330,8 +362,7 @@ public final class DashboardScreen extends UiScreen {
                 int tx = x + 10;
                 if (active) tx += ui.text(">", tx, Ui.centerY(y, height), ui.theme.accent2()) + 3;
                 int room = badgeX - (badge == null ? 0 : badgeW + 6) - tx;
-                // letterspacing adds a pixel after every letter but the last: leave room for it too
-                ui.textSpaced(ui.ellipsize(label, Math.max(0, room - (label.length() - 1))), tx, Ui.centerY(y, height), lc, 1);
+                ui.textSpacedIn(label, tx, Ui.centerY(y, height), lc, 1, room);
                 if (badge != null) ui.textRight(badge, badgeX, Ui.centerY(y, height) + 1, Colors.mulAlpha(ui.theme.dim(), 0.8f));
                 return;
             }
@@ -431,7 +462,7 @@ public final class DashboardScreen extends UiScreen {
         return tb.bottom() + 10;
     }
 
-    public void emptyState(Container into, int x, int y, int w, int h, dev.erebus.client.render.font.Icon icon, String title, String body) {
+    public void emptyState(Container into, int x, int y, int w, int h, Icon icon, String title, String body) {
         into.add(new Drawable(x, y, w, h, (ui, self, mx, my) -> {
             List<String> lines = ui.wrap(body, Math.min(260, self.width - 40));
             int blockH = 30 + 16 + lines.size() * 11;
@@ -506,14 +537,14 @@ public final class DashboardScreen extends UiScreen {
             // the cut: switch the side under the closed picture, so the change is never seen half-done
             LegacyMode.set(transition.toLegacy(), true);
             legacy = LegacyMode.active();
-            if (!allPages().contains(current)) current = modulePages.get(0);
+            if (!allPages().contains(current)) current = page("combat");
             rebuild();
         }
         super.render(g, mouseX, mouseY, delta);
         EggShow.render(g, Erebus.theme(), minecraft.getWindow().getGuiScale());
         if (closing && (open.get() < 0.03f || !Anim.Animations.enabled())) {
             closing = false;
-            super.onClose();
+            leave();
         }
     }
 
@@ -571,7 +602,7 @@ public final class DashboardScreen extends UiScreen {
         ui.textSpaced("v" + Erebus.VERSION, 14, H - 15, Colors.mulAlpha(t.dim(), 0.55f), 1);
 
         String meta = moduleCount() + " modules · " + enabledCount() + " on";
-        ui.textRight(meta, W - 94, by, Colors.mulAlpha(t.dim(), 0.85f));
+        ui.textRight(meta, W - 120, by, Colors.mulAlpha(t.dim(), 0.85f));
     }
 
     @Override
@@ -649,9 +680,9 @@ public final class DashboardScreen extends UiScreen {
         ErebusLogo.lockup(ui.g, 14, TOP * 0.5f, 26, 11f,
                 t.accent(), t.accent2(), t.accent(), t.accent2(), ui.alpha,
                 Minecraft.getInstance().getWindow().getGuiScale() * frameScale());
-        int tagX = W - 154;
-        ui.rect(tagX, by - 6, 46, 12, Colors.withAlpha(t.accent2(), 0x1C));
-        ui.border(tagX, by - 6, 46, 12, 0, Colors.withAlpha(t.accent2(), 0x88));
+        int tagW = ui.widthSpaced("LEGACY", 1) + 12, tagX = W - 134 - tagW;
+        ui.rect(tagX, by - 6, tagW, 12, Colors.withAlpha(t.accent2(), 0x1C));
+        ui.border(tagX, by - 6, tagW, 12, 0, Colors.withAlpha(t.accent2(), 0x88));
         ui.textSpaced("LEGACY", tagX + 6, by - 4, t.accent2(), 1);
 
         // the status strip: what side this is and what is running on it
@@ -691,12 +722,13 @@ public final class DashboardScreen extends UiScreen {
             ui.rect(x, y, width, height, Colors.lerp(ui.theme.tile(), Colors.withAlpha(accent, 0x24), hv));
             ui.border(x, y, width, height, 0, Colors.lerp(ui.theme.surfaceBorder(), accent, 0.5f + hv * 0.4f));
             ui.rect(x, y, 3, height, accent);
-            ui.textSpaced(legacy ? "MODERN MODE" : "LEGACY MODE", x + 9, y + 6, ui.theme.text(), 1);
+            ui.textSpacedIn(legacy ? "MODERN MODE" : "LEGACY MODE", x + 9, y + 6, ui.theme.text(), 1,
+                    width - 15 - 9 - 4);
             ui.text(legacy ? "back to 1.9+ combat" : "1.8 combat side", x + 9, y + 17,
                     Colors.mulAlpha(ui.theme.dim(), 0.9f));
             // on the title line, clear of the subtitle that runs under it
-            ui.icon(legacy ? dev.erebus.client.render.font.Icon.CHEVRON_LEFT
-                    : dev.erebus.client.render.font.Icon.CHEVRON_RIGHT, x + width - 15, y + 5, 8, ui.fade(accent));
+            ui.icon(legacy ? Icon.CHEVRON_LEFT
+                    : Icon.CHEVRON_RIGHT, x + width - 15, y + 5, 8, ui.fade(accent));
         }
 
         @Override
@@ -720,9 +752,7 @@ public final class DashboardScreen extends UiScreen {
             return true;
         }
         // only when nothing has focus: Right Shift is also how people type capitals in the search box
-        if (ui.focused() == null && Erebus.client().menuKeyCloses.get() && Erebus.menuKey() != null
-                && KeybindSetting.isBindable(key)
-                && KeyBindingHelper.getBoundKeyOf(Erebus.menuKey()).getValue() == key) {
+        if (ui.focused() == null && Menus.closes(key)) {
             onClose();
             return true;
         }
@@ -738,6 +768,10 @@ public final class DashboardScreen extends UiScreen {
         return false;
     }
 
+    private void leave() {
+        minecraft.setScreen(parent);
+    }
+
     /** Closing fades and shrinks the window away first (the game gets your mouse back once it's gone). */
     @Override
     public void onClose() {
@@ -745,7 +779,7 @@ public final class DashboardScreen extends UiScreen {
         transition.cancel(); // a shot in progress must not switch the side while the window is closing
         Erebus.config().save();
         if (!Anim.Animations.enabled()) {
-            super.onClose();
+            leave();
             return;
         }
         closing = true;

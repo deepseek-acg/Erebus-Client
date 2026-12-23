@@ -200,8 +200,8 @@ public final class SpearSwap extends Module {
     }
 
     /**
-     * For Lunge Swap: whether an attack click now is a hit with the weapon in hand, at its own reach or (by this
-     * module's swap) at a spear's, on someone this module would hit. Lunge Swap then leaves the click alone rather
+     * For Attribute Swap: whether an attack click now is a hit with the weapon in hand, at its own reach or (by this
+     * module's swap) at a spear's, on someone this module would hit. Attribute Swap then leaves the click alone rather
      * than turning it into a jab; a click that reaches nobody is still its lunge. False when this module is off.
      */
     public static boolean takesClick() {

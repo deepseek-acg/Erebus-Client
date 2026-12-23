@@ -29,12 +29,12 @@ public final class HudManager {
 
     static {
         PRESETS.put("PvP", Set.of("watermark", "modules", "nearby", "supplies", "armor", "inventory", "inputs", "info",
-                "notifications", "target", "effects", "hunger"));
+                "notifications", "target", "effects", "hunger", "bedwars"));
         PRESETS.put("Travel", Set.of("watermark", "modules", "coordinates", "info", "notifications", "minimap", "compass", "rotation", "speedgraph"));
         PRESETS.put("Base", Set.of("watermark", "modules", "coordinates", "nearby", "notifications", "minimap", "legend", "compass", "worldinfo"));
         PRESETS.put("All", Set.of("watermark", "modules", "coordinates", "info", "nearby", "supplies", "armor", "inventory", "inputs",
                 "notifications", "minimap", "legend", "compass", "rotation", "hunger", "effects", "target", "speedgraph",
-                "worldinfo"));
+                "worldinfo", "bedwars"));
     }
 
     private final List<HudElement> elements = new ArrayList<>();
@@ -65,6 +65,7 @@ public final class HudManager {
         // after the elements that have always been here, so a default layout keeps its places and these slide instead
         register(new dev.erebus.client.hud.elements.InventoryElement());
         register(new dev.erebus.client.hud.elements.InputsElement());
+        register(new dev.erebus.client.hud.elements.BedwarsElement());
         register(new NotificationsElement()); // last, so toasts are drawn over the other elements
     }
 
