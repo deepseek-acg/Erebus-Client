@@ -19,6 +19,9 @@ public final class ModuleListElement extends HudElement {
     private final ModeSetting color = add(new ModeSetting("Color", "How the module names are colored.", "Gradient", "Gradient", "Accent", "Rainbow"));
     private final ModeSetting sort = add(new ModeSetting("Sort", "How the list is ordered. Width puts the longest "
             + "names on top.", "Width", "Width", "Alphabetical"));
+    private final BoolSetting dynamic = add(new BoolSetting("Dynamic", "Order by the whole line, suffix included, for "
+            + "an even edge. Lines move as their suffixes change. Off orders by the name alone, so they "
+            + "stay put.", false));
     private final BoolSetting suffixes = add(new BoolSetting("Suffixes", "Show each module's current mode next to its name.", true));
     private final BoolSetting background = add(new BoolSetting("Background", true));
     private final BoolSetting sideBar = add(new BoolSetting("Side bar", "Colored bar on the outer edge of each line.", true));
@@ -53,13 +56,14 @@ public final class ModuleListElement extends HudElement {
     public ModuleListElement() {
         super("modules", "Module list", "Enabled modules, longest name on top. Lines slide in and out as "
                 + "modules toggle.", true, HAnchor.RIGHT, VAnchor.TOP, 2, 2);
+        dynamic.visibleWhen(() -> sort.is("Width") && suffixes.get());
     }
 
     @Override
     protected int[] measure(Ui ui, boolean preview) {
         // the modules' suffixes, the sort and the widths only change on a tick (or with these settings): built once
         // per tick, not every frame
-        int with = java.util.Objects.hash(suffixes.get(), sort.get(), growUp(), preview);
+        int with = java.util.Objects.hash(suffixes.get(), sort.get(), dynamic.get(), growUp(), preview);
         long tick = Erebus.hud().ticks();
         if (tick != builtTick || with != builtWith || preview) {
             builtTick = tick;
@@ -104,7 +108,8 @@ public final class ModuleListElement extends HudElement {
             entries.add(new Entry(ui, "Player ESP", suffixes.get() ? "Box" : null));
             entries.add(new Entry(ui, "Auto Sprint", null));
         }
-        entries.sort(ModuleListOrder.of(sort.is("Width"), Entry::nameWidth, Entry::name));
+        entries.sort(ModuleListOrder.of(sort.is("Width"), dynamic.get() ? Entry::textWidth : Entry::nameWidth,
+                Entry::name));
         if (growUp()) java.util.Collections.reverse(entries);
     }
 

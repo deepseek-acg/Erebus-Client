@@ -249,7 +249,8 @@ the live theme, so the HUD follows the Theme page (Void's violet, Ember's orange
 own) instead of carrying a set of its own. The minimap keeps its own frame and the notifications stay
 solid so they cover what's behind them; the watermark and module list float without a card.
 
-Built-in elements: Watermark, Module list (modules slide in and out as you toggle them, longest name on top; what a module shows next to its name never moves its line),
+Built-in elements: Watermark, Module list (modules slide in and out as you toggle them, longest name on top; what a module shows next to its name never moves
+its line, unless you turn on **Dynamic**, which orders by the whole line for an even edge),
 Coordinates (with Nether/Overworld conversion and facing), Server info (FPS, ping, speed), Nearby
 players, Supplies (totems, crystals, golden apples, obsidian, XP bottles; enchanted golden apples
 can be turned on too), Armor, Inventory, Inputs, Minimap, Finder legend and Notifications (drawn over
@@ -2986,8 +2987,8 @@ it under where you're flying, before you're below it.
   **Own falls** on it is caught as you take off (see below). A walk off an edge is left to you: on the ground pressing back stops you in a
   tick or two, and once you're off it the block under the edge can't go in any more (the **Bridge guard** stops the
   step itself when it is on). While you hold a movement key, the fall stays yours for as long as anything you could
-  press would still land you somewhere (a ladder, vines or a cobweb count), so a diagonal hop or a strafe you're about
-  to correct isn't cut short. **Own falls** sets which ones it catches: **Void** (only into the void, the default),
+  press would still land you somewhere (a ladder, vines or a cobweb count) and a catch could still follow, so a diagonal hop or a strafe you're about
+  to correct isn't cut short. **Own falls** sets which ones it catches: **Void** (into the void, or a fall that would kill you, such as a deep pit; the default),
   **Void and drops** (also drops of Min fall), or **Off** (only knocks). Walking down stairs is left alone: the
   floor lookup follows a stair's lower step under your feet even when the block's upper step is above them, and an own
   fall is not caught while you are still on the ground or only stepping down a block (a floor within one block below

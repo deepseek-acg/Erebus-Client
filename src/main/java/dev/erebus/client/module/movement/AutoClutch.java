@@ -823,15 +823,34 @@ public final class AutoClutch extends Module {
      * until its last moment ({@link #spare}).
      */
     private boolean someoneBelow(LocalPlayer p, ClutchMath.Landing l) {
+        return someoneBelow(p, l::at, l.tick(), l.y());
+    }
+
+    private static boolean someoneBelow(LocalPlayer p, java.util.function.IntFunction<double[]> at, int land,
+                                        double landY) {
         for (Player o : mc.level.players()) {
             if (o == p || !o.isAlive() || o.isSpectator() || o.isCreative() || TriggerBot.spared(o)) continue;
             double top = o.getY() + o.getBbHeight();
-            if (top >= p.getY() || top < l.y()) continue;
+            if (top >= p.getY() || top < landY) continue;
             int t = 0;
-            while (t < l.tick() && l.at(t)[1] > top) t++;
-            if (DiveHold.within(Math.hypot(l.at(t)[0] - o.getX(), l.at(t)[2] - o.getZ()), t)) return true;
+            while (t < land && at.apply(t)[1] > top) t++;
+            if (DiveHold.within(Math.hypot(at.apply(t)[0] - o.getX(), at.apply(t)[2] - o.getZ()), t)) return true;
         }
         return false;
+    }
+
+    /**
+     * Whether a fall along {@code path} is a dive: a mace or a spear in hand and someone below you could reach, or a
+     * smash Auto Mace can make. Block Clutch leaves such a jump off a height alone.
+     */
+    static boolean diving(LocalPlayer p, double[][] path, int land) {
+        return AutoMace.smashPossible() || diveWeapon(p.getMainHandItem())
+                && someoneBelow(p, t -> path[Math.min(t, land)], land, path[land][1]);
+    }
+
+    /** Whether what the feet come down on at this spot takes all or most of a fall: water, slime, hay, powder snow. */
+    static boolean softLanding(double[] feet) {
+        return multiplier(BlockPos.containing(feet[0], feet[1] - 1.0E-4, feet[2]), feet[1], false) <= 0.2;
     }
 
     /** How many more ticks this catch can wait and still work, with the camera turning from where it is now. */
@@ -1261,7 +1280,7 @@ public final class AutoClutch extends Module {
     }
 
     /** What landing on this block multiplies the fall damage by ({@code Block.fallOn} and its overrides). */
-    private double multiplier(BlockPos ground, double top, boolean sneak) {
+    private static double multiplier(BlockPos ground, double top, boolean sneak) {
         if (ground == null) return 1;
         BlockState state = mc.level.getBlockState(ground);
         if (state.getFluidState().is(FluidTags.WATER)) return 0; // in water before the ground: the fall is reset

@@ -138,8 +138,12 @@ public final class BridgeMath {
         return at;
     }
 
-    /** A face to click and the eye it is clicked from. */
-    public record Sight(double ex, double ey, double ez, int x, int y, int z, int face) {
+    /** A face to click, the eye it is clicked from and how far that reaches. */
+    public record Sight(double ex, double ey, double ez, int x, int y, int z, int face, double reach) {
+        /** Whether the point a direction from the eye leads to is close enough to click. */
+        boolean within(double x, double y, double z) {
+            return (x - ex) * (x - ex) + (y - ey) * (y - ey) + (z - ez) * (z - ez) <= reach * reach;
+        }
     }
 
     /** How far inside a face's edges a view must meet it to be left where it is ({@link #steadyView}). */
@@ -150,8 +154,13 @@ public final class BridgeMath {
     /** {@link #KEEP_INSET} for a face still to come, where the eye can be a little off the forecast by then. */
     private static final double AHEAD_INSET = 0.08;
 
-    /** Whether a view from the sight's eye along (dx, dy, dz) meets its face from outside, {@code inset} in. */
+    /** Whether a view along (dx, dy, dz) meets the sight's face from outside, {@code inset} in, and in reach. */
     public static boolean onFace(Sight s, double dx, double dy, double dz, double inset) {
+        return onFace(s, dx, dy, dz, inset, inset);
+    }
+
+    /** {@link #onFace} with a margin of its own, {@code upright}, at the top and bottom of a side face. */
+    private static boolean onFace(Sight s, double dx, double dy, double dz, double inset, double upright) {
         int[] n = FACES[s.face()];
         if (dx * n[0] + dy * n[1] + dz * n[2] > -1e-6) return false;
         double[] e = {s.ex(), s.ey(), s.ez()}, d = {dx, dy, dz}, lo = {s.x(), s.y(), s.z()};
@@ -160,9 +169,30 @@ public final class BridgeMath {
         if (t <= 0) return false;
         for (int i = 0; i < 3; i++) {
             double at = e[i] + d[i] * t - lo[i];
-            if (i != axis && (at < inset || at > 1 - inset)) return false;
+            double in = i == 1 || axis == 1 ? upright : inset;
+            if (i != axis && (at < in || at > 1 - in)) return false;
         }
-        return true;
+        return s.within(e[0] + d[0] * t, e[1] + d[1] * t, e[2] + d[2] * t);
+    }
+
+    /**
+     * The point of a sight's face to aim at from a view, as {@link #nearestOnFace}; the point nearest the eye where
+     * that one is too far to click. A block goes in from the moment any of its face is in reach, and aimed at the
+     * middle of a face on the far side of a gap the click missed for as long as only its near edge was.
+     */
+    private static double[] aimPoint(Sight s, double dx, double dy, double dz, double inset) {
+        double[] at = nearestOnFace(s.ex(), s.ey(), s.ez(), dx, dy, dz, s.x(), s.y(), s.z(), s.face(), inset);
+        return s.within(at[0], at[1], at[2]) ? at : closest(s.ex(), s.ey(), s.ez(), s.x(), s.y(), s.z(), s.face());
+    }
+
+    /** The point of a face nearest an eye, {@link #KEEP_INSET} inside its edges: the easiest one to reach. */
+    private static double[] closest(double ex, double ey, double ez, int x, int y, int z, int face) {
+        int[] n = FACES[face];
+        double[] e = {ex, ey, ez}, lo = {x, y, z}, at = new double[3];
+        for (int i = 0; i < 3; i++) {
+            at[i] = n[i] != 0 ? lo[i] + 0.5 + n[i] * 0.5 : clamp(e[i], lo[i] + KEEP_INSET, lo[i] + 1 - KEEP_INSET);
+        }
+        return at;
     }
 
     /**
@@ -179,13 +209,12 @@ public final class BridgeMath {
     public static double[] steadyView(List<Sight> run, double dx, double dy, double dz, double maxTurn, boolean late) {
         Sight first = run.get(0);
         if (onFace(first, dx, dy, dz, late ? FACE_INSET : KEEP_INSET)) return new double[]{dx, dy, dz};
-        double[] near = nearestOnFace(first.ex(), first.ey(), first.ez(), dx, dy, dz, first.x(), first.y(), first.z(),
-                first.face(), late ? LATE_INSET : FACE_INSET);
+        double[] near = aimPoint(first, dx, dy, dz, late ? LATE_INSET : FACE_INSET);
         double[] best = unit(near[0] - first.ex(), near[1] - first.ey(), near[2] - first.ez());
         int most = ahead(run, best);
         double least = 0;
         if (late || most == run.size() - 1) return best;
-        for (double[] to : views(first, 12, FACE_INSET)) {
+        for (double[] to : views(first, 12, FACE_INSET, FACE_INSET)) {
             double cos = Math.max(-1, Math.min(1, to[0] * dx + to[1] * dy + to[2] * dz));
             double turn = Math.toDegrees(Math.acos(cos));
             int count = ahead(run, to);
@@ -197,16 +226,21 @@ public final class BridgeMath {
         return best;
     }
 
-    /** Directions from a sight's eye all over its face, {@code inset} in from its edges. */
-    private static List<double[]> views(Sight s, int cells, double inset) {
+    /**
+     * Directions from a sight's eye all over its face as far as it can be reached, {@code inset} in from its edges and
+     * {@code upright} from the top and bottom of a side face.
+     */
+    private static List<double[]> views(Sight s, int cells, double inset, double upright) {
         int[] n = FACES[s.face()];
         List<double[]> out = new ArrayList<>();
         for (int i = 0; i <= cells; i++) {
             for (int j = 0; j <= cells; j++) {
-                double u = inset + (1 - 2 * inset) * i / cells;
-                double v = inset + (1 - 2 * inset) * j / cells;
+                double in = n[1] != 0 ? upright : inset;
+                double u = in + (1 - 2 * in) * i / cells;
+                double v = upright + (1 - 2 * upright) * j / cells;
                 double x = n[0] != 0 ? 0.5 + n[0] * 0.5 : u, z = n[2] != 0 ? 0.5 + n[2] * 0.5 : n[0] != 0 ? u : v;
                 double y = n[1] != 0 ? 0.5 + n[1] * 0.5 : v;
+                if (!s.within(s.x() + x, s.y() + y, s.z() + z)) continue;
                 out.add(unit(s.x() + x - s.ex(), s.y() + y - s.ey(), s.z() + z - s.ez()));
             }
         }
@@ -214,12 +248,21 @@ public final class BridgeMath {
     }
 
     /**
+     * How far inside the sides of a face {@link #bridgingView} goes. Your motion runs along the view, so little margin
+     * is needed there, and nearly above the face the yaw swings by 45 degrees and more for a tenth of a block sideways.
+     */
+    private static final double SIDE_INSET = 0.12;
+
+    /** The degrees off the line back that {@link #bridgingView} accepts for a view to meet one more face of the run. */
+    private static final double AHEAD_WORTH = 8;
+
+    /**
      * {@link #steadyView} while you go on over the edge of your own accord: the view keeps to {@code backYaw}, straight
      * back along the way you go, and only its pitch follows the blocks, as when bridging by hand. Looking nearly
      * straight down, the nearest view that meets a face can be half a turn of yaw away though it is only a few degrees
      * off, and the screen spins by all of it; and with the yaw off that line the movement keys, 45 degrees apart, no
      * longer push the way you go, so you drift sideways and the view has to follow. The yaw leaves the line only for
-     * a face it can't meet from there, by as little as does.
+     * a face it can't meet from there, by as little as does, or by a few degrees to meet the faces after it as well.
      */
     static double[] bridgingView(List<Sight> run, double dx, double dy, double dz, double maxTurn, boolean late,
                                  double backYaw) {
@@ -228,20 +271,19 @@ public final class BridgeMath {
         double inset = late ? LATE_INSET : FACE_INSET;
         double pitch = Math.toDegrees(-Math.asin(Math.max(-1, Math.min(1, dy))));
         double[] best = null;
-        int most = -1;
-        double least = 0;
-        List<double[]> views = views(first, 12, inset);
-        for (double down = 30; down < 90; down += 0.5) {
+        double least = Double.MAX_VALUE;
+        List<double[]> views = views(first, 12, SIDE_INSET, inset);
+        // in steps fine enough for a face seen from nearly above, which is a fraction of a degree high from there
+        for (double down = 30; down < 90; down += 0.05) {
             double[] to = direction(backYaw, down);
-            if (onFace(first, to[0], to[1], to[2], inset)) views.add(to);
+            if (onFace(first, to[0], to[1], to[2], SIDE_INSET, inset)) views.add(to);
         }
         for (double[] to : views) {
             if (angle(dx, dy, dz, to) > maxTurn) continue;
             double yaw = Math.toDegrees(Math.atan2(-to[0], to[2]));
             double cost = Math.hypot(Math.IEEEremainder(yaw - backYaw, 360), Math.toDegrees(-Math.asin(to[1])) - pitch);
-            int count = late ? 0 : ahead(run, to); // overdue, only the face itself matters
-            if (count < most || count == most && cost >= least) continue;
-            most = count;
+            if (!late) cost -= AHEAD_WORTH * ahead(run, to); // overdue, only the face itself matters
+            if (cost >= least) continue;
             least = cost;
             best = to;
         }
@@ -504,6 +546,17 @@ public final class BridgeMath {
         return !leap && (onGround || stepsDown(b, w, takeOffY));
     }
 
+    /**
+     * Whether a landing is so far below where you left the ground that it is no better than the void: from the fall
+     * that would kill you ({@code deadly}), or half of it once you are {@code bridging}, so that a pit whose floor
+     * rises and falls doesn't let go of you halfway over; never less than Min fall. It goes by the drop and not by the
+     * fall: a wind charge or a Wind Burst throws you as high above the ground you come back down to. {@code NaN} for
+     * no take-off.
+     */
+    static boolean deepDrop(double takeOffY, double landY, double deadly, double minFall, boolean bridging) {
+        return takeOffY - landY >= Math.max(minFall, bridging ? deadly / 2 : deadly); // false for NaN
+    }
+
     /** The body with nothing pressed: the flight once the movement keys are let go. */
     public static Body coast(Body b) {
         if (b.ax() == 0 && b.az() == 0) return b;
@@ -649,7 +702,16 @@ public final class BridgeMath {
      */
     static Plan later(Plan p, Body b, World w, int firstTick, double reach, int maxTicks) {
         Plan q = retime(b, w, (x, y, z, face) -> firstTick, p.steps(), 0, reach, maxTicks);
-        return q != null && score(q, b, w) <= score(p, b, w) + 1.0E-6 ? q : null;
+        return q != null && noFurther(q, p) && score(q, b, w) <= score(p, b, w) + 1.0E-6 ? q : null;
+    }
+
+    /**
+     * Whether a run timed afresh doesn't fall further than the one it would replace. The score can't tell: with little
+     * room on the landing it goes by the room alone, and the floor of a pit far below, where the run is missed
+     * altogether, has all the room there is.
+     */
+    private static boolean noFurther(Plan q, Plan p) {
+        return q.flight().fall() <= p.flight().fall() + 1.0E-6;
     }
 
     /** The longest {@link #steady} lets a block after the first wait, in ticks. */
@@ -671,13 +733,14 @@ public final class BridgeMath {
         // which of these views meet each block's face at each tick it could go in
         List<double[]> views = new ArrayList<>();
         for (Step s : p.steps()) {
-            for (int d = 0; d < wide; d++) views.addAll(views(sight(p, b, s, s.tick() + d), 6, FACE_INSET));
+            for (int d = 0; d < wide; d++) views.addAll(views(sight(p, b, s, s.tick() + d, reach), 6, FACE_INSET,
+                    FACE_INSET));
         }
         BitSet[][] meets = new BitSet[n][wide];
         boolean[][] sliver = new boolean[n][wide];
         for (int i = 0; i < n; i++) {
             for (int d = 0; d < wide; d++) {
-                Sight sight = sight(p, b, p.steps().get(i), p.steps().get(i).tick() + d);
+                Sight sight = sight(p, b, p.steps().get(i), p.steps().get(i).tick() + d, reach);
                 BitSet met = meets[i][d] = new BitSet(views.size());
                 for (int k = 0; k < views.size(); k++) {
                     double[] v = views.get(k);
@@ -700,7 +763,7 @@ public final class BridgeMath {
             Flight f = fly(b, w, steps, maxTicks);
             if (!works(steps, f, b, w, reach, null)) continue;
             Plan q = new Plan(List.copyOf(steps), f);
-            if (score(q, b, w) <= worst) return q;
+            if (noFurther(q, p) && score(q, b, w) <= worst) return q;
         }
         return p;
     }
@@ -736,9 +799,9 @@ public final class BridgeMath {
     }
 
     /** A step's face as seen at a tick of the plan's flight. */
-    static Sight sight(Plan p, Body b, Step s, int tick) {
+    static Sight sight(Plan p, Body b, Step s, int tick, double reach) {
         double[] at = p.flight().at(Math.max(1, tick));
-        return new Sight(at[0], at[1] + b.eye(), at[2], s.sx(), s.sy(), s.sz(), s.face());
+        return new Sight(at[0], at[1] + b.eye(), at[2], s.sx(), s.sy(), s.sz(), s.face(), reach);
     }
 
     /** The angle between the far and near edge of a face as seen from its sight's eye, in degrees, the smaller way. */
@@ -1358,11 +1421,9 @@ public final class BridgeMath {
         double px = s.sx() + (o[0] > 0 ? 1 : 0), py = s.sy() + (o[1] > 0 ? 1 : 0), pz = s.sz() + (o[2] > 0 ? 1 : 0);
         double side = o[0] != 0 ? (ex - px) * o[0] : o[1] != 0 ? (ey - py) * o[1] : (ez - pz) * o[2];
         if (side <= 0) return false;
-        // the nearest point of the face
-        double nx = o[0] != 0 ? px : clamp(ex, s.sx(), s.sx() + 1);
-        double ny = o[1] != 0 ? py : clamp(ey, s.sy(), s.sy() + 1);
-        double nz = o[2] != 0 ? pz : clamp(ez, s.sz(), s.sz() + 1);
-        double dx = ex - nx, dy = ey - ny, dz = ez - nz;
+        // the nearest point of the face the camera can be sure to hit
+        double[] near = closest(ex, ey, ez, s.sx(), s.sy(), s.sz(), s.face());
+        double dx = ex - near[0], dy = ey - near[1], dz = ez - near[2];
         return dx * dx + dy * dy + dz * dz <= reach * reach;
     }
 

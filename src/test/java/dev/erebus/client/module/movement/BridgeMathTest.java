@@ -4,6 +4,7 @@ import dev.erebus.client.module.movement.antivoid.Footing;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -910,7 +911,7 @@ class BridgeMathTest {
 
     /** The times the aim moves over a run, each block aimed at as {@link BridgeMath#steadyView} does, and slivers. */
     private static int aims(BridgeMath.Plan p, BridgeMath.Body b) {
-        List<BridgeMath.Sight> run = p.steps().stream().map(s -> BridgeMath.sight(p, b, s, s.tick())).toList();
+        List<BridgeMath.Sight> run = p.steps().stream().map(s -> BridgeMath.sight(p, b, s, s.tick(), REACH)).toList();
         double[] view = BridgeMath.steadyView(run, 0, -0.2, 0.98, 180, false);
         int moves = 0;
         for (int i = 1; i < run.size(); i++) {
@@ -949,14 +950,14 @@ class BridgeMathTest {
     /** A view that is on the face already is left alone, and one that is not goes where the next faces are met too. */
     @Test
     void theViewStaysOnAFaceItAlreadyMeets() {
-        BridgeMath.Sight near = new BridgeMath.Sight(0.5, 65.62, 2.6, 0, 63, 1, 3);
+        BridgeMath.Sight near = new BridgeMath.Sight(0.5, 65.62, 2.6, 0, 63, 1, 3, REACH);
         double len = Math.hypot(2.2, 0.6);
         double[] view = {0, -2.2 / len, -0.6 / len};
         double[] same = BridgeMath.steadyView(List.of(near), view[0], view[1], view[2], 180, false);
         assertTrue(same[0] == view[0] && same[1] == view[1] && same[2] == view[2]);
         double[] overdue = BridgeMath.steadyView(List.of(near), 0, -0.2, -0.98, 180, true);
         assertTrue(BridgeMath.onFace(near, overdue[0], overdue[1], overdue[2], 0.39), "well inside when it is late");
-        BridgeMath.Sight next = new BridgeMath.Sight(0.5, 65.62, 3.7, 0, 63, 2, 3);
+        BridgeMath.Sight next = new BridgeMath.Sight(0.5, 65.62, 3.7, 0, 63, 2, 3, REACH);
         double[] both = BridgeMath.steadyView(List.of(near, next), 0, 0, 1, 180, false);
         assertTrue(BridgeMath.onFace(near, both[0], both[1], both[2], 0.05));
         assertTrue(BridgeMath.onFace(next, both[0], both[1], both[2], 0.05));
@@ -969,15 +970,15 @@ class BridgeMathTest {
             double[] view = BridgeMath.direction(180, from);
             for (double x = 0.25; x <= 0.76; x += 0.1) {
                 for (double z = 1.1; z <= 1.6; z += 0.05) {
-                    BridgeMath.Sight s = new BridgeMath.Sight(x, 65.9, z, 0, 63, 0, 3);
+                    BridgeMath.Sight s = new BridgeMath.Sight(x, 65.9, z, 0, 63, 0, 3, REACH);
                     double[] to = BridgeMath.bridgingView(List.of(s), view[0], view[1], view[2], 180, false, 180);
                     assertTrue(BridgeMath.onFace(s, to[0], to[1], to[2], 0.05), "x " + x + " z " + z);
-                    assertEquals(0, to[0], 1e-9, "the yaw is still 180 at x " + x + " z " + z);
+                    assertEquals(0, to[0], 0.002, "the yaw is still 180 at x " + x + " z " + z);
                 }
             }
         }
         // off to the side of the block the yaw has to leave the line, and the click still meets the face
-        BridgeMath.Sight side = new BridgeMath.Sight(-0.4, 65.9, 1.5, 0, 63, 0, 3);
+        BridgeMath.Sight side = new BridgeMath.Sight(-0.4, 65.9, 1.5, 0, 63, 0, 3, REACH);
         double[] view = BridgeMath.direction(180, 80);
         double[] to = BridgeMath.bridgingView(List.of(side), view[0], view[1], view[2], 180, false, 180);
         assertTrue(BridgeMath.onFace(side, to[0], to[1], to[2], 0.05));
@@ -985,6 +986,108 @@ class BridgeMathTest {
         double[] ahead = BridgeMath.direction(0, 20);
         assertArrayEquals(BridgeMath.steadyView(List.of(side), ahead[0], ahead[1], ahead[2], 5, false),
                 BridgeMath.bridgingView(List.of(side), ahead[0], ahead[1], ahead[2], 5, false, 180), 1e-9);
+    }
+
+    /**
+     * Nearly over the face and not quite in line with its middle, straight back still meets it: aiming at the middle
+     * from there swung the yaw by 45 degrees and more for a few hundredths of a block.
+     */
+    @Test
+    void bridgingNearlyOverTheFaceDoesNotSwingTheYaw() {
+        for (boolean late : new boolean[]{false, true}) {
+            double[] view = BridgeMath.direction(180, 89.5);
+            for (double x = 0.14; x <= 0.87; x += 0.06) {
+                for (double z = 1.03; z <= 1.3; z += 0.01) {
+                    BridgeMath.Sight s = new BridgeMath.Sight(x, 65.74, z, 0, 63, 0, 3, REACH);
+                    double[] to = BridgeMath.bridgingView(List.of(s), view[0], view[1], view[2], 180, late, 180);
+                    assertTrue(BridgeMath.onFace(s, to[0], to[1], to[2], 0.05), "x " + x + " z " + z);
+                    assertEquals(0, to[0], 0.002, "the yaw is still 180 at x " + x + " z " + z + " late " + late);
+                }
+                // just past its side, the yaw leaves the line for its nearest part only
+                BridgeMath.Sight past = new BridgeMath.Sight(0.02, 65.74, 1.15, 0, 63, 0, 3, REACH);
+                double[] to = BridgeMath.bridgingView(List.of(past), view[0], view[1], view[2], 180, late, 180);
+                assertTrue(BridgeMath.onFace(past, to[0], to[1], to[2], 0.05));
+                assertTrue(Math.toDegrees(Math.atan2(to[0], -to[2])) < 36, "late " + late);
+            }
+        }
+    }
+
+    /**
+     * Over a pit with a floor, a block that goes in too late to be stood on still "lands", 150 blocks down with plenty
+     * of room: letting the camera take its time must not trade a tight catch for that.
+     */
+    @Test
+    void waitingNeverTradesACatchForTheFloorOfThePit() {
+        BridgeMath.World pit = pit(100, -57);
+        for (double z = 0.5; z < 1.6; z += 0.05) {
+            BridgeMath.Body b = new BridgeMath.Body(0.29, 102.024, z, 0, -0.2277, 0.2599, 0.08, 0.3, 1.8, 1.62, 0.23,
+                    false, 0.546, 0, 0);
+            BridgeMath.Plan p = BridgeMath.plan(b, pit, NOW, 6, 4, REACH, 30, 120, true, 101);
+            if (p == null) continue;
+            for (int tick = p.steps().get(0).tick(); tick < 14; tick++) {
+                BridgeMath.Plan q = BridgeMath.later(p, b, pit, tick, REACH, 120);
+                if (q != null) assertTrue(q.flight().fall() < 4, "z " + z + " tick " + tick + ": " + q);
+            }
+            assertTrue(BridgeMath.steady(p, b, pit, REACH, 120).flight().fall() < 4, "z " + z);
+        }
+    }
+
+    /** A platform of blocks at {@code top} up to z 1, and a floor of blocks at {@code bottom} under everything. */
+    private static BridgeMath.World pit(int top, int bottom) {
+        return new BridgeMath.World() {
+            private boolean solid(int x, int y, int z) {
+                return y == top && z <= 0 && Math.abs(x) <= 1 || y == bottom;
+            }
+
+            @Override
+            public boolean empty(int x, int y, int z) {
+                return !solid(x, y, z);
+            }
+
+            @Override
+            public boolean support(int x, int y, int z) {
+                return solid(x, y, z);
+            }
+
+            @Override
+            public double floor(double minX, double minZ, double maxX, double maxZ, double fromY, double toY) {
+                if (fromY >= top + 1 - 1.0E-6 && toY <= top + 1 && minZ < 1 && minX < 2 && maxX > -1) return top + 1;
+                return toY <= bottom + 1 && fromY >= bottom + 1 - 1.0E-6 ? bottom + 1 : Double.NEGATIVE_INFINITY;
+            }
+
+            @Override
+            public double bottom() {
+                return -65;
+            }
+        };
+    }
+
+    /** On the far side of a gap only the near edge of a face can be clicked at first: that is where the view goes. */
+    @Test
+    void aimsAtThePartOfAFaceThatCanBeReached() {
+        BridgeMath.Sight far = new BridgeMath.Sight(-13.52, 103.64, 10.6, -14, 100, 14, 2, 4.5);
+        for (double[] from : new double[][]{{0, -1, 0}, {0, 0, 1}, {0.6, -0.64, -0.48}}) {
+            for (boolean late : new boolean[]{false, true}) {
+                for (double[] to : new double[][]{
+                        BridgeMath.steadyView(List.of(far), from[0], from[1], from[2], 180, late),
+                        BridgeMath.bridgingView(List.of(far), from[0], from[1], from[2], 180, late, -135)}) {
+                    assertTrue(BridgeMath.onFace(far, to[0], to[1], to[2], 0.05), Arrays.toString(to) + late);
+                }
+            }
+        }
+    }
+
+    /** A landing deep enough to kill counts as the void; mid-bridge half of that does, and a launch never does. */
+    @Test
+    void aDeadlyLandingCountsAsTheVoid() {
+        double deadly = 23; // 20 health and the 3 blocks that don't hurt
+        assertTrue(BridgeMath.deepDrop(101, -40, deadly, 6, false), "a floor 141 blocks down");
+        assertFalse(BridgeMath.deepDrop(101, 81, deadly, 6, false), "20 down can be survived");
+        assertTrue(BridgeMath.deepDrop(101, 81, deadly, 6, true), "but not halfway over a bridge");
+        assertFalse(BridgeMath.deepDrop(101, 93, deadly, 6, true), "jumping down onto land 8 below is fine");
+        assertFalse(BridgeMath.deepDrop(64, 60, 4, 6, false), "never less than Min fall");
+        assertFalse(BridgeMath.deepDrop(64, 64, deadly, 6, true), "launched up and back down on the same ground");
+        assertFalse(BridgeMath.deepDrop(Double.NaN, -40, deadly, 6, true), "no take-off");
     }
 
     /** A far knock that needs five blocks is timed against the blocks before each step, not the empty flight. */
