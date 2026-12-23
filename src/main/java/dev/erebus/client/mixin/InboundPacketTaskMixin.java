@@ -2,6 +2,7 @@ package dev.erebus.client.mixin;
 
 import dev.erebus.client.input.InboundGate;
 import dev.erebus.client.input.InboundPacketTask;
+import dev.erebus.client.module.combat.Backtrack;
 import net.minecraft.network.PacketListener;
 import net.minecraft.network.protocol.Packet;
 import org.spongepowered.asm.mixin.Mixin;
@@ -30,7 +31,11 @@ public abstract class InboundPacketTaskMixin implements InboundPacketTask {
 
     @Inject(method = "handle", at = @At("HEAD"), cancellable = true)
     private void erebus$inboundGate(CallbackInfo ci) {
-        if (InboundGate.intercept((InboundPacketTask) (Object) this)) ci.cancel();
+        if (InboundGate.intercept((InboundPacketTask) (Object) this)) {
+            ci.cancel();
+            return;
+        }
+        Backtrack.beforeInbound(packet());
     }
 
     @Override

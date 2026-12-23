@@ -1,5 +1,6 @@
 package dev.erebus.client.module.combat;
 
+import dev.erebus.client.input.InboundGate;
 import dev.erebus.client.module.combat.teams.Teams;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
@@ -9,6 +10,7 @@ import dev.erebus.client.module.combat.backtrack.BacktrackMath;
 import dev.erebus.client.module.combat.backtrack.BacktrackQueue;
 import dev.erebus.client.module.combat.backtrack.BacktrackSession;
 import dev.erebus.client.module.combat.backtrack.InterpolationSteps;
+import dev.erebus.client.module.combat.backtrack.OwnMovement;
 import dev.erebus.client.render.Projection;
 import dev.erebus.client.render.Visuals;
 import dev.erebus.client.render.font.Icon;
@@ -37,6 +39,7 @@ import net.minecraft.world.entity.PositionMoveRotation;
 import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.FireworkRocketEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.AttackRange;
 import net.minecraft.world.level.ClipContext;
@@ -45,6 +48,7 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.ArrayDeque;
 import java.util.List;
 import java.util.Locale;
 
@@ -139,6 +143,9 @@ public final class Backtrack extends Module {
     private final ColorSetting actualColor;
 
     private final BacktrackQueue queue = new BacktrackQueue();
+    /** Probes let go of during a client tick, answered at the start of the next one ({@link #tickStart}). */
+    private final ArrayDeque<ClientboundPingPacket> lateProbes = new ArrayDeque<>();
+    private ClientPacketListener lateProbesFor;
     private final BacktrackSession<LivingEntity> session = new BacktrackSession<>();
     /** Decodes the held packets against their own packet base, for the endpoints they carry. */
     private VecDeltaCodec shadow;
@@ -323,8 +330,9 @@ public final class Backtrack extends Module {
      */
     public static boolean tryHoldProbe(ClientboundPingPacket packet, ClientPacketListener listener) {
         Backtrack m = instance;
-        if (m == null || !m.isEnabled() || m.replaying || mc.player == null || mc.level == null || listener == null
-                || packet == null) {
+        if (m == null || m.replaying) return false;
+        if (!InboundGate.inTick()) m.answerLateProbes(); // older ones first
+        if (!m.isEnabled() || mc.player == null || mc.level == null || listener == null || packet == null) {
             return false;
         }
         if (!m.session.active() || m.queue.isEmpty()) return false;
@@ -332,6 +340,27 @@ public final class Backtrack extends Module {
         // Queue full: replay what is held, so this probe is still answered after the positions ahead of it.
         m.flushQueue(listener);
         return false;
+    }
+
+    /**
+     * Called before an incoming packet is handled. One that changes how you move ends the wait of everything held:
+     * the server has to know you saw what came before it, or your next move is one it doesn't expect yet.
+     */
+    public static void beforeInbound(Packet<?> packet) {
+        Backtrack m = instance;
+        if (m == null || m.replaying || m.queue.isEmpty() || !mc.isSameThread() || mc.player == null
+                || mc.level == null || mc.getConnection() == null) {
+            return;
+        }
+        if (OwnMovement.affects(packet, mc.player.getId(),
+                id -> mc.level.getEntity(id) instanceof FireworkRocketEntity)) {
+            m.flushQueue(mc.getConnection());
+        }
+    }
+
+    /** At the start of every client tick, before anything sends a packet: answers what the last tick let go of. */
+    public static void tickStart() {
+        if (instance != null) instance.answerLateProbes();
     }
 
     /** A server position correction for an entity was applied by the game. */
@@ -347,7 +376,7 @@ public final class Backtrack extends Module {
         if (m == null || !m.isEnabled()) return;
         LivingEntity target = m.session.target();
         if (target == null || ids == null || !ids.contains(target.getId())) return;
-        m.queue.clear();
+        m.dropPositions(mc.getConnection());
         m.resetAll();
     }
 
@@ -976,7 +1005,7 @@ public final class Backtrack extends Module {
                 } else if (packet instanceof ClientboundEntityPositionSyncPacket sync) {
                     listener.handleEntityPositionSync(sync);
                 } else if (packet instanceof ClientboundPingPacket ping) {
-                    listener.handlePing(ping);
+                    answer(listener, ping);
                 }
             }
         } catch (RuntimeException e) {
@@ -985,6 +1014,45 @@ public final class Backtrack extends Module {
             throw e;
         } finally {
             replaying = false;
+        }
+    }
+
+    /** Forgets the held positions, whose entity is gone, but still answers the probes that waited behind them. */
+    private void dropPositions(ClientPacketListener listener) {
+        List<Packet<?>> probes = queue.drainAll();
+        probes.removeIf(packet -> !(packet instanceof ClientboundPingPacket));
+        replay(listener, probes);
+    }
+
+    /**
+     * Answers a held probe, during a client tick only once the next one starts. The game answers probes between ticks;
+     * an answer after an attack in the same tick is out of order (Grim's Post and PacketOrderB).
+     */
+    private void answer(ClientPacketListener listener, ClientboundPingPacket probe) {
+        if (InboundGate.inTick()) {
+            if (lateProbesFor != listener) lateProbes.clear();
+            lateProbesFor = listener;
+            lateProbes.addLast(probe);
+            return;
+        }
+        answerLateProbes();
+        listener.handlePing(probe);
+    }
+
+    private void answerLateProbes() {
+        if (lateProbes.isEmpty()) return;
+        ClientPacketListener listener = lateProbesFor;
+        if (listener == null || listener != mc.getConnection()) {
+            lateProbes.clear(); // they belong to a connection that is gone
+            return;
+        }
+        boolean outer = replaying;
+        replaying = true;
+        try {
+            ClientboundPingPacket probe;
+            while ((probe = lateProbes.pollFirst()) != null) listener.handlePing(probe);
+        } finally {
+            replaying = outer;
         }
     }
 }

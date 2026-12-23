@@ -249,7 +249,7 @@ the live theme, so the HUD follows the Theme page (Void's violet, Ember's orange
 own) instead of carrying a set of its own. The minimap keeps its own frame and the notifications stay
 solid so they cover what's behind them; the watermark and module list float without a card.
 
-Built-in elements: Watermark, Module list (modules slide in and out as you toggle them),
+Built-in elements: Watermark, Module list (modules slide in and out as you toggle them, longest name on top; what a module shows next to its name never moves its line),
 Coordinates (with Nether/Overworld conversion and facing), Server info (FPS, ping, speed), Nearby
 players, Supplies (totems, crystals, golden apples, obsidian, XP bottles; enchanted golden apples
 can be turned on too), Armor, Inventory, Inputs, Minimap, Finder legend and Notifications (drawn over
@@ -536,7 +536,7 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 | Auto Clicker (1.8) | Combat | 1.8 side, where it is listed as plain Auto Clicker. Clicks for you in 1.8 fights, with every hit timed for the moment your opponent can be hurt again. Works best together with Sprint Reset. |
 | Sprint Reset | Combat | 1.8 side. Resets your sprint after your hits by tapping W, S or sneak, so you deal more knockback and keep your opponent at the edge of your reach. |
 | Auto Block | Combat | 1.8 side. Blocks with your sword between your hits. Only works on servers that allow sword blocking, and slows you down while you block. |
-| Velocity | Combat | Reduces the knockback you take when you get hit. Jumps as the hit lands, which works while you sprint at your opponent. A second mode that takes it off the knockback itself is hidden until unlocked with the owner's passphrase (see [Unlocking](#backtrack)). |
+| Velocity | Combat | Reduces the knockback you take when you get hit. Jumps as the hit lands, which works while you sprint at your opponent. A second mode, Packet, takes it off the knockback itself, which anticheats can notice. |
 | Auto Rod | Combat | 1.8 side. Throws a rod, snowball or egg at opponents just out of reach to start or extend a combo, then goes back to your sword. You still have to aim. |
 | Auto Heal | Combat | 1.8 side. Heals you with golden heads, golden apples and potions when there's a gap in the fight. Attacking or switching slots cancels it. |
 | Anchor Aura | Combat | Places, charges and blows up respawn anchors on nearby opponents while shielding you from the blast. |
@@ -3274,8 +3274,7 @@ Presses attack for you while you hold left click, at a click speed that doesn't 
 
 ## Velocity
 
-Takes less knockback from the hits you get, on both sides. It has two modes, but **Mode** only shows once the packet modules
-are unlocked (see [Unlocking](#backtrack)); until then Velocity is a jump reset.
+Takes less knockback from the hits you get, on both sides. **Mode** picks how.
 
 - **Jump reset** (default) presses jump on the tick a hit's knockback reaches you, the way players time it by hand. The game
   handles the knockback before the tick, so the jump goes out on the same tick.
@@ -3293,8 +3292,8 @@ are unlocked (see [Unlocking](#backtrack)); until then Velocity is a jump reset.
 - **Packet** changes the knockback the server sends before your game applies it. **Horizontal** and **Vertical** are how
   much of it you still take (0% each by default, where you keep moving as you were), **Only from hits** leaves launch
   pads and the like alone, and **Explosions** does the same to crystals, anchors and TNT. A wind charge always pushes you
-  as usual. The server knows how far you should have moved, so an anticheat that checks velocity will notice. That is why
-  this mode is hidden with the packet modules. A saved Packet mode plays as Jump reset until they are unlocked.
+  as usual. The server knows how far you should have moved, so an anticheat that checks velocity will notice:
+  use Jump reset there.
 
 Jump Reset used to be a module of its own. Its settings, key, module sets and macros carry over to Velocity.
 
@@ -3436,9 +3435,8 @@ holds and replays the server's own position packets about that target and never 
   terminal, and the line is kept out of the history, also when the command's name has up to two typos or a sign such as
   `/` in front. The right one prints a responsibility notice and unlocks every hidden module for the current game
   session; type it again after a restart. Saved settings and keybinds stay in the config while a module is hidden.
-  [Velocity](#velocity)'s Packet mode is hidden and unlocked the same way. This
-  stops anyone who doesn't know the passphrase, by accident or by reading the source; someone who changes the code and
-  builds their own jar can take any check out, which no check inside the jar can prevent.
+  This stops anyone who doesn't know the passphrase, by accident or by reading the source; someone who changes the code
+  and builds their own jar can take any check out, which no check inside the jar can prevent.
 - **Setting the passphrase.** Until a hash is set, nothing unlocks the hidden modules. Run `java tools/UnlockHash.java`
   from the repository: it asks for the passphrase twice without showing it (at least 16 characters; four or more
   random words) and prints one `pbkdf2-sha256$…` line. Put that line in `UnlockKey.HASH` and build. The hash is safe to

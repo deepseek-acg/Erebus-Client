@@ -4,6 +4,11 @@ Erebus for Minecraft **1.21.11** (Fabric).
 
 ### Next
 - **CPvP Tweaks: Auto Regear no longer starts the moment a fight does.** It counted a kit without healing potions as low on them, so it tried to regear in every fight. Now it only starts when you had enough totems or healing potions in this life and used them up, and only drops a shulker that holds what you're low on.
+- **The module list no longer shuffles.** With **Sort** on Width it goes by the length of the name alone, so a target, distance or count next to a name can change without moving any line.
+- **Fewer Grim flags in fights with KnockbackDelay, Backtrack or Blink on.** When one of them let go of held packets in the middle of a tick, such as on your hit, your answers to the server went out right behind the attack. Grim flagged that as a missing swing (PacketOrderB) and as Post. They now go out at the start of the next tick, where the game sends them.
+- **Backtrack no longer gets you set back when you are hit.** It kept answers waiting while your own knockback went through, so Grim saw you move from a hit it didn't know you had received (Simulation, GroundSpoof, Timer). Now anything that moves you sends the waiting answers first.
+- **Velocity: choose between Jump reset and Packet.** **Mode** shows without unlocking anything. Jump reset stays the default. Packet changes the knockback itself, so an anticheat that checks velocity will notice it.
+- **Better symbols.** Anchor Aura and Safe Anchor show a respawn anchor instead of a ship's anchor, and Trigger Bot, Velocity, Auto Rod, Seed Cracker and Spear Swap have clearer ones. Attribute Swap has the swap arrows now.
 
 ### New in 0.9.67
 - **A dropdown menu.** Set **Menu style** to Dropdown on the Client page, or press the panels button at the top right of the menu. Each category is a panel you can drag and fold. Left click turns a module on, right click opens its settings under it, middle click makes it a favorite, and typing searches.

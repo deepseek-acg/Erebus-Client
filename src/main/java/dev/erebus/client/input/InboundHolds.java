@@ -32,6 +32,10 @@ public final class InboundHolds<T> {
     private final int cap;
     private boolean replaying;
     private T replayingTask;
+    /** Whether a client tick is running: what is let go of now waits for the start of the next one. */
+    private boolean inTick;
+    /** How many tasks at the front of the queue were let go of during the tick and run at the next one's start. */
+    private int due;
 
     /** @param cap queue length at which every hold ends and the queue is replayed, so it cannot grow without bound */
     public InboundHolds(int cap) {
@@ -131,15 +135,53 @@ public final class InboundHolds<T> {
         return false;
     }
 
-    /** Replays the queue in order while nothing holds. A replayed task that starts a hold stops the replay. */
+    /**
+     * The start of a client tick, before anything in it sends a packet: runs what the last tick let go of, then what
+     * nothing holds any more.
+     */
+    public void beginTick(long nowNanos, Consumer<T> replay) {
+        inTick = false;
+        if (replaying) return;
+        expire(nowNanos);
+        drain(replay);
+        inTick = true;
+    }
+
+    /** The end of a client tick, after its last packet. */
+    public void endTick() {
+        inTick = false;
+    }
+
+    /** Whether a client tick is running. */
+    public boolean inTick() {
+        return inTick;
+    }
+
+    /**
+     * Replays what nothing holds any more: at once between ticks, at the start of the next tick during one. The game
+     * answers the server's latency probes between ticks, never after an attack or a use in the same tick, and Grim
+     * flags an answer that comes there (Post, and PacketOrderB when it lands between an attack and its swing).
+     */
+    public void settle(Consumer<T> replay) {
+        if (holding()) return;
+        if (inTick) due = queue.size();
+        else drain(replay);
+    }
+
+    /**
+     * Replays the queue in order while nothing holds, and what the last tick let go of even if something does. A
+     * replayed task that starts a hold stops the replay.
+     */
     public void drain(Consumer<T> replay) {
         if (replaying) return;
         replaying = true;
         try {
             T t;
-            while (!holding() && (t = queue.pollFirst()) != null) {
+            while ((due > 0 || !holding()) && (t = queue.pollFirst()) != null) {
+                if (due > 0) due--;
                 replayingTask = t;
                 replay.accept(t);
+                if (queue.peekFirst() == t) due = 0; // it started a hold of its own: the rest waits behind it
             }
         } finally {
             replaying = false;
@@ -156,6 +198,7 @@ public final class InboundHolds<T> {
         T front = queue.peekFirst();
         if (front == null || !triggers.contains(front)) return false;
         queue.pollFirst();
+        if (due > 0) due--;
         replaying = true;
         replayingTask = front;
         try {
@@ -172,5 +215,6 @@ public final class InboundHolds<T> {
         holds.clear();
         queue.clear();
         triggers.clear();
+        due = 0;
     }
 }

@@ -9,25 +9,25 @@ import dev.erebus.client.setting.ModeSetting;
 import dev.erebus.client.util.Colors;
 
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 
-/** Enabled modules, sorted by width, with an animated gradient. */
+/** Enabled modules, longest name first, with an animated gradient. */
 public final class ModuleListElement extends HudElement {
     private static final int LINE_H = 11;
 
     private final ModeSetting color = add(new ModeSetting("Color", "How the module names are colored.", "Gradient", "Gradient", "Accent", "Rainbow"));
-    private final ModeSetting sort = add(ModeSetting.of("Sort", "Width", "Width", "Alphabetical"));
+    private final ModeSetting sort = add(new ModeSetting("Sort", "How the list is ordered. Width puts the longest "
+            + "names on top.", "Width", "Width", "Alphabetical"));
     private final BoolSetting suffixes = add(new BoolSetting("Suffixes", "Show each module's current mode next to its name.", true));
     private final BoolSetting background = add(new BoolSetting("Background", true));
     private final BoolSetting sideBar = add(new BoolSetting("Side bar", "Colored bar on the outer edge of each line.", true));
     private final BoolSetting animate = add(new BoolSetting("Animate", "Move the gradient over time.", true));
 
-    /** One module's line: its name, its suffix (null for none) and the width of both, measured once. */
-    private record Entry(String name, String suffix, int textWidth) {
+    /** One module's line: its name, its suffix (null for none), and the widths of the name and both, measured once. */
+    private record Entry(String name, String suffix, int nameWidth, int textWidth) {
         Entry(Ui ui, String name, String suffix) {
-            this(name, suffix, ui.width(name) + (suffix != null ? ui.width(" " + suffix) : 0));
+            this(name, suffix, ui.width(name), ui.width(name) + (suffix != null ? ui.width(" " + suffix) : 0));
         }
     }
 
@@ -51,7 +51,8 @@ public final class ModuleListElement extends HudElement {
     private final java.util.Map<String, Line> lines = new java.util.LinkedHashMap<>();
 
     public ModuleListElement() {
-        super("modules", "Module list", "Enabled modules, sorted for a clean edge. Lines slide in and out as modules toggle.", true, HAnchor.RIGHT, VAnchor.TOP, 2, 2);
+        super("modules", "Module list", "Enabled modules, longest name on top. Lines slide in and out as "
+                + "modules toggle.", true, HAnchor.RIGHT, VAnchor.TOP, 2, 2);
     }
 
     @Override
@@ -103,8 +104,7 @@ public final class ModuleListElement extends HudElement {
             entries.add(new Entry(ui, "Player ESP", suffixes.get() ? "Box" : null));
             entries.add(new Entry(ui, "Auto Sprint", null));
         }
-        if (sort.is("Width")) entries.sort(Comparator.comparingInt(Entry::textWidth).reversed());
-        else entries.sort(Comparator.comparing(Entry::name, String.CASE_INSENSITIVE_ORDER));
+        entries.sort(ModuleListOrder.of(sort.is("Width"), Entry::nameWidth, Entry::name));
         if (growUp()) java.util.Collections.reverse(entries);
     }
 
