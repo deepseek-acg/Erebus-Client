@@ -13,4 +13,8 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 public interface LocalPlayerAccess {
     @Accessor("yRotLast")
     float erebus$yRotLast();
+
+    /** The pitch that goes with {@link #erebus$yRotLast}. */
+    @Accessor("xRotLast")
+    float erebus$xRotLast();
 }

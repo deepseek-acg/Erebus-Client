@@ -988,6 +988,103 @@ class BridgeMathTest {
                 BridgeMath.bridgingView(List.of(side), ahead[0], ahead[1], ahead[2], 5, false, 180), 1e-9);
     }
 
+    /** A view that has to move goes for the middle of the face, not the first edge that will do. */
+    @Test
+    void bridgingAMoveGoesWellOntoTheFace() {
+        for (double from : new double[]{60, 70, 89.5}) {
+            double[] view = BridgeMath.direction(180, from);
+            for (double z = 1.3; z <= 1.7; z += 0.1) {
+                BridgeMath.Sight s = new BridgeMath.Sight(0.5, 65.9, z, 0, 63, 0, 3, REACH);
+                if (BridgeMath.onFace(s, view[0], view[1], view[2], 0.05)) continue;
+                double[] to = BridgeMath.bridgingView(List.of(s), view[0], view[1], view[2], 180, false, 180);
+                assertTrue(BridgeMath.onFace(s, to[0], to[1], to[2], 0.25), "from " + from + " z " + z);
+            }
+        }
+    }
+
+    /** What Grim asks of the view it has: whether it meets the block at all, whichever side and within reach. */
+    @Test
+    void aViewCrossesABlockFromAnySide() {
+        double[] down = {0, -1, 0}, back = BridgeMath.direction(180, 80);
+        assertTrue(BridgeMath.crosses(0.5, 65.62, 0.5, down, 0, 63, 0, REACH), "its top");
+        assertFalse(BridgeMath.crosses(0.5, 65.62, 1.01, down, 0, 63, 0, REACH), "just past its edge");
+        assertTrue(BridgeMath.crosses(0.5, 65.62, 1.4, back, 0, 63, 0, REACH), "its side");
+        assertFalse(BridgeMath.crosses(0.5, 65.62, 1.9, back, 0, 63, 0, REACH), "under it");
+        assertFalse(BridgeMath.crosses(0.5, 65.62, 0.5, new double[]{0, 1, 0}, 0, 63, 0, REACH), "behind the eye");
+        assertFalse(BridgeMath.crosses(0.5, 69.62, 0.5, down, 0, 63, 0, REACH), "out of reach");
+    }
+
+    /** Bridging, the first block waits for the tick on which the camera, left where it is, meets its face. */
+    @Test
+    void aBlockWaitsForTheViewThereIs() {
+        Blocks w = bridge();
+        int stayed = 0;
+        for (double z = 0.6; z <= 1.2; z += 0.1) {
+            BridgeMath.Body b = sprintJump(z);
+            BridgeMath.Plan p = BridgeMath.plan(b, w, NOW, 6, 1.5, REACH, 40, 200, true, 64);
+            if (p == null) continue;
+            for (double pitch = 74; pitch <= 88; pitch += 1) {
+                double[] view = BridgeMath.direction(180, pitch);
+                BridgeMath.Plan q = BridgeMath.steady(p, b, w, REACH, 200, view, false);
+                assertEquals(p.steps().size(), q.steps().size());
+                assertTrue(BridgeMath.holds(q.flight(), b, w, q.steps()), "z " + z + " pitch " + pitch);
+                if (!BridgeMath.meets(p, b, view, REACH) && BridgeMath.meets(q, b, view, REACH)) stayed++;
+            }
+        }
+        assertTrue(stayed > 0, "some views only had to be waited for");
+    }
+
+    /** Going on, a run ends with the block that is landed on: one more under the feet is the next catch's. */
+    @Test
+    void blocksThatOnlyWidenTheLandingAreLeftOut() {
+        Blocks w = bridge();
+        int fewer = 0;
+        for (double z = 0.6; z <= 1.2; z += 0.05) {
+            BridgeMath.Body b = sprintJump(z);
+            BridgeMath.Plan p = BridgeMath.plan(b, w, NOW, 6, 1.5, REACH, 40, 200, true, 64);
+            if (p == null) continue;
+            BridgeMath.Plan q = BridgeMath.needed(p, b, w, REACH, 200, true);
+            assertEquals(p.steps().subList(0, q.steps().size()), q.steps(), "the same blocks, from the first on");
+            assertEquals(64, q.flight().at(q.flight().touch())[1], 1e-9, "still comes down on the bridge, z " + z);
+            if (q.steps().size() < p.steps().size()) fewer++;
+        }
+        assertTrue(fewer > 0);
+    }
+
+    /** Someone who jumps on needs to touch down with a foothold, no more; lower than the take-off is a fall. */
+    @Test
+    void aHopNeedsAFootholdAtTheHeightItLeftFrom() {
+        Blocks w = bridge();
+        BridgeMath.Body b = sprintJump(-3);
+        BridgeMath.Flight f = BridgeMath.fly(b, w, List.of(), 200);
+        assertTrue(f.touch() > 0);
+        assertTrue(BridgeMath.hops(f, b, w, List.of(), 64));
+        assertFalse(BridgeMath.hops(f, b, w, List.of(), 65), "a block lower than it left from");
+        BridgeMath.Body off = sprintJump(1.2);
+        assertFalse(BridgeMath.hops(BridgeMath.fly(off, w, List.of(), 60), off, w, List.of(), 64), "into the void");
+    }
+
+    /** A turn that came out a little off gets more time only while the feet are still two ticks from the ground. */
+    @Test
+    void aBlockIsPutOffOnlyWithTimeLeft() {
+        Blocks w = bridge();
+        int put = 0;
+        for (double z = 0.6; z <= 1.2; z += 0.05) {
+            BridgeMath.Body b = sprintJump(z);
+            BridgeMath.Plan p = BridgeMath.plan(b, w, NOW, 6, 1.5, REACH, 40, 200, true, 64);
+            if (p == null) continue;
+            p = BridgeMath.needed(p, b, w, REACH, 200, true);
+            int last = p.steps().size() - 1, touch = p.flight().touch();
+            assertNull(BridgeMath.putOff(p, b, last, touch - 1, REACH), "too close to the landing, z " + z);
+            BridgeMath.Plan later = BridgeMath.putOff(p, b, last, touch - 2, REACH);
+            if (later == null) continue;
+            put++;
+            assertEquals(touch - 2, later.steps().get(last).tick());
+            assertEquals(p.steps().subList(0, last), later.steps().subList(0, last), "the blocks before it stay");
+        }
+        assertTrue(put > 0);
+    }
+
     /**
      * Nearly over the face and not quite in line with its middle, straight back still meets it: aiming at the middle
      * from there swung the yaw by 45 degrees and more for a few hundredths of a block.

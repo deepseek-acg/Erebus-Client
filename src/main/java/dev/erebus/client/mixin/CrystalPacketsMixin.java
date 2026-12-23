@@ -72,6 +72,20 @@ public abstract class CrystalPacketsMixin {
     private void erebus$movePlayer(ClientboundPlayerPositionPacket packet, CallbackInfo ci) {
         CrystalEvents.teleported();
         dev.erebus.client.module.movement.AutoClutch.teleported();
+        dev.erebus.client.module.movement.BlockClutch.teleported(erebus$yawBefore, erebus$pitchBefore);
+    }
+
+    /** Your view as the server's position packet finds it. */
+    @Unique
+    private float erebus$yawBefore, erebus$pitchBefore;
+
+    @Inject(method = "handleMovePlayer", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/world/entity/player/Player;isPassenger()Z"))
+    private void erebus$beforeMovePlayer(ClientboundPlayerPositionPacket packet, CallbackInfo ci) {
+        var p = net.minecraft.client.Minecraft.getInstance().player;
+        if (p == null) return;
+        erebus$yawBefore = p.getYRot();
+        erebus$pitchBefore = p.getXRot();
     }
 
     @Inject(method = "handleMovePlayer", at = @At(value = "INVOKE", ordinal = 0,

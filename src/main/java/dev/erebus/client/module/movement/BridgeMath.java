@@ -257,6 +257,15 @@ public final class BridgeMath {
     private static final double AHEAD_WORTH = 8;
 
     /**
+     * What a degree of pitch counts for in {@link #bridgingView}, next to one of yaw. Taking the nearest view that will
+     * do made a small move of nearly every block; once the view has to move, a longer one that lasts is better.
+     */
+    private static final double NEARER = 0.25;
+
+    /** The degrees off that a view at the top or bottom of the face counts for, against one through its middle. */
+    private static final double OFF_MIDDLE = 8;
+
+    /**
      * {@link #steadyView} while you go on over the edge of your own accord: the view keeps to {@code backYaw}, straight
      * back along the way you go, and only its pitch follows the blocks, as when bridging by hand. Looking nearly
      * straight down, the nearest view that meets a face can be half a turn of yaw away though it is only a few degrees
@@ -281,14 +290,44 @@ public final class BridgeMath {
         for (double[] to : views) {
             if (angle(dx, dy, dz, to) > maxTurn) continue;
             double yaw = Math.toDegrees(Math.atan2(-to[0], to[2]));
-            double cost = Math.hypot(Math.IEEEremainder(yaw - backYaw, 360), Math.toDegrees(-Math.asin(to[1])) - pitch);
-            if (!late) cost -= AHEAD_WORTH * ahead(run, to); // overdue, only the face itself matters
+            double turn = Math.toDegrees(-Math.asin(to[1])) - pitch;
+            double cost = Math.hypot(Math.IEEEremainder(yaw - backYaw, 360), turn * NEARER);
+            // overdue, only the face itself matters
+            if (!late) cost += OFF_MIDDLE * offMiddle(first, to) - AHEAD_WORTH * ahead(run, to);
             if (cost >= least) continue;
             least = cost;
             best = to;
         }
         // no time for any of that: the nearest way onto the face
         return best != null ? best : steadyView(run, dx, dy, dz, maxTurn, late);
+    }
+
+    /** How far up or down from the middle of a side face a view meets it: 0 to 0.5 (0 for a top or bottom face). */
+    private static double offMiddle(Sight s, double[] to) {
+        int[] n = FACES[s.face()];
+        if (n[1] != 0) return 0;
+        double t = n[0] != 0 ? (s.x() + 0.5 + n[0] * 0.5 - s.ex()) / to[0]
+                : (s.z() + 0.5 + n[2] * 0.5 - s.ez()) / to[2];
+        return Math.min(0.5, Math.abs(s.ey() + to[1] * t - s.y() - 0.5));
+    }
+
+    /**
+     * Whether a view from this eye crosses a block at all, on any side and with anything in between: what Grim asks of
+     * the view it has when a block comes in against {@code (x, y, z)}.
+     */
+    static boolean crosses(double ex, double ey, double ez, double[] view, int x, int y, int z, double reach) {
+        double[] e = {ex, ey, ez}, lo = {x, y, z};
+        double in = 0, out = reach;
+        for (int i = 0; i < 3; i++) {
+            double a = (lo[i] - e[i]) / view[i], b = (lo[i] + 1 - e[i]) / view[i];
+            if (Math.abs(view[i]) < 1e-9) {
+                if (e[i] < lo[i] || e[i] > lo[i] + 1) return false;
+                continue;
+            }
+            in = Math.max(in, Math.min(a, b));
+            out = Math.min(out, Math.max(a, b));
+        }
+        return in <= out;
     }
 
     /** The unit vector a yaw and a pitch look along, in degrees. */
@@ -716,10 +755,19 @@ public final class BridgeMath {
 
     /** The longest {@link #steady} lets a block after the first wait, in ticks. */
     private static final int STEADY_WAIT = 4;
+    /** The ticks before the landing a block timed to a view that stays may still go in: that click needs no turn. */
+    private static final int HELD_SLACK = 2;
+    /** The ticks a turn needs until its click: two to get there, and one for the server to have the view as well. */
+    static final int TURN_TICKS = 3;
     /** How many ways to wait {@link #steady} flies, best first, before it leaves the run as it is. */
     private static final int STEADY_TRIES = 40;
     /** A face seen under a smaller angle than this, in degrees, is a sliver: a small error of the aim misses it. */
     private static final double SLIVER = 1.5;
+    /**
+     * The same while you bridge of your own accord, with time to wait: a face seen this large stays under a camera that
+     * holds still for more than a tick, and leaves it room for the next one.
+     */
+    private static final double ROOMY = 3;
 
     /**
      * The same run with its blocks after the first a few ticks later where that lets the camera stay still: clicked as
@@ -728,16 +776,28 @@ public final class BridgeMath {
      * run itself when nothing is gained, or when it would make the catch any worse (as {@link #later}).
      */
     static Plan steady(Plan p, Body b, World w, double reach, int maxTicks) {
+        return steady(p, b, w, reach, maxTicks, null, false);
+    }
+
+    /**
+     * {@link #steady(Plan, Body, World, double, int)} from the view there is, a unit vector: the first block waits as
+     * well, for the tick its face comes to where the camera already points. Bridging, that is how a hand does it too:
+     * the view stays, and the clicks are timed to it. With {@code view} null the first block keeps its tick.
+     *
+     * @param hop whether it is enough to touch down on the run ({@link #hops}), for someone who jumps on from there
+     */
+    static Plan steady(Plan p, Body b, World w, double reach, int maxTicks, double[] view, boolean hop) {
         int n = p.steps().size(), wide = STEADY_WAIT + 1;
-        if (n < 2) return p;
+        if (n < 2 && view == null) return p;
         // which of these views meet each block's face at each tick it could go in
         List<double[]> views = new ArrayList<>();
+        if (view != null) views.add(view);
         for (Step s : p.steps()) {
             for (int d = 0; d < wide; d++) views.addAll(views(sight(p, b, s, s.tick() + d, reach), 6, FACE_INSET,
                     FACE_INSET));
         }
         BitSet[][] meets = new BitSet[n][wide];
-        boolean[][] sliver = new boolean[n][wide];
+        int[][] sliver = new int[n][wide];
         for (int i = 0; i < n; i++) {
             for (int d = 0; d < wide; d++) {
                 Sight sight = sight(p, b, p.steps().get(i), p.steps().get(i).tick() + d, reach);
@@ -746,14 +806,27 @@ public final class BridgeMath {
                     double[] v = views.get(k);
                     if (onFace(sight, v[0], v[1], v[2], AHEAD_INSET)) met.set(k);
                 }
-                sliver[i][d] = seen(sight) < SLIVER;
+                double seen = seen(sight);
+                sliver[i][d] = view == null ? seen < SLIVER ? 1 : 0 : seen < SLIVER ? 2 : seen < ROOMY ? 1 : 0;
             }
         }
         List<int[]> waits = new ArrayList<>();
-        waits(p, b, meets, sliver, 1, new int[n], meets[0][0], 0, waits);
+        if (view == null) {
+            waits(p, b, meets, sliver, 1, new int[n], meets[0][0], 0, waits);
+        } else {
+            for (int d = 0; d < wide && inTime(p, p.steps().get(0), d, sliver[0][0] > 0); d++) {
+                int[] wait = new int[n];
+                wait[0] = d;
+                boolean stays = meets[0][d].get(0);
+                BitSet kept = (BitSet) meets[0][d].clone();
+                if (stays) kept.clear(1, Math.max(1, kept.length())); // a view that meets the face is left alone
+                int hurried = !stays && p.steps().get(0).tick() + d < TURN_TICKS ? 1 : 0;
+                waits(p, b, meets, sliver, 1, wait, kept, (stays ? 0 : 1) + hurried + sliver[0][d], waits);
+            }
+        }
         waits.sort(Comparator.comparingInt((int[] o) -> o[n]).thenComparingInt(o -> Arrays.stream(o, 0, n).sum()));
-        double worst = score(p, b, w) + STEADY_WAIT;
-        int spare = slack(p, b), tries = 0;
+        double worst = (view == null ? score(p, b, w) : loose(p, b, w)) + STEADY_WAIT;
+        int spare = view == null ? slack(p, b) : Math.min(HELD_SLACK, slack(p, b)), tries = 0;
         for (int[] wait : waits) {
             List<Step> steps = new ArrayList<>();
             for (int i = 0; i < n; i++) steps.add(p.steps().get(i).at(p.steps().get(i).tick() + wait[i]));
@@ -761,20 +834,76 @@ public final class BridgeMath {
             if (slack(new Plan(steps, p.flight()), b) < spare) continue;
             tries++;
             Flight f = fly(b, w, steps, maxTicks);
-            if (!works(steps, f, b, w, reach, null)) continue;
             Plan q = new Plan(List.copyOf(steps), f);
-            if (noFurther(q, p) && score(q, b, w) <= worst) return q;
+            if (hop && placeable(steps, f, b, reach, null) && hops(f, b, w, steps, height(p))) return q;
+            if (!works(steps, f, b, w, reach, null)) continue;
+            if (noFurther(q, p) && (view == null ? score(q, b, w) : loose(q, b, w)) <= worst) return q;
         }
         return p;
     }
 
     /**
+     * The run with one of its blocks put off to {@code tick}, for a turn that came out a little off, when that is still
+     * {@link #HELD_SLACK} ticks before the feet are down and the block can go in from there; else null.
+     */
+    static Plan putOff(Plan p, Body b, int i, int tick, double reach) {
+        int touch = p.flight().touch();
+        Step s = p.steps().get(i).at(tick);
+        double[] feet = p.flight().at(tick);
+        if (touch < 0 || tick > touch - HELD_SLACK || overlaps(feet, b, s.x(), s.y(), s.z())
+                || !reaches(feet, b, s, reach)) return null;
+        List<Step> steps = new ArrayList<>(p.steps());
+        steps.set(i, s);
+        return new Plan(List.copyOf(steps), p.flight());
+    }
+
+    /**
+     * The run without the blocks at its end that only give the landing more room, for someone who goes on: they walk or
+     * jump off it at once, and the next catch places the same block. Placed on the way down it is right under the
+     * eye, where only a view straight down meets it, and the camera went down to it and back up every hop.
+     *
+     * @param hop as in {@link #steady(Plan, Body, World, double, int, double[], boolean)}
+     */
+    static Plan needed(Plan p, Body b, World w, double reach, int maxTicks, boolean hop) {
+        Plan best = p;
+        for (int n = p.steps().size() - 1; n > 0; n--) {
+            List<Step> steps = List.copyOf(p.steps().subList(0, n));
+            Flight f = fly(b, w, steps, maxTicks);
+            Plan q = new Plan(steps, f);
+            if (!(hop && placeable(steps, f, b, reach, null) && hops(f, b, w, steps, height(p)))
+                    && !(works(steps, f, b, w, reach, null) && noFurther(q, p))) break;
+            best = q;
+        }
+        return best;
+    }
+
+    /** How far onto a block the hitbox must come down for a hop to go on from it, at least. */
+    private static final double FOOTHOLD = 0.1;
+
+    /**
+     * Whether a flight touches down no lower than {@code y} with a foothold there, wherever it would slide to after:
+     * enough for someone holding jump, who is in the air again on the next tick.
+     */
+    static boolean hops(Flight f, Body b, World w, List<Step> placed, double y) {
+        int t = f.touch();
+        if (t <= 0 || f.at(t)[1] < y - 1.0E-6) return false;
+        double[] at = f.at(t - 1); // the sideways part of the last move comes after the landing
+        return holdsAt(at[0], f.at(t)[1], at[2], b, w, placed, FOOTHOLD)
+                && holdsAt(f.at(t)[0], f.at(t)[1], f.at(t)[2], b, w, placed, 0);
+    }
+
+    /** The height a run is first touched down on, or no height at all when it isn't. */
+    private static double height(Plan p) {
+        return p.flight().touch() > 0 ? p.flight().at(p.flight().touch())[1] : Double.POSITIVE_INFINITY;
+    }
+
+    /**
      * Every way to let a run's blocks from {@code i} on wait, with how often the view has to move for it in the last
-     * place (a sliver counts as a move).
+     * place (a sliver counts as a move, or as two while bridging, where anything short of {@link #ROOMY} is one).
      *
      * @param kept the views that have met every face since the view last moved
      */
-    private static void waits(Plan p, Body b, BitSet[][] meets, boolean[][] sliver, int i, int[] wait, BitSet kept,
+    private static void waits(Plan p, Body b, BitSet[][] meets, int[][] sliver, int i, int[] wait, BitSet kept,
                               int moves, List<int[]> out) {
         int n = p.steps().size();
         if (i == n) {
@@ -785,17 +914,29 @@ public final class BridgeMath {
         }
         Step s = p.steps().get(i), before = p.steps().get(i - 1);
         int soonest = before.tick() + wait[i - 1] + (before.face() == s.face() ? 1 : 2);
-        int touch = p.flight().touch() < 0 ? Integer.MAX_VALUE : p.flight().touch();
         for (int d = Math.max(0, soonest - s.tick()); d < meets[i].length; d++) {
-            // a block should be down before the feet are: the last tick before that only for one seen as a sliver
-            if (d > 0 && s.tick() + d > touch - (d == 1 && sliver[i][0] ? 1 : 2)) break;
+            if (!inTime(p, s, d, sliver[i][0] > 0)) break;
             wait[i] = d;
             BitSet both = (BitSet) kept.clone();
             both.and(meets[i][d]);
             boolean moved = both.isEmpty();
             waits(p, b, meets, sliver, i + 1, wait, moved ? meets[i][d] : both,
-                    moves + (moved ? 1 : 0) + (sliver[i][d] ? 1 : 0), out);
+                    moves + (moved ? 1 : 0) + sliver[i][d], out);
         }
+    }
+
+    /** Whether a view, a unit vector, meets the face of a run's first block on that block's tick. */
+    static boolean meets(Plan p, Body b, double[] view, double reach) {
+        return onFace(sight(p, b, p.first(), p.first().tick(), reach), view[0], view[1], view[2], KEEP_INSET);
+    }
+
+    /**
+     * Whether a block can wait that many ticks: it should be down before the feet are, and the last tick before that is
+     * only for one seen as a sliver.
+     */
+    private static boolean inTime(Plan p, Step s, int wait, boolean sliver) {
+        int touch = p.flight().touch() < 0 ? Integer.MAX_VALUE : p.flight().touch();
+        return wait == 0 || s.tick() + wait <= touch - (wait == 1 && sliver ? 1 : 2);
     }
 
     /** A step's face as seen at a tick of the plan's flight. */
@@ -831,11 +972,16 @@ public final class BridgeMath {
      * does leave, then by its blocks.
      */
     private static double score(Plan p, Body b, World w) {
+        return loose(p, b, w) + (margin(p.flight(), b, w, p.steps()) >= FAIR_MARGIN
+                ? 1000 * Math.max(0, SLACK - slack(p, b)) : 0);
+    }
+
+    /** {@link #score} whatever the {@link #slack}. */
+    private static double loose(Plan p, Body b, World w) {
         double m = margin(p.flight(), b, w, p.steps());
         double fall = p.flight().fall(), land = p.flight().land();
-        double tight = 1000 * Math.max(0, SLACK - slack(p, b));
         if (m >= FAIR_MARGIN) {
-            return p.steps().size() * 1000 + fall * LOWER + tight + (GOOD_MARGIN - m) * SHORT_OF_ROOM + land;
+            return p.steps().size() * 1000 + fall * LOWER + (GOOD_MARGIN - m) * SHORT_OF_ROOM + land;
         }
         return 1_000_000 - m * 1000 + p.steps().size() + fall * 0.01;
     }
@@ -1236,6 +1382,11 @@ public final class BridgeMath {
             if (stats != null) stats.edge++;
             return false;
         }
+        return placeable(steps, f, b, reach, stats);
+    }
+
+    /** Whether each block of a run can be placed on its tick, and none is run into on the way. */
+    private static boolean placeable(List<Step> steps, Flight f, Body b, double reach, Stats stats) {
         for (int j = 0; j < steps.size(); j++) {
             Step s = steps.get(j);
             // where the player really is then, the blocks before this one taken into account
@@ -1345,7 +1496,11 @@ public final class BridgeMath {
 
     /** Whether, resting with the feet at (x, y, z), something is under the hitbox {@link #HOLD} in from each side. */
     static boolean holdsAt(double x, double y, double z, Body b, World w, List<Step> placed) {
-        double hw = b.halfWidth() - HOLD;
+        return holdsAt(x, y, z, b, w, placed, HOLD);
+    }
+
+    private static boolean holdsAt(double x, double y, double z, Body b, World w, List<Step> placed, double inset) {
+        double hw = b.halfWidth() - inset;
         double top = Math.max(w.floor(x - hw, z - hw, x + hw, z + hw, y + 1.0E-6, y - 1.0E-6),
                 placedTop(placed, Integer.MAX_VALUE, x - hw, z - hw, x + hw, z + hw, y + 1.0E-6, y - 1.0E-6));
         return top >= y - 1.0E-6;

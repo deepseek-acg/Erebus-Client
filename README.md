@@ -3008,6 +3008,11 @@ it under where you're flying, before you're below it.
   They go back when you let go of the movement keys, have solid ground ahead, attack, pick another slot or move your
   mouse, and at the latest about a second after the last block. Going diagonally the blocks go on two sides in turn,
   so the view still turns on most hops.
+
+  The pitch holds still where it can: a block waits up to 4 ticks for its face to come to where you already look. When
+  the view does have to move, it goes to the middle of the face in one larger move instead of to the nearest spot that
+  will do. A hop also places only the blocks it needs to come down on, because one more right under you would take a look
+  straight down and back up. A small correction is left for when a block would miss otherwise.
 - **The flight.** Every tick after a knock or a jump off an edge it follows you the way the game moves you: gravity and drag in the air, the block's slipperiness on the tick the hit
   lands while you're still standing, and the slide along the ground after a landing until you stop. A knock that
   doesn't lift you, which slides you slowly off the edge and straight down beside it, is followed too. Walls count: a
@@ -3037,7 +3042,11 @@ it under where you're flying, before you're below it.
   and otherwise takes one that meets as many of the next blocks' faces as it can, so your pitch isn't nudged for every
   block. A later block can wait up to 4 ticks when that saves a turn, and a small correction glides over the time there
   is. The aim is worked out from where your eye will be on the next tick: flying out, the view to the face gets flatter
-  every tick, and one worked out from where you are now passes under the bridge. The plan times each block by how long
+  every tick, and one worked out from where you are now passes under the bridge.
+  Where there is time, the click also waits a tick for the view to reach the server. On an uneven connection Grim checks
+  a block against the view it already has, and refuses it when that misses (RotationPlace). The next block then goes
+  against air (AirLiquidPlace), and you fall through blocks that only exist on your screen. After the server moves you,
+  no block is clicked for 2 ticks. A teleport that also turns you ends the look back. The plan times each block by how long
   that turn really takes at your **Turn speed**. The use click goes when the crosshair is on that face, once a tick,
   and right after it the camera heads for the next block's face, so a run can go down a block a tick when it has to.
   The block's slot is picked with its number key on the tick of the click only, so a tick with no click queues no slot
