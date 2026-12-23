@@ -2,7 +2,7 @@ Erebus for Minecraft **1.21.11** (Fabric).
 
 **Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11. Requires Fabric Loader 0.20+ and Java 21. Open the dashboard with Right Shift.
 
-### Next
+### New in 0.9.67
 - **A dropdown menu.** Set **Menu style** to Dropdown on the Client page, or press the panels button at the top right of the menu. Each category is a panel you can drag and fold. Left click turns a module on, right click opens its settings under it, middle click makes it a favorite, and typing searches.
 - **Every module has its own symbol,** in both menus.
 - **Combat is easier to get around.** It is split into groups such as Aim & clicks, Crystals & anchors and Defense. A strip above the list shows only one group, or only what is on. Star a module to keep it on the new **Favorites** page. Search puts the best match first and knows initials ("ca" for Crystal Aura), and **Compact module list** on the Client page fits more on the screen.
@@ -20,6 +20,7 @@ Erebus for Minecraft **1.21.11** (Fabric).
 - **Auto Double Hand is Anti D-Tap again, and the 1.8 side's Left Clicker is Auto Clicker again.** Your settings, keys, module sets and macros follow. In the terminal and in module sets the 1.8 one is called Auto Clicker (1.8), to tell it from the modern one.
 - **Aim Lock is gone.** Module sets and macros that used it skip it.
 - **Auto Clicker and Silent Aura: speeds between 11 and 19 CPS work.** Any of those came out as 10 clicks a second, on both sides. If you had it set higher than you needed, turn it down now.
+- **Not tried yet:** Auto Tool, Auto Burrow, Fast Place, Velocity's Packet mode, Attribute Swap's new choices and Block Clutch's new timing were only tested in singleplayer, not with lag, an anticheat or against people. Bedwars Intel's table was tested with a made-up match. Auto Burrow turns fast, so lower its **Turn speed** if a server notices it.
 
 ### New in 0.9.66
 - **Modules go by the names everyone uses.** Auto Clutch is now **Auto MLG**, Auto Bridge is **Scaffold**, Stash ESP is **Storage ESP**, Anti D-Tap is **Auto Double Hand**, Attribute Swap is **Lunge Swap** and Fireball Deflect is **Anti Fireball**. If you used the 1.8 test jar: Clicker is **Left Clicker**, Combo is **Sprint Reset**, Sword Block is **Auto Block**, Knockback is **Velocity**, Rod is **Auto Rod** and Heal is **Auto Heal**. Your settings, keybinds, module sets, macros and shared settings carry over, and the old names still work in the search box and the terminal.
