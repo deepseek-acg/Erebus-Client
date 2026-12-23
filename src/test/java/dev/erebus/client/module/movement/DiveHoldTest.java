@@ -89,4 +89,28 @@ class DiveHoldTest {
         h = DiveHold.next(h, false, true, false, false, true);
         assertEquals(DiveHold.Hold.NONE, h);
     }
+
+    @Test
+    void someoneBelowIsInReachAsFarAsTheFallCanBeSteered() {
+        assertTrue(DiveHold.within(2.9, 1), "right under the fall");
+        assertFalse(DiveHold.within(4, 5), "no time left to get over there");
+        assertTrue(DiveHold.within(6, 25), "a long fall can be steered over");
+        assertFalse(DiveHold.within(20, 40), "too far for any fall seen here");
+        assertFalse(DiveHold.within(0, 0), "already level with them");
+        assertTrue(DiveHold.steer(20) > DiveHold.steer(10));
+    }
+
+    @Test
+    void aCatchWaitsOnlyWhileItsTurnStillFits() {
+        assertEquals(5, DiveHold.spare(12, 4));
+        assertEquals(0, DiveHold.spare(4 + DiveHold.CLICK_SPARE, 4), "the last tick there is");
+        assertEquals(0, DiveHold.spare(2, 4), "late already: now");
+    }
+
+    @Test
+    void aFastDiveWithTheWeaponOutIsSeenFromFurtherUp() {
+        assertEquals(10, DiveHold.look(3, false));
+        assertEquals(10, DiveHold.look(0.3, true));
+        assertTrue(DiveHold.look(3, true) >= 40);
+    }
 }

@@ -74,4 +74,57 @@ public final class DiveHold {
         if (h.missed()) return false;
         return h.hit() > 0 || h.attempt() > 0;
     }
+
+    /** What a tick of steering in the air adds to the sideways speed (Player.getFlyingSpeed, sprinting). */
+    private static final double AIR_PUSH = 0.026;
+    /** How much of the sideways speed a tick in the air keeps. */
+    private static final double AIR_KEEP = 0.91;
+    /** How far to the side a hit still reaches: an attack's 3 blocks. */
+    private static final double STRIKE = 3;
+
+    /** How far to the side steering can take a fall in this many ticks, on top of where it is going. */
+    public static double steer(int ticks) {
+        double speed = 0, way = 0;
+        for (int i = 0; i < ticks; i++) {
+            speed += AIR_PUSH;
+            way += speed;
+            speed *= AIR_KEEP;
+        }
+        return way;
+    }
+
+    /**
+     * Whether a fall can still be brought down on someone: {@code side} is how far they are to the side of where it
+     * comes level with them, {@code ticks} from now. Where the player looks says nothing about it: high over someone
+     * after a smash or a caught pearl they have not turned to them yet.
+     */
+    public static boolean within(double side, int ticks) {
+        return ticks > 0 && side <= steer(ticks) + STRIKE;
+    }
+
+    /** How far ahead an opponent can be and still be what a dive is going for. */
+    private static final double LOOK = 10;
+    /** The same in ticks of the fall, with the mace or the spear out: past what the quickest catch needs. */
+    private static final double LOOK_TICKS = 16;
+
+    /**
+     * How far ahead someone in the crosshair's cone counts as a dive, for a fall this fast (blocks a tick, down is
+     * positive). A long fall covers the ten blocks in three or four ticks, so the catch took the camera while the dive
+     * was still on its way down to them. Only with the weapon out: one in the hotbar may not be meant for them.
+     */
+    public static double look(double falling, boolean weaponOut) {
+        return weaponOut ? Math.max(LOOK, falling * LOOK_TICKS) : LOOK;
+    }
+
+    /** Ticks a catch needs besides its turn: for the slot key, a late frame, and a crouch the server has to hear of. */
+    public static final int CLICK_SPARE = 3;
+
+    /**
+     * How many more ticks a catch can wait when the player may still dive on someone: until the turn to it, taking
+     * {@code turn} ticks, and {@link #CLICK_SPARE} are all that is left before its click. 0 is now. Never later than
+     * that, so waiting does not cost the save.
+     */
+    public static int spare(int clickIn, int turn) {
+        return Math.max(0, clickIn - turn - CLICK_SPARE);
+    }
 }

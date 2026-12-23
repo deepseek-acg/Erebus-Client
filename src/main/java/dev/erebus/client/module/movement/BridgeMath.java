@@ -2,6 +2,9 @@ package dev.erebus.client.module.movement;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.BitSet;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -135,6 +138,93 @@ public final class BridgeMath {
         return at;
     }
 
+    /** A face to click and the eye it is clicked from. */
+    public record Sight(double ex, double ey, double ez, int x, int y, int z, int face) {
+    }
+
+    /** How far inside a face's edges a view must meet it to be left where it is ({@link #steadyView}). */
+    public static final double KEEP_INSET = 0.06;
+
+    /** How far inside its edges a view goes to a face whose click is overdue. */
+    private static final double LATE_INSET = 0.4;
+    /** {@link #KEEP_INSET} for a face still to come, where the eye can be a little off the forecast by then. */
+    private static final double AHEAD_INSET = 0.08;
+
+    /** Whether a view from the sight's eye along (dx, dy, dz) meets its face from outside, {@code inset} in. */
+    public static boolean onFace(Sight s, double dx, double dy, double dz, double inset) {
+        int[] n = FACES[s.face()];
+        if (dx * n[0] + dy * n[1] + dz * n[2] > -1e-6) return false;
+        double[] e = {s.ex(), s.ey(), s.ez()}, d = {dx, dy, dz}, lo = {s.x(), s.y(), s.z()};
+        int axis = n[0] != 0 ? 0 : n[1] != 0 ? 1 : 2;
+        double t = (lo[axis] + 0.5 + n[axis] * 0.5 - e[axis]) / d[axis];
+        if (t <= 0) return false;
+        for (int i = 0; i < 3; i++) {
+            double at = e[i] + d[i] * t - lo[i];
+            if (i != axis && (at < inset || at > 1 - inset)) return false;
+        }
+        return true;
+    }
+
+    /**
+     * The direction to look in for the first of these faces, with as few moves of the camera as the run allows. The
+     * view stays as it is when it meets that face anyway. When it has to move it goes to where it also meets the faces
+     * after it, as many in a row as it can, and of those the nearest. Aimed at the nearest point of each face in turn, the
+     * pitch shifted by a few degrees for every block of a run.
+     *
+     * @param dx      the view as it is, a unit vector (with dy, dz)
+     * @param maxTurn the furthest it may turn for the faces after the first, in degrees: what there is time for
+     * @param late    whether the first face's click is overdue: the face slides out of view by a good part of its
+     *                height every tick then, so the view goes well inside it, not just past its edge
+     */
+    public static double[] steadyView(List<Sight> run, double dx, double dy, double dz, double maxTurn, boolean late) {
+        Sight first = run.get(0);
+        if (onFace(first, dx, dy, dz, late ? FACE_INSET : KEEP_INSET)) return new double[]{dx, dy, dz};
+        double[] near = nearestOnFace(first.ex(), first.ey(), first.ez(), dx, dy, dz, first.x(), first.y(), first.z(),
+                first.face(), late ? LATE_INSET : FACE_INSET);
+        double[] best = unit(near[0] - first.ex(), near[1] - first.ey(), near[2] - first.ez());
+        int most = ahead(run, best);
+        double least = 0;
+        if (late || most == run.size() - 1) return best;
+        for (double[] to : views(first, 12)) {
+            double cos = Math.max(-1, Math.min(1, to[0] * dx + to[1] * dy + to[2] * dz));
+            double turn = Math.toDegrees(Math.acos(cos));
+            int count = ahead(run, to);
+            if (turn > maxTurn || count < most || count == most && (least == 0 || turn >= least)) continue;
+            most = count;
+            least = turn;
+            best = to;
+        }
+        return best;
+    }
+
+    /** Directions from a sight's eye all over its face, {@link #FACE_INSET} in from its edges. */
+    private static List<double[]> views(Sight s, int cells) {
+        int[] n = FACES[s.face()];
+        List<double[]> out = new ArrayList<>();
+        for (int i = 0; i <= cells; i++) {
+            for (int j = 0; j <= cells; j++) {
+                double u = FACE_INSET + (1 - 2 * FACE_INSET) * i / cells;
+                double v = FACE_INSET + (1 - 2 * FACE_INSET) * j / cells;
+                double x = n[0] != 0 ? 0.5 + n[0] * 0.5 : u, z = n[2] != 0 ? 0.5 + n[2] * 0.5 : n[0] != 0 ? u : v;
+                double y = n[1] != 0 ? 0.5 + n[1] * 0.5 : v;
+                out.add(unit(s.x() + x - s.ex(), s.y() + y - s.ey(), s.z() + z - s.ez()));
+            }
+        }
+        return out;
+    }
+
+    /** How many of the faces after the first a view meets, in a row. */
+    private static int ahead(List<Sight> run, double[] to) {
+        int n = 0;
+        while (n + 1 < run.size() && onFace(run.get(n + 1), to[0], to[1], to[2], AHEAD_INSET)) n++;
+        return n;
+    }
+
+    private static double[] unit(double x, double y, double z) {
+        double len = Math.max(1e-9, Math.sqrt(x * x + y * y + z * z));
+        return new double[]{x / len, y / len, z / len};
+    }
+
     /** Where the player is and how they move. */
     public record Body(double x, double y, double z, double vx, double vy, double vz, double gravity, double halfWidth,
                        double height, double eye, double fallSoFar, boolean onGround, double groundDrag, double ax,
@@ -158,6 +248,9 @@ public final class BridgeMath {
 
     /** One block of a run: the cell it goes in, the block it is placed on, the face of that block, and the tick. */
     public record Step(int x, int y, int z, int sx, int sy, int sz, int face, int tick) {
+        Step at(int tick) {
+            return new Step(x, y, z, sx, sy, sz, face, tick);
+        }
     }
 
     /** A run of blocks to place, first one first, and the flight that ends on it. */
@@ -510,6 +603,113 @@ public final class BridgeMath {
     static Plan later(Plan p, Body b, World w, int firstTick, double reach, int maxTicks) {
         Plan q = retime(b, w, (x, y, z, face) -> firstTick, p.steps(), 0, reach, maxTicks);
         return q != null && score(q, b, w) <= score(p, b, w) + 1.0E-6 ? q : null;
+    }
+
+    /** The longest {@link #steady} lets a block after the first wait, in ticks. */
+    private static final int STEADY_WAIT = 4;
+    /** How many ways to wait {@link #steady} flies, best first, before it leaves the run as it is. */
+    private static final int STEADY_TRIES = 40;
+    /** A face seen under a smaller angle than this, in degrees, is a sliver: a small error of the aim misses it. */
+    private static final double SLIVER = 1.5;
+
+    /**
+     * The same run with its blocks after the first a few ticks later where that lets the camera stay still: clicked as
+     * soon as each comes into view, every face is seen steeper than the last and most as a sliver, so the pitch had to
+     * change for each block. A tick or two later the next face has often moved to where the view already points. The
+     * run itself when nothing is gained, or when it would make the catch any worse (as {@link #later}).
+     */
+    static Plan steady(Plan p, Body b, World w, double reach, int maxTicks) {
+        int n = p.steps().size(), wide = STEADY_WAIT + 1;
+        if (n < 2) return p;
+        // which of these views meet each block's face at each tick it could go in
+        List<double[]> views = new ArrayList<>();
+        for (Step s : p.steps()) {
+            for (int d = 0; d < wide; d++) views.addAll(views(sight(p, b, s, s.tick() + d), 6));
+        }
+        BitSet[][] meets = new BitSet[n][wide];
+        boolean[][] sliver = new boolean[n][wide];
+        for (int i = 0; i < n; i++) {
+            for (int d = 0; d < wide; d++) {
+                Sight sight = sight(p, b, p.steps().get(i), p.steps().get(i).tick() + d);
+                BitSet met = meets[i][d] = new BitSet(views.size());
+                for (int k = 0; k < views.size(); k++) {
+                    double[] v = views.get(k);
+                    if (onFace(sight, v[0], v[1], v[2], AHEAD_INSET)) met.set(k);
+                }
+                sliver[i][d] = seen(sight) < SLIVER;
+            }
+        }
+        List<int[]> waits = new ArrayList<>();
+        waits(p, b, meets, sliver, 1, new int[n], meets[0][0], 0, waits);
+        waits.sort(Comparator.comparingInt((int[] o) -> o[n]).thenComparingInt(o -> Arrays.stream(o, 0, n).sum()));
+        double worst = score(p, b, w) + STEADY_WAIT;
+        int spare = slack(p, b), tries = 0;
+        for (int[] wait : waits) {
+            List<Step> steps = new ArrayList<>();
+            for (int i = 0; i < n; i++) steps.add(p.steps().get(i).at(p.steps().get(i).tick() + wait[i]));
+            if (steps.equals(p.steps()) || tries >= STEADY_TRIES) return p;
+            if (slack(new Plan(steps, p.flight()), b) < spare) continue;
+            tries++;
+            Flight f = fly(b, w, steps, maxTicks);
+            if (!works(steps, f, b, w, reach, null)) continue;
+            Plan q = new Plan(List.copyOf(steps), f);
+            if (score(q, b, w) <= worst) return q;
+        }
+        return p;
+    }
+
+    /**
+     * Every way to let a run's blocks from {@code i} on wait, with how often the view has to move for it in the last
+     * place (a sliver counts as a move).
+     *
+     * @param kept the views that have met every face since the view last moved
+     */
+    private static void waits(Plan p, Body b, BitSet[][] meets, boolean[][] sliver, int i, int[] wait, BitSet kept,
+                              int moves, List<int[]> out) {
+        int n = p.steps().size();
+        if (i == n) {
+            int[] done = Arrays.copyOf(wait, n + 1);
+            done[n] = moves;
+            out.add(done);
+            return;
+        }
+        Step s = p.steps().get(i), before = p.steps().get(i - 1);
+        int soonest = before.tick() + wait[i - 1] + (before.face() == s.face() ? 1 : 2);
+        int touch = p.flight().touch() < 0 ? Integer.MAX_VALUE : p.flight().touch();
+        for (int d = Math.max(0, soonest - s.tick()); d < meets[i].length; d++) {
+            // a block should be down before the feet are: the last tick before that only for one seen as a sliver
+            if (d > 0 && s.tick() + d > touch - (d == 1 && sliver[i][0] ? 1 : 2)) break;
+            wait[i] = d;
+            BitSet both = (BitSet) kept.clone();
+            both.and(meets[i][d]);
+            boolean moved = both.isEmpty();
+            waits(p, b, meets, sliver, i + 1, wait, moved ? meets[i][d] : both,
+                    moves + (moved ? 1 : 0) + (sliver[i][d] ? 1 : 0), out);
+        }
+    }
+
+    /** A step's face as seen at a tick of the plan's flight. */
+    static Sight sight(Plan p, Body b, Step s, int tick) {
+        double[] at = p.flight().at(Math.max(1, tick));
+        return new Sight(at[0], at[1] + b.eye(), at[2], s.sx(), s.sy(), s.sz(), s.face());
+    }
+
+    /** The angle between the far and near edge of a face as seen from its sight's eye, in degrees, the smaller way. */
+    private static double seen(Sight s) {
+        double least = 180;
+        for (int axis = 0; axis < 3; axis++) {
+            if (FACES[s.face()][axis] != 0) continue;
+            double[] a = new double[3], c = new double[3], e = {s.ex(), s.ey(), s.ez()}, lo = {s.x(), s.y(), s.z()};
+            for (int i = 0; i < 3; i++) {
+                a[i] = c[i] = lo[i] + 0.5 + FACES[s.face()][i] * 0.5 - e[i];
+            }
+            a[axis] -= 0.5;
+            c[axis] += 0.5;
+            double[] u = unit(a[0], a[1], a[2]), v = unit(c[0], c[1], c[2]);
+            double cos = u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
+            least = Math.min(least, Math.toDegrees(Math.acos(Math.max(-1, Math.min(1, cos)))));
+        }
+        return least;
     }
 
     /**
@@ -916,10 +1116,15 @@ public final class BridgeMath {
             if (i + 1 < run.size()) sofar = memo.flight(b, w, steps, Math.min(maxTicks, STEP_TICKS), true);
         }
         Flight f = memo.flight(b, w, steps, maxTicks, false);
+        if (!holds(f, b, w, steps)) memo.edge = true;
+        return works(steps, f, b, w, reach, stats) ? new Plan(List.copyOf(steps), f) : null;
+    }
+
+    /** Whether a run with its ticks set can be placed that way and ends with the player on blocks. */
+    private static boolean works(List<Step> steps, Flight f, Body b, World w, double reach, Stats stats) {
         if (!holds(f, b, w, steps)) {
-            memo.edge = true;
             if (stats != null) stats.edge++;
-            return null;
+            return false;
         }
         for (int j = 0; j < steps.size(); j++) {
             Step s = steps.get(j);
@@ -927,7 +1132,7 @@ public final class BridgeMath {
             double[] feet = f.at(s.tick());
             if (s.tick() > 0 && overlaps(feet, b, s.x(), s.y(), s.z()) || inside(feet, b, s) || !reaches(feet, b, s, reach)) {
                 if (stats != null) stats.late++;
-                return null;
+                return false;
             }
         }
         // nothing placed may be run into from the side on the way (standing on a top is fine)
@@ -936,11 +1141,11 @@ public final class BridgeMath {
                 if (s.tick() > i) continue;
                 if (inside(f.path()[i], b, s) || inside(f.path()[i + 1], b, s)) {
                     if (stats != null) stats.sideways++;
-                    return null;
+                    return false;
                 }
             }
         }
-        return new Plan(List.copyOf(steps), f);
+        return true;
     }
 
     /**

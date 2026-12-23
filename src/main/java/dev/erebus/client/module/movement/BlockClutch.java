@@ -127,6 +127,10 @@ public final class BlockClutch extends Module {
      * long tail would only make the rest of the turn faster: this one goes evenly and slows down just before the face.
      */
     private static final float PACED_EASE = 60f;
+    /** The slowest a short turn to a run's next block goes, in degrees per second. */
+    private static final double SLOWEST = 20;
+    /** A turn of fewer degrees than this is a short one: from one block of a run to the next. */
+    private static final double SHORT_TURN = 10;
     /** Degrees off the aim that still count as there when a turn is paced: well inside the face's edges. */
     private static final double PACED_TOL = 3;
     /** A turn at this speed (degrees a second) or less is easy on the eye: no need to put a block off for a slower one. */
@@ -593,6 +597,17 @@ public final class BlockClutch extends Module {
                     act(p, slot, extra);
                     return;
                 }
+                // the last block of a run can be the one the slide ends on: it goes in even though the feet are down
+                if (slot >= 0 && catchPlan != null && nextStep < catchPlan.steps().size()
+                        && catchPlan.steps().get(nextStep).tick() - (age - planStart) <= left
+                        && !safe(BridgeMath.fly(body(p), world(p), java.util.List.of(), FLIGHT), body(p), world(p),
+                        false)) {
+                    int before = placed;
+                    BridgeMath.Step s = catchPlan.steps().get(nextStep);
+                    act(p, slot, catchPlan, s, age - planStart >= s.tick());
+                    if (placed > before) nextStep++;
+                    return;
+                }
             }
             why = "caught";
             finish(true, true);
@@ -774,7 +789,7 @@ public final class BlockClutch extends Module {
                         leap, ys);
             }
         }
-        plan = unhurried(p, plan, planned, world);
+        plan = BridgeMath.steady(unhurried(p, plan, planned, world), planned, world, p.blockInteractionRange(), FLIGHT);
         catchPlan = plan;
         nextStep = 0;
         stalled = 0;
@@ -856,6 +871,7 @@ public final class BlockClutch extends Module {
             if (again != null && BridgeMath.raised(again, takeOffY)) again = null;
         }
         if (again != null) {
+            again = BridgeMath.steady(again, planned, world, p.blockInteractionRange(), FLIGHT);
             catchPlan = again;
             nextStep = 0;
             stalled = 0;
@@ -1065,13 +1081,14 @@ public final class BlockClutch extends Module {
         BlockPos support = new BlockPos(s.sx(), s.sy(), s.sz());
         BlockPos cell = new BlockPos(s.x(), s.y(), s.z());
         Direction face = Direction.from3DDataValue(s.face());
-        aimAt(p, s, plan, support, face, late);
-        keepAim(late ? 1 : s.tick() - at(plan));
-        why = String.format(Locale.ROOT, "%d block%s", plan.steps().size(), plan.steps().size() == 1 ? "" : "s");
         // the click goes out before this tick's move (Minecraft.tick: handleKeybinds, then tickEntities), so it is
         // checked against the hitbox where it is now: the game refuses a block that would go into it
         boolean hit = Crosshair.hits(Crosshair.current(), support, face);
         boolean free = mc.level.getBlockState(cell).canBeReplaced() && !p.getBoundingBox().intersects(new AABB(cell));
+        // about to click: the aim is good as it is, and one made now would only be for a click a tick later
+        if (!hit || !free || mc.gameMode.isDestroying()) aimAt(p, s, plan, support, face, late);
+        keepAim(late ? 1 : s.tick() - at(plan));
+        why = String.format(Locale.ROOT, "%d block%s", plan.steps().size(), plan.steps().size() == 1 ? "" : "s");
         if (logging()) LOG.info("Block Clutch: act steps={} tick={} hit={} free={} placed={}", plan.steps().size(),
                 s.tick(), hit, free, placed);
         if (!hit || !free) return;
@@ -1115,8 +1132,8 @@ public final class BlockClutch extends Module {
     }
 
     /**
-     * Aims at the face the block goes on (the point of it nearest where the camera points, {@link
-     * BridgeMath#nearestOnFace}), from where the eye will be when the click can come: the next
+     * Aims at the face the block goes on, moving the view no more than the run needs ({@link
+     * BridgeMath#steadyView}), from where the eye will be when the click can come: the next
      * tick at the soonest, since the camera turns between ticks and the click is checked at the next one. Flying out
      * from the bridge, the view to the face gets flatter every tick; a view worked out from where the eye is now is a
      * tick late and passes under the bridge, and the edge of the face nearest the view is the first part it misses.
@@ -1129,14 +1146,25 @@ public final class BlockClutch extends Module {
         double[] feet = plan.flight().at(Math.max(1, s.tick()));
         Vec3 eye = late ? p.getEyePosition().add(p.getDeltaMovement())
                 : new Vec3(feet[0], feet[1] + p.getEyeHeight(), feet[2]);
-        // the nearest point of the face to where the camera points now, from that eye: the shortest turn onto it
-        Vec3 view = Vec3.directionFromRotation(p.getXRot(), p.getYRot());
-        double[] at = BridgeMath.nearestOnFace(eye.x, eye.y, eye.z, view.x, view.y, view.z, support.getX(),
-                support.getY(), support.getZ(), face.get3DDataValue(), BridgeMath.FACE_INSET);
-        Vec3 to = new Vec3(at[0], at[1], at[2]).subtract(eye);
-        double flat = Math.sqrt(to.x * to.x + to.z * to.z);
-        aimYaw = flat < 0.05 ? p.getYRot() : (float) Math.toDegrees(Math.atan2(-to.x, to.z));
-        aimPitch = (float) Mth.clamp(Math.toDegrees(-Math.atan2(to.y, flat)), -90, 90);
+        java.util.List<BridgeMath.Sight> run = new java.util.ArrayList<>();
+        run.add(new BridgeMath.Sight(eye.x, eye.y, eye.z, support.getX(), support.getY(), support.getZ(),
+                face.get3DDataValue()));
+        for (int i = Math.max(0, plan.steps().indexOf(s)) + 1; i < plan.steps().size(); i++) {
+            BridgeMath.Step next = plan.steps().get(i);
+            double[] at = plan.flight().at(Math.max(1, next.tick()));
+            run.add(new BridgeMath.Sight(at[0], at[1] + p.getEyeHeight(), at[2], next.sx(), next.sy(), next.sz(),
+                    next.face())); // where the eye is planned to be then
+        }
+        // from the aim there is, not from wherever the camera is on its way to it: a turn under way keeps its end
+        Vec3 view = turned ? Vec3.directionFromRotation(aimPitch, aimYaw)
+                : Vec3.directionFromRotation(p.getXRot(), p.getYRot());
+        double[] to = BridgeMath.steadyView(run, view.x, view.y, view.z, maxTurn(late ? 1 : s.tick() - at(plan)),
+                late);
+        double flat = Math.sqrt(to[0] * to[0] + to[2] * to[2]);
+        if (!turned || Math.abs(to[0] - view.x) + Math.abs(to[1] - view.y) + Math.abs(to[2] - view.z) > 1e-6) {
+            aimYaw = flat < 0.02 ? p.getYRot() : (float) Math.toDegrees(Math.atan2(-to[0], to[2]));
+            aimPitch = (float) Mth.clamp(Math.toDegrees(-Math.atan2(to[1], flat)), -90, 90);
+        }
         turned = true;
     }
 
@@ -1150,16 +1178,45 @@ public final class BlockClutch extends Module {
         if (!turned || mc.player == null) return;
         float yaw = mc.player.getYRot();
         double pace = pace(ticksLeft, topSpeed());
-        MouseSim.aim(yaw + Mth.wrapDegrees(aimYaw - yaw), aimPitch, new MouseSim.Profile((float) pace, turnSpeed.lowFloat(), PACED_EASE, 0.05f,
-                0f, 0f, 1e9f).promptly(), true);
-        MouseSim.retime((float) pace, turnSpeed.lowFloat()); // a turn whose aim stood still keeps its speeds otherwise
+        float slowest = (float) slowest(ticksLeft);
+        MouseSim.aim(yaw + Mth.wrapDegrees(aimYaw - yaw), aimPitch, new MouseSim.Profile((float) pace, slowest,
+                PACED_EASE, 0.05f, 0f, 0f, 1e9f).promptly(), true);
+        MouseSim.retime((float) pace, slowest); // a turn whose aim stood still keeps its speeds otherwise
+    }
+
+    /** How far the camera can turn in this many ticks at the top of Turn speed, with the same half tick kept back. */
+    private double maxTurn(int ticksLeft) {
+        double time = (Math.max(1, ticksLeft) - 0.5) / 20, low = 0, high = 180;
+        for (int i = 0; i < 12; i++) {
+            double mid = (low + high) / 2;
+            if (TurnPace.seconds(mid, PACED_TOL, PACED_EASE, turnSpeed.low(), turnSpeed.high()) <= time) low = mid;
+            else high = mid;
+        }
+        return low;
     }
 
     /** The top speed, up to {@code high}, that turns the camera to the aim in this many ticks. */
     private double pace(int ticksLeft, double high) {
-        double angle = Math.hypot(Mth.wrapDegrees(aimYaw - mc.player.getYRot()), aimPitch - mc.player.getXRot());
-        return TurnPace.topSpeed(angle, PACED_TOL, (Math.max(1, ticksLeft) - 0.5) / 20, PACED_EASE, turnSpeed.low(),
-                high);
+        return TurnPace.topSpeed(aimAngle(), PACED_TOL, turnTime(ticksLeft), PACED_EASE, slowest(ticksLeft), high);
+    }
+
+    /**
+     * The speed the turn slows down to: the bottom of Turn speed, or less for a short turn with time for it. At that
+     * speed the few degrees from one block of a run to the next were a jerk in a single tick, however long the next
+     * click was away.
+     */
+    private double slowest(int ticksLeft) {
+        return Math.min(turnSpeed.low(), Math.max(SLOWEST, aimAngle() / turnTime(ticksLeft) / 2));
+    }
+
+    /** The seconds a turn has until its click: half a tick is kept back, and one more of a short turn with time. */
+    private double turnTime(int ticksLeft) {
+        double back = ticksLeft > 2 && aimAngle() < SHORT_TURN ? 1.5 : 0.5;
+        return (Math.max(1, ticksLeft) - back) / 20;
+    }
+
+    private double aimAngle() {
+        return Math.hypot(Mth.wrapDegrees(aimYaw - mc.player.getYRot()), aimPitch - mc.player.getXRot());
     }
 
     /** Glides back to the view the catch turned away from; your own mouse moves that view along instead of ending it. */

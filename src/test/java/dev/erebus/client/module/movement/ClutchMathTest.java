@@ -292,4 +292,11 @@ class ClutchMathTest {
         assertNull(ClutchMath.clickTarget(0, 62, 0, 63, new double[]{NONE, 64.8}));
         assertNull(ClutchMath.clickTarget(0, 62, 0, 63, new double[]{63.125, 64.8}));
     }
+
+    @Test
+    void aPearlGoesFurtherAsideFromAFasterFall() {
+        assertEquals(80, ClutchMath.pearlPitch(0.5));
+        assertTrue(ClutchMath.pearlPitch(2.2) < 70);
+        assertEquals(60, ClutchMath.pearlPitch(3.9), "but it still has to land close by");
+    }
 }

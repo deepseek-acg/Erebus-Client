@@ -907,6 +907,60 @@ class BridgeMathTest {
         assertNull(BridgeMath.later(soon, b, w, landing, REACH, 200), "a block at the landing is too late");
     }
 
+    /** The times the aim moves over a run, each block aimed at as {@link BridgeMath#steadyView} does, and slivers. */
+    private static int aims(BridgeMath.Plan p, BridgeMath.Body b) {
+        List<BridgeMath.Sight> run = p.steps().stream().map(s -> BridgeMath.sight(p, b, s, s.tick())).toList();
+        double[] view = BridgeMath.steadyView(run, 0, -0.2, 0.98, 180, false);
+        int moves = 0;
+        for (int i = 1; i < run.size(); i++) {
+            double[] to = BridgeMath.steadyView(run.subList(i, run.size()), view[0], view[1], view[2], 180, false);
+            if (to[0] != view[0] || to[1] != view[1] || to[2] != view[2]) moves++;
+            assertTrue(BridgeMath.onFace(run.get(i), to[0], to[1], to[2], 0.01), "still on the block's face");
+            view = to;
+        }
+        return moves;
+    }
+
+    /** Blocks of a run wait a tick or two for the view instead of the view shifting for each, and catch as well. */
+    @Test
+    void aRunIsPlacedWithFewerMovesOfTheCamera() {
+        Blocks w = bridge();
+        int before = 0, after = 0;
+        for (double vz = 0.4; vz < 1.15; vz += 0.05) {
+            BridgeMath.Body b = hit(0, 0.36, vz);
+            BridgeMath.Plan p = BridgeMath.plan(b, w, (x, y, z, face) -> 3, 6, 1.5, REACH, 40, 200, true, 64);
+            if (p == null) continue;
+            BridgeMath.Plan q = BridgeMath.steady(p, b, w, REACH, 200);
+            before += aims(p, b);
+            after += aims(q, b);
+            assertEquals(p.steps().size(), q.steps().size());
+            assertTrue(BridgeMath.holds(q.flight(), b, w, q.steps()), "vz " + vz);
+            assertTrue(BridgeMath.slack(q, b) >= BridgeMath.slack(p, b), "vz " + vz);
+            int last = q.steps().get(q.steps().size() - 1).tick();
+            assertTrue(last == p.steps().get(p.steps().size() - 1).tick() || last <= q.flight().touch() - 1,
+                    "a block that waits still goes in before the landing, vz " + vz);
+            assertTrue(BridgeMath.margin(q.flight(), b, w, q.steps())
+                    >= BridgeMath.margin(p.flight(), b, w, p.steps()) - 1e-3, "vz " + vz);
+        }
+        assertTrue(after * 5 <= before * 4, "moves " + before + " -> " + after);
+    }
+
+    /** A view that is on the face already is left alone, and one that is not goes where the next faces are met too. */
+    @Test
+    void theViewStaysOnAFaceItAlreadyMeets() {
+        BridgeMath.Sight near = new BridgeMath.Sight(0.5, 65.62, 2.6, 0, 63, 1, 3);
+        double len = Math.hypot(2.2, 0.6);
+        double[] view = {0, -2.2 / len, -0.6 / len};
+        double[] same = BridgeMath.steadyView(List.of(near), view[0], view[1], view[2], 180, false);
+        assertTrue(same[0] == view[0] && same[1] == view[1] && same[2] == view[2]);
+        double[] overdue = BridgeMath.steadyView(List.of(near), 0, -0.2, -0.98, 180, true);
+        assertTrue(BridgeMath.onFace(near, overdue[0], overdue[1], overdue[2], 0.39), "well inside when it is late");
+        BridgeMath.Sight next = new BridgeMath.Sight(0.5, 65.62, 3.7, 0, 63, 2, 3);
+        double[] both = BridgeMath.steadyView(List.of(near, next), 0, 0, 1, 180, false);
+        assertTrue(BridgeMath.onFace(near, both[0], both[1], both[2], 0.05));
+        assertTrue(BridgeMath.onFace(next, both[0], both[1], both[2], 0.05));
+    }
+
     /** A far knock that needs five blocks is timed against the blocks before each step, not the empty flight. */
     @Test
     void farKnockWithLiftIsCaughtWithFiveBlocks() {

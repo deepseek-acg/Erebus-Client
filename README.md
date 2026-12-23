@@ -2780,12 +2780,16 @@ take some off). If the fall is worth saving, it picks a resource and the tick to
   hand over another player, or, with Auto Mace on, a mace in your hand or hotbar and a fall that brings someone into
   its reach and aim (a smash already earned that lands this tick counts too). The smash resets your fall, and turning
   the camera down would throw the dive away. If the chance goes (they move off, the hit misses) the clutch still comes
-  while there is time for one. **Leave attacks** (on) holds off while you keep going for a hit: a mace or a spear
-  aimed at someone within 10 blocks, your attack key held on them, or any attack click, yours or a module's, with
-  someone under the crosshair (that one holds 15 ticks). A swing that hits nothing is a miss, and the fall is the
-  clutch's from that tick, so a missed dive still gets saved; a mace or spear aimed with no click holds it for 20 ticks.
-  If you keep attacking to the ground, the fall is yours. It also waits while **Block Clutch** is catching you at a
-  bridge's height, and plans the fall as usual if that can't.
+  while there is time for one. **Leave attacks** (on) holds off while you keep going for a hit: a mace or a spear aimed
+  at someone within 10 blocks (further on a fast fall with it in your hand), your attack key held on them, or any
+  attack click, yours or a module's, with someone under the crosshair (that one holds 15 ticks). A swing that hits
+  nothing is a miss, and the fall is the clutch's from that tick, so a missed dive still gets saved; a mace or spear
+  aimed with no click holds it for 20 ticks. If you keep attacking to the ground, the fall is yours. With a mace or a
+  spear in your hotbar and an opponent below that you could still steer onto, a save also waits until the last moment
+  that works, wherever you look and whatever you hold: after a smash, a Wind Burst bounce or a pearl catch you're about
+  to dive again. The turn for a bucket then starts about 9 ticks before the click, and a pearl goes about 15 ticks
+  before you land. It also waits while **Block Clutch** is catching you at a bridge's height, and plans the fall as
+  usual if that can't.
 - **Resources, in this order.** **Water bucket** (not where water boils away, like the Nether), **Powder snow**,
   **Slime block** (not while you hold sneak, which takes the bounce away) and **Hay and honey** (80% off, only when that
   brings the fall under the line). Each goes down by clicking the top of the block you'll land on, which has to be
@@ -2810,17 +2814,19 @@ take some off). If the fall is worth saving, it picks a resource and the tick to
 - **Ender pearl** (on). When no tick will do, a pearl thrown up to 2 seconds before you land gets to the ground first
   and teleports you there, for 5 damage (2.5 hearts, less with Feather Falling) and a few blocks to the side. It's only
   spent when the fall would cost more and at least **Pearl at** (5 hearts), or the fall would kill you and the pearl
-  wouldn't. It goes 10 degrees off straight down on purpose: when the network bunches your movement up, the server can
-  move you below a pearl in the tick it's thrown, and one coming down your own column then lands on you and teleports
-  you in mid-air. The forecast follows the slanted throw to where it lands, and tries the other three directions if the
-  one you face lands somewhere worse.
+  wouldn't. It goes 10 degrees off straight down on purpose, and up to 30 the faster you fall: when the network bunches
+  your movement up, the server can move you below a pearl right after it's thrown, and one coming down your own column
+  then lands on you and teleports you in mid-air. The forecast follows the slanted throw to where it lands, and tries
+  the other three directions if the one you face lands somewhere worse.
 - **Falls the client doesn't know about.** A mace smash resets your fall on the server, and a wind charge's blast caps
   the next landing's fall at the height it hit you, for 40 ticks on the ground and through any landing that costs
-  nothing. Neither tells the client, so the module reads both from the packets (the smash's 0.01 upward motion, the
-  blast's sound and push) and doesn't clutch a wind charge launch that won't hurt. An ender pearl landing does the
-  opposite: the server resets your fall and ends any wind charge's cap when it teleports you, and the client hears
-  only the teleport. The module tells a pearl's teleport by your own pearl still being next to where you land, and
-  counts the fall afresh from there, so a wind charge jump into a pearl catch gets its clutch.
+  nothing. A smash caps it at the height of the hit too, but Wind Burst's bounce ends that cap, so the fall after it
+  counts in full. None of this tells the client, so the module reads it from the packets (the smash's 0.01 upward
+  motion, also when you've swapped off the mace by then, and the blast's sound, size and push) and doesn't clutch a
+  wind charge launch that won't hurt. An ender pearl landing does the opposite: the server resets your fall and ends
+  any wind charge's cap when it teleports you, and the client hears only the teleport. The module tells a pearl's
+  teleport by your own pearl still being next to where you land, and counts the fall afresh from there, so a wind
+  charge jump into a pearl catch gets its clutch.
 - **The camera.** The view turns down to the spot by simulated mouse movement (**Turn speed**), starting about 12 ticks
   before the click (2 seconds for a pearl), and turns back afterwards (**Look back**); the slot goes back too (**Swap
   back**). A held use key is let go of first, since the game throws clicks away while you eat or block.
@@ -3020,14 +3026,16 @@ it under where you're flying, before you're below it.
   cell can't get one there (the game refuses a block that would go into you); the bridge guard covers its slide.
 - **The click.** The camera turns only as fast as it has to: the turn is spread over the ticks left until the block has
   to go in, and the first block waits up to 3 ticks for that when the catch is just as good. A catch with no time to
-  spare still gets a quick flick, up to your **Turn speed**. It aims at the point of the face nearest where you
-  already look (kept 0.2 inside its edges), from where your eye will be on the next tick: flying out, the view to the
-  face gets flatter every tick, and one worked out from where you are now passes under the bridge. The plan times each
-  block by how long that turn really takes at your **Turn speed**. The use click goes when the crosshair is on that
-  face, once a tick, and right after it the camera heads for the next block's face, so a run can go down a block a tick
-  when it has to. The block's slot is picked with its number key on the
-  tick of the click only, so a tick with no click queues no slot press for another module to meet. Bridge blocks that
-  open or react to a click (chests, crafting tables, note blocks, respawn anchors) aren't placed on.
+  spare still gets a quick flick, up to your **Turn speed**. It leaves your view alone while it already meets the face,
+  and otherwise takes one that meets as many of the next blocks' faces as it can, so your pitch isn't nudged for every
+  block. A later block can wait up to 4 ticks when that saves a turn, and a small correction glides over the time there
+  is. The aim is worked out from where your eye will be on the next tick: flying out, the view to the face gets flatter
+  every tick, and one worked out from where you are now passes under the bridge. The plan times each block by how long
+  that turn really takes at your **Turn speed**. The use click goes when the crosshair is on that face, once a tick,
+  and right after it the camera heads for the next block's face, so a run can go down a block a tick when it has to.
+  The block's slot is picked with its number key on the tick of the click only, so a tick with no click queues no slot
+  press for another module to meet. Bridge blocks that open or react to a click (chests, crafting tables, note blocks,
+  respawn anchors) aren't placed on.
 - **The blocks.** A full solid block from your hotbar: the one in hand first, then the biggest stack. Not sand, gravel
   or concrete powder (they fall), slime or ice (you'd bounce or slide off), magma or TNT.
 - **Your keys.** **Let go of movement** (on) lets go of the movement keys while it places, so you fly the way it
