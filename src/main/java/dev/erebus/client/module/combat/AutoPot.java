@@ -3,6 +3,7 @@ package dev.erebus.client.module.combat;
 import dev.erebus.client.LegacyMode;
 import dev.erebus.client.input.Crosshair;
 import dev.erebus.client.input.CursorLock;
+import dev.erebus.client.input.HotbarUse;
 import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
 import dev.erebus.client.input.Jitter;
@@ -13,6 +14,7 @@ import dev.erebus.client.mixin.ContainerScreenAccess;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
 import dev.erebus.client.module.combat.legacy.LegacyCombat;
+import dev.erebus.client.module.combat.pot.BorrowedSlot;
 import dev.erebus.client.module.combat.pot.PotMath;
 import dev.erebus.client.module.movement.AntiVoid;
 import dev.erebus.client.module.movement.BlockClutch;
@@ -37,6 +39,7 @@ import net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownSplas
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.BowItem;
 import net.minecraft.world.item.CrossbowItem;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.alchemy.PotionContents;
@@ -80,7 +83,9 @@ import java.util.concurrent.ThreadLocalRandom;
  * <p>Everything is real input, the way you would do it by hand: the camera is turned down by simulated mouse movement,
  * the potion's hotbar slot picked with its number key, each potion thrown with a use click, and then the slot and the
  * view go back to where they were. A potion that isn't in the hotbar is brought there from the inventory first: the
- * inventory key, the cursor moved over the potion, the hotbar key for a free slot, the inventory key again. Every
+ * inventory key, the cursor moved over the potion, the hotbar key for a free slot, the inventory key again. With no
+ * slot
+ * free, it borrows the one whose item you use least (never a weapon) and puts that item back afterwards. Every
  * pause is a Gaussian draw inside a range you set, the camera's aim gets Gaussian noise, and each decision to act can
  * be left to a chance roll.
  *
@@ -140,6 +145,7 @@ public final class AutoPot extends Module {
     private final BoolSetting sneakOverBlocks;
     private final ModeSetting refill;
     private final NumberSetting refillSlot;
+    private final BoolSetting borrow;
     private final BoolSetting safeOpen;
     private final NumberSetting safeRange;
     private final RangeSetting openPause;
@@ -307,8 +313,11 @@ public final class AutoPot extends Module {
         refill = add(new ModeSetting("Refill", "When needed: take a potion from your inventory when you need it. Keep "
                 + "stocked: keep your hotbar full. Off: only use what's in your hotbar.", "When needed",
                 "When needed", "Keep stocked", "Off"));
-        refillSlot = add(new NumberSetting("Refill slot", "Hotbar slot (1-9) to restock into. 0 uses only empty slots.",
+        refillSlot = add(new NumberSetting("Refill slot", "Hotbar slot (1-9) to restock into. 0 uses your empty slots.",
                 0, 0, 9, 1)
+                .visibleWhen(() -> !refill.is("Off")));
+        borrow = add(new BoolSetting("Borrow a slot", "If your hotbar is full, swap out the item you use the least for "
+                + "a potion, then put it back afterwards. Never swaps out a weapon.", true)
                 .visibleWhen(() -> !refill.is("Off")));
         safeOpen = add(new BoolSetting("Safe refill", "Only open the inventory when no other player is near and you were not "
                 + "hit recently.", true).visibleWhen(() -> !refill.is("Off")));
@@ -372,13 +381,16 @@ public final class AutoPot extends Module {
         if (mc.player == null || mc.level == null || mc.gameMode == null) {
             if (phase != Phase.IDLE) finish(false);
             pending = false;
+            lentSlot = -1;
             return;
         }
         hands.poll();
+        if (lentSlot >= 0 && !openedByUs && mc.screen instanceof AbstractContainerScreen<?>) lentTouched = true;
         if (mc.player.isDeadOrDying()) {
             if (phase != Phase.IDLE) finish(false);
             pending = false;
             deferred = false;
+            lentSlot = -1; // what you carried is on the ground
             return;
         }
         if (phase != Phase.IDLE && InputLock.lost(this)) { // another module took the hands: it handles slot and view now
@@ -430,6 +442,18 @@ public final class AutoPot extends Module {
 
     // ---- deciding
 
+    /** The full slot this go borrows, or -1. */
+    private int borrowed = -1;
+    /** The slot whose item is in the inventory for now, or -1; where that item is, and what it is. */
+    private int lentSlot = -1;
+    private int lentInv;
+    private Item lentItem;
+    /** You opened a container since: what is in the slot now may be your own choice. */
+    private boolean lentTouched;
+    private int lentTries;
+    /** This go only puts the borrowed slot's item back. */
+    private boolean givingBack;
+
     /** How long the hands stay the player's after they pick a slot of their own mid-go (ms). */
     private static final long PICK_PAUSE = 1000;
     /** How far below the feet a thrown potion still finds ground near enough to splash you (blocks). */
@@ -455,7 +479,9 @@ public final class AutoPot extends Module {
             return;
         }
         long now = System.currentTimeMillis();
-        if (mc.screen != null || now < cooldownUntil || now < recheckAt) return;
+        if (mc.screen != null) return;
+        if (lentSlot >= 0 && giveBackItem(now)) return;
+        if (now < cooldownUntil || now < recheckAt) return;
         boolean healNeed = healNeeded();
         List<Kind> due = dueBuffs(0);
         boolean wantStock = !healNeed && due.isEmpty() && refill.is("Keep stocked") && !stockMoves().isEmpty();
@@ -560,6 +586,7 @@ public final class AutoPot extends Module {
         }
         // what has to come from the inventory: more of a kind than the hotbar holds
         List<Integer> targets = freeHotbarSlots();
+        borrowed = -1;
         java.util.Set<Integer> takenInv = new java.util.HashSet<>();
         java.util.Map<Kind, Integer> wanted = new java.util.LinkedHashMap<>();
         for (Kind k : queue) wanted.merge(k, 1, Integer::sum);
@@ -577,6 +604,10 @@ public final class AutoPot extends Module {
                 takenInv.add(inv);
                 // no room now: it's brought in mid-go, into the slot an earlier throw empties (see switchSlot)
                 if (!targets.isEmpty()) moves.add(new int[]{inv, targets.remove(0)});
+                // a full hotbar without this kind: one slot is borrowed, and any more come in through it mid-go
+                else if (borrowed < 0 && count(k, 0, 9) == 0 && (borrowed = borrowSlot()) >= 0) {
+                    moves.add(new int[]{inv, borrowed});
+                }
             }
         }
         for (Kind k : dropped) queue.remove(k);
@@ -588,9 +619,7 @@ public final class AutoPot extends Module {
             recheckAt = System.currentTimeMillis() + 1000;
             return;
         }
-        originalSlot = InputSim.selectedSlot();
-        ourSlot = -1;
-        pickOwed = false;
+        noteSlots();
         turned = false;
         thrownThisGo = 0;
         midGoRefills = 0;
@@ -604,6 +633,13 @@ public final class AutoPot extends Module {
         holdBackUse();
         if (!moves.isEmpty()) openInventory();
         else beginSwitch();
+    }
+
+    /** The slot to come back to after this go; none picked by us yet. */
+    private void noteSlots() {
+        originalSlot = InputSim.selectedSlot();
+        ourSlot = -1;
+        pickOwed = false;
     }
 
     /**
@@ -759,6 +795,66 @@ public final class AutoPot extends Module {
         return out;
     }
 
+    /**
+     * The full hotbar slot a potion may take the place of for a moment, or -1: the one whose item you use least
+     * ({@link HotbarUse}), never a weapon and never a potion this module throws. Only one is out at a time.
+     */
+    private int borrowSlot() {
+        if (!borrow.get() || lentSlot >= 0) return -1;
+        List<BorrowedSlot.Offer> offers = new ArrayList<>();
+        for (int i = 0; i < 9; i++) {
+            ItemStack s = mc.player.getInventory().getItem(i);
+            if (s.isEmpty() || weapon(s) || kindOf(s) != null) continue;
+            // a spare totem is never held, so it always looks unused, and low health is when you want it: it goes last
+            double use = s.is(Items.TOTEM_OF_UNDYING) ? Double.MAX_VALUE : HotbarUse.of(s);
+            offers.add(new BorrowedSlot.Offer(i, use, i == InputSim.selectedSlot(), lifeline(s)));
+        }
+        return BorrowedSlot.pick(offers);
+    }
+
+    private static boolean weapon(ItemStack s) {
+        return Targets.weapon(s) || s.getItem() instanceof BowItem || s.getItem() instanceof CrossbowItem;
+    }
+
+    private static boolean lifeline(ItemStack s) {
+        return s.is(Items.GOLDEN_APPLE) || s.is(Items.ENCHANTED_GOLDEN_APPLE)
+                || s.is(Items.ENDER_PEARL);
+    }
+
+    /** How long after the last throw a borrowed slot's item goes back (ms): any second heal is decided by then. */
+    private static final long GIVE_BACK_AFTER = 700;
+    /** Tries at putting a borrowed slot's item back before it's left in the inventory. */
+    private static final int GIVE_BACK_TRIES = 5;
+
+    /**
+     * Puts the item a potion took the place of back into its slot, once nothing is left to throw and the inventory is
+     * safe to open. Returns whether it started. Forgets it when the item isn't where it was put any more, or when
+     * you've filled the slot yourself.
+     */
+    private boolean giveBackItem(long now) {
+        ItemStack there = mc.player.getInventory().getItem(lentSlot);
+        boolean yours = lentTouched && !there.isEmpty() && kindOf(there) == null;
+        if (there.is(lentItem) || yours || !mc.player.getInventory().getItem(lentInv).is(lentItem)
+                || lentTries >= GIVE_BACK_TRIES) {
+            lentSlot = -1;
+            return false;
+        }
+        if (now - lastThrowAt < GIVE_BACK_AFTER || healNeeded() || !dueBuffs(0).isEmpty() || !safeToOpen()
+                || mc.player.isUsingItem() || PlayerActs.work() != null || !InputLock.tryClaim(this)) return false;
+        if (clickQueued()) {
+            InputLock.release(this);
+            return false;
+        }
+        lentTries++;
+        queue.clear();
+        moves.clear();
+        moves.add(new int[]{lentInv, lentSlot});
+        givingBack = true;
+        noteSlots();
+        openInventory();
+        return true;
+    }
+
     // ---- the inventory: bring potions into the hotbar
 
     /** The player's slot input goes back to them; a number key they pressed meanwhile is where to switch back to. */
@@ -841,7 +937,7 @@ public final class AutoPot extends Module {
         ItemStack there = hovered == null ? ItemStack.EMPTY : hovered.getItem();
         // still the slot picked, still a splash potion we throw: items can move while the inventory is open
         if (hovered == null || hovered.container != mc.player.getInventory() || hovered.getContainerSlot() != move[0]
-                || kindOf(there) == null) {
+                || !(givingBack ? there.is(lentItem) : kindOf(there) != null)) {
             if (++pressTries > 3) {
                 phase = Phase.CLOSING;
                 wait = 1;
@@ -851,9 +947,11 @@ public final class AutoPot extends Module {
             if (at != null) InputSim.moveCursorGui(at[0], at[1]);
             return;
         }
-        // the target must still be free (or the set Refill slot), or the press would swap in something else
+        // the target must still be free (or the set Refill slot, or the borrowed one), or the press would swap in
+        // something else
         ItemStack target = mc.player.getInventory().getItem(move[1]);
-        if (!target.isEmpty() && move[1] != refillSlot.intValue() - 1) {
+        boolean lending = !target.isEmpty() && move[1] == borrowed && !weapon(target);
+        if (!target.isEmpty() && move[1] != refillSlot.intValue() - 1 && !lending && !givingBack) {
             phase = Phase.CLOSING;
             wait = 1;
             return;
@@ -863,6 +961,14 @@ public final class AutoPot extends Module {
             why = "hotbar keys unbound";
             finish(true); // no key, no move: don't keep the inventory open for one that can never press
             return;
+        }
+        if (lending) { // the press puts it where the potion was: that is where it comes back from
+            lentSlot = move[1];
+            lentInv = move[0];
+            lentItem = target.getItem();
+            lentTouched = false;
+            lentTries = 0;
+            borrowed = -1;
         }
         ourSlot = move[1];
         CursorLock.release(this);
@@ -928,8 +1034,9 @@ public final class AutoPot extends Module {
             // last throw emptied, say), then carry on from there with the camera still down
             int inv = refill.is("Off") ? -1 : bestSlot(k, 9, 36, java.util.Set.of());
             List<Integer> free = freeHotbarSlots();
-            if (inv >= 0 && !free.isEmpty() && midGoRefills++ < 4 && safeToOpen()) {
-                moves.add(new int[]{inv, free.get(0)});
+            int into = inv < 0 ? -1 : !free.isEmpty() ? free.get(0) : (borrowed = borrowSlot());
+            if (into >= 0 && midGoRefills++ < 4 && safeToOpen()) {
+                moves.add(new int[]{inv, into});
                 openInventory();
                 return;
             }
@@ -1089,6 +1196,8 @@ public final class AutoPot extends Module {
         originalSlot = -1;
         ourSlot = -1;
         pickOwed = false;
+        borrowed = -1;
+        givingBack = false;
         interruptUse = false;
         thrownThisGo = 0;
         phase = Phase.IDLE;

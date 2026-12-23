@@ -76,40 +76,112 @@ class PearlCatchMathTest {
         assertTrue(unknown.chance() <= known.chance() + 1e-9, unknown.chance() + " against " + known.chance());
     }
 
-    @Test
-    void aRunningPearlLeansForwardSoTheChargeCanStillGoStraightUp() {
-        // sprinting along +z (yaw 0) at 0.28 a tick: the pearl's drag leaves it behind the straight-up charge
-        float lean = PearlCatchMath.leadPitch(80, 0, 0, 0.28, true, 0, 3, AIR);
-        assertTrue(lean > -90f && lean < -90f + PearlCatchMath.MAX_LEAD, "a small forward lean: " + lean);
-        PearlCatchMath.Pearl leaned = thrown(0, lean, 0, 0, 0.28, true, 80, 3);
-        PearlCatchMath.Pearl upright = thrown(0, -90, 0, 0, 0.28, true, 80, 3);
-        PearlCatchMath.Plan withLean = PearlCatchMath.check(leaned, 0, 80, 0.84, 0, 0, 0.28, true, 0, -90, AIR);
-        PearlCatchMath.Plan without = PearlCatchMath.check(upright, 0, 80, 0.84, 0, 0, 0.28, true, 0, -90, AIR);
-        assertNotNull(withLean);
-        assertTrue(without == null || withLean.offset() < without.offset(),
-                "the pearl enters nearer the charge's middle");
-        assertTrue(withLean.chance() >= PearlCatchMath.SURE, "chance " + withLean.chance());
-        // standing still or backing off keeps the straight throw
-        assertEquals(-90f, PearlCatchMath.leadPitch(80, 0, 0, 0, true, 0, 3, AIR), 1e-6);
-        assertEquals(-90f, PearlCatchMath.leadPitch(80, 0, 0, -0.2, true, 0, 3, AIR), 1e-6);
+    private static final SelfMotion.Collide GROUND = (x, y, z, dx, dy, dz) ->
+            new double[]{dx, y + dy < 0 ? -y : dy, dz};
+    private static final SelfMotion.Input HANDS_OFF = new SelfMotion.Input(0, 0, 1, 0f, 0.1, 0.02, 0.6, false, false,
+            0.42, 0.08);
+    private static final SelfMotion.Input SPRINT = new SelfMotion.Input(1, 0, 1, 0f, 0.13, 0.026, 0.6, false, true,
+            0.42, 0.08);
+
+    /** The thrower now and on the next {@code ticks} ticks, eyes 1.62 above the feet. */
+    private static PearlCatchMath.Thrower[] ahead(SelfMotion.State s, SelfMotion.Input in, int ticks) {
+        PearlCatchMath.Thrower[] out = new PearlCatchMath.Thrower[ticks + 1];
+        for (int k = 0; k <= ticks; k++) {
+            SelfMotion.State at = SelfMotion.after(s, in, GROUND, k);
+            out[k] = new PearlCatchMath.Thrower(at.x(), at.y() + 1.62, at.z(), at.mx(), at.my(), at.mz(),
+                    at.onGround());
+        }
+        return out;
+    }
+
+    /** {@code ticks} ticks after a push off the ground. */
+    private static SelfMotion.State pushed(double vx, double vy, double vz, int ticks) {
+        return SelfMotion.after(new SelfMotion.State(0, 0, 0, vx, vy, vz, false, 0, 0, 0), HANDS_OFF, GROUND, ticks);
+    }
+
+    private static SelfMotion.State running() {
+        return SelfMotion.after(new SelfMotion.State(0, 0, 0, 0, -0.0784, 0, true, 0, 0, 0), SPRINT, GROUND, 60);
+    }
+
+    private static PearlCatchMath.Throw plan(PearlCatchMath.Thrower[] self, int delay) {
+        return PearlCatchMath.planThrow(self, 0f, delay, PearlCatchMath.wanted(delay), true, AIR);
     }
 
     @Test
-    void aStopOnThePearlTakesTheLeanBack() {
-        // sprinting at 0.28 when the pearl goes out, then letting go: the pearl keeps the run and the charge doesn't,
-        // so no straight-up charge catches it and the charge will have to be aimed. Constant movement still leans the
-        // pearl forward, which only carries it further from where the stop leaves you
-        SelfMotion.Input sprint = new SelfMotion.Input(1, 0, 1, 0f, 0.13, 0.026, 0.6, false, true, 0.42, 0.08);
-        SelfMotion.Collide floor = (x, y, z, dx, dy, dz) -> new double[]{dx, y + dy < 0 ? -y : dy, dz};
-        SelfMotion.State running = SelfMotion.after(new SelfMotion.State(0, 0, 0, 0, -0.0784, 0, true, 0, 0, 0),
-                sprint, floor, 60);
-        SelfMotion.State then = SelfMotion.after(running, sprint.released(), floor, 3);
-        double mz = running.mz();
-        float kept = PearlCatchMath.leadPitch(80, 0, 0, mz, true, 0, 3, AIR);
-        float stopped = PearlCatchMath.leadPitch(80, 0, 0, mz, true, 0, 3, then.x() - running.x(), 80,
-                then.z() - running.z(), then.mx(), then.my(), then.mz(), true, AIR);
-        assertTrue(kept > -90f, "a run leans the pearl: " + kept);
-        assertEquals(-90f, stopped, 1e-6, "a stop doesn't");
+    void aStillThrowKeepsTheDelayAskedFor() {
+        SelfMotion.State still = new SelfMotion.State(0, 0, 0, 0, -0.0784, 0, true, 0, 0, 0);
+        for (int delay : new int[]{2, 3, 5}) { // five is a gamble even standing still, and the player asked for it
+            PearlCatchMath.Throw t = plan(ahead(still, HANDS_OFF, delay), delay);
+            assertEquals(delay, t.delay());
+            assertEquals(-90f, t.pitch(), 1e-6);
+        }
+    }
+
+    @Test
+    void aRunLeansThePearlForwardWithoutATurn() {
+        PearlCatchMath.Throw t = plan(ahead(running(), SPRINT, 3), 3);
+        assertEquals(3, t.delay());
+        assertEquals(0f, t.yaw(), 1e-6);
+        assertTrue(t.pitch() > -90f && t.pitch() < -88f, "a small forward lean: " + t.pitch());
+        assertTrue(t.chance() >= PearlCatchMath.SURE, "chance " + t.chance());
+    }
+
+    @Test
+    void aStopTakesTheForwardLeanBack() {
+        // letting go as the pearl goes out: it keeps the run and the charge doesn't, so a forward lean only carries it
+        // further away
+        PearlCatchMath.Throw t = PearlCatchMath.planThrow(ahead(running(), SPRINT.released(), 3), 0f, 3,
+                PearlCatchMath.wanted(3), false, AIR);
+        assertTrue(t == null || t.pitch() == -90f, "no forward lean: " + t);
+    }
+
+    @Test
+    void aChargeGoesOutSoonerInAJump() {
+        // near the top of a jump a charge three ticks behind the pearl catches seven or eight times in ten, one two
+        // ticks behind is all but certain
+        for (int k = 4; k <= 8; k++) {
+            PearlCatchMath.Thrower[] self = ahead(pushed(0, 0.42, 0, k), HANDS_OFF, 4);
+            PearlCatchMath.Throw t = plan(self, 4);
+            assertEquals(PearlCatchMath.FIRST_CHARGE, t.delay(), "tick " + k);
+            assertTrue(t.chance() >= PearlCatchMath.SURE, "tick " + k + ": " + t.chance());
+        }
+    }
+
+    @Test
+    void aKnockLeansThePearlTheWayItCarriesYou() {
+        for (int k = 1; k <= 12; k++) {
+            PearlCatchMath.Thrower[] self = ahead(pushed(1, 0.5, 0, k), HANDS_OFF, 3);
+            PearlCatchMath.Throw t = plan(self, 3);
+            assertNotNull(t);
+            assertTrue(t.chance() >= PearlCatchMath.SURE, "tick " + k + ": " + t.chance());
+            // straight up, it would leave the slowing thrower behind
+            PearlCatchMath.Plan up = PearlCatchMath.score(self[0], self[2], 2, 0f, -90f, AIR);
+            assertTrue(up == null || up.chance() < PearlCatchMath.FAIR, "tick " + k);
+        }
+    }
+
+    @Test
+    void theRunIsNotTurnedForAThrow() {
+        PearlCatchMath.Thrower[] self = ahead(pushed(1, 0.5, 0, 5), HANDS_OFF, 3);
+        PearlCatchMath.Throw t = PearlCatchMath.planThrow(self, 0f, 3, PearlCatchMath.SURE, false, AIR);
+        assertTrue(t == null || t.yaw() == 0f);
+    }
+
+    @Test
+    void theViewInHandIsThrownOnItsOwnBestDelay() {
+        PearlCatchMath.Thrower[] self = ahead(pushed(0, 0.42, 0, 6), HANDS_OFF, 4);
+        PearlCatchMath.Throw t = PearlCatchMath.throwNow(self, 0f, -90f, 4, PearlCatchMath.SURE, AIR);
+        assertEquals(PearlCatchMath.FIRST_CHARGE, t.delay());
+        assertNull(PearlCatchMath.throwNow(self, 0f, -40f, 4, PearlCatchMath.SURE, AIR),
+                "a flat throw catches nothing");
+    }
+
+    @Test
+    void aLateChargeSettlesForLess() {
+        assertEquals(PearlCatchMath.MIN_CHANCE, PearlCatchMath.floor(-1), 1e-9);
+        assertEquals(PearlCatchMath.MIN_CHANCE, PearlCatchMath.floor(1), 1e-9);
+        assertEquals(PearlCatchMath.FAIR, PearlCatchMath.floor(3), 1e-9);
+        assertEquals(PearlCatchMath.LAST_CHANCE, PearlCatchMath.floor(9), 1e-9);
     }
 
     @Test
@@ -250,20 +322,21 @@ class PearlCatchMathTest {
         PearlCatchMath.Plan same = PearlCatchMath.check(p, 0, 80, 0, 0, 0, 0, false, best.yaw(), best.pitch(), AIR);
         assertNotNull(same);
         assertEquals(best.chance(), same.chance(), 1e-9);
-        assertTrue(PearlCatchMath.goodEnough(same, best));
+        assertTrue(PearlCatchMath.goodEnough(same.chance(), best.chance(), PearlCatchMath.MIN_CHANCE));
         // a view well off the line is held back
         PearlCatchMath.Plan off = PearlCatchMath.check(p, 0, 80, 0, 0, 0, 0, false,
                 best.yaw() + 25f, best.pitch() + 12f, AIR);
-        assertFalse(PearlCatchMath.goodEnough(off, best));
-        assertFalse(PearlCatchMath.goodEnough(null, best));
+        assertTrue(off == null || !PearlCatchMath.goodEnough(off.chance(), best.chance(), PearlCatchMath.MIN_CHANCE));
     }
 
     @Test
     void aCoinFlipIsNotThrown() {
         PearlCatchMath.Plan thin = new PearlCatchMath.Plan(0, -90, 10, 0, 0, 0, 0.65, 0);
-        assertFalse(PearlCatchMath.goodEnough(thin, thin), "a 0.65 catch is below the floor");
+        assertFalse(PearlCatchMath.goodEnough(thin.chance(), thin.chance(), PearlCatchMath.MIN_CHANCE),
+                "a 0.65 catch is below the floor");
         PearlCatchMath.Plan ok = new PearlCatchMath.Plan(0, -90, 10, 0, 0, 0, 0.71, 0);
-        assertTrue(PearlCatchMath.goodEnough(ok, thin), "just above the floor is thrown");
+        assertTrue(PearlCatchMath.goodEnough(ok.chance(), thin.chance(), PearlCatchMath.MIN_CHANCE),
+                "just above the floor is thrown");
     }
 
     @Test

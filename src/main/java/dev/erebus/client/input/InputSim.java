@@ -51,6 +51,7 @@ public final class InputSim {
     public static void beginTick() {
         simulatedAttacks = 0;
         notePlayerSlot();
+        HotbarUse.tick();
         int back = SLOT_RETURN.due(mc().screen != null, mc().player == null ? -1 : selectedSlot());
         if (back >= 0) selectSlot(back);
     }

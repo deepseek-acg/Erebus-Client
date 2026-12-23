@@ -43,7 +43,9 @@ import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.HashMap;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
 
 /**
@@ -61,13 +63,20 @@ import java.util.concurrent.ThreadLocalRandom;
  * <p><b>When it turns.</b> Only when a smash is coming: you are on the way down, a mace is ready, and your fall, worked
  * out tick by tick down to where your feet land, brings them into reach with more than the smash's fall banked. It
  * starts just early enough for a turn of that size at the turn's pace, and then follows them while the hit is still
- * coming. Never while rising (a jump, a wind charge, a Wind Burst bounce), and never for a hop that can't smash.
+ * coming. A fast fall can start it from past Aim range. Never while rising (a jump, a wind charge, a Wind Burst
+ * bounce), and never for a hop that can't smash.
  * Without the turn, a crosshair already on them still gets the click.
  *
  * <p><b>Carried passes.</b> Moving sideways fast in the air (a Lunge, a wind charge's push), the time in reach is two or
  * three ticks, and a Lunge goes out looking level with them well below the crosshair. Then anyone the fall and the
  * momentum will carry you into reach of counts as a target even outside the aim cone, the turn starts as soon as the pass
  * is projected, and it skips the smooth start.
+ *
+ * <p><b>Crossovers.</b> A fall that carries you over someone leaves them behind you, half a turn away. So the turn is
+ * sized for where they will be from where you hit, not for where they are now, and goes there directly instead of
+ * following them under your feet and round ({@link MaceAim}). Someone you were facing stays a target while you pass
+ * over them, though that takes them out of the aim cone. The keys you hold push you on in the air, so they are part of
+ * the projection.
  *
  * <p><b>Who.</b> Whoever your crosshair is on comes first. Otherwise it is who you have been looking at over the last
  * second ({@link LookIntent}), helped by distance and by whether your fall can actually reach them, and it only leaves
@@ -247,6 +256,20 @@ public final class AutoMace extends Module implements Debuggable {
     private boolean committed;
     /** Where the player has been looking lately, per candidate, so the pick follows who they track. */
     private final LookIntent looks = new LookIntent();
+    /** When each candidate was last inside the aim cone, and the view they were in it with (see {@link #passed}). */
+    private final Map<Integer, Faced> faced = new HashMap<>();
+    /** The hit this fall is projected to make on the target, worked out with {@link #aimNeeded}, or null. */
+    private DiveMath.Hit ahead;
+
+    private record Faced(int tick, MaceAim.View view) {
+    }
+
+    /** How long after leaving the aim cone someone still counts as flown past: a fall from any height you see. */
+    private static final int PASSED_TICKS = 40;
+    /** How far your own mouse may have moved the view since, in degrees, before it means you looked away. */
+    private static final double PASSED_TURN = 45;
+    /** The furthest a turn starts from in a fast fall, past Aim range: the setting's own top. */
+    private static final double FAST_RANGE = 24;
     /** The ground under the feet, worked out once a tick: the gate, the scan, the dive and the re-glide all ask for it. */
     private double floorY;
     private int floorTick = -1;
@@ -515,6 +538,7 @@ public final class AutoMace extends Module implements Debuggable {
         pickTick = -1;
         committed = false;
         looks.clear();
+        faced.clear();
         floorTick = -1;
         glideWanted = false;
         glideAfter = null;
@@ -545,6 +569,7 @@ public final class AutoMace extends Module implements Debuggable {
 
     private void tickBody(boolean dropped) {
         holdingDrop = dropped;
+        ahead = null; // this tick's own, when the aim asks for it
         if (mc.player == null || mc.level == null) {
             releaseAim();
             reset();
@@ -1378,6 +1403,7 @@ public final class AutoMace extends Module implements Debuggable {
      */
     private boolean aimNeeded(LivingEntity t) {
         Player p = mc.player;
+        ahead = null;
         if (rising()) {
             committed = false;
             return blocked("rising"); // the rise is yours: a jump, a wind charge or a Wind Burst bounce
@@ -1394,21 +1420,32 @@ public final class AutoMace extends Module implements Debuggable {
             committed = true; // the smash is on right now, on the same rules the click uses
             return true;
         }
-        double fall = Math.max(MaceMath.MIN_FALL, minFall.get());
-        int window = MaceTiming.aimWindow(angleTo(t), turnPace(), reactionTicks());
+        ahead = contact(t, COMMITTED_TICKS);
+        int window = MaceTiming.aimWindow(ahead == null ? angleTo(t) : travelTo(t, ahead), turnPace(), reactionTicks());
         // carried across them, the angle grows every tick and the time in reach is a couple of ticks: start turning as
         // soon as the pass is projected, not at the last moment a still target would allow
         if (carried()) window = Math.max(window, CARRIED_TICKS);
         // a stun slam needs the crosshair on them a tick before the smash would (the axe goes first): start sooner
         if (AutoStunSlam.handles(t)) window += STUN_SLAM_LEAD;
-        DiveMath.Hit hit = contact(t, committed ? Math.max(COMMITTED_TICKS, window) : window);
-        if (hit == null) {
+        if (ahead == null || !committed && ahead.ticks() > window) {
             String reason = committed ? "lost them" : "no smash coming";
             committed = false;
             return blocked(reason);
         }
         committed = true;
         return true;
+    }
+
+    /** How far the mouse has to go for the crosshair to be on them when this hit is due, in degrees. */
+    private double travelTo(LivingEntity target, DiveMath.Hit hit) {
+        Vec3 point = MaceAim.point(hit.box(), MaceAim.heightFor(hit.box(), hit.eye()), null);
+        MaceAim.View view = MaceAim.facing(hit.box(), hit.eye(), point, mc.player.getYRot(), reach(), drift(target));
+        return MaceAim.travel(mc.player.getYRot(), mc.player.getXRot(), view);
+    }
+
+    /** How you move past them each tick. */
+    private static Vec3 drift(LivingEntity t) {
+        return mc.player.getDeltaMovement().subtract(velocity(t));
     }
 
     /** No turn for them: the camera goes back, and a click still goes out if the crosshair is already on them. */
@@ -1419,7 +1456,8 @@ public final class AutoMace extends Module implements Debuggable {
 
     /**
      * When this fall would bring them into reach with a smash's fall banked, within {@code maxTicks}, or null: the
-     * player's own fall from here (gravity and drag), their movement carried on (none upward while they stand on the
+     * player's own fall from here (gravity, drag and the movement keys you hold), their movement carried on (none
+     * upward while they stand on the
      * ground: a jump comes back down; in the air their own fall, down to the ground under them), down to where the feet
      * land, with a little slack on the reach.
      */
@@ -1428,7 +1466,15 @@ public final class AutoMace extends Module implements Debuggable {
         if (t.onGround()) tv = new Vec3(tv.x, 0, tv.z);
         return DiveMath.solve(mc.player.getEyePosition(1f), mc.player.getDeltaMovement(), serverFall,
                 t.getBoundingBox(), tv, reach() + CONTACT_SLACK, Math.max(MaceMath.MIN_FALL + 0.01, minFall.get()),
-                ground() + mc.player.getEyeHeight(), maxTicks, 0, null, targetFloor(t));
+                ground() + mc.player.getEyeHeight(), maxTicks, 0, null, targetFloor(t), keyPush());
+    }
+
+    /** What your movement keys add to your speed each tick of the fall. */
+    private static Vec3 keyPush() {
+        var o = mc.options;
+        return DiveMath.airPush((o.keyUp.isDown() ? 1 : 0) - (o.keyDown.isDown() ? 1 : 0),
+                (o.keyLeft.isDown() ? 1 : 0) - (o.keyRight.isDown() ? 1 : 0), mc.player.getYRot(),
+                mc.player.isSprinting());
     }
 
     /**
@@ -1468,14 +1514,19 @@ public final class AutoMace extends Module implements Debuggable {
     private void watchLooks() {
         if (!aim.get() && !elytra.get()) return;
         int tick = mc.player.tickCount;
-        double scan = Math.max(aimRange.get(), elytra.get() ? elytraRange.get() : 0);
+        double scan = Math.max(Math.max(aimRange.get(), FAST_RANGE), elytra.get() ? elytraRange.get() : 0);
         Iterable<? extends Entity> pool = mobs.get() ? mc.level.entitiesForRendering() : mc.level.players();
         for (Entity e : pool) {
             if (!(e instanceof LivingEntity le) || le == mc.player || !allowed(le)) continue;
             if (mc.player.distanceTo(le) > scan) continue;
-            looks.see(le.getId(), angleTo(le), tick);
+            double angle = angleTo(le);
+            looks.see(le.getId(), angle, tick);
+            if (angle <= aimFov.get() / 2) {
+                faced.put(le.getId(), new Faced(tick, new MaceAim.View(mc.player.getYRot(), mc.player.getXRot())));
+            }
         }
         looks.forget(tick);
+        faced.values().removeIf(f -> tick - f.tick() > PASSED_TICKS || f.tick() > tick);
     }
 
     /** Whether the player is on the way up: a jump, a Lunge, or the Wind Burst bounce after a smash. */
@@ -1543,6 +1594,7 @@ public final class AutoMace extends Module implements Debuggable {
         boolean carried = !diving && carried();
         boolean held = target != null && pickable(target, scan, under)
                 && (angleTo(target) <= aimFov.get() / 2 + 10
+                || (committed || passed(target)) && contact(target, COMMITTED_TICKS) != null
                 || carried && contact(target, COMMITTED_TICKS) != null
                 || below(target) && (contact(target, COMMITTED_TICKS) != null || bankedNow(target)));
         LivingEntity best = null;
@@ -1560,8 +1612,9 @@ public final class AutoMace extends Module implements Debuggable {
                 // you through: a Lunge goes out looking level, with them well below the crosshair, and the fall plus the
                 // momentum bringing them into reach is the clearest sign of who the smash is for. So does someone
                 // close under your eyes: the cone is measured from a forward look, where a target below is past its
-                // edge, yet the fall dropping you onto them is exactly what a mace is for
-                if (angle > aimFov.get() / 2 && !(carried && reachable) && !(below(le) && (reachable || bankedNow(le)))) continue;
+                // edge, yet the fall dropping you onto them is exactly what a mace is for. And so does someone you were
+                // looking at and have flown over: they are behind you now because you crossed to their other side
+                if (angle > aimFov.get() / 2 && !(reachable && (carried || below(le) || passed(le)))) continue;
                 if (!pickable(le, scan, under)) continue; // the kinds of target, the range, the filters and the line of sight
             }
             double score = LookIntent.score(angle, looks.recent(le.getId(), angle), mc.player.distanceTo(le), reachable);
@@ -1618,9 +1671,31 @@ public final class AutoMace extends Module implements Debuggable {
         return !TriggerBot.filtered(le);
     }
 
+    /**
+     * Whether a smash on them is so close that a turn has to start now, however far below they still are: from high up
+     * the fall covers the last eight blocks in four or five ticks, less than turning round takes.
+     */
+    private boolean turnDue(LivingEntity le) {
+        if (!aim.get() || !mayAim() || rising() || mc.player.isFallFlying() || mc.player.distanceTo(le) > FAST_RANGE) {
+            return false;
+        }
+        DiveMath.Hit hit = contact(le, MaceTiming.MAX_WINDOW);
+        return hit != null && hit.ticks() <= MaceTiming.aimWindow(travelTo(le, hit), turnPace(), 0);
+    }
+
+    /**
+     * Whether you were looking at them a moment ago and have flown past them since: they were inside the aim cone, and
+     * your own view has hardly moved from where it was then. Someone you turned away from yourself doesn't count.
+     */
+    private boolean passed(LivingEntity le) {
+        Faced f = faced.get(le.getId());
+        return f != null && mc.player.tickCount - f.tick() <= PASSED_TICKS
+                && (turning || MaceAim.travel(mc.player.getYRot(), mc.player.getXRot(), f.view()) <= PASSED_TURN);
+    }
+
     /** Whether they may be picked from here: a target, within {@code scan}, in sight or under the crosshair. */
     private boolean pickable(LivingEntity le, double scan, LivingEntity under) {
-        return allowed(le) && mc.player.distanceTo(le) <= scan && (le == under || Targets.visible(le));
+        return allowed(le) && (mc.player.distanceTo(le) <= scan || turnDue(le)) && (le == under || Targets.visible(le));
     }
 
     /** The game's own crosshair pick on a living target, or null. */
@@ -1725,7 +1800,16 @@ public final class AutoMace extends Module implements Debuggable {
     private boolean steer(LivingEntity t, double lead) {
         // carried across them, there is no time for the smooth start: the pass is over in a few ticks. Nor for a stun
         // slam, whose axe needs the crosshair on them a tick before the smash would
-        return steer(t, lead, nextEye(), nextBox(t), carried() || AutoStunSlam.handles(t));
+        boolean urgent = carried() || AutoStunSlam.handles(t);
+        if (ahead != null && ahead.ticks() > 1) {
+            // flying over them, maybe to their other side: looking at them means a half turn once you are past.
+            // Turn to where they will be when the hit is due instead, so the half turn is done by then
+            urgent |= travelTo(t, ahead) / turnPace() > ahead.ticks() - 1;
+            if (MaceAim.crosses(mc.player.getEyePosition(1f), t.getBoundingBox(), ahead.eye(), ahead.box())) {
+                return steer(t, 0, ahead.eye(), ahead.box(), urgent);
+            }
+        }
+        return steer(t, lead, nextEye(), nextBox(t), urgent);
     }
 
     /**
@@ -1772,20 +1856,8 @@ public final class AutoMace extends Module implements Debuggable {
         // from above that is the head, where a torso aim can be past the pick reach. Prediction keeps it closer to the
         // next box, and MaceAim keeps it off both boxes' edges.
         Vec3 point = MaceAim.aimPoint(t.getBoundingBox(), box, eye, velocity(t), lead, reach());
-        MaceAim.View view = MaceAim.view(eye, point);
-        if (eye.y > box.maxY && eye.x > box.minX + 0.05 && eye.x < box.maxX - 0.05
-                && eye.z > box.minZ + 0.05 && eye.z < box.maxZ - 0.05) {
-            // right over them: straight down is on them whatever the yaw, where any lead inside the box would be a point
-            // behind the eye and swing the camera round to face it
-            view = new MaceAim.View(mc.player.getYRot(), 89.9f);
-        } else if (MaceAim.hits(box, eye,
-                eye.add(Vec3.directionFromRotation(view.pitch(), mc.player.getYRot()).scale(reach() + 1)))) {
-            // when the yaw already there finds them at the new pitch, only the pitch moves. Above all close over
-            // them: there the yaw to their middle flips round with every fraction of a block, and following it would
-            // spin the camera while the yaw it has would do
-            view = new MaceAim.View(mc.player.getYRot(), view.pitch());
-        }
-        double off = Math.hypot(Mth.wrapDegrees(view.yaw() - mc.player.getYRot()), view.pitch() - mc.player.getXRot());
+        MaceAim.View view = MaceAim.facing(box, eye, point, mc.player.getYRot(), reach(), drift(t));
+        double off = MaceAim.travel(mc.player.getYRot(), mc.player.getXRot(), view);
         if (!haveAim) aimTicks = 0;
         if (!haveAim || off > 0.75) { // the last fraction of a degree is left alone, so the turn can settle
             lastYaw = view.yaw();

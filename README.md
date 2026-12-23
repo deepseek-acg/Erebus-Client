@@ -513,7 +513,7 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 | Auto Hit Crystal | Combat | Hits your opponent after you pearl to them, then follows up with a hit crystal. Works even with Crystal Aura off. |
 | Auto P-Crit | Combat | Lands a crit on your way down after an opponent knocks you into the air. You still have to aim. |
 | Auto Mace | Combat | Smashes your target with a mace at the end of a fall. Handles the aim, the mace swap and elytra dives for you. |
-| Auto Stun Slam | Combat | Breaks your opponent's shield with an axe and smashes them with a mace in the same tick while you fall. You aim, it handles the swaps and clicks. |
+| Auto Stun Slam | Combat | Breaks your opponent's shield with an axe and smashes them with a mace right after while you fall. You aim, it handles the swaps and clicks. |
 | Attribute Swap | Combat | While you hold the key, your next hit uses another item from your hotbar and then swaps back. Dash with a Lunge spear, get through armor with a Breach mace, or pick any slot. |
 | Spear Swap | Combat | Gives you extra reach by using a spear from your hotbar for hits your weapon can't reach. You keep your weapon's damage and enchantments. |
 | Wind Jump | Combat | Jumps right before your wind charge goes off, which launches you much higher. Throw it at your feet while you're on the ground. |
@@ -1127,7 +1127,8 @@ catches the charge in mid-air and you are teleported to where the pearl was. Pre
 - **The proven line.** The pearl is thrown straight up, the same way Nyx does its pearl-up. It falls and slows, the
   wind charge has no gravity and keeps its speed, and both leave on almost one vertical line, so the rising charge runs
   into the pearl from below. No moving target has to be aimed at.
-- **Charge delay.** Three ticks after the pearl by default, which catches about 17 blocks up. The game only counts the
+- **Charge delay.** Three ticks after the pearl by default, which catches about 17 blocks up. When your movement would
+  make a catch on that tick unsure, the charge goes out a tick or more sooner, down to two ticks after the pearl. The game only counts the
   pearl moving into the charge from outside, once a tick: a slow pearl moves less in a tick than the charge gains on
   it, so the charge can pass it between two ticks and miss on a dead-straight line, and the throws' random spread
   decides it near that edge. A later charge catches higher (about 20 blocks at 5, Nyx's timing) but meets a slower
@@ -1135,13 +1136,22 @@ catches the charge in mid-air and you are teleported to where the pearl was. Pre
   over that spread; when the next tick is much surer, the charge waits for it. Both throws are real use clicks.
 - **Your movement.** Both throws pick up your movement, but the pearl's drag slows it while you keep going. Running
   forward, the pearl is thrown leaning a degree or so along your view to make up for that, so the charge can still go
-  straight up with the camera where it is. While you move, the camera is never turned when the straight line or a
+  straight up with the camera where it is. Knocked away, you slow down faster than the pearl does, so it leans whichever
+  way makes up for that, unless you are running on the ground, where a turn would turn your run. In the air the charge
+  also picks up your rise or fall: near the top of a jump a charge three ticks behind the pearl misses about one time
+  in four and one four ticks behind always does, while one two ticks behind is all but certain, so that is when it goes
+  out. When no throw has a likely catch right now (the first tick of a sprint jump, a long fall), the pearl waits for
+  up to two seconds until one has. While you move, the camera is never turned when the straight line or a
   small forward lean of the charge has a fair chance, because a turned view turns your run too. Only when a stop, a
   jump or a fall has taken the pearl off the line does it point the charge at the pearl's future point with one
   direct turn. Every plan is replayed tick for tick, and no charge is thrown when nothing catches. Where you will be
   when the charge goes out is worked out from your speed and the keys you hold, the way the game will move you, so a
   sprint still picking up, letting go of the keys, a jump or a landing in the middle of the throw is planned for.
-  Flying, gliding, swimming, climbing and riding keep your current movement instead.
+  Flying, gliding, swimming, climbing and riding keep your current movement instead. In singleplayer, 19 of 19 throws
+  while jumping, sprint jumping or being knocked away caught; before this, 11 of 17 did.
+- **Never late.** The pearl slows every tick and catches get rarer, so if you are pushed after the throw, the charge
+  goes out on the best tick left soon after, and 15 ticks past its delay the module gives your hands back instead of
+  throwing it at a pearl it can hardly catch.
 - **Ping.** The pearl is planned where the server will have it when the charge arrives, a round trip ahead of the one
   your client shows. The camera is turned for the tick the charge will go out on rather than the one in hand, since
   the click carries the view the camera has when its tick starts. A turn too big to finish by then is skipped while
@@ -2052,11 +2062,15 @@ splash potions are ever used: drinkable and lingering ones are left alone.
 - **Refill.** A potion that's due but not in the hotbar is brought in from the inventory first: your
   inventory key, the cursor eased onto the potion, the hotbar key for a free slot, the inventory key
   again, with the cursor held while it works. Your number keys and clicks are kept off the inventory meanwhile (they'd
-  act on the slot under the cursor); a number key you pressed is the slot it goes back to afterwards. If the hotbar is full it waits until a throw empties a
-  slot and brings the next one in then, with the camera still down. **Keep stocked** also does this
+  act on the slot under the cursor); a number key you pressed is the slot it goes back to afterwards. Once a throw has emptied a slot, the next one
+  comes in through it, with the camera still down. **Borrow a slot** (on): with a full hotbar, the potion takes the
+  place of the item you use least, and that item goes back to its slot once nothing is left to throw and the inventory
+  is safe to open. How much you use an item is counted while you play (how often it's in your hand, and for how long).
+  A weapon is never swapped out (sword, axe, mace, spear, trident, bow or crossbow), a totem only when nothing else is
+  left, and with nothing counted yet golden apples and pearls are kept too. **Keep stocked** also does this
   while nothing is due, so one potion of each kind you use is always ready. **Refill slot** names a
-  hotbar slot potions always go into (whatever is there moves to the potion's place); 0 uses only
-  empty slots. **Safe refill** (on) only opens the inventory when no other player is within **Safe
+  hotbar slot potions always go into (whatever is there moves to the potion's place); 0 uses
+  the empty ones. **Safe refill** (on) only opens the inventory when no other player is within **Safe
   distance** (20 blocks) and you were not hit in the last three seconds; in a fight it throws only the
   potions already in the hotbar. A heal the hotbar can do always goes out before any screen opens, and
   if danger arrives while the screen is open it closes it at once.
@@ -2251,7 +2265,7 @@ rotation.
   is in your hotbar (or in hand, with Auto switch off), and your fall, worked out tick by tick down to where your feet
   will land, brings the target into reach with more than 1.5 blocks fallen. It starts just early enough for the size
   of the turn at the turn's pace (between 3 and 12 ticks before the hit), then follows them while the hit is still
-  coming. It never turns while you rise (a jump, a wind charge, a Wind Burst bounce), and never for a hop or a short
+  coming. In a fast fall that can be before they are within Aim range. It never turns while you rise (a jump, a wind charge, a Wind Burst bounce), and never for a hop or a short
   drop that can't smash. Without the turn, a crosshair that is already on them still gets the click. In a test, an
   ordinary jump beside someone and a 6-block Jump Boost rise left the camera alone (both used to swing it onto them),
   and a 10-block fall turned only in the last few ticks and smashed.
@@ -2261,6 +2275,11 @@ rotation.
   on this tick, helped a little by distance and by whether your fall can actually reach them. It only leaves the
   current target for someone clearly better, so it doesn't flick between two people standing together. **Range** still
   decides whether the hit can land.
+- **Crossing over them.** When your fall carries you over someone to their other side, they end up behind you, and the
+  hit needs a half turn. The turn is sized and aimed for where they will be when the hit is due, not for where they
+  are now, so it starts early enough and goes round the right way; someone you were facing stays the target as you pass
+  over them. The movement keys you hold count in the projection. In singleplayer, against a mob that stands still or
+  walks, 92 of 93 crossings hit; before this, 15 of 20 did.
 - **The turn.** **Fast aim** (on) skips **Reaction** (160 ms) in the air and turns at least at 900 °/s, so the click
   is not lost to the hand-like turn; off, **Turn speed** (30–540 °/s by default, easing from the high end to the low)
   and Reaction are used exactly as set. When the yaw you already have finds their hitbox at the new pitch, only the
@@ -2629,10 +2648,10 @@ game.
 The stun slam: falling onto a player who holds a shield up towards you, an axe hit disables the shield (whatever the
 axe's charge) and a mace smash right after lands in full. The blocked axe hit still opens the server's hurt window with
 nothing taken, so the mace isn't cut down by it, and the smash bonus doesn't shrink with the low charge after the axe.
-With an axe and a mace in your hotbar, it picks the axe with its number key and clicks attack twice; the moment the axe
-hit has gone out it turns the scroll wheel to the mace, so the second click of the same tick is the mace hit. The game
-sends the item you hold before each attack, so the server gets the axe hit, the mace, and the mace hit together and
-handles them in one of its ticks. Then it swaps back. You (or Auto Mace, which leaves the hit to it) keep the crosshair on
+With an axe and a mace in your hotbar, it picks the axe with its number key and clicks attack. In a same-tick slam it
+clicks twice, and the moment the axe hit has gone out it turns the scroll wheel to the mace, so the second click is the
+mace hit. The game sends the item you hold before each attack, so the server gets the axe hit, the mace, and the mace
+hit together and handles them in one of its ticks. Otherwise the mace follows a tick or more later (**Mace gap**). Then it swaps back. You (or Auto Mace, which leaves the hit to it) keep the crosshair on
 them; it never turns the camera.
 
 - **Only when it fits.** Each tick it flies your fall on through the blocks, and the axe only goes out when you will
@@ -2648,7 +2667,7 @@ them; it never turns the camera.
   fall that reaches them has one: the last tick before you land is enough, however fast you're falling. Until 0.9.30
   the mace went a tick after the axe, which needs two ticks in reach. Falling a block and a half or more a tick, you
   pass through the 3-block reach in one, so from about 20 blocks up the slam rarely fit and only the axe went out.
-- **Fast dives with a gap.** With **Mace gap** above 0, **Spear reach** (on) picks with a spear from your hotbar, the
+- **Fast dives with a gap.** With a **Mace gap** range that starts above 0, **Spear reach** (on) picks with a spear from your hotbar, the
   way [Spear Swap](#spear-swap) does, for a hit the plain reach doesn't make yet, so the axe goes out from up to 5.5 blocks and the mace still fits a tick later. The
   plain reach is tried first and the spear only for a fall too fast for it. Turn it off on a server that refuses hits
   from past the reach of the item they're made with. **Axe alone** (on): when there's still no room, the axe goes out
@@ -2660,8 +2679,13 @@ them; it never turns the camera.
   the axe may go out. It runs while you fall towards them, so the hit still waits for reach.
 - **Hit timing.** **Early** (default) hits as soon as the slam fits. **Late** waits for the last tick that still leaves
   room for the mace, so the smash has the most fall behind it.
-- **Mace gap** (default 0: the same tick; 1 to 4 picks the mace by its number key that many ticks after the axe, for a
-  server that objects to two hits in one tick) and **Min fall** (default 2 blocks; the game needs more than 1.5 for a
+- **Mace gap** (default 0–1 ticks) is picked at random from the range for each slam, so they aren't all alike: at 0 both
+  hits go out in the same tick, and at 1 to 4 the mace is picked by its number key that many ticks after the axe. A
+  wider range makes same-tick slams rarer (0–1 about half of them, 0–3 about a quarter), 0–0 makes every slam a
+  same-tick one, and a range from 1 up never does one, for a server that objects to two hits in one tick. Grim's
+  experimental PacketOrderE check, for one, logged 4 of 4 same-tick slams in a test and none of 12 with a gap; all 16 landed. When the fall
+  is too fast for the gap picked, the slam uses the largest one in the range that still fits instead of being lost. A
+  gap you had set above 0 is kept as it was; a saved 0, the old default, becomes 0–1. **Min fall** (default 2 blocks; the game needs more than 1.5 for a
   smash at all). The mace does the same damage either way: its smash bonus isn't cut by the charge the axe used up,
   and a tick later the charge has barely come back. Mace gap replaces Mace delay, so a saved Mace delay of 1 is not
   carried over.

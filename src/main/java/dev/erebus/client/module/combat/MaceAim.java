@@ -185,6 +185,51 @@ public final class MaceAim {
         return new View(yaw, pitch);
     }
 
+    /**
+     * The view that puts {@code point} on the box under the crosshair with no more turn of the yaw than it takes.
+     * Straight over them, straight down is on them whatever the yaw. And when the yaw already there finds them at the
+     * new pitch, only the pitch moves: close over them the yaw to their middle flips round with every fraction of a
+     * block, and following it would spin the camera while the yaw it has would do.
+     *
+     * @param drift how you move past them each tick, or null: straight over them but still drifting, the yaw goes to
+     * the
+     *              side they are about to be on, so a hit a tick or two later is on them as well
+     */
+    public static View facing(AABB box, Vec3 eye, Vec3 point, float yaw, double reach, Vec3 drift) {
+        if (eye.y > box.maxY && eye.x > box.minX + 0.05 && eye.x < box.maxX - 0.05
+                && eye.z > box.minZ + 0.05 && eye.z < box.maxZ - 0.05) {
+            boolean drifting = drift != null && Math.hypot(drift.x, drift.z) > DRIFTING;
+            return new View(drifting ? (float) Math.toDegrees(Math.atan2(drift.x, -drift.z)) : yaw, 89.9f);
+        }
+        View view = view(eye, point);
+        Vec3 along = eye.add(Vec3.directionFromRotation(view.pitch(), yaw).scale(reach + 1));
+        return hits(box, eye, along) ? new View(yaw, view.pitch()) : view;
+    }
+
+    /**
+     * How far the mouse has to go from one view to the other, in degrees. Not the angle between the two directions:
+     * looking steeply down at someone who is now just behind you, that angle is small, but the only way there is to
+     * turn the yaw all the way round.
+     */
+    public static double travel(float yaw, float pitch, View to) {
+        return Math.hypot(Mth.wrapDegrees(to.yaw() - yaw), to.pitch() - pitch);
+    }
+
+    /** Sideways speed past them, in blocks a tick, from which you won't stay over them. */
+    private static final double DRIFTING = 0.05;
+    /** Flat distance from their middle that still counts as over them: any drift left decides the side. */
+    private static final double OVER = 0.6;
+
+    /**
+     * Whether you end up over them or on their other side: the flat direction to them from the eye at the hit is more
+     * than a quarter turn away from the direction to them now, or there is hardly any left.
+     */
+    public static boolean crosses(Vec3 eye, AABB box, Vec3 eyeThen, AABB boxThen) {
+        double nx = (box.minX + box.maxX) / 2 - eye.x, nz = (box.minZ + box.maxZ) / 2 - eye.z;
+        double tx = (boxThen.minX + boxThen.maxX) / 2 - eyeThen.x, tz = (boxThen.minZ + boxThen.maxZ) / 2 - eyeThen.z;
+        return nx * tx + nz * tz < 0 || Math.hypot(tx, tz) < OVER;
+    }
+
     /** Whether the ray from the eye through {@code point} meets the box (an eye inside it counts). */
     public static boolean hits(AABB box, Vec3 eye, Vec3 point) {
         if (box.contains(eye)) return true;
