@@ -185,7 +185,7 @@ public final class BridgeMath {
         int most = ahead(run, best);
         double least = 0;
         if (late || most == run.size() - 1) return best;
-        for (double[] to : views(first, 12)) {
+        for (double[] to : views(first, 12, FACE_INSET)) {
             double cos = Math.max(-1, Math.min(1, to[0] * dx + to[1] * dy + to[2] * dz));
             double turn = Math.toDegrees(Math.acos(cos));
             int count = ahead(run, to);
@@ -197,20 +197,67 @@ public final class BridgeMath {
         return best;
     }
 
-    /** Directions from a sight's eye all over its face, {@link #FACE_INSET} in from its edges. */
-    private static List<double[]> views(Sight s, int cells) {
+    /** Directions from a sight's eye all over its face, {@code inset} in from its edges. */
+    private static List<double[]> views(Sight s, int cells, double inset) {
         int[] n = FACES[s.face()];
         List<double[]> out = new ArrayList<>();
         for (int i = 0; i <= cells; i++) {
             for (int j = 0; j <= cells; j++) {
-                double u = FACE_INSET + (1 - 2 * FACE_INSET) * i / cells;
-                double v = FACE_INSET + (1 - 2 * FACE_INSET) * j / cells;
+                double u = inset + (1 - 2 * inset) * i / cells;
+                double v = inset + (1 - 2 * inset) * j / cells;
                 double x = n[0] != 0 ? 0.5 + n[0] * 0.5 : u, z = n[2] != 0 ? 0.5 + n[2] * 0.5 : n[0] != 0 ? u : v;
                 double y = n[1] != 0 ? 0.5 + n[1] * 0.5 : v;
                 out.add(unit(s.x() + x - s.ex(), s.y() + y - s.ey(), s.z() + z - s.ez()));
             }
         }
         return out;
+    }
+
+    /**
+     * {@link #steadyView} while you go on over the edge of your own accord: the view keeps to {@code backYaw}, straight
+     * back along the way you go, and only its pitch follows the blocks, as when bridging by hand. Looking nearly
+     * straight down, the nearest view that meets a face can be half a turn of yaw away though it is only a few degrees
+     * off, and the screen spins by all of it; and with the yaw off that line the movement keys, 45 degrees apart, no
+     * longer push the way you go, so you drift sideways and the view has to follow. The yaw leaves the line only for
+     * a face it can't meet from there, by as little as does.
+     */
+    static double[] bridgingView(List<Sight> run, double dx, double dy, double dz, double maxTurn, boolean late,
+                                 double backYaw) {
+        Sight first = run.get(0);
+        if (onFace(first, dx, dy, dz, late ? FACE_INSET : KEEP_INSET)) return new double[]{dx, dy, dz};
+        double inset = late ? LATE_INSET : FACE_INSET;
+        double pitch = Math.toDegrees(-Math.asin(Math.max(-1, Math.min(1, dy))));
+        double[] best = null;
+        int most = -1;
+        double least = 0;
+        List<double[]> views = views(first, 12, inset);
+        for (double down = 30; down < 90; down += 0.5) {
+            double[] to = direction(backYaw, down);
+            if (onFace(first, to[0], to[1], to[2], inset)) views.add(to);
+        }
+        for (double[] to : views) {
+            if (angle(dx, dy, dz, to) > maxTurn) continue;
+            double yaw = Math.toDegrees(Math.atan2(-to[0], to[2]));
+            double cost = Math.hypot(Math.IEEEremainder(yaw - backYaw, 360), Math.toDegrees(-Math.asin(to[1])) - pitch);
+            int count = late ? 0 : ahead(run, to); // overdue, only the face itself matters
+            if (count < most || count == most && cost >= least) continue;
+            most = count;
+            least = cost;
+            best = to;
+        }
+        // no time for any of that: the nearest way onto the face
+        return best != null ? best : steadyView(run, dx, dy, dz, maxTurn, late);
+    }
+
+    /** The unit vector a yaw and a pitch look along, in degrees. */
+    static double[] direction(double yaw, double pitch) {
+        double y = Math.toRadians(yaw), p = Math.toRadians(pitch), flat = Math.cos(p);
+        return new double[]{-Math.sin(y) * flat, -Math.sin(p), Math.cos(y) * flat};
+    }
+
+    /** The angle between a direction and another, in degrees. */
+    private static double angle(double dx, double dy, double dz, double[] to) {
+        return Math.toDegrees(Math.acos(Math.max(-1, Math.min(1, to[0] * dx + to[1] * dy + to[2] * dz))));
     }
 
     /** How many of the faces after the first a view meets, in a row. */
@@ -624,7 +671,7 @@ public final class BridgeMath {
         // which of these views meet each block's face at each tick it could go in
         List<double[]> views = new ArrayList<>();
         for (Step s : p.steps()) {
-            for (int d = 0; d < wide; d++) views.addAll(views(sight(p, b, s, s.tick() + d), 6));
+            for (int d = 0; d < wide; d++) views.addAll(views(sight(p, b, s, s.tick() + d), 6, FACE_INSET));
         }
         BitSet[][] meets = new BitSet[n][wide];
         boolean[][] sliver = new boolean[n][wide];

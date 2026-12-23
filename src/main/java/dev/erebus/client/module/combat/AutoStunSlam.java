@@ -52,7 +52,9 @@ import java.util.concurrent.ThreadLocalRandom;
  * <p>The gap is rolled from the Mace gap range for each fall, so not every slam looks the same. When the fall is too
  * fast for the one rolled, the slam goes out with the largest gap in the range that still fits instead of being lost.
  * The range starts at 1 by default: a gap of 0 changes the slot between two attacks of one tick, which the game's own
- * input never does (it reads the hotbar keys before the clicks), and Grim's PacketOrderE flags every one.
+ * input never does (it reads the hotbar keys before the clicks), and Grim's PacketOrderE flags every one. Both hits
+ * only share a tick within the plain 3-block reach: a spear stretches the axe hit alone, and Grim's Reach drops the
+ * mace hit behind it. From further out the gap is at least 1.
  *
  * <p>The axe only goes out when the fall leaves room for the mace: each tick it flies your fall on, through the
  * blocks, and checks you will still be in the air, in reach and past the smash's fall when the mace is due. With Hit
@@ -149,7 +151,8 @@ public final class AutoStunSlam extends Module {
                 + "for the last moment that works.", "Early", "Early", "Late"));
         maceGap = add(new RangeSetting("Mace gap",
                 "Ticks between the axe and the mace, picked at random from this range "
-                + "for each slam. 0 hits with both in the same tick, which some anticheats notice.",
+                + "for each slam. 0 hits with both in the same tick, which some anticheats notice; hits past "
+                + "3 blocks always leave at least 1.",
                 1, 2, 0, 4, 1).unit(" ticks").legacyExact(0).formerDefault(4, 0, 1));
         minFall = add(new NumberSetting("Min fall", "Minimum fall distance behind the mace hit.", 2, 1.5, 20, 0.5)
                 .unit(" blocks"));
@@ -300,11 +303,14 @@ public final class AutoStunSlam extends Module {
         double[] fall = new double[LOOKAHEAD + 1];
         double plain = mc.player.entityInteractionRange();
         boolean[] ok = window(p, LOOKAHEAD, fall, plain);
-        StunSlamMath.Fit fit = StunSlamMath.fit(ok, fall, gapRoll, maceGap.lowInt(), timing.is("Late"), minFall.get());
+        StunSlamMath.Fit fit = StunSlamMath.fit(ok, fall, gapRoll, maceGap.lowInt(), timing.is("Late"), minFall.get(),
+                via == PLAIN && plainReach(p));
         double far = planReach();
         if (fit.call() == StunSlamMath.Call.NO && far > plain) {
             ok = window(p, LOOKAHEAD, fall, far);
-            fit = StunSlamMath.fit(ok, fall, gapRoll, maceGap.lowInt(), timing.is("Late"), minFall.get());
+            // never both hits in one tick out here: the spear only stretches the first
+            fit = StunSlamMath.fit(ok, fall, Math.max(1, gapRoll), Math.max(1, maceGap.lowInt()), timing.is("Late"),
+                    minFall.get());
         }
         StunSlamMath.Call call = fit.call();
         if (call == StunSlamMath.Call.WAIT) {
@@ -571,6 +577,14 @@ public final class AutoStunSlam extends Module {
         EntityHitResult far = SpearSwap.pickWith(mc.player.getInventory().getItem(spear));
         if (far == null || far.getEntity() != p) return NO_PICK;
         return Math.sqrt(p.getBoundingBox().distanceToSqr(mc.player.getEyePosition())) <= SPEAR_CAP ? spear : NO_PICK;
+    }
+
+    /** Whether the crosshair is on {@code p} within the plain reach, whatever a spear in hand would add to it. */
+    private static boolean plainReach(Player p) {
+        Vec3 eye = mc.player.getEyePosition();
+        Vec3 end = eye.add(mc.player.getViewVector(1f).scale(mc.player.entityInteractionRange()));
+        AABB box = p.getBoundingBox();
+        return box.contains(eye) || box.clip(eye, end).isPresent();
     }
 
     /**

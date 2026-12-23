@@ -110,4 +110,25 @@ class StunSlamMathTest {
         assertEquals(0, StunSlamMath.rollGap(0, 0, 0.99));
         assertEquals(4, StunSlamMath.rollGap(1, 4, 1.0));
     }
+
+    @Test
+    void bothHitsGoInOneTickOnlyInPlainReach() {
+        double[] fall = {5, 6, 7, 8, 9};
+        boolean[] roomy = {true, true, true, true, false};
+        // the axe's pick came from a spear: the mace after it in the same tick would be a 3 block hit from too far
+        assertEquals(new StunSlamMath.Fit(StunSlamMath.Call.FIRE, 1),
+                StunSlamMath.fit(roomy, fall, 0, 0, false, 2, false));
+        assertEquals(new StunSlamMath.Fit(StunSlamMath.Call.FIRE, 0),
+                StunSlamMath.fit(roomy, fall, 0, 0, false, 2, true));
+        // a longer gap was never in question
+        assertEquals(new StunSlamMath.Fit(StunSlamMath.Call.FIRE, 2),
+                StunSlamMath.fit(roomy, fall, 2, 0, false, 2, false));
+        // one tick in reach and no more: nothing but a same-tick slam fits, and that one isn't allowed
+        boolean[] brief = {true, false, false, false, false};
+        assertEquals(StunSlamMath.Call.NO, StunSlamMath.fit(brief, fall, 1, 0, false, 2, false).call());
+        // in plain reach a tick from now: the same-tick slam waits for it
+        boolean[] soon = {false, true, false, false, false};
+        assertEquals(new StunSlamMath.Fit(StunSlamMath.Call.WAIT, 0),
+                StunSlamMath.fit(soon, fall, 0, 0, false, 2, false));
+    }
 }

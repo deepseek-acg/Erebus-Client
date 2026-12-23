@@ -8,6 +8,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -959,6 +960,31 @@ class BridgeMathTest {
         double[] both = BridgeMath.steadyView(List.of(near, next), 0, 0, 1, 180, false);
         assertTrue(BridgeMath.onFace(near, both[0], both[1], both[2], 0.05));
         assertTrue(BridgeMath.onFace(next, both[0], both[1], both[2], 0.05));
+    }
+
+    /** Bridging on, the view keeps the yaw straight back along the way and only its pitch follows the blocks. */
+    @Test
+    void bridgingTheYawStaysOnTheWayBack() {
+        for (double from : new double[]{78, 89.5}) {
+            double[] view = BridgeMath.direction(180, from);
+            for (double x = 0.25; x <= 0.76; x += 0.1) {
+                for (double z = 1.1; z <= 1.6; z += 0.05) {
+                    BridgeMath.Sight s = new BridgeMath.Sight(x, 65.9, z, 0, 63, 0, 3);
+                    double[] to = BridgeMath.bridgingView(List.of(s), view[0], view[1], view[2], 180, false, 180);
+                    assertTrue(BridgeMath.onFace(s, to[0], to[1], to[2], 0.05), "x " + x + " z " + z);
+                    assertEquals(0, to[0], 1e-9, "the yaw is still 180 at x " + x + " z " + z);
+                }
+            }
+        }
+        // off to the side of the block the yaw has to leave the line, and the click still meets the face
+        BridgeMath.Sight side = new BridgeMath.Sight(-0.4, 65.9, 1.5, 0, 63, 0, 3);
+        double[] view = BridgeMath.direction(180, 80);
+        double[] to = BridgeMath.bridgingView(List.of(side), view[0], view[1], view[2], 180, false, 180);
+        assertTrue(BridgeMath.onFace(side, to[0], to[1], to[2], 0.05));
+        // with no time for the turn it takes the nearest way, as after a knock
+        double[] ahead = BridgeMath.direction(0, 20);
+        assertArrayEquals(BridgeMath.steadyView(List.of(side), ahead[0], ahead[1], ahead[2], 5, false),
+                BridgeMath.bridgingView(List.of(side), ahead[0], ahead[1], ahead[2], 5, false, 180), 1e-9);
     }
 
     /** A far knock that needs five blocks is timed against the blocks before each step, not the empty flight. */

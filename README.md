@@ -2685,7 +2685,8 @@ them; it never turns the camera.
   same-tick one, and a range from 1 up never does one, for a server that objects to two hits in one tick. Grim's
   experimental PacketOrderE check, for one, flags every same-tick slam (18 of 18 in tests) and none of 18 with a gap. A
   same-tick slam still fits the fastest dives best (from about 20 blocks up without a spear), so start the range at 0
-  for those where nothing checks for it. When the fall
+  for those where nothing checks for it. Hits from past 3 blocks, which need the spear, leave at least a tick even
+  then: Grim lets the spear stretch only the first hit of a tick, and flagged Reach for the second. When the fall
   is too fast for the gap picked, the slam uses the largest one in the range that still fits instead of being lost. A
   gap you had set above 0 is kept as it was; a saved 0 or 0–1, the old defaults, becomes 1–2. **Min fall** (default 2 blocks; the game needs more than 1.5 for a
   smash at all). The mace does the same damage either way: its smash bonus isn't cut by the charge the axe used up,
@@ -3001,6 +3002,11 @@ it under where you're flying, before you're below it.
   whole arc comes down in the void. A jump along the bridge, in place, or one that makes it across starts nothing. A jump
   that flies over the run comes down nearer its last block's edge, because a block can only go in once your eye is past its
   face; the **Spare block** goes under you while you slide (the bridge guard holds you if it can't).
+- **Bridging with it.** Hold the way on and keep jumping, and one catch follows another. The view and the slot then stay
+  as the last block left them, facing straight back along the way you go, with only the pitch following the blocks.
+  They go back when you let go of the movement keys, have solid ground ahead, attack, pick another slot or move your
+  mouse, and at the latest about a second after the last block. Going diagonally the blocks go on two sides in turn,
+  so the view still turns on most hops.
 - **The flight.** Every tick after a knock or a jump off an edge it follows you the way the game moves you: gravity and drag in the air, the block's slipperiness on the tick the hit
   lands while you're still standing, and the slide along the ground after a landing until you stop. A knock that
   doesn't lift you, which slides you slowly off the edge and straight down beside it, is followed too. Walls count: a

@@ -150,6 +150,17 @@ public final class BlockClutch extends Module {
      * a second: the next catch's first block, or a spare one, stayed on your screen only and you fell through it.
      */
     private static final int SETTLE = 3;
+    /**
+     * Ticks after a block that the view and the slot wait for the next one while you bridge ({@link #bridgingOn}): two
+     * hops, so a run that has ended still gives them back soon.
+     */
+    private static final int BRIDGE_HOLD = 24;
+    /** Ticks the movement keys may be up without ending a bridge: the time between two taps. */
+    private static final int KEY_GAP = 6;
+    /** How far ahead the way you go has to be solid, in blocks, for a bridge to be over: a sprint jump's length. */
+    private static final int BRIDGE_AHEAD = 4;
+    /** Degrees of your own mouse movement, within a quarter of a second, that take the view back from a bridge. */
+    private static final double HAND_BACK = 12;
 
     private static BlockClutch instance;
 
@@ -253,6 +264,12 @@ public final class BlockClutch extends Module {
     private boolean settleLook;
     /** The view the last catch turned away from: the movement keys mean it until the camera is back. */
     private float settleYaw, settlePitch;
+    /** Whether the last catch was of a jump or step of your own: the next may follow at once ({@link #bridgingOn}). */
+    private boolean bridging;
+    /** The tick a movement key was last held. */
+    private int keysAt = Integer.MIN_VALUE / 2;
+    /** The camera at the last tick the view waited, to see how far your own mouse has moved it since. */
+    private float heldYaw, heldPitch;
     private static final ItemStack WIND_CHARGE = new ItemStack(Items.WIND_CHARGE);
     /** One line per catch start and first air tick, with {@code -Derebus.clutch.debug=true}, to see what it decided. */
     private static final boolean DEBUG = Boolean.getBoolean("erebus.clutch.debug");
@@ -461,6 +478,10 @@ public final class BlockClutch extends Module {
                 giveKeysBack();
             }
             return;
+        }
+        if (InputSim.heldPhysically(mc.options.keyUp) || InputSim.heldPhysically(mc.options.keyDown)
+                || InputSim.heldPhysically(mc.options.keyLeft) || InputSim.heldPhysically(mc.options.keyRight)) {
+            keysAt = p.tickCount;
         }
         settle(p);
         if (MouseSim.returningFor(this)) { // your mouse may have moved the view it goes back to
@@ -1131,6 +1152,17 @@ public final class BlockClutch extends Module {
         return plan == catchPlan ? age - planStart : 0;
     }
 
+    /** The yaw straight back along the way your movement keys send you, NaN with none held. */
+    private double backYaw(LocalPlayer p) {
+        var o = mc.options;
+        double forward = pressed(o.keyUp, o.keyDown), left = pressed(o.keyLeft, o.keyRight);
+        if (forward == 0 && left == 0) return Double.NaN;
+        // the keys mean the view from before the turn for as long as it lasts (HeldViewKeys)
+        double yaw = Math.toRadians(HeldViewKeys.active(p) ? HeldViewKeys.yaw() : p.getYRot());
+        double x = left * Math.cos(yaw) - forward * Math.sin(yaw), z = forward * Math.cos(yaw) + left * Math.sin(yaw);
+        return Math.toDegrees(Math.atan2(x, -z));
+    }
+
     /**
      * Aims at the face the block goes on, moving the view no more than the run needs ({@link
      * BridgeMath#steadyView}), from where the eye will be when the click can come: the next
@@ -1158,8 +1190,9 @@ public final class BlockClutch extends Module {
         // from the aim there is, not from wherever the camera is on its way to it: a turn under way keeps its end
         Vec3 view = turned ? Vec3.directionFromRotation(aimPitch, aimYaw)
                 : Vec3.directionFromRotation(p.getXRot(), p.getYRot());
-        double[] to = BridgeMath.steadyView(run, view.x, view.y, view.z, maxTurn(late ? 1 : s.tick() - at(plan)),
-                late);
+        double most = maxTurn(late ? 1 : s.tick() - at(plan)), back = ownCatch ? backYaw(p) : Double.NaN;
+        double[] to = Double.isNaN(back) ? BridgeMath.steadyView(run, view.x, view.y, view.z, most, late)
+                : BridgeMath.bridgingView(run, view.x, view.y, view.z, most, late, back);
         double flat = Math.sqrt(to[0] * to[0] + to[2] * to[2]);
         if (!turned || Math.abs(to[0] - view.x) + Math.abs(to[1] - view.y) + Math.abs(to[2] - view.z) > 1e-6) {
             aimYaw = flat < 0.02 ? p.getYRot() : (float) Math.toDegrees(Math.atan2(-to[0], to[2]));
@@ -1753,13 +1786,16 @@ public final class BlockClutch extends Module {
             boolean slotBack = swapBack.get() && originalSlot >= 0 && ourSlot >= 0 && InputSim.selectedSlot() == ourSlot
                     && originalSlot != ourSlot && mc.screen == null;
             boolean lookBackNow = turned && !heldView && lookBack.get();
-            if (mc.player.tickCount - lastClickAt < SETTLE && (slotBack || lookBackNow)) {
+            bridging = ownCatch && caught && placed > 0;
+            if ((mc.player.tickCount - lastClickAt < SETTLE || bridgingOn(mc.player)) && (slotBack || lookBackNow)) {
                 // the last block is too fresh: both go back once it has settled (see SETTLE), the camera holding still
                 settleSlot = slotBack ? originalSlot : -1;
                 settleOurSlot = ourSlot;
                 settleLook = lookBackNow;
                 settleYaw = startYaw;
                 settlePitch = startPitch;
+                heldYaw = mc.player.getYRot();
+                heldPitch = mc.player.getXRot();
             } else {
                 // as the scroll wheel does: at once, so a module that acts later this tick reads the right slot and its
                 // own pick is not queued beside this one
@@ -1792,7 +1828,21 @@ public final class BlockClutch extends Module {
     private void settle(LocalPlayer p) {
         if (settleSlot < 0 && !settleLook) return;
         int since = p.tickCount - lastClickAt;
+        if (settleLook) { // your own mouse moves the view it goes back to, as it does during the look back
+            float yaw = p.getYRot() - heldYaw, pitch = p.getXRot() - heldPitch;
+            if (Math.hypot(Mth.wrapDegrees(yaw), pitch) > HAND_BACK && !MouseSim.userMoved(HAND_BACK / 2.0, 250)) {
+                // a teleport turned you: the view from before it means nothing here, nor do the keys go by it
+                settleLook = false;
+                bridging = false;
+                if (settleSlot < 0) return;
+            }
+            settleYaw += yaw;
+            settlePitch = Mth.clamp(settlePitch + pitch, -90, 90);
+            heldYaw = p.getYRot();
+            heldPitch = p.getXRot();
+        }
         if (since >= 0 && since < SETTLE) return; // (a respawn restarts the tick count: nothing to wait for then)
+        if (bridgingOn(p)) return;
         if (InputLock.holder() == null) {
             if (settleSlot >= 0 && InputSim.selectedSlot() == settleOurSlot && mc.screen == null) {
                 InputSim.scrollTo(settleSlot);
@@ -1800,6 +1850,31 @@ public final class BlockClutch extends Module {
             if (settleLook) lookBack();
         }
         clearSettle();
+    }
+
+    /**
+     * Whether the next catch is likely right behind the last one: you jumped or walked off yourself, still hold the way
+     * on, and it leads off an edge again. The view and the slot then stay as the catch left them. Going back after
+     * every block swung the camera up and down once a hop, and the hotbar with it: crossing a gap this way turned it
+     * some 300 degrees a second. A knock, a hit of your own, another slot, a turn of your own mouse or solid ground
+     * ahead end it, and so does {@link #BRIDGE_HOLD} without a block.
+     */
+    private boolean bridgingOn(LocalPlayer p) {
+        int since = p.tickCount - lastClickAt;
+        if (!bridging || since < 0 || since > BRIDGE_HOLD || p.tickCount - keysAt > KEY_GAP || knocked
+                || mc.screen != null || InputLock.heldByOther(this) || InputSim.heldPhysically(mc.options.keyAttack)
+                || settleSlot >= 0 && InputSim.selectedSlot() != settleOurSlot
+                || MouseSim.userMoved(HAND_BACK, 250)) {
+            return false;
+        }
+        double[] way = push(p, 1);
+        double length = Math.hypot(way[0], way[1]);
+        if (length < 1e-6) return true; // between two taps
+        for (int blocks = 1; blocks <= BRIDGE_AHEAD; blocks++) {
+            if (Edges.leaves(p, way[0] / length * blocks, way[1] / length * blocks,
+                    minFall.get() - BridgeMath.FALL_SLACK)) return true;
+        }
+        return false;
     }
 
     private void clearSettle() {
