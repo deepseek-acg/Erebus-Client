@@ -2,7 +2,7 @@ Erebus for Minecraft **1.21.11** (Fabric).
 
 **Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11. Requires Fabric Loader 0.20+ and Java 21. Open the dashboard with Right Shift.
 
-### Next
+### New in 0.9.68
 - **CPvP Tweaks: Auto Regear no longer starts the moment a fight does.** It counted a kit without healing potions as low on them, so it tried to regear in every fight. Now it only starts when you had enough totems or healing potions in this life and used them up, and only drops a shulker that holds what you're low on.
 - **The module list no longer shuffles.** With **Sort** on Width it goes by the length of the name alone, so a target, distance or count next to a name can change without moving any line.
 - **Fewer Grim flags in fights with KnockbackDelay, Backtrack or Blink on.** When one of them let go of held packets in the middle of a tick, such as on your hit, your answers to the server went out right behind the attack. Grim flagged that as a missing swing (PacketOrderB) and as Post. They now go out at the start of the next tick, where the game sends them.
