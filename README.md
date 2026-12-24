@@ -3113,7 +3113,10 @@ it under where you're flying, before you're below it.
 - **The blocks.** A full solid block from your hotbar: the one in hand first, then the biggest stack. Not sand, gravel
   or concrete powder (they fall), slime or ice (you'd bounce or slide off), magma or TNT.
 - **Your keys.** **Let go of movement** (on) lets go of the movement keys while it places, so you fly the way it
-  planned (while bridging they stay down longer, see above). Once the last block is down, the keys, camera and slot (**Look back**, **Swap back**) go back as soon as the keys you're holding
+  planned (while bridging they stay down longer, see above). Bridging, a hop lets go of them for part of its way when
+  that helps even with the setting off: held through every hop, they sped you up until the block under each landing
+  could only go in from straight down, a tick before it, and Intave flagged about half of those bridges as Scaffold.
+  The setting itself decides for saves from knocks and from falls that aren't part of a bridge. Once the last block is down, the keys, camera and slot (**Look back**, **Swap back**) go back as soon as the keys you're holding
   would still land you on the new blocks, and at the latest when you touch down. The look back is a glide of about a quarter of a second, and moving your mouse doesn't stop it: it
   goes where your mouse takes your view. While the camera turns back, W still means the way you were
   looking, not the way the camera faces at that moment. Keys go back as you hold them, even if

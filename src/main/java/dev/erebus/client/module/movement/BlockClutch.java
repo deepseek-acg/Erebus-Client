@@ -229,6 +229,8 @@ public final class BlockClutch extends Module {
     private boolean keysHeldBack;
     /** This catch holds the view; another module's held view is used without taking it from them. */
     private boolean viewOwned;
+    /** Whether a finished catch still holds your view, between hops while you bridge on ({@link #bridgingOn}). */
+    private boolean viewBridging;
     /** Ticks another module has held the hands while this catch waited for them. */
     private int handsLost;
     /** This catch is a fall of your own, not a knock: a lost run may be saved by holding the keys back. */
@@ -330,8 +332,9 @@ public final class BlockClutch extends Module {
                 + "with room to spare.", 6, 1, 8, 1));
         spare = add(new BoolSetting("Spare block", "Place up to two extra blocks if you'd land close to the edge.",
                 true));
-        letGo = add(new BoolSetting("Let go of movement", "Release your movement keys while it places, so you follow the "
-                + "planned path. While you bridge, they stay down until letting go helps.", true));
+        letGo = add(new BoolSetting("Let go of movement", "Release your movement keys while it saves you, so you "
+                + "follow the planned path. While you bridge, it lets go of them for a moment when that helps "
+                + "either way.", true));
         bridgeGuard = add(new ModeSetting("Bridge guard", "Sneaks for you so you can't walk off a bridge. Always: all "
                 + "the time. After catches: only for a moment after a save. Off: never.",
                 "Always", "Always", "After catches", "Off"));
@@ -477,6 +480,10 @@ public final class BlockClutch extends Module {
     @Override
     protected void onDisable() {
         if (active) finish(true, false);
+        if (viewBridging) {
+            viewBridging = false;
+            HeldView.release(this);
+        }
         if (settleSlot >= 0 && mc.player != null && InputSim.selectedSlot() == settleOurSlot && mc.screen == null) {
             InputSim.scrollTo(settleSlot);
         }
@@ -589,7 +596,10 @@ public final class BlockClutch extends Module {
         boolean leftGround = wasOnGround && !onGround;
         wasOnGround = onGround;
         if (knocked && !onGround) knockFlew = true;
-        if (!active) guardEdge(p);
+        if (!active) {
+            holdViewBetweenHops(p);
+            guardEdge(p);
+        }
         // the screen stays on your view while your player turns to place: renewed every tick of the catch
         else if (keepView.get() || viewKept) {
             if (viewOwned && HeldView.engaged() && HeldView.owner() != this) {
@@ -837,7 +847,10 @@ public final class BlockClutch extends Module {
         // hopping along a bridge the keys stay down for as long as that suits the next block: let go of for every one,
         // you slowed to a drift, the next face was still right under you when its block had to go in, and the camera
         // went down to it and back up on every hop
-        if (slot >= 0 && !active && own && goingOn && letGo.get() && passingBy(p)) {
+        // with Let go of movement off as well: the keys held through a whole hop kept speeding you up, so the block
+        // under the landing could only go in a tick before it, from straight down, and Intave flagged about half of
+        // such bridges as Scaffold; with the keys let go of for part of a hop where that helps, none was flagged
+        if (slot >= 0 && !active && own && goingOn && passingBy(p)) {
             BridgeMath.Hop hop = hop(p, body, world, maxBlocks.get().intValue(), okFall);
             if (hop != null && hop.plan() == null) { // it comes down on the bridge once they are let go
                 why = null;
@@ -1136,9 +1149,9 @@ public final class BlockClutch extends Module {
                 spare.get() && spares == 0, takeOffY);
     }
 
-    /** Whether this catch lets go of the movement keys. */
+    /** Whether this catch lets go of the movement keys: a hop along a bridge does once its keys' time is up. */
     private boolean letsGo() {
-        return letGo.get() && !(riding && age < rideUntil);
+        return (letGo.get() || riding) && !(riding && age < rideUntil);
     }
 
     /** How to go on with a hop along a bridge ({@link BridgeMath#hop}). */
@@ -2193,10 +2206,13 @@ public final class BlockClutch extends Module {
         released = false;
         useHeldBack = false;
         boolean heldView = HeldView.owner() == this;
+        // bridging on, the view stays held to the next hop: let go after every block, your player turned back towards
+        // your screen at each landing and round again for the next block, some 45 degrees of yaw each way a hop
+        viewBridging = heldView && giveBack && ownCatch && caught && placed > 0 && mc.player != null;
         if (heldView) {
-            // your player turns back onto your view (HeldView's catch-up), whatever the outcome
             if (turned && MouseSim.aimingAt(aimYaw, aimPitch)) MouseSim.stop();
-            HeldView.release(this);
+            // else your player turns back onto your view (HeldView's catch-up), whatever the outcome
+            if (!viewBridging) HeldView.release(this);
         }
         if (giveBack && mc.player != null) {
             boolean slotBack = swapBack.get() && originalSlot >= 0 && ourSlot >= 0 && InputSim.selectedSlot() == ourSlot
@@ -2300,6 +2316,24 @@ public final class BlockClutch extends Module {
         settleSlot = -1;
         settleOurSlot = -1;
         settleLook = false;
+    }
+
+    /**
+     * Between two hops, renews the view a finished catch held for as long as you bridge on; after that your player
+     * turns back onto your view as at the end of any catch. Another module that took the view meanwhile keeps it.
+     */
+    private void holdViewBetweenHops(LocalPlayer p) {
+        if (!viewBridging) return;
+        if (HeldView.owner() != this) {
+            viewBridging = false;
+            return;
+        }
+        if (bridgingOn(p)) {
+            HeldView.hold(this, profile());
+            return;
+        }
+        viewBridging = false;
+        HeldView.release(this);
     }
 
     private void reset() {

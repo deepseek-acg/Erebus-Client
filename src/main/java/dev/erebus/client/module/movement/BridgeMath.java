@@ -827,10 +827,13 @@ public final class BridgeMath {
                 if (view != null && !wasPast(p, b, p.steps().get(i), d)) sliver[i][d]++;
             }
         }
+        // bridging, a move with too little time for it counts (see rushed): the pitches that meet each face then
+        double[][][] pitches = view == null ? null : pitchRanges(meets, views);
         List<int[]> waits = new ArrayList<>();
         if (view == null) {
-            waits(p, b, meets, sliver, 1, new int[n], meets[0][0], 0, waits);
+            waits(p, b, meets, sliver, null, Double.NaN, 1, new int[n], meets[0][0], 0, waits);
         } else {
+            double pitch = pitchOf(view);
             for (int d = 0; d < wide && inTime(p, p.steps().get(0), d, sliver[0][0] > 0); d++) {
                 int[] wait = new int[n];
                 wait[0] = d;
@@ -838,7 +841,8 @@ public final class BridgeMath {
                 BitSet kept = (BitSet) meets[0][d].clone();
                 if (stays) kept.clear(1, Math.max(1, kept.length())); // a view that meets the face is left alone
                 int hurried = !stays && p.steps().get(0).tick() + d < TURN_TICKS ? 1 : 0;
-                waits(p, b, meets, sliver, 1, wait, kept, (stays ? 0 : 1) + hurried + sliver[0][d], waits);
+                waits(p, b, meets, sliver, pitches, stays ? pitch : nearest(pitch, pitches[0][d]), 1, wait, kept,
+                        (stays ? 0 : 1) + hurried + sliver[0][d], waits);
             }
         }
         waits.sort(Comparator.comparingInt((int[] o) -> o[n]).thenComparingInt(o -> Arrays.stream(o, 0, n).sum()));
@@ -946,10 +950,14 @@ public final class BridgeMath {
      * Every way to let a run's blocks from {@code i} on wait, with how often the view has to move for it in the last
      * place (a sliver counts as a move, or as two while bridging, where anything short of {@link #ROOMY} is one).
      *
-     * @param kept the views that have met every face since the view last moved
+     * @param pitches the lowest and highest pitch that meets each face on each tick, to count a rushed move
+     *                ({@link #rushed}); null not to
+     * @param pitch   the pitch the camera is at after the blocks before {@code i}, as it moves: no further than each
+     *                face needs
+     * @param kept    the views that have met every face since the view last moved
      */
-    private static void waits(Plan p, Body b, BitSet[][] meets, int[][] sliver, int i, int[] wait, BitSet kept,
-                              int moves, List<int[]> out) {
+    private static void waits(Plan p, Body b, BitSet[][] meets, int[][] sliver, double[][][] pitches, double pitch,
+                              int i, int[] wait, BitSet kept, int moves, List<int[]> out) {
         int n = p.steps().size();
         if (i == n) {
             int[] done = Arrays.copyOf(wait, n + 1);
@@ -965,9 +973,58 @@ public final class BridgeMath {
             BitSet both = (BitSet) kept.clone();
             both.and(meets[i][d]);
             boolean moved = both.isEmpty();
-            waits(p, b, meets, sliver, i + 1, wait, moved ? meets[i][d] : both,
-                    moves + (moved ? 1 : 0) + sliver[i][d], out);
+            double next = pitches == null ? pitch : nearest(pitch, pitches[i][d]);
+            int gap = s.tick() + d - before.tick() - wait[i - 1];
+            int rush = pitches != null && rushed(pitch, next, gap) ? RUSH_WORTH : 0;
+            waits(p, b, meets, sliver, pitches, next, i + 1, wait, moved ? meets[i][d] : both,
+                    moves + (moved ? 1 : 0) + rush + sliver[i][d], out);
         }
+    }
+
+    /** The degrees of pitch a tick that a move between two clicks may take without counting as rushed. */
+    private static final double RUSH_PITCH = 4;
+    /** What a rushed move counts for in {@link #waits}, on top of the move itself. */
+    private static final int RUSH_WORTH = 2;
+
+    /**
+     * Whether the pitch moves further between two clicks {@code gap} ticks apart than {@link #RUSH_PITCH} a tick, the
+     * first of them given to the server having the view. Bridging with the keys held, the hop is fast and the block
+     * under the landing goes in a tick or two after the one before it, only from nearly straight down. The block before
+     * it waited for its face to come to the view as it was, which counted as no move, and left the camera ten degrees
+     * and more to drop in one tick for the next click: a snap and a click at once, as Intave's Scaffold check sees it.
+     * Counted, the block before goes in a little earlier from a steeper view, and the camera glides down for the rest.
+     */
+    static boolean rushed(double from, double to, int gap) {
+        return Math.abs(to - from) > RUSH_PITCH * Math.max(0, gap - 1);
+    }
+
+    /** The pitch nearest {@code pitch} in a range, {low, high}; the pitch itself for an empty range (none meets). */
+    private static double nearest(double pitch, double[] range) {
+        return range[0] > range[1] ? pitch : Math.max(range[0], Math.min(range[1], pitch));
+    }
+
+    /** The pitch of a view, a unit vector, in degrees: down is positive. */
+    private static double pitchOf(double[] v) {
+        return Math.toDegrees(-Math.asin(Math.max(-1, Math.min(1, v[1]))));
+    }
+
+    /** For each block and wait, the lowest and highest pitch of the views that meet its face then. */
+    private static double[][][] pitchRanges(BitSet[][] meets, List<double[]> views) {
+        double[][][] out = new double[meets.length][][];
+        for (int i = 0; i < meets.length; i++) {
+            out[i] = new double[meets[i].length][];
+            for (int d = 0; d < meets[i].length; d++) {
+                double lo = 90, hi = -90;
+                BitSet met = meets[i][d];
+                for (int k = met.nextSetBit(0); k >= 0; k = met.nextSetBit(k + 1)) {
+                    double pitch = pitchOf(views.get(k));
+                    lo = Math.min(lo, pitch);
+                    hi = Math.max(hi, pitch);
+                }
+                out[i][d] = new double[]{lo, hi};
+            }
+        }
+        return out;
     }
 
     /** A view further down than this, in degrees, is one straight down at your feet, not one back at the bridge. */
