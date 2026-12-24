@@ -3150,7 +3150,11 @@ it under where you're flying, before you're below it.
   another module lets the crouch key go while the guard still wants it, the guard presses it again.
 - **With Scaffold.** Crouched on the ground, or with Scaffold working the crouch key, a fall of your own off an
   edge isn't counted: the edge stop keeps you on. When Scaffold gives the crouch key up on an edge the guard still
-  wants, it hands the held crouch straight to the guard, so there is no tick without the edge held.
+  wants, it hands the held crouch straight to the guard, so there is no tick without the edge held. While Block
+  Clutch is catching you or bridging (between hops too, until about a second after its last block), Scaffold and Fast
+  Place stand down, so only one module places blocks at a time. In a test, Scaffold bridged backwards 394 ticks and
+  Block Clutch caught the lab's knocks for 96, never both on the same tick; with right click held through a 72-block
+  bridge, Fast Place clicked only on the ticks Block Clutch wasn't busy.
 - **With Auto MLG.** Auto MLG waits while Block Clutch is catching you. When the run can't be done (too far out,
   no time, no blocks), Block Clutch lets go and Auto MLG plans the fall with your water, wind charges or pearls. Over
   the void the hands are taken from anything but Auto Totem, Auto MLG and a pearl catch that is already throwing.

@@ -378,6 +378,20 @@ public final class BlockClutch extends Module {
     }
 
     /**
+     * Whether it is saving a fall or in the middle of a bridge, between two hops too, when it holds no hands: Scaffold
+     * and Fast Place leave the blocks to it meanwhile, as two modules placing at once are two sets of clicks to
+     * explain.
+     */
+    public static boolean busy() {
+        BlockClutch m = instance;
+        if (m == null || !m.isEnabled()) return false;
+        if (m.active || m.pushBack || m.heldBack || m.holdingOff) return true;
+        LocalPlayer p = mc.player;
+        int since = p == null ? Integer.MAX_VALUE : p.tickCount - m.lastClickAt;
+        return m.bridging && since >= 0 && since <= BRIDGE_HOLD;
+    }
+
+    /**
      * Whether a catch or its keys-up save is steering the movement keys now: W Tap, Velocity, Wind Jump and Auto Mace
      * leave them alone meanwhile. The keys go back when the catch or the save ends.
      */
@@ -656,7 +670,18 @@ public final class BlockClutch extends Module {
                     int before = placed;
                     BridgeMath.Step s = catchPlan.steps().get(nextStep);
                     act(p, slot, catchPlan, s, age - planStart >= s.tick());
-                    if (placed > before) nextStep++;
+                    if (placed > before) {
+                        nextStep++;
+                        // going on, this block is the landing's and the next hop is the next catch's: carried on, this
+                        // catch kept its count of blocks from hop to hop, and with the movement keys held (Let go of
+                        // movement off) a long bridge ran into Max blocks, or a plan made on the ground, and fell
+                        var o = mc.options;
+                        if (passing || pressed(o.keyUp, o.keyDown) != 0 || pressed(o.keyLeft, o.keyRight) != 0) {
+                            why = "caught";
+                            finish(true, true);
+                            guardEdge(p);
+                        }
+                    }
                     return;
                 }
             }
@@ -998,6 +1023,10 @@ public final class BlockClutch extends Module {
             return;
         }
         if (!world.support(s.sx(), s.sy(), s.sz())) {
+            if (logging()) {
+                LOG.info("Block Clutch: no support at {} {} {} for step {} ({}), stalled {}", s.sx(), s.sy(), s.sz(),
+                        nextStep, mc.level.getBlockState(new BlockPos(s.sx(), s.sy(), s.sz())), stalled);
+            }
             // the block before this one never went in (a click the game refused): try that one again, and after a few
             // ticks with the first support still missing let the fall go to Auto MLG
             if (nextStep > 0) {
@@ -1009,6 +1038,8 @@ public final class BlockClutch extends Module {
         }
         int left = maxBlocks.get().intValue() - placed;
         if (left <= 0) {
+            if (logging()) LOG.info("Block Clutch: no blocks left of {} placed {}, stalled {}", maxBlocks.get(), placed,
+                    stalled);
             if (++stalled > STALL_LIMIT) giveUpRun(down);
             return;
         }

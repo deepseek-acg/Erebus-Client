@@ -150,6 +150,8 @@ public final class AutoBridge extends Module {
         if (mc.screen != null || Freecam.active() != null || p.getAbilities().flying || p.isPassenger()) return false;
         if (!p.onGround() || mc.options.keyJump.isDown() || p.isInWater() || p.onClimbable()) return false;
         if (InputLock.heldByOther(this)) return false;
+        // Block Clutch is saving you or bridging: one module placing at a time
+        if (BlockClutch.busy()) return false;
         if (bridging(p) && (steering || BlockClutch.usable(p.getMainHandItem()))) return true;
         // keys let go while bridging: keep the edge guarded until the slide is over
         var o = mc.options;

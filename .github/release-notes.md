@@ -4,6 +4,8 @@ Erebus for Minecraft **1.21.11** (Fabric).
 
 ### Next
 - **New: Anti Web.** Gets you out of cobwebs. It empties a water bucket where the water washes away every web you're stuck in, then picks the water back up. Without a bucket, without room for water or in the Nether, it pearls you out and away from the nearest enemy instead. By default a pearl is only used with an enemy within 12 blocks. In testing you're out in about a second or less, or about two for a whole cube of webs.
+- **Block Clutch bridges with Let go of movement off.** With your movement keys held, it counted every hop's blocks as one long catch, ran into **Max blocks** after about 10 blocks and dropped you. Each landing now ends that catch, and the next hop starts a new one. In testing, bridging into the void went from falling at about 10 blocks to crossing the test area (about 69 blocks) in 13 of 15 runs.
+- **Scaffold and Fast Place stand down while Block Clutch is busy.** While it's catching you or bridging, even between hops, they leave the blocks to it, so only one module places at a time.
 
 ### New in 0.9.69
 - **Pearl Catch copes with momentum.** While you jumped, fell or got knocked away, the wind charge often went out on a tick where it couldn't hit the pearl, or far too late. It now picks the best tick for how you're moving, leans the pearl with your knockback, and gives up instead of throwing a late charge. In testing, throws while jumping, sprint jumping or knocked away went from 11 of 17 to 19 of 19.
