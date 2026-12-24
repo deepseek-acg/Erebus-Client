@@ -2,7 +2,7 @@ Erebus for Minecraft **1.21.11** (Fabric).
 
 **Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11. Requires Fabric Loader 0.20+ and Java 21. Open the dashboard with Right Shift.
 
-### Next
+### New in 0.9.69
 - **Pearl Catch copes with momentum.** While you jumped, fell or got knocked away, the wind charge often went out on a tick where it couldn't hit the pearl, or far too late. It now picks the best tick for how you're moving, leans the pearl with your knockback, and gives up instead of throwing a late charge. In testing, throws while jumping, sprint jumping or knocked away went from 11 of 17 to 19 of 19.
 - **Auto Mace hits when you cross over someone.** Going over an opponent to hit them from the other side needs a half turn. It now sees that coming, starts turning early enough and doesn't lose them as you pass over. In testing: 92 of 93 crossings, up from 15 of 20.
 - **Auto Pot works with a full hotbar.** With **Borrow a slot** (on), a potion takes the place of the item you use least and that item goes back afterwards. It never swaps out a weapon, and a totem only if there's nothing else.
