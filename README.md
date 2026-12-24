@@ -494,6 +494,7 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 | Elytra Fly | Movement | Flies your elytra for you to a goal, along a path or over an area you marked on the map (M). Uses the fireworks in your hotbar. |
 | Auto MLG | Movement | Saves you from fall damage with whatever is in your hotbar, like a water bucket, slime block, hay bale, wind charge or ender pearl. |
 | Anti Void | Movement | Pearls you back to safety when you're falling into the void and Block Clutch can't save you. |
+| Anti Web | Movement | Gets you out of cobwebs by washing them away with a water bucket, or by pearling out when water isn't an option. |
 | Scaffold | Movement | Ninja bridges for you while you walk backwards. It sneaks at the edge and places the blocks without slowing you down. |
 | Block Clutch | Movement | Saves you by placing blocks under you when you get knocked off a bridge or jump into the void. |
 | Auto Burrow | Player | Boxes you in with your strongest blocks while you break through a big bed defense, so nobody can hit you from behind. |
@@ -2961,6 +2962,51 @@ What only earlier versions were tried with:
 Unit tests also play whole falls beside islands 1, 12, 20 and 60 blocks thick: walks, hits, blasts and jumps, servers
 that throw the pearl with the speed of another move or cancel a throw, drops the player lands on a lower island by
 letting go or pushing back, knocks backwards while facing another island, a Block Clutch that never catches.
+
+## Anti Web
+
+Gets you out of cobwebs. Water comes first, an ender pearl only when water can't be used.
+
+- **Water bucket** (on). Running water breaks webs. It works out how the water would spread from every spot you could
+  empty the bucket into, and takes the one that clears all the webs you hang in soonest with the least turning. For a
+  web at your feet or your head that is usually a look down: a bucket clicked at a web from inside it goes to the side
+  you look away from, so the water ends up on top and runs down through it. Webs its water doesn't reach are done with
+  a second bucket. Water that did nothing (someone took it, or the server refused it) isn't tried in the same spot
+  again for 5 seconds.
+- **Pick water back up** (on). Refills the bucket once the webs are gone. Often your eye is in the water by then and the
+  camera doesn't have to move for it.
+- **Ender pearl** (on). Webs don't stop a pearl. It is used when there is no water bucket in your hotbar, no room for
+  the water, or in the Nether, where water evaporates. It lands you at least 3 blocks away, on ground clear of webs,
+  lava and fire, and away from the nearest enemy. Closed in on all sides there is no such landing and nothing is thrown.
+- **Enemy range** (12 blocks). A pearl is only thrown with an enemy this close, so one isn't wasted on a web you can
+  just walk or cut your way out of. 0 always throws. Water doesn't need an enemy. Teammates don't count.
+- **Delay** (50-120 ms) is how long you have to be stuck first, **Turn speed** (700-1000 deg/s) is for the camera.
+- **What it leaves to you.** It waits while you eat, drink or block, and while you're about to cut the last web by hand,
+  as with a sword. While the water runs, your hands, slot and view are yours. It takes the hands from modules that
+  attack, but not from ones that are saving you (Auto Totem, Auto Pot, Auto MLG, Anti Void, Block Clutch, Pearl Catch,
+  Anti Crystal, Auto Shield, Anti Fireball). Nothing is done in creative, in Freecam, while riding or with a screen
+  open. Only the hotbar is used.
+- **Why nothing happens** is in the module list: `no water`, `no room for water`, `no enemy near`, `no landing`, `pearl
+  cooldown`, `item in use`, `cutting`, `hands busy`.
+- **Input** is real: number key, camera turn, use click.
+
+**Rig results.** Standing still on a flat floor, default settings except Enemy range 0 where a pearl was wanted.
+Time from being webbed until free, in singleplayer and with about 100 ms of ping:
+
+| Webs | Way out | Singleplayer | 100 ms |
+| --- | --- | --- | --- |
+| at your feet | water | 0.6 s | 0.8 s |
+| at your head | water | 0.6 s | 0.7 s |
+| feet and head | water | 0.8 s | 1 s |
+| three high | water from the side | 0.9 s | 1 s |
+| 3 x 3 x 2, standing in a corner of the middle | water, twice | 2 s | 2.3 s |
+| feet and head, no bucket | ender pearl | 0.5 s | 0.6 s |
+
+- The bucket was full again, and slot and view back, after every one of them.
+- **Anticheat** (Paper 1.21.11, one or two runs of each layout): nothing on NoCheatPlus 3.17.1 or Intave 15. Grim
+  flagged its movement check (Simulation) in some of the washed webs. It does the same with the module off and the water
+  put there by a command, so that is Grim and water in webs. One GroundSpoof came up once and not again.
+- Not tried: a real opponent, being hit while in the web, webs placed again as fast as they are washed away.
 
 ## Block Clutch
 

@@ -822,6 +822,20 @@ def icon_contrast(p):
     polygon(p, [(C + 295 * math.cos(t), M + 295 * math.sin(t)) for t in a])
 
 
+def icon_web(p):
+    # spokes from the middle, and two rounds of thread sagging in between them
+    for a in range(0, 360, 60):
+        r = math.radians(a + 30)
+        stroke(p, C, M, C + 355 * math.cos(r), M + 355 * math.sin(r), 56, cap=False)
+    for radius in (150, 285):
+        pts = []
+        for a in range(0, 361, 30):
+            r = math.radians(a + 30)
+            d = radius if a % 60 == 0 else radius * 0.72
+            pts.append((C + d * math.cos(r), M + d * math.sin(r)))
+        polyline(p, pts, 50)
+
+
 ICONS = [
     (0xE000, "search", icon_search),
     (0xE001, "close", icon_close),
@@ -918,6 +932,7 @@ ICONS = [
     (0xE05C, "pickaxe", icon_pickaxe),
     (0xE05D, "burrow", icon_burrow),
     (0xE05E, "contrast", icon_contrast),
+    (0xE05F, "web", icon_web),
 ]
 
 

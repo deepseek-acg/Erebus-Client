@@ -74,6 +74,7 @@ public final class ModuleCatalog {
         put("Auto MLG", Icon.BUCKET);
         put("Block Clutch", Icon.BLOCK_CATCH);
         put("Anti Void", Icon.VOID);
+        put("Anti Web", Icon.WEB);
         put("Scaffold", Icon.STAIRS);
         put("Auto Sprint", Icon.BOLT);
         put("Elytra Fly", Icon.WINGS);
