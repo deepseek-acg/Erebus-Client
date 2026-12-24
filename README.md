@@ -3013,6 +3013,16 @@ it under where you're flying, before you're below it.
   the view does have to move, it goes to the middle of the face in one larger move instead of to the nearest spot that
   will do. A hop also places only the blocks it needs to come down on, because one more right under you would take a look
   straight down and back up. A small correction is left for when a block would miss otherwise.
+
+  Your movement keys stay down for as long as that suits the next block. Letting go for every block slowed you to a
+  drift, which put the next face right under your eye, and the view went down to it and back up on every hop. Now a hop
+  lets go only when that brings you down on the block you have, or gives the next one an easier view. The run goes by
+  the keys you really hold, so a tap to the side moves the aim with you.
+
+  Two turns of the camera can come out exactly alike, and Grim flags that before two blocks in a row
+  (DuplicateRotPlace). When a turn would match one from around the last block, the camera turns one mouse count further
+  (about 0.15 degrees). Going due south the view stays just beside 180 degrees, because NoCheatPlus counts a step from
+  180 to -180 as a full turn (Scaffold, Rotate).
 - **The flight.** Every tick after a knock or a jump off an edge it follows you the way the game moves you: gravity and drag in the air, the block's slipperiness on the tick the hit
   lands while you're still standing, and the slide along the ground after a landing until you stop. A knock that
   doesn't lift you, which slides you slowly off the edge and straight down beside it, is followed too. Walls count: a
@@ -3045,7 +3055,9 @@ it under where you're flying, before you're below it.
   every tick, and one worked out from where you are now passes under the bridge.
   Where there is time, the click also waits a tick for the view to reach the server. On an uneven connection Grim checks
   a block against the view it already has, and refuses it when that misses (RotationPlace). The next block then goes
-  against air (AirLiquidPlace), and you fall through blocks that only exist on your screen. After the server moves you,
+  against air (AirLiquidPlace), and you fall through blocks that only exist on your screen. It waits for your position
+  too: right as you pass the face, the server can still have you above the old block, and NoCheatPlus refuses that click
+  (BlockInteract, Direction). After the server moves you,
   no block is clicked for 2 ticks. A teleport that also turns you ends the look back. The plan times each block by how long
   that turn really takes at your **Turn speed**. The use click goes when the crosshair is on that face, once a tick,
   and right after it the camera heads for the next block's face, so a run can go down a block a tick when it has to.
@@ -3055,7 +3067,7 @@ it under where you're flying, before you're below it.
 - **The blocks.** A full solid block from your hotbar: the one in hand first, then the biggest stack. Not sand, gravel
   or concrete powder (they fall), slime or ice (you'd bounce or slide off), magma or TNT.
 - **Your keys.** **Let go of movement** (on) lets go of the movement keys while it places, so you fly the way it
-  planned. Once the last block is down, the keys, camera and slot (**Look back**, **Swap back**) go back as soon as the keys you're holding
+  planned (while bridging they stay down longer, see above). Once the last block is down, the keys, camera and slot (**Look back**, **Swap back**) go back as soon as the keys you're holding
   would still land you on the new blocks, and at the latest when you touch down. The look back is a glide of about a quarter of a second, and moving your mouse doesn't stop it: it
   goes where your mouse takes your view. While the camera turns back, W still means the way you were
   looking, not the way the camera faces at that moment. Keys go back as you hold them, even if

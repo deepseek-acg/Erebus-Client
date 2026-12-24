@@ -567,6 +567,12 @@ public final class MouseSim {
         return MouseCounts.degreesPerCount(Minecraft.getInstance().options.sensitivity().get(), scoping());
     }
 
+    /** Turns the player by this many mouse counts to the side at once, as the game does with a frame's movement. */
+    public static void turnNow(int counts) {
+        LocalPlayer p = Minecraft.getInstance().player;
+        if (p != null) p.turn(counts * degreesPerCount() / 0.15, 0); // Entity.turn takes 0.15 degrees a unit
+    }
+
     /**
      * Mouse counts to add this frame, as {x, y}. Called from the mouse handler right before it turns the player.
      * {@code pendingDx, pendingDy} are the player's own mouse counts for this same frame as the game will apply them,

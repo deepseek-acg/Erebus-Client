@@ -1025,7 +1025,7 @@ class BridgeMathTest {
             if (p == null) continue;
             for (double pitch = 74; pitch <= 88; pitch += 1) {
                 double[] view = BridgeMath.direction(180, pitch);
-                BridgeMath.Plan q = BridgeMath.steady(p, b, w, REACH, 200, view, false);
+                BridgeMath.Plan q = BridgeMath.steady(p, b, w, REACH, 200, view, BridgeMath.Onto.STAND);
                 assertEquals(p.steps().size(), q.steps().size());
                 assertTrue(BridgeMath.holds(q.flight(), b, w, q.steps()), "z " + z + " pitch " + pitch);
                 if (!BridgeMath.meets(p, b, view, REACH) && BridgeMath.meets(q, b, view, REACH)) stayed++;
@@ -1043,7 +1043,7 @@ class BridgeMathTest {
             BridgeMath.Body b = sprintJump(z);
             BridgeMath.Plan p = BridgeMath.plan(b, w, NOW, 6, 1.5, REACH, 40, 200, true, 64);
             if (p == null) continue;
-            BridgeMath.Plan q = BridgeMath.needed(p, b, w, REACH, 200, true);
+            BridgeMath.Plan q = BridgeMath.needed(p, b, w, REACH, 200, BridgeMath.Onto.JUMP);
             assertEquals(p.steps().subList(0, q.steps().size()), q.steps(), "the same blocks, from the first on");
             assertEquals(64, q.flight().at(q.flight().touch())[1], 1e-9, "still comes down on the bridge, z " + z);
             if (q.steps().size() < p.steps().size()) fewer++;
@@ -1064,6 +1064,140 @@ class BridgeMathTest {
         assertFalse(BridgeMath.hops(BridgeMath.fly(off, w, List.of(), 60), off, w, List.of(), 64), "into the void");
     }
 
+    /** The keys push for as long as they are held: the same up to there, and shorter after. */
+    @Test
+    void lettingGoOfTheKeysShortensTheHop() {
+        Blocks w = bridge();
+        BridgeMath.Body b = sprintJump(-3);
+        BridgeMath.Flight held = BridgeMath.fly(b, w, List.of(), 200);
+        BridgeMath.Flight let = BridgeMath.fly(b.letGoAfter(4), w, List.of(), 200);
+        for (int t = 0; t <= 4; t++) assertArrayEquals(held.at(t), let.at(t), 1e-12, "tick " + t);
+        assertTrue(let.at(9)[2] < held.at(9)[2], "without the push it falls behind");
+        assertArrayEquals(held.at(9), BridgeMath.fly(b.letGoAfter(200), w, List.of(), 200).at(9), 1e-12);
+    }
+
+    /** Stopping takes the whole landing, walking on a foothold a move further on than jumping on does. */
+    @Test
+    void whoStopsNeedsMoreThanWhoGoesOn() {
+        Blocks w = bridge();
+        int jumpOnly = 0, both = 0;
+        for (double z = -4; z <= 1.2; z += 0.02) {
+            BridgeMath.Body b = sprintJump(z);
+            BridgeMath.Flight f = BridgeMath.fly(b, w, List.of(), 60);
+            assertFalse(BridgeMath.goesOn(f, b, w, List.of(), 64, BridgeMath.Onto.STAND));
+            boolean walks = BridgeMath.goesOn(f, b, w, List.of(), 64, BridgeMath.Onto.WALK);
+            boolean jumps = BridgeMath.goesOn(f, b, w, List.of(), 64, BridgeMath.Onto.JUMP);
+            assertTrue(jumps || !walks, "z " + z);
+            assertEquals(BridgeMath.hops(f, b, w, List.of(), 64), jumps, "z " + z);
+            if (walks) both++;
+            else if (jumps) jumpOnly++;
+        }
+        assertTrue(both > 0 && jumpOnly > 0, both + " and " + jumpOnly);
+    }
+
+    /** The server can be a move behind: a side face counts as passed only once the move before was past it. */
+    @Test
+    void aFaceIsPassedOnlyAMoveLater() {
+        Blocks w = bridge();
+        BridgeMath.Body b = sprintJump(0.6);
+        BridgeMath.Flight f = BridgeMath.fly(b, w, List.of(), 60);
+        int past = 0;
+        while (f.at(past)[2] < 1) past++;
+        BridgeMath.Step south = new BridgeMath.Step(0, 63, 1, 0, 63, 0, 3, past);
+        BridgeMath.Plan p = new BridgeMath.Plan(List.of(south), f);
+        assertFalse(BridgeMath.wasPast(p, b, south, 0), "the tick it gets past the face");
+        assertTrue(BridgeMath.wasPast(p, b, south, 1), "the one after");
+        BridgeMath.Step up = new BridgeMath.Step(0, 64, 0, 0, 63, 0, 1, past);
+        assertTrue(BridgeMath.wasPast(p, b, up, 0), "a top has no side to be past");
+    }
+
+    /** With a bridge still under the landing, a hop needs no block, and the keys are let go of as late as can be. */
+    @Test
+    void aHopThatComesDownOnTheBridgePlacesNothing() {
+        Blocks w = bridge();
+        double[] view = BridgeMath.direction(180, 76);
+        BridgeMath.Hop h = hop(sprintJump(-3), w, view);
+        assertNotNull(h);
+        assertNull(h.plan());
+    }
+
+    /**
+     * A hop out over the void comes down on the bridge again with what it chose, keys and all, for no more work of the
+     * camera than holding the keys on would be.
+     */
+    @Test
+    void aHopGoesOnForTheLeastTheCameraCanDo() {
+        Blocks w = bridge();
+        double[] view = BridgeMath.direction(180, 76);
+        int placed = 0;
+        for (double z = 0.2; z <= 1.2; z += 0.05) {
+            BridgeMath.Body b = sprintJump(z);
+            BridgeMath.Hop h = hop(b, w, view);
+            if (h == null) continue;
+            BridgeMath.Body k = b.letGoAfter(h.keys());
+            List<BridgeMath.Step> steps = h.plan() == null ? List.of() : h.plan().steps();
+            assertTrue(BridgeMath.goesOn(BridgeMath.fly(k, w, steps, 200), k, w, steps, 64, BridgeMath.Onto.JUMP),
+                    "z " + z);
+            if (h.plan() == null) continue;
+            placed++;
+            BridgeMath.Plan held = BridgeMath.plan(b, w, NOW, 3, 1.5, REACH, 14, 40, false, 64);
+            if (held == null) continue;
+            held = BridgeMath.steady(BridgeMath.needed(held, b, w, REACH, 40, BridgeMath.Onto.JUMP), b, w, REACH, 40,
+                    view, BridgeMath.Onto.JUMP);
+            if (!BridgeMath.goesOn(held.flight(), b, w, held.steps(), 64, BridgeMath.Onto.JUMP)) continue;
+            assertTrue(BridgeMath.effort(h.plan(), k, view, 180, REACH) <= BridgeMath.effort(held, b, view, 180, REACH),
+                    "z " + z);
+        }
+        assertTrue(placed > 0);
+    }
+
+    /** A plan followed as made still goes on; pushed off to the side on the way, it has to be made again. */
+    @Test
+    void aHopIsPlannedAgainOnlyWhenItNoLongerGoesOn() {
+        Blocks w = bridge();
+        double[] view = BridgeMath.direction(180, 76);
+        int seen = 0;
+        for (double z = 0.2; z <= 1.2; z += 0.05) {
+            BridgeMath.Body b = sprintJump(z);
+            BridgeMath.Hop h = hop(b, w, view);
+            if (h == null || h.plan() == null) continue;
+            seen++;
+            BridgeMath.Body k = b.letGoAfter(h.keys());
+            assertTrue(restGoesOn(h.plan(), k, w), "z " + z);
+            BridgeMath.Body aside = new BridgeMath.Body(b.x() + 1.5, b.y(), b.z(), b.vx(), b.vy(), b.vz(), b.gravity(),
+                    b.halfWidth(), b.height(), b.eye(), b.fallSoFar(), b.onGround(), b.groundDrag(), b.ax(), b.az(),
+                    h.keys());
+            assertFalse(restGoesOn(h.plan(), aside, w), "z " + z);
+        }
+        assertTrue(seen > 0);
+    }
+
+    private static boolean restGoesOn(BridgeMath.Plan p, BridgeMath.Body b, Blocks w) {
+        BridgeMath.Plan rest = BridgeMath.rest(p, 0, 0, b, w, 200);
+        return BridgeMath.goesOn(rest.flight(), b, w, rest.steps(), 64, BridgeMath.Onto.JUMP);
+    }
+
+    /** What is left of a run some ticks on: the same blocks on the same ticks, flown to from where the player is. */
+    @Test
+    void theRestOfARunStartsFromThePlayer() {
+        Blocks w = bridge();
+        BridgeMath.Body b = sprintJump(1.2);
+        BridgeMath.Plan p = BridgeMath.plan(b, w, NOW, 6, 1.5, REACH, 40, 200, true, 64);
+        assertNotNull(p);
+        assertTrue(p.steps().size() > 1);
+        BridgeMath.Body aside = new BridgeMath.Body(b.x() + 0.2, b.y(), b.z(), b.vx(), b.vy(), b.vz(), b.gravity(),
+                b.halfWidth(), b.height(), b.eye(), b.fallSoFar(), b.onGround(), b.groundDrag(), b.ax(), b.az());
+        BridgeMath.Plan rest = BridgeMath.rest(p, 1, 2, aside, w, 200);
+        assertEquals(p.steps().size() - 1, rest.steps().size());
+        BridgeMath.Step was = p.steps().get(1);
+        assertEquals(was.at(Math.max(0, was.tick() - 2)), rest.first());
+        assertEquals(0.7, rest.flight().at(0)[0], 1e-9);
+    }
+
+    private static BridgeMath.Hop hop(BridgeMath.Body b, Blocks w, double[] view) {
+        return BridgeMath.hop(b, w, NOW, 3, 1.5, REACH, 14, 40, 64, BridgeMath.Onto.JUMP, view, 180);
+    }
+
     /** A turn that came out a little off gets more time only while the feet are still two ticks from the ground. */
     @Test
     void aBlockIsPutOffOnlyWithTimeLeft() {
@@ -1073,7 +1207,7 @@ class BridgeMathTest {
             BridgeMath.Body b = sprintJump(z);
             BridgeMath.Plan p = BridgeMath.plan(b, w, NOW, 6, 1.5, REACH, 40, 200, true, 64);
             if (p == null) continue;
-            p = BridgeMath.needed(p, b, w, REACH, 200, true);
+            p = BridgeMath.needed(p, b, w, REACH, 200, BridgeMath.Onto.JUMP);
             int last = p.steps().size() - 1, touch = p.flight().touch();
             assertNull(BridgeMath.putOff(p, b, last, touch - 1, REACH), "too close to the landing, z " + z);
             BridgeMath.Plan later = BridgeMath.putOff(p, b, last, touch - 2, REACH);

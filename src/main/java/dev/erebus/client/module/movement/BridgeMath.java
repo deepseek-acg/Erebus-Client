@@ -353,10 +353,26 @@ public final class BridgeMath {
         return new double[]{x / len, y / len, z / len};
     }
 
-    /** Where the player is and how they move. */
+    /**
+     * Where the player is and how they move: {@code ax} and {@code az} are the push of the movement keys in the air,
+     * and {@code keys} the ticks they are held on for.
+     */
     public record Body(double x, double y, double z, double vx, double vy, double vz, double gravity, double halfWidth,
                        double height, double eye, double fallSoFar, boolean onGround, double groundDrag, double ax,
-                       double az) {
+                       double az, int keys) {
+        /** With the keys held on. */
+        public Body(double x, double y, double z, double vx, double vy, double vz, double gravity, double halfWidth,
+                    double height, double eye, double fallSoFar, boolean onGround, double groundDrag, double ax,
+                    double az) {
+            this(x, y, z, vx, vy, vz, gravity, halfWidth, height, eye, fallSoFar, onGround, groundDrag, ax, az,
+                    Integer.MAX_VALUE);
+        }
+
+        /** The same with the keys let go of after that many ticks. */
+        Body letGoAfter(int ticks) {
+            return new Body(x, y, z, vx, vy, vz, gravity, halfWidth, height, eye, fallSoFar, onGround, groundDrag, ax,
+                    az, ticks);
+        }
     }
 
     /**
@@ -399,7 +415,7 @@ public final class BridgeMath {
      * ({@link World#slide}) they stop the player as well.
      */
     public static Flight fly(Body b, World w, List<Step> placed, int maxTicks) {
-        return fly(b, w, placed, maxTicks, maxTicks, 0, 0, 0, 0);
+        return fly(b, w, placed, maxTicks, b.keys(), 0, 0, 0, 0);
     }
 
     /** The flight when the keys behind the body's input are let go of after {@code keyTicks} ticks. */
@@ -776,7 +792,7 @@ public final class BridgeMath {
      * run itself when nothing is gained, or when it would make the catch any worse (as {@link #later}).
      */
     static Plan steady(Plan p, Body b, World w, double reach, int maxTicks) {
-        return steady(p, b, w, reach, maxTicks, null, false);
+        return steady(p, b, w, reach, maxTicks, null, Onto.STAND);
     }
 
     /**
@@ -784,9 +800,9 @@ public final class BridgeMath {
      * well, for the tick its face comes to where the camera already points. Bridging, that is how a hand does it too:
      * the view stays, and the clicks are timed to it. With {@code view} null the first block keeps its tick.
      *
-     * @param hop whether it is enough to touch down on the run ({@link #hops}), for someone who jumps on from there
+     * @param onto what is enough of a landing on the run
      */
-    static Plan steady(Plan p, Body b, World w, double reach, int maxTicks, double[] view, boolean hop) {
+    static Plan steady(Plan p, Body b, World w, double reach, int maxTicks, double[] view, Onto onto) {
         int n = p.steps().size(), wide = STEADY_WAIT + 1;
         if (n < 2 && view == null) return p;
         // which of these views meet each block's face at each tick it could go in
@@ -808,6 +824,7 @@ public final class BridgeMath {
                 }
                 double seen = seen(sight);
                 sliver[i][d] = view == null ? seen < SLIVER ? 1 : 0 : seen < SLIVER ? 2 : seen < ROOMY ? 1 : 0;
+                if (view != null && !wasPast(p, b, p.steps().get(i), d)) sliver[i][d]++;
             }
         }
         List<int[]> waits = new ArrayList<>();
@@ -835,11 +852,25 @@ public final class BridgeMath {
             tries++;
             Flight f = fly(b, w, steps, maxTicks);
             Plan q = new Plan(List.copyOf(steps), f);
-            if (hop && placeable(steps, f, b, reach, null) && hops(f, b, w, steps, height(p))) return q;
+            if (placeable(steps, f, b, reach, null) && goesOn(f, b, w, steps, height(p), onto)) return q;
             if (!works(steps, f, b, w, reach, null)) continue;
             if (noFurther(q, p) && (view == null ? score(q, b, w) : loose(q, b, w)) <= worst) return q;
         }
         return p;
+    }
+
+    /**
+     * Whether the feet were already out past a step's face the tick before it is clicked, {@code d} ticks later than
+     * planned. The server can still have the player there, and NoCheatPlus refuses a side face to someone in the column
+     * of the block it is on.
+     */
+    static boolean wasPast(Plan p, Body b, Step s, int d) {
+        int[] out = FACES[s.face()];
+        if (out[1] != 0) return true;
+        int tick = s.tick() + d - 1;
+        double x = tick < 0 ? b.x() - b.vx() : p.flight().at(tick)[0];
+        double z = tick < 0 ? b.z() - b.vz() : p.flight().at(tick)[2];
+        return out[0] != 0 ? (Math.floor(x) - s.sx()) * out[0] > 0 : (Math.floor(z) - s.sz()) * out[2] > 0;
     }
 
     /**
@@ -862,15 +893,15 @@ public final class BridgeMath {
      * jump off it at once, and the next catch places the same block. Placed on the way down it is right under the
      * eye, where only a view straight down meets it, and the camera went down to it and back up every hop.
      *
-     * @param hop as in {@link #steady(Plan, Body, World, double, int, double[], boolean)}
+     * @param onto as in {@link #steady(Plan, Body, World, double, int, double[], Onto)}
      */
-    static Plan needed(Plan p, Body b, World w, double reach, int maxTicks, boolean hop) {
+    static Plan needed(Plan p, Body b, World w, double reach, int maxTicks, Onto onto) {
         Plan best = p;
         for (int n = p.steps().size() - 1; n > 0; n--) {
             List<Step> steps = List.copyOf(p.steps().subList(0, n));
             Flight f = fly(b, w, steps, maxTicks);
             Plan q = new Plan(steps, f);
-            if (!(hop && placeable(steps, f, b, reach, null) && hops(f, b, w, steps, height(p)))
+            if (!(placeable(steps, f, b, reach, null) && goesOn(f, b, w, steps, height(p), onto))
                     && !(works(steps, f, b, w, reach, null) && noFurther(q, p))) break;
             best = q;
         }
@@ -890,6 +921,20 @@ public final class BridgeMath {
         double[] at = f.at(t - 1); // the sideways part of the last move comes after the landing
         return holdsAt(at[0], f.at(t)[1], at[2], b, w, placed, FOOTHOLD)
                 && holdsAt(f.at(t)[0], f.at(t)[1], f.at(t)[2], b, w, placed, 0);
+    }
+
+    /** What someone does where they come down: stop there, walk on (the bridge guard has the edge), or jump on. */
+    enum Onto { STAND, WALK, JUMP }
+
+    /**
+     * Whether a flight comes down where someone who goes on can go on from ({@link #hops}). Never for one who stops:
+     * that takes the whole landing. One who walks on needs a foothold after the landing's own move as well, since only
+     * the tick after it is the bridge guard's.
+     */
+    static boolean goesOn(Flight f, Body b, World w, List<Step> placed, double y, Onto onto) {
+        if (onto == Onto.STAND || !hops(f, b, w, placed, y)) return false;
+        double[] at = f.at(f.touch());
+        return onto == Onto.JUMP || holdsAt(at[0], at[1], at[2], b, w, placed, FOOTHOLD);
     }
 
     /** The height a run is first touched down on, or no height at all when it isn't. */
@@ -923,6 +968,97 @@ public final class BridgeMath {
             waits(p, b, meets, sliver, i + 1, wait, moved ? meets[i][d] : both,
                     moves + (moved ? 1 : 0) + sliver[i][d], out);
         }
+    }
+
+    /** A view further down than this, in degrees, is one straight down at your feet, not one back at the bridge. */
+    static final double STEEP = 83;
+    /** What a click with such a view counts for in {@link #effort}, next to a move of the camera. */
+    private static final int STEEP_WORTH = 3;
+    /** What each tick short of {@link #SLACK} counts for there: a late click then is a fall, not only a look. */
+    private static final int LATE_WORTH = 2;
+    /** The degrees off the line back from which a view counts as one more move there. */
+    private static final double OFF_LINE = 10;
+
+    /**
+     * How much the camera has to do for a run while you bridge along {@code backYaw}: one for each move, and more for
+     * each block that only a view nearly straight down or well off that line can place. A block that goes in just
+     * before the feet are down counts as well, and so does one that goes in as soon as the player is past its face.
+     */
+    static int effort(Plan p, Body b, double[] view, double backYaw, double reach) {
+        int cost = LATE_WORTH * Math.max(0, SLACK - slack(p, b));
+        double[] v = view;
+        for (int i = 0; i < p.steps().size(); i++) {
+            List<Sight> run = new ArrayList<>();
+            for (Step s : p.steps().subList(i, p.steps().size())) run.add(sight(p, b, s, s.tick(), reach));
+            double[] to = bridgingView(run, v[0], v[1], v[2], 180, false, backYaw);
+            if (to != v && angle(v[0], v[1], v[2], to) > 0.01) cost++;
+            if (Math.toDegrees(-Math.asin(to[1])) > STEEP) cost += STEEP_WORTH;
+            // the movement keys are 45 degrees apart: with the view off that line they push you off it too
+            double off = Math.abs(Math.IEEEremainder(Math.toDegrees(Math.atan2(-to[0], to[2])) - backYaw, 360));
+            if (off > OFF_LINE) cost++;
+            if (!wasPast(p, b, p.steps().get(i), 0)) cost++;
+            v = to;
+        }
+        return cost;
+    }
+
+    /**
+     * How a hop along a bridge goes on: the run to place, null when it needs none, and the ticks the movement keys stay
+     * held for until they are let go of.
+     */
+    public record Hop(Plan plan, int keys) {
+    }
+
+    /** The ticks {@link #hop} tries to let go of the keys after, the longest first. */
+    private static final int LONGEST_HOLD = 11;
+
+    /**
+     * How to go on with a hop along a bridge so that the camera has the least to do: with the keys held, or let go of
+     * after a few ticks where that is better. Where the feet come down decides what the next click looks like. Just
+     * past the end of a block they need the one after it, whose face is then right under the eye, and only a view
+     * straight down meets it. A few ticks without the keys and they come down on the block there is; held on, the next
+     * face is far enough behind by the time its block goes in. Null when no block can go in in time.
+     *
+     * @param b     the body with the keys pushing it
+     * @param y     the height the player took off at, to come down on again
+     * @param onto  how they go on from there
+     * @param view  the view there is, a unit vector
+     */
+    static Hop hop(Body b, World w, Turn turn, int maxBlocks, double okFall, double reach, int horizon, int maxTicks,
+                   double y, Onto onto, double[] view, double backYaw) {
+        Hop best = null;
+        int least = Integer.MAX_VALUE;
+        for (int keys = LONGEST_HOLD + 1; keys >= 0 && least > 0; keys--) {
+            int held = keys > LONGEST_HOLD ? Integer.MAX_VALUE : keys;
+            Body k = b.letGoAfter(held);
+            Plan p = plan(k, w, turn, maxBlocks, okFall, reach, horizon, maxTicks, false, y);
+            if (p != null) {
+                p = steady(needed(p, k, w, reach, maxTicks, onto), k, w, reach, maxTicks, view, onto);
+                int effort = effort(p, k, view, backYaw, reach);
+                if (effort < least && goesOn(p.flight(), k, w, p.steps(), y, onto)) {
+                    least = effort;
+                    best = new Hop(p, held);
+                }
+            }
+            if (keys <= LONGEST_HOLD || least == 0) continue;
+            // no block at all is the least to do, and quickly seen
+            for (int t = LONGEST_HOLD; t >= 0; t--) {
+                Body c = b.letGoAfter(t);
+                if (goesOn(fly(c, w, List.of(), maxTicks), c, w, List.of(), y, onto)) return new Hop(null, t);
+            }
+        }
+        return best;
+    }
+
+    /**
+     * The rest of a run, from its step {@code next} on and {@code gone} ticks after it was planned, with the flight
+     * from where the player is now. The keys are theirs on a hop: a step to the side moves where each block is clicked
+     * from.
+     */
+    static Plan rest(Plan p, int next, int gone, Body b, World w, int maxTicks) {
+        List<Step> steps = new ArrayList<>();
+        for (Step s : p.steps().subList(next, p.steps().size())) steps.add(s.at(Math.max(0, s.tick() - gone)));
+        return new Plan(List.copyOf(steps), fly(b, w, steps, maxTicks));
     }
 
     /** Whether a view, a unit vector, meets the face of a run's first block on that block's tick. */

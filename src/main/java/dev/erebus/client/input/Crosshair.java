@@ -69,7 +69,9 @@ public final class Crosshair {
         double g = Math.max(blockRange, entityRange);
         double h = g * g;
         Vec3 eye = p.getEyePosition(1f);
-        Vec3 view = Vec3.directionFromRotation(pitch, yaw);
+        // the game's own (Entity.getViewVector): Vec3.directionFromRotation reads its sine table half a turn further
+        // on, and with the crosshair at the very edge of a face the two can land on different ones
+        Vec3 view = p.calculateViewVector(pitch, yaw);
         BlockHitResult blocks = p.level().clip(new ClipContext(eye, eye.add(view.scale(g)), ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, p));
         double blockDist = blocks.getLocation().distanceToSqr(eye);
         if (blocks.getType() != HitResult.Type.MISS) {
