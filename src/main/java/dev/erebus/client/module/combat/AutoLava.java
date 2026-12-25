@@ -97,6 +97,7 @@ public final class AutoLava extends Module {
     private final RangeSetting reaction;
     private final RangeSetting cooldown;
     private final RangeSetting turnSpeed;
+    private final BoolSetting keepView;
     private final BoolSetting lookBack;
     private final BoolSetting swapBack;
     private final RangeSetting swapBackAfter;
@@ -167,7 +168,10 @@ public final class AutoLava extends Module {
         group("Camera");
         turnSpeed = add(new RangeSetting("Turn speed", "How fast the camera turns, in degrees per second.",
                 700, 1000, 100, 1800, 10).unit("°/s"));
-        lookBack = add(new BoolSetting("Look back", "Turn back to where you were looking afterwards.", true));
+        keepView = add(new BoolSetting("Keep view", "Keep your screen where you're looking while your player turns to "
+                + "the spot and back. You still walk the way you're looking.", true));
+        lookBack = add(new BoolSetting("Look back", "Turn back to where you were looking afterwards.", true)
+                .visibleWhen(() -> !keepView.get()));
         swapBack = add(new BoolSetting("Swap back", "Switch back to the item you held afterwards.", true));
         swapBackAfter = add(new RangeSetting("Swap back after", "How long after the pour it switches back. Each time "
                 + "is random in this range.", 50, 150, 0, 500, 10).unit(" ms").visibleWhen(swapBack::get));
@@ -214,6 +218,7 @@ public final class AutoLava extends Module {
         }
         FightLog.tick();
         Hands.tickShared();
+        hands.keepView(keepView.get());
         motion.tick();
         notePoured(p);
         ticks++;
@@ -339,7 +344,7 @@ public final class AutoLava extends Module {
         if (t.getMainHandItem().is(Items.WATER_BUCKET) || t.getOffhandItem().is(Items.WATER_BUCKET)) {
             min = Math.min(1, min + 0.15);
         }
-        return Spots.best(p, t, v, lead, WINDOW, min, Placing.Kind.LAVA, c -> fits(p, c));
+        return Spots.best(p, t, v, lead, WINDOW, min, Placing.Kind.LAVA, c -> fits(p, c), 0);
     }
 
     /**

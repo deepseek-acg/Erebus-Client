@@ -1,6 +1,7 @@
 package dev.erebus.client.module.combat.trap;
 
 import dev.erebus.client.input.Crosshair;
+import dev.erebus.client.input.HeldView;
 import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
 import dev.erebus.client.input.MouseSim;
@@ -34,6 +35,8 @@ public final class Hands {
      * at the end, who handed it on, and until when the next go may pick it up. Past that, it is looked back to.
      */
     private static float[] handed;
+    /** The handed-on go kept your view held ({@link HeldView}): it is held on until the next go takes it over. */
+    private static boolean handedHeld;
     private static Object handedBy;
     private static MouseSim.Profile handedProfile;
     private static long handedUntil;
@@ -45,6 +48,8 @@ public final class Hands {
     private Placing.Kind aimKind;
     private int slot = -1, originalSlot = -1;
     private boolean slotOurs, clicksHeld, turned, claimed;
+    /** Whether this go keeps your screen where you look ({@link HeldView}), and whether it holds the view now. */
+    private boolean keepView, viewHeld;
     private float startYaw, startPitch;
 
     public Hands(Object owner) {
@@ -56,7 +61,14 @@ public final class Hands {
         if (!InputLock.tryClaim(owner)) return false;
         claimed = true;
         originalSlot = InputSim.playerSlot();
-        if (handed != null && System.currentTimeMillis() < handedUntil) {
+        boolean handedOn = (handed != null || handedHeld) && System.currentTimeMillis() < handedUntil;
+        if (handedOn && handedHeld) {
+            // the last go kept your view held for this one, which takes the hold over on its first turn
+            handedHeld = false;
+            handed = null;
+            startYaw = p.getYRot();
+            startPitch = p.getXRot();
+        } else if (handedOn) {
             // the last go left the view where it was for this one: yours is the one it started from
             startYaw = handed[0];
             startPitch = handed[1];
@@ -99,6 +111,11 @@ public final class Hands {
     public Step aimAndClick(LocalPlayer p, BlockPos cell, Placing.Kind kind, int slot, MouseSim.Profile profile,
                             Placing.Body body) {
         holdClicks();
+        if (keepView) {
+            // renewed every tick of the turn: your screen stays on your view while your player turns
+            HeldView.hold(owner, profile);
+            viewHeld = HeldView.owner() == owner;
+        }
         if (cell.equals(Placing.landing(p, p.getYRot(), p.getXRot(), kind)) && free(p)) {
             if (!click(slot)) return Step.TURNING; // queued clicks first: it goes on the next tick
             aimPoint = null;
@@ -110,8 +127,9 @@ public final class Hands {
             kept = cell.equals(Placing.landing(p, view[0], view[1], kind));
         }
         if (!kept) {
+            // only a point their body won't cover before the click: one it is about to cover would be chased a degree
+            // further every tick
             aimPoint = Placing.solve(p, cell, kind, body);
-            if (aimPoint == null && body != null) aimPoint = Placing.solve(p, cell, kind); // covered soon, but not yet
             aimCell = cell;
             aimKind = kind;
             if (aimPoint == null) return Step.NO_VIEW;
@@ -129,10 +147,16 @@ public final class Hands {
     public void lookBackNow(boolean lookBack, MouseSim.Profile profile) {
         if (!turned) return;
         turned = false;
+        if (viewHeld) {
+            // your player turns back onto the view your screen kept; the camera never moved
+            viewHeld = false;
+            HeldView.release(owner);
+            return;
+        }
         if (lookBack && mc.screen == null && !MouseSim.returning() && !MouseSim.userMoved(TAKEN_OVER_DEG, 400)) {
             MouseSim.returnWithHand(startYaw, startPitch, profile, owner);
-        } else if (MouseSim.active() && !MouseSim.returning()) {
-            MouseSim.stop();
+        } else if (MouseSim.active() && !MouseSim.returning() && !HeldView.engaged()) {
+            MouseSim.stop(); // a held view's catch-up is a turn too, and stopping it would make the screen jump
         }
     }
 
@@ -144,7 +168,17 @@ public final class Hands {
     public void handOff(boolean lookBack, MouseSim.Profile profile, long ms) {
         if (!turned) return;
         turned = false;
-        if (MouseSim.active() && !MouseSim.returning()) MouseSim.stop();
+        if (viewHeld) {
+            // the view stays held for the next go, so your player doesn't turn back up and down again
+            viewHeld = false;
+            handedHeld = true;
+            handed = null;
+            handedBy = owner;
+            handedProfile = profile;
+            handedUntil = System.currentTimeMillis() + ms;
+            return;
+        }
+        if (MouseSim.active() && !MouseSim.returning() && !HeldView.engaged()) MouseSim.stop();
         if (!lookBack) return;
         handed = new float[]{startYaw, startPitch};
         handedBy = owner;
@@ -154,11 +188,37 @@ public final class Hands {
 
     /** Looks back to a handed-on view nobody picked up in time. Called by the modules every tick. */
     public static void tickShared() {
+        if (handedHeld) {
+            if (System.currentTimeMillis() < handedUntil && InputLock.holder() == null) {
+                if (HeldView.owner() == handedBy) HeldView.hold(handedBy, handedProfile);
+                else handedHeld = false; // something else has the view now
+                return;
+            }
+            if (InputLock.holder() != null) return;
+            HeldView.release(handedBy);
+            handedHeld = false;
+            return;
+        }
         if (handed == null || System.currentTimeMillis() < handedUntil || InputLock.holder() != null) return;
         if (mc.player != null && mc.screen == null && !MouseSim.userMoved(TAKEN_OVER_DEG, 400)) {
             MouseSim.returnWithHand(handed[0], handed[1], handedProfile, handedBy);
         }
         handed = null;
+    }
+
+    /**
+     * Aims the go at a chosen point (straight down at your feet, say) for as long as a click from it still places in
+     * the cell, instead of the one {@link Placing#solve} would pick.
+     */
+    public void preferPoint(Vec3 point, BlockPos cell, Placing.Kind kind) {
+        aimPoint = point;
+        aimCell = cell;
+        aimKind = kind;
+    }
+
+    /** Whether the go keeps your screen where you look while your player turns ({@link HeldView}). */
+    public void keepView(boolean on) {
+        keepView = on;
     }
 
     /** Turns towards a view. */
@@ -198,6 +258,12 @@ public final class Hands {
             }
         }
         boolean ours = claimed && !InputLock.lost(owner);
+        if (viewHeld || HeldView.owner() == owner && !handedHeld) {
+            // your player turns back onto your view by itself; no look back, which would fight that turn
+            viewHeld = false;
+            turned = false;
+            HeldView.release(owner);
+        }
         if (ours && mc.player != null) {
             if (swapBack && slotOurs && originalSlot >= 0 && InputSim.selectedSlot() == slot) {
                 InputSim.returnSlot(originalSlot);
@@ -207,7 +273,7 @@ public final class Hands {
             boolean back = turned && smoothly && lookBack && mc.screen == null && !MouseSim.returning()
                     && !MouseSim.userMoved(TAKEN_OVER_DEG, 400);
             if (back) MouseSim.returnWithHand(startYaw, startPitch, profile, owner);
-            else if (MouseSim.active() && !MouseSim.returning()) MouseSim.stop();
+            else if (MouseSim.active() && !MouseSim.returning() && !HeldView.engaged()) MouseSim.stop();
         }
         slotOurs = false;
         turned = false;

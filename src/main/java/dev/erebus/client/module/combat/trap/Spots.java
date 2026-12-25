@@ -41,10 +41,12 @@ public final class Spots {
      * @param lead    ticks until a placement would be in place (see {@link TrapMath#leadTicks})
      * @param window  ticks after that in which walking in still counts
      * @param fits    whether the thing can go in a cell at all (it is empty enough, it is safe for you)
+     * @param click   ticks until the click goes out (the turn and a tick): a block's view has to stay clear of their
+     *                body that long, as only a block placed by the crosshair can be taken by it
      */
     public static Spot best(LocalPlayer p, Entity target, double[] v, int lead, int window, double minChance,
-                            Placing.Kind kind, Predicate<BlockPos> fits) {
-        Placing.Body body = kind == Placing.Kind.BLOCK ? ahead(target, v, lead) : null;
+                            Placing.Kind kind, Predicate<BlockPos> fits, int click) {
+        Placing.Body body = kind == Placing.Kind.BLOCK ? ahead(target, v, click) : null;
         Integer ground = groundY(target);
         if (ground == null) return null;
         int moving = Math.min(lead, TrapMath.COAST_TICKS);
