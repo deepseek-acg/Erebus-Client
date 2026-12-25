@@ -117,27 +117,27 @@ public final class RangeSetting extends Setting<RangeSetting.Range> {
     }
 
     public double low() {
-        return value.low();
+        return get().low();
     }
 
     public double high() {
-        return value.high();
+        return get().high();
     }
 
     public float lowFloat() {
-        return (float) value.low();
+        return (float) get().low();
     }
 
     public float highFloat() {
-        return (float) value.high();
+        return (float) get().high();
     }
 
     public int lowInt() {
-        return (int) Math.round(value.low());
+        return (int) Math.round(get().low());
     }
 
     public int highInt() {
-        return (int) Math.round(value.high());
+        return (int) Math.round(get().high());
     }
 
     /** Normalized position of the low end between min and max. */

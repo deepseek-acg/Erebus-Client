@@ -34,6 +34,7 @@ public final class AutoSprint extends Module {
         saveFood = add(new NumberSetting("Save food at", "Stop sprinting at this food level to save food. You can't "
                 + "sprint at 6 or below anyway.", 6, 6, 20, 1));
         instance = this;
+        advanced("Save food at");
     }
 
     /** Whether the sprint key is being held by Auto Sprint, so other modules don't let go of it under it. */

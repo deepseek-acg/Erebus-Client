@@ -105,6 +105,7 @@ public final class TriggerBot extends Module {
         add(targets.ignoreCreative);
         shots = new TriggerShots(knobs, distance::high);
         instance = this;
+        advanced("Early chance", "Miss cone", "Crit wait", "Miss wait", "Click gap");
     }
 
     /**

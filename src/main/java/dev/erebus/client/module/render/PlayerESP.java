@@ -91,6 +91,7 @@ public final class PlayerESP extends Module {
                 + "use Range.", 256, 8, 2048, 8).unit(" blocks").visibleWhen(tags::get));
         addVisuals("A ring under each player shows their health. A burst appears when someone pops a totem.");
         addTagSize();
+        advanced("Fill", "Line width", "Tag range");
     }
 
     @Override

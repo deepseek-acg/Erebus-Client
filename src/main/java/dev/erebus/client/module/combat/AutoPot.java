@@ -331,6 +331,11 @@ public final class AutoPot extends Module {
                 40, 110, 0, 500, 5).unit(" ms").visibleWhen(() -> !refill.is("Off")));
 
         healKind = new Kind("Healing", MobEffects.INSTANT_HEALTH, heal);
+        advanced("Health jitter", "Count absorption", "Max per go", "Heal chance", "Take over below", "Refresh at",
+                "Refresh jitter", "Buff chance", "Buffs together", "Time with your hits", "Player range", "Recheck",
+                "Cooldown", "Switch pause", "Throw gap", "Return pause", "Sneak over usable blocks", "Look down",
+                "Aim jitter", "Throw from", "Look back at them", "Return speed", "Borrow a slot", "Safe distance",
+                "Open pause", "Cursor time", "Close pause");
     }
 
     private void buff(String name, Holder<MobEffect> effect, boolean def) {

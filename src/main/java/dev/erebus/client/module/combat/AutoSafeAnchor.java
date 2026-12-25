@@ -66,6 +66,7 @@ public final class AutoSafeAnchor extends AnchorSequence {
                 20, 5, 90, 1).unit("°").visibleWhen(yieldToMouse::get));
         addSequenceSettings();
         instance = this;
+        advanced("Held after", "Repeat delay", "Yield above");
     }
 
     /**

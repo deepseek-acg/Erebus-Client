@@ -102,6 +102,8 @@ public final class AutoClicker extends Module {
                 300, 0, 1000, 10).unit(" ms").visibleWhen(preemptive::get));
         group("Trigger Bot");
         pauseForTrigger = add(new BoolSetting("Pause for Trigger Bot", "Stop clicking while Trigger Bot has a target.", true));
+        advanced("Jitter", "Speed change", "Drift after", "Drift", "Max drift", "Phase frequency", "Phase length",
+                "Phase drift", "Fast chance", "Look ahead");
     }
 
     @Override

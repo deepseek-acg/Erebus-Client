@@ -44,7 +44,7 @@ public final class ModeSetting extends Setting<String> {
 
     @Override
     public JsonElement toJson() {
-        return new JsonPrimitive(get());
+        return new JsonPrimitive(value);
     }
 
     @Override

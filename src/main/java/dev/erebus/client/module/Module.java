@@ -83,7 +83,7 @@ public abstract class Module {
     protected void addVisuals(String what) {
         group("Visuals");
         visualsSetting = add(new dev.erebus.client.setting.BoolSetting("Better visuals", what
-                + " Cosmetic only. Also needs Better visuals on the Client page.", true));
+                + " Cosmetic only. Also needs Better visuals on the Client page.", true).advanced());
     }
 
     /** Whether the cosmetic extras should be drawn: this module's switch and the client-wide one are both on. */
@@ -98,7 +98,7 @@ public abstract class Module {
         group("Tags");
         tagSizeSetting = add(new dev.erebus.client.setting.NumberSetting("Tag size", "Size of this module's world labels, "
                 + "on top of the Tag size on the Client page.", 1.0, 0.4, 2.0, 0.05)
-                .unit("x"));
+                .unit("x").advanced());
     }
 
     /** This module's own tag size (1 when it has none). */
@@ -115,6 +115,24 @@ public abstract class Module {
         if (setting.group == null) setting.group = currentGroup;
         settings.add(setting);
         return setting;
+    }
+
+    /**
+     * Marks these settings, by name, as minor ones that Advanced mode hides and keeps at their defaults while it is
+     * off. Call at the end of the constructor, once they are all added.
+     *
+     * @throws IllegalArgumentException for a name this module has no setting of, so a renamed one isn't left showing
+     */
+    protected void advanced(String... names) {
+        for (String n : names) {
+            boolean found = false;
+            for (Setting<?> s : settings) {
+                if (!s.name.equals(n)) continue;
+                s.advanced();
+                found = true;
+            }
+            if (!found) throw new IllegalArgumentException(name + " has no setting " + n);
+        }
     }
 
     public List<Setting<?>> settings() {

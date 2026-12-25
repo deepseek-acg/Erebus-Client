@@ -134,6 +134,8 @@ public final class AutoTotem extends Module {
         closePause = add(new RangeSetting("Close pause", "Delay before closing the inventory after the swap, in milliseconds.",
                 40, 110, 0, 500, 5).unit(" ms").legacy("close_pause_min", "close_pause_max"));
         notify = add(new BoolSetting("Pop alerts", "Show a notification when a totem pops, with the number left.", true));
+        advanced("Danger margin", "Refill only when safe", "After a pop", "Ping compensation", "Instant below",
+                "Open pause", "Cursor time", "Close pause");
     }
 
     @Override

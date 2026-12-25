@@ -57,6 +57,7 @@ public final class WindJump extends Module {
                 2, 0.5, 6, 0.5).unit(" blocks"));
         belowOnly = add(new BoolSetting("Below only", "Only jump for bursts at or below your feet.", true));
         ownCharges = add(new BoolSetting("Own charges only", "Only jump for wind charges you threw.", true));
+        advanced("Timing");
     }
 
     @Override

@@ -74,6 +74,7 @@ public final class SwordBlock extends LegacyModule {
                 + "don't slow yourself down for nothing.", true).visibleWhen(() -> !mode.is("Nothing")));
         alwaysTry = add(new BoolSetting("Always try", "Block even if the server doesn't say your sword can. Use this "
                 + "on servers that give you a shield when you right click with a sword.", false));
+        advanced("Always try");
     }
 
     @Override

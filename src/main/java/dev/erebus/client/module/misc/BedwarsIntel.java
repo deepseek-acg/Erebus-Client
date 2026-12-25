@@ -113,6 +113,7 @@ public final class BedwarsIntel extends Module {
         BlockChanges.listen((pos, before, after) -> {
             if (isEnabled()) onBlockChanged(pos);
         });
+        advanced("Defence depth", "Forget after");
     }
 
     /** The intel of the current match while the module is on, else null. */

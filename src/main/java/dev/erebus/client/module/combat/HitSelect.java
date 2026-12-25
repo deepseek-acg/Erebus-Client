@@ -126,6 +126,8 @@ public final class HitSelect extends Module {
                 + "not affected.", 700, 100, 3000, 50).unit(" ms"));
         playersOnly = add(new BoolSetting("Players only", "Only manage hits on players. Mobs are hit normally.", true));
         instance = this;
+        advanced("Release early", "Count your ping", "Min charge", "Counter wait", "Counter range", "Buffer time",
+                "Max hold");
     }
 
     @Override

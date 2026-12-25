@@ -100,6 +100,7 @@ public final class AutoHitCrystal extends Module {
 
         group("Items");
         swapBack = add(new BoolSetting("Swap back", "Return to your previous slot if the hit is cancelled before it lands.", true));
+        advanced("Weapon early", "Reach wait");
     }
 
     @Override

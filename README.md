@@ -80,8 +80,8 @@ the dashboard window, and the [dropdown menu](#dropdown-menu).
 - **Messages** keeps everything the modules told you this session (finds, alerts, seeds,
   triangulated withers), newest first, grouped by module, with buttons to copy coordinates, the seed
   or the whole message. The sidebar shows how many came in since you last looked.
-- **Client** has the menu scale, menu keybind and general preferences, the Teams and World tags settings, the
-  camera style, **Timing jitter** and **Also in chat**.
+- **Client** has **Advanced mode** (below), the menu scale, menu keybind and general preferences, the Teams and
+  World tags settings, the camera style, **Timing jitter** and **Also in chat**.
 
 #### Dropdown menu
 
@@ -104,6 +104,19 @@ A panel for each category over the whole screen, plus one for your favorites and
   **ELI5 mode**, colorful snap-together blocks (below).
 - **Share settings** gives your settings to someone else, or takes theirs (below).
 - **Terminal** is a command line for checking and debugging the client (below).
+
+### Advanced mode
+
+**Advanced mode** (Client page, under Interface, off by default) decides how much of each module you see. Off, the
+minor settings are hidden: fine-tuning like random spreads, camera easing and overshoot, inventory pauses, swap-back
+delays, thresholds, line widths and logging. About 340 of them, so most modules show the handful that decide what they
+do. While it is off, those settings use their defaults, which are the tested, safe values. What you set in them is kept
+and is back in use when you turn Advanced mode on, and configs from before it load unchanged.
+
+- The terminal still lists every setting and marks the hidden ones `(hidden now)`. A value you set there for a hidden
+  setting is saved and takes effect when Advanced mode is on.
+- What a module mainly needs always stays: its range, turn speed and main delay or reaction, the items it uses and who
+  it targets, plus colors. Crystal Aura's speed settings stay too, since its **Speed** presets set them.
 
 ### Title screen
 
@@ -498,6 +511,7 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 | Scaffold | Movement | Ninja bridges for you while you walk backwards. It sneaks at the edge and places the blocks without slowing you down. |
 | Block Clutch | Movement | Saves you by placing blocks under you when you get knocked off a bridge or jump into the void. |
 | Auto Burrow | Player | Boxes you in with your strongest blocks while you break through a big bed defense, so nobody can hit you from behind. |
+| Auto Drain | Player | Scoops up lava and water that appears near you, like a bucket someone empties on you, with an empty bucket from your hotbar. |
 | Auto Tool | Player | Switches to the best tool in your hotbar when you start mining a block, after a random delay you set. |
 | Fast Place | Player | Places blocks faster while you hold right click, either with no delay at all or by clicking at a speed you set. |
 | Auto Mend | Player | Throws XP bottles to repair your gear, and can stop before it wastes any. |
@@ -3462,6 +3476,42 @@ tell whose bed it is. The module list shows why it does nothing: the layers when
 your head stays uncovered. **Measured** in singleplayer against two layers of wool: seven blocks, roof included, in 1.2 to
 1.3 seconds, the same with every key, the wheel and the mouse going wild meanwhile. Not tried against real opponents or
 with an anticheat; a server that checks fast turns can notice it, so lower Turn speed if it does.
+
+## Auto Drain
+
+Scoops up lava and water that shows up near you with an empty bucket from your hotbar. Someone empties a lava bucket at
+your feet or a water bucket next to you, and it turns to the source, picks the bucket, scoops it and gives your item and
+view back.
+
+- **Lava** and **Water** (both on) pick which liquids it goes for. Lava comes first when there are both.
+- **Reaction range** (3.5 blocks) is how close to your body the liquid has to show up. It also has to be within reach.
+- **Chance** (90%) is how often it reacts. Each source is rolled once, so a miss stays a miss for that source.
+- **Reaction** (150-250 ms) is the wait from the liquid showing up to the turn, random in that range each time, and
+  **Turn speed** (600-900 deg/s) is for the camera. **Look back** and **Swap back** (both on) give your view and item
+  back afterwards, the swap after **Swap back after** (50-150 ms).
+- **What counts as new.** It looks at the blocks around you every tick, so a source that wasn't there a tick before is
+  new. Lakes and pools you walk up to were there all along and are left alone, unless you turn **Only new liquid** off.
+  Water that grows back between two sources is left too, as scooping it does nothing.
+- **Your own buckets.** Liquid you empty yourself, also with Anti Web, Auto MLG or a macro, is left alone (**Ignore your
+  own**, on). It goes by your buckets: one full bucket fewer and one empty one more means the next 2 seconds of that
+  liquid are yours.
+- **What it leaves to you.** It waits while you eat, drink or block and while another module has your hands, and does
+  nothing in creative, in Freecam or with a screen open. Only empty buckets in your hotbar are used. Several sources go
+  one after the other while there are empty buckets left.
+- **Why nothing happens** is in the module list: `no bucket`, `item in use`, `hands busy`.
+- **Input** is real: number key, camera turn, use click.
+
+**Rig results.** Singleplayer, flat world, default settings except Chance 100%, the liquid put down by a command:
+
+| Liquid | Scooped after | View back after |
+| --- | --- | --- |
+| lava beside you | 0.45 s | 0.8 s |
+| water beside you | 0.65 s | 0.9 s |
+| two lava sources on opposite sides | 0.75 s for both | 1 s |
+
+- With Chance 0%, with lava you walked up to and with lava from your own bucket nothing happened, and without an empty
+  bucket the module list said `no bucket`.
+- Not tried: a server with an anticheat (the test server was down), a real opponent, lava that keeps coming.
 
 ## Greyscale
 

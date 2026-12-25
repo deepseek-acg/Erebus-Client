@@ -48,6 +48,7 @@ public final class OldChunks extends Module {
         super("Old Chunks", "Marks chunks that were generated in older versions of the game. Follow them to find old "
                 + "travel routes and bases.", Category.BASEFINDING);
         addVisuals("Old chunks near you get corner posts and a slow shimmer.");
+        advanced("Draw height");
     }
 
     @Override

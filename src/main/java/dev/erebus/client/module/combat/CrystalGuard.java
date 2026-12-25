@@ -208,6 +208,8 @@ public final class CrystalGuard extends Module {
         group("Render");
         showDanger = add(new BoolSetting("Show danger", "Mark dangerous crystal spots, blocks about to be placed, and the shield's coverage.", true));
         addVisuals("Shows damage on each dangerous spot, highlights the planned obsidian, and draws the angle the shield covers.");
+        advanced("Danger damage", "Opponent range", "Opponent reach", "Assume obsidian", "Still time", "Random extra",
+                "Release delay", "Settle time", "Swap delay", "Warnings");
     }
 
     // =====================================================================================================

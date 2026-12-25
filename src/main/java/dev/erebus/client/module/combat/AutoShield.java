@@ -203,6 +203,8 @@ public final class AutoShield extends Module {
                 .visibleWhen(() -> yieldToSwaps.get() || yieldToHits.get()));
         yieldToSmash = add(new BoolSetting("Yield to your smash", "Keep your shield down while Auto Mace is about to "
                 + "smash, so it doesn't block your own hit.", true));
+        advanced("Min fall", "Extra lead", "Lower after", "Look up at them", "Stand down on swap", "Clicks lower it",
+                "Stand down for", "Yield to your smash");
     }
 
     @Override

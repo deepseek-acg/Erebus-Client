@@ -50,6 +50,10 @@ public final class InputSim {
     /** Starts a client tick: attack clicks simulated from here on are counted, so a module can tell them from the player's own. */
     public static void beginTick() {
         simulatedAttacks = 0;
+        // only here, between ticks: a pick's number key is handled later in the tick it was pressed in, so until then
+        // the slot in hand differs from the pick without the player having changed anything
+        int sel = selectedSlot();
+        if (sel >= 0 && sel != pickedSlot) pickInHand = false;
         notePlayerSlot();
         HotbarUse.tick();
         int back = SLOT_RETURN.due(mc().screen != null, mc().player == null ? -1 : selectedSlot());
@@ -83,11 +87,17 @@ public final class InputSim {
     private static int pickCount;
     /** The last slot the player had herself, not one a module picked for a click or a throw. */
     private static int playerSlot = -1;
+    /**
+     * Whether the slot of the last pick has been in hand at every tick since. Once the player had another one it is
+     * theirs again, also when they come back to it: a swap back to their sword, then their own 3 and 1, leaves the 1
+     * as theirs, not the 3.
+     */
+    private static boolean pickInHand;
 
     /** Notes the player's own slot when the current one did not come from a simulated pick. */
     private static void notePlayerSlot() {
         int sel = selectedSlot();
-        if (sel >= 0 && sel != pickedSlot) playerSlot = sel;
+        if (sel >= 0 && (sel != pickedSlot || !pickInHand)) playerSlot = sel;
     }
 
     /**
@@ -116,6 +126,7 @@ public final class InputSim {
             mc().player.getInventory().setSelectedSlot(slot);
         }
         pickedSlot = slot;
+        pickInHand = true;
         pickCount++;
     }
 
@@ -144,6 +155,7 @@ public final class InputSim {
         notePlayerSlot();
         mc().player.getInventory().setSelectedSlot(slot);
         pickedSlot = slot;
+        pickInHand = true;
         pickCount++;
         return true;
     }

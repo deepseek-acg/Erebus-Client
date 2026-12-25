@@ -25,6 +25,11 @@ public abstract class Setting<T> {
      * someone else leave it out unless asked to.
      */
     public boolean personal;
+    /** Whether Advanced mode has to be on for it to show; while it is off, {@link #safe} is used in its place. */
+    private boolean advanced;
+    private T safe;
+    /** Whether Advanced mode is on: on until the client says, so a setting made on its own keeps its value. */
+    private static BooleanSupplier advancedMode = () -> true;
 
     protected Setting(String name, String description, T defaultValue) {
         this.id = name.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "_").replaceAll("^_|_$", "");
@@ -34,8 +39,39 @@ public abstract class Setting<T> {
         this.value = defaultValue;
     }
 
+    /** The value in use: the safe one for a minor setting while Advanced mode is off, else the one set. */
     public T get() {
+        return advanced && !advancedMode.getAsBoolean() ? safe : value;
+    }
+
+    /** The value set, whatever Advanced mode says: what is saved and shown for editing. */
+    public T chosen() {
         return value;
+    }
+
+    /** Tells every setting whether Advanced mode is on. */
+    public static void advancedMode(BooleanSupplier on) {
+        advancedMode = on;
+    }
+
+    /**
+     * Marks it as a minor setting: hidden while Advanced mode is off, which then uses its default instead of what was
+     * set. The value set is kept, and is back in use when Advanced mode is.
+     */
+    public <S extends Setting<T>> S advanced() {
+        return advanced(defaultValue);
+    }
+
+    /** {@link #advanced()} with a value to use while Advanced mode is off other than the default. */
+    @SuppressWarnings("unchecked")
+    public <S extends Setting<T>> S advanced(T safeValue) {
+        this.advanced = true;
+        this.safe = safeValue;
+        return (S) this;
+    }
+
+    public boolean isAdvanced() {
+        return advanced;
     }
 
     public void set(T v) {
@@ -77,7 +113,7 @@ public abstract class Setting<T> {
     }
 
     public boolean isVisible() {
-        return visible.getAsBoolean();
+        return (!advanced || advancedMode.getAsBoolean()) && visible.getAsBoolean();
     }
 
     public abstract JsonElement toJson();

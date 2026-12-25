@@ -56,6 +56,7 @@ public final class LegacyCombo extends LegacyModule {
                 + "than Keep away.", 1, 5, 1, 8, 1).unit(" ticks"));
         keep = add(new NumberSetting("Keep away",
                 "How far away you want to keep them. Your reach is 3 blocks.", 2.6, 0, 3, 0.1).unit(" blocks"));
+        advanced("Keep away");
     }
 
     @Override

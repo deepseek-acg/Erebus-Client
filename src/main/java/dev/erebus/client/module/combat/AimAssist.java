@@ -211,6 +211,9 @@ public final class AimAssist extends Module {
                 + "distance. Turns green when your crosshair is on the target.");
         addTagSize();
         instance = this;
+        advanced("Switch delay", "Prediction", "Projectile range", "Habit trust", "Show predicted paths",
+                "Variable speed", "Speed cap", "Ramp up", "Tracking", "On-target strength", "Speed spread",
+                "Speed smoothness", "Point spread", "Point smoothness", "Mouse threshold", "Flick speed");
     }
 
     @Override

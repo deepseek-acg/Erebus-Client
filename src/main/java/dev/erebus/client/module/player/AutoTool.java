@@ -62,6 +62,7 @@ public final class AutoTool extends Module {
         backDelay = add(new RangeSetting("Swap back delay", "How long after you stop mining it goes back. Also a "
                 + "random time in this range.", 150, 300, 0, 2000, 10).unit(" ms").visibleWhen(swapBack::get));
         saveTools = add(new BoolSetting("Save tools", "Don't switch to a tool that's about to break.", true));
+        advanced("Swap back delay");
     }
 
     /** You hit someone (every attack, simulated or your own). */

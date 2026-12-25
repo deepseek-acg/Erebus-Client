@@ -83,6 +83,7 @@ public final class ModuleCatalog {
         put("Auto Mend", Icon.ANVIL);
         put("Auto Tool", Icon.PICKAXE);
         put("Auto Burrow", Icon.BURROW);
+        put("Auto Drain", Icon.DROP);
 
         put("Player ESP", Icon.PLAYER_BOX);
         put("Bed ESP", Icon.BED);

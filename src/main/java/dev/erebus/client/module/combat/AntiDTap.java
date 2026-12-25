@@ -182,6 +182,7 @@ public final class AntiDTap extends Module {
         openPause = add(new RangeSetting("Open pause", "Pause after opening the inventory before the cursor moves.", 30, 90, 0, 500, 5).unit(" ms"));
         cursorTime = add(new NumberSetting("Cursor time", "Time for the cursor to reach the totem, in milliseconds.", 80, 0, 400, 10).unit(" ms"));
         closePause = add(new RangeSetting("Close pause", "Pause after pressing the hotbar key before closing the inventory.", 40, 110, 0, 500, 5).unit(" ms"));
+        advanced("Danger damage", "Opponent reach", "Switch back after", "Open pause", "Cursor time", "Close pause");
     }
 
     @Override

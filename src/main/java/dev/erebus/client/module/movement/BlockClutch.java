@@ -353,6 +353,7 @@ public final class BlockClutch extends Module {
         logCatches = add(new BoolSetting("Log catches", "Write what it does to logs/latest.log. Turn this on and send "
                 + "the log if you want to report a missed save.",
                 false));
+        advanced("Catch timing", "Spare block", "Guard for", "Log catches");
     }
 
     /** Whether the catch log is written: Log catches, or the erebus.clutch.debug system property. */

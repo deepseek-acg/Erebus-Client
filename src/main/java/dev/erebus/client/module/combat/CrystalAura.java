@@ -593,6 +593,9 @@ public final class CrystalAura extends Module implements Debuggable {
             }
         };
         BlockChanges.listenVerified(this::onVerified);
+        advanced("Hit window", "Yield above", "Manual override", "Hole min damage", "Safety margin",
+                "Switch if better by", "Max turn", "Obsidian limit", "Break attempts", "Remove on hit", "Line up ticks",
+                "Aim point", "Pull", "Pearl back beyond");
     }
 
     /**

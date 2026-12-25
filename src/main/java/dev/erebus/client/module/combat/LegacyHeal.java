@@ -101,6 +101,7 @@ public final class LegacyHeal extends LegacyModule {
         enchanted = add(new BoolSetting("Enchanted apples", "Also eat enchanted golden apples.", false)
                 .visibleWhen(apples::get));
         drinks = add(new BoolSetting("Drinkable potions", "Drink potions of healing or regeneration.", true));
+        advanced("Room to throw", "Room to eat");
     }
 
     @Override

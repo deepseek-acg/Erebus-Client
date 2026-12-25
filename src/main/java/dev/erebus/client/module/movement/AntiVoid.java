@@ -177,6 +177,7 @@ public final class AntiVoid extends Module {
         group("Troubleshooting");
         logThrows = add(new BoolSetting("Log throws", "Write what it does to logs/latest.log. Turn this on and send "
                 + "the log if you want to report a missed save.", false));
+        advanced("Pearl range", "Plan budget", "Log throws");
     }
 
     /** A void fall is forecast and a throw is planned or under way: the Bedwars Intel sheet closes for it. */

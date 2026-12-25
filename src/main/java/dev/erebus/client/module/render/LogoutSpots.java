@@ -58,6 +58,7 @@ public final class LogoutSpots extends Module {
                 Category.RENDER);
         addVisuals("Shows a ghost of the player where they logged out, with a halo.");
         addTagSize();
+        advanced("Forget after");
     }
 
     @Override

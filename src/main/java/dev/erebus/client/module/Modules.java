@@ -37,6 +37,8 @@ public final class Modules {
         modules.register(new dev.erebus.client.module.combat.CrystalGuard()); // before Crystal Aura: a defence claims the hands first
         modules.register(new dev.erebus.client.module.combat.AutoShield()); // a defence too: it claims the hands before the attacking modules
         modules.register(new dev.erebus.client.module.movement.AntiWeb()); // after the defences, before everything that attacks: a hit can wait, being stuck can't
+        // as Anti Web: lava on you can't wait for a hit
+        modules.register(new dev.erebus.client.module.player.AutoDrain());
         modules.register(new dev.erebus.client.module.combat.CrystalAura());
         modules.register(new dev.erebus.client.module.combat.AimAssist());
         modules.register(new dev.erebus.client.module.combat.AutoTotem());

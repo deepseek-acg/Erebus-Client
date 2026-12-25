@@ -96,6 +96,7 @@ public final class SeedCracker extends Module {
         addVisuals("Outlines the start chunk of each recorded structure nearby with its name, and labels each End pillar with "
                 + "what it read.");
         addTagSize();
+        advanced("Allow misreads", "Custom structure salts");
     }
 
     @Override

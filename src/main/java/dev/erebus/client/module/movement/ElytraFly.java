@@ -173,6 +173,8 @@ public final class ElytraFly extends Module {
                 + "take over.", true));
 
         addVisuals("Draws the planned route and its current aim point in the world.");
+        advanced("Look ahead", "Arrive within", "Glide trim", "Max pitch", "Rocket under", "Rocket to climb",
+                "At most every", "Smoothing", "Curve");
     }
 
     public static ElytraFly get() {

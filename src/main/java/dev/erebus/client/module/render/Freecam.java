@@ -66,6 +66,7 @@ public final class Freecam extends Module {
         instance = this;
         addVisuals("Marks your body while the camera is away: a halo, brackets and a line back to it.");
         addTagSize();
+        advanced("Keep entities visible", "Block clicks", "Vertical speed", "No distance limit", "Max distance");
     }
 
     @Override

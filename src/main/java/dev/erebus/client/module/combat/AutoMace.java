@@ -384,6 +384,8 @@ public final class AutoMace extends Module implements Debuggable {
         group("Targets");
         mobs = add(new BoolSetting("Target mobs", "Also target hostile mobs. Players are always targeted.", false));
         instance = this;
+        advanced("Min charge", "Drop sprint", "Aim range", "Aim FOV", "Prediction", "Fast aim", "Swap back after",
+                "Elytra range", "Release early");
     }
 
     /** Who Auto Mace is going for this fall, or null: Auto Stun Slam plans its slam on them before the crosshair is. */

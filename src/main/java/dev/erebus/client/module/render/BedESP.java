@@ -91,6 +91,7 @@ public final class BedESP extends Module {
                 }
             }
         });
+        advanced("Fill", "Line width");
     }
 
     @Override

@@ -143,6 +143,8 @@ public final class StashESP extends Module {
         addVisuals("Draw a shape for each kind of find, such as rings over chests or halos over villagers, and a labeled beam "
                 + "over each alerted base and stash.");
         addTagSize();
+        advanced("Fill opacity", "Line width", "Max shown", "Dim lone blocks", "Area size", "Base: player blocks",
+                "Base: storage", "Stash: storage", "Cluster radius", "Cluster size", "Log to file");
     }
 
     @Override
