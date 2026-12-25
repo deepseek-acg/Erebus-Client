@@ -56,6 +56,10 @@ public final class AutoWeb extends Module {
     /** How far you must have fallen for a mace smash. */
     private static final double MACE_FALL = 2.5;
     private static final float EASE = 18f;
+    /** How long Auto Lava has to take over the view after a web before it is looked back from anyway. */
+    private static final long HAND_OFF_MS = 400;
+    /** Ticks a view picked mid-turn has to stay clear of the opponent's body: the rest of the turn, and the click. */
+    private static final int CLICK_TICKS = 3;
 
     private enum Phase { IDLE, WAIT, AIM, CONFIRM, AFTER }
 
@@ -69,6 +73,7 @@ public final class AutoWeb extends Module {
     private final RangeSetting reaction;
     private final RangeSetting cooldown;
     private final RangeSetting turnSpeed;
+    private final BoolSetting keepView;
     private final BoolSetting lookBack;
     private final BoolSetting swapBack;
     private final RangeSetting swapBackAfter;
@@ -111,7 +116,10 @@ public final class AutoWeb extends Module {
         group("Camera");
         turnSpeed = add(new RangeSetting("Turn speed", "How fast the camera turns, in degrees per second.",
                 700, 1000, 100, 1800, 10).unit("°/s"));
-        lookBack = add(new BoolSetting("Look back", "Turn back to where you were looking afterwards.", true));
+        keepView = add(new BoolSetting("Keep view", "Keep your screen where you're looking while your player turns to "
+                + "the spot and back. You still walk the way you're looking.", true));
+        lookBack = add(new BoolSetting("Look back", "Turn back to where you were looking afterwards.", true)
+                .visibleWhen(() -> !keepView.get()));
         swapBack = add(new BoolSetting("Swap back", "Switch back to the item you held afterwards.", true));
         swapBackAfter = add(new RangeSetting("Swap back after", "How long after the web it switches back. Each time "
                 + "is random in this range.", 50, 150, 0, 500, 10).unit(" ms").visibleWhen(swapBack::get));
@@ -152,6 +160,8 @@ public final class AutoWeb extends Module {
             return;
         }
         FightLog.tick();
+        Hands.tickShared();
+        hands.keepView(keepView.get());
         motion.tick();
         ticks++;
         if (phase != Phase.IDLE && phase != Phase.WAIT
@@ -272,10 +282,11 @@ public final class AutoWeb extends Module {
     private Spots.Spot spot(LocalPlayer p, LivingEntity t) {
         double[] v = motion.velocity(t);
         float[] toFeet = Hands.viewTo(p, t.position());
-        int lead = TrapMath.leadTicks(Hands.turnTo(p, toFeet[0], toFeet[1]), turnSpeed.low(), Ping.ms());
+        double turn = Hands.turnTo(p, toFeet[0], toFeet[1]);
+        int lead = TrapMath.leadTicks(turn, turnSpeed.low(), Ping.ms());
         if (!Ping.measured()) lead += 2;
         return Spots.best(p, t, v, lead, WINDOW, minChance.get() / 100, Placing.Kind.BLOCK,
-                c -> fits(p, c));
+                c -> fits(p, c), TrapMath.leadTicks(turn, turnSpeed.low(), 0) - 1);
     }
 
     /** Whether a web can go in this cell, and you won't walk into it yourself. */
@@ -295,24 +306,23 @@ public final class AutoWeb extends Module {
             finish(false);
             return;
         }
-        hands.holdClicks();
-        if (cell.equals(Placing.landing(p, p.getYRot(), p.getXRot(), Placing.Kind.BLOCK)) && Hands.free(p)) {
-            if (!hands.click(slot)) return;
+        // where they'll be over the rest of the turn: a point their body is about to cover isn't picked
+        Placing.Body body = Spots.ahead(target, motion.velocity(target), CLICK_TICKS);
+        Hands.Step step = hands.aimAndClick(p, cell, Placing.Kind.BLOCK, slot, profile(), body);
+        if (step == Hands.Step.CLICKED) {
             clicks++;
+            // Auto Lava pouring over this web next wants the view where it is: no look back up in between
+            if (!AutoLava.followsWeb(target)) hands.lookBackNow(lookBack.get(), profile());
             enter(Phase.CONFIRM);
-            return;
-        }
-        float[] view = Placing.solve(p, cell, Placing.Kind.BLOCK);
-        if (view == null) {
+        } else if (step == Hands.Step.NO_VIEW) {
             finish(false);
-            return;
         }
-        hands.turn(p, view[0], view[1], profile());
     }
 
     /** Waits for the server to show the web, and clicks again when it didn't. */
     private void confirm(LocalPlayer p) {
         if (mc.level.getBlockState(cell).is(Blocks.COBWEB)) {
+            hands.handOff(lookBack.get(), profile(), HAND_OFF_MS); // nothing left to look back from when it did already
             finish(true);
             return;
         }

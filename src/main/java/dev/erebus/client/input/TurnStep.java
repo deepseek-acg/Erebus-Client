@@ -48,15 +48,17 @@ final class TurnStep {
      * @param userYaw   the player's own movement the game applies this frame, degrees of yaw
      * @param userPitch the same in pitch
      * @param perCount  degrees the camera turns for one count
+     * @param yaw       the player's yaw as the game keeps it, never wrapped (see {@link MouseCounts#arrived})
      * @param dt        frame time, seconds
      */
-    int[] frame(Turn t, double dYaw, double dPitch, double userYaw, double userPitch, double perCount, double dt) {
+    int[] frame(Turn t, double dYaw, double dPitch, double userYaw, double userPitch, double perCount, float yaw,
+                double dt) {
         // the error left to close once the player's own movement this frame has turned the view
         double afterYaw = Mth.wrapDegrees(dYaw - userYaw);
         double afterPitch = dPitch - userPitch;
         calm = SteerBlend.calm(calm, Math.hypot(userYaw, userPitch), perCount, dt);
         boolean crossed = afterYaw * dYaw + afterPitch * dPitch < 0;
-        if (crossed || MouseCounts.arrived(afterYaw, afterPitch, perCount)) {
+        if (crossed || MouseCounts.arrived(afterYaw, afterPitch, perCount, yaw)) {
             // the player's own movement reached or passed the target: add nothing against it this frame
             if (crossed) carryX = carryY = 0;
             lastErrYaw = afterYaw;
@@ -88,7 +90,7 @@ final class TurnStep {
         double[] way = t.hand().warp(vx / vl, vy / vl);
         // a mouse reports whole counts: the fraction is kept for the next frame (see MouseCounts)
         MouseCounts.Step whole = MouseCounts.step(way[0] * move / perCount + carryX, way[1] * move / perCount + carryY,
-                afterYaw, afterPitch, perCount);
+                afterYaw, afterPitch, perCount, yaw);
         carryX = whole.carryX();
         carryY = whole.carryY();
         return new int[]{whole.x(), whole.y()};

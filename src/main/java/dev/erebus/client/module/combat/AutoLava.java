@@ -60,6 +60,8 @@ public final class AutoLava extends Module {
     /** How close to your own lava you may get before it is scooped up whatever else, as a share of Keep away. */
     private static final double TOO_CLOSE = 0.6;
     private static final float EASE = 18f;
+    /** How much of their speed someone keeps in a cobweb (the game's own stuck multiplier, flat). */
+    private static final double WEB_PACE = 0.25;
 
     private enum Phase { IDLE, WAIT, AIM, CONFIRM, SCOOP, SCOOPED, AFTER }
 
@@ -95,9 +97,12 @@ public final class AutoLava extends Module {
     private final RangeSetting reaction;
     private final RangeSetting cooldown;
     private final RangeSetting turnSpeed;
+    private final BoolSetting keepView;
     private final BoolSetting lookBack;
     private final BoolSetting swapBack;
     private final RangeSetting swapBackAfter;
+
+    private static AutoLava instance;
 
     private final Hands hands = new Hands(this);
     private final Motion motion = new Motion();
@@ -109,6 +114,18 @@ public final class AutoLava extends Module {
     private BlockPos cell;
     private Poured scooping;
     private String why;
+
+    /**
+     * Whether Auto Lava will pour on this opponent once a web holds them: it is on, set to, has lava, is free to, and
+     * has a cell for it there (far enough from you, no water at hand). Auto Web then leaves the view where it is for
+     * it instead of looking back up in between.
+     */
+    public static boolean followsWeb(LivingEntity t) {
+        AutoLava lava = instance;
+        return lava != null && lava.isEnabled() && lava.webbed.get() && mc.player != null
+                && Hands.slotOf(mc.player, Items.LAVA_BUCKET) >= 0 && lava.valid(t)
+                && System.currentTimeMillis() >= lava.readyAt && lava.spot(mc.player, t) != null;
+    }
 
     public AutoLava() {
         super("Auto Lava", "Pours lava on your opponent when it's likely to land on them and it's a good moment, and "
@@ -151,12 +168,16 @@ public final class AutoLava extends Module {
         group("Camera");
         turnSpeed = add(new RangeSetting("Turn speed", "How fast the camera turns, in degrees per second.",
                 700, 1000, 100, 1800, 10).unit("°/s"));
-        lookBack = add(new BoolSetting("Look back", "Turn back to where you were looking afterwards.", true));
+        keepView = add(new BoolSetting("Keep view", "Keep your screen where you're looking while your player turns to "
+                + "the spot and back. You still walk the way you're looking.", true));
+        lookBack = add(new BoolSetting("Look back", "Turn back to where you were looking afterwards.", true)
+                .visibleWhen(() -> !keepView.get()));
         swapBack = add(new BoolSetting("Swap back", "Switch back to the item you held afterwards.", true));
         swapBackAfter = add(new RangeSetting("Swap back after", "How long after the pour it switches back. Each time "
                 + "is random in this range.", 50, 150, 0, 500, 10).unit(" ms").visibleWhen(swapBack::get));
         advanced("Min chance", "Max ping", "Keep away", "Skip burning", "Pick up after", "Leave at most", "Reaction",
                 "Between pours", "Turn speed", "Swap back after");
+        instance = this;
     }
 
     @Override
@@ -196,6 +217,8 @@ public final class AutoLava extends Module {
             return;
         }
         FightLog.tick();
+        Hands.tickShared();
+        hands.keepView(keepView.get());
         motion.tick();
         notePoured(p);
         ticks++;
@@ -309,6 +332,10 @@ public final class AutoLava extends Module {
 
     private Spots.Spot spot(LocalPlayer p, LivingEntity t) {
         double[] v = motion.velocity(t);
+        if (Spots.webbed(t)) {
+            // a web holds them to a quarter of their pace at once; the last ticks' speed still has the run up to it
+            v = new double[]{v[0] * WEB_PACE, v[1] * WEB_PACE};
+        }
         float[] toFeet = Hands.viewTo(p, t.position());
         int lead = TrapMath.leadTicks(Hands.turnTo(p, toFeet[0], toFeet[1]), turnSpeed.low(), Ping.ms());
         if (!Ping.measured()) lead += 2;
@@ -317,7 +344,7 @@ public final class AutoLava extends Module {
         if (t.getMainHandItem().is(Items.WATER_BUCKET) || t.getOffhandItem().is(Items.WATER_BUCKET)) {
             min = Math.min(1, min + 0.15);
         }
-        return Spots.best(p, t, v, lead, WINDOW, min, Placing.Kind.LAVA, c -> fits(p, c));
+        return Spots.best(p, t, v, lead, WINDOW, min, Placing.Kind.LAVA, c -> fits(p, c), 0);
     }
 
     /**
@@ -329,9 +356,20 @@ public final class AutoLava extends Module {
         if (s.is(Blocks.COBWEB) || !s.canBeReplaced(Fluids.LAVA) || !mc.level.getFluidState(c).isEmpty()) return false;
         if (Spots.waterNear(c)) return false;
         boolean fast = mc.level.environmentAttributes().getValue(EnvironmentAttributes.WATER_EVAPORATES, c);
-        double keep = TrapMath.lavaKeep(keepAway.get(), c.getY() - Mth.floor(p.getY()), fast);
+        // how high the lava stands is the ground it falls to, not the cell: lava over a webbed head lands at their feet
+        double keep = TrapMath.lavaKeep(keepAway.get(), groundUnder(c) - Mth.floor(p.getY()), fast);
         return TrapMath.flatDistance(p.getX(), p.getZ(), c.getX(), c.getZ()) >= keep
                 && !Spots.inYourWay(p, c, WINDOW, 0.5);
+    }
+
+    /** The y of the first cell at or under this one that stands on something solid, a few blocks down at most. */
+    private static int groundUnder(BlockPos c) {
+        BlockPos.MutableBlockPos below = c.mutable();
+        for (int i = 0; i < 4; i++) {
+            below.setY(c.getY() - i - 1);
+            if (!mc.level.getBlockState(below).getCollisionShape(mc.level, below).isEmpty()) return c.getY() - i;
+        }
+        return c.getY() - 4;
     }
 
     // ------------------------------------------------------------------------------------------------ pouring
@@ -343,19 +381,14 @@ public final class AutoLava extends Module {
             finish(false);
             return;
         }
-        hands.holdClicks();
-        if (cell.equals(Placing.landing(p, p.getYRot(), p.getXRot(), Placing.Kind.LAVA)) && Hands.free(p)) {
-            if (!hands.click(slot)) return;
+        Hands.Step step = hands.aimAndClick(p, cell, Placing.Kind.LAVA, slot, profile());
+        if (step == Hands.Step.CLICKED) {
             clicks++;
+            hands.lookBackNow(lookBack.get(), profile());
             enter(Phase.CONFIRM);
-            return;
-        }
-        float[] view = Placing.solve(p, cell, Placing.Kind.LAVA);
-        if (view == null) {
+        } else if (step == Hands.Step.NO_VIEW) {
             finish(false);
-            return;
         }
-        hands.turn(p, view[0], view[1], profile());
     }
 
     private void confirm(LocalPlayer p) {
@@ -441,19 +474,14 @@ public final class AutoLava extends Module {
             leave();
             return;
         }
-        hands.holdClicks();
-        if (scooping.pos.equals(Placing.landing(p, p.getYRot(), p.getXRot(), Placing.Kind.SCOOP)) && Hands.free(p)) {
-            if (!hands.click(slot)) return;
+        Hands.Step step = hands.aimAndClick(p, scooping.pos, Placing.Kind.SCOOP, slot, profile());
+        if (step == Hands.Step.CLICKED) {
             clicks++;
+            hands.lookBackNow(lookBack.get(), profile());
             enter(Phase.SCOOPED);
-            return;
-        }
-        float[] view = Placing.solve(p, scooping.pos, Placing.Kind.SCOOP);
-        if (view == null) {
+        } else if (step == Hands.Step.NO_VIEW) {
             leave();
-            return;
         }
-        hands.turn(p, view[0], view[1], profile());
     }
 
     private void scooped(LocalPlayer p) {

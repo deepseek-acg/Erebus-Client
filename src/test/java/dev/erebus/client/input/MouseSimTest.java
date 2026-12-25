@@ -141,4 +141,21 @@ class MouseSimTest {
         assertTrue(MouseSim.canResume(t0, t0 + 10_000_000L, 350f, 20f, 9f, 20f));
         assertFalse(MouseSim.canResume(0L, t0, 10f, 20f, 10f, 20f));
     }
+
+    @Test
+    void aTurnNobodyAsksForAnyMoreLetsTheMouseGo() {
+        long tick = 50_000_000L;
+        // a module that still wants its turn asks again every tick
+        assertFalse(MouseSim.abandoned(tick, false, true, false));
+        assertFalse(MouseSim.abandoned(2 * tick, true, true, false));
+        // one that lost the hands to another module mid-turn doesn't: held, the mouse is dead until this ends it, and
+        // whether the turn got there must make no difference
+        assertTrue(MouseSim.abandoned(5 * tick, false, true, false), "held and still turning");
+        assertTrue(MouseSim.abandoned(5 * tick, true, true, false), "held and landed");
+        // one that only adds to the hand gets a little longer to finish, never for good
+        assertFalse(MouseSim.abandoned(5 * tick, false, false, false));
+        assertTrue(MouseSim.abandoned(11 * tick, false, false, false));
+        // a look back is asked for once and ends by itself
+        assertFalse(MouseSim.abandoned(60 * tick, false, false, true));
+    }
 }

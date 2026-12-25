@@ -1,5 +1,6 @@
 package dev.erebus.client.input;
 
+import dev.erebus.client.module.Module;
 import net.minecraft.client.Minecraft;
 import org.lwjgl.glfw.GLFW;
 
@@ -12,7 +13,11 @@ import org.lwjgl.glfw.GLFW;
  * where the player had it before the lock is released.
  */
 public final class CursorLock {
+    /** No single move takes this long: a lock still held after it was leaked by a failing module. */
+    private static final long MAX_HOLD_MS = 5_000;
+
     private static Object owner;
+    private static long takenAt;
     private static double x, y; // window pixels, the units the mouse handler works in
     /** How many times the lock has been taken: a release waiting for the owner's input only lets go of its own take. */
     private static int taken;
@@ -25,6 +30,7 @@ public final class CursorLock {
         Minecraft mc = Minecraft.getInstance();
         owner = who;
         taken++;
+        takenAt = System.currentTimeMillis();
         x = mc.mouseHandler.xpos();
         y = mc.mouseHandler.ypos();
     }
@@ -61,6 +67,12 @@ public final class CursorLock {
         if (!(mc.screen instanceof net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?>) || mc.mouseHandler.isMouseGrabbed()) {
             return false;
         }
+        // nor does it outlive its module: an exception between take and release would otherwise pin the cursor in every
+        // inventory for the rest of the session
+        if (System.currentTimeMillis() - takenAt > MAX_HOLD_MS || owner instanceof Module m && !m.isEnabled()) {
+            owner = null;
+            return false;
+        }
         if (Math.abs(windowX - x) < 0.01 && Math.abs(windowY - y) < 0.01) return false;
         if (window != Minecraft.getInstance().getWindow().handle()) return false;
         GLFW.glfwSetCursorPos(window, x, y);
@@ -71,6 +83,6 @@ public final class CursorLock {
     public static String holderName() {
         Object o = owner;
         if (o == null) return null;
-        return o instanceof dev.erebus.client.module.Module m ? m.name : o.getClass().getSimpleName();
+        return o instanceof Module m ? m.name : o.getClass().getSimpleName();
     }
 }
