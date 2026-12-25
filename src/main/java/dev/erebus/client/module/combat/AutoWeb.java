@@ -56,6 +56,8 @@ public final class AutoWeb extends Module {
     /** How far you must have fallen for a mace smash. */
     private static final double MACE_FALL = 2.5;
     private static final float EASE = 18f;
+    /** How long Auto Lava has to take over the view after a web before it is looked back from anyway. */
+    private static final long HAND_OFF_MS = 400;
 
     private enum Phase { IDLE, WAIT, AIM, CONFIRM, AFTER }
 
@@ -152,6 +154,7 @@ public final class AutoWeb extends Module {
             return;
         }
         FightLog.tick();
+        Hands.tickShared();
         motion.tick();
         ticks++;
         if (phase != Phase.IDLE && phase != Phase.WAIT
@@ -295,24 +298,23 @@ public final class AutoWeb extends Module {
             finish(false);
             return;
         }
-        hands.holdClicks();
-        if (cell.equals(Placing.landing(p, p.getYRot(), p.getXRot(), Placing.Kind.BLOCK)) && Hands.free(p)) {
-            if (!hands.click(slot)) return;
+        // where they'll be over the rest of the turn: a point their body is about to cover isn't picked
+        Placing.Body body = Spots.ahead(target, motion.velocity(target), WINDOW);
+        Hands.Step step = hands.aimAndClick(p, cell, Placing.Kind.BLOCK, slot, profile(), body);
+        if (step == Hands.Step.CLICKED) {
             clicks++;
+            // Auto Lava pouring over this web next wants the view where it is: no look back up in between
+            if (!AutoLava.followsWeb(target)) hands.lookBackNow(lookBack.get(), profile());
             enter(Phase.CONFIRM);
-            return;
-        }
-        float[] view = Placing.solve(p, cell, Placing.Kind.BLOCK);
-        if (view == null) {
+        } else if (step == Hands.Step.NO_VIEW) {
             finish(false);
-            return;
         }
-        hands.turn(p, view[0], view[1], profile());
     }
 
     /** Waits for the server to show the web, and clicks again when it didn't. */
     private void confirm(LocalPlayer p) {
         if (mc.level.getBlockState(cell).is(Blocks.COBWEB)) {
+            hands.handOff(lookBack.get(), profile(), HAND_OFF_MS); // nothing left to look back from when it did already
             finish(true);
             return;
         }

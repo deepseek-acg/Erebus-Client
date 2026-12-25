@@ -2818,7 +2818,10 @@ swing, and someone stuck in a web can't step out of your hits or a smash.
 - **Timing**: **Reaction** (80-160 ms) from the moment showing to the turn; the moment is checked again once it has
   passed. **Between webs** (1.5-3 s) is the rest after each web, half a second longer after a miss.
 - **Camera**: **Turn speed** (700-1000 deg/s), **Look back** and **Swap back** (both on), the swap after **Swap back
-  after** (50-150 ms).
+  after** (50-150 ms). The turn goes to one point, picked near the middle of a face and clear of where the opponent is
+  walking, and keeps it; the view goes back as soon as the click is out, not after the server's answer. When Auto
+  Lava is about to pour over the web, the view is left where it is for it, and Auto Lava's look back goes to where you
+  were before the web.
 - **What it leaves to you**: it waits while you eat, drink or block, while another module has your hands, in a screen
   or Freecam, and where you can't place blocks (adventure, spectator).
 - **Input** is real: number key, camera turn, use click. The click only goes once the view as it is would put the web
@@ -2853,12 +2856,14 @@ good moment, and scoops it back up with the emptied bucket once they are out of 
 - **Never**: someone immune to fire or with Fire Resistance (where the server shows other players' effects), already
   in water or lava, gliding or riding, or on fire with **Skip burning** on (off). Never a cell with water in it or
   next to it, which would quench it. Never closer to you than **Keep away** (3 blocks flat), a block more for every
-  block it sits above your feet (it runs down to you), and half as far again in the Nether, where it runs further.
+  block the ground it lands on is above your feet (it runs down to you; lava over a webbed head lands at their feet),
+  and half as far again in the Nether, where it runs further.
 - **Picking it up** (**Pick back up**, on): **Pick up after** (300-600 ms) once they have left the lava and the blocks
   around it, or after **Leave at most** (3 s) whatever happens. Left a few seconds, lava runs up to 3 blocks, so it
   is also scooped at once if you end up close to it. Lava you've walked out of reach of stays on its list and is
   scooped once you're back in reach. Auto Drain leaves this lava to it.
-- **Timing**: **Reaction** (60-140 ms) and **Between pours** (1.5-3 s); **Camera** as for Auto Web.
+- **Timing**: **Reaction** (60-140 ms) and **Between pours** (1.5-3 s); **Camera** as for Auto Web. A webbed opponent
+  is expected to move at a quarter of their pace, as the web holds them.
 - **What it leaves to you**, **input** and the module list (`no lava`, `no bucket`, `hands busy`) as for Auto Web.
 
 **Rig results.** Same world and husk, default settings:

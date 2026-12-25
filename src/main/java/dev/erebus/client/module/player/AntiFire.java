@@ -129,6 +129,7 @@ public final class AntiFire extends Module {
             return;
         }
         FightLog.tick();
+        Hands.tickShared();
         ticks++;
         if (phase != Phase.IDLE && phase != Phase.WAIT
                 && (mc.screen != null || Freecam.active() != null || hands.lost())) {
@@ -256,24 +257,15 @@ public final class AntiFire extends Module {
             done();
             return;
         }
-        hands.holdClicks();
-        if (cell.equals(Placing.landing(p, p.getYRot(), p.getXRot(), Placing.Kind.WATER)) && Hands.free(p)) {
-            if (!hands.click(slot)) return;
+        Hands.Step step = hands.aimAndClick(p, cell, Placing.Kind.WATER, slot, profile());
+        if (step == Hands.Step.CLICKED) {
             clicks++;
             enter(Phase.CONFIRM);
-            return;
-        }
-        float[] view = Placing.solve(p, cell, Placing.Kind.WATER);
-        if (view == null) {
+        } else if (step == Hands.Step.NO_VIEW) {
             BlockPos other = spot(p); // you moved: the other cell may do
-            if (other == null) {
-                done();
-                return;
-            }
-            cell = other;
-            return;
+            if (other == null) done();
+            else cell = other;
         }
-        hands.turn(p, view[0], view[1], profile());
     }
 
     private void confirm(LocalPlayer p) {
@@ -318,19 +310,14 @@ public final class AntiFire extends Module {
             done();
             return;
         }
-        hands.holdClicks();
-        if (cell.equals(Placing.landing(p, p.getYRot(), p.getXRot(), Placing.Kind.SCOOP)) && Hands.free(p)) {
-            if (!hands.click(slot)) return;
+        Hands.Step step = hands.aimAndClick(p, cell, Placing.Kind.SCOOP, slot, profile());
+        if (step == Hands.Step.CLICKED) {
             clicks++;
+            hands.lookBackNow(lookBack.get(), profile());
             enter(Phase.SCOOPED);
-            return;
-        }
-        float[] view = Placing.solve(p, cell, Placing.Kind.SCOOP);
-        if (view == null) {
+        } else if (step == Hands.Step.NO_VIEW) {
             done(); // walked away from it: it stays where it is
-            return;
         }
-        hands.turn(p, view[0], view[1], profile());
     }
 
     private void scooped(LocalPlayer p) {

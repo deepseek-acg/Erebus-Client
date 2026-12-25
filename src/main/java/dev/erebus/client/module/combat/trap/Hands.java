@@ -8,6 +8,7 @@ import dev.erebus.client.module.combat.AutoPot;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.Item;
@@ -25,7 +26,23 @@ public final class Hands {
     /** Degrees of your own mouse movement after the click that mean you took the view over: no look back then. */
     private static final double TAKEN_OVER_DEG = 8;
 
+    /** What a step of a go did: clicked, is still turning, or found no view that places there. */
+    public enum Step { CLICKED, TURNING, NO_VIEW }
+
+    /**
+     * A view handed on from one go to the next (Auto Web to Auto Lava on the same opponent): the view to look back to
+     * at the end, who handed it on, and until when the next go may pick it up. Past that, it is looked back to.
+     */
+    private static float[] handed;
+    private static Object handedBy;
+    private static MouseSim.Profile handedProfile;
+    private static long handedUntil;
+
     private final Object owner;
+    /** The point the go turns to, kept while it still places in its cell, so the camera has one target to turn to. */
+    private Vec3 aimPoint;
+    private BlockPos aimCell;
+    private Placing.Kind aimKind;
     private int slot = -1, originalSlot = -1;
     private boolean slotOurs, clicksHeld, turned, claimed;
     private float startYaw, startPitch;
@@ -39,10 +56,21 @@ public final class Hands {
         if (!InputLock.tryClaim(owner)) return false;
         claimed = true;
         originalSlot = InputSim.playerSlot();
-        if (!MouseSim.returningFor(owner)) { // else your own view is still the one before the last turn
+        if (handed != null && System.currentTimeMillis() < handedUntil) {
+            // the last go left the view where it was for this one: yours is the one it started from
+            startYaw = handed[0];
+            startPitch = handed[1];
+            handed = null;
+        } else if (MouseSim.returning() && !MouseSim.returningFor(owner)) {
+            // another module's look back is under way: your own view is where it is going, not where it has got to
+            float[] goal = MouseSim.goal();
+            startYaw = goal[0];
+            startPitch = goal[1];
+        } else if (!MouseSim.returningFor(owner)) { // else your own view is still the one before the last turn
             startYaw = p.getYRot();
             startPitch = p.getXRot();
         }
+        aimPoint = null;
         return true;
     }
 
@@ -53,6 +81,84 @@ public final class Hands {
 
     public boolean claimed() {
         return claimed;
+    }
+
+    /**
+     * One tick of a go at a cell: clicks once the view as it is places in the cell and the game takes clicks, else
+     * turns to the kept aim point, picking a new one only when it has stopped placing there (you or they moved). A
+     * point picked afresh every tick hops along the face as the camera moves, and every hop restarts the turn.
+     */
+    public Step aimAndClick(LocalPlayer p, BlockPos cell, Placing.Kind kind, int slot, MouseSim.Profile profile) {
+        return aimAndClick(p, cell, kind, slot, profile, null);
+    }
+
+    /**
+     * Like {@link #aimAndClick(LocalPlayer, BlockPos, Placing.Kind, int, MouseSim.Profile)}, with a new point only
+     * picked where {@code body} won't cover it over the next few ticks (see {@link Placing.Body}).
+     */
+    public Step aimAndClick(LocalPlayer p, BlockPos cell, Placing.Kind kind, int slot, MouseSim.Profile profile,
+                            Placing.Body body) {
+        holdClicks();
+        if (cell.equals(Placing.landing(p, p.getYRot(), p.getXRot(), kind)) && free(p)) {
+            if (!click(slot)) return Step.TURNING; // queued clicks first: it goes on the next tick
+            aimPoint = null;
+            return Step.CLICKED;
+        }
+        boolean kept = aimPoint != null && cell.equals(aimCell) && kind == aimKind;
+        if (kept) {
+            float[] view = viewTo(p, aimPoint);
+            kept = cell.equals(Placing.landing(p, view[0], view[1], kind));
+        }
+        if (!kept) {
+            aimPoint = Placing.solve(p, cell, kind, body);
+            if (aimPoint == null && body != null) aimPoint = Placing.solve(p, cell, kind); // covered soon, but not yet
+            aimCell = cell;
+            aimKind = kind;
+            if (aimPoint == null) return Step.NO_VIEW;
+        }
+        float[] view = viewTo(p, aimPoint);
+        turn(p, view[0], view[1], profile);
+        return Step.TURNING;
+    }
+
+    /**
+     * Turns back to where you were looking as soon as the click has gone out, instead of after the server's answer: the
+     * click was made with the view it had, and waiting holds your mouse for the length of your ping. A go that has to
+     * click again turns back to the spot. Nothing happens when you have taken the view over yourself.
+     */
+    public void lookBackNow(boolean lookBack, MouseSim.Profile profile) {
+        if (!turned) return;
+        turned = false;
+        if (lookBack && mc.screen == null && !MouseSim.returning() && !MouseSim.userMoved(TAKEN_OVER_DEG, 400)) {
+            MouseSim.returnWithHand(startYaw, startPitch, profile, owner);
+        } else if (MouseSim.active() && !MouseSim.returning()) {
+            MouseSim.stop();
+        }
+    }
+
+    /**
+     * Leaves the view where it is for another go that follows straight on (lava over the web just placed), which then
+     * looks back to where you were when this go began. When none has picked it up within {@code ms}, it is looked back
+     * to anyway ({@link #tickShared}). The camera is let go meanwhile, so your mouse moves it.
+     */
+    public void handOff(boolean lookBack, MouseSim.Profile profile, long ms) {
+        if (!turned) return;
+        turned = false;
+        if (MouseSim.active() && !MouseSim.returning()) MouseSim.stop();
+        if (!lookBack) return;
+        handed = new float[]{startYaw, startPitch};
+        handedBy = owner;
+        handedProfile = profile;
+        handedUntil = System.currentTimeMillis() + ms;
+    }
+
+    /** Looks back to a handed-on view nobody picked up in time. Called by the modules every tick. */
+    public static void tickShared() {
+        if (handed == null || System.currentTimeMillis() < handedUntil || InputLock.holder() != null) return;
+        if (mc.player != null && mc.screen == null && !MouseSim.userMoved(TAKEN_OVER_DEG, 400)) {
+            MouseSim.returnWithHand(handed[0], handed[1], handedProfile, handedBy);
+        }
+        handed = null;
     }
 
     /** Turns towards a view. */
@@ -107,6 +213,7 @@ public final class Hands {
         turned = false;
         claimed = false;
         slot = -1;
+        aimPoint = null;
         InputLock.release(owner);
     }
 
