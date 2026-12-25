@@ -97,7 +97,7 @@ public final class MouseSim {
     /** Plain scale of every step: 1 is the profile's full speed. */
     private static double speed = 1;
     private static long lastFrame;
-    /** When a turn was last asked for, so one nobody is refreshing can let the camera go. */
+    /** When a turn was last asked for, so one nobody asks for any more lets the camera go ({@link #abandoned}). */
     private static long lastAimAt;
     /** The frame-by-frame step, with the count fractions it banks. */
     private static final TurnStep step = new TurnStep();
@@ -113,6 +113,11 @@ public final class MouseSim {
     private static boolean overshooting;
     private static float finalYaw;
     private static float finalPitch;
+
+    /** How long a turn that pins the camera (held, or resting on its target) outlives the last call for it: 4 ticks. */
+    private static final long PINNED_NANOS = 200_000_000L;
+    /** The same for any other turn, and for one waiting behind a screen, nanoseconds. */
+    private static final long UNASKED_NANOS = 500_000_000L;
 
     /** How long after a stop a turn may resume with the same hand, nanoseconds. */
     static final long CONTINUE_NANOS = 180_000_000L;
@@ -533,7 +538,7 @@ public final class MouseSim {
         if (p == null) return false;
         double dYaw = Mth.wrapDegrees(targetYaw - p.getYRot());
         double dPitch = targetPitch - p.getXRot();
-        return MouseCounts.arrived(dYaw, dPitch, degreesPerCount());
+        return MouseCounts.arrived(dYaw, dPitch, degreesPerCount(), p.getYRot());
     }
 
     /** Whether the current turn is going to exactly the view {@code yaw, pitch}, so a module can tell its turn from another's. */
@@ -574,6 +579,17 @@ public final class MouseSim {
     }
 
     /**
+     * Whether nobody wants the running turn any more: the module that asked for it has not asked again for
+     * {@code sinceAsked} nanoseconds. A module that still wants its turn asks every tick, but one that lost the hands
+     * to another mid-turn ({@link InputLock}), or failed, just goes quiet. Whether the turn has landed must not decide
+     * it: one that never lands (a yaw the boat won't let you turn to) would otherwise keep the mouse for good. One that
+     * pins the camera is let go of soonest, a look back is asked for only once and ends by itself. Pure, for tests.
+     */
+    static boolean abandoned(long sinceAsked, boolean landed, boolean held, boolean returning) {
+        return !returning && sinceAsked > (landed || held ? PINNED_NANOS : UNASKED_NANOS);
+    }
+
+    /**
      * Mouse counts to add this frame, as {x, y}. Called from the mouse handler right before it turns the player.
      * {@code pendingDx, pendingDy} are the player's own mouse counts for this same frame as the game will apply them,
      * after any {@link #handShare} (see {@link #pendingHand}). The step itself is {@link TurnStep}'s: the profile's
@@ -583,6 +599,9 @@ public final class MouseSim {
      * that the movement changes nothing: moved sideways or against the turn, the mouse is added to a turn that goes on
      * at its full step. If the player's movement crosses the target this frame, no synthetic counts are added at all:
      * the camera must not pull back against their flick in the same frame.
+     *
+     * @return null when there is nothing to add, which is also how a turn nobody wants any more ends
+     *         ({@link #abandoned})
      */
     public static double[] frameDelta(double pendingDx, double pendingDy) {
         Minecraft mc = Minecraft.getInstance();
@@ -599,22 +618,28 @@ public final class MouseSim {
         // a screen or a free cursor: these counts would move the cursor, not the camera. A turn nobody has asked for
         // in a while ends here, so it can't swing to an old target once the screen closes.
         if (mc.screen != null || !mc.mouseHandler.isMouseGrabbed()) {
-            if (!returning && now - lastAimAt > 500_000_000L) stop();
+            if (abandoned(now - lastAimAt, false, false, returning)) stop();
+            return null;
+        }
+        double perCount = degreesPerCount();
+        double dYaw = Mth.wrapDegrees(targetYaw - p.getYRot());
+        double dPitch = targetPitch - p.getXRot();
+        // whole mouse counts put the view on a grid perCount apart in each axis: arrived is the nearest point of it,
+        // the same rule settled() reports (see MouseCounts.arrived)
+        boolean arrived = MouseCounts.arrived(dYaw, dPitch, perCount, p.getYRot());
+        // before anything is turned, whether it got there or not: the mouse is the player's from this frame on
+        if (abandoned(now - lastAimAt, arrived && !overshooting, holdCamera, returning)) {
+            stop();
             return null;
         }
         turnElapsed += dt;
         hand.advance(dt, ThreadLocalRandom.current());
-        double perCount = degreesPerCount();
         boolean invX = mc.options.invertMouseX().get();
         boolean invY = mc.options.invertMouseY().get();
         // the player's own movement this frame in degrees, in the same sign the game will apply it (as noteUserMovement)
         double userYaw = pendingDx * perCount * (invX ? -1 : 1);
         double userPitch = pendingDy * perCount * (invY ? -1 : 1);
-        double dYaw = Mth.wrapDegrees(targetYaw - p.getYRot());
-        double dPitch = targetPitch - p.getXRot();
-        // whole mouse counts put the view on a grid perCount apart in each axis: arrived is the nearest point of it,
-        // the same rule settled() reports (see MouseCounts.arrived)
-        if (MouseCounts.arrived(dYaw, dPitch, perCount)) {
+        if (arrived) {
             if (overshooting) { // reached the overshoot point: now come back to the real target
                 overshooting = false;
                 targetYaw = finalYaw;
@@ -625,14 +650,11 @@ public final class MouseSim {
                         targetPitch - p.getXRot()), 1e-3);
                 return new double[]{0, 0};
             }
-            if (returning) stop();
-            // landed, and nobody has asked for this turn in a while: a caller that forgot to stop can't pin the camera.
-            // A caller that still needs the settle hold re-aims every tick, so its hold is never stale.
-            if (now - lastAimAt > 200_000_000L) stop();
+            if (returning) stop(); // any other turn rests here for as long as its caller asks for it
             return new double[]{0, 0};
         }
         int[] counts = step.frame(new TurnStep.Turn(profile, hand, correcting, turnElapsed, turnStart, speed),
-                dYaw, dPitch, userYaw, userPitch, perCount, dt);
+                dYaw, dPitch, userYaw, userPitch, perCount, p.getYRot(), dt);
         return new double[]{invX ? -counts[0] : counts[0], invY ? -counts[1] : counts[1]};
     }
 }

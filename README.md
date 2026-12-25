@@ -625,7 +625,8 @@ the game then handles exactly like a player's:
   comes before the number keys,
 - the camera turns through synthetic mouse movement fed into Minecraft's own mouse handling, so
   the turn goes through your sensitivity, comes in whole mouse steps and respects inverted mouse
-  settings (`input/MouseSim`, `mixin/MouseHandlerMixin`),
+  settings (`input/MouseSim`, `mixin/MouseHandlerMixin`). A module asks for its turn again every tick; once it stops
+  asking (another module took the hands), the turn ends within 0.2 seconds, or 0.5 if it wasn't holding your mouse,
 - crouching is the sneak key held down,
 - every click is the use key (or, to break a crystal or take a hit, the attack key), so the game sends its own
   packet for whatever its own crosshair hits,

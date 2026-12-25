@@ -156,8 +156,16 @@ final class AimPull {
         return new double[]{mx, my};
     }
 
-    /** A turn in degrees as whole mouse counts, the rest kept for the next frame, with inverted axes undone. */
+    /**
+     * A turn in degrees as whole mouse counts, the rest kept for the next frame, with inverted axes undone. One that
+     * isn't a number is no turn: kept as a remainder it would make every later frame one too, and as the counts are
+     * added to your own movement the mouse would be dead until the pull next lets go.
+     */
     double[] counts(double yaw, double pitch) {
+        if (!Double.isFinite(yaw) || !Double.isFinite(pitch)) {
+            idle();
+            return new double[]{0, 0};
+        }
         double perCount = MouseSim.degreesPerCount();
         double sx = yaw / perCount + carryX, sy = pitch / perCount + carryY;
         double cx = Math.rint(sx), cy = Math.rint(sy); // a mouse reports whole counts

@@ -2,11 +2,13 @@ package dev.erebus.client.input;
 
 import dev.erebus.client.module.combat.HitFlick;
 import dev.erebus.client.module.movement.BridgeMath;
+import net.minecraft.util.Mth;
 import org.junit.jupiter.api.Test;
 
 import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The simulated mouse's step, frame by frame, with the player's own hand on the mouse as well. */
@@ -31,7 +33,7 @@ class TurnStepTest {
                     elapsed += dt;
                     var turn = new TurnStep.Turn(straight, hand, false, elapsed, 90, 1);
                     double still = TurnStep.length(turn, Math.hypot(yaw, pitch), dt, 1);
-                    int[] own = step.frame(turn, yaw, pitch, user[0], user[1], fine, dt);
+                    int[] own = step.frame(turn, yaw, pitch, user[0], user[1], fine, 0f, dt);
                     double moved = Math.hypot(own[0], own[1]) * fine;
                     assertTrue(moved >= still - 1.5 * fine, "fps " + fps + " push " + user[0] + "," + user[1]
                             + " frame " + i + ": " + moved + " of " + still);
@@ -62,7 +64,8 @@ class TurnStepTest {
         for (double user : new double[]{2, 2.5, 10}) {
             TurnStep step = new TurnStep();
             var turn = new TurnStep.Turn(SHIELD, HandTurn.rest(0, 0.36f, new Random(1)), false, 1, 90, 1);
-            assertArrayEquals(new int[]{0, 0}, step.frame(turn, 2, 0, user, 0, PER_COUNT, 1 / 60.0), "moved " + user);
+            assertArrayEquals(new int[]{0, 0}, step.frame(turn, 2, 0, user, 0, PER_COUNT, 0f, 1 / 60.0),
+                    "moved " + user);
         }
     }
 
@@ -136,7 +139,7 @@ class TurnStepTest {
         double userYaw = handYaw * dt, userPitch = handPitch * dt;
         while (t < 2) {
             double gapYaw = viewYaw - playerYaw, gapPitch = viewPitch - playerPitch;
-            if (MouseCounts.arrived(gapYaw, gapPitch, PER_COUNT)) return t;
+            if (MouseCounts.arrived(gapYaw, gapPitch, PER_COUNT, 0f)) return t;
             t += dt;
             double manual = HeldViewSync.manualSpeed(userYaw, userPitch, 1, dt);
             float top = (float) HeldViewSync.topSpeed(Math.hypot(gapYaw, gapPitch), base, manual, dt);
@@ -144,7 +147,7 @@ class TurnStepTest {
                     .withSpeeds(top, (float) Math.min(base, top));
             double[] pending = MouseSim.pendingHand(userYaw, userPitch, false, true);
             int[] own = step.frame(new TurnStep.Turn(p, hand, false, t, 60, 1), gapYaw, gapPitch,
-                    pending[0], pending[1], PER_COUNT, dt);
+                    pending[0], pending[1], PER_COUNT, 0f, dt);
             viewYaw += userYaw;
             viewPitch += userPitch;
             playerYaw += userYaw + own[0] * PER_COUNT;
@@ -153,14 +156,49 @@ class TurnStepTest {
         return t;
     }
 
+    @Test
+    void aTurnAlwaysArrivesHoweverFarTheYawHasWoundUp() {
+        // the game adds each count to a float yaw it never wraps, so the view isn't on an exact grid: a turn could
+        // find half a count and a hair left on both sides of its target and rock between the two for good, and the
+        // camera held for it never came back
+        for (double sensitivity : new double[]{0, 0.05, 0.15, 0.25, 0.5, 0.7, 1}) {
+            for (float wound : new float[]{0, 400, 1500, 6000, 25000}) {
+                Random r = new Random(11);
+                int stuck = 0;
+                for (int i = 0; i < 1500; i++) if (!arrives(r, sensitivity, wound)) stuck++;
+                assertEquals(0, stuck, "turns that never arrived at sensitivity " + sensitivity + ", yaw " + wound);
+            }
+        }
+    }
+
+    /** One held turn as the game applies it (MC Entity.turn, in floats): whether it is over within four seconds. */
+    private static boolean arrives(Random r, double sensitivity, float wound) {
+        double per = MouseCounts.degreesPerCount(sensitivity, false);
+        float yaw = (r.nextFloat() * 2 - 1) * (wound + 180), pitch = r.nextFloat() * 120 - 60;
+        float toYaw = r.nextFloat() * 360 - 180, toPitch = r.nextFloat() * 160 - 80;
+        double start = Math.hypot(Mth.wrapDegrees(toYaw - yaw), toPitch - pitch), dt = 1 / 144.0;
+        MouseSim.Profile p = new MouseSim.Profile(1400, 120, 14, 0.15f, 0f, 0f, 1e9f);
+        HandTurn hand = HandTurn.rest(p.curve(), p.curvePeak(), r);
+        TurnStep step = new TurnStep();
+        for (int i = 1; i <= 576; i++) {
+            double left = Mth.wrapDegrees(toYaw - yaw), up = toPitch - pitch;
+            if (MouseCounts.arrived(left, up, per, yaw)) return true;
+            hand.advance(dt, r);
+            int[] own = step.frame(new TurnStep.Turn(p, hand, false, i * dt, start, 1), left, up, 0, 0, per, yaw, dt);
+            yaw += (float) (own[0] * per / 0.15F) * 0.15F;
+            pitch = Mth.clamp(pitch + (float) (own[1] * per / 0.15F) * 0.15F, -90f, 90f);
+        }
+        return false;
+    }
+
     /** The larger axis error left after {@code frames} frames of a turn nobody else moves. */
     private static double errorAfter(MouseSim.Profile p, double angle, double fps, int frames) {
         HandTurn hand = HandTurn.rest(p.curve(), p.curvePeak(), new Random(3));
         TurnStep step = new TurnStep();
         double yaw = angle, pitch = 0;
-        for (int i = 1; i <= frames && !MouseCounts.arrived(yaw, pitch, PER_COUNT); i++) {
+        for (int i = 1; i <= frames && !MouseCounts.arrived(yaw, pitch, PER_COUNT, 0f); i++) {
             int[] own = step.frame(new TurnStep.Turn(p, hand, false, i / fps, angle, 1), yaw, pitch, 0, 0, PER_COUNT,
-                    1 / fps);
+                    0f, 1 / fps);
             yaw -= own[0] * PER_COUNT;
             pitch -= own[1] * PER_COUNT;
         }
@@ -178,7 +216,7 @@ class TurnStepTest {
             t += dt;
             hand.advance(dt, noise);
             int[] own = step.frame(new TurnStep.Turn(p, hand, false, t, angle, 1), yaw, pitch, pushYaw * dt,
-                    pushPitch * dt, PER_COUNT, dt);
+                    pushPitch * dt, PER_COUNT, 0f, dt);
             yaw -= pushYaw * dt + own[0] * PER_COUNT;
             pitch -= pushPitch * dt + own[1] * PER_COUNT;
         }
