@@ -115,6 +115,7 @@ public final class LegacyClicker extends LegacyModule {
         add(targets.ignoreInvisible);
         add(targets.ignoreBots);
         add(targets.ignoreCreative);
+        advanced("Jitter", "Speed change", "Spare click", "Look ahead");
     }
 
     @Override

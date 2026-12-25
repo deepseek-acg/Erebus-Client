@@ -31,7 +31,7 @@ public final class CrystalEngine {
     public final Latency latency = new Latency();
     /** TPS, silence and setbacks. */
     public final ServerClock clock = new ServerClock();
-    /** Remove on hit's local removals. */
+    /** Crystal optimizer's local removals. */
     public final GhostTracker ghosts = new GhostTracker();
 
     private final Minecraft mc = Minecraft.getInstance();

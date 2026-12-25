@@ -113,6 +113,7 @@ public final class XRay extends Module {
         opacity = add(new NumberSetting("Opacity", "How strongly empty areas are shaded.", 40, 5, 160, 5));
         maxShapes = add(new NumberSetting("Max shapes", "Maximum shapes drawn at once, nearest first. Lower this if your frame rate "
                 + "drops.", 2500, 200, 10000, 100));
+        advanced("Outline exposed ores", "Ore range", "Max height", "Opacity", "Max shapes");
     }
 
     private BoolSetting ore(String name, boolean on) {

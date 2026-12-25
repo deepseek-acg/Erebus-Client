@@ -64,6 +64,7 @@ public final class CPvPTweaks extends Module {
                 80, 0, 400, 10).unit(" ms").visibleWhen(this::anySubmoduleOn));
         closePause = add(new RangeSetting("Close pause", "Delay before closing the inventory after pressing a key, "
                 + "in milliseconds.", 40, 110, 0, 500, 5).unit(" ms").visibleWhen(this::anySubmoduleOn));
+        advanced("Regear reaction", "Trigger delay", "Look down", "Open pause", "Cursor time", "Close pause");
     }
 
     @Override

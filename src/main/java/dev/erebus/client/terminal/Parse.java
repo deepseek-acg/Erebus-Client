@@ -168,13 +168,14 @@ public final class Parse {
 
     /** A setting's value as the terminal shows it. */
     public static String format(Setting<?> s) {
-        if (s instanceof BoolSetting b) return b.get() ? "on" : "off";
+        // what was set, which Advanced mode keeps while it uses a minor setting's safe value instead
+        if (s instanceof BoolSetting b) return b.chosen() ? "on" : "off";
         if (s instanceof NumberSetting n) return n.format();
         if (s instanceof RangeSetting r) return r.format();
         if (s instanceof ColorSetting c) return Colors.toHex(c.get(), true);
         if (s instanceof KeybindSetting k) return k.isBound() ? "key " + k.get() : "none";
         if (s instanceof TextSetting t) return t.get().isEmpty() ? "(empty)" : "\"" + t.get() + "\"";
-        return String.valueOf(s.get());
+        return String.valueOf(s.chosen());
     }
 
     /**

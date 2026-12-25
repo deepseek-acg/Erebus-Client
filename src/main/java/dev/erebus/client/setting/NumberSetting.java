@@ -44,11 +44,11 @@ public final class NumberSetting extends Setting<Double> {
     }
 
     public int intValue() {
-        return (int) Math.round(value);
+        return (int) Math.round(get());
     }
 
     public float floatValue() {
-        return value.floatValue();
+        return get().floatValue();
     }
 
     /** Normalized position of the value between min and max. */

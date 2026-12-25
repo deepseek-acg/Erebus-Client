@@ -336,6 +336,12 @@ public abstract class AnchorSequence extends Module implements Debuggable {
         shieldColor = add(new ColorSetting("Shield color", 0xFFFFD24A).visibleWhen(showTarget::get));
         addVisuals("Shows each step at the anchor, the planned shield, the blast radius, the aim point, and the target.");
         addTagSize();
+        advanced("Place delay", "Charge delay", "Shield delay", "No-shield delay", "Swap delay", "Settle time",
+                "Crouch delay", "Stand delay", "Random extra", "Random extra chance", "Random spread", "Detonate retry",
+                "Charge attempts", "Detonate attempts", "Timeout", "Easing", "Curve", "Overshoot chance",
+                "Overshoot amount", "Aim point", "Edge margin", "Pull", "Look back delay", "Look back speed",
+                "Exposed above", "Crouch place", "Shield search", "Shield retries", "Detonate if shield fails",
+                "Pearl back beyond", "Safety margin", "While using an item", "Warnings");
     }
 
     /** The opponent this sequence is for, for the visuals (Anchor Aura has one). */

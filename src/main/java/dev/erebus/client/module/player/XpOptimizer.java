@@ -104,6 +104,7 @@ public final class XpOptimizer extends Module {
         maxPerTick = add(new NumberSetting("Max per tick", "Maximum bottles thrown in one game tick (20 per second).", 2, 1, 4, 1));
         addVisuals("A repair bar under the crosshair showing your mending gear's durability, incoming XP and how much is "
                 + "still needed.");
+        advanced("Extra bottles", "Jitter", "Speed change", "Max per tick");
     }
 
     @Override

@@ -8,7 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class BreakHandTest {
     @Test
     void hotbarCrystalIsHeldForTheBreakWhenThatKeepsThePlaceInTheSameTick() {
-        // sword in the main hand breaks, crystals are only in hotbar slot 4, Remove on hit active with settle 0
+        // sword in the main hand breaks, crystals are only in hotbar slot 4, Crystal optimizer active with settle 0
         assertEquals(4, BreakHand.slot(true, false, false, 4, true, true));
     }
 
@@ -22,7 +22,7 @@ class BreakHandTest {
 
     @Test
     void keepsTheMainHandWhenTheTickCannotHoldBothClicks() {
-        // Settle time above 0, or Remove on hit off: the place is a later tick anyway, so a hotbar swap fits there
+        // Settle time above 0, or Crystal optimizer off: the place is a later tick anyway, so a hotbar swap fits there
         assertEquals(-1, BreakHand.slot(true, false, false, 4, true, false));
     }
 

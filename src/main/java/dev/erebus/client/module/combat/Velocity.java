@@ -96,6 +96,7 @@ public final class Velocity extends Module {
                 + "bounces.", true).visibleWhen(this::packet));
         explosions = add(new BoolSetting("Explosions", "Also take less knockback from crystals, anchors and TNT. Wind "
                 + "charges always push you as usual.", true).visibleWhen(this::packet));
+        advanced("Delay", "Only when it helps", "Min knockback");
     }
 
     private boolean packet() {

@@ -60,6 +60,7 @@ public final class ShieldBreaker extends Module {
                 .unit(" ticks").visibleWhen(swapBack::get));
         onlyFacing = add(new BoolSetting("Only facing you", "Only break shields facing you.", true));
         instance = this;
+        advanced("Swap back after");
     }
 
     /** Whether it's breaking this player's shield right now: Trigger Bot holds its sword hit, which the shield would eat. */

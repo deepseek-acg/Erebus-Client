@@ -17,7 +17,7 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Crystals that Remove on hit took out of the client world, until the server confirms them (design §4.7). A crystal the
+ * Crystals that the optimizer took out of the client world, until the server confirms them (design §4.7). A crystal the
  * server still has after we removed it locally is a <i>ghost</i>: crystals get no position updates
  * ({@code updateInterval = Integer.MAX_VALUE}, MC EntityType.java:418-426), so the client never gets it back on its own,
  * and the module restores it once. Pure bookkeeping: it never touches the world.
@@ -63,7 +63,7 @@ public final class GhostTracker {
         version++;
     }
 
-    /** Record a local removal (Remove on hit). A record for an id restored before keeps {@code restoredOnce = true}. */
+    /** Record a local removal (the optimizer). A record for an id restored before keeps {@code restoredOnce = true}. */
     public void removed(int id, UUID uuid, Vec3 pos, BlockPos base, int tick) {
         Pending old = pending.remove(id);
         boolean again = restored.remove(id) || (old != null && old.restoredOnce());
@@ -183,7 +183,7 @@ public final class GhostTracker {
 
     /**
      * Ghost strikes (restores and abandons) within the last {@code window} ticks. One crystal that ghosts twice is a
-     * restore and an abandon, two strikes; the module suspends Remove on hit at three, i.e. when a second crystal ghosts.
+     * restore and an abandon, two strikes; the module suspends the optimizer at three, i.e. when a second crystal ghosts.
      */
     public int strikes(int now, int window) {
         while (!strikes.isEmpty() && now - strikes.peekFirst().tick() > Math.max(window, 600)) strikes.removeFirst();

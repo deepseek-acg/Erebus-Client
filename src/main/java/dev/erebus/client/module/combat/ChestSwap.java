@@ -1,22 +1,28 @@
 package dev.erebus.client.module.combat;
 
+import dev.erebus.client.input.Crosshair;
+import dev.erebus.client.input.InputSim;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.EntityHitResult;
+import net.minecraft.world.phys.HitResult;
 
 import java.util.Set;
 
 /**
- * Moves a chestplate and an elytra between the chest slot and a hotbar slot with one inventory click: the swap a
- * player makes in their inventory by pressing a hotbar number over the chest slot.
+ * Moves a chestplate and an elytra between the chest slot and a hotbar slot.
  *
  * <p>An elytra only glides, and the game refuses a smash while gliding, so an elytra mace has to take the elytra
- * off for the hit. Nothing in the world's key bindings does that (the "start gliding" key only starts), which leaves
- * the inventory swap. One click, the same one a player makes, and no screen: a screen mid-dive would cost the ticks
- * the fall doesn't have.
+ * off for the hit. The way players do it is a right-click with the chestplate in hand, which swaps it with what is worn
+ * ({@code Equippable.swapWithEquipmentSlot}), and the elytra goes back on the same way ({@link #wear}). Without a
+ * chestplate there is only the inventory swap ({@link #swap}): a hotbar number pressed over the chest slot, with no
+ * screen, as a screen mid-dive would cost the ticks the fall doesn't have. Grim flags that click as MultiActionsC
+ * while you sprint, sneak or hold a movement key, which a dive nearly always does, and drops it.
  */
 final class ChestSwap {
     /** The chest slot in {@code InventoryMenu}: its armor slots start at the helmet. */
@@ -51,6 +57,38 @@ final class ChestSwap {
         }
         if (empty >= 0) return empty;
         return anyFiller ? any : -1;
+    }
+
+    /**
+     * Whether a right-click from the hotbar puts this on your chest: a chestplate, or the elytra. A chestplate with
+     * Curse of Binding worn would refuse, but then no swap of any kind gets it off.
+     */
+    static boolean wornByUse(ItemStack stack) {
+        return CHESTPLATES.contains(stack.getItem()) || stack.is(Items.ELYTRA);
+    }
+
+    /**
+     * Whether a right-click now would reach the item instead of something under the crosshair: a door, a chest, a
+     * villager, an armor stand or an item frame takes the click itself. A player under it doesn't, and the item gets
+     * it. The game also drops the click while you use an item or break a block.
+     */
+    static boolean useClear(Player p) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.gameMode == null || mc.level == null || p.isUsingItem() || mc.gameMode.isDestroying()) return false;
+        HitResult hit = Crosshair.current();
+        if (hit instanceof EntityHitResult e) return e.getEntity() instanceof Player;
+        return !(hit instanceof BlockHitResult b && b.getType() == HitResult.Type.BLOCK
+                && AutoPot.clickable(mc.level.getBlockState(b.getBlockPos())));
+    }
+
+    /**
+     * Picks the hotbar slot and right-clicks it, putting what it holds on and what was worn into that slot. The game
+     * reads the number key before the use key, so both go out on one tick. False when the click couldn't be queued.
+     */
+    static boolean wear(int hotbar) {
+        if (hotbar < 0 || hotbar > 8) return false;
+        InputSim.selectSlot(hotbar);
+        return InputSim.use();
     }
 
     /**

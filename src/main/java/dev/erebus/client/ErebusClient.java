@@ -20,6 +20,8 @@ import org.lwjgl.glfw.GLFW;
 public final class ErebusClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
+        // only the game itself follows the switch: settings made in tests keep the values they are given
+        dev.erebus.client.setting.Setting.advancedMode(Erebus.client().advancedMode::get);
         Erebus.hud().registerDefaults();
         // its chunk listeners go before the modules' own, so a chunk's stamp is already new when they look at a load
         dev.erebus.client.util.ChunkStamps.init();

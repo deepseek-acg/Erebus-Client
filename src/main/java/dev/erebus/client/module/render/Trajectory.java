@@ -123,6 +123,7 @@ public final class Trajectory extends Module {
                 + "and where they aim.", true));
         flying = add(new BoolSetting("Projectiles in flight", "Draw the predicted path of projectiles already in the air "
                 + "from their current speed.", true));
+        advanced("Line width", "Length");
     }
 
     @Override

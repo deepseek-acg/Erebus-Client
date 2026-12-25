@@ -95,6 +95,7 @@ public final class PlayerBlocks extends Module {
         fill = add(new BoolSetting("Fill", "Also shade the inside of each box.", false));
         maxShown = add(new NumberSetting("Max shown", "Draw only this many blocks, nearest first, to keep the frame rate smooth.", 400, 50, 1500, 50));
         addVisuals("The nearest placed blocks glow softly instead of using a flat fill.");
+        advanced("Min per chunk", "Materials per chunk", "Check biome", "Max shown");
     }
 
     /** Player-placed and natural-structure counts in view, for the legend HUD element. */

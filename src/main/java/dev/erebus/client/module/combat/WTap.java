@@ -93,6 +93,7 @@ public final class WTap extends Module {
         sTrades = add(new BoolSetting("Only in trades", "Only S tap when the opponent has hit you in the last second.", true)
                 .visibleWhen(sTap::get));
         instance = this;
+        advanced("Tap delay", "Tap hold", "Jitter", "S hold", "S tap chance", "S tap within");
     }
 
     /**

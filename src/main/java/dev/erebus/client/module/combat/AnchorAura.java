@@ -196,6 +196,9 @@ public final class AnchorAura extends AnchorSequence {
 
         addSequenceSettings();
         instance = this;
+        advanced("Self damage weight", "Low health below", "Low health min damage", "Re-arm random", "Spot cooldown",
+                "Search interval", "Restore after", "Stick to spot", "Keep above", "Switch if better by", "Max angle",
+                "Vary spots", "Vary within");
     }
 
     @Override

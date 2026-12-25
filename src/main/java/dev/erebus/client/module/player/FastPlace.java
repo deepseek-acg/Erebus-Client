@@ -50,6 +50,7 @@ public final class FastPlace extends Module {
         blocksOnly = add(new BoolSetting("Blocks only", "Only speed up placing blocks. Turn it off to also throw "
                 + "XP bottles, snowballs and other items faster.", true));
         rhythm = new ClickRhythm(knobs);
+        advanced("Jitter", "Speed change");
     }
 
     @Override

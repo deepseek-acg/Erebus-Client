@@ -194,6 +194,7 @@ public final class ActivityRadar extends Module {
             ActivityRadar m = instance;
             if (m != null && m.isEnabled()) m.blockChanged(pos, before, after);
         });
+        advanced("Ignore near you", "Remember", "Machine rate");
     }
 
     @Override

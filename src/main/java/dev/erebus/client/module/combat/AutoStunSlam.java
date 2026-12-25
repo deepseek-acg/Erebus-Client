@@ -166,6 +166,7 @@ public final class AutoStunSlam extends Module {
         backDelay = add(new RangeSetting("Swap back after", "Ticks after the mace hit before returning to your slot.",
                 1, 2, 1, 10, 1).unit(" ticks").visibleWhen(swapBack::get));
         instance = this;
+        advanced("Hit timing", "Mace gap", "Min fall", "Swap back after");
     }
 
     // =====================================================================================================

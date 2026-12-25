@@ -300,6 +300,10 @@ public final class SilentAura extends Module {
                 + "use groups like swords, axes or blocks, or item ids.", "swords", 256).visibleWhen(limitItems::get));
 
         instance = this;
+        advanced("Extra swing distance", "Prediction", "Variable speed", "Speed cap", "Ramp up", "Tracking",
+                "On-target strength", "Speed spread", "Speed smoothness", "Point spread", "Point smoothness", "Jitter",
+                "Speed change", "Early chance", "Miss cone", "Crit wait", "Miss wait", "Click gap",
+                "Ignore activation click", "Break blocks delay");
     }
 
     @Override

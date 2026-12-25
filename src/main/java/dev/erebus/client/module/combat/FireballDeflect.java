@@ -156,6 +156,7 @@ public final class FireballDeflect extends Module {
                 + "fast and slows down as it lines up.", 600, 900, 50, 3000, 10).unit("°/s").logScale());
         returnView = add(new BoolSetting("Return view", "Turn back to your original view afterwards. Moving the "
                 + "mouse cancels it.", true));
+        advanced("Danger radius", "Max lookahead", "On-line tolerance");
     }
 
     @Override

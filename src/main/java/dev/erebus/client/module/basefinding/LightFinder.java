@@ -196,6 +196,8 @@ public final class LightFinder extends Module {
             LightFinder m = instance;
             if (m != null && m.isEnabled()) m.blockChanged(pos, before, after);
         });
+        advanced("Min light", "Count outdoors", "Min lights per chunk", "Min lit blocks per chunk", "Ignore near spawn",
+                "Highway width", "Alert lights", "Alert lit blocks", "Log to file");
     }
 
     @Override

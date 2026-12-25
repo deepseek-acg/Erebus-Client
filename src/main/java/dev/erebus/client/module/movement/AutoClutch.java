@@ -285,6 +285,7 @@ public final class AutoClutch extends Module {
                 + "and slows down as it lines up.", 150, 1800, 30, 3600, 10).unit("°/s").logScale());
         lookBack = add(new BoolSetting("Look back", "Return to your original view afterwards.", true));
         swapBack = add(new BoolSetting("Swap back", "Return to your original hotbar slot afterwards.", true));
+        advanced("Leave mace dives", "Leave attacks", "Pearl at", "Crouch for reach");
     }
 
     @Override

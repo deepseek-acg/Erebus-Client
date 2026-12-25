@@ -12,7 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** Pure: Remove on hit's ghost bookkeeping. */
+/** Pure: Crystal optimizer's ghost bookkeeping. */
 class GhostTrackerTest {
     static final BlockPos BASE = new BlockPos(10, 64, 10);
     static final Vec3 POS = new Vec3(10.5, 65, 10.5);

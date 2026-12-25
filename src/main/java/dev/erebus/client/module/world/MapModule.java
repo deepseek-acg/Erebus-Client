@@ -142,6 +142,7 @@ public final class MapModule extends Module {
         }
         addVisuals("Draws a beam and label over each structure found nearby.");
         addTagSize();
+        advanced("Chunks per tick");
     }
 
     public static MapModule get() {

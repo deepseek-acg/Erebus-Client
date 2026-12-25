@@ -211,6 +211,15 @@ public final class AutoMace extends Module implements Debuggable {
     private int smashWait;
     /** The hotbar slot the elytra was swapped into, while it is off; -1 when it is on. */
     private int elytraSlot = -1;
+    /**
+     * After the chestplate went on by a right-click the hand holds the elytra: the slot to pick on the next tick
+     * instead (the mace, or with Swap on the hit the one held before), or -1.
+     */
+    private int pickAfterWear = -1;
+    /** The elytra is to go back on by a right-click, at the start of a tick with no other slot change queued. */
+    private boolean wearPending;
+    /** The slot the elytra went back on from, and the one to pick again on the tick after, or -1. */
+    private int woreFrom = -1, wearBackTo = -1;
     /** The server never answered a chest swap: don't take the wings off again on the same glide. */
     private boolean releaseRefused;
     /** Why it isn't smashing right now (shown in the module list) or null. */
@@ -384,6 +393,8 @@ public final class AutoMace extends Module implements Debuggable {
         group("Targets");
         mobs = add(new BoolSetting("Target mobs", "Also target hostile mobs. Players are always targeted.", false));
         instance = this;
+        advanced("Min charge", "Drop sprint", "Aim range", "Aim FOV", "Prediction", "Fast aim", "Swap back after",
+                "Elytra range", "Release early");
     }
 
     /** Who Auto Mace is going for this fall, or null: Auto Stun Slam plans its slam on them before the crosshair is. */
@@ -497,7 +508,7 @@ public final class AutoMace extends Module implements Debuggable {
             }
         }
         if (mc.player != null) {
-            reEquip();
+            reEquip(true); // no tick is left for a right-click and the slot after it
             if (originalSlot >= 0 && swapBack.get() && InputSim.selectedSlot() == maceSlot) {
                 InputSim.returnSlot(originalSlot); // switching off mid-run still gives the slot back
             }
@@ -524,6 +535,9 @@ public final class AutoMace extends Module implements Debuggable {
         releaseWait = 0;
         smashWait = 0;
         elytraSlot = -1;
+        pickAfterWear = -1;
+        wearPending = false;
+        woreFrom = wearBackTo = -1;
         releaseRefused = false;
         why = null;
         gaveUp = null;
@@ -578,6 +592,7 @@ public final class AutoMace extends Module implements Debuggable {
         }
         updateServerFall();
         stageTicks++;
+        wearElytra();
         if (rising() && spearInHand()) releaseAim(); // a Lunge goes where you look: the rise is the player's with a spear out
         // A smash resets the fall: the next one needs a new drop. A missed click doesn't reset it, so this stays set
         // until checkSwing() finds the server never answered it. After a Wind Burst the new drop starts with the burst
@@ -1113,7 +1128,24 @@ public final class AutoMace extends Module implements Debuggable {
             why = hands();
             return;
         }
-        if (InputSim.selectedSlot() != mace && !swapOnHit.get()) {
+        if (ChestSwap.wornByUse(mc.player.getInventory().getItem(slot)) && ChestSwap.useClear(mc.player)
+                && !InputSim.clickOrSlotQueued()) {
+            // the right-click players take the wings off with. Grim flags the inventory click below as MultiActionsC
+            // while you sprint, sneak or hold a movement key, as you nearly always do in a dive, and drops it: the
+            // wings stayed on, you glided on past and the hit missed
+            int before = InputSim.selectedSlot();
+            if (before != mace) originalSlot = before;
+            if (!ChestSwap.wear(slot)) {
+                why = "inventory busy";
+                if (InputSim.selectedSlot() == slot) InputSim.selectSlot(before);
+                originalSlot = -1;
+                InputLock.release(this);
+                return;
+            }
+            // the elytra is in hand now: the mace on the next tick, or with Swap on the hit what was held
+            pickAfterWear = swapOnHit.get() && before != mace ? before : mace;
+            maceSlot = mace;
+        } else if (InputSim.selectedSlot() != mace && !swapOnHit.get()) {
             // in hand before the wings come off: the glide ends and the click can go out on the same answered tick.
             // Swapped in on the hit, it stays where it is: the item in hand keeps its charge for the smash
             originalSlot = InputSim.selectedSlot();
@@ -1122,7 +1154,7 @@ public final class AutoMace extends Module implements Debuggable {
         } else {
             maceSlot = mace;
         }
-        if (!ChestSwap.swap(mc.player, slot)) {
+        if (pickAfterWear < 0 && !ChestSwap.swap(mc.player, slot)) {
             why = "inventory busy";
             // the swap never happened: hand back the slot the mace was picked from rather than leaving it out
             if (originalSlot >= 0 && InputSim.selectedSlot() == maceSlot) InputSim.selectSlot(originalSlot);
@@ -1159,6 +1191,11 @@ public final class AutoMace extends Module implements Debuggable {
             why = "missed";
             finish(); // a release that never turns into a hit must not hold the hands until the ground
             return;
+        }
+        if (pickAfterWear >= 0 && !InputSim.clickOrSlotQueued()) {
+            // the tick after the right-click: the wings are off, and the mace comes out while the glide ends
+            if (InputSim.selectedSlot() == elytraSlot) InputSim.selectSlot(pickAfterWear);
+            pickAfterWear = -1;
         }
         boolean looking = mc.screen == null && mc.mouseHandler.isMouseGrabbed();
         if (mc.player.isFallFlying()) {
@@ -1257,6 +1294,14 @@ public final class AutoMace extends Module implements Debuggable {
 
     /** Puts the elytra back on when this module took it off and the player is airborne without it. */
     private void reEquip() {
+        reEquip(false);
+    }
+
+    /**
+     * {@link #reEquip()}; {@code leaving} when the module is being switched off and has no later tick, so the
+     * inventory click goes at once instead of the right-click.
+     */
+    private void reEquip(boolean leaving) {
         if (elytraSlot < 0 || mc.player == null) return;
         if (!reEquip.get()) {
             elytraSlot = -1; // the setting was turned off mid-run: leave their chest alone
@@ -1272,16 +1317,63 @@ public final class AutoMace extends Module implements Debuggable {
             elytraSlot = -1; // it moved: the player's inventory is theirs again
             return;
         }
-        if (ChestSwap.swap(mc.player, elytraSlot)) {
+        if (!leaving) {
+            // by a right-click, as the chestplate went on. It waits for the start of a tick (wearElytra): the swap back
+            // that often follows this in the same tick would press a second number key before the use key is read
+            wearPending = true;
+            return;
+        }
+        if (ChestSwap.swap(mc.player, elytraSlot)) worn();
+    }
+
+    /**
+     * Puts the elytra back on by a right-click from its hotbar slot, at the start of a tick with no other slot change
+     * queued, and picks the slot held before again on the tick after. Something under the crosshair that takes
+     * right-clicks (a door, a villager) leaves only the inventory click.
+     */
+    private void wearElytra() {
+        if (wearBackTo >= 0) {
+            if (InputSim.selectedSlot() == woreFrom && !InputSim.clickOrSlotQueued()) InputSim.selectSlot(wearBackTo);
+            woreFrom = wearBackTo = -1;
+            return;
+        }
+        if (!wearPending) return;
+        if (elytraSlot < 0 || !reEquip.get() || mc.player.getItemBySlot(EquipmentSlot.CHEST).is(Items.ELYTRA)
+                || !mc.player.getInventory().getItem(elytraSlot).is(Items.ELYTRA)) {
+            wearPending = false; // on already, turned off, or moved: the player's inventory is theirs again
             elytraSlot = -1;
-            if (!mc.player.onGround() || mc.player.getDeltaMovement().y > 0.5) {
-                // back on in the air (or being thrown into it: a Wind Burst smash from just over the ground launches
-                // you before the ground flag clears): the glide itself needs a fresh jump press, which reGlide() gives
-                glideWanted = true;
-                glideTries = 0;
-                glideTicks = 0;
-                glideAfter = target != null ? target : swungAt;
-            }
+            return;
+        }
+        // dead, the click would go to the world you are leaving: Grim took one as a block placed against air
+        if (InputLock.heldByOther(this) || mc.screen != null || mc.player.isDeadOrDying()
+                || InputSim.clickOrSlotQueued()) {
+            return;
+        }
+        wearPending = false; // asked for again by reEquip until it is on
+        if (!ChestSwap.useClear(mc.player)) {
+            if (ChestSwap.swap(mc.player, elytraSlot)) worn();
+            return;
+        }
+        int before = InputSim.selectedSlot();
+        int from = elytraSlot;
+        if (!ChestSwap.wear(from)) return;
+        if (before != from) {
+            woreFrom = from;
+            wearBackTo = before;
+        }
+        worn();
+    }
+
+    /** The elytra is back on. */
+    private void worn() {
+        elytraSlot = -1;
+        if (!mc.player.onGround() || mc.player.getDeltaMovement().y > 0.5) {
+            // back on in the air (or being thrown into it: a Wind Burst smash from just over the ground launches you
+            // before the ground flag clears): the glide itself needs a fresh jump press, which reGlide() gives
+            glideWanted = true;
+            glideTries = 0;
+            glideTicks = 0;
+            glideAfter = target != null ? target : swungAt;
         }
     }
 

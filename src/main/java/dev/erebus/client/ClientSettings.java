@@ -17,6 +17,12 @@ public final class ClientSettings {
             "The 1.8 side of the client: its own dashboard and combat rules for servers without an attack cooldown. "
             + "Switch with the Legacy mode button under Client.", false);
 
+    /**
+     * Off: the minor settings of modules are hidden and use safe values (their defaults), so each module shows only
+     * what matters. What was set in them is kept for when it is turned on.
+     */
+    public final BoolSetting advancedMode = new BoolSetting("Advanced mode", "For the nerds", false);
+
     /** Whether the menu key opens the dropdown menu instead of the dashboard window. */
     public final ModeSetting menuStyle = new ModeSetting("Menu style", "Window: one window with pages and a settings "
             + "pane. Dropdown: a panel for each category you can drag around, with settings under each module.",
@@ -53,7 +59,7 @@ public final class ClientSettings {
             10, 1, 20, 1).unit(" ms");
 
     {
-        jitterSpread.visibleWhen(timingJitter::get);
+        jitterSpread.visibleWhen(timingJitter::get).advanced();
     }
 
     // ---- World tags: the labels floating over finds, spots, players and waypoints
@@ -122,8 +128,8 @@ public final class ClientSettings {
     }
 
     public List<Setting<?>> interfaceSettings() {
-        return List.of(menuStyle, uiScale, compactList, menuKeyCloses, clickSounds, rememberPage, betterVisuals,
-                hudApart);
+        return List.of(advancedMode, menuStyle, uiScale, compactList, menuKeyCloses, clickSounds, rememberPage,
+                betterVisuals, hudApart);
     }
 
     public List<Setting<?>> messageSettings() {

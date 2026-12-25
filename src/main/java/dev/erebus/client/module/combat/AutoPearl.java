@@ -163,6 +163,7 @@ public final class AutoPearl extends Module {
         showPath = add(new BoolSetting("Show path", "Draw the planned pearl path and landing spot.", true));
         pathColor = add(new ColorSetting("Path color", 0xFF7DD3FC).visibleWhen(showPath::get));
         addVisuals("Labels the landing with its reach, height, cover, and on modern servers its crystal spot.");
+        advanced("Min gain", "Max flight", "Min health after", "Reach wait", "Settle time");
     }
 
     @Override
