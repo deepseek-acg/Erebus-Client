@@ -2366,8 +2366,9 @@ rotation.
   the wings are on. It finds a target in front (inside **Aim FOV**) up to **Elytra range** (40 blocks) without turning,
   even with Aim off, and works out from your own fall, the dive's
   banked height and the target's movement how many ticks from now the fall could bring them into reach (counting the
-  ticks still spent gliding while the server answers), and takes the elytra off with one chest swap (a chestplate from
-  your hotbar) once that is close enough, so the server has you falling by the time the click goes out. **Release
+  ticks still spent gliding while the server answers), and takes the elytra off once that is close enough, so the
+  server has you falling by the time the click goes out. It does that the way players do: the chestplate's number key
+  and a right-click in the same tick, then the mace back out on the next. **Release
   early** (1 tick) leans that moment earlier for a server whose real lag is worse than the tab list says. A firework
   burning under you is part of that projection: it keeps pulling you along your look until the server ends the glide.
   When waiting one more tick would carry a fast dive past them, the wings come off now rather than not at all. It never
@@ -2382,6 +2383,15 @@ rotation.
   target for a second smash, and gives up after three presses, two seconds, or landing. It needs a chestplate or an empty hotbar slot to
   put the wings in (with **Re-equip** on, any other slot will do, and it is handed back); without one it waits rather
   than taking them off. It stands down while Elytra Fly has the hands.
+- **Without a chestplate in your hotbar** the wings can only come off with an inventory click (the hotbar slot swapped
+  onto the chest slot). Grim flags that as MultiActionsC while you sprint, sneak or hold a movement key, as you nearly
+  always do in a dive, and cancels it: the wings stay on, you glide past and the hit misses. Keep a chestplate in the
+  hotbar. The elytra goes back on with a right-click as well, from its hotbar slot, and your slot is picked again on
+  the tick after; with something under the crosshair that takes right-clicks, like a door or a villager, it uses the
+  inventory click. **Measured** on Paper with Grim, gliding at a dummy with forward and sprint held: with the
+  right-click the wings came off in 10 of 10 dives, 4 of the 5 measured smashed, and nothing was flagged as
+  MultiActionsC. With the inventory click the wings stayed on in all 5, and Grim showed a MultiActionsC alert for
+  4 of them.
 - **The hit.** **Min charge** (0) can wait for a charged hit; 90% and up also makes it a crit when you aren't
   sprinting. The fall bonus itself does not need a full bar. It only smashes players (never Trigger Bot's Friends,
   teammates or creative players) and, with **Target mobs**, hostile mobs, within **Range** (now 6 blocks, what the
