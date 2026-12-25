@@ -126,7 +126,7 @@ public final class ErebusLogo {
     }
 
     /** The ember reads as a spark, a step lighter than the metal of the sigil around it. */
-    private static int emberColor(int from, int to) {
+    public static int emberColor(int from, int to) {
         return Colors.lighten(Colors.lerp(from, to, 0.5f), 0.45f);
     }
 

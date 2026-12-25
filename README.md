@@ -499,7 +499,7 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 | Old Chunks | Basefinding | Marks chunks that were generated in older versions of the game. Follow them to find old travel routes and bases. |
 | Freecam | Render | Lets you fly your camera around while your player stays where it is. |
 | Fullbright | Render | Lights up caves, nights and the Nether so you can always see. |
-| Cape | Render | Gives you an Erebus cape in the colors of your theme. Only you see it. |
+| Cape | Render | Gives you an Erebus cape with the Erebus logo, in the colors of your theme. Only you see it. |
 | Logout Spots | Render | Shows you where players logged out, how much health they had and how long ago it was. |
 | Player ESP | Render | Shows other players through walls, with name tags for their health, armor, ping and more. |
 | Trajectories | Render | Shows where your arrow, pearl, potion or any other projectile is going to land. |
@@ -1771,8 +1771,9 @@ with the server.
 
 ## Cape
 
-Gives you an Erebus cape in the colors of the theme you picked: a gradient between the theme's two accent colors with
-an E on the back, and the same gradient on your elytra. It changes as soon as you change the theme, and the legacy side
+Gives you an Erebus cape in the colors of the theme you picked: the Erebus logo, the slanted E with its ember and the
+EREBUS wordmark as the client draws them, on the theme's background inside a line of its accent, and a gradient between
+the theme's two accent colors on your elytra. It changes as soon as you change the theme, and the legacy side
 uses its own theme. It is on by default.
 
 - **Over your own cape** (on) shows it in place of a Minecraft cape you have. Off, your own cape stays.
