@@ -513,7 +513,7 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 | Block Clutch | Movement | Saves you by placing blocks under you when you get knocked off a bridge or jump into the void. |
 | Auto Burrow | Player | Boxes you in with your strongest blocks while you break through a big bed defense, so nobody can hit you from behind. |
 | Auto Drain | Player | Scoops up lava and water that appears near you, like a bucket someone empties on you, with an empty bucket from your hotbar. |
-| Anti Fire | Player | Puts you out with a water bucket when you are on fire, but not while you eat or have the upper hand in a fight. |
+| Anti Fire | Player | Puts you out with a water bucket when you are on fire, and turns your opponent's lava near you to obsidian. Scoops the water back before it can flow. |
 | Auto Tool | Player | Switches to the best tool in your hotbar when you start mining a block, after a random delay you set. |
 | Fast Place | Player | Places blocks faster while you hold right click, either with no delay at all or by clicking at a speed you set. |
 | Auto Mend | Player | Throws XP bottles to repair your gear, and can stop before it wastes any. |
@@ -2817,8 +2817,13 @@ swing, and someone stuck in a web can't step out of your hits or a smash.
   ticks.
 - **Timing**: **Reaction** (80-160 ms) from the moment showing to the turn; the moment is checked again once it has
   passed. **Between webs** (1.5-3 s) is the rest after each web, half a second longer after a miss.
-- **Camera**: **Turn speed** (700-1000 deg/s), **Look back** and **Swap back** (both on), the swap after **Swap back
-  after** (50-150 ms).
+- **Camera**: **Keep view** (on) keeps your screen where you're looking while your player turns to the spot and back,
+  the way Block Clutch and Silent Aura can: your mouse turns only your screen meanwhile, you still walk the way you
+  look, and the server sees the same turn as without it. Off, the camera turns and **Look back** (on) turns it back.
+  **Turn speed** (700-1000 deg/s) and **Swap back** (on), the swap after **Swap back after** (50-150 ms). The turn goes
+  to one point, picked near the middle of a face and clear of where the opponent's body will be when the click goes
+  out, and keeps it; your player turns back as soon as the click is out, not after the server's answer. When Auto
+  Lava is about to pour over the web, the turn is left where it is for it.
 - **What it leaves to you**: it waits while you eat, drink or block, while another module has your hands, in a screen
   or Freecam, and where you can't place blocks (adventure, spectator).
 - **Input** is real: number key, camera turn, use click. The click only goes once the view as it is would put the web
@@ -2853,12 +2858,14 @@ good moment, and scoops it back up with the emptied bucket once they are out of 
 - **Never**: someone immune to fire or with Fire Resistance (where the server shows other players' effects), already
   in water or lava, gliding or riding, or on fire with **Skip burning** on (off). Never a cell with water in it or
   next to it, which would quench it. Never closer to you than **Keep away** (3 blocks flat), a block more for every
-  block it sits above your feet (it runs down to you), and half as far again in the Nether, where it runs further.
+  block the ground it lands on is above your feet (it runs down to you; lava over a webbed head lands at their feet),
+  and half as far again in the Nether, where it runs further.
 - **Picking it up** (**Pick back up**, on): **Pick up after** (300-600 ms) once they have left the lava and the blocks
   around it, or after **Leave at most** (3 s) whatever happens. Left a few seconds, lava runs up to 3 blocks, so it
   is also scooped at once if you end up close to it. Lava you've walked out of reach of stays on its list and is
   scooped once you're back in reach. Auto Drain leaves this lava to it.
-- **Timing**: **Reaction** (60-140 ms) and **Between pours** (1.5-3 s); **Camera** as for Auto Web.
+- **Timing**: **Reaction** (60-140 ms) and **Between pours** (1.5-3 s); **Camera** as for Auto Web. A webbed opponent
+  is expected to move at a quarter of their pace, as the web holds them.
 - **What it leaves to you**, **input** and the module list (`no lava`, `no bucket`, `hands busy`) as for Auto Web.
 
 **Rig results.** Same world and husk, default settings:
@@ -3623,33 +3630,43 @@ view back.
 
 ## Anti Fire
 
-Puts you out with a water bucket from your hotbar when you're on fire: water at your feet, scooped back up once the
-fire is out.
+Puts you out with a water bucket from your hotbar when you're on fire, and turns your opponent's lava near you to
+obsidian. Either way the water is scooped back up a few ticks later, before it can flow.
 
+- **On fire**, it looks straight down and pours the water at your feet, which puts you out the tick you are in it.
+- **Lava to obsidian** (on): lava that shows up within **Lava range** (3 blocks) of you, like a bucket someone empties,
+  gets water in a cell beside it or on top of it. A lava source with water next to it turns to obsidian at once, so the
+  water is only there for a moment. Lava you walk up to was there all along and is left alone, and so is lava you
+  emptied yourself (Auto Lava's too). Lava you stand in gets the water poured straight into it, looking down.
+- **Water stays** (3 ticks, 1-4): water starts to flow 5 game ticks after it is put down, so it is scooped before it
+  ever does. Only the water source is left for that moment, nothing runs off.
 - **When it waits**:
   - While you eat, drink or block: always. It goes the moment you stop.
   - **Not while ahead** (on): while you have at least **Ahead by** (4 hp) more than the one you are fighting (your last
     hit, within 8 blocks, with a hit either way in the last 3 seconds), absorption counted on both sides. A hit is
     worth more than a little burning.
   - **Not mid combo** (on): in the 15 ticks after your hit, as long as they haven't hit you back.
-  - Below **Always below** (8 hp) it never waits for the upper hand.
-- **When it does nothing**: in water, rain or lava already, with Fire Resistance, in creative, in the Nether (water
-  boils away there), or without a water bucket in the hotbar (`no water` in the module list).
-- **Timing**: **Reaction** (150-300 ms) from catching fire to the turn. **Pick back up** (on) scoops the water after
-  **Pick up after** (100-250 ms) once the fire is out; walked away from, it stays.
+  - Below **Always below** (8 hp), and in lava, it never waits for the upper hand.
+  - **Standing in a fire block**: a bucket aimed down hits the fire's thin outline and pours above it, so the water
+    would put you out and leave the fire to light you again. It waits for you to step out (`standing in fire`).
+- **When it does nothing**: in water or rain already, with Fire Resistance, in creative, in the Nether (water boils away
+  there), or without a water bucket in the hotbar (`no water` in the module list).
+- **Timing**: **Reaction** (150-300 ms) from catching fire or the lava showing up to the turn.
 - **Camera**: **Turn speed** (700-1000 deg/s), **Look back** and **Swap back** (both on), the swap after **Swap back
   after** (50-150 ms).
-- **Input** is real: number key, camera turn, use click. The water goes in the cell your feet are in, or the one above
-  when that's the one a view reaches.
-- The module list says why it waits: `item in use`, `ahead`, `mid combo`, `hands busy`.
+- **Input** is real: number key, camera turn, use click.
+- The module list says why it waits: `item in use`, `ahead`, `mid combo`, `standing in fire`, `hands busy`.
 
-**Rig results.** Singleplayer, flat world, default settings, a fire block put at your feet:
+**Rig results.** Singleplayer, flat world, default settings, water and fluids counted every tick:
 
 | Test | What happened |
 | --- | --- |
-| Standing in fire | Water down 0.3 s after catching fire and the fire out that tick; water scooped 0.3 s later; slot and view back |
-| Fire with a shield raised | Waited (`item in use`) until the shield came down, then out within 0.25 s |
-| Fire right after your hit on a husk | Waited (`mid combo`) 15 ticks, then put out |
+| Set alight by a small fireball (3 runs) | Straight down, water in, fire out 2 ticks later, scooped 3 ticks after the click; never any flowing water |
+| Lava put down 1.5 blocks from you | Water beside it 2 ticks after the turn began; the lava was obsidian that tick; water scooped, nothing flowed |
+| Lava put down at your feet | Straight down, the water took the lava's place, fire out 2 ticks later, scooped before it flowed |
+| Standing in a fire block | Waited (`standing in fire`) instead of pouring again and again |
+| Fire with a shield raised (earlier build) | Waited (`item in use`) until the shield came down |
+| Fire right after your hit on a husk (earlier build) | Waited (`mid combo`) 15 ticks, then put out |
 
 - **Not while ahead** was only checked by unit tests, and nothing was tried against a real player or an anticheat.
 

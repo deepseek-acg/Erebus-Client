@@ -14,23 +14,24 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 
 /**
  * Where around an opponent a web or lava would catch them: the cells their body will be in, as the ground lies and as
- * they move, each with its chance, and a view that places there.
+ * they move, each with its chance, and a point to aim at that places there.
  */
 public final class Spots {
     private static final Minecraft mc = Minecraft.getInstance();
     /** How far above the ground an opponent may be and still count as on it: a jump's height. */
     public static final double AIR_HEIGHT = 1.3;
-    /** Cells tried for a view, best chance first: solving one takes a few hundred raycasts. */
+    /** Cells tried for a point to aim at, best first. */
     private static final int SOLVED = 3;
 
     private Spots() {
     }
 
-    /** A cell to place in, how likely it catches them, and the view that places there. */
-    public record Spot(BlockPos cell, double chance, float[] view, double score) {
+    /** A cell to place in, how likely it catches them, the point to aim at that places there, and how good it is. */
+    public record Spot(BlockPos cell, double chance, Vec3 point, double score) {
     }
 
     /**
@@ -40,9 +41,12 @@ public final class Spots {
      * @param lead    ticks until a placement would be in place (see {@link TrapMath#leadTicks})
      * @param window  ticks after that in which walking in still counts
      * @param fits    whether the thing can go in a cell at all (it is empty enough, it is safe for you)
+     * @param click   ticks until the click goes out (the turn and a tick): a block's view has to stay clear of their
+     *                body that long, as only a block placed by the crosshair can be taken by it
      */
     public static Spot best(LocalPlayer p, Entity target, double[] v, int lead, int window, double minChance,
-                            Placing.Kind kind, Predicate<BlockPos> fits) {
+                            Placing.Kind kind, Predicate<BlockPos> fits, int click) {
+        Placing.Body body = kind == Placing.Kind.BLOCK ? ahead(target, v, click) : null;
         Integer ground = groundY(target);
         if (ground == null) return null;
         int moving = Math.min(lead, TrapMath.COAST_TICKS);
@@ -67,10 +71,20 @@ public final class Spots {
         cells.sort(Comparator.comparingDouble(Spot::score).reversed());
         for (int i = 0; i < Math.min(SOLVED, cells.size()); i++) {
             Spot s = cells.get(i);
-            float[] view = Placing.solve(p, s.cell(), kind);
-            if (view != null) return new Spot(s.cell(), s.chance(), view, s.score());
+            Vec3 point = Placing.solve(p, s.cell(), kind, body);
+            if (point != null) return new Spot(s.cell(), s.chance(), point, s.score());
         }
         return null;
+    }
+
+    /** Where an opponent's body will be every other tick up to {@code ticks} from now, at their speed. */
+    public static Placing.Body ahead(Entity e, double[] v, int ticks) {
+        List<AABB> boxes = new ArrayList<>();
+        for (int t = 2; t <= Math.max(2, ticks); t += 2) {
+            int moving = Math.min(t, TrapMath.COAST_TICKS);
+            boxes.add(e.getBoundingBox().move(v[0] * moving, 0, v[1] * moving));
+        }
+        return new Placing.Body(e, boxes);
     }
 
     /**
