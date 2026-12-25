@@ -499,6 +499,7 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 | Old Chunks | Basefinding | Marks chunks that were generated in older versions of the game. Follow them to find old travel routes and bases. |
 | Freecam | Render | Lets you fly your camera around while your player stays where it is. |
 | Fullbright | Render | Lights up caves, nights and the Nether so you can always see. |
+| Cape | Render | Gives you an Erebus cape in the colors of your theme. Only you see it. |
 | Logout Spots | Render | Shows you where players logged out, how much health they had and how long ago it was. |
 | Player ESP | Render | Shows other players through walls, with name tags for their health, armor, ping and more. |
 | Trajectories | Render | Shows where your arrow, pearl, potion or any other projectile is going to land. |
@@ -819,7 +820,7 @@ you aim, it clicks. Each tick it looks at what is under your crosshair, within t
   obsidian around, this waits until your crosshair has been off every base for 5 ticks since the last click
 - anything else is left alone
 
-**Remove on hit** still puts the next crystal down in the tick of the break, and **Anti weakness** and
+**Crystal optimizer** still puts the next crystal down in the tick of the break, and **Anti weakness** and
 **Prefer offhand** apply. The damage limits, **Place obsidian**, **Obsidian limit**, **Settle time**, **Break**,
 **Break attempts** and **Pause on use key** do not: **your own crystals can hurt or kill you**. The other pauses
 (a menu, using an item, "server not responding") still hold its clicks.
@@ -941,7 +942,8 @@ While a place click is in flight the spot is not rated again: the crystal is alr
 server, and rating it again would count a second place and its ping answer and could let the spot go
 before the crystal appears.
 
-**Remove on hit, and ghosts.** With **Remove on hit** on (default), a crystal you hit is taken out of
+**Crystal optimizer, and ghosts.** **Crystal optimizer** (called Remove on hit before, and works like crystal
+optimizer mods) is on by default. With it on, a crystal you hit is taken out of
 your own world as soon as the attack packet is sent, so the next crystal is placed in that same tick
 instead of a round trip later. The game handles a tick's attack click before its use click, both on
 the crosshair it picked at the start of the tick, so once the crystal is out the crosshair is picked
@@ -949,7 +951,7 @@ again and use is clicked: the server gets the break and then the place, in order
 time 0. Crystals in your offhand with a passive main-hand item, or already in your main hand, need no hotbar
 swap. With crystals only in your hotbar and a main hand that can break a crystal, the aura makes the break with
 the crystal stack itself (a crystal breaks on any positive hit), so the use click places the next one from the
-same hand in that tick; with Settle time above 0, Remove on hit off, or a crystal stack that cannot break
+same hand in that tick; with Settle time above 0, Crystal optimizer off, or a crystal stack that cannot break
 (Weakness), the place goes out the next tick. Nothing extra is sent; it only changes what your game shows. A
 crystal then comes as fast as the server shows you the last one, up to one every tick (20 a second) when the
 server answers by the next tick. Break reaction for a crystal our own place click made is counted from that
@@ -967,7 +969,7 @@ found standing on its base when that answer is overdue is taken as the answer: t
 from it and neither puts the old one back nor counts a failed break. An overdue ghost on the base whose
 replacement place is still on its way is left hidden until the place is answered, so a slow answer at ping
 is not taken for a failed break. If
-crystals keep coming back (a second one within 10 s), Remove on hit pauses for 30 s with a message.
+crystals keep coming back (a second one within 10 s), Crystal optimizer pauses for 30 s with a message.
 Nothing is put back during a lag spike, when the answers are only late.
 
 **Line up ticks.** The server handles your place click at the start of its next tick, and your game sees
@@ -1052,7 +1054,7 @@ where your player faces, and the server sees every turn as usual: only your scre
 | Targeting | **Target range** (8), **Priority** (Closest; or Lowest health, Most damage), **Ignore naked** (off), **Ignore names**, **Target mobs** (off), **Target creative** (off) |
 | Damage | **Min damage** (6), **Hole min damage** (2: against an opponent in a 1×1 hole or surround whom your hit has in the air, when lower than Min damage), **Max self damage** (10), **Anti suicide** (on), **Safety margin** (2) (none of these apply to Manual mode), **Lethal override** (on: a spot that kills or pops them may be under Min damage) |
 | Spot | **Switch if better by** (5), **Max turn** (75°: new spots needing a bigger turn are skipped), **Place obsidian** (After a hit: one block for the opponent you hit, and a block whenever no existing obsidian or bedrock gives a usable spot; Never; When needed: also when a new block would do clearly better than the existing ones), **Obsidian limit** (3 per 10 s for blocks it places on its own; the hit's block isn't counted) |
-| Breaking | **Break** (Any: also crystals already standing near them; Own), **Anti weakness** (on), **Break attempts** (3), **Remove on hit** (on) |
+| Breaking | **Break** (Any: also crystals already standing near them; Own), **Anti weakness** (on), **Break attempts** (3), **Crystal optimizer** (on) |
 | Timing | **Speed** (Normal): one setting for how fast it crystals, which sets the four below. Gentle (break reaction 1–2, settle 1, turn 150–1200°/s, holds for hurt time), Normal (0–1, 0, 200–1800, holds), Fast (0, 0, 300–2600, holds), Max (0, 0, 400–3000, breaks every crystal at once). Changing one of the four by hand shows Custom. **Speed up key** / **Speed down key** (unbound) step the preset without the dashboard. **Break reaction** (0–1 ticks, random each time; for a crystal our own place click made, counted from that click so it overlaps the server's answer), **Settle time** (0; 1 is gentler on strict anticheats such as NoCheatPlus), **Wait out hurt time** (on; off breaks every crystal at once: more crystals, a little less damage each), **Line up ticks** (on; at very low ping, a small shift of your game's tick when crystals keep being seen a tick late) |
 | Camera | **Turn speed** (200–1800°/s, starting fast and easing in), **Aim point** (Nearest; or Center, Random), **Pull** (70%), **Keep view** (off), **Look back** (off) |
 | Items | **Prefer offhand** (on), **Swap back** (on), **Switch back to pearl** (off), **Pearl back beyond** (5 blocks; 0 always goes to the pearl) |
@@ -1766,6 +1768,17 @@ rotation or packets changes, so the server sees you standing where you are.
 Nyx's silent rotations and movement-packet freezing were left out (they change what's sent), and
 the player is no longer pinned in place against knockback, which would put the client out of step
 with the server.
+
+## Cape
+
+Gives you an Erebus cape in the colors of the theme you picked: a gradient between the theme's two accent colors with
+an E on the back, and the same gradient on your elytra. It changes as soon as you change the theme, and the legacy side
+uses its own theme. It is on by default.
+
+- **Over your own cape** (on) shows it in place of a Minecraft cape you have. Off, your own cape stays.
+- **Only you see it.** Your game draws it into its own picture of your skin, and nothing is sent. Other players, Erebus
+  users too, see your normal skin: showing it to them would need a server that tells clients who uses Erebus.
+- The game's own **Skin Customization > Cape** option still has to be on, as for any cape.
 
 ## Better visuals
 

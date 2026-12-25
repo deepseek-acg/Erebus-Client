@@ -114,7 +114,7 @@ import java.util.function.IntPredicate;
  * <p>The thinking lives in the engine ({@code combat.crystal}): where the server will have the opponent when each
  * click arrives, what a crystal would do to them and to us, which spot is worth it, and when a break should wait for
  * the opponent's hurt time to run out. This class is the hands: the spot's cycle (block, crystal, break), the one
- * click gate every click goes through, the camera, the hotbar, the input lock, and "Remove on hit", which takes a
+ * click gate every click goes through, the camera, the hotbar, the input lock, and "Crystal optimizer", which takes a
  * crystal we have just hit out of our own world so the next one can be placed without waiting for the server.
  * With **Keep view** on, your screen stays on your own view while your player is turned for a spot
  * ({@link HeldView}), and your player turns back onto it when the spot is let go of.
@@ -475,8 +475,9 @@ public final class CrystalAura extends Module implements Debuggable {
                 + "near the opponent.", "Any", "Own", "Any"));
         antiWeakness = add(new BoolSetting("Anti weakness", "With Weakness, switch to an item that can still break crystals.", true));
         breakAttempts = add(new NumberSetting("Break attempts", "Maximum hits on one crystal before giving up.", 3, 1, 6, 1));
-        removeOnHit = add(new BoolSetting("Remove on hit", "Hide a crystal as soon as you hit it, so you can place "
-                + "the next one without waiting. It comes back if the server didn't break it.", true));
+        removeOnHit = add(new BoolSetting("Crystal optimizer", "Hide a crystal as soon as you hit it, so you can "
+                + "place the next one without waiting, like crystal optimizer mods. It comes back if the server didn't "
+                + "break it.", true));
 
         group("Timing");
         speed = add(new ModeSetting("Speed", "Sets the timings below all at once. Gentle is the safest and Max is the "
@@ -594,7 +595,7 @@ public final class CrystalAura extends Module implements Debuggable {
         };
         BlockChanges.listenVerified(this::onVerified);
         advanced("Hit window", "Yield above", "Manual override", "Hole min damage", "Safety margin",
-                "Switch if better by", "Max turn", "Obsidian limit", "Break attempts", "Remove on hit", "Line up ticks",
+                "Switch if better by", "Max turn", "Obsidian limit", "Break attempts", "Line up ticks",
                 "Aim point", "Pull", "Pearl back beyond");
     }
 
@@ -895,7 +896,7 @@ public final class CrystalAura extends Module implements Debuggable {
                 restoredIds.remove(id);
                 dbg("answer", "kind", "break", "ticks", d);
             } else if (cycle == Cycle.BREAK_SENT && armed != null && id == armed.getId() && !removedLocally && !breakAnswered) {
-                // Remove on hit off: the server's own removal is the answer to the break
+                // Crystal optimizer off: the server's own removal is the answer to the break
                 breakAnswered = true;
                 engine.latency.sample(now - t0);
                 dbg("answer", "kind", "break", "ticks", now - t0);
@@ -1010,7 +1011,7 @@ public final class CrystalAura extends Module implements Debuggable {
     }
 
     /**
-     * Remove on hit: the attack went out this tick, so the crystal leaves our world now, at the end of the tick, and
+     * The optimizer: the attack went out this tick, so the crystal leaves our world now, at the end of the tick, and
      * the next tick's place click lands on an empty base. The server handles our packets in order (break, then place),
      * so if the break took, that crystal is out of the column by the time the place is handled (the place still has
      * its own checks: reach, air above, nobody else in the column). Client world only; nothing is sent.
@@ -1040,7 +1041,7 @@ public final class CrystalAura extends Module implements Debuggable {
      * use clicks, both against the crosshair it picked at the start of the tick: that pick lands on the crystal, so a
      * place clicked in the same tick went to the crystal we had just broken, and the place had to wait a tick. That
      * tick was the cycle's limit: a crystal every other tick at best (10 a second), and the break's answer on top of
-     * that with any ping. So, with Remove on hit, the crystal leaves our world the moment the attack has gone out, the
+     * that with any ping. So, with the optimizer, the crystal leaves our world the moment the attack has gone out, the
      * crosshair is picked again (what the next frame would show anyway), and if it now lands on the base and the crystal
      * fits there, use is clicked: the game handles it in this same key step. The server gets the break and then the
      * place, in that order, and handles them in one go. Nothing is sent but the two clicks. Settle time 0 only: two
@@ -1106,7 +1107,7 @@ public final class CrystalAura extends Module implements Debuggable {
         for (GhostTracker.Pending p : engine.ghosts.all()) {
             if (!p.restoredOnce() && mc.level.getEntity(p.id()) != null) engine.ghosts.resolved(p.id());
         }
-        // in a lag spike the remove packets are only late: nothing is put back, or counted against Remove on hit,
+        // in a lag spike the remove packets are only late: nothing is put back, or counted against Crystal optimizer,
         // until the server is heard from again (its late packets are handled before the tick that follows)
         if (serverStalled()) return;
         // no remove packet in time: the server kept it. A ghost on the spot whose place is still on its way is left
@@ -1131,7 +1132,7 @@ public final class CrystalAura extends Module implements Debuggable {
         if (removeOnHitActive() && engine.ghosts.strikes(ticks, 200) >= 3) {
             removeOnHitSuspendedUntil = ticks + 600;
             dbg("ghost", "suspend");
-            chat("Crystals kept coming back after breaking. Remove on hit is paused for 30 seconds.");
+            chat("Crystals kept coming back after breaking. Crystal optimizer is paused for 30 seconds.");
         }
     }
 
@@ -1768,7 +1769,7 @@ public final class CrystalAura extends Module implements Debuggable {
                 return;
             }
         }
-        // not in BREAK_SENT: the crystal the view was solved on may already be out of our world (Remove on hit), and
+        // not in BREAK_SENT: the crystal the view was solved on may already be out of our world (the optimizer), and
         // the state it moves to re-solves next tick if it still needs to
         if (!paused && cycle != Cycle.BREAK_SENT
                 && (viewDirty || (viewEye != null && viewEye.distanceTo(mc.player.getEyePosition()) > 0.25 && !viewLands()))) {
@@ -2263,7 +2264,7 @@ public final class CrystalAura extends Module implements Debuggable {
 
     /**
      * The crystal is gone: the next one goes on the same base, from the same view, in this same tick (no click has
-     * gone out yet this tick, and with Remove on hit that is the whole point: the break went out last tick).
+     * gone out yet this tick, and with Crystal optimizer that is the whole point: the break went out last tick).
      */
     private void afterBreak(boolean paused, boolean finishing) {
         if (finishing) {
@@ -2646,7 +2647,7 @@ public final class CrystalAura extends Module implements Debuggable {
      * A view of the spot as it stands in our world right now. Once a block is down, whatever crystal stands on the base
      * is what the ray has to meet: its box covers the base's top face, so a view of the bare base can't be found while
      * one is there (ours appears in PLACE_SENT, before the cycle reaches ARMED). One that is gone from our world
-     * (Remove on hit, or someone else broke it) leaves the empty base. Null when no view works; the caller decides.
+     * (Crystal optimizer, or someone else broke it) leaves the empty base. Null when no view works; the caller decides.
      */
     private Crosshair.Aim solveView() {
         Spot s = spot;
@@ -3613,6 +3614,14 @@ public final class CrystalAura extends Module implements Debuggable {
         LivingEntity target = s.target().entity();
         dev.erebus.client.render.Visuals.label(ui, crystalBoxCenter(s.base()).add(0, 1.1, 0), dev.erebus.client.render.font.Icon.TARGET,
                 target.getName().getString(), dmg, 0xFFC084FC);
+    }
+
+    /** Crystal optimizer was saved as "Remove on hit" before it was renamed. */
+    @Override
+    public void migrateSettings(com.google.gson.JsonObject saved) {
+        if (saved.has("remove_on_hit") && !saved.has("crystal_optimizer")) {
+            saved.add("crystal_optimizer", saved.remove("remove_on_hit"));
+        }
     }
 
     @Override

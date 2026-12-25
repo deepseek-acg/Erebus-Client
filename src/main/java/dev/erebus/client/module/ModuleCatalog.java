@@ -92,6 +92,7 @@ public final class ModuleCatalog {
         put("Logout Spots", Icon.EXIT);
         put("Freecam", Icon.CAMERA);
         put("Fullbright", Icon.SUN);
+        put("Cape", Icon.FLAG);
 
         put("Map", Icon.MAP);
         put("Seed Cracker", Icon.SEED);

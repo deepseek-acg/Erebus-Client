@@ -22,6 +22,7 @@ public final class Modules {
         modules.register(new LogoutSpots());
         modules.register(new dev.erebus.client.module.render.Freecam());
         modules.register(new dev.erebus.client.module.render.Fullbright());
+        modules.register(new dev.erebus.client.module.render.Cape());
         modules.register(new dev.erebus.client.module.render.PlayerESP());
         modules.register(new dev.erebus.client.module.render.BedESP());
         modules.register(new dev.erebus.client.module.render.Trajectory());
