@@ -61,6 +61,8 @@ public final class ModuleCatalog {
         put("Auto Pearl", Icon.PEARL);
         put("Pearl Catch", Icon.CATCH);
         put("Auto Rod", Icon.ROD);
+        put("Auto Web", Icon.WEB_TRAP);
+        put("Auto Lava", Icon.LAVA);
 
         fill(ModuleGroup.PACKETS);
         put("Block Hit", Icon.SWORD);
@@ -84,6 +86,7 @@ public final class ModuleCatalog {
         put("Auto Tool", Icon.PICKAXE);
         put("Auto Burrow", Icon.BURROW);
         put("Auto Drain", Icon.DROP);
+        put("Anti Fire", Icon.FIRE_OUT);
 
         put("Player ESP", Icon.PLAYER_BOX);
         put("Bed ESP", Icon.BED);

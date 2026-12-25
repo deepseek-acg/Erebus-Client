@@ -836,6 +836,46 @@ def icon_web(p):
         polyline(p, pts, 50)
 
 
+
+def _turned(pts, cx, cy, degrees):
+    a = math.radians(degrees)
+    c, s_ = math.cos(a), math.sin(a)
+    return [(cx + (x - cx) * c - (y - cy) * s_, cy + (x - cx) * s_ + (y - cy) * c) for x, y in pts]
+
+
+def icon_web_trap(p):
+    # a cobweb strung over a block: one put down on someone's feet
+    cx, cy = C, 410
+    for a in range(0, 360, 60):
+        r = math.radians(a + 30)
+        stroke(p, cx, cy, cx + 300 * math.cos(r), cy + 300 * math.sin(r), 54, cap=False)
+    pts = []
+    for a in range(0, 361, 30):
+        r = math.radians(a + 30)
+        d = 220 if a % 60 == 0 else 220 * 0.7
+        pts.append((cx + d * math.cos(r), cy + d * math.sin(r)))
+    polyline(p, pts, 50)
+    rect(p, 40, -20, 680, 110)
+
+
+def icon_lava(p):
+    # a bucket tipped over to the right, pouring a fat drop
+    body = _turned([(40, 470), (480, 470), (420, 150), (100, 150)], 260, 310, -115)
+    polygon(p, body)
+    hole(p, _turned([(130, 400), (390, 400), (375, 330), (145, 330)], 260, 310, -115))
+    disc(p, 590, 130, 140)
+    polygon(p, [(470, 195), (710, 195), (630, 390)])
+
+
+def icon_fire_out(p):
+    # a flame, struck through
+    disc(p, C, 220, 220)
+    polygon(p, [(165, 280), (595, 280), (590, 400), (510, 520), (500, 420), (430, 560), (C, 720), (310, 560),
+                (220, 480), (170, 380)])
+    ellipse(p, C, 200, 95, 100, clockwise=False)
+    stroke(p, 90, 30, 670, 650, 86)
+
+
 ICONS = [
     (0xE000, "search", icon_search),
     (0xE001, "close", icon_close),
@@ -933,6 +973,9 @@ ICONS = [
     (0xE05D, "burrow", icon_burrow),
     (0xE05E, "contrast", icon_contrast),
     (0xE05F, "web", icon_web),
+    (0xE060, "web_trap", icon_web_trap),
+    (0xE061, "lava", icon_lava),
+    (0xE062, "fire_out", icon_fire_out),
 ]
 
 

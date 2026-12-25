@@ -513,6 +513,7 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 | Block Clutch | Movement | Saves you by placing blocks under you when you get knocked off a bridge or jump into the void. |
 | Auto Burrow | Player | Boxes you in with your strongest blocks while you break through a big bed defense, so nobody can hit you from behind. |
 | Auto Drain | Player | Scoops up lava and water that appears near you, like a bucket someone empties on you, with an empty bucket from your hotbar. |
+| Anti Fire | Player | Puts you out with a water bucket when you are on fire, but not while you eat or have the upper hand in a fight. |
 | Auto Tool | Player | Switches to the best tool in your hotbar when you start mining a block, after a random delay you set. |
 | Fast Place | Player | Places blocks faster while you hold right click, either with no delay at all or by clicking at a speed you set. |
 | Auto Mend | Player | Throws XP bottles to repair your gear, and can stop before it wastes any. |
@@ -528,6 +529,8 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 | Auto Pearl | Combat | Pearls to the best spot near your opponent and hits them as you land. Won't throw if the landing isn't safe or if you're better off staying where you are. |
 | Pearl Catch | Combat | Throws a pearl straight up and hits it with a wind charge, so you teleport up almost instantly. Won't throw if there's no catch to make. |
 | Auto Hit Crystal | Combat | Hits your opponent after you pearl to them, then follows up with a hit crystal. Works even with Crystal Aura off. |
+| Auto Web | Combat | Webs your opponent with a cobweb when it is likely to catch them: as they rush you, as you run from them low, under your mace smash. |
+| Auto Lava | Combat | Pours lava on your opponent when it is likely to land on them, like while they are stuck in a web, and scoops it back up. |
 | Auto P-Crit | Combat | Lands a crit on your way down after an opponent knocks you into the air. You still have to aim. |
 | Auto Mace | Combat | Smashes your target with a mace at the end of a fall. Handles the aim, the mace swap and elytra dives for you. |
 | Auto Stun Slam | Combat | Breaks your opponent's shield with an axe and smashes them with a mace right after while you fall. You aim, it handles the swaps and clicks. |
@@ -2790,6 +2793,87 @@ A mace smash always goes out, as it hits for more than whatever opened the hurt 
 you change slots or start using an item, so it never swings a pearl or a block. Your ping is the low end of the measured
 round trip, not the tab list, which reads 0 at first and is made up on some servers.
 
+## Auto Web
+
+Webs your opponent with a cobweb from your hotbar, but only when it is likely to catch them and it is a good moment
+for it. Block reach (4.5 blocks) is longer than a hit (3), so a web put in someone's way stops them before they can
+swing, and someone stuck in a web can't step out of your hits or a smash.
+
+- **When** it webs (each one on its own switch):
+  - **They rush you** (on): they run at you from outside hitting range, at least about half a walk's speed. The web
+    goes in their way, as far from you as it can while still likely to catch them.
+  - **You run** (on): you are at or below **Low at** (8 hp) and moving away from someone who is still coming after
+    you. The web goes between you, to get away.
+  - **Under your mace** (on): you are falling onto them with a mace in hand (2.5 blocks or more). The web goes at their
+    feet, so they can't step out of the smash.
+  - **After your hit** (off): in the 12 ticks after you hit them, where their knockback is taking them.
+- **How likely** comes from where they are going: their speed over the last 3 ticks, and how long the web takes to
+  be there (your turn at **Turn speed**, your ping and the game's smoothing of other players). The faster they move,
+  the wider the spread of where they might be, so someone standing still is near certain and someone sprinting past
+  is a long shot. A cell has to reach **Min chance** (75%), counting the 6 ticks after the web is placed, in which
+  they can still walk into it. Of the likely cells, the one further from you wins, up to 3 blocks away.
+- **Never**: someone already in a web, in water or lava, gliding or riding, or anyone the Trigger Bot target rules
+  skip (friends, teammates, bots; mobs only with Target mobs). Never a cell you'd walk into yourself in the next few
+  ticks.
+- **Timing**: **Reaction** (80-160 ms) from the moment showing to the turn; the moment is checked again once it has
+  passed. **Between webs** (1.5-3 s) is the rest after each web, half a second longer after a miss.
+- **Camera**: **Turn speed** (700-1000 deg/s), **Look back** and **Swap back** (both on), the swap after **Swap back
+  after** (50-150 ms).
+- **What it leaves to you**: it waits while you eat, drink or block, while another module has your hands, in a screen
+  or Freecam, and where you can't place blocks (adventure, spectator).
+- **Input** is real: number key, camera turn, use click. The click only goes once the view as it is would put the web
+  in that cell, by the game's own crosshair (an opponent's body in the way takes a different face).
+- The module list says `no webs` or `hands busy` when that's what stops it.
+
+**Rig results.** Singleplayer, flat world, default settings, a husk (a zombie that doesn't burn in daylight) as the
+opponent, with Target mobs on:
+
+| Moment | What happened |
+| --- | --- |
+| They rush you (husk at about 0.3 blocks a tick, 9 blocks off) | Seen at 4.6 blocks, web 0.35 s later in its way; stuck the tick after, slowed from 0.30 to about 0.07 blocks a tick |
+| You run (4 hp, walking backwards, husk chasing at 0.23 blocks a tick) | Web in its way about 2.5 s into the chase; stuck 4 ticks later, 4.5 blocks behind you |
+| They rush you (husk at 0.65 blocks a tick) | No web: too fast for any cell to reach 75% |
+
+- One attempt in the run test gave up as soon as it started to aim and webbed on the next go. **Under your mace** and
+  **After your hit** weren't tried in game, and nothing was tried against a real player or an anticheat.
+
+## Auto Lava
+
+Pours lava on your opponent from a lava bucket in your hotbar, only when it is likely to land on them and it is a
+good moment, and scoops it back up with the emptied bucket once they are out of it.
+
+- **When** it pours:
+  - **Webbed** (on): they are stuck in a cobweb. The lava goes in the cell over the web (lava in the web's own cell
+    would break it), so it runs down onto them while they can't get out. With Auto Web this is the usual combo.
+  - **After your hit** (on): in the 12 ticks after you hit them, where their knockback lands them, but only with a ping
+    up to **Max ping** (150 ms): with more, the lava lands where they were.
+  - **They rush you** (on): they run at you from outside hitting range; the lava goes in their way.
+- **How likely** is worked out as for Auto Web, against **Min chance** (75%). Someone holding a water bucket is ready to
+  put it out, so it has to be 15% surer of them.
+- **Never**: someone immune to fire or with Fire Resistance (where the server shows other players' effects), already
+  in water or lava, gliding or riding, or on fire with **Skip burning** on (off). Never a cell with water in it or
+  next to it, which would quench it. Never closer to you than **Keep away** (3 blocks flat), a block more for every
+  block it sits above your feet (it runs down to you), and half as far again in the Nether, where it runs further.
+- **Picking it up** (**Pick back up**, on): **Pick up after** (300-600 ms) once they have left the lava and the blocks
+  around it, or after **Leave at most** (3 s) whatever happens. Left a few seconds, lava runs up to 3 blocks, so it
+  is also scooped at once if you end up close to it. Lava you've walked out of reach of stays on its list and is
+  scooped once you're back in reach. Auto Drain leaves this lava to it.
+- **Timing**: **Reaction** (60-140 ms) and **Between pours** (1.5-3 s); **Camera** as for Auto Web.
+- **What it leaves to you**, **input** and the module list (`no lava`, `no bucket`, `hands busy`) as for Auto Web.
+
+**Rig results.** Same world and husk, default settings:
+
+| Moment | What happened |
+| --- | --- |
+| Webbed (a husk with no AI in a web 4 blocks off) | Poured over it 2 ticks after the web showed; the lava broke the web 1.5 s later; dead in about 2.5 s; lava scooped back |
+| After your hit (husk knocked from 2.8 to 5.2 blocks) | The flight showed 6 ticks after the hit, lava 4 ticks later where it landed; dead in about 1.5 s; lava scooped back |
+| They rush you (husk at about 0.2 blocks a tick) | Poured on the cell it was walking into, as it got there |
+| A husk with no AI 2.8 blocks off, hit | Nothing poured: inside Keep away |
+
+- In the rush test the husk knocked you about 5 blocks back from the lava, out of reach, and it was scooped the moment
+  you were back. By then it had run 3 blocks towards you, which is why Keep away and Leave at most were raised (from
+  2.5 blocks and 4 s) after that test. Not tried against a real player or an anticheat.
+
 ## Auto Sprint
 
 Holds the sprint key for you. The game still decides when a sprint can start and stops it the same way (you have to
@@ -3536,6 +3620,38 @@ view back.
 - With Chance 0%, with lava you walked up to and with lava from your own bucket nothing happened, and without an empty
   bucket the module list said `no bucket`.
 - Not tried: a server with an anticheat (the test server was down), a real opponent, lava that keeps coming.
+
+## Anti Fire
+
+Puts you out with a water bucket from your hotbar when you're on fire: water at your feet, scooped back up once the
+fire is out.
+
+- **When it waits**:
+  - While you eat, drink or block: always. It goes the moment you stop.
+  - **Not while ahead** (on): while you have at least **Ahead by** (4 hp) more than the one you are fighting (your last
+    hit, within 8 blocks, with a hit either way in the last 3 seconds), absorption counted on both sides. A hit is
+    worth more than a little burning.
+  - **Not mid combo** (on): in the 15 ticks after your hit, as long as they haven't hit you back.
+  - Below **Always below** (8 hp) it never waits for the upper hand.
+- **When it does nothing**: in water, rain or lava already, with Fire Resistance, in creative, in the Nether (water
+  boils away there), or without a water bucket in the hotbar (`no water` in the module list).
+- **Timing**: **Reaction** (150-300 ms) from catching fire to the turn. **Pick back up** (on) scoops the water after
+  **Pick up after** (100-250 ms) once the fire is out; walked away from, it stays.
+- **Camera**: **Turn speed** (700-1000 deg/s), **Look back** and **Swap back** (both on), the swap after **Swap back
+  after** (50-150 ms).
+- **Input** is real: number key, camera turn, use click. The water goes in the cell your feet are in, or the one above
+  when that's the one a view reaches.
+- The module list says why it waits: `item in use`, `ahead`, `mid combo`, `hands busy`.
+
+**Rig results.** Singleplayer, flat world, default settings, a fire block put at your feet:
+
+| Test | What happened |
+| --- | --- |
+| Standing in fire | Water down 0.3 s after catching fire and the fire out that tick; water scooped 0.3 s later; slot and view back |
+| Fire with a shield raised | Waited (`item in use`) until the shield came down, then out within 0.25 s |
+| Fire right after your hit on a husk | Waited (`mid combo`) 15 ticks, then put out |
+
+- **Not while ahead** was only checked by unit tests, and nothing was tried against a real player or an anticheat.
 
 ## Greyscale
 

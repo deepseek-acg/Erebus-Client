@@ -40,6 +40,7 @@ public final class Modules {
         modules.register(new dev.erebus.client.module.movement.AntiWeb()); // after the defences, before everything that attacks: a hit can wait, being stuck can't
         // as Anti Web: lava on you can't wait for a hit
         modules.register(new dev.erebus.client.module.player.AutoDrain());
+        modules.register(new dev.erebus.client.module.player.AntiFire()); // as Auto Drain: burning can't wait for a hit
         modules.register(new dev.erebus.client.module.combat.CrystalAura());
         modules.register(new dev.erebus.client.module.combat.AimAssist());
         modules.register(new dev.erebus.client.module.combat.AutoTotem());
@@ -50,6 +51,9 @@ public final class Modules {
         modules.register(new dev.erebus.client.module.combat.AutoStunSlam()); // before Auto Mace: it takes the hands for the slam before Auto Mace's smash
         modules.register(new dev.erebus.client.module.combat.AutoMace()); // after Auto P Crit: its smash takes the hands before the click modules can
         modules.register(new dev.erebus.client.module.combat.AttributeSwap()); // after Auto Mace: before the click modules, so they see the hands it takes for its swap
+        // after Auto Mace (its smash keeps the hands), before the click modules: a web or a pour waits for no swing
+        modules.register(new dev.erebus.client.module.combat.AutoWeb());
+        modules.register(new dev.erebus.client.module.combat.AutoLava()); // after Auto Web: a webbed opponent is best
         modules.register(new dev.erebus.client.module.combat.AutoPearl()); // after Crystal Aura (its hand-off is read next tick), before the click modules (its lock holds them)
         modules.register(new dev.erebus.client.module.combat.AutoPearlCatch()); // after Auto Pearl: one-press pearl sequences; before Auto Hit Crystal, which skips pearls thrown while the hands are held
         modules.register(new dev.erebus.client.module.combat.AutoHitCrystal()); // after Auto Pearl: pearls thrown while its lock is held are skipped; before the click modules (its lock holds them)

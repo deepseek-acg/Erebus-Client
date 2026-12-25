@@ -62,6 +62,7 @@ public abstract class AttackMixin {
         CrystalEvents.attackSent(player, target);
         dev.erebus.client.module.combat.AutoStunSlam.attackSent(player, target);
         dev.erebus.client.module.combat.AutoPot.attacked(player, target);
+        dev.erebus.client.module.combat.trap.FightLog.attacked(player, target);
         dev.erebus.client.module.combat.BlockHit.attackedSent(player, target);
         dev.erebus.client.module.combat.HitFlick.attacked(player, target);
         dev.erebus.client.module.combat.Backtrack.attacked(player, target);

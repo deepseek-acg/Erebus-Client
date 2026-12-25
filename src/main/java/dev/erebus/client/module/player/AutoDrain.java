@@ -243,7 +243,8 @@ public final class AutoDrain extends Module {
 
     /** Rolls once for a source it could go for, and queues it when it does. */
     private void consider(LocalPlayer p, BlockPos pos, long key, boolean isLava, boolean fresh, long now) {
-        boolean own = fresh && ignoreOwn.get() && p.tickCount <= (isLava ? ownLavaUntil : ownWaterUntil);
+        boolean own = fresh && ignoreOwn.get() && p.tickCount <= (isLava ? ownLavaUntil : ownWaterUntil)
+                || dev.erebus.client.module.combat.trap.OwnLiquid.has(pos); // Auto Lava's or Anti Fire's to pick up
         if (own || DrainRules.regrows(!isLava, sourcesBeside(pos), held(pos))
                 || !DrainRules.passes(ThreadLocalRandom.current().nextDouble(), chance.get())) {
             passed.add(key);
