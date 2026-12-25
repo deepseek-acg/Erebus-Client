@@ -532,7 +532,7 @@ public final class CrystalGuard extends Module {
         // only a slot this module picked: the player pressing their sword key must never be undone by the swap back
         if (originalSlot >= 0 && swapBack.get() && ourSlot >= 0 && InputSim.selectedSlot() == ourSlot
                 && InputSim.selectedSlot() != originalSlot) {
-            InputSim.selectSlot(originalSlot);
+            InputSim.returnSlot(originalSlot);
         }
         originalSlot = -1;
         ourSlot = -1;

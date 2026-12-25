@@ -256,7 +256,7 @@ public final class AutoPearl extends Module {
         if (ours && MouseSim.active() && !MouseSim.returning()) MouseSim.stop();
         if (ours && neverThrew && mc.player != null && swapBack.get() && ourSlot >= 0
                 && InputSim.selectedSlot() == ourSlot && originalSlot >= 0 && InputSim.selectedSlot() != originalSlot) {
-            InputSim.selectSlot(originalSlot);
+            InputSim.returnSlot(originalSlot);
         }
         ourSlot = -1;
         InputLock.release(this);

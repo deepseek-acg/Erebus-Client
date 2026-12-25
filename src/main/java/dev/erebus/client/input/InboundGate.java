@@ -119,23 +119,36 @@ public final class InboundGate {
 
     /**
      * Ends {@code owner}'s hold. When it was the last one, the queue is replayed now, in order, if this is the game
-     * thread and the connection it was held on is still the live one; otherwise at the next tick or dropped.
+     * thread and the connection it was held on is still the live one; otherwise at the next tick or dropped. During a
+     * client tick it always waits for the next one's start (see {@link InboundHolds#settle}).
      */
     public static void release(Object owner) {
         if (!holds.release(owner)) return;
         Minecraft mc = Minecraft.getInstance();
         if (!mc.isSameThread()) return;
         dropIfStale(mc);
-        if (!holds.holding()) holds.drain(InboundGate::replay);
+        holds.settle(InboundGate::replay);
     }
 
-    /** Once per client tick: ends holds whose deadline passed and replays the queue when nothing holds any more. */
+    /**
+     * At the start of every client tick, before anything sends a packet: ends holds whose deadline passed and replays
+     * the queue when nothing holds any more.
+     */
     public static void tick() {
         Minecraft mc = Minecraft.getInstance();
         dropIfStale(mc);
         if (holds.replaying()) return;
-        holds.expire(System.nanoTime());
-        if (!holds.holding() && holds.size() > 0) holds.drain(InboundGate::replay);
+        holds.beginTick(System.nanoTime(), InboundGate::replay);
+    }
+
+    /** At the end of every client tick, after its last packet. */
+    public static void tickEnded() {
+        holds.endTick();
+    }
+
+    /** Whether a client tick is running, so an answer to the server sent now could land behind an attack. */
+    public static boolean inTick() {
+        return holds.inTick();
     }
 
     /** Drops the queue and holds when the connection or player they belong to is gone. */

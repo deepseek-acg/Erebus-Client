@@ -173,4 +173,28 @@ class DiveMathTest {
         assertNotNull(falls);
         assertTrue(falls.ticks() > straight.ticks()); // they don't come up to meet the drop: it reaches them later
     }
+
+    @Test
+    void theKeysYouHoldCarryYouOverThem() {
+        // 12 up and 2.4 short of them, walking on: with drag alone the fall ends before them, with the key it passes
+        // them
+        Vec3 eye = new Vec3(0, 13.6, -2.4);
+        AABB box = new AABB(-0.3, 0, -0.3, 0.3, 1.95, 0.3);
+        Vec3 v = new Vec3(0, 0, 0.18);
+        DiveMath.Hit idle = DiveMath.solve(eye, v, 0, box, Vec3.ZERO, 3, 1.6, 1.62, 40, 0, null, Double.NaN);
+        DiveMath.Hit walking = DiveMath.solve(eye, v, 0, box, Vec3.ZERO, 3, 1.6, 1.62, 40, 0, null, Double.NaN,
+                DiveMath.airPush(1, 0, 0, false));
+        assertTrue(idle.eye().z < 0);
+        assertTrue(walking.eye().z > 0);
+    }
+
+    @Test
+    void theKeysPushAlongYourView() {
+        Vec3 forward = DiveMath.airPush(1, 0, 90, false);
+        assertEquals(-0.0196, forward.x, 1e-9);
+        assertEquals(0, forward.z, 1e-9);
+        assertEquals(0.0196, DiveMath.airPush(0, 1, 0, false).x, 1e-9);
+        assertEquals(0.0196, DiveMath.airPush(1, -1, 25, false).length(), 1e-9); // a diagonal is no faster
+        assertEquals(Vec3.ZERO, DiveMath.airPush(0, 0, 0, true));
+    }
 }

@@ -6,6 +6,7 @@
   "client": [
     "PredictionMixin",
     "BiomeManagerAccessor",
+    "JumpDelayAccessor",
     "LivingEntitySoundInvoker",
     "FreecamCameraMixin",
     "FreecamClickMixin",

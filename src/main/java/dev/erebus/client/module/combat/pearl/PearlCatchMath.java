@@ -85,6 +85,8 @@ public final class PearlCatchMath {
      * {@link #FAIR} instead: the pearl is already in the air, and waiting for the turn lets it slow past every plan.
      */
     public static final double MIN_CHANCE = 0.7;
+    /** The least likely catch the charge still goes out for once the pearl has slowed for several ticks. */
+    public static final double LAST_CHANCE = 0.3;
     /** A thrower slower than this (blocks a tick) counts as still. */
     public static final double STILL_SPEED = 0.02;
     /**
@@ -284,86 +286,152 @@ public final class PearlCatchMath {
         return replay(yaw, pitch, eyeX, eyeY, eyeZ, mx, my, mz, spread, world, paths);
     }
 
-    /** The steepest forward lean {@link #leadPitch} and a moving charge try: anything flatter is thrown away, not up. */
+    /** The steepest lean the pearl and a moving charge try: anything flatter is thrown away, not up. */
     public static final float MAX_LEAD = 6f;
-    /** The steps a moving charge's lean is tried in, in degrees. */
+    /** The steps a moving charge's lean, and the pearl's first search, are tried in, in degrees. */
     private static final float LEAN_STEP = 0.25f;
-
+    /** The steps the pearl's lean is refined in, around the best one of the first search. */
+    private static final float FINE_STEP = 0.05f;
     /**
-     * The pitch to throw the pearl with, leaning along {@code yaw}, so that a wind charge thrown straight up
-     * {@code delay} ticks later meets it while the thrower keeps moving as now. A pearl thrown straight up keeps the
-     * thrower's movement but loses 1% of it a tick to drag, while the charge, thrown later, keeps all of it: running,
-     * the thrower and the charge get ahead of the pearl, and a straight-up charge passes in front of it. Leaning the
-     * pearl a degree or two forward gives it the speed it will lose, so the charge can still go straight up, with no
-     * turn of the camera between the throws (a turn of the yaw also turns the way you run). Only forward along your
-     * own view: a lean the other way needs the yaw turned round, which is what this avoids, so moving backwards or
-     * standing still keeps the straight throw. Airborne, the thrower's own fall is flown too. Of the leans, the one
-     * most likely to catch wins, and of those about as likely, the one the pearl enters nearest the charge's middle.
-     * Both throws' spread is unknown here. Returns −90 when no lean beats the straight throw.
+     * The soonest the charge can follow the pearl, in ticks: one tick for the charge to come into the hand, and the
+     * click on the next.
      */
-    public static float leadPitch(double eyeY, double mx, double my, double mz, boolean onGround, float yaw, int delay,
-                                  World world) {
-        // where the thrower will be, and how they will be moving, when the charge goes out, if they keep moving as now
-        double ey = eyeY, vy = onGround ? 0 : my;
-        double cy = onGround ? 0 : my;
-        for (int k = 0; k < delay && !onGround; k++) {
-            ey += vy;
-            cy = vy;
-            vy = (vy - 0.08) * 0.98;
-        }
-        return leadPitch(eyeY, mx, my, mz, onGround, yaw, delay, mx * delay, ey, mz * delay, mx, cy, mz, onGround, world);
+    public static final int FIRST_CHARGE = 2;
+    /** About how many ticks a charge needs to come up to the pearl, to tell which way the pearl will fall behind. */
+    private static final int MEET_TICKS = 12;
+
+    /** The thrower on a tick: the eyes, the movement the server adds to a throw then, and whether they stand. */
+    public record Thrower(double x, double eyeY, double z, double mx, double my, double mz, boolean onGround) {
     }
 
     /**
-     * {@link #leadPitch(double, double, double, double, boolean, float, int, World)} with the thrower's state when the
-     * charge goes out given, as {@link SelfMotion} predicts it from the keys: a sprint still picking up, a stop, a jump
-     * or a landing all move the charge's start away from where constant movement puts it, and the lean that suits
-     * constant movement then throws the pearl off the charge's line.
+     * A pearl to throw now, and when the charge follows.
      *
-     * @param chargeDx       how far the eyes will have moved along x when the charge goes out
-     * @param chargeEyeY     the eyes' height then
-     * @param chargeDz       how far they will have moved along z
-     * @param cmx            the movement the server will add to the charge (the move of the tick before it), x
-     * @param cmy            the same, vertically
-     * @param cmz            the same
-     * @param chargeOnGround whether the thrower will be on the ground then
+     * @param delay  the ticks between the pearl and the charge
+     * @param chance how likely a charge thrown straight up then catches it, over both throws' spread
+     * @param offset how far from the charge's middle the pearl enters it
      */
-    public static float leadPitch(double eyeY, double mx, double my, double mz, boolean onGround, float yaw, int delay,
-                                  double chargeDx, double chargeEyeY, double chargeDz,
-                                  double cmx, double cmy, double cmz, boolean chargeOnGround, World world) {
-        if (delay < 1) return -90f;
-        double[] look = PearlPhysics.look(yaw, 0);
-        double ahead = mx * look[0] + mz * look[2];
-        double chargeAhead = (chargeDx * look[0] + chargeDz * look[2]) / delay;
-        // only a thrower who runs forward, now or by the charge, gains on the pearl: anyone else keeps the straight throw
-        if (ahead <= STILL_SPEED && chargeAhead <= STILL_SPEED) return -90f;
-        float best = -90f;
-        Plan bestPlan = null;
-        for (int step = 0; step * 0.05f <= MAX_LEAD + 1e-4f; step++) {
-            float lean = step * 0.05f;
-            Pearl p = Pearl.launch(0, eyeY, 0, yaw, -90f + lean, mx, my, mz, onGround);
-            for (int k = 0; k < delay; k++) p = p.step();
-            Plan up = check(p, chargeDx, chargeEyeY, chargeDz, cmx, cmy, cmz, chargeOnGround, yaw, -90f,
-                    spread(false), world);
-            if (up == null) continue;
-            boolean wins = bestPlan == null
-                    || up.chance() > bestPlan.chance() + TIE
-                    || (up.chance() >= bestPlan.chance() - TIE && up.offset() < bestPlan.offset() - 1e-6);
-            if (wins) {
-                bestPlan = up;
-                best = -90f + lean;
+    public record Throw(float yaw, float pitch, int delay, double chance, double offset) {
+    }
+
+    /**
+     * The pearl to throw now, so that a wind charge thrown straight up a few ticks later meets it, or null when none
+     * does.
+     *
+     * <p>A pearl keeps the thrower's movement of its own tick and loses 1% of it a tick to drag, while the charge
+     * gets the movement of a later tick and keeps all of it. Running, the charge gets ahead of the pearl; knocked away,
+     * the thrower slows and the pearl gets ahead of them. A degree or two of lean gives the pearl the speed it is off
+     * by. Running forward, that lean is along the yaw they have and costs no turn. A knock pushes any way, so the yaw
+     * that leans the pearl onto the charge's line is tried as well, and used when it is clearly likelier.
+     *
+     * <p>The tick matters as much as the lean. In the air the charge also gets the thrower's rise or fall, which
+     * moves the ticks it can catch on: halfway through a jump a charge two ticks behind the pearl is all but
+     * certain, one three ticks behind catches seven times in ten and one four ticks behind never does. So the latest
+     * delay up to the one asked for (a later catch is a higher one) is used while it is as sure as {@code wanted}, and
+     * the surest one otherwise.
+     *
+     * @param self   the thrower now (index 0) and on each tick up to the longest delay, as {@link SelfMotion} predicts
+     * @param yaw    the thrower's own yaw
+     * @param delay  the delay asked for
+     * @param wanted the chance at which a later charge is preferred over a surer one ({@link #wanted})
+     * @param turn   whether another yaw may be tried: not while the keys run them along their own on the ground,
+     *               where a turn takes the run with it and the plan it was made for is gone
+     * @param world  the blocks the throws can hit
+     */
+    public static Throw planThrow(Thrower[] self, float yaw, int delay, double wanted, boolean turn, World world) {
+        Throw best = null;
+        for (int d = Math.min(delay, self.length - 1); d >= FIRST_CHARGE; d--) {
+            Throw t = bestLean(self, d, yaw, world);
+            if (turn && (t == null || t.chance() < wanted)) {
+                Throw turned = bestLean(self, d, lagYaw(self, d, yaw), world);
+                if (turned != null && (t == null || turned.chance() > t.chance() + VIEW_SLACK)) t = turned;
             }
+            if (t == null) continue;
+            if (t.chance() >= wanted) return t;
+            if (best == null || t.chance() > best.chance() + TIE) best = t;
         }
         return best;
     }
 
+    /** The throw a pearl with exactly this view makes, on the delay {@link #planThrow} would choose for it. */
+    public static Throw throwNow(Thrower[] self, float yaw, float pitch, int delay, double wanted, World world) {
+        Throw best = null;
+        for (int d = Math.min(delay, self.length - 1); d >= FIRST_CHARGE; d--) {
+            Plan p = score(self[0], self[d], d, yaw, pitch, world);
+            if (p == null || best != null && p.chance() <= best.chance() + TIE) continue;
+            best = new Throw(yaw, pitch, d, p.chance(), p.offset());
+            if (p.chance() >= wanted) return best;
+        }
+        return best;
+    }
+
+    /** The chance to ask of a delay: {@link #SURE}, or what the delay the player set has standing still. */
+    public static double wanted(int delay) {
+        Thrower still = new Thrower(0, 0, 0, 0, 0, 0, true);
+        Plan p = score(still, still, delay, 0f, -90f, (fx, fy, fz, tx, ty, tz) -> -1);
+        return Math.min(SURE, (p == null ? 0 : p.chance()) - TIE);
+    }
+
+    /** The catch a pearl thrown with this view makes with a charge thrown straight up {@code delay} ticks later. */
+    public static Plan score(Thrower now, Thrower then, int delay, float yaw, float pitch, World world) {
+        Pearl p = Pearl.launch(now.x(), now.eyeY(), now.z(), yaw, pitch, now.mx(), now.my(), now.mz(), now.onGround());
+        for (int k = 0; k < delay; k++) p = p.step();
+        return check(p, then.x(), then.eyeY(), then.z(), then.mx(), then.my(), then.mz(), then.onGround(), yaw, -90f,
+                spread(false), world);
+    }
+
     /**
-     * Whether the view in hand ({@code now}, from {@link #check}) is close enough to the best plan to throw on: about
-     * as likely to catch, within {@link #VIEW_SLACK}, or {@link #SURE} on its own, and never below {@link #MIN_CHANCE}.
+     * The lean along this yaw that is most likely to catch; of leans about as likely, the one the pearl enters nearest
+     * the charge's middle.
      */
-    public static boolean goodEnough(Plan now, Plan best) {
-        if (now == null || best == null) return false;
-        return now.chance() >= Math.max(MIN_CHANCE, Math.min(SURE, best.chance() - VIEW_SLACK));
+    private static Throw bestLean(Thrower[] self, int delay, float yaw, World world) {
+        Throw best = null;
+        for (float lean = 0; lean <= MAX_LEAD + 1e-4f; lean += LEAN_STEP) {
+            best = likelier(best, self, delay, yaw, lean, world);
+        }
+        if (best == null) return null;
+        float around = best.pitch() + 90f;
+        for (float lean = around - LEAN_STEP + FINE_STEP; lean < around + LEAN_STEP - 1e-4f; lean += FINE_STEP) {
+            if (lean >= 0) best = likelier(best, self, delay, yaw, lean, world);
+        }
+        return best;
+    }
+
+    private static Throw likelier(Throw best, Thrower[] self, int delay, float yaw, float lean, World world) {
+        Plan up = score(self[0], self[delay], delay, yaw, -90f + lean, world);
+        if (up == null) return best;
+        boolean wins = best == null || up.chance() > best.chance() + TIE
+                || up.chance() >= best.chance() - TIE && up.offset() < best.offset() - 1e-6;
+        return wins ? new Throw(yaw, -90f + lean, delay, up.chance(), up.offset()) : best;
+    }
+
+    /** The yaw a lean has to point along for a pearl thrown straight up to be on the charge's line when they meet. */
+    private static float lagYaw(Thrower[] self, int delay, float yaw) {
+        Thrower now = self[0], then = self[delay];
+        double flown = 0, kept = 1; // how many ticks' worth of its first move the pearl has made by the meeting
+        for (int k = 0; k < delay + MEET_TICKS; k++) {
+            kept *= PEARL_DRAG;
+            flown += kept;
+        }
+        double dx = then.x() - now.x() + then.mx() * MEET_TICKS - now.mx() * flown;
+        double dz = then.z() - now.z() + then.mz() * MEET_TICKS - now.mz() * flown;
+        return dx * dx + dz * dz < 1e-4 ? yaw : toYaw(dx, dz);
+    }
+
+    /**
+     * The least likely throw of the charge to accept this many ticks after it was due: the pearl is already in the air
+     * and slows every tick, so a fair catch now is worth more than a better one that doesn't come.
+     */
+    public static double floor(int late) {
+        return late < 2 ? MIN_CHANCE : late < 5 ? FAIR : LAST_CHANCE;
+    }
+
+    /**
+     * Whether the chance of the view in hand ({@code now}) is close enough to the best plan's to throw on it: about
+     * as likely to catch, within {@link #VIEW_SLACK}, or {@link #SURE} on its own, and never below {@code floor}.
+     */
+    public static boolean goodEnough(double now, double best, double floor) {
+        return now >= Math.max(floor, Math.min(SURE, best - VIEW_SLACK));
     }
 
     /**

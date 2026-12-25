@@ -59,6 +59,23 @@ class RangeSettingTest {
         assertEquals(4, s.high(), 1e-9);
     }
 
+    /** Auto Stun Slam's Mace gap: one number that started at 0, then 0 to 1, then 1 to 2. No old default may stay. */
+    @Test
+    void everyOldDefaultTakesTheNewRangeWhenItsLowEndMoved() {
+        RangeSetting s = new RangeSetting("Mace gap", "", 1, 2, 0, 4, 1).legacyExact(0).formerDefault(4, 0, 1);
+        s.fromSaved(new JsonPrimitive(0), 3);
+        assertEquals(new RangeSetting.Range(1, 2), s.get());
+        s.fromSaved(new JsonPrimitive(1), 3); // picked by hand: stays
+        assertEquals(new RangeSetting.Range(1, 1), s.get());
+        com.google.gson.JsonArray was = new com.google.gson.JsonArray();
+        was.add(0);
+        was.add(1);
+        s.fromSaved(was, 3);
+        assertEquals(new RangeSetting.Range(1, 2), s.get());
+        s.fromSaved(was, 4); // picked after the change: stays
+        assertEquals(new RangeSetting.Range(0, 1), s.get());
+    }
+
     /** A range that never had a single form keeps ignoring a bare number, exactly as it did before. */
     @Test
     void aRangeThatNeverHadOneValueIgnoresASingleValue() {

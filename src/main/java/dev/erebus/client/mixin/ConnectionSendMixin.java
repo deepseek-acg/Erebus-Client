@@ -4,6 +4,7 @@ import dev.erebus.client.input.PacketGate;
 import io.netty.channel.ChannelFutureListener;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.PacketFlow;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -21,6 +22,9 @@ public abstract class ConnectionSendMixin {
             at = @At("HEAD"), cancellable = true)
     private void erebus$packetGate(Packet<?> packet, ChannelFutureListener listener, boolean flush, CallbackInfo ci) {
         Connection self = (Connection) (Object) this;
+        // In a world you host yourself the server's own connections run in this game too. Theirs must never be held,
+        // nor be the one your held packets go back out through: that ends the connection.
+        if (self.getSending() != PacketFlow.SERVERBOUND) return;
         if (PacketGate.submit(packet, listener, (p, l) -> self.send(p, l, true))) ci.cancel();
     }
 }

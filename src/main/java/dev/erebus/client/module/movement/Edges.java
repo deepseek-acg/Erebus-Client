@@ -94,6 +94,14 @@ final class Edges {
     }
 
     /**
+     * Whether a {@link #step} walks off an edge: as stretched, or as it really is. Just short of the other side of a
+     * gap the stretched one alone already touches it, and the real one comes down in between.
+     */
+    static boolean walksOff(LocalPlayer p, double[] step, double depth) {
+        return leaves(p, step[0], step[1], depth) || leaves(p, step[0] / MARGIN, step[1] / MARGIN, depth);
+    }
+
+    /**
      * Whether a floor with its top at {@code top} (none: negative infinity) is more than {@code depth} below feet at
      * {@code feet}. A floor at exactly the depth stops the fall, as in vanilla, where shapes that touch collide.
      */

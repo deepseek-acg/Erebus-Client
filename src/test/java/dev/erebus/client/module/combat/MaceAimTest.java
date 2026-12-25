@@ -217,4 +217,40 @@ class MaceAimTest {
     void aBoxBehindTheViewIsMoreThanAHalfTurnAway() {
         assertTrue(MaceAim.angleTo(BOX, new Vec3(0, 0.9, -4), new Vec3(0, 0, -1)) > 90);
     }
+
+    @Test
+    void turningOntoSomeoneYouFlewOverIsAHalfTurnOfTheMouse() {
+        // eye 3 up and 1 past them, still looking down ahead: 40 or so degrees across the sky, but the yaw has to go
+        // round
+        Vec3 eye = new Vec3(0, 4.8, 1);
+        MaceAim.View to = MaceAim.facing(BOX, eye, MaceAim.point(BOX, 0.95, null), 0, 3, null);
+        assertEquals(180, Math.abs(to.yaw()), 1e-3);
+        assertTrue(MaceAim.travel(0, 60, to) >= 180);
+        assertTrue(MaceAim.angleTo(BOX, eye, Vec3.directionFromRotation(60, 0)) < 60);
+    }
+
+    @Test
+    void straightOverThemTheYawStays() {
+        MaceAim.View to = MaceAim.facing(BOX, new Vec3(0.1, 4.8, 0.1), MaceAim.point(BOX, 0.95, null), 37, 3,
+                new Vec3(0.02, -1, 0));
+        assertEquals(37, to.yaw(), 1e-6);
+        assertEquals(89.9f, to.pitch(), 1e-3);
+    }
+
+    @Test
+    void overThemButStillDriftingTheYawGoesToTheSideTheyWillBeOn() {
+        MaceAim.View to = MaceAim.facing(BOX, new Vec3(0.1, 4.8, 0.1), MaceAim.point(BOX, 0.95, null), 0, 3,
+                new Vec3(0, -1, 0.2));
+        assertEquals(180, Math.abs(to.yaw()), 1e-3);
+    }
+
+    @Test
+    void crossingIsEndingUpOnTheirOtherSide() {
+        Vec3 before = new Vec3(0, 9, -1);
+        assertTrue(MaceAim.crosses(before, BOX, new Vec3(0, 4, 1), BOX));
+        assertFalse(MaceAim.crosses(before, BOX, new Vec3(0, 4, -0.8), BOX));
+        assertTrue(MaceAim.crosses(before, BOX, new Vec3(0, 4, -0.2), BOX)); // over them counts
+        // they can be the one who runs through under you
+        assertTrue(MaceAim.crosses(before, BOX, before, BOX.move(0, 0, -3)));
+    }
 }

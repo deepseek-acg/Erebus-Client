@@ -26,6 +26,8 @@ public final class RangeSetting extends Setting<RangeSetting.Range> {
     private boolean legacyNumber;
     /** A saved single number is both ends, for a range that only splits a value that was one number (a delay). */
     private boolean legacyExact;
+    /** What that single value started at, or null for the low end of the range's default. */
+    private Double legacyDefault;
     /** The range this setting started at before its default changed, or null. */
     private Range formerDefault;
     /** The settings version the default changed in. */
@@ -66,6 +68,12 @@ public final class RangeSetting extends Setting<RangeSetting.Range> {
     public RangeSetting legacyExact() {
         this.legacyExact = true;
         return this;
+    }
+
+    /** {@link #legacyExact()} for a single value that started at {@code was} instead of the range's low end. */
+    public RangeSetting legacyExact(double was) {
+        this.legacyDefault = was;
+        return legacyExact();
     }
 
     /**
@@ -191,7 +199,8 @@ public final class RangeSetting extends Setting<RangeSetting.Range> {
             double v = snap(json.getAsDouble());
             // the value the old single slider started at is not a choice: it takes the new range. Anything else is
             // the number the player picked, and stays exactly that number.
-            set(Math.abs(v - snap(defaultValue.low())) < 1e-9 ? defaultValue : new Range(v, v));
+            double was = snap(legacyDefault != null ? legacyDefault : defaultValue.low());
+            set(Math.abs(v - was) < 1e-9 ? defaultValue : new Range(v, v));
             return;
         }
         Range saved = savedRange(json);

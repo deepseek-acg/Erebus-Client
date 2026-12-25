@@ -113,16 +113,21 @@ public abstract class MouseHandlerMixin {
             }
             return;
         }
-        // the player took the mouse back, unless it is held still for the module that is looking back
+        // the player took the mouse back, unless it is held still for the module that is looking back, or the look back
+        // goes along with their hand
+        boolean carried = false;
         if (MouseSim.returning() && moved && !dev.erebus.client.input.InputFreeze.active()) {
-            MouseSim.stop();
-            return;
+            carried = MouseSim.carryReturn(accumulatedDX, accumulatedDY);
+            if (!carried) {
+                MouseSim.stop();
+                return;
+            }
         }
         boolean held = MouseSim.holdingCamera();
         // the player's own counts for this frame go in too: the synthetic step is measured after them so the two never
         // overshoot each other
         double[] pending = MouseSim.pendingHand(accumulatedDX, accumulatedDY, held,
-                dev.erebus.client.input.HeldView.syncing());
+                carried || dev.erebus.client.input.HeldView.syncing());
         double[] d = MouseSim.frameDelta(pending[0], pending[1]);
         if (d == null) return;
         // check again: if the held turn stopped inside frameDelta (arrival, stale turn), this frame's own movement

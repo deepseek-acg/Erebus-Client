@@ -40,20 +40,27 @@ import java.util.concurrent.ThreadLocalRandom;
  * <p>It acts when you fall towards a player whose shield is raised towards you, and both an axe and a mace are in
  * your hotbar. The roll and the reaction time start when they are first found up to 12 blocks off (under or near the
  * crosshair, or Auto Mace's target), so they pass on the way down: a fall keeps someone in reach for only a few ticks.
- * The axe is picked by its number key and clicked in one input step, and with Mace gap 0 (the default) the mace hit
- * goes out in that same step: attack is clicked twice, and the moment the axe hit has been sent the scroll wheel turns
+ * The axe is picked by its number key and clicked in one input step, and with a gap of 0 the mace hit goes
+ * out in that same step: attack is clicked twice, and the moment the axe hit has been sent the scroll wheel turns
  * to the mace, so the game sends the mace as held before the second attack. Both hits reach the server in one packet
  * run and are handled in one of its ticks: the axe takes the shield down, the mace smash lands in full. A slam then needs
- * just one tick with them in reach and you still in the air, which every fall has, however fast. With Mace gap 1 to 4
+ * just one tick with them in reach and you still in the air, which every fall has, however fast. With a gap of 1 to 4
  * the mace is picked by its number key and clicked that many ticks later instead, as long as you are still in the air
  * and the crosshair is still on them. Then your slot goes back. It never aims: the crosshair is yours, or Auto Mace's, which keeps turning onto them (a little sooner for a
  * slam) and leaves the hit to this module.
+ *
+ * <p>The gap is rolled from the Mace gap range for each fall, so not every slam looks the same. When the fall is too
+ * fast for the one rolled, the slam goes out with the largest gap in the range that still fits instead of being lost.
+ * The range starts at 1 by default: a gap of 0 changes the slot between two attacks of one tick, which the game's own
+ * input never does (it reads the hotbar keys before the clicks), and Grim's PacketOrderE flags every one. Both hits
+ * only share a tick within the plain 3-block reach: a spear stretches the axe hit alone, and Grim's Reach drops the
+ * mace hit behind it. From further out the gap is at least 1.
  *
  * <p>The axe only goes out when the fall leaves room for the mace: each tick it flies your fall on, through the
  * blocks, and checks you will still be in the air, in reach and past the smash's fall when the mace is due. With Hit
  * timing on Late it waits for the last tick that still allows that, so the smash has the most fall behind it.
  *
- * <p>With a Mace gap above 0, a real dive is too fast: falling a block and a half or more a tick, you pass through the
+ * <p>With a gap above 0, a real dive is too fast: falling a block and a half or more a tick, you pass through the
  * 3-block reach in one tick, and two hits on two ticks don't fit. Two things make room. With a spear in the hotbar (Spear reach), the pick for either
  * hit can be made with it the way {@link SpearSwap} does, so the axe goes out from up to 5.5 blocks and the mace follows
  * a tick later. And when there is still no room (Axe alone), the axe goes out on its own: the shield is then down for 5
@@ -91,7 +98,7 @@ public final class AutoStunSlam extends Module {
     private final NumberSetting successRate;
     private final RangeSetting reaction;
     private final ModeSetting timing;
-    private final NumberSetting maceGap;
+    private final RangeSetting maceGap;
     private final NumberSetting minFall;
     private final BoolSetting spearReach;
     private final BoolSetting axeAlone;
@@ -132,8 +139,8 @@ public final class AutoStunSlam extends Module {
     private String why;
 
     public AutoStunSlam() {
-        super("Auto Stun Slam", "Breaks your opponent's shield with an axe and smashes them with a mace in the same "
-                + "tick while you fall. You aim, it handles the swaps and clicks.",
+        super("Auto Stun Slam", "Breaks your opponent's shield with an axe and smashes them with a mace right "
+                + "after while you fall. You aim, it handles the swaps and clicks.",
                 Category.COMBAT);
         group("Chance and timing");
         successRate = add(new NumberSetting("Success rate", "Chance to attempt the slam on each fall, rolled once per "
@@ -142,8 +149,11 @@ public final class AutoStunSlam extends Module {
                 + "axe.", 0, 50, 0, 300, 5).unit(" ms"));
         timing = add(new ModeSetting("Hit timing", "Early: swing as soon as there's time for both hits. Late: wait "
                 + "for the last moment that works.", "Early", "Early", "Late"));
-        maceGap = add(new NumberSetting("Mace gap", "How many ticks to wait between the axe and the mace. 0 hits with "
-                + "both in the same tick.", 0, 0, 4, 1).unit(" ticks"));
+        maceGap = add(new RangeSetting("Mace gap",
+                "Ticks between the axe and the mace, picked at random from this range "
+                + "for each slam. 0 hits with both in the same tick, which some anticheats notice; hits past "
+                + "3 blocks always leave at least 1.",
+                1, 2, 0, 4, 1).unit(" ticks").legacyExact(0).formerDefault(4, 0, 1));
         minFall = add(new NumberSetting("Min fall", "Minimum fall distance behind the mace hit.", 2, 1.5, 20, 0.5)
                 .unit(" blocks"));
         group("Fast dives");
@@ -283,20 +293,26 @@ public final class AutoStunSlam extends Module {
             return;
         }
         if (!free()) return;
-        // Mace delay with the sub-tick jitter, rolled once a fall: the plan and the hit after it use the same gap
-        if (gapRoll < 0) gapRoll = Jitter.ticks(maceGap.intValue());
-        int gap = gapRoll;
+        // rolled once a fall, with the sub-tick jitter: the plan and the hit after it use the same gap
+        if (gapRoll < 0) {
+            gapRoll = Jitter.ticks(StunSlamMath.rollGap(maceGap.lowInt(), maceGap.highInt(),
+                    ThreadLocalRandom.current().nextDouble()));
+        }
         // the plain reach first: a slam it fits gets the most fall and needs nothing past it. The spear's reach only for
         // a fall too fast for that
         double[] fall = new double[LOOKAHEAD + 1];
         double plain = mc.player.entityInteractionRange();
         boolean[] ok = window(p, LOOKAHEAD, fall, plain);
-        StunSlamMath.Call call = StunSlamMath.decide(ok, fall, gap, timing.is("Late"), minFall.get());
+        StunSlamMath.Fit fit = StunSlamMath.fit(ok, fall, gapRoll, maceGap.lowInt(), timing.is("Late"), minFall.get(),
+                via == PLAIN && plainReach(p));
         double far = planReach();
-        if (call == StunSlamMath.Call.NO && far > plain) {
+        if (fit.call() == StunSlamMath.Call.NO && far > plain) {
             ok = window(p, LOOKAHEAD, fall, far);
-            call = StunSlamMath.decide(ok, fall, gap, timing.is("Late"), minFall.get());
+            // never both hits in one tick out here: the spear only stretches the first
+            fit = StunSlamMath.fit(ok, fall, Math.max(1, gapRoll), Math.max(1, maceGap.lowInt()), timing.is("Late"),
+                    minFall.get());
         }
+        StunSlamMath.Call call = fit.call();
         if (call == StunSlamMath.Call.WAIT) {
             why = "waiting";
             return;
@@ -325,6 +341,7 @@ public final class AutoStunSlam extends Module {
         }
         clicked(p);
         target = p;
+        int gap = gapRoll = fit.gap(); // the one this slam goes with: shorter than the roll when the fall is too fast
         if (!alone && gap == 0) {
             // the mace hit in this same input step: a second attack click, with the mace scrolled to as soon as the
             // axe hit is out (attackSent). The pick both clicks use is this tick's, so both go at them
@@ -357,7 +374,7 @@ public final class AutoStunSlam extends Module {
             target = null;
             return;
         }
-        int gap = gapRoll >= 0 ? gapRoll : maceGap.intValue();
+        int gap = gapRoll; // set by the axe hit
         if (stageTicks < gap) return;
         if (!airborne() || mc.player.fallDistance <= StunSlamMath.SMASH_FALL || target == null || !target.isAlive()
                 || stageTicks > gap + MACE_GRACE) {
@@ -560,6 +577,14 @@ public final class AutoStunSlam extends Module {
         EntityHitResult far = SpearSwap.pickWith(mc.player.getInventory().getItem(spear));
         if (far == null || far.getEntity() != p) return NO_PICK;
         return Math.sqrt(p.getBoundingBox().distanceToSqr(mc.player.getEyePosition())) <= SPEAR_CAP ? spear : NO_PICK;
+    }
+
+    /** Whether the crosshair is on {@code p} within the plain reach, whatever a spear in hand would add to it. */
+    private static boolean plainReach(Player p) {
+        Vec3 eye = mc.player.getEyePosition();
+        Vec3 end = eye.add(mc.player.getViewVector(1f).scale(mc.player.entityInteractionRange()));
+        AABB box = p.getBoundingBox();
+        return box.contains(eye) || box.clip(eye, end).isPresent();
     }
 
     /**

@@ -117,6 +117,21 @@ class MouseSimTest {
     }
 
     @Test
+    void aLookBackWithTheHandGoesWhereTheHandTakesItsView() {
+        Object me = new Object();
+        try {
+            MouseSim.returnWithHand(170f, 80f, MouseSim.Profile.DEFAULT, me);
+            assertTrue(MouseSim.returningFor(me));
+            MouseSim.moveGoal(15, 20);
+            assertArrayEquals(new float[]{185f, 90f}, MouseSim.goal(), 1e-4f); // no further up or down than the game goes
+            MouseSim.returnTo(0f, 0f, MouseSim.Profile.DEFAULT, 0, me);
+            assertFalse(MouseSim.carryReturn(5, 5), "a plain look back still ends with your own mouse");
+        } finally {
+            MouseSim.stop();
+        }
+    }
+
+    @Test
     void aStoppedTurnResumesOnlyNearItsViewAndBriefly() {
         long t0 = 5_000_000_000L;
         assertTrue(MouseSim.canResume(t0, t0 + 179_000_000L, 10f, 20f, 29f, 20f));

@@ -53,6 +53,44 @@ public final class StunSlamMath {
         return macePossible(ok, fall, 1, gap, minFall) ? Call.WAIT : Call.FIRE;
     }
 
+    /** What to do on this tick, and the gap to the mace it goes with. */
+    public record Fit(Call call, int gap) {
+    }
+
+    /**
+     * The gap rolled for this fall when it leaves room for the mace, else the largest smaller one that does, down to
+     * {@code low}: a gap is there to vary the slams, not to lose the ones a fast fall has no time for.
+     *
+     * @param gap the gap rolled for this fall
+     * @param low the shortest gap allowed: 0 where both hits may go out in one tick
+     */
+    public static Fit fit(boolean[] ok, double[] fall, int gap, int low, boolean late, double minFall) {
+        for (int g = gap; g >= Math.min(low, gap); g--) {
+            Call call = decide(ok, fall, g, late, minFall);
+            if (call != Call.NO) return new Fit(call, g);
+        }
+        return new Fit(Call.NO, gap);
+    }
+
+    /**
+     * {@link #fit(boolean[], double[], int, int, boolean, double)}, with both hits in one tick only when
+     * {@code sameTick} says a hit without a spear reaches them now. A spear's reach counts for the first hit after it
+     * leaves your hand; the mace hit behind the axe in the same tick has the axe before it, so it is a plain 3 block
+     * hit. From further out Grim flags it as Reach and drops it, and the slam is lost.
+     */
+    public static Fit fit(boolean[] ok, double[] fall, int gap, int low, boolean late, double minFall,
+                          boolean sameTick) {
+        Fit fit = fit(ok, fall, gap, low, late, minFall);
+        if (sameTick || fit.call() != Call.FIRE || fit.gap() > 0) return fit;
+        return fit(ok, fall, Math.max(1, gap), Math.max(1, low), late, minFall);
+    }
+
+    /** A gap for one fall: any whole number of ticks from {@code low} to {@code high}, all as likely. */
+    public static int rollGap(int low, int high, double roll) {
+        int lo = Math.max(0, Math.min(low, high)), hi = Math.max(lo, high);
+        return Math.min(hi, lo + (int) (Math.max(0, roll) * (hi - lo + 1)));
+    }
+
     /** Whether an axe hit on tick {@code k} leaves a mace hit {@code gap} ticks later with enough fall. */
     private static boolean macePossible(boolean[] ok, double[] fall, int k, int gap, double minFall) {
         return ok[k] && ok[k + gap] && fall[k + gap] > Math.max(SMASH_FALL, minFall);

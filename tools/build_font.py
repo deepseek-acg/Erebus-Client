@@ -374,12 +374,11 @@ def icon_aura(p):
         arc(p, C, M, 330, 62, a + 12, a + 108)
 
 
-def icon_bot(p):
-    rounded(p, 70, 20, 620, 460, 110)
-    ellipse(p, 245, 270, 72, 72, clockwise=False)
-    ellipse(p, 515, 270, 72, 72, clockwise=False)
-    stroke(p, C, 470, C, 620, 66, cap=False)
-    disc(p, C, 640, 72)
+def icon_hit_marker(p):
+    # the mark a shooter shows when a shot lands: Trigger Bot clicks when you are on target
+    for sx, sy in ((1, 1), (-1, 1), (1, -1), (-1, -1)):
+        stroke(p, C + sx * 130, M + sy * 130, C + sx * 290, M + sy * 290, 88)
+    disc(p, C, M, 58)
 
 
 def icon_mouse(p):
@@ -423,10 +422,11 @@ def icon_reset(p):
     head(p, 640, 610, 62, 270)
 
 
-def icon_jump(p):
-    head(p, C, 700, 90, 300)
-    rect(p, 325, 210, 110, 220)
-    rect(p, 90, 0, 580, 95)
+def icon_pushback(p):
+    # a push that stops at a wall
+    stroke(p, 30, 335, 330, 335, 110, cap=False)
+    head(p, 570, 335, 0, 270)
+    rect(p, 620, 20, 100, 630)
 
 
 def icon_gauge(p):
@@ -455,23 +455,31 @@ def icon_crystal_hit(p):
     sword(p, 20, -10, 390, 360, 84)
 
 
+def respawn_anchor(pen, cx, cy, r):
+    """A respawn anchor as a block seen from a corner, r from its middle to its side, with the portal on top."""
+    h, g = r * 0.54, r * 0.075  # half the height of the top face; half the gap between the faces
+    top = cy + r * 0.52
+    polygon(pen, diamond(cx, top, r, h))
+    hole(pen, diamond(cx, top, r * 0.66, h * 0.66))
+    polygon(pen, diamond(cx, top, r * 0.36, h * 0.36))
+    for side in (-1, 1):
+        edge, middle = cx + side * r, cx + side * g
+        polygon(pen, [(edge, top - g * 2), (middle, top - h - g * 2), (middle, top - h - r * 0.98),
+                      (edge, top - r * 0.98)])
+
+
 def icon_anchor(p):
-    ring(p, C, 580, 80, 66)
-    stroke(p, C, 500, C, 30, 86, cap=False)
-    stroke(p, 210, 400, 550, 400, 76, cap=False)
-    arc(p, C, 290, 270, 84, 190, 350)
-    head(p, 60, 400, 105, 190)
-    head(p, 700, 400, 75, 190)
+    respawn_anchor(p, C, 345, 345)
 
 
 def icon_anchor_safe(p):
+    # the same block, cut out of a shield
+    r, y = 190, 345
     polygon(p, shield_points(C, 340, 1.05))
-    ellipse(p, C, 505, 62, 62, clockwise=False)
-    rect_hole(p, 345, 130, 70, 285)
-    rect_hole(p, 245, 345, 72, 66)
-    rect_hole(p, 443, 345, 72, 66)
-    hole(p, [(215, 260), (290, 215), (317, 180), (317, 95), (255, 150)])
-    hole(p, [(545, 260), (505, 150), (443, 95), (443, 180), (470, 215)])
+    top = y + r * 0.52
+    hole(p, [(C, top + r * 0.75), (C + r * 1.17, top + r * 0.1), (C + r * 1.17, top - r * 1.08), (C, top - r * 1.75),
+             (C - r * 1.17, top - r * 1.08), (C - r * 1.17, top + r * 0.1)])
+    respawn_anchor(p, C, y, r)
 
 
 def icon_wrench(p):
@@ -508,8 +516,9 @@ def icon_shield_split(p):
 
 
 def icon_spear(p):
-    stroke(p, 60, 10, 520, 470, 74)
-    polygon(p, [(740, 690), (650, 380), (555, 435), (485, 505), (430, 600)])
+    stroke(p, 50, 0, 500, 450, 72)
+    stroke(p, 370, 510, 560, 320, 66)
+    polygon(p, [(740, 690), (700, 470), (590, 400), (450, 540), (520, 650)])
 
 
 def icon_swap(p):
@@ -593,10 +602,12 @@ def icon_catch(p):
     arc(p, C, 360, 300, 96, 185, 355)
 
 
-def icon_hook(p):
-    stroke(p, 500, 690, 500, 230, 84, cap=False)
-    arc(p, 330, 230, 170, 84, 180, 360)
-    head(p, 160, 440, 90, 230)
+def icon_rod(p):
+    # a fishing rod with its line and bobber
+    stroke(p, 50, 10, 560, 650, 84)
+    stroke(p, 560, 650, 640, 610, 60, cap=False)
+    stroke(p, 640, 640, 640, 300, 44, cap=False)
+    disc(p, 640, 220, 100)
 
 
 # ---- modules: packets
@@ -741,9 +752,11 @@ def icon_ore(p):
 # ---- modules: the world and other people's bases
 
 def icon_seed(p):
-    stroke(p, C, -10, C, 380, 84, cap=False)
-    polygon(p, [(C, 300), (420, 470), (560, 590), (740, 620), (710, 450), (590, 330)])
-    polygon(p, [(C, 180), (330, 330), (200, 440), (20, 460), (50, 300), (180, 190)])
+    # a world seed is a number
+    for x in (190, 440):
+        stroke(p, x, 0, x + 130, 680, 96, cap=False)
+    for y in (210, 470):
+        stroke(p, 50, y, 710, y, 96, cap=False)
 
 
 def icon_chunks(p):
@@ -809,6 +822,20 @@ def icon_contrast(p):
     polygon(p, [(C + 295 * math.cos(t), M + 295 * math.sin(t)) for t in a])
 
 
+def icon_web(p):
+    # spokes from the middle, and two rounds of thread sagging in between them
+    for a in range(0, 360, 60):
+        r = math.radians(a + 30)
+        stroke(p, C, M, C + 355 * math.cos(r), M + 355 * math.sin(r), 56, cap=False)
+    for radius in (150, 285):
+        pts = []
+        for a in range(0, 361, 30):
+            r = math.radians(a + 30)
+            d = radius if a % 60 == 0 else radius * 0.72
+            pts.append((C + d * math.cos(r), M + d * math.sin(r)))
+        polyline(p, pts, 50)
+
+
 ICONS = [
     (0xE000, "search", icon_search),
     (0xE001, "close", icon_close),
@@ -844,13 +871,13 @@ ICONS = [
     (0xE01F, "power", icon_power),
     (0xE020, "aim", icon_aim),
     (0xE021, "aura", icon_aura),
-    (0xE022, "bot", icon_bot),
+    (0xE022, "hit_marker", icon_hit_marker),
     (0xE023, "mouse", icon_mouse),
     (0xE024, "hourglass", icon_hourglass),
     (0xE025, "crit", icon_crit),
     (0xE026, "key_w", icon_key_w),
     (0xE027, "reset", icon_reset),
-    (0xE028, "jump", icon_jump),
+    (0xE028, "pushback", icon_pushback),
     (0xE029, "gauge", icon_gauge),
     (0xE02A, "flick", icon_flick),
     (0xE02B, "crystal", icon_crystal),
@@ -874,7 +901,7 @@ ICONS = [
     (0xE03D, "heart", icon_heart),
     (0xE03E, "pearl", icon_pearl),
     (0xE03F, "catch", icon_catch),
-    (0xE040, "hook", icon_hook),
+    (0xE040, "rod", icon_rod),
     (0xE041, "sword", icon_sword),
     (0xE042, "rewind", icon_rewind),
     (0xE043, "signal", icon_signal),
@@ -905,6 +932,7 @@ ICONS = [
     (0xE05C, "pickaxe", icon_pickaxe),
     (0xE05D, "burrow", icon_burrow),
     (0xE05E, "contrast", icon_contrast),
+    (0xE05F, "web", icon_web),
 ]
 
 

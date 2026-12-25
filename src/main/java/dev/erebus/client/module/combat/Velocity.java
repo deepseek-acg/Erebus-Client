@@ -31,7 +31,8 @@ import java.util.concurrent.ThreadLocalRandom;
  * module of its own, Jump Reset, whose saved settings load here ({@code CombatRules.mergeJumpReset}).
  *
  * <p><b>Packet</b> applies only a share of the knockback the server sends (see {@link #knock} and {@link #blast}). The
- * server knows how far a hit should have moved you, so it is offered only once the packet modules are unlocked.
+ * server knows how far a hit should have moved you, so an anticheat that checks velocity notices it: Jump reset is the
+ * default, and Packet is the player's own choice.
  */
 public final class Velocity extends Module {
     /** How long a jump waits for you to land: a hit's own arc takes about ten ticks. */
@@ -61,8 +62,6 @@ public final class Velocity extends Module {
     private int dueIn = -1, landWait;
     private boolean pressed;
     private int jumps, hits;
-    /** Whether the packet modules are unlocked for this session. */
-    private boolean unlocked;
     /** The tick something last hurt you on, or -1; whether the last knockback was dropped whole. */
     private int hitAt = -1;
     /** The tick an explosion or wind charge that is left alone last hurt you on, or -1. */
@@ -77,7 +76,7 @@ public final class Velocity extends Module {
                 + "you sprint at your opponent.", Category.COMBAT);
         instance = this;
         mode = add(new ModeSetting("Mode", "How to take less knockback. Jump reset jumps as you get hit. Packet takes "
-                + "it off the knockback itself.", JUMP, JUMP, PACKET).lock(PACKET, () -> unlocked));
+                + "it off the knockback itself, which anticheats can notice.", JUMP, JUMP, PACKET));
         horizontal = add(new NumberSetting("Horizontal", "How much sideways knockback to take.", 0, 0, 100, 1).unit("%")
                 .visibleWhen(this::packet));
         vertical = add(new NumberSetting("Vertical", "How much upward knockback to take.", 0, 0, 100, 1).unit("%")
@@ -101,12 +100,6 @@ public final class Velocity extends Module {
 
     private boolean packet() {
         return mode.is(PACKET);
-    }
-
-    @Override
-    public void unlock() {
-        super.unlock();
-        unlocked = true;
     }
 
     private static Velocity running() {

@@ -277,6 +277,17 @@ public final class ClutchMath {
     }
 
     /**
+     * The pitch to throw a pearl down at when falling this fast (blocks a tick, down is positive). Not straight down:
+     * with the network bunching your movement up, the server can move you down past the pearl right after the throw,
+     * and a pearl coming down your own column then lands on you and teleports you to where it is, in mid-air. It gains
+     * 1.5 blocks a tick on you, so at a jump's speed ten degrees off gets it clear of your hitbox in time; a move of a long
+     * fall is longer than that, and it has to get out to the side faster.
+     */
+    public static float pearlPitch(double falling) {
+        return (float) Math.max(60, Math.min(80, 80 - (falling - 1.2) * 14));
+    }
+
+    /**
      * Where a pearl thrown now lands.
      *
      * @param eyeX     the eye now

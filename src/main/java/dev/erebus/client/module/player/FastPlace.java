@@ -88,6 +88,9 @@ public final class FastPlace extends Module {
     private boolean ready() {
         if (mc.player == null || mc.level == null || mc.screen != null || Freecam.active() != null) return false;
         if (InputLock.heldByOther(this) || mc.player.isUsingItem() || mc.player.isHandsBusy()) return false;
+        // Block Clutch's clicks are timed to its turns: extra ones of ours in between, even with no hands held, are
+        // blocks it didn't plan for and clicks an anticheat sees without a matching look
+        if (dev.erebus.client.module.movement.BlockClutch.busy()) return false;
         return !anchorAhead() && wanted(mc.player.getMainHandItem(), mc.player.getOffhandItem());
     }
 

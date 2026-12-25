@@ -249,7 +249,8 @@ the live theme, so the HUD follows the Theme page (Void's violet, Ember's orange
 own) instead of carrying a set of its own. The minimap keeps its own frame and the notifications stay
 solid so they cover what's behind them; the watermark and module list float without a card.
 
-Built-in elements: Watermark, Module list (modules slide in and out as you toggle them),
+Built-in elements: Watermark, Module list (modules slide in and out as you toggle them, longest name on top; what a module shows next to its name never moves
+its line, unless you turn on **Dynamic**, which orders by the whole line for an even edge),
 Coordinates (with Nether/Overworld conversion and facing), Server info (FPS, ping, speed), Nearby
 players, Supplies (totems, crystals, golden apples, obsidian, XP bottles; enchanted golden apples
 can be turned on too), Armor, Inventory, Inputs, Minimap, Finder legend and Notifications (drawn over
@@ -493,6 +494,7 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 | Elytra Fly | Movement | Flies your elytra for you to a goal, along a path or over an area you marked on the map (M). Uses the fireworks in your hotbar. |
 | Auto MLG | Movement | Saves you from fall damage with whatever is in your hotbar, like a water bucket, slime block, hay bale, wind charge or ender pearl. |
 | Anti Void | Movement | Pearls you back to safety when you're falling into the void and Block Clutch can't save you. |
+| Anti Web | Movement | Gets you out of cobwebs by washing them away with a water bucket, or by pearling out when water isn't an option. |
 | Scaffold | Movement | Ninja bridges for you while you walk backwards. It sneaks at the edge and places the blocks without slowing you down. |
 | Block Clutch | Movement | Saves you by placing blocks under you when you get knocked off a bridge or jump into the void. |
 | Auto Burrow | Player | Boxes you in with your strongest blocks while you break through a big bed defense, so nobody can hit you from behind. |
@@ -513,7 +515,7 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 | Auto Hit Crystal | Combat | Hits your opponent after you pearl to them, then follows up with a hit crystal. Works even with Crystal Aura off. |
 | Auto P-Crit | Combat | Lands a crit on your way down after an opponent knocks you into the air. You still have to aim. |
 | Auto Mace | Combat | Smashes your target with a mace at the end of a fall. Handles the aim, the mace swap and elytra dives for you. |
-| Auto Stun Slam | Combat | Breaks your opponent's shield with an axe and smashes them with a mace in the same tick while you fall. You aim, it handles the swaps and clicks. |
+| Auto Stun Slam | Combat | Breaks your opponent's shield with an axe and smashes them with a mace right after while you fall. You aim, it handles the swaps and clicks. |
 | Attribute Swap | Combat | While you hold the key, your next hit uses another item from your hotbar and then swaps back. Dash with a Lunge spear, get through armor with a Breach mace, or pick any slot. |
 | Spear Swap | Combat | Gives you extra reach by using a spear from your hotbar for hits your weapon can't reach. You keep your weapon's damage and enchantments. |
 | Wind Jump | Combat | Jumps right before your wind charge goes off, which launches you much higher. Throw it at your feet while you're on the ground. |
@@ -536,7 +538,7 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 | Auto Clicker (1.8) | Combat | 1.8 side, where it is listed as plain Auto Clicker. Clicks for you in 1.8 fights, with every hit timed for the moment your opponent can be hurt again. Works best together with Sprint Reset. |
 | Sprint Reset | Combat | 1.8 side. Resets your sprint after your hits by tapping W, S or sneak, so you deal more knockback and keep your opponent at the edge of your reach. |
 | Auto Block | Combat | 1.8 side. Blocks with your sword between your hits. Only works on servers that allow sword blocking, and slows you down while you block. |
-| Velocity | Combat | Reduces the knockback you take when you get hit. Jumps as the hit lands, which works while you sprint at your opponent. A second mode that takes it off the knockback itself is hidden until unlocked with the owner's passphrase (see [Unlocking](#backtrack)). |
+| Velocity | Combat | Reduces the knockback you take when you get hit. Jumps as the hit lands, which works while you sprint at your opponent. A second mode, Packet, takes it off the knockback itself, which anticheats can notice. |
 | Auto Rod | Combat | 1.8 side. Throws a rod, snowball or egg at opponents just out of reach to start or extend a combo, then goes back to your sword. You still have to aim. |
 | Auto Heal | Combat | 1.8 side. Heals you with golden heads, golden apples and potions when there's a gap in the fight. Attacking or switching slots cancels it. |
 | Anchor Aura | Combat | Places, charges and blows up respawn anchors on nearby opponents while shielding you from the blast. |
@@ -1127,7 +1129,8 @@ catches the charge in mid-air and you are teleported to where the pearl was. Pre
 - **The proven line.** The pearl is thrown straight up, the same way Nyx does its pearl-up. It falls and slows, the
   wind charge has no gravity and keeps its speed, and both leave on almost one vertical line, so the rising charge runs
   into the pearl from below. No moving target has to be aimed at.
-- **Charge delay.** Three ticks after the pearl by default, which catches about 17 blocks up. The game only counts the
+- **Charge delay.** Three ticks after the pearl by default, which catches about 17 blocks up. When your movement would
+  make a catch on that tick unsure, the charge goes out a tick or more sooner, down to two ticks after the pearl. The game only counts the
   pearl moving into the charge from outside, once a tick: a slow pearl moves less in a tick than the charge gains on
   it, so the charge can pass it between two ticks and miss on a dead-straight line, and the throws' random spread
   decides it near that edge. A later charge catches higher (about 20 blocks at 5, Nyx's timing) but meets a slower
@@ -1135,13 +1138,22 @@ catches the charge in mid-air and you are teleported to where the pearl was. Pre
   over that spread; when the next tick is much surer, the charge waits for it. Both throws are real use clicks.
 - **Your movement.** Both throws pick up your movement, but the pearl's drag slows it while you keep going. Running
   forward, the pearl is thrown leaning a degree or so along your view to make up for that, so the charge can still go
-  straight up with the camera where it is. While you move, the camera is never turned when the straight line or a
+  straight up with the camera where it is. Knocked away, you slow down faster than the pearl does, so it leans whichever
+  way makes up for that, unless you are running on the ground, where a turn would turn your run. In the air the charge
+  also picks up your rise or fall: near the top of a jump a charge three ticks behind the pearl misses about one time
+  in four and one four ticks behind always does, while one two ticks behind is all but certain, so that is when it goes
+  out. When no throw has a likely catch right now (the first tick of a sprint jump, a long fall), the pearl waits for
+  up to two seconds until one has. While you move, the camera is never turned when the straight line or a
   small forward lean of the charge has a fair chance, because a turned view turns your run too. Only when a stop, a
   jump or a fall has taken the pearl off the line does it point the charge at the pearl's future point with one
   direct turn. Every plan is replayed tick for tick, and no charge is thrown when nothing catches. Where you will be
   when the charge goes out is worked out from your speed and the keys you hold, the way the game will move you, so a
   sprint still picking up, letting go of the keys, a jump or a landing in the middle of the throw is planned for.
-  Flying, gliding, swimming, climbing and riding keep your current movement instead.
+  Flying, gliding, swimming, climbing and riding keep your current movement instead. In singleplayer, 19 of 19 throws
+  while jumping, sprint jumping or being knocked away caught; before this, 11 of 17 did.
+- **Never late.** The pearl slows every tick and catches get rarer, so if you are pushed after the throw, the charge
+  goes out on the best tick left soon after, and 15 ticks past its delay the module gives your hands back instead of
+  throwing it at a pearl it can hardly catch.
 - **Ping.** The pearl is planned where the server will have it when the charge arrives, a round trip ahead of the one
   your client shows. The camera is turned for the tick the charge will go out on rather than the one in hand, since
   the click carries the view the camera has when its tick starts. A turn too big to finish by then is skipped while
@@ -2052,11 +2064,15 @@ splash potions are ever used: drinkable and lingering ones are left alone.
 - **Refill.** A potion that's due but not in the hotbar is brought in from the inventory first: your
   inventory key, the cursor eased onto the potion, the hotbar key for a free slot, the inventory key
   again, with the cursor held while it works. Your number keys and clicks are kept off the inventory meanwhile (they'd
-  act on the slot under the cursor); a number key you pressed is the slot it goes back to afterwards. If the hotbar is full it waits until a throw empties a
-  slot and brings the next one in then, with the camera still down. **Keep stocked** also does this
+  act on the slot under the cursor); a number key you pressed is the slot it goes back to afterwards. Once a throw has emptied a slot, the next one
+  comes in through it, with the camera still down. **Borrow a slot** (on): with a full hotbar, the potion takes the
+  place of the item you use least, and that item goes back to its slot once nothing is left to throw and the inventory
+  is safe to open. How much you use an item is counted while you play (how often it's in your hand, and for how long).
+  A weapon is never swapped out (sword, axe, mace, spear, trident, bow or crossbow), a totem only when nothing else is
+  left, and with nothing counted yet golden apples and pearls are kept too. **Keep stocked** also does this
   while nothing is due, so one potion of each kind you use is always ready. **Refill slot** names a
-  hotbar slot potions always go into (whatever is there moves to the potion's place); 0 uses only
-  empty slots. **Safe refill** (on) only opens the inventory when no other player is within **Safe
+  hotbar slot potions always go into (whatever is there moves to the potion's place); 0 uses
+  the empty ones. **Safe refill** (on) only opens the inventory when no other player is within **Safe
   distance** (20 blocks) and you were not hit in the last three seconds; in a fight it throws only the
   potions already in the hotbar. A heal the hotbar can do always goes out before any screen opens, and
   if danger arrives while the screen is open it closes it at once.
@@ -2107,9 +2123,11 @@ nor while you glide or have no ground within 6 blocks below you, where the potio
 A Combat module with two submodules, each with its own switch, for crystal and pot PvP. Everything is real
 input; on the 1.8 side the module is not listed, since 1.8 has no shulker boxes or Turtle Master potions.
 
-- **Auto Regear** watches your supplies in a fight. When your totems (counted in the inventory and offhand)
-  or your splash Instant Health potions fall below **Low totems** (2) or **Low healing** (2), you are standing
-  on fire or soul fire, and a regear shulker box is in your inventory, it starts after **Regear reaction**.
+- **Auto Regear** watches your supplies in a fight. When you run low on totems (counted in the inventory and
+  offhand) or splash Instant Health potions, below **Low totems** (2) or **Low healing** (2), you are standing
+  on fire or soul fire, and a regear shulker box with what you're low on is in your inventory, it starts after
+  **Regear reaction**. Running low means you had that many earlier in this life and used them up: a kit without
+  healing potions is never low on them.
   A regear shulker is a non-empty shulker named with "regear" or "gear", or one that holds gear such as
   armour, weapons, potions, totems, pearls, crystals or food; **Named only** leaves unnamed shulkers alone.
   It looks down by simulated mouse movement to at least 84°, opens your inventory, moves the cursor over the
@@ -2142,8 +2160,9 @@ input; on the 1.8 side the module is not listed, since 1.8 has no shulker boxes 
   still needs putting back, the revert resumes when it is switched on again; it does not throw after it is
   switched off.
 
-The pure decisions (supply thresholds, trigger combinations using fight/fire/potion flags, shulker choice,
-regear name and least-used slot) are unit-tested; the module was not run in game here.
+The pure decisions (when supplies are low, which shulkers help, when Turtle Master acts, shulker choice,
+regear name and least-used slot) are unit-tested. Auto Regear was also run in game, in singleplayer; Turtle
+Master was not.
 
 ## Trigger Bot
 
@@ -2248,7 +2267,7 @@ rotation.
   is in your hotbar (or in hand, with Auto switch off), and your fall, worked out tick by tick down to where your feet
   will land, brings the target into reach with more than 1.5 blocks fallen. It starts just early enough for the size
   of the turn at the turn's pace (between 3 and 12 ticks before the hit), then follows them while the hit is still
-  coming. It never turns while you rise (a jump, a wind charge, a Wind Burst bounce), and never for a hop or a short
+  coming. In a fast fall that can be before they are within Aim range. It never turns while you rise (a jump, a wind charge, a Wind Burst bounce), and never for a hop or a short
   drop that can't smash. Without the turn, a crosshair that is already on them still gets the click. In a test, an
   ordinary jump beside someone and a 6-block Jump Boost rise left the camera alone (both used to swing it onto them),
   and a 10-block fall turned only in the last few ticks and smashed.
@@ -2258,6 +2277,11 @@ rotation.
   on this tick, helped a little by distance and by whether your fall can actually reach them. It only leaves the
   current target for someone clearly better, so it doesn't flick between two people standing together. **Range** still
   decides whether the hit can land.
+- **Crossing over them.** When your fall carries you over someone to their other side, they end up behind you, and the
+  hit needs a half turn. The turn is sized and aimed for where they will be when the hit is due, not for where they
+  are now, so it starts early enough and goes round the right way; someone you were facing stays the target as you pass
+  over them. The movement keys you hold count in the projection. In singleplayer, against a mob that stands still or
+  walks, 92 of 93 crossings hit; before this, 15 of 20 did.
 - **The turn.** **Fast aim** (on) skips **Reaction** (160 ms) in the air and turns at least at 900 °/s, so the click
   is not lost to the hand-like turn; off, **Turn speed** (30–540 °/s by default, easing from the high end to the low)
   and Reaction are used exactly as set. When the yaw you already have finds their hitbox at the new pitch, only the
@@ -2626,10 +2650,10 @@ game.
 The stun slam: falling onto a player who holds a shield up towards you, an axe hit disables the shield (whatever the
 axe's charge) and a mace smash right after lands in full. The blocked axe hit still opens the server's hurt window with
 nothing taken, so the mace isn't cut down by it, and the smash bonus doesn't shrink with the low charge after the axe.
-With an axe and a mace in your hotbar, it picks the axe with its number key and clicks attack twice; the moment the axe
-hit has gone out it turns the scroll wheel to the mace, so the second click of the same tick is the mace hit. The game
-sends the item you hold before each attack, so the server gets the axe hit, the mace, and the mace hit together and
-handles them in one of its ticks. Then it swaps back. You (or Auto Mace, which leaves the hit to it) keep the crosshair on
+With an axe and a mace in your hotbar, it picks the axe with its number key and clicks attack. In a same-tick slam it
+clicks twice, and the moment the axe hit has gone out it turns the scroll wheel to the mace, so the second click is the
+mace hit. The game sends the item you hold before each attack, so the server gets the axe hit, the mace, and the mace
+hit together and handles them in one of its ticks. Otherwise the mace follows a tick or more later (**Mace gap**). Then it swaps back. You (or Auto Mace, which leaves the hit to it) keep the crosshair on
 them; it never turns the camera.
 
 - **Only when it fits.** Each tick it flies your fall on through the blocks, and the axe only goes out when you will
@@ -2645,7 +2669,7 @@ them; it never turns the camera.
   fall that reaches them has one: the last tick before you land is enough, however fast you're falling. Until 0.9.30
   the mace went a tick after the axe, which needs two ticks in reach. Falling a block and a half or more a tick, you
   pass through the 3-block reach in one, so from about 20 blocks up the slam rarely fit and only the axe went out.
-- **Fast dives with a gap.** With **Mace gap** above 0, **Spear reach** (on) picks with a spear from your hotbar, the
+- **Fast dives with a gap.** With a **Mace gap** range that starts above 0, **Spear reach** (on) picks with a spear from your hotbar, the
   way [Spear Swap](#spear-swap) does, for a hit the plain reach doesn't make yet, so the axe goes out from up to 5.5 blocks and the mace still fits a tick later. The
   plain reach is tried first and the spear only for a fall too fast for it. Turn it off on a server that refuses hits
   from past the reach of the item they're made with. **Axe alone** (on): when there's still no room, the axe goes out
@@ -2657,8 +2681,16 @@ them; it never turns the camera.
   the axe may go out. It runs while you fall towards them, so the hit still waits for reach.
 - **Hit timing.** **Early** (default) hits as soon as the slam fits. **Late** waits for the last tick that still leaves
   room for the mace, so the smash has the most fall behind it.
-- **Mace gap** (default 0: the same tick; 1 to 4 picks the mace by its number key that many ticks after the axe, for a
-  server that objects to two hits in one tick) and **Min fall** (default 2 blocks; the game needs more than 1.5 for a
+- **Mace gap** (default 1–2 ticks) is picked at random from the range for each slam, so they aren't all alike: at 0 both
+  hits go out in the same tick, and at 1 to 4 the mace is picked by its number key that many ticks after the axe. A
+  wider range makes same-tick slams rarer (0–1 about half of them, 0–3 about a quarter), 0–0 makes every slam a
+  same-tick one, and a range from 1 up never does one, for a server that objects to two hits in one tick. Grim's
+  experimental PacketOrderE check, for one, flags every same-tick slam (18 of 18 in tests) and none of 18 with a gap. A
+  same-tick slam still fits the fastest dives best (from about 20 blocks up without a spear), so start the range at 0
+  for those where nothing checks for it. Hits from past 3 blocks, which need the spear, leave at least a tick even
+  then: Grim lets the spear stretch only the first hit of a tick, and flagged Reach for the second. When the fall
+  is too fast for the gap picked, the slam uses the largest one in the range that still fits instead of being lost. A
+  gap you had set above 0 is kept as it was; a saved 0 or 0–1, the old defaults, becomes 1–2. **Min fall** (default 2 blocks; the game needs more than 1.5 for a
   smash at all). The mace does the same damage either way: its smash bonus isn't cut by the charge the axe used up,
   and a tick later the charge has barely come back. Mace gap replaces Mace delay, so a saved Mace delay of 1 is not
   carried over.
@@ -2751,12 +2783,16 @@ take some off). If the fall is worth saving, it picks a resource and the tick to
   hand over another player, or, with Auto Mace on, a mace in your hand or hotbar and a fall that brings someone into
   its reach and aim (a smash already earned that lands this tick counts too). The smash resets your fall, and turning
   the camera down would throw the dive away. If the chance goes (they move off, the hit misses) the clutch still comes
-  while there is time for one. **Leave attacks** (on) holds off while you keep going for a hit: a mace or a spear
-  aimed at someone within 10 blocks, your attack key held on them, or any attack click, yours or a module's, with
-  someone under the crosshair (that one holds 15 ticks). A swing that hits nothing is a miss, and the fall is the
-  clutch's from that tick, so a missed dive still gets saved; a mace or spear aimed with no click holds it for 20 ticks.
-  If you keep attacking to the ground, the fall is yours. It also waits while **Block Clutch** is catching you at a
-  bridge's height, and plans the fall as usual if that can't.
+  while there is time for one. **Leave attacks** (on) holds off while you keep going for a hit: a mace or a spear aimed
+  at someone within 10 blocks (further on a fast fall with it in your hand), your attack key held on them, or any
+  attack click, yours or a module's, with someone under the crosshair (that one holds 15 ticks). A swing that hits
+  nothing is a miss, and the fall is the clutch's from that tick, so a missed dive still gets saved; a mace or spear
+  aimed with no click holds it for 20 ticks. If you keep attacking to the ground, the fall is yours. With a mace or a
+  spear in your hotbar and an opponent below that you could still steer onto, a save also waits until the last moment
+  that works, wherever you look and whatever you hold: after a smash, a Wind Burst bounce or a pearl catch you're about
+  to dive again. The turn for a bucket then starts about 9 ticks before the click, and a pearl goes about 15 ticks
+  before you land. It also waits while **Block Clutch** is catching you at a bridge's height, and plans the fall as
+  usual if that can't.
 - **Resources, in this order.** **Water bucket** (not where water boils away, like the Nether), **Powder snow**,
   **Slime block** (not while you hold sneak, which takes the bounce away) and **Hay and honey** (80% off, only when that
   brings the fall under the line). Each goes down by clicking the top of the block you'll land on, which has to be
@@ -2781,17 +2817,19 @@ take some off). If the fall is worth saving, it picks a resource and the tick to
 - **Ender pearl** (on). When no tick will do, a pearl thrown up to 2 seconds before you land gets to the ground first
   and teleports you there, for 5 damage (2.5 hearts, less with Feather Falling) and a few blocks to the side. It's only
   spent when the fall would cost more and at least **Pearl at** (5 hearts), or the fall would kill you and the pearl
-  wouldn't. It goes 10 degrees off straight down on purpose: when the network bunches your movement up, the server can
-  move you below a pearl in the tick it's thrown, and one coming down your own column then lands on you and teleports
-  you in mid-air. The forecast follows the slanted throw to where it lands, and tries the other three directions if the
-  one you face lands somewhere worse.
+  wouldn't. It goes 10 degrees off straight down on purpose, and up to 30 the faster you fall: when the network bunches
+  your movement up, the server can move you below a pearl right after it's thrown, and one coming down your own column
+  then lands on you and teleports you in mid-air. The forecast follows the slanted throw to where it lands, and tries
+  the other three directions if the one you face lands somewhere worse.
 - **Falls the client doesn't know about.** A mace smash resets your fall on the server, and a wind charge's blast caps
   the next landing's fall at the height it hit you, for 40 ticks on the ground and through any landing that costs
-  nothing. Neither tells the client, so the module reads both from the packets (the smash's 0.01 upward motion, the
-  blast's sound and push) and doesn't clutch a wind charge launch that won't hurt. An ender pearl landing does the
-  opposite: the server resets your fall and ends any wind charge's cap when it teleports you, and the client hears
-  only the teleport. The module tells a pearl's teleport by your own pearl still being next to where you land, and
-  counts the fall afresh from there, so a wind charge jump into a pearl catch gets its clutch.
+  nothing. A smash caps it at the height of the hit too, but Wind Burst's bounce ends that cap, so the fall after it
+  counts in full. None of this tells the client, so the module reads it from the packets (the smash's 0.01 upward
+  motion, also when you've swapped off the mace by then, and the blast's sound, size and push) and doesn't clutch a
+  wind charge launch that won't hurt. An ender pearl landing does the opposite: the server resets your fall and ends
+  any wind charge's cap when it teleports you, and the client hears only the teleport. The module tells a pearl's
+  teleport by your own pearl still being next to where you land, and counts the fall afresh from there, so a wind
+  charge jump into a pearl catch gets its clutch.
 - **The camera.** The view turns down to the spot by simulated mouse movement (**Turn speed**), starting about 12 ticks
   before the click (2 seconds for a pearl), and turns back afterwards (**Look back**); the slot goes back too (**Swap
   back**). A held use key is let go of first, since the game throws clicks away while you eat or block.
@@ -2925,6 +2963,51 @@ Unit tests also play whole falls beside islands 1, 12, 20 and 60 blocks thick: w
 that throw the pearl with the speed of another move or cancel a throw, drops the player lands on a lower island by
 letting go or pushing back, knocks backwards while facing another island, a Block Clutch that never catches.
 
+## Anti Web
+
+Gets you out of cobwebs. Water comes first, an ender pearl only when water can't be used.
+
+- **Water bucket** (on). Running water breaks webs. It works out how the water would spread from every spot you could
+  empty the bucket into, and takes the one that clears all the webs you hang in soonest with the least turning. For a
+  web at your feet or your head that is usually a look down: a bucket clicked at a web from inside it goes to the side
+  you look away from, so the water ends up on top and runs down through it. Webs its water doesn't reach are done with
+  a second bucket. Water that did nothing (someone took it, or the server refused it) isn't tried in the same spot
+  again for 5 seconds.
+- **Pick water back up** (on). Refills the bucket once the webs are gone. Often your eye is in the water by then and the
+  camera doesn't have to move for it.
+- **Ender pearl** (on). Webs don't stop a pearl. It is used when there is no water bucket in your hotbar, no room for
+  the water, or in the Nether, where water evaporates. It lands you at least 3 blocks away, on ground clear of webs,
+  lava and fire, and away from the nearest enemy. Closed in on all sides there is no such landing and nothing is thrown.
+- **Enemy range** (12 blocks). A pearl is only thrown with an enemy this close, so one isn't wasted on a web you can
+  just walk or cut your way out of. 0 always throws. Water doesn't need an enemy. Teammates don't count.
+- **Delay** (50-120 ms) is how long you have to be stuck first, **Turn speed** (700-1000 deg/s) is for the camera.
+- **What it leaves to you.** It waits while you eat, drink or block, and while you're about to cut the last web by hand,
+  as with a sword. While the water runs, your hands, slot and view are yours. It takes the hands from modules that
+  attack, but not from ones that are saving you (Auto Totem, Auto Pot, Auto MLG, Anti Void, Block Clutch, Pearl Catch,
+  Anti Crystal, Auto Shield, Anti Fireball). Nothing is done in creative, in Freecam, while riding or with a screen
+  open. Only the hotbar is used.
+- **Why nothing happens** is in the module list: `no water`, `no room for water`, `no enemy near`, `no landing`, `pearl
+  cooldown`, `item in use`, `cutting`, `hands busy`.
+- **Input** is real: number key, camera turn, use click.
+
+**Rig results.** Standing still on a flat floor, default settings except Enemy range 0 where a pearl was wanted.
+Time from being webbed until free, in singleplayer and with about 100 ms of ping:
+
+| Webs | Way out | Singleplayer | 100 ms |
+| --- | --- | --- | --- |
+| at your feet | water | 0.6 s | 0.8 s |
+| at your head | water | 0.6 s | 0.7 s |
+| feet and head | water | 0.8 s | 1 s |
+| three high | water from the side | 0.9 s | 1 s |
+| 3 x 3 x 2, standing in a corner of the middle | water, twice | 2 s | 2.3 s |
+| feet and head, no bucket | ender pearl | 0.5 s | 0.6 s |
+
+- The bucket was full again, and slot and view back, after every one of them.
+- **Anticheat** (Paper 1.21.11, one or two runs of each layout): nothing on NoCheatPlus 3.17.1 or Intave 15. Grim
+  flagged its movement check (Simulation) in some of the washed webs. It does the same with the module off and the water
+  put there by a command, so that is Grim and water in webs. One GroundSpoof came up once and not again.
+- Not tried: a real opponent, being hit while in the web, webs placed again as fast as they are washed away.
+
 ## Block Clutch
 
 Catches you on blocks when you're knocked off a bridge, towards the void or a drop of at least **Min fall** (6 blocks).
@@ -2950,8 +3033,8 @@ it under where you're flying, before you're below it.
   **Own falls** on it is caught as you take off (see below). A walk off an edge is left to you: on the ground pressing back stops you in a
   tick or two, and once you're off it the block under the edge can't go in any more (the **Bridge guard** stops the
   step itself when it is on). While you hold a movement key, the fall stays yours for as long as anything you could
-  press would still land you somewhere (a ladder, vines or a cobweb count), so a diagonal hop or a strafe you're about
-  to correct isn't cut short. **Own falls** sets which ones it catches: **Void** (only into the void, the default),
+  press would still land you somewhere (a ladder, vines or a cobweb count) and a catch could still follow, so a diagonal hop or a strafe you're about
+  to correct isn't cut short. **Own falls** sets which ones it catches: **Void** (into the void, or a fall that would kill you, such as a deep pit; the default),
   **Void and drops** (also drops of Min fall), or **Off** (only knocks). Walking down stairs is left alone: the
   floor lookup follows a stair's lower step under your feet even when the block's upper step is above them, and an own
   fall is not caught while you are still on the ground or only stepping down a block (a floor within one block below
@@ -2966,6 +3049,26 @@ it under where you're flying, before you're below it.
   whole arc comes down in the void. A jump along the bridge, in place, or one that makes it across starts nothing. A jump
   that flies over the run comes down nearer its last block's edge, because a block can only go in once your eye is past its
   face; the **Spare block** goes under you while you slide (the bridge guard holds you if it can't).
+- **Bridging with it.** Hold the way on and keep jumping, and one catch follows another. The view and the slot then stay
+  as the last block left them, facing straight back along the way you go, with only the pitch following the blocks.
+  They go back when you let go of the movement keys, have solid ground ahead, attack, pick another slot or move your
+  mouse, and at the latest about a second after the last block. Going diagonally the blocks go on two sides in turn,
+  so the view still turns on most hops.
+
+  The pitch holds still where it can: a block waits up to 4 ticks for its face to come to where you already look. When
+  the view does have to move, it goes to the middle of the face in one larger move instead of to the nearest spot that
+  will do. A hop also places only the blocks it needs to come down on, because one more right under you would take a look
+  straight down and back up. A small correction is left for when a block would miss otherwise.
+
+  Your movement keys stay down for as long as that suits the next block. Letting go for every block slowed you to a
+  drift, which put the next face right under your eye, and the view went down to it and back up on every hop. Now a hop
+  lets go only when that brings you down on the block you have, or gives the next one an easier view. The run goes by
+  the keys you really hold, so a tap to the side moves the aim with you.
+
+  Two turns of the camera can come out exactly alike, and Grim flags that before two blocks in a row
+  (DuplicateRotPlace). When a turn would match one from around the last block, the camera turns one mouse count further
+  (about 0.15 degrees). Going due south the view stays just beside 180 degrees, because NoCheatPlus counts a step from
+  180 to -180 as a full turn (Scaffold, Rotate).
 - **The flight.** Every tick after a knock or a jump off an edge it follows you the way the game moves you: gravity and drag in the air, the block's slipperiness on the tick the hit
   lands while you're still standing, and the slide along the ground after a landing until you stop. A knock that
   doesn't lift you, which slides you slowly off the edge and straight down beside it, is followed too. Walls count: a
@@ -2989,21 +3092,33 @@ it under where you're flying, before you're below it.
   Knockback I hit would come to rest 0.12 past the end of its third block: the fourth goes under you before you need
   it (a fifth where the flight still leaves too little). A landing that stops with your hitbox already over the next
   cell can't get one there (the game refuses a block that would go into you); the bridge guard covers its slide.
-- **The click.** The camera flicks: most of the turn is done in the first tick, as a player clutching does, where an
-  aim assist's glide took four ticks to look down at the bridge. It aims at the point of the face nearest where you
-  already look (kept 0.2 inside its edges), from where your eye will be on the next tick: flying out, the view to the
-  face gets flatter every tick, and one worked out from where you are now passes under the bridge. The plan times each
-  block by how long that turn really takes at your **Turn speed**. The use click goes when the crosshair is on that
-  face, once a tick, and right after it the camera heads for the next block's face, so a run can go down a block a tick
-  when it has to. The block's slot is picked with its number key on the
-  tick of the click only, so a tick with no click queues no slot press for another module to meet. Bridge blocks that
-  open or react to a click (chests, crafting tables, note blocks, respawn anchors) aren't placed on.
+- **The click.** The camera turns only as fast as it has to: the turn is spread over the ticks left until the block has
+  to go in, and the first block waits up to 3 ticks for that when the catch is just as good. A catch with no time to
+  spare still gets a quick flick, up to your **Turn speed**. It leaves your view alone while it already meets the face,
+  and otherwise takes one that meets as many of the next blocks' faces as it can, so your pitch isn't nudged for every
+  block. A later block can wait up to 4 ticks when that saves a turn, and a small correction glides over the time there
+  is. The aim is worked out from where your eye will be on the next tick: flying out, the view to the face gets flatter
+  every tick, and one worked out from where you are now passes under the bridge.
+  Where there is time, the click also waits a tick for the view to reach the server. On an uneven connection Grim checks
+  a block against the view it already has, and refuses it when that misses (RotationPlace). The next block then goes
+  against air (AirLiquidPlace), and you fall through blocks that only exist on your screen. It waits for your position
+  too: right as you pass the face, the server can still have you above the old block, and NoCheatPlus refuses that click
+  (BlockInteract, Direction). After the server moves you,
+  no block is clicked for 2 ticks. A teleport that also turns you ends the look back. The plan times each block by how long
+  that turn really takes at your **Turn speed**. The use click goes when the crosshair is on that face, once a tick,
+  and right after it the camera heads for the next block's face, so a run can go down a block a tick when it has to.
+  The block's slot is picked with its number key on the tick of the click only, so a tick with no click queues no slot
+  press for another module to meet. Bridge blocks that open or react to a click (chests, crafting tables, note blocks,
+  respawn anchors) aren't placed on.
 - **The blocks.** A full solid block from your hotbar: the one in hand first, then the biggest stack. Not sand, gravel
   or concrete powder (they fall), slime or ice (you'd bounce or slide off), magma or TNT.
 - **Your keys.** **Let go of movement** (on) lets go of the movement keys while it places, so you fly the way it
-  planned. Once the last block is down, the keys, camera and slot (**Look back**, **Swap back**) go back as soon as the keys you're holding
-  would still land you on the new blocks, and at the latest when you touch down. While the camera turns back, W still
-  means the way you were
+  planned (while bridging they stay down longer, see above). Bridging, a hop lets go of them for part of its way when
+  that helps even with the setting off: held through every hop, they sped you up until the block under each landing
+  could only go in from straight down, a tick before it, and Intave flagged about half of those bridges as Scaffold.
+  The setting itself decides for saves from knocks and from falls that aren't part of a bridge. Once the last block is down, the keys, camera and slot (**Look back**, **Swap back**) go back as soon as the keys you're holding
+  would still land you on the new blocks, and at the latest when you touch down. The look back is a glide of about a quarter of a second, and moving your mouse doesn't stop it: it
+  goes where your mouse takes your view. While the camera turns back, W still means the way you were
   looking, not the way the camera faces at that moment. Keys go back as you hold them, even if
   another module had let one go: W Tap, Velocity, Wind Jump and Auto Mace leave the movement and jump keys alone while
   a catch or its keys-up save runs. The slot pick is a number key; the swap back turns the wheel at once, so a module
@@ -3038,7 +3153,11 @@ it under where you're flying, before you're below it.
   another module lets the crouch key go while the guard still wants it, the guard presses it again.
 - **With Scaffold.** Crouched on the ground, or with Scaffold working the crouch key, a fall of your own off an
   edge isn't counted: the edge stop keeps you on. When Scaffold gives the crouch key up on an edge the guard still
-  wants, it hands the held crouch straight to the guard, so there is no tick without the edge held.
+  wants, it hands the held crouch straight to the guard, so there is no tick without the edge held. While Block
+  Clutch is catching you or bridging (between hops too, until about a second after its last block), Scaffold and Fast
+  Place stand down, so only one module places blocks at a time. In a test, Scaffold bridged backwards 394 ticks and
+  Block Clutch caught the lab's knocks for 96, never both on the same tick; with right click held through a 72-block
+  bridge, Fast Place clicked only on the ticks Block Clutch wasn't busy.
 - **With Auto MLG.** Auto MLG waits while Block Clutch is catching you. When the run can't be done (too far out,
   no time, no blocks), Block Clutch lets go and Auto MLG plans the fall with your water, wind charges or pearls. Over
   the void the hands are taken from anything but Auto Totem, Auto MLG and a pearl catch that is already throwing.
@@ -3271,8 +3390,7 @@ Presses attack for you while you hold left click, at a click speed that doesn't 
 
 ## Velocity
 
-Takes less knockback from the hits you get, on both sides. It has two modes, but **Mode** only shows once the packet modules
-are unlocked (see [Unlocking](#backtrack)); until then Velocity is a jump reset.
+Takes less knockback from the hits you get, on both sides. **Mode** picks how.
 
 - **Jump reset** (default) presses jump on the tick a hit's knockback reaches you, the way players time it by hand. The game
   handles the knockback before the tick, so the jump goes out on the same tick.
@@ -3290,13 +3408,14 @@ are unlocked (see [Unlocking](#backtrack)); until then Velocity is a jump reset.
 - **Packet** changes the knockback the server sends before your game applies it. **Horizontal** and **Vertical** are how
   much of it you still take (0% each by default, where you keep moving as you were), **Only from hits** leaves launch
   pads and the like alone, and **Explosions** does the same to crystals, anchors and TNT. A wind charge always pushes you
-  as usual. The server knows how far you should have moved, so an anticheat that checks velocity will notice. That is why
-  this mode is hidden with the packet modules. A saved Packet mode plays as Jump reset until they are unlocked.
+  as usual. The server knows how far you should have moved, so an anticheat that checks velocity will notice:
+  use Jump reset there.
 
 Jump Reset used to be a module of its own. Its settings, key, module sets and macros carry over to Velocity.
 
 **Chance** is rolled once per hit in both modes. **Measured** in singleplayer: a hit that pushes you back 1.99 blocks
-does so by 0 at 0%, and by 1.00 at 50% Horizontal. Packet mode was not tried on a server with an anticheat.
+does so by 0 at 0%, and by 1.00 at 50% Horizontal. On a Paper server with Grim, Packet at 0% was flagged as AntiKB
+8 times in 8 seconds of being hit, and Jump reset not once.
 
 ## Auto Tool
 
@@ -3433,9 +3552,8 @@ holds and replays the server's own position packets about that target and never 
   terminal, and the line is kept out of the history, also when the command's name has up to two typos or a sign such as
   `/` in front. The right one prints a responsibility notice and unlocks every hidden module for the current game
   session; type it again after a restart. Saved settings and keybinds stay in the config while a module is hidden.
-  [Velocity](#velocity)'s Packet mode is hidden and unlocked the same way. This
-  stops anyone who doesn't know the passphrase, by accident or by reading the source; someone who changes the code and
-  builds their own jar can take any check out, which no check inside the jar can prevent.
+  This stops anyone who doesn't know the passphrase, by accident or by reading the source; someone who changes the code
+  and builds their own jar can take any check out, which no check inside the jar can prevent.
 - **Setting the passphrase.** Until a hash is set, nothing unlocks the hidden modules. Run `java tools/UnlockHash.java`
   from the repository: it asks for the passphrase twice without showing it (at least 16 characters; four or more
   random words) and prints one `pbkdf2-sha256$…` line. Put that line in `UnlockKey.HASH` and build. The hash is safe to

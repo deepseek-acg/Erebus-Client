@@ -159,6 +159,7 @@ public final class MouseSim {
         MouseSim.speed = Mth.clamp((float) speed, 0.01f, 1f);
         holdCamera = hold;
         returning = false;
+        returnCarries = false;
         returner = null; // a new turn is not a look back: the old one is gone
         boolean firstAim = !active;
         // a turn stopped moments ago on nearly the same view keeps the hand it already had: the aura lets go of its
@@ -240,10 +241,10 @@ public final class MouseSim {
 
     /**
      * Gives the running turn other speed ends and leaves the rest of it alone, for a caller whose speed limits change
-     * every frame ({@link HeldView}'s catch-up): {@link #aim} keeps a running turn's profile while its target stays
+     * while it runs ({@link HeldView}'s catch-up, a turn paced to a deadline): {@link #aim} keeps a running turn's profile while its target stays
      * put.
      */
-    static void retime(float maxSpeed, float minSpeed) {
+    public static void retime(float maxSpeed, float minSpeed) {
         profile = profile.withSpeeds(maxSpeed, minSpeed);
     }
 
@@ -269,6 +270,45 @@ public final class MouseSim {
         returnAt = System.nanoTime() + (long) (delaySeconds * 1e9);
         returner = who;
     }
+
+    /**
+     * Like {@link #returnTo(float, float, Profile, double, Object)}, but the player's own mouse doesn't end it: what
+     * they turn meanwhile moves the view it goes back to by as much ({@link #carryReturn}). For a look back that takes
+     * its time, which the first count of a hand that is never quite still would otherwise leave half done.
+     */
+    public static void returnWithHand(float yaw, float pitch, Profile p, Object who) {
+        returnTo(yaw, pitch, p, 0, who);
+        returnCarries = true;
+    }
+
+    /**
+     * The player's own movement during a look back, as mouse counts: moves its goal along when it was started by
+     * {@link #returnWithHand}. False when it wasn't, and the movement ends the look back instead.
+     */
+    public static boolean carryReturn(double dx, double dy) {
+        if (!returning || !returnCarries) return false;
+        Minecraft mc = Minecraft.getInstance();
+        double per = degreesPerCount();
+        moveGoal(dx * per * (mc.options.invertMouseX().get() ? -1 : 1),
+                dy * per * (mc.options.invertMouseY().get() ? -1 : 1));
+        return true;
+    }
+
+    /** Moves the view the running turn goes to, in degrees. */
+    static void moveGoal(double dYaw, double dPitch) {
+        targetYaw += (float) dYaw;
+        targetPitch = Mth.clamp((float) (targetPitch + dPitch), -90f, 90f);
+        finalYaw = targetYaw;
+        finalPitch = targetPitch;
+    }
+
+    /** The view the running turn goes to: {yaw, pitch}. */
+    public static float[] goal() {
+        return new float[]{finalYaw, finalPitch};
+    }
+
+    /** Whether the player's mouse moves the look back's goal instead of ending it. */
+    private static boolean returnCarries;
 
     /** The caller a look back was started for: another module's turn is not stopped by mistake. */
     private static Object returner;
@@ -330,8 +370,9 @@ public final class MouseSim {
 
     /**
      * The player's own counts a turn has to reckon with this frame, for {@link #frameDelta}: none while the camera is
-     * held, as they are thrown away, and none during a held view's catch-up, where they turn the view the turn is
-     * closing on by just as much and so leave the gap as it was.
+     * held, as they are thrown away, and none during a held view's catch-up or a look back that goes along with
+     * the hand ({@link #carryReturn}), where they turn the view the turn is closing on by just as much and so leave
+     * the gap as it was.
      */
     public static double[] pendingHand(double dx, double dy, boolean held, boolean catchingUp) {
         return held || catchingUp ? new double[]{0, 0} : new double[]{dx, dy};
@@ -524,6 +565,12 @@ public final class MouseSim {
     /** Degrees the camera turns for one mouse count, given the current sensitivity (and spyglass). */
     public static double degreesPerCount() {
         return MouseCounts.degreesPerCount(Minecraft.getInstance().options.sensitivity().get(), scoping());
+    }
+
+    /** Turns the player by this many mouse counts to the side at once, as the game does with a frame's movement. */
+    public static void turnNow(int counts) {
+        LocalPlayer p = Minecraft.getInstance().player;
+        if (p != null) p.turn(counts * degreesPerCount() / 0.15, 0); // Entity.turn takes 0.15 degrees a unit
     }
 
     /**

@@ -168,4 +168,57 @@ class InboundHoldsTest {
         holds.drain(replay);
         assertEquals(List.of("velocity", "probe", "position"), ran);
     }
+
+    @Test
+    void aReleaseDuringTheTickWaitsForTheNextOne() {
+        // An answer sent after an attack in the same tick is what Grim's Post and PacketOrderB flag.
+        holds.hold(kb, Long.MAX_VALUE);
+        arrive("probe", 0);
+        holds.beginTick(0, replay);
+        holds.release(kb);
+        holds.settle(replay);
+        assertTrue(ran.isEmpty(), "still in the tick");
+        holds.endTick();
+        holds.beginTick(1, replay);
+        assertEquals(List.of("probe"), ran);
+    }
+
+    @Test
+    void aReleaseBetweenTicksRunsAtOnce() {
+        holds.hold(kb, Long.MAX_VALUE);
+        arrive("probe", 0);
+        holds.beginTick(0, replay);
+        holds.endTick();
+        holds.release(kb);
+        holds.settle(replay);
+        assertEquals(List.of("probe"), ran);
+    }
+
+    @Test
+    void whatArrivesBeforeTheNextTickStaysBehindALateRelease() {
+        holds.hold(kb, Long.MAX_VALUE);
+        arrive("first", 0);
+        holds.beginTick(0, replay);
+        holds.release(kb);
+        holds.settle(replay);
+        holds.endTick();
+        arrive("second", 0);
+        assertEquals(List.of("first", "second"), ran);
+    }
+
+    @Test
+    void aNewHoldInTheSameTickKeepsOnlyWhatComesAfterTheRelease() {
+        // Blink's Auto send lets go and holds again at once
+        holds.hold(blink, Long.MAX_VALUE);
+        arrive("old", 0);
+        holds.beginTick(0, replay);
+        holds.release(blink);
+        holds.settle(replay);
+        holds.hold(blink, Long.MAX_VALUE);
+        holds.endTick();
+        arrive("new", 0);
+        holds.beginTick(1, replay);
+        assertEquals(List.of("old"), ran);
+        assertEquals(1, holds.size());
+    }
 }

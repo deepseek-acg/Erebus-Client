@@ -368,7 +368,7 @@ public final class AntiVoid extends Module {
     }
 
     /** The fall distance from which coming down would kill you, with no armor counted. */
-    private static double deadlyFall(LocalPlayer p) {
+    static double deadlyFall(LocalPlayer p) {
         return p.getAttributeValue(Attributes.SAFE_FALL_DISTANCE) + p.getHealth() + p.getAbsorptionAmount();
     }
 

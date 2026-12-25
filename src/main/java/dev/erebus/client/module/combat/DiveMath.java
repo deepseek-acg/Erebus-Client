@@ -95,9 +95,22 @@ public final class DiveMath {
     public static Hit solve(Vec3 eye, Vec3 velocity, double fall, AABB box, Vec3 targetVelocity,
                             double reach, double minFall, double floorY, int maxTicks, int glideTicks, Vec3 boost,
                             double targetFloor) {
+        return solve(eye, velocity, fall, box, targetVelocity, reach, minFall, floorY, maxTicks, glideTicks, boost,
+                targetFloor, Vec3.ZERO);
+    }
+
+    /**
+     * Like {@link #solve(Vec3, Vec3, double, AABB, Vec3, double, double, double, int, int, Vec3, double)}, with the
+     * movement keys held: {@code push} is the speed they add each tick of the fall. Without it the drag stops you in
+     * the projection within a block or two, where really you fly on over the target and come down on their other side.
+     */
+    public static Hit solve(Vec3 eye, Vec3 velocity, double fall, AABB box, Vec3 targetVelocity,
+                            double reach, double minFall, double floorY, int maxTicks, int glideTicks, Vec3 boost,
+                            double targetFloor, Vec3 push) {
         if (maxTicks <= 0 || glideTicks < 0 || !finite(eye) || !finite(velocity) || !Double.isFinite(fall) || !finite(box)
                 || (targetVelocity != null && !finite(targetVelocity)) || !Double.isFinite(reach)
-                || !Double.isFinite(minFall) || !Double.isFinite(floorY) || (boost != null && !finite(boost))) {
+                || !Double.isFinite(minFall) || !Double.isFinite(floorY) || (boost != null && !finite(boost))
+                || !finite(push)) {
             return null;
         }
         Vec3 v = velocity;
@@ -109,7 +122,7 @@ public final class DiveMath {
         for (int tick = 1; tick <= maxTicks; tick++) {
             boolean gliding = tick <= glideTicks;
             if (!gliding) {
-                v = step(v);
+                v = step(v).add(push);
             } else if (boost != null) {
                 v = rocket(v, boost);
             }
@@ -131,6 +144,24 @@ public final class DiveMath {
             if (distance <= reach) return new Hit(tick, banked, distance, at, target);
         }
         return null;
+    }
+
+    /** The speed one tick of the movement keys adds in the air, walking or sprinting. */
+    private static final double AIR_PUSH = 0.0196;
+    private static final double AIR_PUSH_SPRINTING = 0.02548;
+
+    /**
+     * What the movement keys add to your speed each tick in the air.
+     *
+     * @param forward forward minus back, -1 to 1
+     * @param left    left minus right, -1 to 1
+     */
+    public static Vec3 airPush(int forward, int left, float yaw, boolean sprinting) {
+        double len = Math.hypot(forward, left);
+        if (len == 0) return Vec3.ZERO;
+        double a = (sprinting ? AIR_PUSH_SPRINTING : AIR_PUSH) / len;
+        double sin = Math.sin(Math.toRadians(yaw)), cos = Math.cos(Math.toRadians(yaw));
+        return new Vec3((left * cos - forward * sin) * a, 0, (forward * cos + left * sin) * a);
     }
 
     /** One tick of a firework rocket's push on a gliding player looking along {@code look}. */

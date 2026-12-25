@@ -21,7 +21,7 @@ public final class ModuleCatalog {
         fill(ModuleGroup.CLICKS);
         put("Aim Assist", Icon.AIM);
         put("Silent Aura", Icon.AURA);
-        put("Trigger Bot", Icon.BOT);
+        put("Trigger Bot", Icon.HIT_MARKER);
         put("Auto Clicker", Icon.MOUSE);
         put("Auto Clicker (1.8)", Icon.MOUSE); // the other side's Auto Clicker: the two are never listed together
         put("Hit Select", Icon.HOURGLASS);
@@ -30,7 +30,7 @@ public final class ModuleCatalog {
         fill(ModuleGroup.KNOCKBACK);
         put("W Tap", Icon.KEY_W);
         put("Sprint Reset", Icon.RESET);
-        put("Velocity", Icon.JUMP);
+        put("Velocity", Icon.PUSHBACK);
 
         fill(ModuleGroup.CRYSTALS);
         put("Crystal Aura", Icon.CRYSTAL);
@@ -43,8 +43,8 @@ public final class ModuleCatalog {
         put("Auto Mace", Icon.MACE);
         put("Auto Stun Slam", Icon.SLAM);
         put("Shield Breaker", Icon.SHIELD_SPLIT);
-        put("Attribute Swap", Icon.SPEAR);
-        put("Spear Swap", Icon.SWAP);
+        put("Attribute Swap", Icon.SWAP);
+        put("Spear Swap", Icon.SPEAR);
         put("Wind Jump", Icon.WIND);
 
         fill(ModuleGroup.DEFENSE);
@@ -60,7 +60,7 @@ public final class ModuleCatalog {
         put("Auto Heal", Icon.HEART);
         put("Auto Pearl", Icon.PEARL);
         put("Pearl Catch", Icon.CATCH);
-        put("Auto Rod", Icon.HOOK);
+        put("Auto Rod", Icon.ROD);
 
         fill(ModuleGroup.PACKETS);
         put("Block Hit", Icon.SWORD);
@@ -74,6 +74,7 @@ public final class ModuleCatalog {
         put("Auto MLG", Icon.BUCKET);
         put("Block Clutch", Icon.BLOCK_CATCH);
         put("Anti Void", Icon.VOID);
+        put("Anti Web", Icon.WEB);
         put("Scaffold", Icon.STAIRS);
         put("Auto Sprint", Icon.BOLT);
         put("Elytra Fly", Icon.WINGS);

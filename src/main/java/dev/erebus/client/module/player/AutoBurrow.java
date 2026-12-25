@@ -232,7 +232,7 @@ public final class AutoBurrow extends Module {
     /** The block you are mining by hand, or null. */
     private BlockPos mining(LocalPlayer p) {
         if (mc.screen != null || Freecam.active() != null || p.isUsingItem() || p.isPassenger()) return null;
-        if (!mc.options.keyAttack.isDown() || !InputSim.heldPhysically(mc.options.keyAttack)) return null;
+        if (!mc.options.keyAttack.isDown() || !InputSim.attackHeldPhysically()) return null;
         if (!mc.gameMode.getPlayerMode().isSurvival()) return null;
         return mc.hitResult instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK
                 && !(mc.level.getBlockState(hit.getBlockPos()).getBlock() instanceof BedBlock)

@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import static dev.erebus.client.module.combat.StunSlamMath.Call.FIRE;
 import static dev.erebus.client.module.combat.StunSlamMath.Call.NO;
 import static dev.erebus.client.module.combat.StunSlamMath.Call.WAIT;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -81,5 +82,53 @@ class StunSlamMathTest {
         assertFalse(StunSlamMath.facing(0f, 0, -3, 90));
         assertTrue(StunSlamMath.facing(90f, -3, 0, 90)); // yaw 90 looks toward -x
         assertTrue(StunSlamMath.facing(0f, 0, 0, 90)); // straight above them: the shield's edge, which still blocks
+    }
+
+    /** One tick in reach has no room for a mace a tick later: the slam goes out in one tick instead of being lost. */
+    @Test
+    void aGapThatDoesNotFitFallsBackToAShorterOne() {
+        boolean[] ok = {true, false, false, false, false};
+        double[] fall = {9, 10, 11, 12, 13};
+        assertEquals(new StunSlamMath.Fit(StunSlamMath.Call.FIRE, 0), StunSlamMath.fit(ok, fall, 2, 0, false, 2));
+        // but never below the shortest gap asked for
+        assertEquals(StunSlamMath.Call.NO, StunSlamMath.fit(ok, fall, 2, 1, false, 2).call());
+    }
+
+    @Test
+    void aGapThatFitsIsKept() {
+        boolean[] ok = {true, true, true, false, false};
+        double[] fall = {9, 10, 11, 12, 13};
+        assertEquals(new StunSlamMath.Fit(StunSlamMath.Call.FIRE, 2), StunSlamMath.fit(ok, fall, 2, 0, false, 2));
+        assertEquals(new StunSlamMath.Fit(StunSlamMath.Call.FIRE, 0), StunSlamMath.fit(ok, fall, 0, 0, false, 2));
+    }
+
+    @Test
+    void theGapIsRolledEvenlyOverTheWholeRange() {
+        int[] seen = new int[5];
+        for (int i = 0; i < 300; i++) seen[StunSlamMath.rollGap(0, 2, i / 300.0)]++;
+        assertArrayEquals(new int[]{100, 100, 100, 0, 0}, seen);
+        assertEquals(0, StunSlamMath.rollGap(0, 0, 0.99));
+        assertEquals(4, StunSlamMath.rollGap(1, 4, 1.0));
+    }
+
+    @Test
+    void bothHitsGoInOneTickOnlyInPlainReach() {
+        double[] fall = {5, 6, 7, 8, 9};
+        boolean[] roomy = {true, true, true, true, false};
+        // the axe's pick came from a spear: the mace after it in the same tick would be a 3 block hit from too far
+        assertEquals(new StunSlamMath.Fit(StunSlamMath.Call.FIRE, 1),
+                StunSlamMath.fit(roomy, fall, 0, 0, false, 2, false));
+        assertEquals(new StunSlamMath.Fit(StunSlamMath.Call.FIRE, 0),
+                StunSlamMath.fit(roomy, fall, 0, 0, false, 2, true));
+        // a longer gap was never in question
+        assertEquals(new StunSlamMath.Fit(StunSlamMath.Call.FIRE, 2),
+                StunSlamMath.fit(roomy, fall, 2, 0, false, 2, false));
+        // one tick in reach and no more: nothing but a same-tick slam fits, and that one isn't allowed
+        boolean[] brief = {true, false, false, false, false};
+        assertEquals(StunSlamMath.Call.NO, StunSlamMath.fit(brief, fall, 1, 0, false, 2, false).call());
+        // in plain reach a tick from now: the same-tick slam waits for it
+        boolean[] soon = {false, true, false, false, false};
+        assertEquals(new StunSlamMath.Fit(StunSlamMath.Call.WAIT, 0),
+                StunSlamMath.fit(soon, fall, 0, 0, false, 2, false));
     }
 }
