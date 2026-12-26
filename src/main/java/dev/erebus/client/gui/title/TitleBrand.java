@@ -42,8 +42,11 @@ public final class TitleBrand {
     /** Seconds after which the entrance has fully settled. */
     private static final float SETTLE = 1.5f;
 
-    /** The splash texts one is picked from, as written. */
-    private static final String[] SPLASHES = {
+    /** The splash texts one is picked from, as written: 1.0.0, the first official release, has only its own. */
+    private static final String[] SPLASHES = {"official release yey"};
+    /** The usual splash texts, for {@link #SPLASHES} again after 1.0.0. */
+    @SuppressWarnings("unused")
+    private static final String[] USUAL_SPLASHES = {
             "We have like... three modules!",
             "W Claude client",
             "The enemy can't use you if you're useless",
