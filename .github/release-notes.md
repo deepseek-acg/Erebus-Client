@@ -2,7 +2,7 @@ Erebus for Minecraft **1.21.11** (Fabric).
 
 **Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11. Requires Fabric Loader 0.20+ and Java 21. Open the dashboard with Right Shift.
 
-### Next
+### New in 1.0.0
 - **Fixed: friends could still be attacked.** Every module with a Friends or Ignore names list read only its own, so a friend on Trigger Bot's list was still hit by Silent Aura and Hit Flick, aimed at by Aim Assist and blown up by Crystal Aura. A name on any of these lists now counts as a friend in every module, and Player ESP colors them too.
 - **Fixed: Crystal Aura and Anchor Aura went for teammates.** They now skip teammates, recognized under Teams on the Client page, like every other module that attacks.
 - **Fixed: Logout Spots marked NPCs.** Walking away from a server's NPC left a fake logout spot and a "logged out" message. Only players that were in the tab list count now.
