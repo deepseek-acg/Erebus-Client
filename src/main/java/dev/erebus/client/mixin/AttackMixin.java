@@ -18,7 +18,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * (which notes the charge and crit, and may apply a held knockback), {@link WTap}, the 1.8 modules, Hit Select, Crystal Aura and
  * {@link AnchorAura} before the game sends its attack packet, and to Crystal Aura, Auto Stun Slam, Auto Pot, Block
  * Hit, Hit Flick, Backtrack and KnockbackDelay on the way out; KnockbackDelay ends a hold last of all. A spear stab
- * sends its own packet through {@code piercingAttack} without calling {@code attack}, so a second hook covers it.
+ * sends its own packet through {@code piercingAttack} without calling {@code attack}, so FakeLag and the listeners
+ * that a stab matters to have hooks of their own there. The others are left out on purpose: W Tap (a stab knocks back
+ * just as far without a sprint), Hit Select (a stab is no full hit that would waste the next one), the 1.8 modules (no
+ * spears there), Crystal Aura (it stands down for a spear), and Backtrack and KnockbackDelay (built around a plain
+ * attack's packet, charge and crit).
  * Backtrack runs first: when a held hit is no longer safe for the server's hit check, it releases the hold and this
  * cancels the attack before anything is sent, and {@link LocalPlayerSwingMixin} drops the arm swing that follows, so
  * none of the other callbacks run and no swing packet goes out alone. The way out is reached only once
@@ -55,6 +59,23 @@ public abstract class AttackMixin {
                 ? hit.getEntity() : null;
         dev.erebus.client.module.combat.FakeLag.beforeAttack(
                 net.minecraft.client.Minecraft.getInstance().player, target);
+    }
+
+    @Inject(method = "piercingAttack", at = @At("TAIL"))
+    private void erebus$pierced(PiercingWeapon weapon, CallbackInfo ci) {
+        Player player = net.minecraft.client.Minecraft.getInstance().player;
+        if (player == null) return;
+        Entity target = dev.erebus.client.module.combat.SpearHits.target(player);
+        if (target == null) return; // a stab at nothing, or a Lunge: no hit
+        AnchorAura.playerAttacked(player, target);
+        dev.erebus.client.module.player.AutoTool.attacked(player);
+        dev.erebus.client.module.combat.AutoPot.attacked(player, target);
+        dev.erebus.client.module.combat.trap.FightLog.attacked(player, target);
+        dev.erebus.client.module.combat.BlockHit.attackedSent(player, target);
+        dev.erebus.client.module.combat.HitFlick.attacked(player, target);
+        dev.erebus.client.module.combat.SilentAura.attacked(player, target);
+        dev.erebus.client.module.combat.cpvptweaks.CPvPTweaks.attacked(player, target);
+        dev.erebus.client.macro.Macros.attacked(target);
     }
 
     @Inject(method = "attack", at = @At("TAIL"))

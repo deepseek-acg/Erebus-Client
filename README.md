@@ -3643,8 +3643,8 @@ tool and tier, Efficiency, and whether the block needs the right tool.
 
 A switch starts the block over, so it stays on what you hold when that would finish sooner, and never switches for blocks
 that break at once. Pick a slot yourself while mining and it keeps your pick until you let go. For a second after you hit
-someone it leaves your weapon in hand, so a click that slips onto a block doesn't cost you your sword. It waits while
-another module uses your hands and does nothing in creative.
+someone (a spear stab counts too) it leaves your weapon in hand, so a click that slips onto a block doesn't cost you
+your sword. It waits while another module uses your hands and does nothing in creative.
 
 ## Auto Burrow
 
@@ -4001,11 +4001,12 @@ Blocks around your attacks with real use-key input; it never clicks attack, swap
 packet.
 
 - **Mode.** **Manual** rolls a chance for each of your clicks, each Auto Clicker click made with the crosshair on
-  someone (not its swings at the air), and each Silent Aura CPS click. **Auto** pulses blocking while you hold attack on
-  a valid target on the 1.8 side, and on 1.21 follows a real hit or module click with a shield after the hit.
-  **Predict** watches nearby players in reach who are facing you with an attack almost ready and raises the block ahead
-  of the expected hit. **Lag** does the Manual/entry block and then holds outgoing action and use packets for **Delay**
-  (default 50 ms, 0–500) so the server keeps the block up after it is released while movement keeps flowing.
+  someone (not its swings at the air), each Trigger Bot hit (not its misses) and each Silent Aura CPS click. **Auto**
+  pulses blocking while you hold attack on a valid target on the 1.8 side, and on 1.21 follows a real hit or module
+  click with a shield after the hit. **Predict** watches nearby players in reach who are facing you with an attack
+  almost ready and raises the block ahead of the expected hit. **Lag** does the Manual/entry block and then holds
+  outgoing action and use packets for **Delay** (default 50 ms, 0–500) so the server keeps the block up after it is
+  released while movement keeps flowing.
 - **Chance** (default 70%) applies to Manual and Lag clicks. **Require mouse down** (on by default) limits them to
   while you physically hold the use key; on 1.21 it cannot apply to the post-hit shield because a held shield makes
   the game drop the attack click, so the shield still goes up after the hit.

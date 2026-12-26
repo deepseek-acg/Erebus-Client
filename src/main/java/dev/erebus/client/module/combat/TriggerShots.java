@@ -5,6 +5,7 @@ import dev.erebus.client.input.Jitter;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.NumberSetting;
 import dev.erebus.client.setting.RangeSetting;
+import dev.erebus.client.util.Life;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -89,6 +90,8 @@ final class TriggerShots {
     /** The last target and the tick it was lost, so a moment off them doesn't re-roll the reaction. */
     private LivingEntity lostTarget;
     private int lostTick;
+    /** Notices a respawn: the old {@link #lostTick} and rolled click are not this life's. */
+    private final Life life = new Life();
     private Shot shot = Shot.HIT;
     /** When the rolled click is due, and when a miss that never got its moment is given up. */
     private long dueAt;
@@ -127,6 +130,7 @@ final class TriggerShots {
      * still running, when no click may go out.
      */
     boolean cooling() {
+        if (life.renewed(mc.player)) forget();
         if (mc.player.onGround()) resetCritWait(); // only landing starts a new hold over
         if (gapTicks <= 0) return false;
         gapTicks--;
@@ -135,6 +139,7 @@ final class TriggerShots {
 
     /** The target is gone (nobody to click at): remembered for a moment, so coming back to them is the same fight. */
     void lose() {
+        if (life.renewed(mc.player)) forget();
         if (target != null) {
             lostTarget = target;
             lostTick = mc.player.tickCount;
@@ -154,6 +159,7 @@ final class TriggerShots {
      * flicker delayed every hit after it.
      */
     void engage(LivingEntity aim, boolean entered, long now) {
+        if (life.renewed(mc.player)) forget();
         if (aim == target) return;
         boolean back = aim == lostTarget && mc.player.tickCount - lostTick <= REACQUIRE_TICKS;
         target = aim;
