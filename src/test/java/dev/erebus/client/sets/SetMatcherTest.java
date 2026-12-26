@@ -10,6 +10,7 @@ import java.util.Set;
 import static dev.erebus.client.sets.Material.*;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SetMatcherTest {
     private static List<ModuleSet> defaults() {
@@ -44,6 +45,12 @@ class SetMatcherTest {
         assertEquals("Mace", pick(EnumSet.of(MACE, WIND_CHARGE, SWORD)));
         // Pot with no buff potions
         assertEquals("Pot", pick(EnumSet.of(SWORD, HEAL_SPLASH)));
+    }
+
+    @Test
+    void shieldNukerBelongsToMace() {
+        assertTrue(SetPresets.byId("mace").modules().contains("Shield Nuker"));
+        assertEquals(EnumSet.of(MACE), SetPresets.needs(List.of("Shield Nuker")));
     }
 
     @Test

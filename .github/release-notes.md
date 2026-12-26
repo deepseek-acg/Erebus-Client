@@ -2,6 +2,14 @@ Erebus for Minecraft **1.21.11** (Fabric).
 
 **Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11. Requires Fabric Loader 0.20+ and Java 21. Open the dashboard with Right Shift.
 
+### New in 1.0.1
+- **Everything starts off.** A fresh install has no modules and no HUD elements on, and every on/off setting is off too, in the modules, the HUD, the Client page and the theme. Modes with an Off, None or Never choice start on that. Turn on what you want: a module that needs to know what to act on does nothing until you pick it in its settings, and the README marks the recommended switches with (on). Switches hidden by Advanced mode keep working as before while it is off. Your existing setup stays as it is.
+- **Shield Nuker leaves short falls to the other modules.** With **Min fall** raised, a shorter fall onto a shield got no hit at all: it never clicked, but Auto Mace and Auto Stun Slam still left the fall to it. They now take it.
+- **Shield Nuker forgets your slot when you leave a world.** Leaving mid-fall with the mace out could switch your slot once when you landed in the next world.
+- **Shield Nuker is part of the Mace module set.** The default Mace set turns it on, and a set you make with it now expects a mace. A Mace set you already have stays as it is.
+- **Fixed: spear stabs didn't count as hits.** Macros set to run when you hit something, Auto Tool, Auto Pot, Auto Regear, Auto Web, Auto Lava and Anti Fire all missed them. A stab that lands now counts like any other hit; one at nothing or at someone too close for the spear doesn't.
+- **Fixed: modules held on to timers from before you died.** After a respawn or a dimension change, Block Clutch could keep guarding edges (with Bridge guard on After catches), Scaffold could refuse the spot it placed at last, Auto Mace could hold back a good smash, Auto Shield could miss a lunge, and Trigger Bot and Silent Aura could skip their reaction on the first click.
+
 ### New in 1.0.0
 - **Fixed: friends could still be attacked.** Every module with a Friends or Ignore names list read only its own, so a friend on Trigger Bot's list was still hit by Silent Aura and Hit Flick, aimed at by Aim Assist and blown up by Crystal Aura. A name on any of these lists now counts as a friend in every module, and Player ESP colors them too.
 - **Fixed: Crystal Aura and Anchor Aura went for teammates.** They now skip teammates, recognized under Teams on the Client page, like every other module that attacks.

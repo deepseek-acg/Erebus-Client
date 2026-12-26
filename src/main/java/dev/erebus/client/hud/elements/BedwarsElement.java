@@ -34,7 +34,7 @@ public final class BedwarsElement extends HudElement {
 
     public BedwarsElement() {
         super("bedwars", "Bedwars", "Every team's bed, players left and nearest player, live. Needs Bedwars Intel on, "
-                + "and only shows in a match.", true, HAnchor.LEFT, VAnchor.TOP, 4, 96);
+                + "and only shows in a match.", HAnchor.LEFT, VAnchor.TOP, 4, 96);
     }
 
     @Override

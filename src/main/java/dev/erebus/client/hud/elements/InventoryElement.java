@@ -31,7 +31,7 @@ public final class InventoryElement extends HudElement {
     private ItemStack[] sampleStacks;
 
     public InventoryElement() {
-        super("inventory", "Inventory", "Your storage slots and hotbar, with item counts, durability and the held slot marked.", false, HAnchor.RIGHT, VAnchor.BOTTOM, 4, 100);
+        super("inventory", "Inventory", "Your storage slots and hotbar, with item counts, durability and the held slot marked.", HAnchor.RIGHT, VAnchor.BOTTOM, 4, 100);
     }
 
     private int rows() {

@@ -26,7 +26,6 @@ public abstract class Module {
     public final KeybindSetting keybind = new KeybindSetting("Keybind", "Key that turns this module on and off.", KeybindSetting.NONE);
 
     private final List<Setting<?>> settings = new ArrayList<>();
-    private final boolean defaultEnabled;
     private boolean enabled;
     /** Whether legacy mode's 1.8 side switched it off, so the config keeps it as the player left it. */
     private boolean suspended;
@@ -64,14 +63,9 @@ public abstract class Module {
     }
 
     protected Module(String name, String description, Category category) {
-        this(name, description, category, false);
-    }
-
-    protected Module(String name, String description, Category category, boolean defaultEnabled) {
         this.name = name;
         this.description = description;
         this.category = category;
-        this.defaultEnabled = defaultEnabled;
     }
 
     private dev.erebus.client.setting.BoolSetting visualsSetting;
@@ -139,10 +133,6 @@ public abstract class Module {
         return Collections.unmodifiableList(settings);
     }
 
-    public boolean defaultEnabled() {
-        return defaultEnabled;
-    }
-
     public boolean isEnabled() {
         return enabled;
     }
@@ -195,7 +185,7 @@ public abstract class Module {
     }
 
     /**
-     * Applies an on/off state from a saved config (or a default): a combat module the open side rules out is kept for
+     * Applies an on/off state from a saved config: a combat module the open side rules out is kept for
      * when its own side is back instead of being turned on against a server that has nothing for it.
      */
     public void loadEnabled(boolean on) {

@@ -17,6 +17,7 @@ import dev.erebus.client.module.render.Freecam;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.NumberSetting;
 import dev.erebus.client.setting.RangeSetting;
+import dev.erebus.client.util.Life;
 import net.minecraft.core.Holder;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.Registries;
@@ -195,6 +196,8 @@ public final class AutoMace extends Module implements Debuggable {
     private LivingEntity lastHitOn;
     private double lastHitDamage;
     private int lastHitTick;
+    /** Notices a respawn: {@link #lastHitTick} is a tick of the old player. */
+    private final Life life = new Life();
     /** Their health just before that swing: a drop is the server's own word that the hit landed. */
     private double swungHealth;
     /** Their hurt flash just before that swing, so a flash already running is not mistaken for this hit. */
@@ -597,6 +600,7 @@ public final class AutoMace extends Module implements Debuggable {
             InputLock.release(this);
             return;
         }
+        if (life.renewed(mc.player)) lastHitOn = null;
         updateServerFall();
         stageTicks++;
         wearElytra();

@@ -25,7 +25,7 @@ public final class WorldInfoElement extends TextHudElement {
     private final BoolSetting chunk = add(new BoolSetting("Chunk", "Chunk coordinates, your position inside it and the region file.", true));
 
     public WorldInfoElement() {
-        super("worldinfo", "World info", "Day and time, moon phase, biome, light level, spawn conditions and chunk info.", false, HAnchor.LEFT, VAnchor.TOP, 4, 40, true);
+        super("worldinfo", "World info", "Day and time, moon phase, biome, light level, spawn conditions and chunk info.", HAnchor.LEFT, VAnchor.TOP, 4, 40, true);
     }
 
     @Override

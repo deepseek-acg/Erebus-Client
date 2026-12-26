@@ -21,6 +21,7 @@ import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.ModeSetting;
 import dev.erebus.client.setting.NumberSetting;
 import dev.erebus.client.setting.RangeSetting;
+import dev.erebus.client.util.Life;
 import it.unimi.dsi.fastutil.longs.Long2ByteOpenHashMap;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.player.LocalPlayer;
@@ -243,6 +244,8 @@ public final class BlockClutch extends Module {
     private int spares;
     /** The player's tick count the bridge guard stays on until, after a catch: -1 when it isn't timed. */
     private int guardUntil = -1;
+    /** Notices a respawn, which ends the guard after a catch: its tick is the old player's. */
+    private final Life life = new Life();
     /** Whether the bridge guard is holding crouch down now. */
     private boolean guarding;
     /** Set by a knock (a hit's motion, an explosion), until you are down somewhere you stay. */
@@ -526,6 +529,7 @@ public final class BlockClutch extends Module {
             }
             return;
         }
+        if (life.renewed(p)) guardUntil = -1;
         if (InputSim.heldPhysically(mc.options.keyUp) || InputSim.heldPhysically(mc.options.keyDown)
                 || InputSim.heldPhysically(mc.options.keyLeft) || InputSim.heldPhysically(mc.options.keyRight)) {
             keysAt = p.tickCount;

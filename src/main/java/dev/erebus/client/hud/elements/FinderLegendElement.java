@@ -23,7 +23,7 @@ public final class FinderLegendElement extends HudElement {
     private static final int LINE = 11;
 
     public FinderLegendElement() {
-        super("legend", "Finder legend", "Color key for Storage ESP and Player Blocks, with current counts.", true,
+        super("legend", "Finder legend", "Color key for Storage ESP and Player Blocks, with current counts.",
                 HAnchor.RIGHT, VAnchor.CENTER, 4, 0);
     }
 

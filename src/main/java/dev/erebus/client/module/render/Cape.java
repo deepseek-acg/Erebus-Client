@@ -49,7 +49,7 @@ public final class Cape extends Module {
     private long paintedFor = Long.MIN_VALUE;
 
     public Cape() {
-        super("Cape", "Gives you an Erebus cape in your theme's colors. Only you see it.", Category.RENDER, true);
+        super("Cape", "Gives you an Erebus cape in your theme's colors. Only you see it.", Category.RENDER);
         overOwn = add(new BoolSetting("Over your own cape", "Show it in place of a Minecraft cape you already have.",
                 true));
         instance = this;

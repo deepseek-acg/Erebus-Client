@@ -8,14 +8,24 @@ import java.util.List;
 public final class ModeSetting extends Setting<String> {
     private final List<String> modes;
 
-    public ModeSetting(String name, String description, String defaultValue, String... modes) {
-        super(name, description, defaultValue);
+    /**
+     * @param working the mode the module is built around. It is also the default, unless one of {@code modes} turns the
+     *                thing off ({@link #meansOff}): then that one is, as every switch starts off.
+     */
+    public ModeSetting(String name, String description, String working, String... modes) {
+        super(name, description, List.of(modes).stream().filter(ModeSetting::meansOff).findFirst().orElse(working),
+                working);
         this.modes = List.of(modes);
     }
 
+    /** Whether this mode is the one that switches a setting off. */
+    public static boolean meansOff(String mode) {
+        return mode.equals("Off") || mode.equals("None") || mode.equals("Never");
+    }
+
     /** Mode setting without a description. */
-    public static ModeSetting of(String name, String defaultValue, String... modes) {
-        return new ModeSetting(name, "", defaultValue, modes);
+    public static ModeSetting of(String name, String working, String... modes) {
+        return new ModeSetting(name, "", working, modes);
     }
 
     /** The modes on offer. */

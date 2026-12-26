@@ -8,6 +8,7 @@ import dev.erebus.client.module.Module;
 import dev.erebus.client.module.render.Freecam;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.NumberSetting;
+import dev.erebus.client.util.Life;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -49,6 +50,8 @@ public final class AutoBridge extends Module {
     private boolean sneakSent;
     private BlockPos lastCell;
     private int lastClickAt = -100;
+    /** Notices a respawn: {@link #lastClickAt} is a tick of the old player. */
+    private final Life life = new Life();
     private String why;
 
     public AutoBridge() {
@@ -110,6 +113,7 @@ public final class AutoBridge extends Module {
             crouched = false;
             return;
         }
+        if (life.renewed(p)) lastCell = null;
         if (!engaged(p)) {
             stop();
             why = null;

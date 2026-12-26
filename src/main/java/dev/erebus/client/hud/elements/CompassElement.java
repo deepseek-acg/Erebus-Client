@@ -29,7 +29,7 @@ public final class CompassElement extends HudElement {
     private final BoolSetting background = add(new BoolSetting("Background", true));
 
     public CompassElement() {
-        super("compass", "Compass", "A heading tape that scrolls as you turn, with directions, degrees, waypoints and finds.", false, HAnchor.CENTER, VAnchor.TOP, 0, 4);
+        super("compass", "Compass", "A heading tape that scrolls as you turn, with directions, degrees, waypoints and finds.", HAnchor.CENTER, VAnchor.TOP, 0, 4);
     }
 
     @Override

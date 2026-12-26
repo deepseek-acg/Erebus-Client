@@ -202,7 +202,7 @@ public final class TriggerBot extends Module {
         shots.countHold(aimedAt(aim) || aimOff <= 0);
         if (!shots.due(now)) return;
         if (shots.fire(aim, look, aimOff)) {
-            click();
+            click(aim);
             return;
         }
         shots.notFired(now);
@@ -233,7 +233,9 @@ public final class TriggerBot extends Module {
         return false;
     }
 
-    private void click() {
+    private void click(LivingEntity aim) {
+        // as Auto Clicker does: Block Hit hears of a click that can hit someone, not of a miss beside them
+        if (aimedAt(aim)) BlockHit.beforeAttackClick();
         if (!InputSim.click(mc.options.keyAttack)) {
             why = "bind attack";
             return;

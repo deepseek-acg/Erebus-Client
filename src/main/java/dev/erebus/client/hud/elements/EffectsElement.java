@@ -35,7 +35,7 @@ public final class EffectsElement extends HudElement {
     }
 
     public EffectsElement() {
-        super("effects", "Effects", "Active potion effects with their level, time left and a draining bar.", false,
+        super("effects", "Effects", "Active potion effects with their level, time left and a draining bar.",
                 HAnchor.RIGHT, VAnchor.CENTER, 4, 0);
     }
 

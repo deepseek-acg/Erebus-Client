@@ -55,7 +55,7 @@ public final class ModuleListElement extends HudElement {
 
     public ModuleListElement() {
         super("modules", "Module list", "Enabled modules, longest name on top. Lines slide in and out as "
-                + "modules toggle.", true, HAnchor.RIGHT, VAnchor.TOP, 2, 2);
+                + "modules toggle.", HAnchor.RIGHT, VAnchor.TOP, 2, 2);
         dynamic.visibleWhen(() -> sort.is("Width") && suffixes.get());
     }
 

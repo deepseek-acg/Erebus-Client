@@ -38,7 +38,7 @@ public final class InputsElement extends HudElement {
     private boolean sample;
 
     public InputsElement() {
-        super("inputs", "Inputs", "W, A, S and D keycaps that light up, plus the mouse buttons and clicks per second.", false, HAnchor.LEFT, VAnchor.BOTTOM, 4, 100);
+        super("inputs", "Inputs", "W, A, S and D keycaps that light up, plus the mouse buttons and clicks per second.", HAnchor.LEFT, VAnchor.BOTTOM, 4, 100);
     }
 
     private int naturalW() {

@@ -22,7 +22,7 @@ class HudElementGuardTest {
         int measured;
 
         ThrowingMeasure() {
-            super("guard-test-measure", "Throwing measure", "test element", true, HAnchor.LEFT, VAnchor.TOP, 0, 0);
+            super("guard-test-measure", "Throwing measure", "test element", HAnchor.LEFT, VAnchor.TOP, 0, 0);
         }
 
         @Override
@@ -41,7 +41,7 @@ class HudElementGuardTest {
         int drawn;
 
         ThrowingDraw() {
-            super("guard-test-draw", "Throwing draw", "test element", true, HAnchor.LEFT, VAnchor.TOP, 0, 0);
+            super("guard-test-draw", "Throwing draw", "test element", HAnchor.LEFT, VAnchor.TOP, 0, 0);
         }
 
         @Override
@@ -60,7 +60,7 @@ class HudElementGuardTest {
     /** An element that works, to show the guard leaves healthy elements alone. */
     private static final class Quiet extends HudElement {
         Quiet() {
-            super("guard-test-quiet", "Quiet", "test element", true, HAnchor.LEFT, VAnchor.TOP, 3, 4);
+            super("guard-test-quiet", "Quiet", "test element", HAnchor.LEFT, VAnchor.TOP, 3, 4);
         }
 
         @Override

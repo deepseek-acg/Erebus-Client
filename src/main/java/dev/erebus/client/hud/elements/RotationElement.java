@@ -28,7 +28,7 @@ public final class RotationElement extends HudElement {
     private final BoolSetting background = add(new BoolSetting("Background", true));
 
     public RotationElement() {
-        super("rotation", "Rotation", "Exact yaw and pitch with a dial, plus your offset from the nearest axis or diagonal.", false, HAnchor.LEFT, VAnchor.CENTER, 4, 0);
+        super("rotation", "Rotation", "Exact yaw and pitch with a dial, plus your offset from the nearest axis or diagonal.", HAnchor.LEFT, VAnchor.CENTER, 4, 0);
     }
 
     @Override

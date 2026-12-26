@@ -15,9 +15,9 @@ public abstract class TextHudElement extends HudElement {
     protected final BoolSetting background;
     private final List<Line> lines = new ArrayList<>();
 
-    protected TextHudElement(String id, String name, String description, boolean enabled,
+    protected TextHudElement(String id, String name, String description,
                              HAnchor h, VAnchor v, int offX, int offY, boolean backgroundDefault) {
-        super(id, name, description, enabled, h, v, offX, offY);
+        super(id, name, description, h, v, offX, offY);
         background = add(new BoolSetting("Background", "Draw a translucent box behind the text.", backgroundDefault));
     }
 

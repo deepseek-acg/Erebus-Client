@@ -14,6 +14,7 @@ import dev.erebus.client.module.render.Freecam;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.NumberSetting;
 import dev.erebus.client.setting.RangeSetting;
+import dev.erebus.client.util.Life;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
@@ -149,6 +150,8 @@ public final class AutoShield extends Module {
     private int releaseWait;
     /** The tick its use key was last pressed (-1: not yet). */
     private int pressedAt = -1;
+    /** Notices a respawn: the jabs and raise timers above are ticks of the old player. */
+    private final Life life = new Life();
     /** Ticks left before a shield that wouldn't go up is tried again (see hold): nothing changes in between. */
     private int giveUpLeft;
     /** Ticks the current gap in the forecast has been bridged (see onPreTick). */
@@ -249,6 +252,10 @@ public final class AutoShield extends Module {
             jabbedAt.clear();
             reset();
             return;
+        }
+        if (life.renewed(mc.player)) {
+            jabbedAt.clear();
+            waitingSince = pressedAt = -1;
         }
         giveClicksBack();
         trackFalls();

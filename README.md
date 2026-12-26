@@ -32,6 +32,9 @@ To start a development client:
 
 ## Using it
 
+New to Erebus? Start with the [guide](GUIDE.md): what to turn on first, and which modules to pick for what you play. This
+file is the full reference.
+
 | Action | Default |
 | --- | --- |
 | Open or close the dashboard | Right Shift (rebind in the dashboard's Client page or in Controls) |
@@ -105,13 +108,29 @@ A panel for each category over the whole screen, plus one for your favorites and
 - **Share settings** gives your settings to someone else, or takes theirs (below).
 - **Terminal** is a command line for checking and debugging the client (below).
 
+### Everything starts off
+
+A fresh install has nothing on: no modules, no HUD elements, and every on/off setting is off, in the modules, the HUD,
+the Client page and the theme (its effects, font and backdrop too). Settings with an Off, None or Never choice start on
+that one. You turn on what you want, so a module that has to be told what to act on (which blocks to show, which items
+to save you with, which targets to skip) does little or nothing until you pick something in its settings.
+
+- An **(on)** next to a setting below isn't how it starts. It is the setting the module was built and tested with, so
+  it is the one to start from. Anything marked as recommended is the same.
+- Numbers, ranges, colors and the other modes start on their tested values, so there is nothing to fill in.
+- **Friends** are always skipped. **Ignore teammates**, **Anti suicide**, **Weapon only** and the like are switches, so
+  they start off as well.
+- Messages show in the **Notifications** HUD element. While it is off they are only on the **Messages** page.
+- A setup from an older version stays as it is. The terminal's `reset` puts a module's switches back to off.
+
 ### Advanced mode
 
 **Advanced mode** (Client page, under Interface, off by default) decides how much of each module you see. Off, the
 minor settings are hidden: fine-tuning like random spreads, camera easing and overshoot, inventory pauses, swap-back
 delays, thresholds, line widths and logging. About 340 of them, so most modules show the handful that decide what they
-do. While it is off, those settings use their defaults, which are the tested, safe values. What you set in them is kept
-and is back in use when you turn Advanced mode on, and configs from before it load unchanged.
+do. While it is off, those settings use their tested, safe values, switches included: a hidden switch the module needs
+works as on, so nothing is held up by a setting you can't see. What you set in them is kept and is in use when you turn
+Advanced mode on, where their switches start off like all others. Configs from before it load unchanged.
 
 - The terminal still lists every setting and marks the hidden ones `(hidden now)`. A value you set there for a hidden
   setting is saved and takes effect when Advanced mode is on.
@@ -217,11 +236,12 @@ color)`).
 
 ### Friends
 
-Several modules have a **Friends** or **Ignore names** list on their page: Trigger Bot, Auto Clicker, Aim Assist, Silent
-Aura, Hit Flick, Backtrack, Crystal Aura, Anchor Aura, Crystal Guard, Anti D-Tap and Player ESP. A name on any of them
-is a friend in every module: no module attacks, aims at, crystals or backtracks them, the defensive modules don't count
-them as a threat, and Player ESP shows them in its friend color. Before, each module read only its own list, so a friend
-on Trigger Bot's list was still hit by Silent Aura and blown up by Crystal Aura.
+Several modules have a **Friends** or **Ignore names** list on their page: Trigger Bot, Auto Clicker, Aim Assist,
+Silent Aura, Hit Flick, Backtrack, Crystal Aura, Anchor Aura, Crystal Guard, Anti D-Tap and Player ESP. A name on any
+of them is a friend in every module: no module attacks, aims at, crystals or backtracks them, Crystal Guard and Anti
+D-Tap don't count them as a threat, and Player ESP shows them in its friend color. Auto Shield still blocks a friend's
+mace dive: the list is about your hits, and theirs would smash you all the same. Before, each module read only its own
+list, so a friend on Trigger Bot's list was still hit by Silent Aura and blown up by Crystal Aura.
 
 ### World tags
 
@@ -258,7 +278,7 @@ back to its default place and size; the HUD page's **Reset position** only moves
 Each element is stored relative to the nearest screen edge, so layouts keep their place when the
 window size or GUI scale changes.
 
-With **Keep HUD elements apart** (Client page, on by default), an element that would cover another
+With **Keep HUD elements apart** (Client page), an element that would cover another
 one, or the hotbar, hearts, food and armor bars, the potion icons or the chat box, slides out of the
 way: away from its screen edge first, then sideways, and back when there's room again. On a small
 screen with everything turned on it goes where it covers the least. Notifications are drawn on top
@@ -291,7 +311,7 @@ the others), and:
 | Inventory | Your 27 storage slots as a 9×3 grid and the hotbar as a row under it, items left where they are in your inventory, counts in the corner, a wear bar under what's damaged, and the slot you're holding outlined. |
 | Inputs | W, A, S and D as keycaps that light up while you hold them, and the left and right mouse buttons with your clicks per second. It reads the keyboard and mouse themselves, so a key a module presses never shows up as one of yours. |
 
-The new elements start off (Bedwars starts on, but stays out of sight until you are in a match); turn them on from the HUD page, or with a layout preset (PvP adds Target,
+Every element starts off; turn them on from the HUD page, or all at once with a layout preset (PvP has Target,
 Effects, Hunger, Inventory and Inputs; Travel adds Compass, Rotation and Speed graph; Base adds
 Compass and World info).
 
@@ -317,7 +337,7 @@ set: turning them on is using them.
   | Pot | Auto Pot and the melee five |
   | Neth Pot | Auto Pot, Auto Totem and the melee five |
   | SMP | Shield Breaker, Auto Shield, Auto Totem, Auto Pot and the melee five |
-  | Mace | Auto Mace, Auto Stun Slam, Shield Breaker, Auto Shield, Wind Jump, Auto Totem, Aim Assist, Hit Select, Velocity |
+  | Mace | Auto Mace, Auto Stun Slam, Shield Nuker, Shield Breaker, Auto Shield, Wind Jump, Auto Totem, Aim Assist, Hit Select, Velocity |
   | 1.8 | Auto Clicker, Sprint Reset, Auto Block, Velocity, Auto Rod, Auto Heal, Aim Assist (for the 1.8 side; no kit picks it by itself) |
 - **Your own sets.** **New set from modules on** starts one with the modules on right now (and the kit items those
   modules use); **New empty set** starts blank. Name a set in its **Name** field (up to 32 characters, each name
@@ -585,7 +605,7 @@ navigator integration and editable block lists were not ported.
 
 ### Timing jitter
 
-**Timing jitter** (Client page, under Timing, on by default) slightly randomizes every timing the modules and macros
+**Timing jitter** (Client page, under Timing, recommended) slightly randomizes every timing the modules and macros
 use, below the game's 50 ms tick, with Gaussian noise. **Jitter spread** (1 to 20 ms, default 10) is the noise's
 standard deviation. The noise is cut off at 2.5 standard deviations, so a time never moves by more than one tick.
 
@@ -706,7 +726,7 @@ went off. Every part of it can be tuned:
 | Render | Outline the anchor and shield spots while it runs, with their colors. |
 
 Safe Anchor adds using an anchor you're looking at, and two ways to use a held key:
-- **Spam while held** (on by default): keep the key down and it places and blows up anchors where you
+- **Spam while held** (on): keep the key down and it places and blows up anchors where you
   look, back to back, with **Repeat delay** between them, until you let go. None of them gets a shield,
   the first one included, and **Anti suicide is ignored**, so the blasts can kill you. Safe Anchor itself
   never moves your camera then: each click goes out as soon as your own crosshair is on the spot
@@ -801,7 +821,7 @@ slight sway and a per-frame tremor. A crystal on the spot is never walked away f
 to be given up while one of ours stands there (or a place or break is still on its way), that crystal
 is broken first.
 
-**Hit-crystalling (After a hit, the default).** For a moment after you hit someone with a weapon
+**Hit-crystalling (After a hit).** For a moment after you hit someone with a weapon
 (**Hit window**, 15 ticks) it works on that opponent only. Only a hit that reaches them counts: one their
 raised shield takes whole, or one that lands in their hurt time (a weak tap right after a blast, say), leaves
 them standing where they were with no knockback, so it starts nothing. An axe on a shield still counts, since it
@@ -957,7 +977,7 @@ server, and rating it again would count a second place and its ping answer and c
 before the crystal appears.
 
 **Crystal optimizer, and ghosts.** **Crystal optimizer** (called Remove on hit before, and works like crystal
-optimizer mods) is on by default. With it on, a crystal you hit is taken out of
+optimizer mods) is recommended. With it on, a crystal you hit is taken out of
 your own world as soon as the attack packet is sent, so the next crystal is placed in that same tick
 instead of a round trip later. The game handles a tick's attack click before its use click, both on
 the crosshair it picked at the start of the tick, so once the crystal is out the crosshair is picked
@@ -989,7 +1009,7 @@ Nothing is put back during a lag spike, when the answers are only late.
 **Line up ticks.** The server handles your place click at the start of its next tick, and your game sees
 the crystal at the start of its own next tick. How the two clocks stand to each other is random for each
 join and then stays, so with next to no ping some joins had every answer arrive just after your tick: each
-was seen a tick late, and the 20 crystals a second fell to about 16 or less. With **Line up ticks** on (default),
+was seen a tick late, and the 20 crystals a second fell to about 16 or less. With **Line up ticks** on,
 the aura times its own crystals' answers, and when many come late it lets your game's tick start up to 47 ms
 later, spread over about a quarter of a second. Whether that helps also depends on how long the server's own
 tick takes, so after a shift it keeps checking, each time over at least ten seconds and at least 40 answers: if
@@ -1059,7 +1079,7 @@ your own mouse movement (not **Turn speed**), so the two always meet and your vi
 mouse counts a flick on your screen, so flicking away from the spot still makes it let go. Your own clicks still go
 where your player faces, and the server sees every turn as usual: only your screen doesn't show it.
 
-**Settings** (defaults in brackets):
+**Settings** (recommended values in brackets; the switches and **Place obsidian** start off, see above):
 
 | Group | Settings |
 | --- | --- |
@@ -1393,7 +1413,7 @@ It never holds the camera, and it steps aside while another module is turning it
   and flight time, your ping and the tick the shot actually leaves. It holds its aim rather than flicking
   between two guesses, and learns nothing from knockback or teleports. It's still only mouse movement through
   the same pull: no packets. **Habit trust** (70% by default) sets how much learned habits outweigh a neutral
-  guess, and **Show predicted paths** (on by default) draws them. Measured on a Paper test server with Grim
+  guess, and **Show predicted paths** (on) draws them. Measured on a Paper test server with Grim
   2.3.75 and NoCheatPlus at about 190 ms ping (a bot walking a pattern, shot at 15 and 25 blocks with a
   1.1 s draw; no alerts):
 
@@ -1524,7 +1544,7 @@ Spigot and Paper let a server replace each structure type's salt (`seed-village`
 `seed-igloo`, `seed-jungle`, `seed-swamp`, `seed-outpost`... in `spigot.yml`, plus Paper's
 `seed-buriedtreasure` and `seed-mineshaft`), a common way to protect a seed. Then where each type's
 structures land only says something about *seed + that type's salt*, so types don't agree with each
-other and nothing fits the game's own settings. With **Custom structure salts** on (the default), the
+other and nothing fits the game's own settings. With **Custom structure salts** on (recommended), the
 cracker then tries again with each type on its own unknown salt (`seed/SaltSolver`):
 
 - **Anchors.** Those settings never touch the End pillars, how a structure's first piece came out
@@ -1788,7 +1808,7 @@ with the server.
 Gives you an Erebus cape in the colors of the theme you picked: the Erebus logo, the slanted E with its ember and the
 EREBUS wordmark as the client draws them, on the theme's background inside a line of its accent, and a gradient between
 the theme's two accent colors on your elytra. It changes as soon as you change the theme, and the legacy side
-uses its own theme. It is on by default.
+uses its own theme.
 
 - **Over your own cape** (on) shows it in place of a Minecraft cape you have. Off, your own cape stays.
 - **Only you see it.** Your game draws it into its own picture of your skin, and nothing is sent. Other players, Erebus
@@ -1800,7 +1820,7 @@ uses its own theme. It is on by default.
 Purely cosmetic extras drawn on top of what each module already shows. They never change what a
 module does, what it sends or when. Turn them all off with **Better visuals** on the dashboard's
 Client page, or one module at a time with its own **Better visuals** setting (in its Visuals
-group). Both are on by default.
+group). Both are recommended.
 
 | Module | What it adds |
 | --- | --- |
@@ -2266,7 +2286,7 @@ Clicks attack for you while your crosshair is on an opponent inside a distance r
   narrow band, turn Auto Clicker off: it clicks at air outside Trigger Bot's target and resets the weapon's charge
   before the opponent enters the band.
 - **With Auto Clicker.** Auto Clicker's clicks pause while Trigger Bot has a target (its **Pause for Trigger Bot**,
-  on by default), so a spam click never cuts a charged hit short. Outside a target it keeps clicking at air, which
+  recommended), so a spam click never cuts a charged hit short. Outside a target it keeps clicking at air, which
   can reset the weapon's charge and start the game's 10-tick pause before someone enters range (its Preemptive stops
   that 0.3 s before they arrive, too short for a full charge). Turn one off when you want Trigger Bot's charged hit at
   the end of an approach.
@@ -2292,7 +2312,7 @@ goes through the game's own attack step and reach.
   doesn't spend the charge on the way up; once you're falling, or when the p-crit can't happen (sprinting, for one),
   Trigger Bot is free to hit.
 - **Real clicks only.** It never turns the camera; the game's own crosshair decides who the click reaches, and its
-  own reach still applies. Weapon only (on by default) waits for a sword, axe, spear, mace or trident in hand.
+  own reach still applies. Weapon only (on) waits for a sword, axe, spear, mace or trident in hand.
 - **With the other modules.** It takes the hands for its click, so Trigger Bot and Auto Clicker stand down for
   that tick and never send a second swing; Auto Totem's swap has priority over the p-crit. The module list says
   `p crit` while a knock-up is armed.
@@ -2798,6 +2818,7 @@ ticks you spend in reach, and the more clicks land.
     Slam from its start, in time for its reaction. Once it has started on someone, it keeps going even if the fall
     speeds up.
   - Without Auto Stun Slam to hand (it's off, or there's no axe in your hotbar), it takes the fall in every mode.
+  - A fall that won't be past **Min fall** by the time their head is in reach is left to Auto Stun Slam and Auto Mace.
 - **When** it clicks: you are falling (past **Min fall**, 1.5 blocks, so every hit is a smash), not gliding, with a mace
   in your hotbar, onto a player whose shield is up and facing you, and your crosshair is on them. The fall is the one the
   server has, as Auto Mace counts it: after a Wind Burst bounce your own client still shows the last fall, and a click on
@@ -2838,7 +2859,7 @@ Only lets the attack clicks that do something go out. A held click is simply not
 doesn't run for it, so no attack is sent. It covers your own clicks and the ones Trigger Bot, Auto Clicker
 and Auto P-Crit make; Trigger Bot asks it first and waits instead of spending a click.
 
-- **Skip hurt targets** (on by default). Your full hit gives the opponent a hurt window in which the server ignores
+- **Skip hurt targets** (on). Your full hit gives the opponent a hurt window in which the server ignores
   another hit that isn't stronger, so the click does nothing (on 1.9+ it also spends your weapon's charge); timing the
   next click for the end of the window is what keeps a combo going. While the window your own full hit opened is still running (and in
   the moment before it shows, while the server's answer is on its way), your click is held. A window from fire, a fall
@@ -3246,7 +3267,7 @@ it under where you're flying, before you're below it.
   tick or two, and once you're off it the block under the edge can't go in any more (the **Bridge guard** stops the
   step itself when it is on). While you hold a movement key, the fall stays yours for as long as anything you could
   press would still land you somewhere (a ladder, vines or a cobweb count) and a catch could still follow, so a diagonal hop or a strafe you're about
-  to correct isn't cut short. **Own falls** sets which ones it catches: **Void** (into the void, or a fall that would kill you, such as a deep pit; the default),
+  to correct isn't cut short. **Own falls** sets which ones it catches: **Void** (into the void, or a fall that would kill you, such as a deep pit; recommended),
   **Void and drops** (also drops of Min fall), or **Off** (only knocks). Walking down stairs is left alone: the
   floor lookup follows a stair's lower step under your feet even when the block's upper step is above them, and an own
   fall is not caught while you are still on the ground or only stepping down a block (a floor within one block below
@@ -3358,7 +3379,7 @@ it under where you're flying, before you're below it.
   clips that tick's step at the edge and keeps your speed, so the next jump still carries its momentum, while a hop
   landing near an edge with the keys still held would walk off at sprint speed. With **Keep view** it also checks the
   step your keys make the way your screen looks, which is where they push once your player turns back to it. Every
-  other tick crouch is as you hold it, so you move at full speed along the bridge. **Bridge guard** is **Always** by default, can be **After catches** only (with **Guard for**,
+  other tick crouch is as you hold it, so you move at full speed along the bridge. **Bridge guard** is best on **Always**, can be **After catches** only (with **Guard for**,
   0 to 10 seconds, 0 turns it off), or **Off** when you want to walk or jump off freely. It never acts over ground with
   a short drop below, while you hold crouch yourself, while you hold jump, or while **Scaffold** is working the
   crouch key or another module holds the hands. Its crouch is the real key: if you were holding it, it stays held. If
@@ -3456,7 +3477,7 @@ walk at full speed between blocks instead of crawling crouched, one tick slower 
 yourself, it's overridden the same way while it bridges. A crouch you already hold counts from the first tick, so
 turning the module on does not cost a click.
 
-- **Placing.** With **Place** on (the default) it also clicks once per block when the crosshair is on the side of the
+- **Placing.** With **Place** on it also clicks once per block when the crosshair is on the side of the
   block you stand on that faces the way you're walking, and the block would go at the bridge's level, right next to
   you. The view is yours: it never turns the camera. The click goes out on the tick after the crouch: the game sends
   the use click before its input packet, so a click on the same tick can be checked from where you were before the edge
@@ -3592,7 +3613,7 @@ Presses attack for you while you hold left click, at a click speed that doesn't 
   altogether). A finger clicking fast lets go between clicks and never sees either, so when the lockout is on, it lets
   go of the attack key for one tick, the game clears it, and the next click is not lost. The same goes for a block: the
   held key starts breaking it on the next tick, instead of when the lockout has run out.
-- **It works with Trigger Bot.** **Pause for Trigger Bot** (on by default) makes it stand down while Trigger Bot has
+- **It works with Trigger Bot.** **Pause for Trigger Bot** (on) makes it stand down while Trigger Bot has
   someone in its sights, so Trigger Bot's charged hit lands instead of being cut short by a spam click; the module
   list says `trigger bot` while it waits. With both on, Trigger Bot handles the hits that count and Auto Clicker
   covers everything else you hold left click on.
@@ -3641,8 +3662,8 @@ tool and tier, Efficiency, and whether the block needs the right tool.
 
 A switch starts the block over, so it stays on what you hold when that would finish sooner, and never switches for blocks
 that break at once. Pick a slot yourself while mining and it keeps your pick until you let go. For a second after you hit
-someone it leaves your weapon in hand, so a click that slips onto a block doesn't cost you your sword. It waits while
-another module uses your hands and does nothing in creative.
+someone (a spear stab counts too) it leaves your weapon in hand, so a click that slips onto a block doesn't cost you
+your sword. It waits while another module uses your hands and does nothing in creative.
 
 ## Auto Burrow
 
@@ -3907,7 +3928,7 @@ holds and replays the server's own position packets about that target and never 
   tracking; respawn, login, death, mode change and turning the module off replay or drop the queue and clear the
   state. Switching the target replays the old target's queue first. The queue is capped at 32 packets, holds and
   Ping-Adaptive delays are capped at 300 ms, and a queue older than 400 ms is released at most 8 packets per tick.
-- **Actual location display.** While a hold is active, **Show actual location** (on by default) draws a box around the
+- **Actual location display.** While a hold is active, **Show actual location** (on) draws a box around the
   target's real server hitbox and an **Actual: name** label with the distance to it. **Actual color** changes both
   (default cyan). The marker follows the real position tracked from the held position packets and server corrections
   (the interpolated position hit checks use), and disappears when the hold ends. It is visual only and does not
@@ -3999,15 +4020,16 @@ Blocks around your attacks with real use-key input; it never clicks attack, swap
 packet.
 
 - **Mode.** **Manual** rolls a chance for each of your clicks, each Auto Clicker click made with the crosshair on
-  someone (not its swings at the air), and each Silent Aura CPS click. **Auto** pulses blocking while you hold attack on
-  a valid target on the 1.8 side, and on 1.21 follows a real hit or module click with a shield after the hit.
-  **Predict** watches nearby players in reach who are facing you with an attack almost ready and raises the block ahead
-  of the expected hit. **Lag** does the Manual/entry block and then holds outgoing action and use packets for **Delay**
-  (default 50 ms, 0–500) so the server keeps the block up after it is released while movement keeps flowing.
-- **Chance** (default 70%) applies to Manual and Lag clicks. **Require mouse down** (on by default) limits them to
+  someone (not its swings at the air), each Trigger Bot hit (not its misses) and each Silent Aura CPS click. **Auto**
+  pulses blocking while you hold attack on a valid target on the 1.8 side, and on 1.21 follows a real hit or module
+  click with a shield after the hit. **Predict** watches nearby players in reach who are facing you with an attack
+  almost ready and raises the block ahead of the expected hit. **Lag** does the Manual/entry block and then holds
+  outgoing action and use packets for **Delay** (default 50 ms, 0–500) so the server keeps the block up after it is
+  released while movement keeps flowing.
+- **Chance** (default 70%) applies to Manual and Lag clicks. **Require mouse down** (on) limits them to
   while you physically hold the use key; on 1.21 it cannot apply to the post-hit shield because a held shield makes
   the game drop the attack click, so the shield still goes up after the hit.
-- **Predict** has **Maximum hurt time** (default 50 ms), **Include ping** (on by default, adds your measured round
+- **Predict** has **Maximum hurt time** (default 50 ms), **Include ping** (on, adds your measured round
   trip) and **Hold after** (default 2 ticks). On 1.21 its lead also includes the shield's 5-tick raise time; on the
   1.8 side a sword blocks at once.
 - **What can block.** On a 1.8 (legacy) server a sword in your main hand blocks through the hit. On 1.21 a shield in
@@ -4038,7 +4060,7 @@ movement and the game's own attack key.
   nothing else holds the hands; otherwise nothing is sent, so it never swings at air. Before 0.9.50 a dropped flick
   cost the hit entirely. A flick started for Silent Aura gives nothing back, since Silent Aura clicks again itself.
 - **Target filters.** Players, Mobs, Animals, Ignore invisible, Ignore naked, Ignore behind walls, plus Friends,
-  Ignore teammates, Ignore creative and Ignore bots. **Select hits** (on by default) only flicks when the target is
+  Ignore teammates, Ignore creative and Ignore bots. **Select hits** (on) only flicks when the target is
   vulnerable: `hurtTime <= pingTicks + 1`.
 - **Flick settings.** **Angle** 0–360 (default 90; 90 right, 180 toward the target, 270 left), **Chance** (default
   100%), **Flick delay** (default 250 ms), **Randomize offset** with **Offset range** (default 10°, ±half the range),
@@ -4095,7 +4117,7 @@ clicks, `HeldView` to keep your screen, `InputSim` for the attack click.
   Shield Breaker or Auto Stun Slam is handling that target. Hands are claimed only for the tick a click is queued, then
   released at the end of the tick. A config from before keeps its choices: Attacks per second becomes CPS, Target miss
   chance and Early hit chance become Miss chance and Early chance, and a Mouse over delay or Extra delay becomes the
-  low end of Reaction; Air crits gives way to Wait for crit, on by default as in Trigger Bot.
+  low end of Reaction; Air crits gives way to Wait for crit, as in Trigger Bot.
 - **Clicks measured** on the same test world: Trigger mode landed 4 to 7 hits per 4 s run from every side; CPS mode
   clicked every 2 or 3 ticks while the crosshair was on the bot (about 8 to 10 a second), with the camera never moving.
 - **Activation.** **Require mouse down** only works while you physically hold attack. In Trigger mode, **Ignore

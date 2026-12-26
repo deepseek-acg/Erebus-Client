@@ -33,7 +33,6 @@ public abstract class HudElement {
     private final List<Setting<?>> settings = new ArrayList<>();
     /** How big the element is drawn, 1 = its natural size. Set in the HUD editor (drag a corner, or scroll) or here. */
     public final NumberSetting scale;
-    private final boolean defaultEnabled;
     private final HAnchor defaultH;
     private final VAnchor defaultV;
     private final int defaultOffX;
@@ -69,13 +68,11 @@ public abstract class HudElement {
     private int renderY;
     private float renderScale = 1f;
 
-    protected HudElement(String id, String name, String description, boolean enabled,
+    protected HudElement(String id, String name, String description,
                          HAnchor h, VAnchor v, int offX, int offY) {
         this.id = id;
         this.name = name;
         this.description = description;
-        this.defaultEnabled = enabled;
-        this.enabled = enabled;
         this.defaultH = h;
         this.defaultV = v;
         this.defaultOffX = offX;
@@ -106,10 +103,6 @@ public abstract class HudElement {
     /** Whether this element failed this session and is being skipped. */
     public boolean isBroken() {
         return broken;
-    }
-
-    public boolean defaultEnabled() {
-        return defaultEnabled;
     }
 
     /** Back to the default place (the size is left alone: see {@link HudManager#resetLayout()}). */
