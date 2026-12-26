@@ -2,6 +2,11 @@ Erebus for Minecraft **1.21.11** (Fabric).
 
 **Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11. Requires Fabric Loader 0.20+ and Java 21. Open the dashboard with Right Shift.
 
+### Next
+- **Shield Nuker leaves short falls to the other modules.** With **Min fall** raised, a shorter fall onto a shield got no hit at all: it never clicked, but Auto Mace and Auto Stun Slam still left the fall to it. They now take it.
+- **Shield Nuker forgets your slot when you leave a world.** Leaving mid-fall with the mace out could switch your slot once when you landed in the next world.
+- **Shield Nuker is part of the Mace module set.** The default Mace set turns it on, and a set you make with it now expects a mace. A Mace set you already have stays as it is.
+
 ### New in 1.0.0
 - **Fixed: friends could still be attacked.** Every module with a Friends or Ignore names list read only its own, so a friend on Trigger Bot's list was still hit by Silent Aura and Hit Flick, aimed at by Aim Assist and blown up by Crystal Aura. A name on any of these lists now counts as a friend in every module, and Player ESP colors them too.
 - **Fixed: Crystal Aura and Anchor Aura went for teammates.** They now skip teammates, recognized under Teams on the Client page, like every other module that attacks.

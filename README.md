@@ -217,11 +217,12 @@ color)`).
 
 ### Friends
 
-Several modules have a **Friends** or **Ignore names** list on their page: Trigger Bot, Auto Clicker, Aim Assist, Silent
-Aura, Hit Flick, Backtrack, Crystal Aura, Anchor Aura, Crystal Guard, Anti D-Tap and Player ESP. A name on any of them
-is a friend in every module: no module attacks, aims at, crystals or backtracks them, the defensive modules don't count
-them as a threat, and Player ESP shows them in its friend color. Before, each module read only its own list, so a friend
-on Trigger Bot's list was still hit by Silent Aura and blown up by Crystal Aura.
+Several modules have a **Friends** or **Ignore names** list on their page: Trigger Bot, Auto Clicker, Aim Assist,
+Silent Aura, Hit Flick, Backtrack, Crystal Aura, Anchor Aura, Crystal Guard, Anti D-Tap and Player ESP. A name on any
+of them is a friend in every module: no module attacks, aims at, crystals or backtracks them, Crystal Guard and Anti
+D-Tap don't count them as a threat, and Player ESP shows them in its friend color. Auto Shield still blocks a friend's
+mace dive: the list is about your hits, and theirs would smash you all the same. Before, each module read only its own
+list, so a friend on Trigger Bot's list was still hit by Silent Aura and blown up by Crystal Aura.
 
 ### World tags
 
@@ -317,7 +318,7 @@ set: turning them on is using them.
   | Pot | Auto Pot and the melee five |
   | Neth Pot | Auto Pot, Auto Totem and the melee five |
   | SMP | Shield Breaker, Auto Shield, Auto Totem, Auto Pot and the melee five |
-  | Mace | Auto Mace, Auto Stun Slam, Shield Breaker, Auto Shield, Wind Jump, Auto Totem, Aim Assist, Hit Select, Velocity |
+  | Mace | Auto Mace, Auto Stun Slam, Shield Nuker, Shield Breaker, Auto Shield, Wind Jump, Auto Totem, Aim Assist, Hit Select, Velocity |
   | 1.8 | Auto Clicker, Sprint Reset, Auto Block, Velocity, Auto Rod, Auto Heal, Aim Assist (for the 1.8 side; no kit picks it by itself) |
 - **Your own sets.** **New set from modules on** starts one with the modules on right now (and the kit items those
   modules use); **New empty set** starts blank. Name a set in its **Name** field (up to 32 characters, each name
@@ -2798,6 +2799,7 @@ ticks you spend in reach, and the more clicks land.
     Slam from its start, in time for its reaction. Once it has started on someone, it keeps going even if the fall
     speeds up.
   - Without Auto Stun Slam to hand (it's off, or there's no axe in your hotbar), it takes the fall in every mode.
+  - A fall that won't be past **Min fall** by the time their head is in reach is left to Auto Stun Slam and Auto Mace.
 - **When** it clicks: you are falling (past **Min fall**, 1.5 blocks, so every hit is a smash), not gliding, with a mace
   in your hotbar, onto a player whose shield is up and facing you, and your crosshair is on them. The fall is the one the
   server has, as Auto Mace counts it: after a Wind Burst bounce your own client still shows the last fall, and a click on
