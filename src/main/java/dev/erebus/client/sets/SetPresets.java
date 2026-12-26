@@ -53,8 +53,8 @@ public final class SetPresets {
             new Preset("smp", "SMP", melee("Shield Breaker", "Auto Shield", "Auto Totem", "Auto Pot"),
                     EnumSet.of(SWORD, AXE, SHIELD, TOTEM, PEARL, GAPPLE, XP, NETHERITE, BUFF_SPLASH)),
             new Preset("mace", "Mace",
-                    List.of("Auto Mace", "Auto Stun Slam", "Shield Breaker", "Auto Shield", "Wind Jump", "Auto Totem", "Aim Assist",
-                            "Hit Select", "Velocity"),
+                    List.of("Auto Mace", "Auto Stun Slam", "Shield Nuker", "Shield Breaker", "Auto Shield", "Wind Jump",
+                            "Auto Totem", "Aim Assist", "Hit Select", "Velocity"),
                     EnumSet.of(MACE, WIND_CHARGE, AXE, SHIELD, SWORD, TOTEM, PEARL, ELYTRA)),
             // no kit: a 1.8 fight looks like Sword by its items, and which side to be on isn't for a kit to decide
             new Preset("legacy", "1.8", List.of("Auto Clicker (1.8)", "Sprint Reset", "Auto Block", "Velocity", "Auto Rod",
@@ -81,6 +81,7 @@ public final class SetPresets {
             Map.entry("Pearl Catch", EnumSet.of(PEARL, WIND_CHARGE)),
             Map.entry("Auto Mace", EnumSet.of(MACE)),
             Map.entry("Auto Stun Slam", EnumSet.of(MACE, AXE)),
+            Map.entry("Shield Nuker", EnumSet.of(MACE)),
             Map.entry("Shield Breaker", EnumSet.of(AXE)),
             Map.entry("Auto Shield", EnumSet.of(SHIELD)),
             Map.entry("Wind Jump", EnumSet.of(WIND_CHARGE)),

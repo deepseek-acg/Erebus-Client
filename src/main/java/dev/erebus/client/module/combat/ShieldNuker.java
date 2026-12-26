@@ -81,7 +81,8 @@ public final class ShieldNuker extends Module {
         pause = add(new RangeSetting("Pause", "How many ticks between bursts. Each one is random in this range.",
                 1, 2, 0, 6, 1).unit(" ticks"));
         minFall = add(new NumberSetting("Min fall", "How far you must have fallen. Past 1.5 blocks every hit is a "
-                + "smash, which wears a shield down by its whole damage.", 1.5, 1.5, 10, 0.5).unit(" blocks"));
+                + "smash, which wears a shield down by its whole damage. Shorter falls are left to "
+                + "the other modules.", 1.5, 1.5, 10, 0.5).unit(" blocks"));
 
         group("Hands");
         swapBack = add(new BoolSetting("Swap back", "Return to your previous slot if it switched to the mace.", true));
@@ -118,6 +119,7 @@ public final class ShieldNuker extends Module {
         target = null;
         bursts = null;
         why = null;
+        originalSlot = maceSlot = -1; // a slot from the world you left is not one to go back to in the next
         serverTrack.reset();
         serverFall = 0;
     }
@@ -144,11 +146,13 @@ public final class ShieldNuker extends Module {
         if (!p.isAlive() || p.isCreative() || TriggerBot.spared(p)) return false;
         if (!AutoStunSlam.airborne() || mc.player.getDeltaMovement().y >= 0) return false;
         if (findMace() < 0 || !AutoStunSlam.shieldUpAt(p)) return false;
+        // your feet are about 1.4 above their head when it comes into reach
+        double drop = mc.player.getY() - (p.getBoundingBox().maxY + CONTACT_ABOVE);
+        if (!NukerMath.farEnough(serverFall, drop, minFall.get())) return false;
         if (rolled.add(p.getId()) && ThreadLocalRandom.current().nextDouble() * 100 < chance.get()) {
             rolledIn.add(p.getId()); // once per player and fall: a miss stays a miss until you land
         }
-        // the speed the fall will have once their head is in reach (your feet about 1.4 above it), not the speed now
-        double drop = mc.player.getY() - (p.getBoundingBox().maxY + CONTACT_ABOVE);
+        // the speed the fall will have once their head is in reach, not the speed now
         double speed = NukerMath.speedAt(mc.player.getDeltaMovement().y, drop) * 20;
         return NukerMath.takes(NukerMath.Mode.of(mode.get()), rolledIn.contains(p.getId()), AutoStunSlam.canSlam(),
                 speed, maxSpeed.get(), latched.contains(p.getId()));

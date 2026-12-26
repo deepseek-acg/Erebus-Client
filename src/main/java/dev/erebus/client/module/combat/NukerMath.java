@@ -64,6 +64,18 @@ final class NukerMath {
     }
 
     /**
+     * Whether the fall gets far enough to click on them at all: a click waits for more than Min fall, and never comes
+     * under a smash. A shorter fall isn't this module's, or it would keep Auto Mace and Auto Stun Slam off a shield it
+     * never hits.
+     *
+     * @param fallen how far you have fallen, as the server counts it
+     * @param drop   how much further you fall until their head is in reach; negative when it already is
+     */
+    static boolean farEnough(double fallen, double drop, double minFall) {
+        return fallen + Math.max(0, drop) > Math.max(StunSlamMath.SMASH_FALL, minFall);
+    }
+
+    /**
      * How fast you fall, in blocks a tick, once you have dropped {@code drop} more blocks from here, falling at
      * {@code vy} now (negative down): the game moves you by your speed, then gravity and drag take their turn
      * ({@link DiveMath#step}). Fall speed decides by the speed the fall has when it reaches them, not the speed at its

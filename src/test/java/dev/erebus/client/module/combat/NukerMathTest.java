@@ -71,6 +71,17 @@ class NukerMathTest {
         assertTrue(NukerMath.speedAt(0, 2) < NukerMath.speedAt(0, 12), "faster the further it goes");
     }
 
+    @Test
+    void aFallTooShortForMinFallIsLeftToTheOthers() {
+        // Min fall 5: nothing would be clicked in a fall that is only 3 blocks long when their head comes into reach
+        assertFalse(NukerMath.farEnough(0, 3, 5));
+        assertTrue(NukerMath.farEnough(0, 6, 5));
+        assertTrue(NukerMath.farEnough(2, 4, 5), "what you have fallen already counts");
+        assertTrue(NukerMath.farEnough(6, -1, 5), "in reach already, far enough fallen");
+        assertFalse(NukerMath.farEnough(5, -1, 5), "a click needs more than Min fall, not just that");
+        assertFalse(NukerMath.farEnough(1.5, 0, 0), "and never less than a smash");
+    }
+
     private static List<Integer> run(NukerMath.Bursts b, double u, int ticks) {
         List<Integer> out = new ArrayList<>();
         for (int i = 0; i < ticks; i++) out.add(b.next(() -> u));
