@@ -2329,8 +2329,11 @@ rotation.
   this tick's fall, at the nearest part of their box by then (its head when you come from above, its feet from below)
   and inside both the box they are in and the box they will be in, so a target that stops or turns is still under it.
   **Prediction** (1 tick) keeps the point closer to the box they will be in, never past either box. At the edge of the
-  pick's reach it aims at the near face of the box, where the ray is shortest: any part of the box is enough, so a
-  target whose middle is just past your reach is still hit. The server does not need a lead for your ping: it accepts
+  pick's reach it aims at the near face of the box, where the ray is shortest, moved as far in towards the middle as the
+  reach allows: any part of the box is enough, so a target whose middle is just past your reach is still hit, and
+  from almost straight above the crosshair is not left a fraction of a degree off a corner of their head. The aim is
+  renewed every tick from where your eyes will be. A turn that passed near the new aim on its way to the last one used
+  to keep going to the old one, from eyes a block higher, and missed the last tick of a dive onto someone right below. The server does not need a lead for your ping: it accepts
   an attack up to three blocks past your reach, against its own copy of their box, so leading for it would only aim
   off the box the game picks.
 - **Carried passes.** Moving sideways fast in the air (a Lunge, a wind charge's push, more than 0.45 blocks a tick),
@@ -2355,6 +2358,19 @@ rotation.
   stricter, not more consistent. A swing the server never answers (no health drop and no hurt flash within your ping and a few ticks) is allowed one
   more try later in a long fall: two swings is the limit, and the wait for the answer comes first, so a short jump has
   no time for it.
+- **Water, ladders, cobwebs and lava.** Touching water ends your fall at once, and so does a ladder, vine, cobweb or
+  berry bush. Falling a block or more a tick (from about 7 blocks up), the server looks along your move for one of
+  them and ends the fall a tick before you get there. The module works both out from the blocks under you, so it no
+  longer clicks a "smash" the server has already turned into a plain hit, and the turn and the projection stop at the
+  last tick that still smashes. Someone standing in shallow water is smashed on that last tick before the water.
+  Someone swimming in deep water, with only their head out, usually can't be: from a fast fall, the last tick before
+  the water leaves your eyes more than 3 blocks above their head, unless you are almost straight above them and the
+  ticks line up. Lava halves your fall every tick, so the floor it projects to is the lava's surface, and the landing
+  is found with your whole hitbox, so a fall that ends on the edge of a block or a slab is not projected through it.
+- **The hurt cooldown.** For ten ticks after a hit, only damage above that hit gets through. A small smash on someone
+  your last big one has just hit (after a bounce, say) would be spent for nothing, the charge with it, so the click
+  waits until the cooldown is over or the smash would be the bigger hit. In a test against a jumping player this
+  dropped the wasted half-charged second clicks, and every fall still smashed.
 - **The hands.** **Auto switch** (on) picks a mace from your hotbar. With **Swap on the hit** (on), its number key is
   pressed in the same input step as the attack click. The server sets the slot at once but only re-reads your held
   item's attack damage and resets its charge in your next tick, so the smash goes out with the charge, the crit and the

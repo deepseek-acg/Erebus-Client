@@ -55,6 +55,17 @@ public final class MaceMath {
                 + 0.5 * Math.max(0, densityLevel) * d;
     }
 
+    /**
+     * Whether a hit of {@code damage} does anything to someone whose hurt animation still has {@code hurtTime} ticks to
+     * run: for those first ten ticks of the game's hurt cooldown ({@code LivingEntity.hurtServer}) only the part of a
+     * hit above the last one ({@code lastDamage}) goes through. A click then that isn't bigger is spent for nothing,
+     * the bar with it, while the fall it waits through only makes the next one bigger. {@code lastDamage} is 0 when
+     * the last hit wasn't ours, as its size isn't known.
+     */
+    public static boolean landsThroughCooldown(int hurtTime, double damage, double lastDamage) {
+        return hurtTime <= 0 || damage > lastDamage;
+    }
+
     /** One smash hit at a full bar: the mace's 6 base damage plus the fall bonus, times 1.5 on a crit. */
     public static double hit(double fallDistance, int densityLevel, boolean critical) {
         return hit(fallDistance, densityLevel, critical, 1);

@@ -21,6 +21,7 @@ import net.minecraft.core.Holder;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
@@ -44,6 +45,7 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
@@ -189,6 +191,10 @@ public final class AutoMace extends Module implements Debuggable {
     private boolean smashedThisFall;
     /** The target of the last swing, while the server has not said it landed yet; null when there is nothing to wait for. */
     private LivingEntity swungAt;
+    /** The last smash this module sent, on whom, its estimated damage and the tick, for {@link #hurtCooldown}. */
+    private LivingEntity lastHitOn;
+    private double lastHitDamage;
+    private int lastHitTick;
     /** Their health just before that swing: a drop is the server's own word that the hit landed. */
     private double swungHealth;
     /** Their hurt flash just before that swing, so a flash already running is not mistaken for this hit. */
@@ -282,6 +288,8 @@ public final class AutoMace extends Module implements Debuggable {
     /** The ground under the feet, worked out once a tick: the gate, the scan, the dive and the re-glide all ask for it. */
     private double floorY;
     private int floorTick = -1;
+    private double resetY = Double.NaN;
+    private int resetTick = -1;
     /**
      * The fall the server has for you, tick by tick. The server resets it on any upward move
      * ({@code ServerGamePacketListenerImpl.handleMovePlayer}); the client's own {@code fallDistance} is not reset by a
@@ -554,6 +562,7 @@ public final class AutoMace extends Module implements Debuggable {
         looks.clear();
         faced.clear();
         floorTick = -1;
+        resetTick = -1;
         glideWanted = false;
         glideAfter = null;
     }
@@ -765,7 +774,7 @@ public final class AutoMace extends Module implements Debuggable {
             finish();
             return;
         }
-        if (!clickClear()) return;
+        if (!clickClear() || hurtCooldown(target)) return;
         int spear = spearFor(target, maceSlot);
         if (spear >= 0 && plainLater(target)) {
             why = "closing in"; // the plain reach is a tick or two away: the mace is out, the click waits for it
@@ -805,7 +814,7 @@ public final class AutoMace extends Module implements Debuggable {
             return;
         }
         if (!free()) return; // the click gate: the game's miss cooldown, a screen, or another module's hands
-        if (!clickClear()) return;
+        if (!clickClear() || target != null && hurtCooldown(target)) return;
         if (!InputLock.tryClaim(this)) {
             why = hands();
             return;
@@ -830,6 +839,18 @@ public final class AutoMace extends Module implements Debuggable {
         why = null;
         stage(Stage.HIT);
         wait = originalSlot >= 0 ? swapBackTicks() : 1;
+    }
+
+    /**
+     * Whether {@code t} is in the part of the hurt cooldown where this smash would do nothing
+     * ({@link MaceMath#landsThroughCooldown}). Our own last hit counts for a second at most: the hurt animation lasts
+     * half that, and a later one is someone else's.
+     */
+    private boolean hurtCooldown(LivingEntity t) {
+        double last = t == lastHitOn && mc.player.tickCount - lastHitTick <= 20 ? lastHitDamage : 0;
+        if (MaceMath.landsThroughCooldown(t.hurtTime, damage(), last)) return false;
+        why = "hurt cooldown";
+        return true;
     }
 
     /**
@@ -869,6 +890,9 @@ public final class AutoMace extends Module implements Debuggable {
                 mc.player.fallDistance, mc.player.distanceTo(t), damage()));
         attackQueued = true;
         swungAt = t;
+        lastHitOn = t;
+        lastHitDamage = damage();
+        lastHitTick = mc.player.tickCount;
         swungHealth = t.getHealth();
         swungHurt = t.hurtTime;
         swingTicks = 0;
@@ -1007,7 +1031,7 @@ public final class AutoMace extends Module implements Debuggable {
         AABB box = MaceAim.lead(t.getBoundingBox(), velocity(t), prediction.get());
         return DiveMath.solve(eye, v, serverFall, box, velocity(t), reach(),
                 Math.max(MaceMath.MIN_FALL + 0.01, minFall.get()), ground() + eyeHeight, 60, glideTicks() + extraGlide,
-                rocketBoost(), targetFloor(t));
+                rocketBoost(), targetFloor(t), Vec3.ZERO, resetEye(eyeHeight));
     }
 
     /** Glides seen so far, and whether the last tick was one: the key Release early's jitter is held by. */
@@ -1059,19 +1083,59 @@ public final class AutoMace extends Module implements Debuggable {
             serverFall = 0; // the game resets the fall every tick with either effect
             return;
         }
-        // in water the game stops adding the descent, so the fall it had on entry is the one it keeps
-        serverFall = MaceMath.serverFall(serverFall, p.isInWater() ? 0 : dy, p.onGround(), p.isFallFlying());
+        if (p.isInWater()) {
+            // touching water resets the fall every tick (Entity.updateInWaterStateAndDoWaterCurrentPushing)
+            serverFall = 0;
+            return;
+        }
+        serverFall = MaceMath.serverFall(serverFall, dy, p.onGround(), p.isFallFlying());
+        // the server casts ahead along a fast move and resets the fall on water coming up, a tick before you touch it
+        if (DiveMath.resetsNext(p.getY(), DiveMath.step(p.getDeltaMovement()).add(keyPush()), resetFloor())) {
+            serverFall = 0;
+        }
     }
 
+    /**
+     * Where your feet land: your whole box dropped onto whatever it meets (a line from the middle of your feet missed
+     * the edge of a ledge or a wall top your side lands on), or the top of lava on the way, which halves the fall every
+     * tick you are in it. Water is no floor here but a reset ({@link #resetFloor}).
+     */
     private double ground() {
         if (floorTick == mc.player.tickCount) return floorY;
-        Vec3 feet = mc.player.position().add(0, 0.01, 0);
         double reachDown = 96;
-        BlockHitResult hit = mc.level.clip(new ClipContext(feet, feet.add(0, -reachDown, 0),
-                ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mc.player));
-        floorY = hit.getType() == HitResult.Type.BLOCK ? hit.getLocation().y : feet.y - reachDown;
+        AABB box = mc.player.getBoundingBox();
+        Vec3 drop = Entity.collideBoundingBox(mc.player, new Vec3(0, -reachDown, 0), box, mc.level, List.of());
+        floorY = box.minY + drop.y;
+        Vec3 feet = mc.player.position().add(0, 0.01, 0);
+        BlockHitResult fluid = mc.level.clip(new ClipContext(feet, feet.add(0, -reachDown, 0),
+                ClipContext.Block.COLLIDER, ClipContext.Fluid.ANY, mc.player));
+        if (fluid.getType() == HitResult.Type.BLOCK && mc.level.getFluidState(fluid.getBlockPos()).is(FluidTags.LAVA)) {
+            floorY = Math.max(floorY, fluid.getLocation().y);
+        }
         floorTick = mc.player.tickCount;
         return floorY;
+    }
+
+    /**
+     * The height of water under you, or of a ladder, vine, cobweb or berry bush, above where you land: the game resets
+     * the fall there, and in a real fall a tick before you get there ({@link DiveMath#resetsNext}). Found with the
+     * game's own cast for it ({@code ClipContext.Block.FALLDAMAGE_RESETTING} with water). NaN when there is none.
+     */
+    private double resetFloor() {
+        if (resetTick == mc.player.tickCount) return resetY;
+        Vec3 feet = mc.player.position().add(0, 0.01, 0);
+        BlockHitResult hit = mc.level.clip(new ClipContext(feet, feet.add(0, -96, 0),
+                ClipContext.Block.FALLDAMAGE_RESETTING, ClipContext.Fluid.WATER, mc.player));
+        // the cast passes through solid blocks: something under the ground you land on doesn't count
+        resetY = hit.getType() == HitResult.Type.BLOCK && hit.getLocation().y > ground() - 1e-6
+                ? hit.getLocation().y : Double.NaN;
+        resetTick = mc.player.tickCount;
+        return resetY;
+    }
+
+    /** {@link #resetFloor} at the height of the eyes, for {@link DiveMath#solve}. */
+    private double resetEye(double eyeHeight) {
+        return resetFloor() + eyeHeight;
     }
 
     /**
@@ -1288,7 +1352,8 @@ public final class AutoMace extends Module implements Debuggable {
         AABB box = MaceAim.lead(t.getBoundingBox(), velocity(t), prediction.get());
         DiveMath.Hit hit = DiveMath.solve(mc.player.position().add(0, eyeHeight, 0), mc.player.getDeltaMovement(),
                 mc.player.fallDistance, box, velocity(t), reach(),
-                Math.max(MaceMath.MIN_FALL + 0.01, minFall.get()), ground() + eyeHeight, 20, 0, null, targetFloor(t));
+                Math.max(MaceMath.MIN_FALL + 0.01, minFall.get()), ground() + eyeHeight, 20, 0, null, targetFloor(t),
+                Vec3.ZERO, resetEye(eyeHeight));
         if (hit == null || hit.ticks() <= 1) {
             Vec3 next = mc.player.position().add(mc.player.getDeltaMovement()).add(0, eyeHeight, 0);
             return steer(t, prediction.get(), next, nextBox(t), true);
@@ -1562,7 +1627,8 @@ public final class AutoMace extends Module implements Debuggable {
         if (t.onGround()) tv = new Vec3(tv.x, 0, tv.z);
         return DiveMath.solve(mc.player.getEyePosition(1f), mc.player.getDeltaMovement(), serverFall,
                 t.getBoundingBox(), tv, reach() + CONTACT_SLACK, Math.max(MaceMath.MIN_FALL + 0.01, minFall.get()),
-                ground() + mc.player.getEyeHeight(), maxTicks, 0, null, targetFloor(t), keyPush());
+                ground() + mc.player.getEyeHeight(), maxTicks, 0, null, targetFloor(t), keyPush(),
+                resetEye(mc.player.getEyeHeight()));
     }
 
     /** What your movement keys add to your speed each tick of the fall. */
@@ -1832,7 +1898,7 @@ public final class AutoMace extends Module implements Debuggable {
         return DiveMath.solve(mc.player.getEyePosition(1f), mc.player.getDeltaMovement(), serverFall,
                 t.getBoundingBox(), tv, mc.player.entityInteractionRange() - PLAIN_MARGIN,
                 Math.max(MaceMath.MIN_FALL + 0.01, minFall.get()), ground() + mc.player.getEyeHeight(), PLAIN_LATER_TICKS,
-                0, null, targetFloor(t)) != null;
+                0, null, targetFloor(t), Vec3.ZERO, resetEye(mc.player.getEyeHeight())) != null;
     }
 
     /**
@@ -1955,7 +2021,11 @@ public final class AutoMace extends Module implements Debuggable {
         MaceAim.View view = MaceAim.facing(box, eye, point, mc.player.getYRot(), reach(), drift(t));
         double off = MaceAim.travel(mc.player.getYRot(), mc.player.getXRot(), view);
         if (!haveAim) aimTicks = 0;
-        if (!haveAim || off > 0.75) { // the last fraction of a degree is left alone, so the turn can settle
+        // the last fraction of a degree is left alone, so the turn can settle. Measured from the camera alone, a turn
+        // passing near this tick's aim on its way to last tick's kept going to the old one, from a higher eye: a dive's
+        // last tick is then a degree or two off a head seen from almost straight above
+        boolean moved = haveAim && MaceAim.travel(lastYaw, lastPitch, view) > 0.75;
+        if (!haveAim || off > 0.75 || moved) {
             lastYaw = view.yaw();
             lastPitch = view.pitch();
             haveAim = true;
