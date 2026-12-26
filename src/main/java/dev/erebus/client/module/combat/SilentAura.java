@@ -184,7 +184,8 @@ public final class SilentAura extends Module {
         ignoreInvisible = add(new BoolSetting("Ignore invisible", "Skip invisible targets.", true));
         ignoreNaked = add(new BoolSetting("Ignore naked", "Skip players wearing no armor.", false));
         ignoreWalls = add(new BoolSetting("Ignore behind walls", "Only target opponents you can see.", true));
-        friends = add(new TextSetting("Friends", "Player names to never target, separated by commas.", "", 256).personal());
+        friends = add(Friends.list(new TextSetting("Friends", "Player names to never target, separated by commas.", "",
+                256).personal()));
         ignoreTeam = add(new BoolSetting("Ignore teammates", "Skip your teammates. You can choose how teams are "
                 + "recognized under Teams on the Client page.",
                 true));
@@ -540,7 +541,7 @@ public final class SilentAura extends Module {
         if (!le.isAlive() || le.isDeadOrDying() || le.isRemoved() || le.isSpectator()) return false;
         if (le instanceof Player p) {
             if (!players.get()) return false;
-            if (Targets.named(friends.get(), p)) return false;
+            if (Friends.is(p)) return false;
             if (ignoreTeam.get() && Teams.mate(p)) return false;
             if (ignoreCreative.get() && p.isCreative()) return false;
             if (ignoreBots.get() && mc.getConnection() != null && mc.getConnection().getPlayerInfo(p.getUUID()) == null) return false;
@@ -752,6 +753,10 @@ public final class SilentAura extends Module {
         }
         if (AutoStunSlam.handles(t)) {
             why = "stun slam";
+            return false;
+        }
+        if (ShieldNuker.handles(t)) {
+            why = "shield nuker";
             return false;
         }
         if (trigger) {

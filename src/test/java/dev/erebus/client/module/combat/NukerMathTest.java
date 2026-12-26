@@ -62,6 +62,15 @@ class NukerMathTest {
         assertEquals(List.of(1, 1, 1, 1, 1, 1), run(b, 0.5, 6));
     }
 
+    @Test
+    void fallSpeedIsJudgedWhereTheFallMeetsThem() {
+        assertEquals(0.5, NukerMath.speedAt(-0.5, 0), 1e-9, "already there: the speed now");
+        assertEquals(0.5, NukerMath.speedAt(-0.5, -3), 1e-9);
+        // from a standstill, about 7 blocks down the fall passes a block a tick: 20 blocks a second
+        assertTrue(NukerMath.speedAt(0, 7) > 0.95 && NukerMath.speedAt(0, 7) < 1.1);
+        assertTrue(NukerMath.speedAt(0, 2) < NukerMath.speedAt(0, 12), "faster the further it goes");
+    }
+
     private static List<Integer> run(NukerMath.Bursts b, double u, int ticks) {
         List<Integer> out = new ArrayList<>();
         for (int i = 0; i < ticks; i++) out.add(b.next(() -> u));

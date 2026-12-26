@@ -117,6 +117,7 @@ final class Targets {
         if (le instanceof Player p) {
             if (p.isCreative() && !creative) return true;
             if (!ignored.isEmpty() && ignored.contains(p.getGameProfile().name().toLowerCase(Locale.ROOT))) return true;
+            if (Friends.is(p)) return true;
         }
         if (ignoreNaked && naked(le)) return true;
         return dist > range;
@@ -129,6 +130,7 @@ final class Targets {
         if (le instanceof Player p) {
             if (p.isCreative() && !creative) return name + " is in creative mode, so explosions can't hurt them";
             if (ignored.contains(p.getGameProfile().name().toLowerCase(Locale.ROOT))) return name + " is on your ignore list";
+            if (Friends.is(p)) return name + " is on a Friends list";
         }
         if (ignoreNaked && naked(le)) return name + " has no armor and Ignore naked is on";
         if (dist > range) return String.format(Locale.ROOT, "%s is %.1f blocks away, past the %.1f block range", name, dist, range);

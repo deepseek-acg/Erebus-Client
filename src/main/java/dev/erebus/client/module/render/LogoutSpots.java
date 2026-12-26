@@ -34,6 +34,8 @@ public final class LogoutSpots extends Module {
         float health;
         ResourceKey<Level> dim;
         int tick;
+        /** In the tab list while seen: an NPC (a player entity the server never lists) can't log out. */
+        boolean listed;
     }
 
     private record Spot(UUID id, String name, AABB box, float health, ResourceKey<Level> dim, long time) {
@@ -98,12 +100,14 @@ public final class LogoutSpots extends Module {
             s.health = p.getHealth() + p.getAbsorptionAmount();
             s.dim = dim;
             s.tick = tick;
+            s.listed |= mc.getConnection().getPlayerInfo(id) != null;
         }
         // Players that just disappeared from view
         for (Iterator<Map.Entry<UUID, Snap>> it = seen.entrySet().iterator(); it.hasNext(); ) {
             var e = it.next();
             if (!present.contains(e.getKey())) {
-                if (e.getValue().dim == dim) gone.put(e.getKey(), e.getValue());
+                // an NPC walked out of view, or you walked away from it: it never had a place in the tab list to leave
+                if (e.getValue().dim == dim && e.getValue().listed) gone.put(e.getKey(), e.getValue());
                 it.remove();
             }
         }

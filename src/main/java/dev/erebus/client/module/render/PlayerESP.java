@@ -22,10 +22,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
-import java.util.Set;
 
 /**
  * Shows every other player through walls: a box (or corner brackets), a tracer, and a crisp name tag with what
@@ -76,7 +73,9 @@ public final class PlayerESP extends Module {
         range = add(new NumberSetting("Range", "Farthest distance at which players are shown.", 512, 16, 2048, 16).unit(" blocks"));
         showInvisible = add(new BoolSetting("Show invisible", "Also show invisible players, marked on their tag.", true));
         ignoreBots = add(new BoolSetting("Ignore bots", "Skip players missing from the tab list, such as NPCs and fake players.", false));
-        friends = add(new TextSetting("Friends", "Names to show in the friend color, separated by commas.", "", 256).personal());
+        friends = add(dev.erebus.client.module.combat.Friends.list(new TextSetting("Friends", "Names to show in the "
+                + "friend color, separated by commas. Names on the combat modules' Friends lists count too.", "", 256)
+                .personal()));
         friendColor = add(new ColorSetting("Friend color", 0xFF4ADE80));
         group("Name tags");
         tags = add(new BoolSetting("Name tags", "Draw a tag above each player that is readable through walls at any distance.", true));
@@ -101,22 +100,6 @@ public final class PlayerESP extends Module {
         return n > 0 ? String.valueOf(n) : null;
     }
 
-    private String friendKey;
-    private Set<String> friendCache = Set.of();
-
-    private Set<String> friendNames() {
-        String raw = friends.get();
-        if (raw.equals(friendKey)) return friendCache;
-        friendKey = raw;
-        Set<String> out = new HashSet<>();
-        for (String s : raw.split(",")) {
-            String name = s.trim().toLowerCase(Locale.ROOT);
-            if (!name.isEmpty()) out.add(name);
-        }
-        friendCache = out;
-        return out;
-    }
-
     /** Other players worth showing, nearest first. */
     private List<Player> players() {
         List<Player> out = new ArrayList<>();
@@ -133,8 +116,8 @@ public final class PlayerESP extends Module {
         return out;
     }
 
-    private int colorFor(Player p, Set<String> friendNames) {
-        if (friendNames.contains(p.getGameProfile().name().toLowerCase(Locale.ROOT))) return friendColor.get();
+    private int colorFor(Player p) {
+        if (dev.erebus.client.module.combat.Friends.is(p)) return friendColor.get();
         return switch (colorMode.get()) {
             case "Health" -> {
                 float f = Math.max(0, Math.min(1, (p.getHealth() + p.getAbsorptionAmount()) / p.getMaxHealth()));
@@ -155,13 +138,12 @@ public final class PlayerESP extends Module {
     @Override
     public void onRenderWorld(WorldRender ctx) {
         if (mc.player == null) return;
-        Set<String> fn = friendNames();
         float w = lineWidth.floatValue();
         Vec3 start = ctx.tracerStart();
         for (Player p : players()) {
             Vec3 lerp = p.getPosition(ctx.partialTick()).subtract(p.position());
             AABB b = p.getBoundingBox().move(lerp.x, lerp.y, lerp.z);
-            int c = colorFor(p, fn);
+            int c = colorFor(p);
             if (box.is("Box")) {
                 int a = fill.intValue();
                 Gizmos.cuboid(b, a > 0 ? GizmoStyle.strokeAndFill(c, w, (a << 24) | (c & 0xFFFFFF)) : GizmoStyle.stroke(c, w)).setAlwaysOnTop();
@@ -194,7 +176,6 @@ public final class PlayerESP extends Module {
     @Override
     public void onRenderOverlay(dev.erebus.client.gui.Ui ui) {
         if (!tags.get() || mc.player == null || mc.options.hideGui) return;
-        Set<String> fn = friendNames();
         float pt = mc.getDeltaTracker().getGameTimeDeltaPartialTick(false);
         List<Player> ps = players();
         double tr2 = tagRange.get() * tagRange.get();
@@ -205,7 +186,7 @@ public final class PlayerESP extends Module {
             Vec3 at = p.getPosition(pt).add(0, p.getBbHeight() + 0.35, 0);
             float[] s = Projection.toScreen(at);
             if (s == null) continue;
-            int c = colorFor(p, fn);
+            int c = colorFor(p);
             String name = p.getName().getString() + (p.isInvisible() ? " (invisible)" : "");
             StringBuilder sb = new StringBuilder();
             if (tagHealth.get()) part(sb, hpText(p.getHealth() + p.getAbsorptionAmount()));

@@ -64,6 +64,22 @@ final class NukerMath {
     }
 
     /**
+     * How fast you fall, in blocks a tick, once you have dropped {@code drop} more blocks from here, falling at
+     * {@code vy} now (negative down): the game moves you by your speed, then gravity and drag take their turn
+     * ({@link DiveMath#step}). Fall speed decides by the speed the fall has when it reaches them, not the speed at its
+     * start, which is slow in every fall.
+     */
+    static double speedAt(double vy, double drop) {
+        double y = 0, v = vy;
+        for (int i = 0; i < 400 && -y < drop; i++) {
+            y += v;
+            if (-y >= drop) break;
+            v = (v - 0.08) * 0.98;
+        }
+        return Math.max(0, -v);
+    }
+
+    /**
      * The bursts: a few ticks of clicks, then a tick or two without, each length rolled afresh. {@link #next} says how
      * many clicks go out this tick.
      */

@@ -229,4 +229,22 @@ class DiveMathTest {
         assertNotNull(hit);
         assertEquals(4, hit.ticks());
     }
+
+    @Test
+    void waterUnderTheStartDoesNotEndAFallThatCarriesYouOverDryLand() {
+        // a fast dive from over a pond (x below -2, its surface at y 1.5) onto someone low on the bank at x 0
+        AABB onBank = new AABB(-0.3, 0, -0.3, 0.3, 1.8, 0.3);
+        Vec3 eye = new Vec3(-6, 8 + 1.62, 0);
+        Vec3 v = new Vec3(1, -0.6, 0);
+        DiveMath.Resets pond = (at, next) -> at.x < -2 && at.y - 1.62 + Math.min(0, next.y) <= 1.5;
+        DiveMath.Hit overBank = DiveMath.solve(eye, v, 6, onBank, Vec3.ZERO, 3, 1.61, 1.62, 20, 0, null,
+                Double.NaN, Vec3.ZERO, pond);
+        assertNotNull(overBank, "the pond is behind you by the time you reach them");
+        assertTrue(overBank.eye().x >= -2);
+        // the same water taken as under the whole fall threw that hit away
+        assertNull(DiveMath.solve(eye, v, 6, onBank, Vec3.ZERO, 3, 1.61, 1.62, 20, 0, null, Double.NaN,
+                Vec3.ZERO, DiveMath.Resets.below(1.5 + 1.62)));
+        assertNull(DiveMath.solve(eye, v, 6, onBank, Vec3.ZERO, 3, 1.61, 1.62, 20, 0, null, Double.NaN,
+                Vec3.ZERO, (at, next) -> true), "reset everywhere: no smash at all");
+    }
 }

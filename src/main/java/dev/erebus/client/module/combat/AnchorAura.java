@@ -154,7 +154,8 @@ public final class AnchorAura extends AnchorSequence {
         placeRange = add(new NumberSetting("Place range", "How far from your eyes an anchor can be placed, in blocks. Vanilla reach is 4.5.", 4.5, 2, 5, 0.25));
         priority = add(new ModeSetting("Priority", "Which opponent to target when several are in range.", "Closest", "Closest", "Lowest health", "Most damage"));
         ignoreNaked = add(new BoolSetting("Ignore naked", "Skip players wearing no armor.", false));
-        ignoreNames = add(new TextSetting("Ignore names", "Player names to never target, separated by commas.", "", 256).personal());
+        ignoreNames = add(Friends.list(new TextSetting("Ignore names", "Player names to never target, separated by "
+                + "commas.", "", 256).personal()));
         targetMobs = add(new BoolSetting("Target mobs", "Also target hostile mobs.", false));
 
         group("Damage");
@@ -467,8 +468,10 @@ public final class AnchorAura extends AnchorSequence {
 
     private Choice findTarget() {
         Targets.Found f = Targets.find(targetRange.get(), targetMobs.get(), false, ignoreNaked.get(), ignoreNames.get());
-        List<LivingEntity> found = f.list();
-        noTargetWhy = f.whyNone();
+        // teammates are no targets, as for every module that attacks (friends are already left out)
+        List<LivingEntity> found = f.list().stream()
+                .filter(e -> !(e instanceof Player p && TriggerBot.spared(p))).toList();
+        noTargetWhy = found.isEmpty() && !f.list().isEmpty() ? "only teammates in range" : f.whyNone();
         if (found.isEmpty()) return new Choice(null, null);
         Comparator<LivingEntity> byDistance = Comparator.comparingDouble(p -> mc.player.distanceToSqr(p));
         Spot chosen = null;

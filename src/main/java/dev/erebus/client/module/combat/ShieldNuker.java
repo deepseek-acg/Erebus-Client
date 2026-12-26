@@ -32,6 +32,8 @@ import net.minecraft.world.item.Items;
  */
 public final class ShieldNuker extends Module {
     private static ShieldNuker instance;
+    /** How high your feet are over their head when the head comes into reach, as a fall from straight above goes. */
+    private static final double CONTACT_ABOVE = 1.4;
 
     private final ModeSetting mode;
     private final NumberSetting chance;
@@ -51,6 +53,9 @@ public final class ShieldNuker extends Module {
     private Player target;
     /** The slot you had before it picked the mace, to go back to when you land, and the mace's. */
     private int originalSlot = -1, maceSlot = -1;
+    /** The fall the server has, which the client's own does not follow after a rise ({@link ServerFall}). */
+    private final ServerFall serverTrack = new ServerFall();
+    private double serverFall;
     private int clicks;
     private String why;
 
@@ -102,7 +107,7 @@ public final class ShieldNuker extends Module {
     @Override
     protected void onDisable() {
         stop();
-        if (mc.player != null) swapBack();
+        if (mc.player != null) swapBack(true);
         reset();
     }
 
@@ -113,6 +118,8 @@ public final class ShieldNuker extends Module {
         target = null;
         bursts = null;
         why = null;
+        serverTrack.reset();
+        serverFall = 0;
     }
 
     // ------------------------------------------------------------------------------------------------ for the others
@@ -140,7 +147,9 @@ public final class ShieldNuker extends Module {
         if (rolled.add(p.getId()) && ThreadLocalRandom.current().nextDouble() * 100 < chance.get()) {
             rolledIn.add(p.getId()); // once per player and fall: a miss stays a miss until you land
         }
-        double speed = -mc.player.getDeltaMovement().y * 20;
+        // the speed the fall will have once their head is in reach (your feet about 1.4 above it), not the speed now
+        double drop = mc.player.getY() - (p.getBoundingBox().maxY + CONTACT_ABOVE);
+        double speed = NukerMath.speedAt(mc.player.getDeltaMovement().y, drop) * 20;
         return NukerMath.takes(NukerMath.Mode.of(mode.get()), rolledIn.contains(p.getId()), AutoStunSlam.canSlam(),
                 speed, maxSpeed.get(), latched.contains(p.getId()));
     }
@@ -154,15 +163,16 @@ public final class ShieldNuker extends Module {
             reset();
             return;
         }
-        if (mc.player.onGround() || mc.player.isDeadOrDying()) {
+        serverFall = serverTrack.update(mc.player, serverFall, AutoMace.keyPush());
+        if (landed()) {
             stop();
-            swapBack();
-            rolled.clear(); // a new fall rolls afresh
-            rolledIn.clear();
-            latched.clear();
+            swapBack(false);
+            newFall();
             why = null;
             return;
         }
+        // a rise in the air (a Wind Burst bounce, a wind charge) ends the fall too: the next one rolls afresh
+        if (mc.player.getDeltaMovement().y > 0) newFall();
         Player p = AutoStunSlam.planTarget();
         if (p == null || !wants(p)) {
             if (target != null) {
@@ -171,31 +181,44 @@ public final class ShieldNuker extends Module {
             }
             return;
         }
-        if (mc.player.fallDistance <= Math.max(StunSlamMath.SMASH_FALL, minFall.get())) {
+        // the server's fall: after a rise the client's still holds the last one, and a click on it is a plain hit
+        if (serverFall <= Math.max(StunSlamMath.SMASH_FALL, minFall.get())) {
             why = "falling";
+            letGo();
             return;
         }
         if (AutoStunSlam.crosshairPlayer() != p) {
-            why = "aim at them"; // Auto Mace turns onto them; the clicks wait for the crosshair
+            why = "aim at them"; // Auto Mace turns onto them, which it only does while the hands are free
+            letGo();
             return;
         }
-        if (!free()) return;
-        int mace = findMace();
+        if (!free()) {
+            letGo();
+            return;
+        }
         if (target != p) {
-            if (!InputLock.tryClaim(this)) {
-                why = InputLock.holderName() + " has the hands";
-                return;
-            }
             target = p;
-            if (originalSlot < 0) originalSlot = InputSim.selectedSlot();
             bursts = new NukerMath.Bursts(range(burst), range(pause), range(perTick));
             clicks = 0;
         }
+        int n = bursts.next(() -> ThreadLocalRandom.current().nextDouble());
+        if (n == 0) {
+            why = "nuking (" + clicks + ")";
+            letGo(); // a pause between bursts: Auto Mace keeps the crosshair on them meanwhile
+            return;
+        }
+        // claimed on every tick that clicks: a module that took the hands by force may still have them, or may have
+        // let go, and without the lock a module after this one could pick its own slot in this same input step
+        if (!InputLock.tryClaim(this)) {
+            why = InputLock.holderName() + " has the hands";
+            return;
+        }
+        int mace = findMace();
+        if (originalSlot < 0) originalSlot = InputSim.selectedSlot();
         maceSlot = mace;
         // the number key is read before the clicks in the same input step: the mace is what hits
         if (InputSim.selectedSlot() != mace) InputSim.selectSlot(mace);
         latched.add(p.getId());
-        int n = bursts.next(() -> ThreadLocalRandom.current().nextDouble());
         for (int i = 0; i < n; i++) {
             if (!InputSim.click(mc.options.keyAttack)) {
                 why = "bind attack";
@@ -205,6 +228,24 @@ public final class ShieldNuker extends Module {
             clicks++;
         }
         why = "nuking (" + clicks + ")";
+    }
+
+    /** Whether the fall is over: on the ground, in water or lava, on a ladder, or dead. */
+    private boolean landed() {
+        var me = mc.player;
+        return me.onGround() || me.isInLiquid() || me.onClimbable() || me.isDeadOrDying();
+    }
+
+    /** A new fall: each player is rolled for again, and none is being nuked yet. */
+    private void newFall() {
+        rolled.clear();
+        rolledIn.clear();
+        latched.clear();
+    }
+
+    /** Lets go of the hands for a tick it doesn't click, keeping the target and its bursts. */
+    private void letGo() {
+        InputLock.release(this);
     }
 
     /** Whether the hands, the view and the screen are free for the clicks, with the reason when they are not. */
@@ -247,12 +288,22 @@ public final class ShieldNuker extends Module {
         InputLock.release(this);
     }
 
-    /** Landed: your slot goes back if it switched to the mace and you still hold it. */
-    private void swapBack() {
-        if (swapBack.get() && originalSlot >= 0 && originalSlot != maceSlot && mc.player != null && mc.screen == null
-                && !InputLock.heldByOther(this) && InputSim.selectedSlot() == maceSlot) {
-            InputSim.selectSlot(originalSlot);
+    /**
+     * Landed: your slot goes back if it switched to the mace and you still hold it. While another module has the
+     * hands (Auto Mace finishing its smash) or a screen is open, it waits and tries again on the next tick, unless this
+     * is the {@code last} try (switching off).
+     */
+    private void swapBack(boolean last) {
+        if (originalSlot < 0) return;
+        if (!swapBack.get() || originalSlot == maceSlot || InputSim.selectedSlot() != maceSlot) {
+            originalSlot = -1; // nothing to give back, or you picked a slot yourself since
+            return;
         }
+        if (mc.screen != null || InputLock.heldByOther(this)) {
+            if (last) originalSlot = -1;
+            return;
+        }
+        InputSim.selectSlot(originalSlot);
         originalSlot = -1;
     }
 

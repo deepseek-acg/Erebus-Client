@@ -112,14 +112,42 @@ public final class DiveMath {
     }
 
     /**
+     * Where the fall is reset on the way: given the eye at a tick and the move after it, whether the server has the
+     * fall reset by the time an attack from there reaches it. Water, a ladder, vine, cobweb or berry bush does that,
+     * and in a real fall a tick before you touch it ({@link #resetsNext}).
+     */
+    @FunctionalInterface
+    public interface Resets {
+        Resets NONE = (eye, next) -> false;
+
+        boolean at(Vec3 eye, Vec3 next);
+
+        /** Such a thing level under the whole fall, the eye at {@code resetEyeY} when the feet reach it; NaN: none. */
+        static Resets below(double resetEyeY) {
+            return Double.isNaN(resetEyeY) ? NONE : (eye, next) -> resetsNext(eye.y, next, resetEyeY);
+        }
+    }
+
+    /**
      * Like {@link #solve(Vec3, Vec3, double, AABB, Vec3, double, double, double, int, int, Vec3, double, Vec3)}, with
      * water (or a ladder, vine, cobweb or berry bush) under the fall at {@code resetEyeY}, as the height the eye is at
-     * when the feet reach it. The game resets the fall a tick before you touch it ({@link #resetsNext}), so a tick
-     * whose next move would reach it is no smash, and nor is any after it. NaN: nothing like that under you.
+     * when the feet reach it. NaN: nothing like that under you.
      */
     public static Hit solve(Vec3 eye, Vec3 velocity, double fall, AABB box, Vec3 targetVelocity,
                             double reach, double minFall, double floorY, int maxTicks, int glideTicks, Vec3 boost,
                             double targetFloor, Vec3 push, double resetEyeY) {
+        return solve(eye, velocity, fall, box, targetVelocity, reach, minFall, floorY, maxTicks, glideTicks, boost,
+                targetFloor, push, Resets.below(resetEyeY));
+    }
+
+    /**
+     * Like {@link #solve(Vec3, Vec3, double, AABB, Vec3, double, double, double, int, int, Vec3, double, Vec3)}, with
+     * what resets the fall on the way ({@link Resets}): a tick it has reset is no smash, and nor is any after it.
+     * Asked at every tick of the path, as the fall can carry you a long way sideways, over water and off it again.
+     */
+    public static Hit solve(Vec3 eye, Vec3 velocity, double fall, AABB box, Vec3 targetVelocity,
+                            double reach, double minFall, double floorY, int maxTicks, int glideTicks, Vec3 boost,
+                            double targetFloor, Vec3 push, Resets resets) {
         if (maxTicks <= 0 || glideTicks < 0 || !finite(eye) || !finite(velocity) || !Double.isFinite(fall) || !finite(box)
                 || (targetVelocity != null && !finite(targetVelocity)) || !Double.isFinite(reach)
                 || !Double.isFinite(minFall) || !Double.isFinite(floorY) || (boost != null && !finite(boost))
@@ -152,7 +180,8 @@ public final class DiveMath {
                 }
             }
             if (at.y < floorY) return null;
-            if (!gliding && resetsNext(at.y, step(v).add(push), resetEyeY)) return null; // the fall is reset from here
+            // the fall is reset from here
+            if (!gliding && resets != null && resets.at(at, step(v).add(push))) return null;
             if (gliding || banked <= minFall) continue;
             double distance = Math.sqrt(target.distanceToSqr(at));
             if (distance <= reach) return new Hit(tick, banked, distance, at, target);

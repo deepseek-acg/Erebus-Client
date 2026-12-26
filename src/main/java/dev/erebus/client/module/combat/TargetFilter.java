@@ -28,7 +28,8 @@ final class TargetFilter {
     /** The settings of one side's clicking module; that module adds them to its page. */
     TargetFilter(boolean legacySide) {
         mobs = new BoolSetting("Target mobs", "Also target hostile mobs.", false);
-        friends = new TextSetting("Friends", "Player names to never click for, separated by commas.", "", 256).personal();
+        friends = Friends.list(new TextSetting("Friends", "Player names to never click for, separated by commas. A "
+                + "name on any module's Friends list counts in every module.", "", 256).personal());
         ignoreTeam = new BoolSetting("Ignore teammates", "Skip your teammates. You can choose how teams are "
                 + "recognized under Teams on the Client page.", true);
         ignoreInvisible = new BoolSetting("Ignore invisible", "Skip invisible players.", false);
@@ -45,8 +46,7 @@ final class TargetFilter {
 
     /** Whether they are on the Friends list of either side: a friend is one on both. */
     static boolean friend(Player p) {
-        return modern != null && Targets.named(modern.friends.get(), p)
-                || legacy != null && Targets.named(legacy.friends.get(), p);
+        return Friends.is(p);
     }
 
     /** Whether these rules skip this opponent right now (no distance, no walls). */
