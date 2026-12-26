@@ -32,6 +32,9 @@ To start a development client:
 
 ## Using it
 
+New to Erebus? Start with the [guide](GUIDE.md): what to turn on first, and which modules to pick for what you play. This
+file is the full reference.
+
 | Action | Default |
 | --- | --- |
 | Open or close the dashboard | Right Shift (rebind in the dashboard's Client page or in Controls) |
