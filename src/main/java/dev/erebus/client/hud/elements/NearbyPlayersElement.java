@@ -19,7 +19,7 @@ public final class NearbyPlayersElement extends TextHudElement {
     private final BoolSetting distance = add(new BoolSetting("Distance", true));
 
     public NearbyPlayersElement() {
-        super("nearby", "Nearby players", "Players in render distance, closest first.", true,
+        super("nearby", "Nearby players", "Players in render distance, closest first.",
                 HAnchor.LEFT, VAnchor.CENTER, 4, 50, true);
     }
 

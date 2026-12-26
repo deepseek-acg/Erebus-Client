@@ -61,10 +61,10 @@ public final class SharePage extends Page {
         int lw = DashboardScreen.cardWidth();
         int cy = SettingsBuilder.section(root, "Give", lx, y + 10, lw);
         root.add(new ListRow(lx, cy, lw, ListRow.CARD_HEIGHT, "Copy to clipboard", () -> false, null, this::copy, null)
-                .icon(Icon.COPY).detail(() -> "One line for a message").chevron());
+                .icon(Icon.COPY).detail(() -> giveDetail("One line for a message")).chevron());
         cy += ListRow.CARD_PITCH;
         root.add(new ListRow(lx, cy, lw, ListRow.CARD_HEIGHT, "Save to a file", () -> false, null, this::saveFile, null)
-                .icon(Icon.DROP).detail(() -> "config/erebus/shared").chevron());
+                .icon(Icon.DROP).detail(() -> giveDetail("config/erebus/shared")).chevron());
         cy += ListRow.CARD_PITCH + 12;
         cy = SettingsBuilder.section(root, "Take", lx, cy, lw);
         root.add(new ListRow(lx, cy, lw, ListRow.CARD_HEIGHT, "Import from clipboard", () -> false, null,
@@ -142,6 +142,11 @@ public final class SharePage extends Page {
             screen.rebuild();
         }));
         return py + 32;
+    }
+
+    /** What a way to give settings does, or that there is nothing selected to give yet (every part starts off). */
+    private static String giveDetail(String what) {
+        return options().parts().isEmpty() ? "Select a part first" : what;
     }
 
     private void copy() {

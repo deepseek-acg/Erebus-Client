@@ -15,6 +15,8 @@ public abstract class Setting<T> {
     public final String name;
     public final String description;
     protected final T defaultValue;
+    /** What the module is built around: the default, except for a switch, which starts off whatever it is. */
+    protected final T working;
     protected T value;
     private Consumer<T> onChange;
     private BooleanSupplier visible = () -> true;
@@ -32,11 +34,17 @@ public abstract class Setting<T> {
     private static BooleanSupplier advancedMode = () -> true;
 
     protected Setting(String name, String description, T defaultValue) {
+        this(name, description, defaultValue, defaultValue);
+    }
+
+    /** With a {@link #working} value of its own, for a setting that starts off. */
+    protected Setting(String name, String description, T defaultValue, T working) {
         this.id = name.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "_").replaceAll("^_|_$", "");
         this.name = name;
         this.description = description;
         this.defaultValue = defaultValue;
         this.value = defaultValue;
+        this.working = working;
     }
 
     /** The value in use: the safe one for a minor setting while Advanced mode is off, else the one set. */
@@ -55,11 +63,12 @@ public abstract class Setting<T> {
     }
 
     /**
-     * Marks it as a minor setting: hidden while Advanced mode is off, which then uses its default instead of what was
-     * set. The value set is kept, and is back in use when Advanced mode is.
+     * Marks it as a minor setting: hidden while Advanced mode is off, which then uses its {@link #working} value
+     * instead of what was set, so a module isn't held up by a switch nobody can see. The value set is kept, and is back
+     * in use when Advanced mode is.
      */
     public <S extends Setting<T>> S advanced() {
-        return advanced(defaultValue);
+        return advanced(working);
     }
 
     /** {@link #advanced()} with a value to use while Advanced mode is off other than the default. */
@@ -87,6 +96,11 @@ public abstract class Setting<T> {
 
     public void reset() {
         set(defaultValue);
+    }
+
+    /** Sets the value the module is built around: for a config from when that was still the default. */
+    public void useWorking() {
+        set(working);
     }
 
     protected T sanitize(T v) {

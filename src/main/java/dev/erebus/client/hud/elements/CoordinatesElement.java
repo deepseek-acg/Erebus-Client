@@ -17,7 +17,7 @@ public final class CoordinatesElement extends TextHudElement {
 
     public CoordinatesElement() {
         super("coordinates", "Coordinates", "Your position, the matching coordinates in the other dimension and the direction you face.",
-                true, HAnchor.LEFT, VAnchor.BOTTOM, 4, 4, true);
+                HAnchor.LEFT, VAnchor.BOTTOM, 4, 4, true);
     }
 
     @Override

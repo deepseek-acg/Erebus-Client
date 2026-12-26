@@ -24,7 +24,7 @@ public final class HungerElement extends HudElement {
     private float shownSat = -1;
 
     public HungerElement() {
-        super("hunger", "Hunger", "Food and hidden saturation bars, with hints for regeneration and sprinting.", false, HAnchor.CENTER, VAnchor.BOTTOM, 98, 40);
+        super("hunger", "Hunger", "Food and hidden saturation bars, with hints for regeneration and sprinting.", HAnchor.CENTER, VAnchor.BOTTOM, 98, 40);
     }
 
     private int naturalH() {

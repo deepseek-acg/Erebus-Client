@@ -39,7 +39,8 @@ public final class HudManager {
 
     private final List<HudElement> elements = new ArrayList<>();
     private final Ui ui = new Ui();
-    private String preset = "All";
+    /** The preset the shown elements match, or null: every element starts off, which is none of them. */
+    private String preset;
     private double speedKmh;
     private double lastX;
     private double lastZ;

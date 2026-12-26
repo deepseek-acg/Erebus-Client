@@ -56,7 +56,7 @@ public final class MinimapElement extends HudElement {
     private long zoomShownUntil;
 
     public MinimapElement() {
-        super("minimap", "Minimap", "Loaded map with bases, stashes, structures and waypoints. Requires the Map module.", true, HAnchor.LEFT, VAnchor.TOP, 4, 18);
+        super("minimap", "Minimap", "Loaded map with bases, stashes, structures and waypoints. Requires the Map module.", HAnchor.LEFT, VAnchor.TOP, 4, 18);
     }
 
     private List<String> infoLines(Ui ui, boolean preview) {

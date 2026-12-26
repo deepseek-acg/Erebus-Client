@@ -32,7 +32,7 @@ public final class NotificationsElement extends HudElement {
     }
 
     public NotificationsElement() {
-        super("notifications", "Notifications", "Module toggle toasts and client messages such as finds, alerts and seeds. All messages are kept on the Messages page.", true, HAnchor.RIGHT, VAnchor.BOTTOM, 4, 84);
+        super("notifications", "Notifications", "Module toggle toasts and client messages such as finds, alerts and seeds. All messages are kept on the Messages page.", HAnchor.RIGHT, VAnchor.BOTTOM, 4, 84);
     }
 
     public void syncDuration() {

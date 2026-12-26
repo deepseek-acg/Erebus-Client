@@ -35,7 +35,9 @@ public final class ConfigManager {
      * The version of the settings this build writes. Raise it by one when a default changes and the setting names its
      * {@code formerDefault}: a config with a lower version, or none, still holds defaults nobody picked.
      */
-    static final int SETTINGS_VERSION = 4;
+    static final int SETTINGS_VERSION = 5;
+    /** The settings version since which every switch starts off (see {@link BoolSetting}). */
+    private static final int ALL_OFF_SINCE = 5;
     /** Written with every group of settings, so a share or a single module's settings carry it along. */
     static final String SETTINGS_VERSION_KEY = "settings_version";
 
@@ -43,23 +45,37 @@ public final class ConfigManager {
 
     public void load() {
         read("theme.json", this::loadTheme);
-        read("hud.json", this::loadHud);
+        read("hud.json", json -> {
+            if (json.get("elements") instanceof JsonObject els) {
+                for (HudElement e : Erebus.hud().all()) {
+                    if (els.get(e.id) instanceof JsonObject j && j.get("settings") instanceof JsonObject s) {
+                        keepOlder(e.settings(), s);
+                    }
+                }
+            }
+            loadHud(json);
+        });
         // the side is a client setting, and it has to be known before the modules load: a saved on for a combat module the
         // legacy side rules out is kept for the modern side rather than turned on against a server with nothing for it
         boolean[] sideStored = {false};
         read("client.json", json -> {
             sideStored[0] = json.has(Erebus.client().legacyMode.id);
-            loadSettings(Erebus.client().all(), json);
+            loadOwn(Erebus.client().all(), json);
         });
         read("macros.json", dev.erebus.client.macro.Macros::load);
         read("camera.json", CameraStyle::load);
         java.util.Set<String> loaded = new java.util.HashSet<>();
         read("modules.json", json -> {
             if (!sideStored[0]) dev.erebus.client.LegacyMode.migrate(json); // an Auto Clicker 1.8 switch from before the side
+            for (dev.erebus.client.module.Module m : Erebus.modules().registered()) {
+                if (json.get(savedName(m, json)) instanceof JsonObject j && j.get("settings") instanceof JsonObject s) {
+                    keepOlder(m.settings(), s);
+                }
+            }
             loadModules(json, loaded);
         });
         for (dev.erebus.client.module.Module m : Erebus.modules().registered()) {
-            if (!loaded.contains(m.name)) m.loadEnabled(m.defaultEnabled());
+            if (!loaded.contains(m.name)) m.loadEnabled(false);
         }
         // after the modules: a set's module names are checked against them
         read("sets.json", dev.erebus.client.sets.ModuleSets::load);
@@ -112,17 +128,23 @@ public final class ConfigManager {
         return o;
     }
 
+    /** The name {@code m} is saved under in {@code o}: its own, or one from before a rename. */
+    private static String savedName(dev.erebus.client.module.Module m, JsonObject o) {
+        String key = m.name;
+        for (String former : m.formerNames()) {
+            if (o.has(key) && o.get(key).isJsonObject()) break;
+            key = former;
+        }
+        return key;
+    }
+
     void loadModules(JsonObject o, java.util.Set<String> loaded) {
         dev.erebus.client.CombatRules.mergeJumpReset(o); // two saved modules that are one now
         // settings first for every module, so a saved on/off meets the side it was saved with whichever order the two
         // happen to be stored in (the side decides which combat modules may run)
         java.util.Map<dev.erebus.client.module.Module, Boolean> saved = new java.util.LinkedHashMap<>();
         for (dev.erebus.client.module.Module m : Erebus.modules().registered()) {
-            String key = m.name;
-            for (String former : m.formerNames()) {
-                if (o.has(key) && o.get(key).isJsonObject()) break;
-                key = former;
-            }
+            String key = savedName(m, o);
             if (!o.has(key) || !o.get(key).isJsonObject()) continue;
             JsonObject j = o.getAsJsonObject(key);
             if (j.has("settings") && j.get("settings").isJsonObject()) {
@@ -131,7 +153,7 @@ public final class ConfigManager {
                 loadSettings(m.settings(), settings);
             }
             if (j.has("keybind")) m.keybind.fromJson(j.get("keybind"));
-            saved.put(m, bool(j, "enabled", m.defaultEnabled()));
+            saved.put(m, bool(j, "enabled", false));
             loaded.add(m.name);
         }
         for (var e : saved.entrySet()) e.getKey().loadEnabled(e.getValue());
@@ -178,7 +200,7 @@ public final class ConfigManager {
         t.textShadow = bool(o, "textShadow", t.textShadow);
         t.setAnimations(bool(o, "animations", true));
         t.customFont = bool(o, "customFont", true);
-        t.backdrop = dev.erebus.client.theme.MenuBackdrop.byId(str(o, "backdrop", t.backdrop.id));
+        t.backdrop = dev.erebus.client.theme.MenuBackdrop.byId(str(o, "backdrop", "flow"));
         t.backdropSpeed = (float) Math.max(0.25, Math.min(2.0, dbl(o, "backdropSpeed", t.backdropSpeed)));
         t.setModified(bool(o, "modified", false));
     }
@@ -210,7 +232,7 @@ public final class ConfigManager {
         for (HudElement e : Erebus.hud().all()) {
             if (!els.has(e.id) || !els.get(e.id).isJsonObject()) continue;
             JsonObject j = els.getAsJsonObject(e.id);
-            e.setEnabled(bool(j, "enabled", e.defaultEnabled()));
+            e.setEnabled(bool(j, "enabled", false));
             try {
                 e.hAnchor = HudElement.HAnchor.valueOf(str(j, "h", e.hAnchor.name()));
                 e.vAnchor = HudElement.VAnchor.valueOf(str(j, "v", e.vAnchor.name()));
@@ -231,6 +253,22 @@ public final class ConfigManager {
         o.addProperty(SETTINGS_VERSION_KEY, SETTINGS_VERSION);
         for (Setting<?> s : settings) o.add(s.id, s.toJson());
         return o;
+    }
+
+    /** Reads settings from the player's own config file, which may be older than some of them. */
+    public static void loadOwn(List<? extends Setting<?>> settings, JsonObject o) {
+        keepOlder(settings, o);
+        loadSettings(settings, o);
+    }
+
+    /**
+     * A config from before every switch started off leaves out the ones that are newer than it. Updating used to turn
+     * those on where the module was built that way, so they still are: only a fresh install starts with them off. Not
+     * for a share, where a setting left out means the player keeps their own.
+     */
+    private static void keepOlder(List<? extends Setting<?>> settings, JsonObject o) {
+        if (num(o, SETTINGS_VERSION_KEY, 0) >= ALL_OFF_SINCE) return;
+        for (Setting<?> s : settings) if (!o.has(s.id)) s.useWorking();
     }
 
     static void loadSettings(List<? extends Setting<?>> settings, JsonObject o) {

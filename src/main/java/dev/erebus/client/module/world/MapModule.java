@@ -79,7 +79,7 @@ public final class MapModule extends Module {
 
     public MapModule() {
         super("Map", "Maps everywhere you go and marks structures, bases and stashes for you. Press M to open it, or "
-                + "add the Minimap from the HUD page.", Category.WORLD, true);
+                + "add the Minimap from the HUD page.", Category.WORLD);
         group("Recording");
         scanSpeed = add(new NumberSetting("Chunks per tick", "Loaded chunks mapped per tick. Higher fills the map faster.",
                 6, 1, 30, 1));

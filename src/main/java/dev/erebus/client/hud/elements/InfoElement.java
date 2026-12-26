@@ -17,7 +17,7 @@ public final class InfoElement extends TextHudElement {
     private final BoolSetting speed = add(new BoolSetting("Speed", true));
 
     public InfoElement() {
-        super("info", "Server info", "Frame rate, ping and movement speed.", true,
+        super("info", "Server info", "Frame rate, ping and movement speed.",
                 HAnchor.RIGHT, VAnchor.BOTTOM, 4, 4, true);
     }
 

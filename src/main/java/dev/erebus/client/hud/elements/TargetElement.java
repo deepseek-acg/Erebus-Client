@@ -34,7 +34,7 @@ public final class TargetElement extends HudElement {
     private Player target;
 
     public TargetElement() {
-        super("target", "Target", "The player you are fighting: health, absorption, armor wear, distance, totem pops and held totem.", false, HAnchor.CENTER, VAnchor.CENTER, 0, 46);
+        super("target", "Target", "The player you are fighting: health, absorption, armor wear, distance, totem pops and held totem.", HAnchor.CENTER, VAnchor.CENTER, 0, 46);
     }
 
     private Player pick(LocalPlayer me) {

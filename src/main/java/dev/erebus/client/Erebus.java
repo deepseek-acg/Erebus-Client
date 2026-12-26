@@ -15,7 +15,7 @@ public final class Erebus {
     public static final String VERSION = FabricLoader.getInstance().getModContainer(MOD_ID)
             .map(c -> c.getMetadata().getVersion().getFriendlyString()).orElse("dev");
 
-    private static final Theme THEME = new Theme();
+    private static final Theme THEME = Theme.plain();
     private static final HudManager HUD = new HudManager();
     private static final ModuleManager MODULES = new ModuleManager();
     private static final ClientSettings CLIENT = new ClientSettings();

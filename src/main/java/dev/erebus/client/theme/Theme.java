@@ -47,6 +47,15 @@ public final class Theme {
         apply(ThemePreset.VOID);
     }
 
+    /** The client's own theme as a fresh install has it: the first preset's colors with every effect off. */
+    public static Theme plain() {
+        Theme t = new Theme();
+        t.shadow = t.blur = t.textShadow = t.customFont = false;
+        t.backdrop = MenuBackdrop.NONE;
+        t.setAnimations(false);
+        return t;
+    }
+
     public void apply(ThemePreset preset) {
         for (ThemeColor c : ThemeColor.values()) colors.put(c, preset.color(c));
         radius = preset.radius;

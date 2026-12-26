@@ -32,7 +32,7 @@ public final class SpeedGraphElement extends HudElement {
     private Vec3 lastPos;
 
     public SpeedGraphElement() {
-        super("speedgraph", "Speed graph", "Your speed over the last few seconds, with current, average and peak values.", false,
+        super("speedgraph", "Speed graph", "Your speed over the last few seconds, with current, average and peak values.",
                 HAnchor.LEFT, VAnchor.BOTTOM, 4, 92);
     }
 
