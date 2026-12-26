@@ -99,7 +99,25 @@ public final class MaceAim {
         // At the edge of reach, a target that is standing still gets the near face, where the ray is shortest. A moving
         // one keeps the point inside both boxes: the near face of the next box would be outside the box it stops in.
         return eye.distanceTo(point) > reach - 0.05 && step.lengthSqr() < 1e-4
-                ? nearest(next, eye, height) : point;
+                ? inward(nearest(next, eye, height), point(next, height, null), eye, reach - 0.03) : point;
+    }
+
+    /**
+     * {@code edge} moved towards {@code middle} as far as {@code reach} from the eye allows. The nearest point of the
+     * box is only a few hundredths inside its edge, and seen from almost straight above, the fraction of a degree a
+     * turn leaves alone at the end is that much at three blocks: the crosshair can end up just off a corner. Inside
+     * the reach, the point furthest in has the most room either side.
+     */
+    static Vec3 inward(Vec3 edge, Vec3 middle, Vec3 eye, double reach) {
+        if (eye.distanceTo(edge) > reach) return edge; // nothing to spare: the near face it is
+        if (eye.distanceTo(middle) <= reach) return middle;
+        double lo = 0, hi = 1;
+        for (int i = 0; i < 12; i++) {
+            double mid = (lo + hi) / 2;
+            if (eye.distanceTo(edge.lerp(middle, mid)) <= reach) lo = mid;
+            else hi = mid;
+        }
+        return edge.lerp(middle, lo);
     }
 
     /**

@@ -51,8 +51,20 @@ public final class OldChunks extends Module {
         advanced("Draw height");
     }
 
+    /** The world the ages were judged in. */
+    private net.minecraft.client.multiplayer.ClientLevel level;
+
     @Override
     protected void onEnable() {
+        level = null;
+        ages.clear();
+        queue.clear();
+        queueIndex = 0;
+    }
+
+    @Override
+    protected void onDisable() {
+        level = null; // or the world left behind stays in memory for as long as the module is off
         ages.clear();
         queue.clear();
         queueIndex = 0;
@@ -61,6 +73,13 @@ public final class OldChunks extends Module {
     @Override
     public void onTick() {
         if (mc.player == null || mc.level == null) return;
+        if (mc.level != level) {
+            // another dimension or server: its chunks share coordinates with the last one's, not their age
+            level = mc.level;
+            ages.clear();
+            queue.clear();
+            queueIndex = 0;
+        }
         if (queueIndex >= queue.size()) {
             queue.clear();
             queueIndex = 0;

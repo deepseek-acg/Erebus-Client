@@ -439,7 +439,8 @@ public final class CrystalAura extends Module implements Debuggable {
                 + "just hit always comes first.",
                 "Closest", "Closest", "Lowest health", "Most damage"));
         ignoreNaked = add(new BoolSetting("Ignore naked", "Skip players wearing no armor.", false));
-        ignoreNames = add(new TextSetting("Ignore names", "Players to never target, separated by commas.", "", 256).personal());
+        ignoreNames = add(Friends.list(new TextSetting("Ignore names", "Players to never target, separated by commas.",
+                "", 256).personal()));
         targetMobs = add(new BoolSetting("Target mobs", "Also target hostile mobs.", false));
         targetCreative = add(new BoolSetting("Target creative", "Also target players in creative mode. You can't hurt "
                 + "them, so this is only useful for testing.", false));
@@ -3103,6 +3104,7 @@ public final class CrystalAura extends Module implements Debuggable {
         List<LivingEntity> found = new ArrayList<>();
         String skipped = null;
         for (LivingEntity e : f.list()) {
+            if (e instanceof Player p && TriggerBot.spared(p)) continue; // a teammate
             // in flight or riding, where they'll be is anyone's guess
             if (e.isFallFlying()) {
                 if (skipped == null) skipped = e.getName().getString() + " is flying";
@@ -3142,7 +3144,7 @@ public final class CrystalAura extends Module implements Debuggable {
         if (!(le instanceof Player) && !(targetMobs.get() && le instanceof Enemy)) return false;
         if (le instanceof Player p) {
             if (p.isCreative() && !targetCreative.get()) return false;
-            if (Targets.named(ignoreNames.get(), p)) return false;
+            if (Targets.named(ignoreNames.get(), p) || TriggerBot.spared(p)) return false; // friends and teammates
         }
         return !(ignoreNaked.get() && Targets.naked(le));
     }

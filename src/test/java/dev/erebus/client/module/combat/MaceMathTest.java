@@ -97,4 +97,12 @@ class MaceMathTest {
         assertEquals(14, MaceMath.bonus(4, -5), 1e-9);
         assertTrue(MaceMath.hit(-4, -5, false) >= 0);
     }
+
+    @Test
+    void aHitInTheHurtCooldownCountsOnlyAboveTheLastOne() {
+        assertTrue(MaceMath.landsThroughCooldown(0, 5, 34), "the cooldown is over");
+        assertFalse(MaceMath.landsThroughCooldown(2, 6, 34), "a little smash just after a big one does nothing");
+        assertTrue(MaceMath.landsThroughCooldown(2, 40, 34), "a bigger one does the difference");
+        assertTrue(MaceMath.landsThroughCooldown(5, 6, 0), "someone else's hit, size unknown: worth a try");
+    }
 }

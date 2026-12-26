@@ -202,7 +202,8 @@ only for you.
 ### Teams
 
 Who counts as a teammate for every combat module's **Ignore teammates** (Silent Aura, Trigger Bot, Aim Assist, Hit
-Flick, Backtrack), and who Auto P-Crit and Auto Mace never hit. Set on the Client page, under Teams:
+Flick, Backtrack), and who Auto P-Crit, Auto Mace, Crystal Aura and Anchor Aura never go for. Set on the Client page,
+under Teams:
 
 - **Leather color** (on), checked first: a player wearing leather armor dyed a color you also wear, on any piece, is a
   teammate. When you both wear dyed leather the dye decides, so a different color is an opponent whatever their
@@ -213,6 +214,14 @@ Flick, Backtrack), and who Auto P-Crit and Auto Mace never hit. Set on the Clien
 
 Trigger Bot's module list says which rule spared someone under your crosshair (for example `teammate (same leather
 color)`).
+
+### Friends
+
+Several modules have a **Friends** or **Ignore names** list on their page: Trigger Bot, Auto Clicker, Aim Assist, Silent
+Aura, Hit Flick, Backtrack, Crystal Aura, Anchor Aura, Crystal Guard, Anti D-Tap and Player ESP. A name on any of them
+is a friend in every module: no module attacks, aims at, crystals or backtracks them, the defensive modules don't count
+them as a threat, and Player ESP shows them in its friend color. Before, each module read only its own list, so a friend
+on Trigger Bot's list was still hit by Silent Aura and blown up by Crystal Aura.
 
 ### World tags
 
@@ -534,6 +543,7 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 | Auto P-Crit | Combat | Lands a crit on your way down after an opponent knocks you into the air. You still have to aim. |
 | Auto Mace | Combat | Smashes your target with a mace at the end of a fall. Handles the aim, the mace swap and elytra dives for you. |
 | Auto Stun Slam | Combat | Breaks your opponent's shield with an axe and smashes them with a mace right after while you fall. You aim, it handles the swaps and clicks. |
+| Shield Nuker | Combat | Breaks your opponent's raised shield with bursts of mace smashes while you fall onto it, sharing the falls with Auto Stun Slam. |
 | Attribute Swap | Combat | While you hold the key, your next hit uses another item from your hotbar and then swaps back. Dash with a Lunge spear, get through armor with a Breach mace, or pick any slot. |
 | Spear Swap | Combat | Gives you extra reach by using a spear from your hotbar for hits your weapon can't reach. You keep your weapon's damage and enchantments. |
 | Wind Jump | Combat | Jumps right before your wind charge goes off, which launches you much higher. Throw it at your feet while you're on the ground. |
@@ -2328,8 +2338,11 @@ rotation.
   this tick's fall, at the nearest part of their box by then (its head when you come from above, its feet from below)
   and inside both the box they are in and the box they will be in, so a target that stops or turns is still under it.
   **Prediction** (1 tick) keeps the point closer to the box they will be in, never past either box. At the edge of the
-  pick's reach it aims at the near face of the box, where the ray is shortest: any part of the box is enough, so a
-  target whose middle is just past your reach is still hit. The server does not need a lead for your ping: it accepts
+  pick's reach it aims at the near face of the box, where the ray is shortest, moved as far in towards the middle as the
+  reach allows: any part of the box is enough, so a target whose middle is just past your reach is still hit, and
+  from almost straight above the crosshair is not left a fraction of a degree off a corner of their head. The aim is
+  renewed every tick from where your eyes will be. A turn that passed near the new aim on its way to the last one used
+  to keep going to the old one, from eyes a block higher, and missed the last tick of a dive onto someone right below. The server does not need a lead for your ping: it accepts
   an attack up to three blocks past your reach, against its own copy of their box, so leading for it would only aim
   off the box the game picks.
 - **Carried passes.** Moving sideways fast in the air (a Lunge, a wind charge's push, more than 0.45 blocks a tick),
@@ -2354,6 +2367,20 @@ rotation.
   stricter, not more consistent. A swing the server never answers (no health drop and no hurt flash within your ping and a few ticks) is allowed one
   more try later in a long fall: two swings is the limit, and the wait for the answer comes first, so a short jump has
   no time for it.
+- **Water, ladders, cobwebs and lava.** Touching water ends your fall at once, and so does a ladder, vine, cobweb or
+  berry bush. Falling a block or more a tick (from about 7 blocks up), the server looks along your move for one of
+  them and ends the fall a tick before you get there. The module works both out along your fall, tick by tick, the way
+  the server checks your moves, so it no longer clicks a "smash" the server has already turned into a plain hit, and
+  the turn and the projection stop at the last tick that still smashes. Water you dive in over doesn't count against a
+  hit over dry land further on. Someone standing in shallow water is smashed on that last tick before the water.
+  Someone swimming in deep water, with only their head out, usually can't be: from a fast fall, the last tick before
+  the water leaves your eyes more than 3 blocks above their head, unless you are almost straight above them and the
+  ticks line up. Lava halves your fall every tick, so the floor it projects to is the lava's surface, and the landing
+  is found with your whole hitbox, so a fall that ends on the edge of a block or a slab is not projected through it.
+- **The hurt cooldown.** For ten ticks after a hit, only damage above that hit gets through. A small smash on someone
+  your last big one has just hit (after a bounce, say) would be spent for nothing, the charge with it, so the click
+  waits until the cooldown is over or the smash would be the bigger hit. In a test against a jumping player this
+  dropped the wasted half-charged second clicks, and every fall still smashed.
 - **The hands.** **Auto switch** (on) picks a mace from your hotbar. With **Swap on the hit** (on), its number key is
   pressed in the same input step as the attack click. The server sets the slot at once but only re-reads your held
   item's attack damage and resets its charge in your next tick, so the smash goes out with the charge, the crit and the
@@ -2738,6 +2765,7 @@ them; it never turns the camera.
   carried over.
 - **Swap back** (on) after **Swap back after** ticks (default 1–2). Friends and teammates (Trigger Bot's list) and
   players in creative are left alone, and Shield Breaker leaves the shield to it.
+- **Shield Nuker** shares the falls onto a shield with it: a fall the nuker takes (by its Mode) is left alone here.
 - In a test with 120 ms ± 30 ms of lag each way, no spear, onto a player holding a shield up: 12 of 12 slams landed
   from 7, 20, 30, 40, 50, 60, 70 and 90 blocks (about 16, 33, 44, 53, 64, a kill, 85 and 105 damage; a local test, not
   6b6t). With the old
@@ -2749,6 +2777,60 @@ them; it never turns the camera.
   there in time), the axe goes out alone and the next smash lands in full.
 - The module list says what it's doing (`closing in`, `waiting`, `slammed`, `axe alone`, `no room for the mace`,
   `no axe in hotbar`).
+
+## Shield Nuker
+
+Breaks a raised shield with mace smashes while you fall onto it: very short bursts of attack clicks, each one a whole
+smash on the shield, until it breaks. Then Auto Mace (or the next click) lands the smash that is left on them.
+
+**Why it works.** A raised shield takes a hit before the game checks the hurt cooldown, so every blocked hit wears it
+down, several a tick, cooldown or not. It loses 1 durability plus the hit's damage. And a blocked mace hit doesn't
+spend your fall, as the mace only does that for a hit that lands, so every click of a burst is a full smash on the
+shield. A shield has 336 durability, so a few smashes from a decent fall break it. The slower you fall, the more
+ticks you spend in reach, and the more clicks land.
+
+- **Mode** picks the falls it takes, sharing them with Auto Stun Slam, since the two can't work the same fall:
+  - **Always**: every fall onto a raised shield.
+  - **Chance** (default): **Chance** (50%) of them, rolled once per player and fall. The rest go to Auto Stun Slam.
+    A rise in the air (a Wind Burst bounce, a wind charge) starts a new fall, rolled afresh.
+  - **Fall speed**: only when the fall will be slower than **Max fall speed** (20 blocks/s, about a 7-block fall) by
+    the time their head is in reach, worked out from your speed and the drop left, so a high fall goes to Auto Stun
+    Slam from its start, in time for its reaction. Once it has started on someone, it keeps going even if the fall
+    speeds up.
+  - Without Auto Stun Slam to hand (it's off, or there's no axe in your hotbar), it takes the fall in every mode.
+- **When** it clicks: you are falling (past **Min fall**, 1.5 blocks, so every hit is a smash), not gliding, with a mace
+  in your hotbar, onto a player whose shield is up and facing you, and your crosshair is on them. The fall is the one the
+  server has, as Auto Mace counts it: after a Wind Burst bounce your own client still shows the last fall, and a click on
+  it would be a plain hit. It never aims: the crosshair is yours, or Auto Mace's, which keeps turning onto them and
+  leaves the clicks to this module. It only holds the hands on the ticks it clicks, so Auto Mace's turn goes on between
+  bursts and while they strafe off the crosshair.
+- **Bursts**: **Clicks per tick** (2-3), for **Burst** (2-3 ticks), then **Pause** (1-2 ticks), each rolled afresh.
+- **Hands**: the mace is picked by its number key in the same tick as the first click, and it stays in hand for the
+  rest of the fall (the smash after the shield breaks needs it). **Swap back** (on) returns your slot when you land, or
+  as soon as Auto Mace has finished its own smash there.
+- **With the other modules**: Auto Mace leaves the clicks to it while it works, and smashes once the shield is down.
+  Hit Select lets every click through, as a blocked hit wears the shield whatever the charge or the hurt cooldown.
+  Hit Flick, Silent Aura and Shield Breaker stand down on its falls, as they do for a stun slam. Friends, teammates
+  and players in creative are left alone. It waits while you use an item, while another module has your hands, and
+  during the game's miss cooldown.
+- The module list shows `aim at them`, `falling`, `nuking (clicks)` and `shield down`.
+- **Input** is real: the mace's number key and attack clicks, through the game's own input step.
+
+**Rig results.** Singleplayer, a player on the built-in server holding a shield up at you (the test server was down),
+Auto Mace on, falling past it from different heights, its shield's durability read from the server:
+
+| Fall | Auto Mace alone | Shield Nuker |
+| --- | --- | --- |
+| 6 blocks | | 5 smashes in 3 ticks, 98 (2-3 clicks a tick); 6 smashes, 120 (1-2 clicks a tick) |
+| 8 blocks | 1 smash | 4 smashes in 2 ticks, 98 |
+| 14 blocks | 1 smash, 50 | 5 smashes in 2 ticks, 164 (2-3 clicks a tick); 4 smashes, 136 (1-2 clicks a tick) |
+
+- Fall speed, with Auto Stun Slam ready: a 6-block fall was nuked. On a 14-block fall the nuker held it while the fall
+  was slow, then gave it to the stun slam once the fall passed 20 blocks/s, and the stun slam's axe and mace went out.
+- Chance at 50% with Auto Stun Slam ready, 4 falls: 3 went to the stun slam and 1 to the nuker, never both.
+- Hit Select on: the bursts went through (3 smashes, 108).
+- Not tried: a real player, or an anticheat. Several attacks in one tick may be something a server checks for. If so,
+  lower **Clicks per tick** to 1.
 
 ## Hit Select
 

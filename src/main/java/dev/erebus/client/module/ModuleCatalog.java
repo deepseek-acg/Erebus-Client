@@ -42,6 +42,7 @@ public final class ModuleCatalog {
         fill(ModuleGroup.WEAPONS);
         put("Auto Mace", Icon.MACE);
         put("Auto Stun Slam", Icon.SLAM);
+        put("Shield Nuker", Icon.SHIELD_NUKE);
         put("Shield Breaker", Icon.SHIELD_SPLIT);
         put("Attribute Swap", Icon.SWAP);
         put("Spear Swap", Icon.SPEAR);

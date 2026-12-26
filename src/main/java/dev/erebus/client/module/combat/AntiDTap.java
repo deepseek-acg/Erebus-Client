@@ -169,7 +169,8 @@ public final class AntiDTap extends Module {
         takeOver = add(new BoolSetting("Take over", "Take over from other modules when a crystal could kill you. "
                 + "Never interrupts Auto Totem or Auto Pot.",
                 true));
-        ignoreNames = add(new TextSetting("Ignore names", "Player names that never count as a threat, separated by commas.", "", 256).personal());
+        ignoreNames = add(Friends.list(new TextSetting("Ignore names", "Player names that never count as a threat, "
+                + "separated by commas.", "", 256).personal()));
 
         group("Timing");
         react = add(new RangeSetting("React", "How long it takes to react before switching. Crystals that are already "

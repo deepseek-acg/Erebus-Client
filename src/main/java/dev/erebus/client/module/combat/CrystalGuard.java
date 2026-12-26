@@ -178,7 +178,8 @@ public final class CrystalGuard extends Module {
                 + "obsidian. Crystals that are already placed always count.", true).defaultFlipped(3));
         takeOver = add(new BoolSetting("Take over when lethal", "Take over from other modules when a placed crystal "
                 + "could kill you and you're not holding a totem.", true));
-        ignoreNames = add(new TextSetting("Ignore names", "Player names that never count as a threat, separated by commas.", "", 256).personal());
+        ignoreNames = add(Friends.list(new TextSetting("Ignore names", "Player names that never count as a threat, "
+                + "separated by commas.", "", 256).personal()));
 
         group("Obsidian");
         stillTime = add(new NumberSetting("Still time", "Only place obsidian after you've stood still for this many "

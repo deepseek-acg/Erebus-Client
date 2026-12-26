@@ -41,7 +41,6 @@ import net.minecraft.world.phys.Vec3;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.Set;
 
 /**
  * Helps your aim along: while you aim near an opponent, the view is pulled towards them. It never takes the mouse
@@ -146,7 +145,8 @@ public final class AimAssist extends Module {
         priority = add(new ModeSetting("Priority", "Target choice when several opponents are in range.",
                 "Crosshair", "Crosshair", "Distance", "Health"));
         mobs = add(new BoolSetting("Target mobs", "Also target hostile mobs.", false));
-        friends = add(new TextSetting("Friends", "Player names to ignore, separated by commas.", "", 256).personal());
+        friends = add(Friends.list(new TextSetting("Friends", "Player names to ignore, separated by commas.", "", 256)
+                .personal()));
         ignoreTeam = add(new BoolSetting("Ignore teammates", "Skip your teammates. You can choose how teams are "
                 + "recognized under Teams on the Client page.", true));
         ignoreInvisible = add(new BoolSetting("Ignore invisible", "Skip invisible players.", false));
@@ -255,9 +255,9 @@ public final class AimAssist extends Module {
         atBed(); // also without a target, so whoever steps in front of the bed you mine finds it paused
         long now = System.currentTimeMillis();
         double reach = projectile() > 0 ? projectileRange.get() : range.get();
-        Set<String> friendNames = Targets.names(friends.get());
         // keep the current one while it's still fair game (a little beyond the cone, so it doesn't drop at the edge)
-        if (target != null && (!valid(target, reach, friendNames) || (sticky.get() ? Targets.angleTo(target) > fov.get() * 0.75 : false))) {
+        if (target != null && (!valid(target, reach)
+                || (sticky.get() ? Targets.angleTo(target) > fov.get() * 0.75 : false))) {
             target = null;
         }
         if (target != null && sticky.get()) {
@@ -275,7 +275,7 @@ public final class AimAssist extends Module {
             if (le == released && now < releasedUntil) continue;
             double angle = Targets.angleTo(le);
             if (angle > fov.get() / 2) continue; // the cheap cone check first: valid() casts line-of-sight rays
-            if (!valid(le, reach, friendNames)) continue;
+            if (!valid(le, reach)) continue;
             inCone++;
             double score = switch (priority.get()) {
                 case "Distance" -> mc.player.distanceTo(le);
@@ -318,11 +318,11 @@ public final class AimAssist extends Module {
     }
 
     /** Whether this one may be helped towards at all (range, filters, line of sight). */
-    private boolean valid(LivingEntity le, double reach, Set<String> friendNames) {
+    private boolean valid(LivingEntity le, double reach) {
         if (!le.isAlive() || le.isDeadOrDying() || le.isRemoved() || le.isSpectator()) return false;
         if (mc.player.distanceTo(le) > reach) return false;
         if (le instanceof Player p) {
-            if (friendNames.contains(p.getGameProfile().name().toLowerCase(Locale.ROOT))) return false;
+            if (Friends.is(p)) return false;
             if (ignoreCreative.get() && p.isCreative()) return false;
             if (ignoreBots.get() && mc.getConnection() != null && mc.getConnection().getPlayerInfo(p.getUUID()) == null) return false;
             if (ignoreTeam.get() && Teams.mate(p)) return false;

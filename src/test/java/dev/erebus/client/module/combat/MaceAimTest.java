@@ -253,4 +253,21 @@ class MaceAimTest {
         // they can be the one who runs through under you
         assertTrue(MaceAim.crosses(before, BOX, before, BOX.move(0, 0, -3)));
     }
+
+    @Test
+    void atTheEdgeOfReachTheAimGoesAsFarInAsTheReachAllows() {
+        // from almost straight above and a little to the side, at the edge of reach: the shallow-water miss
+        AABB head = new AABB(0.2, -61, 0.2, 0.8, -59.2, 0.8);
+        Vec3 eye = new Vec3(-0.065, -56.6, 1.067);
+        Vec3 edge = MaceAim.nearest(head, eye, 0.95);
+        Vec3 middle = MaceAim.point(head, 0.95, null);
+        Vec3 in = MaceAim.inward(edge, middle, eye, 2.9);
+        assertTrue(eye.distanceTo(in) <= 2.9 + 1e-9, "still in reach");
+        assertTrue(in.distanceTo(middle) < edge.distanceTo(middle), "further in than the edge");
+        // with the reach to spare, it goes all the way to the middle
+        assertEquals(middle.x, MaceAim.inward(edge, middle, eye, 10).x, 1e-9);
+        // with none to spare, the edge stays
+        Vec3 far = new Vec3(-3, -55, 3);
+        assertEquals(edge, MaceAim.inward(edge, middle, far, 0.5));
+    }
 }

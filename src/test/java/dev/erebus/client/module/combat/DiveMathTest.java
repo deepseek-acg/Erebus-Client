@@ -5,6 +5,7 @@ import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -196,5 +197,54 @@ class DiveMathTest {
         assertEquals(0.0196, DiveMath.airPush(0, 1, 0, false).x, 1e-9);
         assertEquals(0.0196, DiveMath.airPush(1, -1, 25, false).length(), 1e-9); // a diagonal is no faster
         assertEquals(Vec3.ZERO, DiveMath.airPush(0, 0, 0, true));
+    }
+
+    @Test
+    void theFastMoveIntoWaterIsNoSmash() {
+        // a block or more down this tick: the cast ahead finds the water, so the fall is reset before you touch it
+        assertTrue(DiveMath.resetsNext(-59.25, new Vec3(0, -1.31, 0), -60.11));
+        assertFalse(DiveMath.resetsNext(-58.81, new Vec3(0, -1.26, 0), -60.11), "the water is two moves away");
+        // slower than a block a tick there is no cast: only touching it resets the fall
+        assertFalse(DiveMath.resetsNext(-59.25, new Vec3(0, -0.9, 0), -60.11));
+        assertTrue(DiveMath.resetsNext(-60.2, new Vec3(0, -0.9, 0), -60.11));
+        assertFalse(DiveMath.resetsNext(-59.25, new Vec3(0, -1.31, 0), Double.NaN));
+    }
+
+    @Test
+    void aSmashOnSomeoneStandingInWaterComesBeforeTheWater() {
+        // someone standing in a block of water (its top at -60.11), you falling a block a tick from above
+        AABB inWater = new AABB(0.2, -61, 0.2, 0.8, -59.2, 0.8);
+        double floor = -61 + 1.62, reset = -60.11 + 1.62;
+        Vec3 v = new Vec3(0, -1, 0);
+        // 2.4 blocks to the side, they only come into reach once the server has reset the fall: no smash at all
+        Vec3 side = new Vec3(0.5 - 2.4, -54 + 1.62, 0.5);
+        assertNotNull(DiveMath.solve(side, v, 6, inWater, Vec3.ZERO, 3, 1.61, floor, 12, 0, null, Double.NaN,
+                Vec3.ZERO), "without the water, a hit is projected");
+        assertNull(DiveMath.solve(side, v, 6, inWater, Vec3.ZERO, 3, 1.61, floor, 12, 0, null, Double.NaN,
+                Vec3.ZERO, reset));
+        // a block to the side, they are in reach while the fall still counts: the same hit
+        Vec3 near = new Vec3(0.5 - 1, -54 + 1.62, 0.5);
+        DiveMath.Hit hit = DiveMath.solve(near, v, 6, inWater, Vec3.ZERO, 3, 1.61, floor, 12, 0, null, Double.NaN,
+                Vec3.ZERO, reset);
+        assertNotNull(hit);
+        assertEquals(4, hit.ticks());
+    }
+
+    @Test
+    void waterUnderTheStartDoesNotEndAFallThatCarriesYouOverDryLand() {
+        // a fast dive from over a pond (x below -2, its surface at y 1.5) onto someone low on the bank at x 0
+        AABB onBank = new AABB(-0.3, 0, -0.3, 0.3, 1.8, 0.3);
+        Vec3 eye = new Vec3(-6, 8 + 1.62, 0);
+        Vec3 v = new Vec3(1, -0.6, 0);
+        DiveMath.Resets pond = (at, next) -> at.x < -2 && at.y - 1.62 + Math.min(0, next.y) <= 1.5;
+        DiveMath.Hit overBank = DiveMath.solve(eye, v, 6, onBank, Vec3.ZERO, 3, 1.61, 1.62, 20, 0, null,
+                Double.NaN, Vec3.ZERO, pond);
+        assertNotNull(overBank, "the pond is behind you by the time you reach them");
+        assertTrue(overBank.eye().x >= -2);
+        // the same water taken as under the whole fall threw that hit away
+        assertNull(DiveMath.solve(eye, v, 6, onBank, Vec3.ZERO, 3, 1.61, 1.62, 20, 0, null, Double.NaN,
+                Vec3.ZERO, DiveMath.Resets.below(1.5 + 1.62)));
+        assertNull(DiveMath.solve(eye, v, 6, onBank, Vec3.ZERO, 3, 1.61, 1.62, 20, 0, null, Double.NaN,
+                Vec3.ZERO, (at, next) -> true), "reset everywhere: no smash at all");
     }
 }
