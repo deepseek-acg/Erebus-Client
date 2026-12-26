@@ -180,6 +180,7 @@ public final class AutoStunSlam extends Module {
     public static boolean handles(Entity e) {
         AutoStunSlam m = instance;
         if (m == null || !m.isEnabled() || mc.player == null || e == null) return false;
+        if (e instanceof Player p && m.stage == Stage.IDLE && ShieldNuker.takes(p)) return false; // the nuker's fall
         if (m.clicked == e && m.ticks - m.clickedTick <= 1) return true;
         if (m.stage == Stage.MACE) return m.target == e;
         if (m.stage != Stage.IDLE || m.slammedThisFall || m.planned != e) return false;
@@ -267,6 +268,11 @@ public final class AutoStunSlam extends Module {
         if (p == null || !airborne() || slammedThisFall || !blockingAtYou(p) || TriggerBot.spared(p) || p.isCreative()) {
             planned = null;
             if (!slammedThisFall) why = null;
+            return;
+        }
+        if (ShieldNuker.takes(p)) {
+            planned = null; // Shield Nuker breaks this shield with mace hits instead: the two can't share a fall
+            why = "shield nuker";
             return;
         }
         int axe = findAxe(), mace = findMace();
@@ -488,7 +494,7 @@ public final class AutoStunSlam extends Module {
     }
 
     /** In the air on your own: a glide, water, a ladder or a ride is no smash. */
-    private static boolean airborne() {
+    static boolean airborne() {
         var me = mc.player;
         return !me.onGround() && !me.isFallFlying() && !me.isInLiquid() && !me.onClimbable() && !me.isPassenger();
     }
@@ -498,7 +504,7 @@ public final class AutoStunSlam extends Module {
     // =====================================================================================================
 
     /** The player under the crosshair, in reach, or null: who a click now would hit. */
-    private static Player crosshairPlayer() {
+    static Player crosshairPlayer() {
         var camera = mc.getCameraEntity();
         if (camera == null) return null;
         HitResult hit = mc.player.raycastHitResult(1f, camera);
@@ -511,7 +517,7 @@ public final class AutoStunSlam extends Module {
      * has the crosshair on them in its last ticks (Auto Mace turns onto them just in time), and the roll and the
      * reaction time start when they are first found here, so they have to be found well before that.
      */
-    private Player planTarget() {
+    static Player planTarget() {
         Player p = lookedAtPlayer(PLAN_RANGE);
         if (p != null) return p;
         if (AutoMace.target() instanceof Player m && m != mc.player && m.isAlive() && mc.player.distanceTo(m) <= PLAN_RANGE) {
@@ -557,6 +563,11 @@ public final class AutoStunSlam extends Module {
      * ping late, after the smash had already gone into the shield.
      */
     private boolean blockingAtYou(Player p) {
+        return shieldUpAt(p);
+    }
+
+    /** Whether {@code p}'s shield is up and faces you by the time a hit sent now arrives ({@link #blockingAtYou}). */
+    static boolean shieldUpAt(Player p) {
         if (p == null || !p.isAlive() || !p.isUsingItem()) return false;
         ItemStack using = p.getUseItem();
         BlocksAttacks blocks = using.get(DataComponents.BLOCKS_ATTACKS);
@@ -607,8 +618,17 @@ public final class AutoStunSlam extends Module {
         return r == null ? reach : Math.max(reach, Math.min(SPEAR_CAP, SpearSwap.reach(r)));
     }
 
+    /**
+     * Whether a stun slam could be made now: the module on, with an axe and a mace in the hotbar. Shield Nuker leaves a
+     * fall it rolled out of to it only then.
+     */
+    static boolean canSlam() {
+        AutoStunSlam m = instance;
+        return m != null && m.isEnabled() && mc.player != null && m.findAxe() >= 0 && m.findMace() >= 0;
+    }
+
     /** The tab list's ping in whole ticks, at most 10. */
-    private int pingTicks() {
+    private static int pingTicks() {
         if (mc.getConnection() == null || mc.player == null) return 2;
         var info = mc.getConnection().getPlayerInfo(mc.player.getUUID());
         return info == null ? 2 : Math.min(10, Math.max(0, Math.round(info.getLatency() / 50f)));

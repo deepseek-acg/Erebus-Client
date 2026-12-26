@@ -534,6 +534,7 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 | Auto P-Crit | Combat | Lands a crit on your way down after an opponent knocks you into the air. You still have to aim. |
 | Auto Mace | Combat | Smashes your target with a mace at the end of a fall. Handles the aim, the mace swap and elytra dives for you. |
 | Auto Stun Slam | Combat | Breaks your opponent's shield with an axe and smashes them with a mace right after while you fall. You aim, it handles the swaps and clicks. |
+| Shield Nuker | Combat | Breaks your opponent's raised shield with bursts of mace smashes while you fall onto it, sharing the falls with Auto Stun Slam. |
 | Attribute Swap | Combat | While you hold the key, your next hit uses another item from your hotbar and then swaps back. Dash with a Lunge spear, get through armor with a Breach mace, or pick any slot. |
 | Spear Swap | Combat | Gives you extra reach by using a spear from your hotbar for hits your weapon can't reach. You keep your weapon's damage and enchantments. |
 | Wind Jump | Combat | Jumps right before your wind charge goes off, which launches you much higher. Throw it at your feet while you're on the ground. |
@@ -2738,6 +2739,7 @@ them; it never turns the camera.
   carried over.
 - **Swap back** (on) after **Swap back after** ticks (default 1–2). Friends and teammates (Trigger Bot's list) and
   players in creative are left alone, and Shield Breaker leaves the shield to it.
+- **Shield Nuker** shares the falls onto a shield with it: a fall the nuker takes (by its Mode) is left alone here.
 - In a test with 120 ms ± 30 ms of lag each way, no spear, onto a player holding a shield up: 12 of 12 slams landed
   from 7, 20, 30, 40, 50, 60, 70 and 90 blocks (about 16, 33, 44, 53, 64, a kill, 85 and 105 damage; a local test, not
   6b6t). With the old
@@ -2749,6 +2751,52 @@ them; it never turns the camera.
   there in time), the axe goes out alone and the next smash lands in full.
 - The module list says what it's doing (`closing in`, `waiting`, `slammed`, `axe alone`, `no room for the mace`,
   `no axe in hotbar`).
+
+## Shield Nuker
+
+Breaks a raised shield with mace smashes while you fall onto it: very short bursts of attack clicks, each one a whole
+smash on the shield, until it breaks. Then Auto Mace (or the next click) lands the smash that is left on them.
+
+**Why it works.** A raised shield takes a hit before the game checks the hurt cooldown, so every blocked hit wears it
+down, several a tick, cooldown or not. It loses 1 durability plus the hit's damage. And a blocked mace hit doesn't
+spend your fall, as the mace only does that for a hit that lands, so every click of a burst is a full smash on the
+shield. A shield has 336 durability, so a few smashes from a decent fall break it. The slower you fall, the more
+ticks you spend in reach, and the more clicks land.
+
+- **Mode** picks the falls it takes, sharing them with Auto Stun Slam, since the two can't work the same fall:
+  - **Always**: every fall onto a raised shield.
+  - **Chance** (default): **Chance** (50%) of them, rolled once per player and fall. The rest go to Auto Stun Slam.
+  - **Fall speed**: only while you fall slower than **Max fall speed** (20 blocks/s, about a 6-block fall). Faster
+    falls go to Auto Stun Slam. Once it has started on someone, it keeps going even if the fall speeds up.
+  - Without Auto Stun Slam to hand (it's off, or there's no axe in your hotbar), it takes the fall in every mode.
+- **When** it clicks: you are falling (past **Min fall**, 1.5 blocks, so every hit is a smash), not gliding, with a mace
+  in your hotbar, onto a player whose shield is up and facing you, and your crosshair is on them. It never aims: the
+  crosshair is yours, or Auto Mace's, which keeps turning onto them and leaves the clicks to this module.
+- **Bursts**: **Clicks per tick** (2-3), for **Burst** (2-3 ticks), then **Pause** (1-2 ticks), each rolled afresh.
+- **Hands**: the mace is picked by its number key in the same tick as the first click, and it stays in hand for the
+  rest of the fall (the smash after the shield breaks needs it). **Swap back** (on) returns your slot when you land.
+- **With the other modules**: Auto Mace leaves the clicks to it while it works, and smashes once the shield is down.
+  Hit Select lets every click through, as a blocked hit wears the shield whatever the charge or the hurt cooldown.
+  Friends, teammates (Trigger Bot's list) and players in creative are left alone. It waits while you use an item,
+  while another module has your hands, and during the game's miss cooldown.
+- The module list shows `aim at them`, `falling`, `nuking (clicks)` and `shield down`.
+- **Input** is real: the mace's number key and attack clicks, through the game's own input step.
+
+**Rig results.** Singleplayer, a player on the built-in server holding a shield up at you (the test server was down),
+Auto Mace on, falling past it from different heights, its shield's durability read from the server:
+
+| Fall | Auto Mace alone | Shield Nuker |
+| --- | --- | --- |
+| 6 blocks | | 5 smashes in 3 ticks, 98 (2-3 clicks a tick); 6 smashes, 120 (1-2 clicks a tick) |
+| 8 blocks | 1 smash | 4 smashes in 2 ticks, 98 |
+| 14 blocks | 1 smash, 50 | 5 smashes in 2 ticks, 164 (2-3 clicks a tick); 4 smashes, 136 (1-2 clicks a tick) |
+
+- Fall speed, with Auto Stun Slam ready: a 6-block fall was nuked. On a 14-block fall the nuker held it while the fall
+  was slow, then gave it to the stun slam once the fall passed 20 blocks/s, and the stun slam's axe and mace went out.
+- Chance at 50% with Auto Stun Slam ready, 4 falls: 3 went to the stun slam and 1 to the nuker, never both.
+- Hit Select on: the bursts went through (3 smashes, 108).
+- Not tried: a real player, or an anticheat. Several attacks in one tick may be something a server checks for. If so,
+  lower **Clicks per tick** to 1.
 
 ## Hit Select
 

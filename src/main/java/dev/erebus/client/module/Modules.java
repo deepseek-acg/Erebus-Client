@@ -48,6 +48,8 @@ public final class Modules {
         modules.register(new dev.erebus.client.module.combat.AutoPot()); // after Auto Totem: a totem swap goes first, a heal waits for it
         modules.register(new dev.erebus.client.module.combat.cpvptweaks.CPvPTweaks()); // after Auto Pot: its inventory work and hands go first
         modules.register(new dev.erebus.client.module.combat.AutoPCrit()); // before the click modules, so its lock stops a double swing
+        // before Auto Stun Slam: whose fall onto a shield it is is settled first, so the two never share one
+        modules.register(new dev.erebus.client.module.combat.ShieldNuker());
         modules.register(new dev.erebus.client.module.combat.AutoStunSlam()); // before Auto Mace: it takes the hands for the slam before Auto Mace's smash
         modules.register(new dev.erebus.client.module.combat.AutoMace()); // after Auto P Crit: its smash takes the hands before the click modules can
         modules.register(new dev.erebus.client.module.combat.AttributeSwap()); // after Auto Mace: before the click modules, so they see the hands it takes for its swap

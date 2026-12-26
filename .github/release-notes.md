@@ -2,6 +2,9 @@ Erebus for Minecraft **1.21.11** (Fabric).
 
 **Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11. Requires Fabric Loader 0.20+ and Java 21. Open the dashboard with Right Shift.
 
+### Next
+- **New: Shield Nuker.** Breaks a raised shield with mace smashes while you fall onto it: very short bursts of attack clicks, each a full smash on the shield, because a blocked mace hit doesn't spend your fall and every blocked hit wears the shield down by its damage. It shares the falls with Auto Stun Slam: Always, a Chance per fall (default 50%, the rest go to the stun slam), or only below a Max fall speed, where you stay in reach for more hits. In testing, one 14-block fall took 164 of a shield's 336 durability in 5 smashes, against 50 for Auto Mace's single smash.
+
 ### New in 0.9.70
 - **Fixed: the mouse could freeze at random.** The camera stopped following your mouse while the keyboard still worked. When one module was turning your camera and another took over halfway (Auto Totem after a pop, say), the first turn kept your mouse until it reached its target, and now and then it never did: the game's rounding left it rocking one mouse step around it. Such a turn now lets go within 0.2 seconds wherever it has got to, and turns no longer get stuck like that. On older versions, opening your inventory for a moment brings the mouse back.
 - **New: Auto Web.** Webs your opponent with a cobweb from your hotbar, but only when it is likely to catch them and it is a good moment: as they rush you from outside hitting range, as you run from them low on health, under your mace smash, or (off by default) after your hit. The chance comes from where they are heading and how fast. By default your screen stays where you're looking while your player turns (Keep view). In testing against a rushing husk, the web went down 1 to 2 ticks into the turn and it was stuck in 6 of 6 runs.

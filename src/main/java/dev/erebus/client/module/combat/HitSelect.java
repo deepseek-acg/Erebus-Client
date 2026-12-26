@@ -282,6 +282,8 @@ public final class HitSelect extends Module {
         // window with nothing taken, so the mace a tick later lands in full. Holding either would leave the shield up
         // for the smash.
         if (AutoStunSlam.handles(le)) return null;
+        // Shield Nuker's bursts: every blocked smash wears the shield down whatever the charge or the hurt window
+        if (ShieldNuker.handles(le)) return null;
         float charge = LegacyMode.charge(mc.player);
         boolean crit = charge > FULL_CHARGE && critNow();
         Hit mine = hits.get(le.getId());

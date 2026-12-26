@@ -876,6 +876,16 @@ def icon_fire_out(p):
     stroke(p, 90, 30, 670, 650, 86)
 
 
+
+def icon_shield_nuke(p):
+    # a shield, cracked through, with a burst of hits raining onto it
+    polygon(p, shield_points(C, 260, 0.78))
+    hole(p, [(C - 30, 470), (C + 40, 330), (C - 40, 250), (C + 30, 60), (C + 70, 60), (C + 10, 250),
+             (C + 90, 330), (C + 10, 470)])
+    for dx in (-210, 0, 210):
+        stroke(p, C + dx, 720, C + dx * 0.8, 600, 70)
+
+
 ICONS = [
     (0xE000, "search", icon_search),
     (0xE001, "close", icon_close),
@@ -976,6 +986,7 @@ ICONS = [
     (0xE060, "web_trap", icon_web_trap),
     (0xE061, "lava", icon_lava),
     (0xE062, "fire_out", icon_fire_out),
+    (0xE063, "shield_nuke", icon_shield_nuke),
 ]
 
 

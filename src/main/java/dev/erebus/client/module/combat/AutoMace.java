@@ -683,6 +683,10 @@ public final class AutoMace extends Module implements Debuggable {
             why = "stun slam"; // their shield would eat the smash: Auto Stun Slam's axe goes first, then its mace
             return;
         }
+        if (ShieldNuker.handles(t)) {
+            why = "shield nuker"; // its bursts break the shield; the smash is this module's again once it is down
+            return;
+        }
         int mace = findMace();
         if (mace < 0) {
             why = autoSwitch.get() ? "no mace in hotbar" : "hold a mace";
@@ -1892,7 +1896,7 @@ public final class AutoMace extends Module implements Debuggable {
     private boolean steer(LivingEntity t, double lead) {
         // carried across them, there is no time for the smooth start: the pass is over in a few ticks. Nor for a stun
         // slam, whose axe needs the crosshair on them a tick before the smash would
-        boolean urgent = carried() || AutoStunSlam.handles(t);
+        boolean urgent = carried() || AutoStunSlam.handles(t) || ShieldNuker.handles(t);
         if (ahead != null && ahead.ticks() > 1) {
             // flying over them, maybe to their other side: looking at them means a half turn once you are past.
             // Turn to where they will be when the hit is due instead, so the half turn is done by then
