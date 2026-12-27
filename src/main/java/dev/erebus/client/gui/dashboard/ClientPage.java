@@ -84,7 +84,8 @@ public final class ClientPage extends Page {
                 ClientPage::openFolder, null)
                 .icon(dev.erebus.client.render.font.Icon.MAP).detail(() -> "config/erebus").chevron());
         cy += ListRow.CARD_PITCH;
-        root.add(new ListRow(lx, cy, lw, ListRow.CARD_HEIGHT, "Save settings now", () -> false, null, ClientPage::save, null).icon(dev.erebus.client.render.font.Icon.CHECK)
+        root.add(new ListRow(lx, cy, lw, ListRow.CARD_HEIGHT, "Save settings now", () -> false, null, ClientPage::save,
+                null).icon(dev.erebus.client.render.font.Icon.CHECK)
                 .detail(() -> "To config/erebus").chevron());
 
         int paneX = x + screen.listWidth() + 1;

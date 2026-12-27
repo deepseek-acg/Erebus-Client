@@ -444,7 +444,9 @@ public final class DropdownScreen extends PageScreen {
 
     /** The parts of a page's settings, each opening under a row of its own. Returns the y below. */
     private int sections(DropPanel panel, String id, int y) {
-        for (Page.Section s : client(id).sections()) y = opening(panel, y, id + ":" + s.title(), s.title(), s.note(), s.rows());
+        for (Page.Section s : client(id).sections()) {
+            y = opening(panel, y, id + ":" + s.title(), s.title(), s.note(), s.rows());
+        }
         return y;
     }
 

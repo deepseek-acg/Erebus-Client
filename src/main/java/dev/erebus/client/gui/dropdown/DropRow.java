@@ -15,7 +15,8 @@ import dev.erebus.client.util.Colors;
 import java.util.function.BooleanSupplier;
 
 /**
- * A module or a HUD element in a panel, filled with the accent while it is on. Left click toggles it, right click or the dots open its
+ * A module or a HUD element in a panel, filled with the accent while it is on. Left click toggles it, right click or the
+ * dots open its
  * settings, middle click stars a module.
  */
 final class DropRow extends Widget {

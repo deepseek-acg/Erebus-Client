@@ -288,7 +288,7 @@ public final class PlaceRules {
     }
 
     /** Whether any block in the 64 under (x, y, z) has a collision shape: nothing to land on means the void. */
-    static boolean groundUnder(Level level, double x, double y, double z) {
+    public static boolean groundUnder(Level level, double x, double y, double z) {
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
         int bx = (int) Math.floor(x), bz = (int) Math.floor(z), top = (int) Math.floor(y);
         int bottom = Math.max(level.getMinY(), top - 64);

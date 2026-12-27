@@ -779,21 +779,44 @@ timeout.
 An anchor above your feet is detonated without a shield, however far to the side: the
 shield search is skipped for it. A shield is also never placed where it would sit in the only view
 of the anchor: with the block in place the charged anchor has to still be clickable, so the
-sequence doesn't shield itself out of the detonation. Anchor Aura adds target range, place range,
-target priority (closest, lowest health, most damage), ignoring unarmored players or names, min
-damage, max self damage, how much self damage counts against a spot, a lethal override that will
-take a kill even when it costs more than Max self damage (Anti suicide still applies), a lower min
-damage against low-health opponents, using an anchor that is already standing (one a cancelled or
-handed-back sequence left behind, charged or not, or one of theirs) instead of leaving it there for the
-opponent and spending a new one, re-arm delay and randomness, per-spot cooldown, search
-interval, an optional key to hold for it to run, and a chance to take a nearly-as-good spot so
-cycles don't all look the same. It stands down when you switch to a sword, axe, spear, trident or
-mace yourself and stays out of the way until you hit someone with it (**Wait for your hit**, on by
-default), and it yields the hands while Safe Anchor is working from a held key (**Spam while
-held** or the safe repeat) or still turning back from one. A spot that failed is skipped for a moment and the next one tried at
-once, instead of sitting out the old re-arm pause. "Target mobs" lets you try settings out on a
-dummy. Like Crystal Aura it sticks to one spot (see below), and it swaps back and looks back only
-once no new anchor has followed for a moment, not after every anchor.
+sequence doesn't shield itself out of the detonation.
+
+**Anchor Aura picks its own spots.** It rates every spot for the moment the anchor could go off, not for
+where your opponent stands now: how they are moving, your ping, the turn to the spot and the clicks
+still to come all count.
+- **Quicker is better.** Of two spots that hurt about the same, it takes the one that is ready
+  sooner: a short turn, or an anchor that already stands there.
+- **It keeps them close.** A blast throws both of you. Spots that would throw your opponent out of reach
+  count for less, and one on their far side throws them at you.
+- **It looks again before every click.** If your opponent walks into the spot or away from it, the
+  sequence moves to a better one instead of cancelling. If there is none, it stops before spending
+  the anchor or the glowstone.
+- **It times the blast.** Someone who was just hurt takes only the extra damage from a second hit for
+  half a second. A charged anchor waits that out with your crosshair on it, waits for
+  someone still walking into it, and goes off early if they're about to leave. A weak blast is still
+  taken over a wasted anchor; one that would do nothing is left for a better moment. **Hold
+  detonation** (10 ticks) is the longest it waits; 0 blows it up right away.
+- **It thinks about the shield.** Spots are compared with the shield counted in, and a shield block
+  that would cover your opponent too is used only when nothing else works.
+- **It knows what won't hurt.** An opponent facing the anchor with a raised shield takes nothing, so
+  it looks for a spot behind them. With **Anti suicide** on, it also leaves out blasts that would throw
+  you into the void.
+
+It has settings for target range, place range, target priority (closest, lowest health, most
+damage), ignoring unarmored players or names, min damage, max self damage, how much self damage
+counts against a spot, a lethal override that will take a kill even when it costs more than Max self
+damage (Anti suicide still applies), a lower min damage against low-health opponents, using an
+anchor that is already standing (one a cancelled or handed-back sequence left behind, charged or
+not, or one of theirs) instead of leaving it there for the opponent and spending a new one, re-arm
+delay and randomness, per-spot cooldown, search interval, an optional key to hold for it to run, and
+a chance to take a nearly-as-good spot so cycles don't all look the same. It stands down when you
+switch to a sword, axe, spear, trident or mace yourself and stays out of the way until you hit
+someone with it (**Wait for your hit**, on by default), and it yields the hands while Safe Anchor is
+working from a held key (**Spam while held** or the safe repeat) or still turning back from one. A
+spot that failed is skipped for a moment and the next one tried at once, instead of sitting out the
+old re-arm pause. "Target mobs" lets you try settings out on a dummy. Like Crystal Aura it sticks to
+one spot (see below), and it swaps back and looks back only once no new anchor has followed for a
+moment, not after every anchor.
 
 **Trying them in singleplayer.** Crystal Aura and Anchor Aura only go for other players unless
 "Target mobs" is on, and a singleplayer world has none, so turn it on and use a hostile mob as a
@@ -802,7 +825,7 @@ dummy. For Crystal Aura's hit flow use a zombie with its AI on and its movement 
 can't be knocked up. Auto Hit Crystal has **Target mobs** too, so a pearl that lands by a zombie runs
 the same hit and crystal there. Turning either on in singleplayer without it says so in a message, and
 the module list shows why either is idle ("no players: turn on Target mobs", "no crystals", "no
-glowstone in your hotbar", "no good spot"...).
+glowstone in your hotbar", "every good spot would hurt you too much"...).
 
 The three share the camera, hotbar and keys through one lock (`input/InputLock`): only one of them
 clicks at a time, the automatic ones wait for each other, and pressing Safe Anchor's key takes

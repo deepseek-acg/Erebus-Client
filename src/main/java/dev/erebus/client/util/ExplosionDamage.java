@@ -58,8 +58,14 @@ public final class ExplosionDamage {
                     resistance, scan.protection(), scan.thorns(), difficulty);
         }
 
+        /** The same with a Resistance level the client can't see but guesses at; the stronger of the two counts. */
+        public Reduction withResistance(int amplifier) {
+            float guess = amplifier < 0 ? 1f : Math.max(0f, 1 - (amplifier + 1) * 0.2f);
+            return guess >= resistance ? this : new Reduction(armor, toughness, guess, protection, thorns, difficulty);
+        }
+
         /** Damage after difficulty, armor, Resistance and Protection. */
-        float apply(float damage) {
+        public float apply(float damage) {
             if (difficulty == Difficulty.PEACEFUL) return 0;
             if (difficulty == Difficulty.EASY) damage = Math.min(damage / 2 + 1, damage);
             if (difficulty == Difficulty.HARD) damage = damage * 3 / 2;
@@ -144,13 +150,21 @@ public final class ExplosionDamage {
         Minecraft mc = Minecraft.getInstance();
         if (target == null || reduction == null || mc.level == null) return 0;
         if (!ifMortal && target instanceof Player p && (p.isCreative() || p.isSpectator())) return 0;
+        return reduction.apply(raw(target, offset, center, power, extraSolid, ignoredSolid));
+    }
+
+    /**
+     * The blast's damage before difficulty and armor, for a target moved by {@code offset}. What one blast adds on top of
+     * another is settled on this, before the armor.
+     */
+    public static float raw(LivingEntity target, Vec3 offset, Vec3 center, float power, BlockPos extraSolid,
+                            BlockPos ignoredSolid) {
         double radius = power * 2;
         double dist = Math.sqrt(target.position().add(offset).distanceToSqr(center)) / radius;
         if (dist > 1) return 0;
         double exposure = exposure(center, target.getBoundingBox().move(offset), extraSolid, ignoredSolid);
         double impact = (1 - dist) * exposure;
-        float damage = (float) ((impact * impact + impact) / 2.0 * 7.0 * radius + 1);
-        return reduction.apply(damage);
+        return (float) ((impact * impact + impact) / 2.0 * 7.0 * radius + 1);
     }
 
     /** Upper bound ignoring blocks (full exposure): cheap pre-check before the ray sampling. */

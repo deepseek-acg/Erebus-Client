@@ -11,6 +11,10 @@ import dev.erebus.client.setting.KeybindSetting;
 import dev.erebus.client.setting.ModeSetting;
 import dev.erebus.client.setting.NumberSetting;
 import dev.erebus.client.setting.TextSetting;
+import dev.erebus.client.module.combat.crystal.CrystalEngine;
+import dev.erebus.client.module.combat.crystal.HurtWindow;
+import dev.erebus.client.module.combat.crystal.PlaceRules;
+import dev.erebus.client.module.combat.crystal.TargetTrack;
 import dev.erebus.client.util.ExplosionDamage;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.core.BlockPos;
@@ -22,6 +26,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
@@ -38,10 +43,11 @@ import java.util.concurrent.ThreadLocalRandom;
  * <p>A spot is a candidate if an anchor there could be placed (free or replaceable, outside every entity's
  * hitbox, the opponent's included) or already stands there (charged or not), is in reach, has a face the crosshair
  * can actually click, and is worth it: at least Min damage to them, at most Max self damage to you (a spot that
- * kills them may cost more, with Lethal override), and never lethal to you. Candidates are scored by damage dealt
- * minus a weighted share of the damage taken. Damage is estimated with the anchor's block treated as air (it's gone
- * when the blast happens) and without the shield the sequence adds, so it errs towards not firing when you'd be
- * standing in the blast.
+ * kills them may cost more, with Lethal override), and never lethal to you. Damage is estimated with the anchor's block
+ * treated as air (it's gone when the blast happens), for where the opponent will be by then. The limits on what it
+ * does to you ignore the shield the sequence adds, so they err towards not firing when you'd be standing in the blast.
+ * Candidates are scored ({@link AnchorRules#score}) by damage dealt minus a weighted share of the damage taken, both
+ * with the shield counted in, for the time the spot costs.
  *
  * <p>Like Safe Anchor, it only ever presses keys and moves the mouse.
  */
@@ -49,10 +55,26 @@ public final class AnchorAura extends AnchorSequence {
     private static final int STAND_DOWN_TICKS = 60;
     /** How long a spot that just failed a sequence is skipped for (milliseconds). */
     private static final long FAILED_SPOT_MS = 500;
+    /** How many of the best spots are rated again with their shield. */
+    private static final int SHIELD_RATED = 12;
+    /** A push from the blast weaker than this doesn't throw anyone. */
+    private static final double THROW = 0.3;
+    /** Blocks a thrown body travels for each block a tick it is thrown with. */
+    private static final double THROWN = 5;
+    /** Damage to us over the limit that a charged anchor is still set off with. */
+    private static final float SELF_SLACK = 2f;
+    /** The share of Min damage a spot already being turned to has to keep. */
+    private static final float KEEP = 0.6f;
+    private static final String TOO_WEAK = "no spot hurts them enough";
+    private static final String TOO_CLOSE = "every good spot would hurt you too much";
+    private static final String SHIELDS_THEM = "a shield would protect them too";
+    private static final String NO_VIEW = "no spot you can click";
+    private static final String GONE = "your opponent is gone";
+    private static final String GOT_AWAY = "they got away from the anchor";
     /** The one Anchor Aura, for the attack mixin that ends a stand-down. */
     private static AnchorAura instance;
 
-    private record Spot(BlockPos pos, float dealt, float taken, double score) {
+    private record Spot(BlockPos pos, float dealt, float taken, double score, int ticks) {
     }
 
     /** The target picked and, with Most damage, the spot the pick already searched for. */
@@ -78,6 +100,7 @@ public final class AnchorAura extends AnchorSequence {
     // pacing
     private final NumberSetting rearmDelay;
     private final NumberSetting rearmRandom;
+    private final NumberSetting maxHold;
     private final NumberSetting spotCooldown;
     private final NumberSetting searchInterval;
     private final NumberSetting restoreAfter;
@@ -120,6 +143,8 @@ public final class AnchorAura extends AnchorSequence {
     protected String visualDetail() {
         return String.format(java.util.Locale.ROOT, "%.1f to them \u00b7 %.1f to you", visualDealt, visualTaken);
     }
+    /** Where opponents are headed, their hurt time and our round trip: Crystal Aura's, with this module's own memory. */
+    private final CrystalEngine engine = new CrystalEngine();
     private int rearm;
     private int searchWait;
     private int ticks;
@@ -172,6 +197,9 @@ public final class AnchorAura extends AnchorSequence {
 
         group("Pacing");
         rearmDelay = add(new NumberSetting("Re-arm delay", "Ticks between anchors.", 0, 0, 40, 1));
+        maxHold = add(new NumberSetting("Hold detonation", "The longest a charged anchor waits for the right moment: "
+                + "your opponent's hurt time running out, or them stepping back into the blast. 0 blows it up right "
+                + "away.", 10, 0, 20, 1).unit(" ticks"));
         rearmRandom = add(new NumberSetting("Re-arm random", "Maximum random extra ticks added to the re-arm delay.", 0, 0, 20, 1));
         spotCooldown = add(new NumberSetting("Spot cooldown", "Seconds before a used spot can be chosen again. 0 allows reusing the same spot.", 0, 0, 30, 0.5));
         searchInterval = add(new NumberSetting("Search interval", "Ticks between spot searches while idle. Higher values use less CPU.", 1, 1, 10, 1));
@@ -213,6 +241,7 @@ public final class AnchorAura extends AnchorSequence {
         idleStreak++;
         searchWait = 0;
         ticks = 0;
+        engine.reset();
         standDownUntil = -1;
         standDownFrom = -1;
         seenPicks = InputSim.pickCount();
@@ -269,6 +298,7 @@ public final class AnchorAura extends AnchorSequence {
 
     @Override
     protected boolean shouldWarn(String reason) {
+        if (reason.equals(GOT_AWAY) || reason.equals(GONE)) return false; // part of every fight, and nothing to fix
         if (reason.equals(lastWarning)) return false; // a fast retry must not repeat the same toast
         lastWarning = reason;
         return true;
@@ -285,6 +315,7 @@ public final class AnchorAura extends AnchorSequence {
             return;
         }
         ticks++;
+        engine.beginTick(ticks);
         watchWeaponDraw();
         if (AutoSafeAnchor.holdingAnchors()) {
             heldYielded = true;
@@ -449,13 +480,12 @@ public final class AnchorAura extends AnchorSequence {
         }
         Spot spot = choice.spot() != null ? choice.spot() : bestSpot(target);
         if (spot == null) {
-            info = "no good spot";
+            info = noSpotWhy;
             return;
         }
         if (beginAt(spot.pos(), null)) {
-            visualDealt = spot.dealt();
-            visualTaken = spot.taken();
-            cooldowns.put(spot.pos(), System.currentTimeMillis() + Math.round(Jitter.ms(spotCooldown.get() * 1000)));
+            held = 0;
+            use(spot);
         }
     }
 
@@ -503,32 +533,192 @@ public final class AnchorAura extends AnchorSequence {
     // Spots
     // =====================================================================================================
 
+    /** Why {@link #bestSpot} last found nothing. */
+    private String noSpotWhy;
+
+    /** What a spot is rated against: one opponent, and what only depends on them and on us, worked out once. */
+    private record Foe(LivingEntity who, TargetTrack track, float hp, float min, ExplosionDamage.Reduction theirs,
+                       ExplosionDamage.Reduction mine) {
+    }
+
+    private Foe foe(LivingEntity who) {
+        TargetTrack track = engine.track(who);
+        float hp = who.getHealth() + who.getAbsorptionAmount();
+        boolean low = facePlaceHealth.get() > 0 && hp < facePlaceHealth.get();
+        float min = low ? facePlaceDamage.floatValue() : minDamage.floatValue();
+        return new Foe(who, track, hp, min,
+                ExplosionDamage.reduction(who).withResistance(track.protection().resistanceAmp()),
+                ExplosionDamage.reduction(mc.player));
+    }
+
+    /**
+     * How far they'll have moved when a click made in {@code ticks} reaches the server. The further off that is, the
+     * less of the guess is used: a straight run is soon a turn.
+     */
+    private Vec3 drift(Foe foe, int ticks) {
+        Vec3 at = engine.predict(foe.track(), engine.now() + ticks).feet();
+        return at.subtract(foe.who().position()).scale(AnchorRules.trust(ticks));
+    }
+
+    /** The blast's damage before armor to them, moved by {@code drift}; none through a raised shield that faces it. */
+    private float rawTo(Foe foe, Vec3 drift, BlockPos anchor, BlockPos shield) {
+        Vec3 center = Vec3.atCenterOf(anchor);
+        if (foe.who() instanceof Player p && (p.isCreative() || p.isSpectator())) return 0;
+        if (foe.track().protection().shieldBlocks(center, foe.who().position().add(drift))) return 0;
+        return ExplosionDamage.raw(foe.who(), drift, center, ExplosionDamage.ANCHOR_POWER, shield, anchor);
+    }
+
+    private float damageTo(Foe foe, Vec3 drift, BlockPos anchor, BlockPos shield) {
+        return foe.theirs().apply(rawTo(foe, drift, anchor, shield));
+    }
+
+    private static float rawToUs(BlockPos anchor, BlockPos shield) {
+        return ExplosionDamage.raw(mc.player, Vec3.ZERO, Vec3.atCenterOf(anchor), ExplosionDamage.ANCHOR_POWER, shield,
+                anchor);
+    }
+
+    private static float damageToUs(Foe foe, BlockPos anchor, BlockPos shield) {
+        if (mc.player.isCreative() || mc.player.isSpectator()) return 0;
+        return foe.mine().apply(rawToUs(anchor, shield));
+    }
+
+    /** Where a blast that hits {@code who} at {@code feet} with this much damage before armor leaves them. */
+    private static Vec3 thrown(LivingEntity who, Vec3 feet, Vec3 center, float raw) {
+        Vec3 away = feet.add(0, who.getEyeHeight(), 0).subtract(center); // the game throws from the eyes
+        double len = away.length();
+        if (len < 1e-6) return feet;
+        return feet.add(away.multiply(1, 0, 1).scale(AnchorRules.impact(raw) * THROWN / len));
+    }
+
+    /**
+     * The time a spot costs: the clicks until it goes off, and the walk back when the blast throws the two of us out of
+     * each other's reach. One on their far side throws them at us instead, and the next anchor can follow at once.
+     */
+    private int cost(Foe foe, Vec3 drift, BlockPos anchor, BlockPos shield, int ticks, float raw) {
+        Vec3 center = Vec3.atCenterOf(anchor);
+        Vec3 them = thrown(foe.who(), foe.who().position().add(drift), center, raw);
+        Vec3 us = thrown(mc.player, mc.player.position(), center, rawToUs(anchor, shield));
+        return ticks + AnchorRules.walkBack(them.distanceTo(us), Math.min(targetRange.get(), placeRange.get() + 1));
+    }
+
+    /** Whether the blast could throw us off an edge with nothing below: no armor or totem helps there. */
+    private boolean throwsUsOff(BlockPos anchor, BlockPos shield) {
+        Vec3 center = Vec3.atCenterOf(anchor), feet = mc.player.position();
+        double near = 1 - feet.distanceTo(center) / (ExplosionDamage.ANCHOR_POWER * 2);
+        if (near <= THROW) return false;
+        double push = near * ExplosionDamage.exposure(center, mc.player.getBoundingBox(), shield, anchor);
+        double dx = feet.x - center.x, dz = feet.z - center.z, len = Math.sqrt(dx * dx + dz * dz);
+        if (push <= THROW || len < 1e-6) return false;
+        // about what the push carries a body before it's back on the ground
+        return !PlaceRules.groundUnder(mc.level, feet.x + dx / len * push * 4, feet.y, feet.z + dz / len * push * 4);
+    }
+
+    private static AnchorRules.Standing standing(BlockState state) {
+        if (!state.is(Blocks.RESPAWN_ANCHOR)) return AnchorRules.Standing.NONE;
+        return state.getValue(BlockStateProperties.RESPAWN_ANCHOR_CHARGES) > 0 ? AnchorRules.Standing.CHARGED
+                : AnchorRules.Standing.EMPTY;
+    }
+
+    /** Ticks until an anchor at {@code pos} could go off, started now. */
+    private int clicksIn(BlockPos pos, AnchorRules.Standing at) {
+        Vec3 look = mc.player.getEyePosition().add(mc.player.getLookAngle());
+        return AnchorRules.clicksIn(angleBetween(Vec3.atCenterOf(pos), look), turnSpeed.high() / 20, at,
+                !shieldMode.is("Never"));
+    }
+
+    /**
+     * An anchor at {@code pos}, rated for the moment it could go off rather than for now, or null when it isn't worth one
+     * (with the reason in {@link #noSpotWhy}, kept when it says more than the last).
+     *
+     * @param slack how much of the least damage is asked for: less than all of it for a spot already being turned to, or
+     *              one tick's dip would swing the camera to another
+     */
+    private Spot rate(Foe foe, BlockPos pos, float slack) {
+        BlockState state = mc.level.getBlockState(pos);
+        // an anchor already standing there (one a cancelled or handed-back sequence left, maybe charged, or one of
+        // theirs) is a spot too: the sequence charges or detonates it where it is. Skipping it left a charged
+        // anchor next to the opponent for them to set off, and spent a new anchor elsewhere
+        AnchorRules.Standing at = standing(state);
+        boolean place = at == AnchorRules.Standing.NONE;
+        if (place && !canPlaceBlockAt(state)) return null;
+        // thick snow can't be replaced
+        if (state.is(Blocks.SNOW) && state.getValue(BlockStateProperties.LAYERS) > 1) return null;
+        int ticks = clicksIn(pos, at);
+        Vec3 drift = drift(foe, ticks);
+        // cheap upper bound before the support search, the entity query and the exposure raycast
+        float bestCase = ExplosionDamage.maxDamage(foe.who(), drift, Vec3.atCenterOf(pos), ExplosionDamage.ANCHOR_POWER,
+                foe.theirs());
+        float min = foe.min() * slack;
+        if (bestCase < min && !(lethalOverride.get() && bestCase >= foe.hp())) return null;
+        if (place) {
+            if ((state.isAir() || !state.canBeReplaced()) && supportSides(pos).isEmpty()) return null;
+            if (blockedByEntity(pos) || walkingInto(foe, pos, ticks)) return null;
+        }
+        float raw = rawTo(foe, drift, pos, null);
+        float dealt = foe.theirs().apply(raw);
+        boolean lethal = lethalOverride.get() && dealt >= foe.hp();
+        if (dealt < min && !lethal) return null;
+        float taken = damageToUs(foe, pos, null);
+        // a spot that kills them is worth more than Max self damage is worth avoiding (Anti suicide still has the
+        // last word): in a hole fight the trade that ends it is the point
+        if (!lethal && taken > maxSelfDamage.floatValue()) {
+            noSpotWhy = TOO_CLOSE;
+            return null;
+        }
+        if (antiSuicide.get() && taken > 0 && (taken + safetyMargin.floatValue() >= mc.player.getHealth()
+                + mc.player.getAbsorptionAmount() || throwsUsOff(pos, null))) {
+            noSpotWhy = TOO_CLOSE;
+            return null;
+        }
+        double score = AnchorRules.score(dealt, taken, selfWeight.get(), lethal,
+                cost(foe, drift, pos, null, ticks, raw));
+        return new Spot(pos, dealt, taken, score, ticks);
+    }
+
+    /** Whether they'll stand in the cell by the time the anchor is placed: the click would do nothing. */
+    private boolean walkingInto(Foe foe, BlockPos pos, int ticks) {
+        AABB cell = new AABB(pos);
+        int placed = Math.max(1, ticks - (shieldMode.is("Never") ? 2 : 4));
+        return engine.predict(foe.track(), engine.now() + placed).box().intersects(cell)
+                || engine.predict(foe.track(), engine.now() + (placed + 1) / 2).box().intersects(cell);
+    }
+
+    /** The spot rated again with the block that would shield us from it, which may shield them as well. */
+    private Spot shielded(Foe foe, Spot s) {
+        if (s.taken() <= 0) return s;
+        Vec3 drift = drift(foe, s.ticks());
+        BlockPos shield = likelyShield(s.pos(), b -> damageTo(foe, drift, s.pos(), b) < s.dealt() / 2);
+        if (shield == null) return s;
+        float raw = rawTo(foe, drift, s.pos(), shield);
+        float dealt = foe.theirs().apply(raw);
+        boolean lethal = lethalOverride.get() && dealt >= foe.hp();
+        if (dealt < foe.min() && !lethal) return null;
+        float taken = damageToUs(foe, s.pos(), shield);
+        double score = AnchorRules.score(dealt, taken, selfWeight.get(), lethal,
+                cost(foe, drift, s.pos(), shield, s.ticks(), raw));
+        return new Spot(s.pos(), dealt, taken, score, s.ticks());
+    }
+
     /**
      * The best spot around {@code opponent}. The box searched is centred on them (that's where the damage is), from
      * two blocks below their feet to three above, so an opponent in a hole or on a ledge can still be reached. Each
      * position goes through cheap checks first (placeable, reach, upper-bound damage) and only the survivors get the
-     * support search, the entity query and the exposure raycast. The reductions that only depend on who is being hit
-     * are worked out once for the whole search, not again for every block.
+     * support search, the entity query and the exposure raycast. The best of those are then rated with their shield.
      */
     private Spot bestSpot(LivingEntity opponent) {
         Vec3 eyes = mc.player.getEyePosition();
         double reach = placeRange.get();
         double reachSq = reach * reach;
-        float hp = opponent.getHealth() + opponent.getAbsorptionAmount();
-        float selfHp = mc.player.getHealth() + mc.player.getAbsorptionAmount();
-        float min = facePlaceHealth.get() > 0 && hp < facePlaceHealth.get() ? facePlaceDamage.floatValue() : minDamage.floatValue();
         long now = System.currentTimeMillis();
         BlockPos origin = opponent.blockPosition();
         int r = (int) Math.ceil(reach);
-        ExplosionDamage.Reduction theirs = ExplosionDamage.reduction(opponent);
-        ExplosionDamage.Reduction mine = ExplosionDamage.reduction(mc.player);
+        Foe foe = foe(opponent);
+        noSpotWhy = TOO_WEAK;
 
         List<Spot> spots = new ArrayList<>();
         for (BlockPos cursor : BlockPos.betweenClosed(origin.offset(-r, -2, -r), origin.offset(r, 3, r))) {
+            if (Vec3.atCenterOf(cursor).distanceToSqr(eyes) > reachSq || !mc.level.isLoaded(cursor)) continue;
             BlockPos pos = cursor.immutable();
-            Vec3 center = Vec3.atCenterOf(pos);
-            if (center.distanceToSqr(eyes) > reachSq) continue;
-            if (!mc.level.isLoaded(pos)) continue;
             Long until = cooldowns.get(pos);
             if (until != null && now < until) continue;
             Long failed = failedSpots.get(pos);
@@ -536,50 +726,39 @@ public final class AnchorAura extends AnchorSequence {
                 if (now < failed) continue;
                 failedSpots.remove(pos); // waited out: this spot is usable again
             }
-            BlockState state = mc.level.getBlockState(pos);
-            // an anchor already standing there (one a cancelled or handed-back sequence left, maybe charged, or one of
-            // theirs) is a spot too: the sequence charges or detonates it where it is. Skipping it left a charged
-            // anchor next to the opponent for them to set off, and spent a new anchor elsewhere
-            boolean existing = state.is(Blocks.RESPAWN_ANCHOR);
-            if (!existing && !canPlaceBlockAt(state)) continue;
-            boolean replace = !existing && state.canBeReplaced() && !state.isAir();
-            if (state.is(Blocks.SNOW) && state.getValue(BlockStateProperties.LAYERS) > 1) continue; // thick snow can't be replaced
-            // cheap upper bound before the support search, the entity query and the exposure raycast
-            float bestCase = ExplosionDamage.maxDamage(opponent, center, ExplosionDamage.ANCHOR_POWER, theirs);
-            if (bestCase < min && !(lethalOverride.get() && bestCase >= hp)) continue;
-            if (!existing && !replace && supportSides(pos).isEmpty()) continue;
-            if (!existing && blockedByEntity(pos)) continue;
-
-            float dealt = ExplosionDamage.damage(opponent, center, ExplosionDamage.ANCHOR_POWER, null, pos, theirs);
-            boolean lethal = lethalOverride.get() && dealt >= hp;
-            if (dealt < min && !lethal) continue;
-            float taken = ExplosionDamage.maxDamage(mc.player, center, ExplosionDamage.ANCHOR_POWER, mine) > 0
-                    ? ExplosionDamage.damage(mc.player, center, ExplosionDamage.ANCHOR_POWER, null, pos, mine) : 0;
-            // a spot that kills them is worth more than Max self damage is worth avoiding (Anti suicide still has the
-            // last word): in a hole fight the trade that ends it is the point
-            if (!lethal && taken > maxSelfDamage.floatValue()) continue;
-            if (antiSuicide.get() && taken > 0 && taken + safetyMargin.floatValue() >= selfHp) continue;
-            double score = dealt - taken * selfWeight.get() + (lethal ? 100 : 0);
-            spots.add(new Spot(pos, dealt, taken, score));
+            Spot s = rate(foe, pos, 1);
+            if (s != null) spots.add(s);
         }
         if (spots.isEmpty()) return null;
         spots.sort(Comparator.comparingDouble(Spot::score).reversed());
+        if (!shieldMode.is("Never")) {
+            List<Spot> top = new ArrayList<>();
+            for (Spot s : spots.subList(0, Math.min(SHIELD_RATED, spots.size()))) {
+                Spot with = shielded(foe, s);
+                if (with != null) top.add(with);
+            }
+            noSpotWhy = SHIELDS_THEM;
+            if (top.isEmpty()) return null;
+            top.sort(Comparator.comparingDouble(Spot::score).reversed());
+            spots = top;
+        }
 
         // a few of the best, and only ones the crosshair can actually click
         List<Spot> clickable = new ArrayList<>();
-        for (Spot s : spots) {
-            if (clickable.size() >= 4) break;
-            if (reachable(s.pos())) clickable.add(s);
-            if (clickable.isEmpty() && spots.indexOf(s) >= 12) break; // nothing in reach of the crosshair near the top
+        for (int i = 0; i < spots.size() && clickable.size() < 4; i++) {
+            if (clickable.isEmpty() && i > 12) break; // nothing in reach of the crosshair near the top
+            if (reachable(spots.get(i).pos())) clickable.add(spots.get(i));
         }
+        noSpotWhy = NO_VIEW;
         if (clickable.isEmpty()) return null;
         Spot best = clickable.get(0);
         if (stickToSpot.get() && lastSpot != null) { // keep hitting the same spot unless it's clearly not working
             for (Spot s : spots) {
                 if (!s.pos().equals(lastSpot)) continue;
-                boolean weak = s.dealt() < keepAbove.floatValue() && s.score() < 100;
+                boolean kills = s.dealt() >= foe.hp(), bestKills = best.dealt() >= foe.hp();
+                boolean weak = s.dealt() < keepAbove.floatValue() && !kills;
                 boolean farOff = angleBetween(Vec3.atCenterOf(s.pos()), opponent.getBoundingBox().getCenter()) > maxAngle.get();
-                boolean muchBetter = best.dealt() - s.dealt() >= switchGain.floatValue() || (best.score() >= 100 && s.score() < 100);
+                boolean muchBetter = best.dealt() - s.dealt() >= switchGain.floatValue() || (bestKills && !kills);
                 if (!weak && !farOff && !muchBetter && (clickable.contains(s) || reachable(s.pos()))) return s;
                 break;
             }
@@ -589,6 +768,90 @@ public final class AnchorAura extends AnchorSequence {
             if (near.size() > 1) return near.get(ThreadLocalRandom.current().nextInt(near.size()));
         }
         return best;
+    }
+
+    private void use(Spot spot) {
+        visualDealt = spot.dealt();
+        visualTaken = spot.taken();
+        cooldowns.put(spot.pos(), System.currentTimeMillis() + Math.round(Jitter.ms(spotCooldown.get() * 1000)));
+    }
+
+    // =====================================================================================================
+    // During a sequence: they keep moving, so the spot is looked at again before every click
+    // =====================================================================================================
+
+    /** Ticks the charged anchor has waited for its moment. */
+    private int held;
+
+    private boolean targetGone() {
+        return target == null || !target.isAlive() || target.isRemoved() || target.level() != mc.level;
+    }
+
+    @Override
+    protected void review() {
+        if (targetGone()) {
+            abort(GONE);
+            return;
+        }
+        Foe foe = foe(target);
+        if (stage == Stage.CHARGE) { // the anchor is down: only save the glowstone when it's plainly no use any more
+            int ticks = clicksIn(anchorPos, AnchorRules.Standing.EMPTY);
+            if (damageTo(foe, drift(foe, ticks), anchorPos, null) < foe.min() / 2) abort(GOT_AWAY);
+            return;
+        }
+        if (rate(foe, anchorPos, KEEP) != null && reachable(anchorPos)) return;
+        Spot other = bestSpot(target);
+        if (other == null) {
+            abort(GOT_AWAY);
+        } else if (!other.pos().equals(anchorPos)) {
+            cooldowns.remove(anchorPos); // nothing was placed there
+            retarget(other.pos());
+            use(other);
+        }
+    }
+
+    @Override
+    protected boolean coversOpponent(BlockPos shield) {
+        if (targetGone()) return false;
+        Foe foe = foe(target);
+        Vec3 drift = drift(foe, 3);
+        return damageTo(foe, drift, anchorPos, shield) < damageTo(foe, drift, anchorPos, null) / 2;
+    }
+
+    @Override
+    protected AnchorRules.Fire fire() {
+        if (targetGone()) return AnchorRules.Fire.LEAVE;
+        Foe foe = foe(target);
+        int now = engine.now();
+        HurtWindow window = foe.track().hurtWindow();
+        int freshIn = window.freshAt(now) ? 0 : window.freeClickTick() - now;
+        float raw = rawTo(foe, drift(foe, 0), anchorPos, null);
+        float full = foe.theirs().apply(raw);
+        float excess = freshIn == 0 ? full : foe.theirs().apply(window.applied(raw, now));
+        float whenFresh = freshIn == 0 ? full : damageTo(foe, drift(foe, freshIn), anchorPos, null);
+        float taken = damageToUs(foe, anchorPos, null);
+        boolean lethal = lethalOverride.get() && excess >= foe.hp();
+        // a step nearer since the spot was picked is no reason to leave a charged anchor for them
+        boolean ok = lethal || taken <= Math.max(maxSelfDamage.floatValue(), visualTaken) + SELF_SLACK;
+        if (antiSuicide.get() && throwsUsOff(anchorPos, null)) ok = false;
+        float soon = damageTo(foe, drift(foe, 2), anchorPos, null);
+        AnchorRules.Fire f = AnchorRules.fire(new AnchorRules.Moment(full, soon,
+                freshIn, excess, whenFresh, foe.min(), foe.hp(), ok, held, maxHold.intValue()));
+        if (f == AnchorRules.Fire.HOLD) held++;
+        return f;
+    }
+
+    @Override
+    protected void detonateClicked() {
+        if (targetGone()) return;
+        Foe foe = foe(target);
+        float raw = rawTo(foe, drift(foe, 0), anchorPos, null);
+        if (raw > 0) foe.track().ourBlast(engine.now(), raw, engine.latency);
+    }
+
+    @Override
+    protected void blastSeen(int ticks) {
+        engine.latency.sample(ticks);
     }
 
     /** Degrees between two points as seen from the eyes. */
