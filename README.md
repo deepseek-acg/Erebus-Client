@@ -66,13 +66,18 @@ beside it.
 - **Friends** lists every player no module attacks. Type a name and press Enter to add it, click one to remove it.
 - **Module Sets** switches sets, and **Macros** turns macros on and off. The last row of each opens its page.
 - **The gear** has everything else: messages, HUD, theme, client settings, sharing, the terminal, the map, Legacy mode
-  and the window menu. The star at the bottom opens your favorites, and the button beside it the HUD page.
-- **Menu colors** on the Client page is Classic (dark gray and green) by default. Theme uses your own theme instead.
+  and the window menu. The star at the bottom opens your favorites, and the button beside it the HUD.
+- **HUD, Theme and Client settings** are panels too. HUD elements work like modules: click to turn one on, right click
+  for its settings. The Theme and Client settings panels have a row for each group of settings, which opens under it.
+  Where this README says the HUD, Theme or Client page, these are the panels it means.
+- **Messages, Share settings, Terminal** and the set and macro editors need more room, so they open as one wide panel
+  in place of the others. Its cross, Escape or any row of the main panel brings the others back.
+- **Menu colors** under Client settings, Interface is Classic (dark gray and green) by default. Theme uses your own
+  theme instead; **Use in this menu** at the top of the Theme panel is the same switch.
 
 #### Window menu
 
-One window with a sidebar. Set **Menu style** to Window on the Client page, or pick **Window menu** under the gear. The
-pages the dropdown menu opens are pages of this window, and closing one brings you back.
+One window with a sidebar. Set **Menu style** to Window on the Client page, or pick **Window menu** under the gear.
 
 - **Module categories** (Combat, Movement, Render, Player, World, Basefinding, Other) list modules on the left
   and the selected module's settings on the right. Settings render automatically from the module's

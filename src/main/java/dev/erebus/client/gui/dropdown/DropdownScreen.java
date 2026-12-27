@@ -6,17 +6,24 @@ import dev.erebus.client.LegacyMode;
 import dev.erebus.client.gui.MenuState;
 import dev.erebus.client.gui.Menus;
 import dev.erebus.client.gui.Ui;
-import dev.erebus.client.gui.UiScreen;
+import dev.erebus.client.gui.dashboard.ClientPage;
 import dev.erebus.client.gui.dashboard.DashboardScreen;
+import dev.erebus.client.gui.dashboard.HudPage;
 import dev.erebus.client.gui.dashboard.MacroEditorPage;
 import dev.erebus.client.gui.dashboard.ModuleSetsPage;
+import dev.erebus.client.gui.dashboard.Page;
+import dev.erebus.client.gui.dashboard.PageScreen;
+import dev.erebus.client.gui.dashboard.ThemePage;
 import dev.erebus.client.gui.widget.Button;
 import dev.erebus.client.gui.widget.Container;
 import dev.erebus.client.gui.widget.Drawable;
 import dev.erebus.client.gui.widget.SettingsBuilder;
+import dev.erebus.client.gui.widget.TerminalView;
 import dev.erebus.client.gui.widget.TextBlock;
 import dev.erebus.client.gui.widget.TextField;
 import dev.erebus.client.gui.widget.Widget;
+import dev.erebus.client.hud.HudElement;
+import dev.erebus.client.hud.HudManager;
 import dev.erebus.client.macro.Macro;
 import dev.erebus.client.macro.Macros;
 import dev.erebus.client.module.Category;
@@ -27,11 +34,14 @@ import dev.erebus.client.module.world.MapModule;
 import dev.erebus.client.render.font.Icon;
 import dev.erebus.client.sets.ModuleSet;
 import dev.erebus.client.sets.ModuleSets;
+import dev.erebus.client.setting.ModeSetting;
 import dev.erebus.client.theme.LegacyTheme;
 import dev.erebus.client.theme.MenuTheme;
 import dev.erebus.client.theme.Theme;
+import dev.erebus.client.theme.ThemePreset;
 import dev.erebus.client.util.Anim;
 import dev.erebus.client.util.Colors;
+import net.minecraft.SharedConstants;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.input.InputQuirks;
 import net.minecraft.client.input.KeyEvent;
@@ -49,10 +59,10 @@ import java.util.Set;
 
 /**
  * The menu: a panel listing the categories, each of which opens as a panel of modules beside it, with a module's
- * settings under its row. Everything lies straight over the game. The pages of the {@link DashboardScreen} open from
- * the gear, and come back here when they are closed.
+ * settings under its row. Everything lies straight over the game. The Client pages open from the gear: the HUD, the
+ * theme and the client settings as panels like the others, and the rest as one wide panel in place of the open ones.
  */
-public final class DropdownScreen extends UiScreen {
+public final class DropdownScreen extends PageScreen {
     private static final int EDGE = 12, GAP = 10;
     /** Panels side by side the menu makes room for; a window too small for them makes the menu smaller. */
     private static final int COLUMNS = 4;
@@ -63,6 +73,8 @@ public final class DropdownScreen extends UiScreen {
 
     private static final String FAVORITES = "favorites", FRIENDS = "friends", SETS = "sets", MACROS = "macros",
             SETTINGS = "settings", SEARCH = "search";
+    /** The Client pages that are made of settings alone, which open as a panel of rows. */
+    private static final Set<String> AS_ROWS = Set.of(HudPage.ID, ThemePage.ID, ClientPage.ID);
 
     /** Kept until the game closes: open settings, the panel on top last, and scroll positions. */
     private static final Set<String> OPEN = new HashSet<>();
@@ -73,6 +85,9 @@ public final class DropdownScreen extends UiScreen {
     private int areaW = 1, areaH = 1;
     private boolean searching;
     private String search = "";
+    /** The wide page that is open, or null, and every page made so far, with what is picked in it. */
+    private String page;
+    private final Map<String, Page> pages = new HashMap<>();
     /** The search box while searching, or null. */
     private TextField searchField;
 
@@ -106,15 +121,11 @@ public final class DropdownScreen extends UiScreen {
         return SCROLLS;
     }
 
-    /** The theme of this menu and of the pages opened from it, or null for the player's own. */
-    public Theme look() {
-        if (Erebus.client().menuColors.is("Classic")) return MenuTheme.get();
-        return LegacyMode.active() ? LegacyTheme.get() : null;
-    }
-
+    /** The menu's own colors, or null for the player's theme. */
     @Override
     protected Theme screenTheme() {
-        return look();
+        if (Erebus.client().menuColors.is("Classic")) return MenuTheme.get();
+        return LegacyMode.active() ? LegacyTheme.get() : null;
     }
 
     @Override
@@ -147,27 +158,31 @@ public final class DropdownScreen extends UiScreen {
         MainPanel main = mainPanel();
         List<DropPanel> panels = new ArrayList<>();
         if (searching) panels.add(searchPanel());
-        else for (String id : MenuState.open()) panels.add(panel(id));
+        else if (page == null) for (String id : MenuState.open()) panels.add(panel(id));
         panels.removeIf(p -> p == null);
         layOut(main, panels);
         List<DragPanel> all = new ArrayList<>(panels);
         all.add(main);
+        if (page != null && !searching) all.add(widePanel(main));
         Stack stack = root.add(new Stack());
         STACK.forEach(id -> all.stream().filter(p -> p.id.equals(id)).forEach(stack::add));
         all.stream().filter(p -> !STACK.contains(p.id)).forEach(p -> stack.children().add(0, p));
     }
 
     private void toggle(String id) {
-        MenuState.toggleOpen(id);
+        // with a search or a page over the panels, a press on an open one's row brings it back instead of closing it
+        boolean hidden = searching || page != null;
+        if (!hidden || !MenuState.open().contains(id)) MenuState.toggleOpen(id);
         if (MenuState.open().contains(id) && MenuState.folded(id)) MenuState.toggleFolded(id);
         STACK.remove(id);
         STACK.add(id);
         searching = false;
+        page = null;
         rebuild();
     }
 
     private boolean isOpen(String id) {
-        return !searching && MenuState.open().contains(id);
+        return !searching && page == null && MenuState.open().contains(id);
     }
 
     private void search(boolean on) {
@@ -197,7 +212,8 @@ public final class DropdownScreen extends UiScreen {
         main.footButton(3, Icon.SEARCH, "Search (or just type)", () -> searching, () -> search(!searching));
         main.footButton(DragPanel.WIDTH - 42, Icon.STAR, "Favorites. Middle click a module to add it.",
                 () -> isOpen(FAVORITES), () -> toggle(FAVORITES));
-        main.footButton(DragPanel.WIDTH - 21, Icon.PANELS, "HUD", () -> false, () -> page("hud"));
+        main.footButton(DragPanel.WIDTH - 21, Icon.PANELS, "HUD", () -> isOpen(HudPage.ID),
+                () -> toggle(HudPage.ID));
         return main;
     }
 
@@ -223,6 +239,15 @@ public final class DropdownScreen extends UiScreen {
             }
             case SETTINGS -> {
                 return settingsPanel();
+            }
+            case HudPage.ID -> {
+                return hudPanel();
+            }
+            case ThemePage.ID -> {
+                return LegacyMode.active() ? null : themePanel();
+            }
+            case ClientPage.ID -> {
+                return clientPanel();
             }
             default -> {
                 for (Category c : Category.values()) {
@@ -265,7 +290,7 @@ public final class DropdownScreen extends UiScreen {
             String group = grouped ? id + ":" + m.listGroup().name() : null;
             if (grouped && m.listGroup() != under) {
                 under = m.listGroup();
-                y = panel.body.add(new GroupRow(y, under, group)).bottom();
+                y = panel.body.add(new GroupRow(y, under.label, group)).bottom();
             }
             if (grouped && MenuState.folded(group)) continue;
             y = module(panel, id, m, y);
@@ -277,19 +302,25 @@ public final class DropdownScreen extends UiScreen {
     private int module(DropPanel panel, String id, Module m, int y) {
         String key = id + ":" + m.name;
         boolean open = OPEN.contains(key);
-        y = panel.body.add(new DropRow(y, m, open, () -> {
-            if (!OPEN.remove(key)) OPEN.add(key);
-            rebuild();
-        }, this::rebuild)).bottom();
+        y = panel.body.add(DropRow.of(y, m, open, () -> expand(key), this::rebuild)).bottom();
         return open ? settings(panel.body, m, y) : y;
     }
 
     /** A module's settings, on a darker strip under its row. Returns the y below them. */
     private int settings(Container body, Module m, int top) {
-        int x = 8, w = DragPanel.WIDTH - 16;
+        return strip(body, top, (into, x, y, w) -> moduleRows(into, m, x, y, w));
+    }
+
+    /** Rows on a darker strip, under the row that opened them. Returns the y below. */
+    private int strip(Container body, int top, Page.Rows rows) {
         Drawable strip = body.add(new Drawable(0, top, DragPanel.WIDTH, 0, (ui, self, mx, my) ->
                 ui.rect(self.x, self.y, self.width, self.height, ui.theme.header())));
-        int y = top + 5;
+        int bottom = rows.build(body, 8, top + 5, DragPanel.WIDTH - 16) + 3;
+        strip.height = bottom - top;
+        return bottom;
+    }
+
+    private int moduleRows(Container body, Module m, int x, int y, int w) {
         if (m.shownWarning() != null) {
             TextBlock note = body.add(new TextBlock(x, y, w, m.shownWarning(), TextBlock.Tone.DIM));
             y = note.bottom() + 6;
@@ -302,9 +333,7 @@ public final class DropdownScreen extends UiScreen {
             y += 20;
         }
         y = SettingsBuilder.build(body, m.settings(), x, y, w, areaW, areaH, this::rebuild);
-        y = SettingsBuilder.row(body, m.keybind, x, y, w, areaW, areaH, this::rebuild) + 3;
-        strip.height = y - top;
-        return y;
+        return SettingsBuilder.row(body, m.keybind, x, y, w, areaW, areaH, this::rebuild);
     }
 
     private DropPanel friendsPanel() {
@@ -351,14 +380,96 @@ public final class DropdownScreen extends UiScreen {
         return panel;
     }
 
+    /** Every HUD element, on or off like a module, with its settings under it. */
+    private DropPanel hudPanel() {
+        DropPanel panel = empty(HudPage.ID, "HUD", Icon.PANELS);
+        int y = panel.body.add(new DropItem(DragPanel.HEAD, "Move and resize", this::openHudEditor)
+                .end(Icon.CHEVRON_RIGHT).tip("Opens the HUD editor.")).bottom();
+        y = opening(panel, y, HudPage.ID + ":presets", "Layout presets", null, this::hudPresets);
+        for (HudElement e : Erebus.hud().all()) {
+            String key = HudPage.ID + ":" + e.name;
+            boolean open = OPEN.contains(key);
+            y = panel.body.add(DropRow.of(y, e, open, () -> expand(key))).bottom();
+            if (open) {
+                y = strip(panel.body, y, (into, x, top, w) -> HudPage.settings(this, into, e, x, top, w));
+            }
+        }
+        return panel;
+    }
+
+    private int hudPresets(Container into, int x, int y, int w) {
+        HudManager hud = Erebus.hud();
+        int i = 0, bw = (w - 4) / 2;
+        for (String name : HudManager.PRESETS.keySet()) {
+            into.add(new Button(x + i % 2 * (bw + 4), y + i / 2 * 21, bw, 18, name, Button.Style.SECONDARY,
+                    () -> hud.applyPreset(name)).active(() -> name.equals(hud.preset())));
+            i++;
+        }
+        return y + (i + 1) / 2 * 21;
+    }
+
+    private DropPanel themePanel() {
+        DropPanel panel = empty(ThemePage.ID, "Theme", Icon.DROP);
+        Theme theme = Erebus.theme();
+        ModeSetting colors = Erebus.client().menuColors;
+        int y = panel.body.add(new DropItem(DragPanel.HEAD, "Use in this menu", () -> {
+            colors.set(colors.is("Theme") ? "Classic" : "Theme");
+            rebuild();
+        }).filled(() -> colors.is("Theme")).tip("Give this menu the colors, corners and font of the theme. "
+                + "Off: it keeps its own dark gray and green.")).bottom();
+        y = panel.body.add(new GroupRow(y, "Presets", ThemePage.ID + ":presets")).bottom();
+        if (!MenuState.folded(ThemePage.ID + ":presets")) {
+            for (ThemePreset p : ThemePreset.values()) {
+                y = panel.body.add(new DropItem(y, p.label, () -> {
+                    ThemePage.apply(p);
+                    rebuild();
+                }).filled(() -> theme.base() == p).chip(() -> theme.base() == p && theme.modified() ? "edited" : null)
+                        .tip("Click to put it on, or to undo your changes to it.")).bottom();
+            }
+        }
+        y = panel.body.add(new GroupRow(y, "Edit", ThemePage.ID + ":edit")).bottom();
+        if (!MenuState.folded(ThemePage.ID + ":edit")) sections(panel, ThemePage.ID, y);
+        return panel;
+    }
+
+    private DropPanel clientPanel() {
+        DropPanel panel = empty(ClientPage.ID, "Client settings", Icon.SLIDERS);
+        int y = sections(panel, ClientPage.ID, DragPanel.HEAD);
+        y = panel.body.add(new DropItem(y, "Open config folder", ClientPage::openFolder).end(Icon.CHEVRON_RIGHT)
+                .tip("Everything is saved in config/erebus.")).bottom();
+        y = panel.body.add(new DropItem(y, "Save settings now", ClientPage::save)).bottom();
+        note(panel, y + 4, "Erebus " + Erebus.VERSION + " for Minecraft " + SharedConstants.getCurrentVersion().name());
+        return panel;
+    }
+
+    /** The parts of a page's settings, each opening under a row of its own. Returns the y below. */
+    private int sections(DropPanel panel, String id, int y) {
+        for (Page.Section s : client(id).sections()) y = opening(panel, y, id + ":" + s.title(), s.title(), s.note(), s.rows());
+        return y;
+    }
+
+    /** A row that opens {@code rows} under it. Returns the y below. */
+    private int opening(DropPanel panel, int y, String key, String title, String tip, Page.Rows rows) {
+        boolean open = OPEN.contains(key);
+        y = panel.body.add(new DropItem(y, title, () -> expand(key)).end(open ? Icon.CHEVRON_UP : Icon.CHEVRON_DOWN)
+                .tip(tip).lit(() -> open)).bottom();
+        return open ? strip(panel.body, y, rows) : y;
+    }
+
+    private void expand(String key) {
+        if (!OPEN.remove(key)) OPEN.add(key);
+        rebuild();
+    }
+
     private DropPanel settingsPanel() {
         DropPanel panel = empty(SETTINGS, "Settings", Icon.GEAR);
         boolean legacy = LegacyMode.active();
         int y = DragPanel.HEAD;
-        for (DashboardScreen.Entry e : DashboardScreen.clientEntries(legacy)) {
+        for (Entry e : clientEntries(legacy)) {
             // these two have a panel of their own that leads to the page
             if (e.id().equals(ModuleSetsPage.ID) || e.id().equals(MacroEditorPage.ID)) continue;
-            y = panel.body.add(pageItem(y, e.label(), e.id())).bottom();
+            y = panel.body.add(AS_ROWS.contains(e.id()) ? opener(e.id(), e.label()).at(y)
+                    : pageItem(y, e.label(), e.id())).bottom();
         }
         y = panel.body.add(new DropItem(y, "Map", () -> {
             onClose();
@@ -384,9 +495,49 @@ public final class DropdownScreen extends UiScreen {
         return new DropItem(y, label, () -> page(page)).end(Icon.CHEVRON_RIGHT);
     }
 
-    /** Opens a page of the window, which comes back here when it is closed. */
+    /** Opens a wide page in place of the open panels, or closes the one there is with null. */
     private void page(String id) {
-        minecraft.setScreen(new DashboardScreen(id, this));
+        page = id;
+        searching = false;
+        ui.focus(null);
+        if (id != null) {
+            client(id).onShown();
+            STACK.remove(WidePanel.ID);
+            STACK.add(WidePanel.ID);
+        }
+        rebuild();
+    }
+
+    private Entry entry(String id) {
+        return clientEntries(false).stream().filter(e -> e.id().equals(id)).findFirst().orElseThrow();
+    }
+
+    /** A Client page. It is kept while the menu is open, with what is picked in it. */
+    private Page client(String id) {
+        return pages.computeIfAbsent(id, key -> entry(key).open().apply(this));
+    }
+
+    /** The page beside the main panel, or where it was dragged to. */
+    private WidePanel widePanel(MainPanel main) {
+        int left = MenuState.spot(MainPanel.ID) == null ? main.right() + GAP : EDGE;
+        int w = pageWidth(), h = Math.min(WidePanel.TALL, areaH - 2 * EDGE);
+        MenuState.Spot spot = MenuState.spot(WidePanel.ID);
+        int x = spot == null ? left : Math.max(0, Math.min(areaW - w, spot.x()));
+        int y = spot == null ? EDGE : Math.max(0, Math.min(areaH - h, spot.y()));
+        Page shown = client(page);
+        shown.clearEmptyContent();
+        return new WidePanel(shown, entry(page).icon(), listWidth(), x, y, w, h, areaW, areaH, this::rebuild,
+                () -> page(null));
+    }
+
+    /** A page fits beside the main panel, also in a small window. */
+    private int pageWidth() {
+        return Math.min(WidePanel.WIDE, areaW - 2 * EDGE - DragPanel.WIDTH - GAP);
+    }
+
+    @Override
+    public int listWidth() {
+        return Math.min(DashboardScreen.LIST, Math.round(pageWidth() * 0.42f));
     }
 
     private void note(DropPanel panel, int y, String text) {
@@ -454,14 +605,14 @@ public final class DropdownScreen extends UiScreen {
         }
     }
 
-    /** A group's name on a dark band inside a panel; pressing it folds the group. */
+    /** A group's title on a dark band inside a panel; pressing it folds the group. */
     private final class GroupRow extends Widget {
-        private final ModuleGroup group;
+        private final String label;
         private final String id;
 
-        GroupRow(int y, ModuleGroup group, String id) {
+        GroupRow(int y, String label, String id) {
             bounds(0, y, DragPanel.WIDTH, 16);
-            this.group = group;
+            this.label = label;
             this.id = id;
         }
 
@@ -471,7 +622,7 @@ public final class DropdownScreen extends UiScreen {
             if (hot) ui.cursor(CursorTypes.POINTING_HAND);
             int color = Colors.mulAlpha(ui.theme.dim(), hot ? 0.9f : 0.5f);
             ui.rect(x, y, width, height, ui.theme.header());
-            MainPanel.small(ui, group.label.toUpperCase(Locale.ROOT), x + 8, y + 5, color);
+            MainPanel.small(ui, label.toUpperCase(Locale.ROOT), x + 8, y + 5, color);
             ui.icon(MenuState.folded(id) ? Icon.CHEVRON_DOWN : Icon.CHEVRON_UP, right() - 14, y + 5, 6, color);
         }
 
@@ -498,9 +649,14 @@ public final class DropdownScreen extends UiScreen {
         super.render(g, mouseX, mouseY, delta);
     }
 
-    /** Escape in the search box leaves the search, not only the box. */
+    /** Escape in the search box leaves the search, not only the box, and Escape on a page goes back to the panels. */
     @Override
     public boolean keyPressed(KeyEvent event) {
+        if (page != null && !searching && event.key() == GLFW.GLFW_KEY_ESCAPE && ui.popover() == null
+                && (ui.focused() == null || ui.focused() instanceof TerminalView)) {
+            page(null);
+            return true;
+        }
         if (searching && event.key() == GLFW.GLFW_KEY_ESCAPE && ui.popover() == null
                 && (ui.focused() == null || ui.focused() == searchField)) {
             search(false);

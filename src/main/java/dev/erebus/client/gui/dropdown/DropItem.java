@@ -39,6 +39,12 @@ final class DropItem extends Widget {
         return this;
     }
 
+    /** Moves it down to {@code y}. */
+    DropItem at(int y) {
+        this.y = y;
+        return this;
+    }
+
     /** The small sign at the right end. */
     DropItem end(Icon end) {
         this.end = end;

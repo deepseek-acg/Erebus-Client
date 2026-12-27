@@ -74,7 +74,7 @@ abstract class DragPanel extends Container {
 
     @Override
     public void mouseDragged(Ui ui, double mx, double my, int button) {
-        int toX = (int) Math.round(Math.max(0, Math.min(areaW - WIDTH, mx - grabX)));
+        int toX = (int) Math.round(Math.max(0, Math.min(areaW - width, mx - grabX)));
         int toY = (int) Math.round(Math.max(0, Math.min(areaH - HEAD, my - grabY)));
         if (toX == x && toY == y) return;
         dragged = true;

@@ -18,17 +18,19 @@ import java.util.List;
 
 /** HUD element visibility, presets and per-element settings, plus the entry to the HUD editor. */
 public final class HudPage extends Page {
+    public static final String ID = "hud";
+
     private HudElement selected;
     private String shownElement;
     private boolean revealedSelection;
 
-    public HudPage(DashboardScreen screen) {
+    public HudPage(PageScreen screen) {
         super(screen);
     }
 
     @Override
     public String id() {
-        return "hud";
+        return ID;
     }
 
     @Override
@@ -59,8 +61,8 @@ public final class HudPage extends Page {
         if (selected == null) selected = hud.all().get(0);
         DashboardScreen.PICKED.put(id(), selected.name);
 
-        int lx = DashboardScreen.cardX(x);
-        int lw = DashboardScreen.cardWidth();
+        int lx = PageScreen.cardX(x);
+        int lw = screen.cardWidth();
         // the way into the editor stays above the list (which is long enough to scroll on a full layout)
         root.add(new ListRow(lx, y + 8, lw, ListRow.CARD_HEIGHT, "Open HUD editor", () -> false, null,
                 screen::openHudEditor, null).icon(Icon.GRID)
@@ -101,8 +103,8 @@ public final class HudPage extends Page {
         }
 
         HudElement e = selected;
-        int paneX = x + DashboardScreen.LIST + 1;
-        ScrollPanel pane = screen.listPanel(root, paneX, y + 1, w - DashboardScreen.LIST - 2, h - 2).key("hud:" + e.name);
+        int paneX = x + screen.listWidth() + 1;
+        ScrollPanel pane = screen.listPanel(root, paneX, y + 1, w - screen.listWidth() - 2, h - 2).key("hud:" + e.name);
         if (!e.name.equals(shownElement)) {
             if (shownElement != null) pane.reveal();
             shownElement = e.name;
@@ -113,20 +115,27 @@ public final class HudPage extends Page {
         py = screen.paneHeader(pane, px, py, pw, e.name, () -> "HUD", e::isEnabled, v -> hud.setEnabled(e, v));
         py = screen.paragraph(pane, px, py, pw, e.description);
 
+        settings(screen, pane, e, px, py, pw);
+    }
+
+    /** Where an element is, and its settings. Returns the y below. */
+    public static int settings(PageScreen screen, Container pane, HudElement e, int px, int py, int pw) {
+        boolean narrow = pw < 200;
         py = SettingsBuilder.section(pane, "Position", px, py, pw);
-        pane.add(new Drawable(px, py, pw - 100, 20, (ui, self, mx, my) -> {
-            String where = "Anchored " + e.anchorLabel() + ", offset " + e.offX + ", " + e.offY;
+        pane.add(new Drawable(px, py, narrow ? pw : pw - 100, 20, (ui, self, mx, my) -> {
+            String where = (narrow ? "" : "Anchored ") + e.anchorLabel() + ", offset " + e.offX + ", " + e.offY;
             ui.text(ui.ellipsize(where, self.width), self.x, Ui.centerY(self.y, 20) - 1, ui.theme.dim());
         }));
-        pane.add(new Button(px + pw - 94, py + 1, 94, 16, "Reset position", Button.Style.SECONDARY, () -> {
+        if (narrow) py += 18;
+        int bw = narrow ? pw : 94;
+        pane.add(new Button(px + pw - bw, py + 1, bw, 16, "Reset position", Button.Style.SECONDARY, () -> {
             e.resetPosition();
             Notifications.info(e.name, "Position reset");
         }));
-        py += 28;
+        py += narrow ? 22 : 28;
 
-        if (!e.settings().isEmpty()) {
-            if (SettingsBuilder.startsUngrouped(e.settings())) py = SettingsBuilder.section(pane, "Settings", px, py, pw);
-            SettingsBuilder.build(pane, e.settings(), px, py, pw, DashboardScreen.W, DashboardScreen.H, screen::rebuild);
-        }
+        if (e.settings().isEmpty()) return py;
+        if (SettingsBuilder.startsUngrouped(e.settings())) py = SettingsBuilder.section(pane, "Settings", px, py, pw);
+        return SettingsBuilder.build(pane, e.settings(), px, py, pw, screen.roomW(), screen.roomH(), screen::rebuild);
     }
 }

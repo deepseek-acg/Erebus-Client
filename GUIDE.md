@@ -51,7 +51,8 @@ To update, replace the old Erebus jar with the new one. Your settings stay.
 6. **Give it a key.** Click the **Keybind** button at the end of its settings and press a key. Right-click the button to
    clear it.
 
-The gear at the top opens everything else: messages, theme, the Client page, sharing, the terminal and the map.
+The gear at the top opens everything else: messages, HUD, theme, client settings, sharing, the terminal and the map.
+Where this guide says the HUD page or the Client page, those are the **HUD** and **Client settings** panels there.
 
 | To do this | Do this |
 | --- | --- |
@@ -61,7 +62,7 @@ The gear at the top opens everything else: messages, theme, the Client page, sha
 | Keep a module at hand | Middle-click it. The star at the bottom opens your favorites |
 | Move or fold a panel | Drag it by its title, or press the arrow in its title |
 | Open the map | M |
-| Change these keys | Client page (gear, then **Client settings**), under Keybinds |
+| Change these keys | The gear, **Client settings**, Keybinds |
 
 **Try things in singleplayer first.** Most combat modules only go for players. Turn on **Target mobs** in the module to
 practice on a zombie, and turn it off again afterwards.

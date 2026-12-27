@@ -11,6 +11,8 @@ import dev.erebus.client.setting.Setting;
 import dev.erebus.client.setting.TextSetting;
 
 import java.util.List;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 /** Turns a list of {@link Setting}s into labeled editing rows. */
 public final class SettingsBuilder {
@@ -107,6 +109,34 @@ public final class SettingsBuilder {
                 ui.tooltip(s, s.description);
             }
         });
+    }
+
+    /** Makes a control that fills the given place. */
+    public interface Control {
+        Widget at(int x, int y, int w, int h);
+    }
+
+    /** A row for something that isn't a {@link Setting}: its name, with the control beside or under it. */
+    public static int control(Container into, String name, int x, int y, int w, Control make) {
+        boolean under = w < BESIDE;
+        name(into, name, x, y, under ? w : w - CONTROL_W - 6);
+        if (under) y += ROW - 5;
+        into.add(make.at(under ? x : x + w - CONTROL_W, y + 1, under ? w : CONTROL_W, 16));
+        return y + ROW + (under ? 1 : 0);
+    }
+
+    /** A switch for something that isn't a {@link Setting}. */
+    public static int toggle(Container into, String name, int x, int y, int w, BooleanSupplier get,
+                             Consumer<Boolean> set) {
+        int sw = w < BESIDE ? 20 : Switch.W, sh = w < BESIDE ? 11 : Switch.H;
+        name(into, name, x, y, w - sw - 6);
+        into.add(new Switch(x + w - sw, y + (ROW - sh) / 2 - 1, sw, sh, get, set));
+        return y + ROW;
+    }
+
+    private static void name(Container into, String name, int x, int y, int w) {
+        into.add(new Drawable(x, y, w, ROW, (ui, self, mx, my) ->
+                ui.text(ui.ellipsize(name, self.width), self.x, Ui.centerY(self.y, ROW) - 1, ui.theme.text())));
     }
 
     /** Uppercase, letterspaced section label with a hairline divider underneath. */

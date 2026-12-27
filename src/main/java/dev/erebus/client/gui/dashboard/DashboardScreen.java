@@ -6,14 +6,10 @@ import dev.erebus.client.LegacyMode;
 import dev.erebus.client.gui.MenuBackdropRenderer;
 import dev.erebus.client.gui.Menus;
 import dev.erebus.client.gui.Ui;
-import dev.erebus.client.gui.UiScreen;
-import dev.erebus.client.gui.dropdown.DropdownScreen;
 import dev.erebus.client.gui.widget.Button;
 import dev.erebus.client.gui.widget.Container;
 import dev.erebus.client.gui.widget.Drawable;
-import dev.erebus.client.gui.widget.ScrollPanel;
 import dev.erebus.client.gui.widget.Switch;
-import dev.erebus.client.gui.widget.TextBlock;
 import dev.erebus.client.gui.widget.TextField;
 import dev.erebus.client.gui.widget.Widget;
 import dev.erebus.client.module.Category;
@@ -23,28 +19,23 @@ import dev.erebus.client.render.Render2D;
 import dev.erebus.client.render.brand.ErebusLogo;
 import dev.erebus.client.render.font.Icon;
 import dev.erebus.client.theme.LegacyTheme;
-import dev.erebus.client.theme.MenuTheme;
 import dev.erebus.client.theme.Theme;
 import dev.erebus.client.util.Anim;
 import dev.erebus.client.util.Colors;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.InputQuirks;
 import net.minecraft.network.chat.Component;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.BooleanSupplier;
-import java.util.function.Consumer;
-import java.util.function.Supplier;
 
 /**
  * The main Erebus window: brand bar with search, a sidebar of pages, a list column and a settings
  * pane. Opened with the menu key (Right Shift by default).
  */
-public final class DashboardScreen extends UiScreen {
+public final class DashboardScreen extends PageScreen {
     public static final int W = 660;
     public static final int H = 400;
     public static final int TOP = 34;
@@ -62,7 +53,7 @@ public final class DashboardScreen extends UiScreen {
     /** The Client pages without the Theme page: the legacy side's look is fixed, so it has nothing to edit there. */
     private final List<Page> legacyClientPages = new ArrayList<>();
     private final ModulesPage searchPage;
-    private final ThemePage themePage;
+    private final Page themePage;
     /** Whether the dashboard is showing the legacy (1.8) side of the client. */
     private boolean legacy;
     /** The shot that carries the window from one side to the other. */
@@ -75,8 +66,6 @@ public final class DashboardScreen extends UiScreen {
     /** 0 closed, 1 open; a spring, so the window lands with a little give. */
     private final dev.erebus.client.util.Spring open = new dev.erebus.client.util.Spring(0f, 300f, 26f);
     private boolean closing;
-    /** The screen to go back to, or null for the game. */
-    private Screen parent;
     /** The page built this frame, so the frame knows whether it had anything to list. */
     private Page builtPage;
 
@@ -84,45 +73,14 @@ public final class DashboardScreen extends UiScreen {
         super(Component.translatable("erebus.screen.dashboard"));
         modulePages.add(new ModulesPage(this, ModulesPage.FAVORITES));
         for (Category c : Category.values()) modulePages.add(new ModulesPage(this, c));
-        clientPages.add(new MessagesPage(this));
-        clientPages.add(new HudPage(this));
-        themePage = new ThemePage(this);
-        clientPages.add(themePage);
-        clientPages.add(new ClientPage(this));
-        clientPages.add(new ModuleSetsPage(this));
-        clientPages.add(new MacroEditorPage(this));
-        clientPages.add(new SharePage(this));
-        clientPages.add(new TerminalPage(this));
+        for (Entry e : clientEntries(false)) clientPages.add(e.open().apply(this));
+        themePage = clientPages.stream().filter(p -> p instanceof ThemePage).findFirst().orElseThrow();
         legacyClientPages.addAll(clientPages);
         legacyClientPages.remove(themePage);
         legacy = LegacyMode.active();
         searchPage = new ModulesPage(this, ModulesPage.SEARCH);
         current = page(Erebus.client().rememberPage.get() ? lastPageId : "combat");
         open.target(1f);
-    }
-
-    /** The window on one page, opened from another screen that comes back when it is closed. */
-    public DashboardScreen(String pageId, Screen parent) {
-        this();
-        current = page(pageId);
-        this.parent = parent;
-    }
-
-    /** A Client page as another menu lists it. */
-    public record Entry(String id, String label, Icon icon) {
-    }
-
-    /** The Client pages of a side, for a menu that leads to them. The legacy side has a look of its own, so no Theme. */
-    public static List<Entry> clientEntries(boolean legacy) {
-        List<Entry> all = new ArrayList<>(List.of(new Entry("messages", "Messages", Icon.INFO),
-                new Entry("hud", "HUD", Icon.GRID), new Entry("theme", "Theme", Icon.DROP),
-                new Entry("client", "Client settings", Icon.SLIDERS),
-                new Entry(ModuleSetsPage.ID, "Module Sets", Icon.FLAG),
-                new Entry(MacroEditorPage.ID, "Macro Editor", Icon.RESET),
-                new Entry("share", "Share settings", Icon.COPY),
-                new Entry("terminal", "Terminal", Icon.CHEVRON_RIGHT)));
-        if (legacy) all.removeIf(e -> e.id().equals("theme"));
-        return all;
     }
 
     /** The page with this id on the side that is open, or Combat. */
@@ -166,14 +124,7 @@ public final class DashboardScreen extends UiScreen {
     /** The legacy side draws with its own theme; the modern side uses the player's. */
     @Override
     protected Theme screenTheme() {
-        if (legacy) return LegacyTheme.get();
-        // the Theme page shows the theme being edited, wherever it was opened from
-        return parent instanceof DropdownScreen d && current != themePage ? d.look() : null;
-    }
-
-    @Override
-    protected boolean smoothFont() {
-        return screenTheme() == MenuTheme.get();
+        return legacy ? LegacyTheme.get() : null;
     }
 
     public String search() {
@@ -198,20 +149,14 @@ public final class DashboardScreen extends UiScreen {
         dev.erebus.client.module.world.MapModule.openFullMap();
     }
 
-    public void openHudEditor() {
-        Erebus.config().save();
-        minecraft.setScreen(new dev.erebus.client.gui.hud.HudEditorScreen(this));
-    }
-
-    /** Opens the macro sandbox fullscreen, on {@code macro} (or the first one when null), like the map does. */
-    public void openMacroEditor(dev.erebus.client.macro.Macro macro) {
-        Erebus.config().save();
-        minecraft.setScreen(new dev.erebus.client.gui.macro.MacroEditorScreen(this, macro));
-    }
-
     @Override
     protected java.util.Map<String, Float> keptScrolls() {
         return SCROLLS;
+    }
+
+    @Override
+    public int listWidth() {
+        return LIST;
     }
 
     @Override
@@ -396,109 +341,7 @@ public final class DashboardScreen extends UiScreen {
         }
     }
 
-    // ------------------------------------------------------------------ shared page helpers
-
-    /** Opens a menu at a point of the page, kept inside the window. */
-    public void openMenu(dev.erebus.client.gui.widget.ContextMenu menu, int x, int y) {
-        menu.openAt(ui, x, y, designWidth(), designHeight());
-    }
-
-    public ScrollPanel listPanel(Container root, int x, int y, int w, int h) {
-        return root.add(new ScrollPanel(x, y, w, h));
-    }
-
-    /** Inset of the left column's cards from the content area's left edge. */
-    private static final int CARD_INSET = 8;
-    /** Right gutter a card list keeps for its scroll bar, so the bar never sits on a card's border. */
-    private static final int CARD_GUTTER = 5;
-
-    /** Left edge of the cards in a page whose content starts at {@code contentX}. */
-    public static int cardX(int contentX) {
-        return contentX + CARD_INSET;
-    }
-
-    /** Width of a card in the left column. Buttons above a card list use it too, so their edges line up. */
-    public static int cardWidth() {
-        return LIST - CARD_INSET * 2 - CARD_GUTTER;
-    }
-
-    /** The scrolling list of cards in the left column, starting at {@code y} and {@code h} tall. */
-    public ScrollPanel cardList(Container root, int contentX, int y, int h, String key) {
-        ScrollPanel list = root.add(new ScrollPanel(cardX(contentX), y, LIST - CARD_INSET * 2, h));
-        list.key = key;
-        return list;
-    }
-
-    /** Pane title with an optional category chip and enable switch. Returns the y below it. */
-    public int paneHeader(Container into, int x, int y, int w, String title, Supplier<String> chip,
-                          BooleanSupplier on, Consumer<Boolean> set) {
-        into.add(new Drawable(x, y, w, 24, (ui, self, mx, my) -> {
-            String c = chip == null ? null : chip.get();
-            int chipW = c == null ? 0 : ui.width(c) + 7;
-            int tx = self.x;
-            int tw = ui.textBold(ui.ellipsize(title, self.width - (on != null ? 118 : 30) - chipW),
-                    tx, self.y + 5, ui.theme.text());
-            if (c != null) ui.text(c, tx + tw + 7, self.y + 5, ui.theme.dim());
-            ui.rect(self.x, self.y + 19, self.width, 1, Colors.mulAlpha(ui.theme.divider(), 0.7f));
-        }));
-        if (on != null) into.add(new Switch(x + w - Switch.W - 2, y + 1, on, set));
-        return y + 30;
-    }
-
-    /** An amber warning box under a module's description. */
-    public int warning(Container into, int x, int y, int w, String text) {
-        java.util.List<String> lines = ui.wrap(text, w - 36);
-        int h = lines.size() * 11 + 12;
-        int accent = Theme.WARN;
-        into.add(new Drawable(x, y, w, h, (ui, self, mx, my) -> {
-            int r = ui.smallRadius();
-            ui.round(self.x, self.y, self.width, self.height, r, Colors.withAlpha(accent, 0x20));
-            ui.border(self.x, self.y, self.width, self.height, r, Colors.withAlpha(accent, 0x66));
-            ui.warningSign(self.x + 7, self.y + 6, accent); // about 10 wide, leaving the text 3 past its base
-            int ly = self.y + 6;
-            int color = Colors.lerp(ui.theme.text(), accent, 0.5f);
-            for (String line : lines) {
-                ui.text(line, self.x + 20, ly, color);
-                ly += 11;
-            }
-        }));
-        return y + h + 8;
-    }
-
-    public int paragraph(Container into, int x, int y, int w, String text) {
-        if (text == null || text.isBlank()) return y;
-        TextBlock tb = into.add(new TextBlock(x, y, w, text, TextBlock.Tone.DIM));
-        return tb.bottom() + 10;
-    }
-
-    public void emptyState(Container into, int x, int y, int w, int h, Icon icon, String title, String body) {
-        into.add(new Drawable(x, y, w, h, (ui, self, mx, my) -> {
-            List<String> lines = ui.wrap(body, Math.min(260, self.width - 40));
-            int blockH = 30 + 16 + lines.size() * 11;
-            int top = self.y + (self.height - blockH) / 2;
-            int cx = self.x + self.width / 2;
-            int r = ui.rowRadius();
-            ui.round(cx - 13, top, 26, 26, r, ui.theme.tile());
-            ui.border(cx - 13, top, 26, 26, r, ui.theme.surfaceBorder());
-            ui.icon(icon, cx - 5.5f, top + 7, 12, ui.theme.accent());
-            ui.textCentered(title, cx, top + 36, ui.theme.text());
-            int ly = top + 52;
-            for (String line : lines) {
-                ui.textCentered(line, cx, ly, ui.theme.dim());
-                ly += 11;
-            }
-        }));
-    }
-
-    /** Label on the left, {@code control} placed by the caller on the right. */
-    public void label(Container into, int x, int y, int w, int h, String text) {
-        into.add(new Drawable(x, y, w, h, (ui, self, mx, my) ->
-                ui.text(ui.ellipsize(text, self.width), self.x, Ui.centerY(self.y, self.height) - 1, ui.theme.text())));
-    }
-
-    public void minecraftOptionsSave() {
-        minecraft.options.save();
-    }
+    // ------------------------------------------------------------------ counts
 
     public int moduleCount() {
         int n = 0;
@@ -550,7 +393,6 @@ public final class DashboardScreen extends UiScreen {
             rebuild();
         }
         super.render(g, mouseX, mouseY, delta);
-        EggShow.render(g, Erebus.theme(), minecraft.getWindow().getGuiScale());
         if (closing && (open.get() < 0.03f || !Anim.Animations.enabled())) {
             closing = false;
             leave();
@@ -778,7 +620,7 @@ public final class DashboardScreen extends UiScreen {
     }
 
     private void leave() {
-        minecraft.setScreen(parent);
+        minecraft.setScreen(null);
     }
 
     /** Closing fades and shrinks the window away first (the game gets your mouse back once it's gone). */

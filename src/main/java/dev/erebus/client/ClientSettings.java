@@ -31,7 +31,7 @@ public final class ClientSettings {
             + "settings pane.", "Dropdown", "Dropdown", "Window").formerDefault(6, "Window");
     /** Whether the dropdown menu keeps its own look or takes the player's theme. */
     public final ModeSetting menuColors = new ModeSetting("Menu colors", "Colors of the dropdown menu. Classic: dark "
-            + "gray with green. Theme: the colors, corners and font from the Theme page.", "Classic", "Classic",
+            + "gray with green. Theme: the colors, corners and font from Theme.", "Classic", "Classic",
             "Theme");
     public final BoolSetting compactList = new BoolSetting("Compact module list",
             "Use slimmer rows in the window's module lists, so more modules fit without scrolling.", false);
