@@ -2,6 +2,11 @@ Erebus for Minecraft **1.21.11** (Fabric).
 
 **Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11. Requires Fabric Loader 0.20+ and Java 21. Open the dashboard with Right Shift.
 
+### Next
+- **A new menu, on by default.** One dark panel lists the categories, and each opens as a panel of modules beside it, straight over the game. Click a module to turn it on; right click it or press its three dots for its settings. Panels can be dragged and folded, and typing searches. It replaces the old dropdown menu. If you used the window menu, updating switches you to the new one once: to go back, press the gear and pick **Window menu**. **Menu colors** on the Client page can give it your theme's colors.
+- **One Friends list.** The menu's **Friends** panel shows everyone no module attacks, whichever module's list they are on. Add a name there, or click one to remove it everywhere.
+- **The Misc category is now called Other.**
+
 ### New in 1.0.1
 - **Everything starts off.** A fresh install has no modules and no HUD elements on, and every on/off setting is off too, in the modules, the HUD, the Client page and the theme. Modes with an Off, None or Never choice start on that. Turn on what you want: a module that needs to know what to act on does nothing until you pick it in its settings, and the README marks the recommended switches with (on). Switches hidden by Advanced mode keep working as before while it is off. Your existing setup stays as it is.
 - **Shield Nuker leaves short falls to the other modules.** With **Min fall** raised, a shorter fall onto a shield got no hit at all: it never clicked, but Auto Mace and Auto Stun Slam still left the fall to it. They now take it.

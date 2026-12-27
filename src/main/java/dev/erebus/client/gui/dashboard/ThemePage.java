@@ -56,8 +56,12 @@ public final class ThemePage extends Page {
             ry += ListRow.CARD_PITCH;
         }
         ry += 8;
-        screen.paragraph(root, lx, ry, lw,
+        ry = screen.paragraph(root, lx, ry, lw,
                 "Pick a preset, then adjust anything on the right. Changes apply immediately and save when you close the menu.");
+        if (Erebus.client().menuStyle.is("Dropdown") && Erebus.client().menuColors.is("Classic")) {
+            screen.paragraph(root, lx, ry, lw, "The dropdown menu keeps its own colors. To give it this theme, set "
+                    + "Menu colors to Theme on the Client page.");
+        }
 
         int paneX = x + DashboardScreen.LIST + 1;
         ScrollPanel pane = screen.listPanel(root, paneX, y + 1, w - DashboardScreen.LIST - 2, h - 2).key("theme");

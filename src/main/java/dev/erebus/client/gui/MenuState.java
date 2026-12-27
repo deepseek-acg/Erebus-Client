@@ -6,13 +6,14 @@ import com.google.gson.JsonObject;
 
 import java.util.HashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.UnaryOperator;
 
 /**
- * How the player arranged the menus, saved in menu.json: the favorite modules, and where the dropdown menu's panels
- * were dragged and which of them are folded. Modules are kept by {@link dev.erebus.client.module.Module#name}.
+ * How the player arranged the menus, saved in menu.json: the favorite modules, and which of the dropdown menu's panels
+ * are open, where they were dragged and which are folded. Modules are kept by {@link dev.erebus.client.module.Module#name}.
  */
 public final class MenuState {
     /** Where a dropdown panel was dragged, in the menu's own units. */
@@ -23,6 +24,8 @@ public final class MenuState {
     private static final Map<String, Spot> SPOTS = new HashMap<>();
     /** Folded panels and groups, by id. */
     private static final Set<String> FOLDED = new LinkedHashSet<>();
+    /** The dropdown menu's open panels, in the order they were opened. A new menu starts with the first category. */
+    private static final Set<String> OPEN = new LinkedHashSet<>(Set.of("combat"));
 
     private MenuState() {
     }
@@ -61,10 +64,20 @@ public final class MenuState {
         if (!FOLDED.remove(id)) FOLDED.add(id);
     }
 
+    /** The open panels, the one opened last at the end. */
+    public static List<String> open() {
+        return List.copyOf(OPEN);
+    }
+
+    public static void toggleOpen(String panel) {
+        if (!OPEN.remove(panel)) OPEN.add(panel);
+    }
+
     public static JsonObject save() {
         JsonObject o = new JsonObject();
         o.add("favorites", array(FAVORITES));
         o.add("folded", array(FOLDED));
+        o.add("open", array(OPEN));
         JsonObject panels = new JsonObject();
         SPOTS.forEach((id, s) -> {
             JsonObject p = new JsonObject();
@@ -88,6 +101,9 @@ public final class MenuState {
         strings(o.get("favorites"), starred);
         for (String name : starred) FAVORITES.add(current.apply(name));
         strings(o.get("folded"), FOLDED);
+        OPEN.clear();
+        if (o.has("open")) strings(o.get("open"), OPEN);
+        else OPEN.add("combat"); // saved before panels could be closed
         if (!(o.get("panels") instanceof JsonObject panels)) return;
         for (Map.Entry<String, JsonElement> e : panels.entrySet()) {
             if (e.getValue() instanceof JsonObject p && number(p.get("x")) && number(p.get("y"))) {

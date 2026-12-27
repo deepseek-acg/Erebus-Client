@@ -98,7 +98,7 @@ public final class ClientPage extends Page {
         py = screen.paragraph(pane, px, py + 2, pw, "Module messages appear as notifications and stay on the Messages page, "
                 + "with buttons to copy coordinates or a seed.");
 
-        py = SettingsBuilder.section(pane, "Teams", px, py, pw);
+        py = SettingsBuilder.section(pane, "Friends and teams", px, py, pw);
         py = SettingsBuilder.build(pane, Erebus.client().teamSettings(), px, py, pw, DashboardScreen.W,
                 DashboardScreen.H, screen::rebuild);
         py = screen.paragraph(pane, px, py + 2, pw, "Who Ignore teammates skips in the combat modules, and who "

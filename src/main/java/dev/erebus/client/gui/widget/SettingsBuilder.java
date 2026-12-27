@@ -66,7 +66,8 @@ public final class SettingsBuilder {
             return y + 31;
         }
         boolean under = w < BESIDE && !(s instanceof BoolSetting);
-        int beside = s instanceof BoolSetting && w < BESIDE ? Switch.W : CONTROL_W;
+        int sw = w < BESIDE ? 20 : Switch.W, sh = w < BESIDE ? 11 : Switch.H;
+        int beside = s instanceof BoolSetting && w < BESIDE ? sw : CONTROL_W;
         into.add(label(x, y, under ? w : w - beside - 6, s, null));
         int cw = CONTROL_W;
         if (under) {
@@ -75,7 +76,7 @@ public final class SettingsBuilder {
             cw = w;
         }
         if (s instanceof BoolSetting b) {
-            into.add(new Switch(x + w - Switch.W, y + (ROW - Switch.H) / 2 - 1, b::get, v -> {
+            into.add(new Switch(x + w - sw, y + (ROW - sh) / 2 - 1, sw, sh, b::get, v -> {
                 b.set(v);
                 relayout.run();
             }));

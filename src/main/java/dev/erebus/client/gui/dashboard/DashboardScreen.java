@@ -7,6 +7,7 @@ import dev.erebus.client.gui.MenuBackdropRenderer;
 import dev.erebus.client.gui.Menus;
 import dev.erebus.client.gui.Ui;
 import dev.erebus.client.gui.UiScreen;
+import dev.erebus.client.gui.dropdown.DropdownScreen;
 import dev.erebus.client.gui.widget.Button;
 import dev.erebus.client.gui.widget.Container;
 import dev.erebus.client.gui.widget.Drawable;
@@ -22,6 +23,7 @@ import dev.erebus.client.render.Render2D;
 import dev.erebus.client.render.brand.ErebusLogo;
 import dev.erebus.client.render.font.Icon;
 import dev.erebus.client.theme.LegacyTheme;
+import dev.erebus.client.theme.MenuTheme;
 import dev.erebus.client.theme.Theme;
 import dev.erebus.client.util.Anim;
 import dev.erebus.client.util.Colors;
@@ -164,7 +166,14 @@ public final class DashboardScreen extends UiScreen {
     /** The legacy side draws with its own theme; the modern side uses the player's. */
     @Override
     protected Theme screenTheme() {
-        return legacy ? LegacyTheme.get() : null;
+        if (legacy) return LegacyTheme.get();
+        // the Theme page shows the theme being edited, wherever it was opened from
+        return parent instanceof DropdownScreen d && current != themePage ? d.look() : null;
+    }
+
+    @Override
+    protected boolean smoothFont() {
+        return screenTheme() == MenuTheme.get();
     }
 
     public String search() {

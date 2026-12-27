@@ -37,10 +37,11 @@ file is the full reference.
 
 | Action | Default |
 | --- | --- |
-| Open or close the dashboard | Right Shift (rebind in the dashboard's Client page or in Controls) |
+| Open or close the menu | Right Shift (rebind on the Client page or in Controls) |
 | Open the map | M |
 | Search modules | Start typing, or Ctrl+F |
-| Toggle a module from the list | Click its switch, or right-click the row |
+| Toggle a module | Click it (in the window: click its switch, or right-click the row) |
+| Open a module's settings | Right-click it, or click its three dots (in the window: click it) |
 | Clear a keybind | Right-click the keybind button, or press Backspace while it's listening |
 
 Erebus keybinds ignore keys the window cannot name (some Fn and media keys report an unknown key), so those keys never turn
@@ -50,11 +51,30 @@ key keeps the button listening; press Escape to cancel.
 
 ### Menu
 
-The menu comes in two styles, picked with **Menu style** on the Client page or with the button at the top right of either:
-the dashboard window, and the [dropdown menu](#dropdown-menu).
+The menu comes in two styles, picked with **Menu style** on the Client page: the dropdown menu and the window.
 
+#### Dropdown menu
 
-- **Module categories** (Combat, Movement, Render, Player, World, Basefinding, Misc) list modules on the left
+The menu you get by default: one panel with the categories, over the game. Each category opens as a panel of its own
+beside it.
+
+- **Left click** turns a module on or off. **Right click**, or the three dots, opens its settings under it. **Middle
+  click** makes it a favorite. A module that is on is filled green.
+- **Drag** a panel by its title, and press the arrow in its title to fold it. Which panels are open, where they are and
+  what is folded is remembered. Once you moved one, **Tidy panels** under the gear puts them back in place.
+- **Type anywhere** to search, or press the magnifier at the bottom left. Escape leaves the search.
+- **Friends** lists every player no module attacks. Type a name and press Enter to add it, click one to remove it.
+- **Module Sets** switches sets, and **Macros** turns macros on and off. The last row of each opens its page.
+- **The gear** has everything else: messages, HUD, theme, client settings, sharing, the terminal, the map, Legacy mode
+  and the window menu. The star at the bottom opens your favorites, and the button beside it the HUD page.
+- **Menu colors** on the Client page is Classic (dark gray and green) by default. Theme uses your own theme instead.
+
+#### Window menu
+
+One window with a sidebar. Set **Menu style** to Window on the Client page, or pick **Window menu** under the gear. The
+pages the dropdown menu opens are pages of this window, and closing one brings you back.
+
+- **Module categories** (Combat, Movement, Render, Player, World, Basefinding, Other) list modules on the left
   and the selected module's settings on the right. Settings render automatically from the module's
   setting definitions: switches, sliders, two-ended range sliders (one slider for every Min/Max pair
   of the same value), mode pickers, color pickers, text fields and keybinds.
@@ -85,17 +105,6 @@ the dashboard window, and the [dropdown menu](#dropdown-menu).
   or the whole message. The sidebar shows how many came in since you last looked.
 - **Client** has **Advanced mode** (below), the menu scale, menu keybind and general preferences, the Teams and
   World tags settings, the camera style, **Timing jitter** and **Also in chat**.
-
-#### Dropdown menu
-
-A panel for each category over the whole screen, plus one for your favorites and one with the Client pages.
-
-- **Left click** turns a module on or off, **right click** opens its settings under it, **middle click** makes it a
-  favorite. Combat's groups fold when you click their name.
-- **Drag** a panel by its title, and right click the title to fold it. Both are remembered. The grid button at the top
-  puts every panel back in place, and shows once you moved one.
-- Type anywhere to search. The other buttons at the top switch sides, open the map and go to the window.
-- The Client panel opens that page in the window; closing it brings you back.
 - **Legacy mode** (the button under Client in the sidebar) opens the client's 1.8 side: a square, hard-framed
   dashboard with its own look, and only the combat modules a 1.8 server can use. A short cinematic squeezes the window
   shut behind letterbox bars, cuts to a title card and opens on the other side; the same button, now **Modern mode**,
@@ -222,7 +231,7 @@ only for you.
 
 Who counts as a teammate for every combat module's **Ignore teammates** (Silent Aura, Trigger Bot, Aim Assist, Hit
 Flick, Backtrack), and who Auto P-Crit, Auto Mace, Crystal Aura and Anchor Aura never go for. Set on the Client page,
-under Teams:
+under Friends and teams:
 
 - **Leather color** (on), checked first: a player wearing leather armor dyed a color you also wear, on any piece, is a
   teammate. When you both wear dyed leather the dye decides, so a different color is an opponent whatever their
@@ -236,9 +245,13 @@ color)`).
 
 ### Friends
 
-Several modules have a **Friends** or **Ignore names** list on their page: Trigger Bot, Auto Clicker, Aim Assist,
-Silent Aura, Hit Flick, Backtrack, Crystal Aura, Anchor Aura, Crystal Guard, Anti D-Tap and Player ESP. A name on any
-of them is a friend in every module: no module attacks, aims at, crystals or backtracks them, Crystal Guard and Anti
+No module attacks a friend. The easiest place to add one is **Friends** in the [dropdown menu](#dropdown-menu), or the
+**Friends** box on the Client page. The menu's panel shows every friend, whichever list they are on, and clicking one
+removes them from all of them.
+
+Several modules also have a **Friends** or **Ignore names** list on their page: Trigger Bot, Auto Clicker, Aim Assist,
+Silent Aura, Hit Flick, Backtrack, Crystal Aura, Anchor Aura, Anti Crystal, Anti D-Tap and Player ESP. A name on any
+of them is a friend in every module: no module attacks, aims at, crystals or backtracks them, Anti Crystal and Anti
 D-Tap don't count them as a threat, and Player ESP shows them in its friend color. Auto Shield still blocks a friend's
 mace dive: the list is about your hits, and theirs would smash you all the same. Before, each module read only its own
 list, so a friend on Trigger Bot's list was still hit by Silent Aura and blown up by Crystal Aura.
@@ -573,8 +586,8 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 | Auto Shield | Combat | Raises your shield when someone is about to mace you or dive at you with an elytra, and turns you to face them. |
 | Hit Select | Combat | Holds back clicks that wouldn't do anything, so you only hit when it counts. Can also let your opponent hit first. |
 | Block Hit | Combat | Hidden until unlocked with the owner's passphrase (see [Unlocking](#backtrack)). Blocks around your hits, with your sword on 1.8 and with your shield on 1.21. |
-| Bedwars Intel | Misc | Keeps track of every team in your BedWars game and shows you their players, beds, how dangerous they are and what to do next, all on one screen. |
-| Greyscale | Misc | Makes your whole screen black and white. |
+| Bedwars Intel | Other | Keeps track of every team in your BedWars game and shows you their players, beds, how dangerous they are and what to do next, all on one screen. |
+| Greyscale | Other | Makes your whole screen black and white. |
 | Bed ESP | Render | Shows beds through walls in their team's color. With Bedwars Intel on, you can also see how many layers of defense they have. |
 | Backtrack | Combat | Hidden until unlocked with the owner's passphrase (see [Unlocking](#backtrack)). Lets you hit players where they were a moment ago by delaying their movement on your screen. |
 | FakeLag | Combat | Hidden until unlocked with the owner's passphrase (see [Unlocking](#backtrack)). Delays your packets so you appear further back on your opponent's screen, giving you the first hit. |
@@ -733,7 +746,7 @@ Safe Anchor adds using an anchor you're looking at, and two ways to use a held k
   (**Settle time** isn't waited for), the next anchor goes where you look at that moment, and there is no
   look back. A turn another module had running stops, and Crystal Aura and Anchor Aura stay out of the way
   until you let go. Between two anchors (**Repeat delay**) another module that aims, such as Auto
-  Shield, Crystal Guard or Silent Aura, may still turn the camera if it is on.
+  Shield, Anti Crystal or Silent Aura, may still turn the camera if it is on.
   A crystal Crystal Aura still had in progress is broken first if your crosshair is on it. One it can't
   break (Weakness), or anyone else's, is in the way until it's gone or you look elsewhere. Look away from an anchor before it has gone
   off and it is left standing after 3 ticks; look back at it and it is used (**Use existing**).
@@ -3394,7 +3407,7 @@ it under where you're flying, before you're below it.
 - **With Auto MLG.** Auto MLG waits while Block Clutch is catching you. When the run can't be done (too far out,
   no time, no blocks), Block Clutch lets go and Auto MLG plans the fall with your water, wind charges or pearls. Over
   the void the hands are taken from anything but Auto Totem, Auto MLG and a pearl catch that is already throwing.
-- **With the other modules.** Auto Pot's low-health takeover, Crystal Guard's lethal takeover and Anti D-Tap's
+- **With the other modules.** Auto Pot's low-health takeover, Anti Crystal's lethal takeover and Anti D-Tap's
   lethal takeover leave an active catch alone, so none of them can stop it halfway through the fall. Auto Totem can
   still take the hands for a totem swap: Block Clutch waits a few ticks for the swap and goes on with the fall if it is
   still on. W Tap, Velocity, Wind Jump and Auto Mace leave the movement and jump keys to the catch and to the keys-up

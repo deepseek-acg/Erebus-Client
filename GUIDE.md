@@ -19,7 +19,7 @@ This guide starts with what you need first. If you only read one page, read the 
 two steps:
 
 1. Turn the module on.
-2. Turn on what you want it to do, in its settings on the right.
+2. Turn on what you want it to do, in its settings.
 
 Skip step 2 and some modules do nothing. Storage ESP won't show chests until **Chests** is on, and Auto MLG won't save
 you until you pick something for it to use. The tables below say what to turn on for each module.
@@ -42,20 +42,26 @@ To update, replace the old Erebus jar with the new one. Your settings stay.
 ## Your first five minutes
 
 1. **Press Right Shift** to open the menu.
-2. **Open HUD** in the sidebar and turn on **Notifications** and **Module list**. Notifications shows what modules tell
-   you. Module list shows what is on, and with **Suffixes** on in its settings, often what a module is waiting for.
-3. **Open a category**, such as Combat, and click a module. Its settings appear on the right.
-4. **Turn it on** with its switch, or by right-clicking its row.
-5. **Give it a key.** Click the **Keybind** button in its settings and press a key. Right-click the button to clear it.
+2. **Open HUD** with the bottom right button of the first panel, and turn on **Notifications** and **Module list**.
+   Notifications shows what modules tell you. Module list shows what is on, and with **Suffixes** on in its settings,
+   often what a module is waiting for.
+3. **Open a category**, such as Combat. Its modules appear in a panel beside it.
+4. **Click a module** to turn it on. It is filled green while it is on.
+5. **Right-click it**, or click its three dots, to open its settings.
+6. **Give it a key.** Click the **Keybind** button at the end of its settings and press a key. Right-click the button to
+   clear it.
+
+The gear at the top opens everything else: messages, theme, the Client page, sharing, the terminal and the map.
 
 | To do this | Do this |
 | --- | --- |
 | Open or close the menu | Right Shift to open, Escape to close |
-| Close it with Right Shift too | Client page, turn on **Menu key closes menu** |
+| Close it with Right Shift too | Gear, then **Client settings**, then turn on **Menu key closes menu** |
 | Find a module | Start typing in the menu. Initials work: "ca" finds Crystal Aura |
-| Keep a module at hand | Click its star, and it shows on the Favorites page |
+| Keep a module at hand | Middle-click it. The star at the bottom opens your favorites |
+| Move or fold a panel | Drag it by its title, or press the arrow in its title |
 | Open the map | M |
-| Change these keys | Client page, under Keybinds |
+| Change these keys | Client page (gear, then **Client settings**), under Keybinds |
 
 **Try things in singleplayer first.** Most combat modules only go for players. Turn on **Target mobs** in the module to
 practice on a zombie, and turn it off again afterwards.
@@ -64,10 +70,10 @@ practice on a zombie, and turn it off again afterwards.
 
 These protect you and your friends, and they start off like everything else.
 
-- **Friends.** Type names, separated by commas, in the **Friends** box of Trigger Bot, Aim Assist or Player ESP. A name in
-  one box counts in every module: none of them will attack that player.
-- **Teammates.** This takes two places. On the Client page under **Teams**, turn on how teammates are recognized:
-  **Leather color**, **Armor trims** or **Scoreboard teams**. Then turn on **Ignore teammates** in the modules that have it.
+- **Friends.** Open **Friends** in the first panel, type a name and press Enter. No module will attack that player.
+- **Teammates.** This takes two places. On the Client page under **Friends and teams**, turn on how teammates are
+  recognized: **Leather color**, **Armor trims** or **Scoreboard teams**. Then turn on **Ignore teammates** in
+  the modules that have it.
 - **Anti suicide** in Crystal Aura, Anchor Aura and Safe Anchor. Without it, they can kill you with their own blast.
 - **Weapon only** in Trigger Bot, so it doesn't hit people with a block or food in your hand.
 - **Swap back** in any module that has it, so you get your own item back afterwards.
@@ -189,8 +195,8 @@ Block Clutch, Scaffold and Anti Void, from [Falling and bridging](#falling-and-b
 
 ### 1.8 combat servers
 
-Click **Legacy mode** at the bottom of the menu's sidebar. It shows only the combat modules that suit 1.8 fighting, and
-the same button brings you back. It doesn't change the Minecraft version you play on.
+Click the gear, then **Legacy mode**. It shows only the combat modules that suit 1.8 fighting, and the same button
+brings you back. It doesn't change the Minecraft version you play on.
 
 | Module | What it does | Turn on |
 | --- | --- | --- |
@@ -206,12 +212,12 @@ Use Auto Clicker and Sprint Reset together. In testing, Auto Clicker alone was n
 
 A module set is a group of modules you switch to all at once, such as one for crystals and one for the mace.
 
-1. Open **Module Sets** in the sidebar. There is already a set for Crystal, Sword, Axe, UHC, Pot, Neth Pot, SMP, Mace and
-   1.8.
-2. Pick one and press **Switch to it**, or right-click it in the list.
-3. To make your own, turn on the modules you like and press **New set from modules on**.
+1. Open **Module Sets** in the first panel. There is already a set for Crystal, Sword, Axe, UHC, Pot, Neth Pot, SMP, Mace
+   and 1.8.
+2. Click one to switch to it.
+3. To make your own, turn on the modules you like, open **Edit sets** and press **New set from modules on**.
 
-- **Give a set a key**, or set **Cycle key** to step through them in game.
+- **Give a set a key**, or set **Cycle key** to step through them in game. Both are under **Edit sets**.
 - **Auto detect** switches by itself when you're handed a new kit.
 - A set only turns modules on and off. It doesn't change their settings, so set each module up once first.
 
@@ -248,7 +254,8 @@ your back and fireworks in your hotbar.
 
 - **Theme** has four presets and lets you change every color. Animations, blur, shadows, the menu backdrop and Erebus's own
   font are switches there.
-- **Menu style**, on the Client page, swaps the window for a dropdown menu with a panel for each category.
+- **Menu colors**, on the Client page, can give the menu your theme's colors. **Menu style** next to it changes the menu
+  to one big window with a sidebar.
 - **Advanced mode**, on the Client page, shows about 340 more settings for fine-tuning. You don't need them. While it is
   off they use tested values. When you turn it on, the switches among them start off too, so go through the modules you
   use.
@@ -269,7 +276,7 @@ Your settings are saved in `config/erebus` in your Minecraft folder. Copy that f
 | It ignores a zombie in singleplayer | Turn on **Target mobs** |
 | You don't see any messages | Turn on **Notifications** on the HUD page. Older messages are on the Messages page |
 | A combat module stops now and then | They take turns using your mouse and hotbar, and pause in menus and in Freecam. Your own clicks and slot changes can also stop one |
-| It attacked a teammate | Turn on the rules under **Teams** on the Client page, and **Ignore teammates** in the module |
+| It attacked a teammate | Turn on the rules under **Friends and teams** on the Client page, and **Ignore teammates** in the module |
 | It turned your camera when you didn't want it | Turn on **Yield to mouse** or **Flick to release** where the module has it, or lower its turn speed |
 | An anticheat flags you | Turn off the module you added last. Keep **Velocity** on Jump reset, use slower speeds, and be most careful with Silent Aura |
 | You want to undo your changes | In the Terminal, `reset <module>` puts one module back to how it started |
