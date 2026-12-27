@@ -75,6 +75,14 @@ public final class Futures {
      * once" is no separate story and its weight stays with keep.
      */
     public static List<Path> roll(State now, float yaw, Habits h, FlightModel.Floor floor, int ticks) {
+        return roll(now, yaw, h, floor, ticks, 1);
+    }
+
+    /**
+     * The same for someone whose keys push {@code pace} times as hard as an ordinary player's on the ground: Speed II
+     * makes that 1.4. In the air it makes no difference, as in the game.
+     */
+    public static List<Path> roll(State now, float yaw, Habits h, FlightModel.Floor floor, int ticks, double pace) {
         Keys keys = h.current();
         boolean moving = keys.forward() != 0 || keys.strafe() != 0;
         Keys later = h.lastMoving();
@@ -94,7 +102,7 @@ public final class Futures {
             int hold = h.medianHold();
             for (Bucket b : buckets(mass, MAX_SWITCH_PATHS)) {
                 Story story = Story.of(b.tick(), hold, -1);
-                out.add(simulate("switch@" + b.tick(), now, yaw, keys, story, floor, ticks, hop));
+                out.add(simulate("switch@" + b.tick(), now, yaw, keys, story, floor, ticks, hop, pace));
                 raw.add(b.mass());
             }
         }
@@ -108,12 +116,12 @@ public final class Futures {
         int jumpAt = meanTick(h.jumpChance(), ticks);
         // a hopper's every path jumps on landing already, so a lone jump path would only double count it
         Path jump = hop ? null
-                : simulate("jump", now, yaw, keys, Story.of(-1, Habits.NO_REVERSAL, jumpAt), floor, ticks, false);
+                : simulate("jump", now, yaw, keys, Story.of(-1, Habits.NO_REVERSAL, jumpAt), floor, ticks, false, pace);
         // stop or start comes first and the jump is taken from what is left: carving both out of keep as if they
         // were exclusive drove the stand-still path to 0 on long horizons, where their chances add up past 1
         double rest = keepShare - eventW;
         double jumpW = jump == null ? 0 : rest * (1 - Math.pow(1 - h.jumpChance(), ticks));
-        out.add(simulate("keep", now, yaw, keys, Story.KEEP, floor, ticks, hop));
+        out.add(simulate("keep", now, yaw, keys, Story.KEEP, floor, ticks, hop, pace));
         raw.add(Math.max(rest - jumpW, 0));
         // a stop-go walker keeps going after its first stop or start, so each path chains the next one
         int stand = h.medianStand(), walk = h.medianWalk();
@@ -121,7 +129,7 @@ public final class Futures {
             Story story = moving
                     ? new Story(-1, Habits.NO_REVERSAL, -1, b.tick(), -1, null, stand, Habits.NO_REVERSAL)
                     : new Story(-1, Habits.NO_REVERSAL, -1, -1, b.tick(), later, Habits.NO_REVERSAL, walk);
-            out.add(simulate((moving ? "stop@" : "start@") + b.tick(), now, yaw, keys, story, floor, ticks, hop));
+            out.add(simulate((moving ? "stop@" : "start@") + b.tick(), now, yaw, keys, story, floor, ticks, hop, pace));
             raw.add(b.mass());
         }
         if (jump != null) {
@@ -204,7 +212,7 @@ public final class Futures {
      * drag and a fifth of the push, not the ground's.
      */
     private static Path simulate(String kind, State now, float yaw, Keys keys, Story story, FlightModel.Floor floor,
-            int ticks, boolean hop) {
+            int ticks, boolean hop, double pace) {
         double[] xs = new double[ticks + 1], ys = new double[ticks + 1], zs = new double[ticks + 1];
         State s = now;
         xs[0] = s.x();
@@ -238,6 +246,10 @@ public final class Futures {
                 double bx = held.sprint() ? -Math.sin(rad) * SPRINT_JUMP_BOOST : 0;
                 double bz = held.sprint() ? Math.cos(rad) * SPRINT_JUMP_BOOST : 0;
                 s = new State(s.x(), s.y(), s.z(), s.vx() + bx, JUMP_VELOCITY, s.vz() + bz, true);
+            }
+            if (s.onGround()) {
+                push[0] *= pace;
+                push[1] *= pace;
             }
             // a sneaking player's own client stops it at an edge, so a sneaking path stays on its block
             s = FlightModel.step(s, floor, push[0], push[1], held.sneak());

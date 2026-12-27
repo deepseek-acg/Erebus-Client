@@ -18,6 +18,8 @@ import java.util.function.Consumer;
 public final class SettingsBuilder {
     public static final int ROW = 20;
     private static final int CONTROL_W = 96;
+    /** The field a very fine number is typed in. */
+    private static final int FINE_W = 46;
     /** Narrower than this, a control goes under its name instead of beside it. */
     private static final int BESIDE = 170;
 
@@ -56,6 +58,25 @@ public final class SettingsBuilder {
 
     public static int row(Container into, Setting<?> s, int x, int y, int w, int designW, int designH, Runnable relayout) {
         int cx = x + w - CONTROL_W;
+        if (s instanceof NumberSetting n && n.isFine()) {
+            // finer than the slider can be dragged to: the value is a field to type in
+            into.add(label(x, y + 1, w - FINE_W - 4, s, () -> n.unit().trim()));
+            TextField typed = new TextField(x + w - FINE_W, y - 1, FINE_W, 14, n.text(), "0", 9)
+                    .filter(c -> Character.isDigit(c) || c == '.')
+                    .onChange(t -> {
+                        try {
+                            n.set(Double.parseDouble(t));
+                        } catch (NumberFormatException unfinished) {
+                            // an empty field or a lone dot on the way to a number: the last value stays
+                        }
+                    });
+            into.add(typed);
+            into.add(new Slider(x, y + 15, w, n::fraction, f -> {
+                n.setFraction(f);
+                typed.setText(n.text());
+            }));
+            return y + 31;
+        }
         if (s instanceof NumberSetting n) {
             into.add(label(x, y + 3, w, s, n::format));
             into.add(new Slider(x, y + 15, w, n::fraction, f -> n.setFraction(f)));

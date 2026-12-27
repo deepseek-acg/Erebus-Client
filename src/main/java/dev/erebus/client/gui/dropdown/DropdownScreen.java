@@ -66,6 +66,8 @@ public final class DropdownScreen extends PageScreen {
     private static final int EDGE = 12, GAP = 10;
     /** Panels side by side the menu makes room for; a window too small for them makes the menu smaller. */
     private static final int COLUMNS = 4;
+    /** The menu's size at a Menu scale of 1, against the largest that fits or the game's own GUI scale. */
+    private static final float SIZE = 0.82f;
     /** Room for the whole main panel. */
     private static final int TALL = 336;
     /** What a panel under another one keeps at least when the one above it is long. */
@@ -110,7 +112,7 @@ public final class DropdownScreen extends PageScreen {
     protected void init() {
         float fit = Math.min(width / (float) (COLUMNS * (DragPanel.WIDTH + GAP) - GAP + 2 * EDGE),
                 height / (float) TALL);
-        scale = Math.min(fit, Erebus.client().uiScale.floatValue());
+        scale = Math.min(fit, Math.min(fit, 1) * SIZE * Erebus.client().uiScale.floatValue());
         areaW = Math.round(width / scale);
         areaH = Math.round(height / scale);
         rebuild();

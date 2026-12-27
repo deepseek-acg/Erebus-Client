@@ -126,7 +126,7 @@ Silent Aura already aims and clicks, so use it instead of Trigger Bot and Aim As
 | Safe Anchor | One anchor per key press, shielded | **Anti suicide**, **Use existing**, **Look back**, **Swap back**. Set **Shield** to Always |
 | Anti Crystal | Blocks enemy crystals with obsidian or your shield | **Only armed opponents**, **Take over when lethal**, **Face danger**, **Swap back**, **Look back** |
 | Anti D-Tap | Switches to a hotbar totem before a crystal hits | **Keep it stocked**, **Only when safe**, **Only when they aim at it**, **Take over** |
-| Auto Pearl | Pearls to a good spot by your opponent | **Skip if in reach**, **Avoid crystals**, **Chain hit crystal**, **Wait for charge**, **Swap back** |
+| Auto Pearl | Pearls you to your opponent, around walls. With a mace, lands on them and smashes | **Skip if in reach**, **Avoid crystals**, **Swap on the hit**, **Swap back** |
 | Auto Hit Crystal | Hits and crystals someone after you pearl to them | **Wait for charge**, **Swap back** |
 | Pearl Catch | Teleports you straight up with a pearl and a wind charge | **Swap back** |
 | CPvP Tweaks | Drops a regear shulker, or throws a Turtle Master potion | **Auto Regear**, **Turtle Master** |
@@ -146,6 +146,7 @@ Silent Aura already aims and clicks, so use it instead of Trigger Bot and Aim As
 | Shield Nuker | Wears a raised shield down with fast smashes | **Swap back** |
 | Auto Shield | Raises your shield when someone dives at you | **Any faller**, **Gliders**, **Fast approaches**, **Face attacker**, **Hotbar shield**, **Swap back** |
 | Wind Jump | Jumps with your wind charge to go higher | **Below only**, **Own charges only** |
+| Auto Pearl | Pearls onto your opponent and smashes them on the way down | **Swap on the hit**, **Swap back**. Give it a key |
 | Attribute Swap | Uses another hotbar item for one hit, such as a Lunge spear | Set **Only while holding** to a key |
 
 ### Healing and traps

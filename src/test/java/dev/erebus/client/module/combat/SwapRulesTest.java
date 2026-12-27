@@ -1,5 +1,6 @@
 package dev.erebus.client.module.combat;
 
+import dev.erebus.client.module.combat.SwapRules.Fail;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -55,5 +56,42 @@ class SwapRulesTest {
         assertEquals("gliding", SwapRules.lungeBlock(false, true, false));
         assertEquals("in water", SwapRules.lungeBlock(false, false, true));
         assertEquals("riding", SwapRules.lungeBlock(true, true, true)); // the first thing to fix is named
+    }
+
+    @Test
+    void theFailChanceIsExactDownToATenThousandthOfAPercent() {
+        assertFalse(SwapRules.fails(0, 0)); // never, not even on the lowest roll there is
+        assertTrue(SwapRules.fails(100, 0.999999999));
+        assertTrue(SwapRules.fails(0.0001, 0.00000099));
+        assertFalse(SwapRules.fails(0.0001, 0.00000101));
+        int failed = 0;
+        for (int i = 0; i < 1_000_000; i++) if (SwapRules.fails(0.0123, (i + 0.5) / 1_000_000)) failed++;
+        assertEquals(123, failed);
+    }
+
+    @Test
+    void everyPickedWayToFailIsAsLikely() {
+        var ways = java.util.List.of(Fail.LATE, Fail.WRONG_SLOT);
+        assertEquals(Fail.LATE, SwapRules.way(ways, 0));
+        assertEquals(Fail.LATE, SwapRules.way(ways, 0.499));
+        assertEquals(Fail.WRONG_SLOT, SwapRules.way(ways, 0.5));
+        assertEquals(Fail.WRONG_SLOT, SwapRules.way(ways, 0.999999));
+    }
+
+    @Test
+    void withNoWayPickedAnyOfThemHappens() {
+        var seen = java.util.EnumSet.noneOf(Fail.class);
+        for (int i = 0; i < 50; i++) seen.add(SwapRules.way(java.util.List.of(), i / 50.0));
+        assertEquals(java.util.EnumSet.allOf(Fail.class), seen);
+    }
+
+    @Test
+    void theWrongSlotIsTheOneBesideIt() {
+        assertEquals(5, SwapRules.wrongSlot(4, 0, 0.9));
+        assertEquals(3, SwapRules.wrongSlot(4, 0, 0.1));
+        assertEquals(1, SwapRules.wrongSlot(0, 3, 0.1)); // no slot below the first
+        assertEquals(7, SwapRules.wrongSlot(8, 3, 0.9)); // or past the last
+        assertEquals(5, SwapRules.wrongSlot(4, 3, 0.1)); // the one in hand would be no swap at all
+        assertEquals(-1, SwapRules.wrongSlot(0, 1, 0.1)); // nothing beside it but the one in hand
     }
 }

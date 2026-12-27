@@ -9,8 +9,10 @@ import dev.erebus.client.mixin.KeyMappingAccess;
 import dev.erebus.client.mixin.MinecraftAccess;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
+import dev.erebus.client.module.combat.SwapRules.Fail;
 import dev.erebus.client.module.combat.crystal.WeaponMath;
 import dev.erebus.client.module.render.Freecam;
+import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.KeybindSetting;
 import dev.erebus.client.setting.ModeSetting;
 import dev.erebus.client.setting.NumberSetting;
@@ -28,7 +30,11 @@ import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.phys.EntityHitResult;
 
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * Makes the attack click you make while its key is held with another item of your hotbar: that item is picked by its
@@ -50,12 +56,18 @@ import java.util.Locale;
  * <p>Real hotbar presses: the item is picked by its number key, and the attack click is your own. It never aims, and
  * puts the slot back with another number key.
  *
+ * <p>With a Fail chance, a swap now and then goes wrong the way one does by hand ({@link Fail}): the slot key early,
+ * late, on the wrong slot or not at all, or the way back slow.
+ *
  * <p>With Spear Swap on, a click that would hit someone with your weapon, at its own reach or a spear's, is left to that
  * hit rather than spent on a jab ({@link SpearSwap#takesClick}); only a click that reaches nobody becomes the jab.
  */
 public final class AttributeSwap extends Module {
-    /** BACK waits out the swap-back delay; the hands stay ours until the slot is back. */
-    private enum Stage { IDLE, BACK }
+    /**
+     * BACK waits out the swap-back delay; the hands stay ours until the slot is back. LATE and EARLY are failed swaps
+     * a tick after their first half: the slot key still to come, or the click held back for it.
+     */
+    private enum Stage { IDLE, LATE, EARLY, BACK }
 
     private static final String LUNGE = "Lunge spear", BREACH = "Breach mace", SLOT = "Slot";
 
@@ -63,6 +75,9 @@ public final class AttributeSwap extends Module {
     private final NumberSetting slotSetting;
     private final KeybindSetting holdKey;
     private final NumberSetting backAfter;
+    private final NumberSetting failChance;
+    /** Whether each {@link Fail} may happen, in its order. */
+    private final Map<Fail, BoolSetting> fails = new EnumMap<>(Fail.class);
 
     private Stage stage = Stage.IDLE;
     /** The slot the player had when the module swapped; -1 when there was nothing to give back. */
@@ -72,6 +87,9 @@ public final class AttributeSwap extends Module {
     /** Ticks left before the slot goes back. */
     private int wait;
     private int swaps;
+    private int failed;
+    /** The clicks an early swap holds back for a tick. */
+    private int heldClicks;
     /** Why it isn't swapping right now (shown in the module list) or null. */
     private String why;
 
@@ -89,6 +107,21 @@ public final class AttributeSwap extends Module {
                 + "still toggles it.", KeybindSetting.NONE));
         backAfter = add(new NumberSetting("Swap back after", "Ticks after the hit before returning to your previous "
                 + "slot.", 1, 1, 10, 1).unit(" ticks"));
+
+        group("Fail");
+        failChance = add(new NumberSetting("Fail chance", "How often a swap goes wrong on purpose, down to 0.0001%. "
+                + "Drag it, or type the exact number.", 0, 0, 100, 0.0001).unit("%").fine());
+        fail(Fail.NO_SWAP, "No swap", "Fail by not swapping: you hit with the item you're holding. With no way to fail "
+                + "turned on, all five can happen.");
+        fail(Fail.LATE, "Late swap", "Fail by swapping a tick after the hit, so the hit is your own item's.");
+        fail(Fail.EARLY, "Early swap", "Fail by swapping a tick before the hit, so the hit loses your weapon's damage "
+                + "and charge.");
+        fail(Fail.WRONG_SLOT, "Wrong slot", "Fail by swapping to the slot next to the right one.");
+        fail(Fail.SLOW_BACK, "Slow swap back", "Fail by staying on the swapped item 4 to 10 ticks longer.");
+    }
+
+    private void fail(Fail way, String name, String description) {
+        fails.put(way, add(new BoolSetting(name, description, false)));
     }
 
     @Override
@@ -120,6 +153,7 @@ public final class AttributeSwap extends Module {
     private void reset() {
         resetHands();
         swaps = 0;
+        failed = 0;
         why = null;
     }
 
@@ -129,13 +163,15 @@ public final class AttributeSwap extends Module {
         originalSlot = -1;
         pickedSlot = -1;
         wait = 0;
+        heldClicks = 0;
         InputLock.release(this);
     }
 
     @Override
     public String suffix() {
         if (why != null) return why;
-        return swaps == 0 ? null : swaps + (swaps == 1 ? " swap" : " swaps");
+        if (swaps + failed == 0) return null;
+        return swaps + (swaps == 1 ? " swap" : " swaps") + (failed == 0 ? "" : ", " + failed + " failed");
     }
 
     @Override
@@ -145,8 +181,8 @@ public final class AttributeSwap extends Module {
             return;
         }
         // a swap already in flight is finished even if the key was let go: the item must not be left in hand
-        if (stage == Stage.BACK) {
-            back();
+        if (stage != Stage.IDLE) {
+            finish();
             return;
         }
         if (!holdKeyOk()) {
@@ -190,23 +226,61 @@ public final class AttributeSwap extends Module {
         }
         originalSlot = InputSim.selectedSlot();
         pickedSlot = slot;
-        InputSim.selectSlot(slot); // the game handles the pick before the attack click in this same input step
-        swaps++;
         why = null;
-        wait = Math.max(1, Jitter.ticks(backAfter.intValue()));
+        Fail fail = rollFail();
+        if (fail == Fail.WRONG_SLOT) {
+            pickedSlot = SwapRules.wrongSlot(slot, originalSlot, Math.random());
+            if (pickedSlot < 0) fail = Fail.NO_SWAP;
+        }
+        if (fail == null) swaps++;
+        else failed++;
+        switch (fail) {
+            case NO_SWAP -> resetHands(); // the click goes on with what is in hand
+            case LATE -> stage = Stage.LATE;
+            case EARLY -> {
+                heldClicks = queued;
+                ((KeyMappingAccess) mc.options.keyAttack).erebus$setClickCount(0);
+                InputSim.selectSlot(pickedSlot);
+                stage = Stage.EARLY;
+            }
+            case SLOW_BACK -> swap(4 + (int) (Math.random() * 7));
+            case WRONG_SLOT -> swap(0);
+            case null -> swap(0);
+        }
+    }
+
+    /** Picks the item for the click queued this tick; the slot goes back {@code longer} ticks later than set. */
+    private void swap(int longer) {
+        InputSim.selectSlot(pickedSlot); // the game handles the pick before the attack click in this same input step
+        wait = Math.max(1, Jitter.ticks(backAfter.intValue())) + longer;
         stage = Stage.BACK;
     }
 
-    /** Waits out the swap-back delay and then returns the slot. */
-    private void back() {
-        if (mc.player == null || mc.level == null) {
-            resetHands();
-            return;
+    /** The way this swap goes wrong, or null when it doesn't. */
+    private Fail rollFail() {
+        if (!SwapRules.fails(failChance.get(), Math.random())) return null;
+        List<Fail> picked = new ArrayList<>();
+        fails.forEach((way, on) -> {
+            if (on.get()) picked.add(way);
+        });
+        return SwapRules.way(picked, Math.random());
+    }
+
+    /** The second half of a failed swap, or the wait before the slot goes back. */
+    private void finish() {
+        if (stage == Stage.EARLY && mc.screen == null) {
+            // the held click, whoever has the hands now: it is the player's
+            KeyMappingAccess attack = (KeyMappingAccess) mc.options.keyAttack;
+            attack.erebus$setClickCount(attack.erebus$clickCount() + heldClicks);
         }
         if (InputLock.lost(this)) {
             giveSlotBack(false); // another module has the hands now: don't fight it over the hotbar keys
             resetHands();
             why = null;
+            return;
+        }
+        if (stage == Stage.EARLY || stage == Stage.LATE && mc.screen == null) {
+            swap(0); // late: the key after the click. Early: in hand already, and the click goes out with it
             return;
         }
         if (--wait > 0) return;
