@@ -161,6 +161,20 @@ Silent Aura already aims and clicks, so use it instead of Trigger Bot and Aim As
 | Scaffold | Crouches at the edge for you as you bridge backwards | **Place**, so it places the blocks as well |
 | Anti Void | Pearls you out of the void when nothing else can | **Swap back** |
 
+### Blatant
+
+Blatant modules are open cheats for servers with no anticheat. The Blatant page opens with a warning, turning any of them
+on asks you to confirm first, and entering a new server turns them all off again. Turn them on only where the server
+allows it.
+
+| Module | What it does | Turn on |
+| --- | --- | --- |
+| HardLock | Locks your aim onto an opponent and holds it there, even with your mouse untouched | **Range**, **Priority**, **Target mobs**, **Through walls**, **Ignore invisible**, **Ignore bots**, **Ignore creative**, **Ignore teammates**, **Friends** |
+| Flight | Flies freely at your own speeds | **Horizontal speed**, **Vertical speed** |
+| NoFall | Stops fall damage | Works as it is |
+| Speed | Runs at the speed you set | **Speed** |
+| HighJump | Jumps higher | **Height** |
+
 ### Finding bases
 
 | Module | What it does | Turn on |

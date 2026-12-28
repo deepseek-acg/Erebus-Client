@@ -95,7 +95,8 @@ public final class ModuleSets {
 
     /** Whether a module can be in a set: one that runs once when turned on can't. */
     public static boolean selectable(Module m) {
-        return !m.oneShot();
+        // a set cannot turn on the Blatant section: those modules are confirmed one at a time, on one server
+        return !m.oneShot() && m.category != dev.erebus.client.module.Category.BLATANT;
     }
 
     // =====================================================================================================

@@ -51,7 +51,7 @@ public final class DropdownScreen extends UiScreen {
     private static final int LEAST = 70;
     /** The order panels take their columns in: the long ones first, so the short ones end up under each other. */
     private static final List<Category> ORDER = List.of(Category.COMBAT, Category.MOVEMENT, Category.RENDER,
-            Category.BASEFINDING, Category.PLAYER, Category.WORLD, Category.MISC);
+            Category.BASEFINDING, Category.PLAYER, Category.WORLD, Category.MISC, Category.BLATANT);
 
     /** Kept until the game closes: open settings, the panel on top last, and scroll positions. */
     private static final Set<String> OPEN = new HashSet<>();

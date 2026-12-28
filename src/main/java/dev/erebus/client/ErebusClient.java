@@ -72,6 +72,9 @@ public final class ErebusClient implements ClientModInitializer {
             dev.erebus.client.input.HeldView.tick();
             // a restore that couldn't finish when the modern side was opened gets another try on join
             LegacyMode.settle();
+            // the Blatant section belongs to one server: a new connection turns it off and clears its confirmation,
+            // and a warning a player asked for opens at the start of this tick
+            dev.erebus.client.BlatantMode.tick();
             // the player's own macros first: the modules then see the keys a macro pressed or let go and may
             // override them, instead of a module's key press being undone by a macro later in the tick
             dev.erebus.client.macro.Macros.tick();

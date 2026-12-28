@@ -104,18 +104,25 @@ public final class ModulesPage extends Page {
         if (selected == null || !mods.contains(selected)) selected = mods.get(0);
         if (!id.equals(SEARCH)) DashboardScreen.PICKED.put(id(), selected.name);
 
-        list(root, mods, x, y, h, legacy);
+        // the Blatant page opens with the warning that the section is open cheats and that turning one on needs a yes
+        int listTop = y, bodyH = h;
+        if (category == Category.BLATANT) {
+            listTop = screen.warning(root, x + 8, y + 6, w - 16, dev.erebus.client.BlatantMode.warning()) - 4;
+            bodyH = y + h - listTop;
+        }
+
+        list(root, mods, x, listTop, bodyH, legacy);
 
         Module m = selected;
         int paneX = x + DashboardScreen.LIST + 1;
-        ScrollPanel pane = screen.listPanel(root, paneX, y + 1, w - DashboardScreen.LIST - 2, h - 2).key("module:" + m.name);
+        ScrollPanel pane = screen.listPanel(root, paneX, listTop + 1, w - DashboardScreen.LIST - 2, bodyH - 2).key("module:" + m.name);
         if (!m.name.equals(shownModule)) { // a module just picked: its settings cascade in (not on every rebuild)
             if (shownModule != null) pane.reveal();
             shownModule = m.name;
         }
         int px = paneX + 12;
         int pw = pane.width - 24;
-        int py = y + 12;
+        int py = listTop + 12;
         pane.add(new Drawable(px, py + 3, 12, 12, (ui, self, mx, my) ->
                 ui.icon(m.icon(), self.x, self.y, 12, m.isEnabled() ? ui.theme.accent() : ui.theme.dim())));
         screen.paneHeader(pane, px + 18, py, pw - 18, m.label(),

@@ -9,7 +9,9 @@ public enum Category {
     PLAYER("Player", Icon.PLAYER),
     WORLD("World", Icon.GLOBE),
     BASEFINDING("Basefinding", Icon.RADAR),
-    MISC("Misc", Icon.DOTS);
+    MISC("Misc", Icon.DOTS),
+    /** Open cheats for servers with no anticheat: warned about, confirmed, and off on every new server. */
+    BLATANT("Blatant", Icon.WARNING);
 
     public final String label;
     public final Icon icon;

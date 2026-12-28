@@ -54,7 +54,7 @@ The menu comes in two styles, picked with **Menu style** on the Client page or w
 the dashboard window, and the [dropdown menu](#dropdown-menu).
 
 
-- **Module categories** (Combat, Movement, Render, Player, World, Basefinding, Misc) list modules on the left
+- **Module categories** (Combat, Movement, Render, Player, World, Basefinding, Misc, Blatant) list modules on the left
   and the selected module's settings on the right. Settings render automatically from the module's
   setting definitions: switches, sliders, two-ended range sliders (one slider for every Min/Max pair
   of the same value), mode pickers, color pickers, text fields and keybinds.
@@ -517,6 +517,22 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 
 ## Modules
 
+### Blatant modules
+
+**Blatant** modules are open cheats for servers with no anticheat: they make no attempt to look like a normal player. The
+Blatant page opens with a warning. Turning any Blatant module on first shows a warning that names it and asks you to
+confirm; **Cancel** or Escape turns nothing on. After you confirm, the section is armed for the server
+you are in, and entering a new server turns every Blatant module off again and asks before the next one turns on. Blatant
+modules are never saved as on, are kept out of module sets, and a config never turns them on.
+
+| Module | What it does |
+| --- | --- |
+| HardLock | Locks your aim onto an opponent and keeps it there. Your own mouse movement is ignored while a target is in range, so it also works without touching the mouse. |
+| Flight | Flies freely at the horizontal and vertical speeds you set. Hold jump to rise, sneak to go down, release both to hover. Servers with `allow-flight` off kick you after a few seconds in the air. |
+| NoFall | Stops fall damage. Your movement packets say you are on the ground while you fall, so fall crits and mace smashes do not land while it is on. |
+| Speed | Moves at the speed you set while you hold a movement key. |
+| HighJump | Jumps higher, by the jump power multiplier you set. |
+
 | Module | Category | What it does |
 | --- | --- | --- |
 | Map | World | Maps everywhere you go and marks structures, bases and stashes for you. Press M to open it, or add the Minimap from the HUD page. |
@@ -590,6 +606,11 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 | Auto Rod | Combat | 1.8 side. Throws a rod, snowball or egg at opponents just out of reach to start or extend a combo, then goes back to your sword. You still have to aim. |
 | Auto Heal | Combat | 1.8 side. Heals you with golden heads, golden apples and potions when there's a gap in the fight. Attacking or switching slots cancels it. |
 | Anchor Aura | Combat | Places, charges and blows up respawn anchors on nearby opponents while shielding you from the blast. |
+| HardLock | Blatant | Locks your aim onto an opponent and holds it there, ignoring your mouse while a target is in range. Works without touching the mouse. |
+| Flight | Blatant | Flies freely at the horizontal and vertical speeds you set. Needs a server that allows flying (`allow-flight` on). |
+| NoFall | Blatant | Stops fall damage by telling the server you are on the ground while you fall. |
+| Speed | Blatant | Moves at the speed you set while you hold a movement key. |
+| HighJump | Blatant | Jumps higher, by the multiplier you set. |
 
 Some modules were renamed in 0.9.66: Auto Clutch is Auto MLG, Auto Bridge is Scaffold, Stash ESP is Storage ESP
 and Fireball Deflect is Anti Fireball. In that version only, Attribute Swap was called Lunge Swap and Anti D-Tap was

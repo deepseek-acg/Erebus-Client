@@ -22,6 +22,7 @@
     "JigsawAccess$Structure",
     "KeyboardHandlerMixin",
     "MouseHandlerMixin",
+    "NoFallMixin",
     "EntityEventPacketMixin",
     "StructurePlacementAccess",
     "KeyboardHandlerAccess",
