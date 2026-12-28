@@ -114,13 +114,13 @@ public final class StructureScanner {
 
     public static List<Found> scan(LevelChunk chunk, Set<Kind> kinds) {
         List<Found> out = new ArrayList<>();
-        int cx = chunk.getPos().x, cz = chunk.getPos().z;
+        int cx = chunk.getPos().x(), cz = chunk.getPos().z();
         int baseX = cx << 4, baseZ = cz << 4;
         LevelChunkSection[] sections = chunk.getSections();
         for (int i = 0; i < sections.length; i++) {
             LevelChunkSection s = sections[i];
             if (s == null || s.hasOnlyAir()) continue;
-            boolean pyramid = kinds.contains(Kind.DESERT_PYRAMID) && s.maybeHas(b -> b.is(Blocks.BLUE_TERRACOTTA));
+            boolean pyramid = kinds.contains(Kind.DESERT_PYRAMID) && s.maybeHas(b -> b.is(Blocks.DYED_TERRACOTTA.blue()));
             boolean jungle = kinds.contains(Kind.JUNGLE_TEMPLE) && s.maybeHas(b -> b.is(Blocks.STICKY_PISTON));
             boolean swamp = kinds.contains(Kind.SWAMP_HUT) && s.maybeHas(b -> b.is(Blocks.CAULDRON));
             boolean treasure = kinds.contains(Kind.BURIED_TREASURE) && s.maybeHas(b -> b.is(Blocks.CHEST));
@@ -128,9 +128,9 @@ public final class StructureScanner {
             int y0 = chunk.getSectionYFromSectionIndex(i) << 4;
             for (int y = 0; y < 16; y++) {
                 int wy = y0 + y;
-                if (pyramid && s.getBlockState(10, y, 10).is(Blocks.BLUE_TERRACOTTA)
-                        && is(chunk, baseX + 8, wy, baseZ + 10, Blocks.ORANGE_TERRACOTTA) && is(chunk, baseX + 12, wy, baseZ + 10, Blocks.ORANGE_TERRACOTTA)
-                        && is(chunk, baseX + 10, wy, baseZ + 8, Blocks.ORANGE_TERRACOTTA) && is(chunk, baseX + 10, wy, baseZ + 12, Blocks.ORANGE_TERRACOTTA)) {
+                if (pyramid && s.getBlockState(10, y, 10).is(Blocks.DYED_TERRACOTTA.blue())
+                        && is(chunk, baseX + 8, wy, baseZ + 10, Blocks.DYED_TERRACOTTA.orange()) && is(chunk, baseX + 12, wy, baseZ + 10, Blocks.DYED_TERRACOTTA.orange())
+                        && is(chunk, baseX + 10, wy, baseZ + 8, Blocks.DYED_TERRACOTTA.orange()) && is(chunk, baseX + 10, wy, baseZ + 12, Blocks.DYED_TERRACOTTA.orange())) {
                     out.add(new Found(Kind.DESERT_PYRAMID, cx, cz, new BlockPos(baseX + 10, wy, baseZ + 10)));
                 }
                 if (jungle) {

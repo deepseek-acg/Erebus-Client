@@ -1,13 +1,14 @@
 package dev.erebus.client.gui;
 
+import com.mojang.blaze3d.platform.InputConstants;
+
 import dev.erebus.client.gui.widget.Container;
 import dev.erebus.client.gui.widget.Widget;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
-import org.lwjgl.glfw.GLFW;
 
 /**
  * Base screen for Erebus UIs. Widgets live in a fixed-size design space that is scaled and
@@ -166,14 +167,16 @@ public abstract class UiScreen extends net.minecraft.client.gui.screens.Screen {
     }
 
     @Override
-    public void render(GuiGraphics g, int mouseX, int mouseY, float delta) {
+    public void extractRenderState(GuiGraphicsExtractor g) {
         inFont(() -> {
-            draw(g, mouseX, mouseY);
+            draw(g);
             return true;
         });
     }
 
-    private void draw(GuiGraphics g, int mouseX, int mouseY) {
+    private void draw(GuiGraphicsExtractor g) {
+        int mouseX = g.mouseX(), mouseY = g.mouseY();
+        float delta = g.partialTicks();
         ui.begin(g);
         dev.erebus.client.theme.Theme own = screenTheme();
         if (own != null) ui.theme = own;
@@ -229,11 +232,26 @@ public abstract class UiScreen extends net.minecraft.client.gui.screens.Screen {
         }
     }
 
+    /**
+     * A mouse button from a game event in the numbering the widgets use: 0 left, 1 right, 2 middle. The game reports SDL
+     * buttons (1 left, 2 middle, 3 right), so every screen entry point converts with this first.
+     */
+    public static int widgetButton(int sdlButton) {
+        return switch (sdlButton) {
+            case 1 -> 0;
+            case 3 -> 1;
+            case 2 -> 2;
+            case 4 -> 3;
+            case 5 -> 4;
+            default -> sdlButton;
+        };
+    }
+
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
         double mx = toLocalX(event.x());
         double my = toLocalY(event.y());
-        int button = event.button();
+        int button = widgetButton(event.button());
         ui.offsetY = 0;
         Widget pop = ui.popover();
         if (pop != null) {
@@ -252,7 +270,7 @@ public abstract class UiScreen extends net.minecraft.client.gui.screens.Screen {
     public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
         Widget c = ui.captured();
         if (c != null) {
-            c.mouseDragged(ui, toLocalX(event.x()), toLocalY(event.y()) + ui.capturedOffsetY(), event.button());
+            c.mouseDragged(ui, toLocalX(event.x()), toLocalY(event.y()) + ui.capturedOffsetY(), widgetButton(event.button()));
             return true;
         }
         return super.mouseDragged(event, dx, dy);
@@ -262,7 +280,7 @@ public abstract class UiScreen extends net.minecraft.client.gui.screens.Screen {
     public boolean mouseReleased(MouseButtonEvent event) {
         Widget c = ui.captured();
         if (c != null) {
-            c.mouseReleased(ui, toLocalX(event.x()), toLocalY(event.y()) + ui.capturedOffsetY(), event.button());
+            c.mouseReleased(ui, toLocalX(event.x()), toLocalY(event.y()) + ui.capturedOffsetY(), widgetButton(event.button()));
             ui.release();
             return true;
         }
@@ -284,7 +302,7 @@ public abstract class UiScreen extends net.minecraft.client.gui.screens.Screen {
         ui.takeSwallowChar();
         Widget focused = ui.focused();
         if (focused != null && inFont(() -> focused.keyPressed(ui, event.key(), event.modifiers()))) return true;
-        if (ui.popover() != null && event.key() == GLFW.GLFW_KEY_ESCAPE) {
+        if (ui.popover() != null && event.key() == InputConstants.KEY_ESCAPE) {
             ui.closePopover();
             return true;
         }

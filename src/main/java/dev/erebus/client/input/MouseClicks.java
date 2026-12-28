@@ -17,10 +17,13 @@ public final class MouseClicks {
     private MouseClicks() {
     }
 
-    /** A mouse button went down: counted for the last-second rate unless a module or a screen made it. */
-    public static void press(int button) {
-        if (InputSim.simulating() || Minecraft.getInstance().screen != null) return;
-        ArrayDeque<Long> clicks = queue(button);
+    /**
+     * A mouse button went down, as the game's event reports it (SDL numbering: 1 left, 2 middle, 3 right): counted for
+     * the last-second rate unless a module or a screen made it.
+     */
+    public static void press(int sdlButton) {
+        if (InputSim.simulating() || Minecraft.getInstance().gui.screen() != null) return;
+        ArrayDeque<Long> clicks = queue(sdlButton == 1 ? 0 : sdlButton == 3 ? 1 : -1);
         if (clicks == null) return;
         long now = System.currentTimeMillis();
         clicks.addLast(now);

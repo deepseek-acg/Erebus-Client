@@ -186,7 +186,7 @@ public final class StashESP extends Module {
             int r = Math.max(2, Math.max(mc.options.getEffectiveRenderDistance(), mc.options.renderDistance().get())) + 2;
             ChunkPos center = mc.player.chunkPosition();
             for (int dx = -r; dx <= r; dx++) {
-                for (int dz = -r; dz <= r; dz++) queue.add(ChunkPos.asLong(center.x + dx, center.z + dz));
+                for (int dz = -r; dz <= r; dz++) queue.add(ChunkPos.pack(center.x() + dx, center.z() + dz));
             }
             Set<Long> inRange = new HashSet<>(queue);
             byChunk.keySet().removeIf(k -> !inRange.contains(k));
@@ -283,7 +283,7 @@ public final class StashESP extends Module {
             int shulkers = 0;
             for (int dx = -r; dx <= r; dx++) {
                 for (int dz = -r; dz <= r; dz++) {
-                    List<Found> l = byChunk.get(ChunkPos.asLong(cx + dx, cz + dz));
+                    List<Found> l = byChunk.get(ChunkPos.pack(cx + dx, cz + dz));
                     if (l == null) continue;
                     for (Found f : l) {
                         if (!isStorage(f.type)) continue;
@@ -429,7 +429,7 @@ public final class StashESP extends Module {
             for (int i = limit; i < draw.size(); i++) {
                 AABB box = draw.get(i).box;
                 Vec3 c = box.getCenter();
-                long key = ChunkPos.asLong(((int) Math.floor(c.x)) >> 4, ((int) Math.floor(c.z)) >> 4);
+                long key = ChunkPos.pack(((int) Math.floor(c.x)) >> 4, ((int) Math.floor(c.z)) >> 4);
                 rest.merge(key, box, AABB::minmax);
                 restType.merge(key, draw.get(i).type, (a, b) -> isStorage(b) && !isStorage(a) ? b : a);
             }
@@ -524,7 +524,7 @@ public final class StashESP extends Module {
 
     @Override
     public void onRenderOverlay(dev.erebus.client.gui.Ui ui) {
-        if (!visuals() || mc.player == null || mc.options.hideGui) return;
+        if (!visuals() || mc.player == null || mc.gui.hud.isHidden()) return;
         for (dev.erebus.client.map.MapStore.Mark m : dev.erebus.client.map.MapStore.alerts()) {
             if (!m.kind().equals("base") && !m.kind().equals("stash")) continue;
             Vec3 at = new Vec3(m.x() + 0.5, m.y() + 3, m.z() + 0.5);

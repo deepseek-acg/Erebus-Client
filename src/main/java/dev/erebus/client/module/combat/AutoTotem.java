@@ -151,7 +151,7 @@ public final class AutoTotem extends Module {
 
     @Override
     protected void onDisable() {
-        if (openedByUs && mc.screen instanceof InventoryScreen) close();
+        if (openedByUs && mc.gui.screen() instanceof InventoryScreen) close();
         reset();
         InputLock.release(this);
     }
@@ -206,7 +206,7 @@ public final class AutoTotem extends Module {
         }
         switch (phase) {
             case HOTBAR_SWAP -> {
-                if (mc.screen != null) { // opened in between: a swap queued now would fire on whatever is held at close
+                if (mc.gui.screen() != null) { // opened in between: a swap queued now would fire on whatever is held at close
                     finish();
                     return;
                 }
@@ -226,7 +226,7 @@ public final class AutoTotem extends Module {
             }
             case HOTBAR_BACK -> {
                 if (--wait > 0) return;
-                if (mc.screen != null) { // the slot key can't go in now; leave the totem slot selected
+                if (mc.gui.screen() != null) { // the slot key can't go in now; leave the totem slot selected
                     settle();
                     return;
                 }
@@ -237,7 +237,7 @@ public final class AutoTotem extends Module {
                 if (mc.player.getOffhandItem().is(Items.TOTEM_OF_UNDYING) || --wait <= 0) finish();
             }
             case OPENING -> {
-                if (mc.screen instanceof InventoryScreen) {
+                if (mc.gui.screen() instanceof InventoryScreen) {
                     if (--wait > 0) return;
                     startMove();
                 } else if (++openTicks > 10) { // it never opened
@@ -245,7 +245,7 @@ public final class AutoTotem extends Module {
                 }
             }
             case MOVING -> {
-                if (!(mc.screen instanceof AbstractContainerScreen<?>)) {
+                if (!(mc.gui.screen() instanceof AbstractContainerScreen<?>)) {
                     finish();
                     return;
                 }
@@ -268,7 +268,7 @@ public final class AutoTotem extends Module {
                 press();
             }
             case CLOSING -> {
-                if (!(mc.screen instanceof InventoryScreen)) { // closed by the player
+                if (!(mc.gui.screen() instanceof InventoryScreen)) { // closed by the player
                     finish();
                     return;
                 }
@@ -292,8 +292,8 @@ public final class AutoTotem extends Module {
             why = "creative";
             return;
         }
-        boolean invOpen = mc.screen instanceof InventoryScreen;
-        if (mc.screen != null && !invOpen) return; // chat, a chest, the pause menu...
+        boolean invOpen = mc.gui.screen() instanceof InventoryScreen;
+        if (mc.gui.screen() != null && !invOpen) return; // chat, a chest, the pause menu...
         if (!mc.player.containerMenu.getCarried().isEmpty()) return;
         float hp = mc.player.getHealth() + mc.player.getAbsorptionAmount();
         if (++dangerTicks >= 2) { // the block scan is light, but there's no need for it every tick
@@ -389,7 +389,7 @@ public final class AutoTotem extends Module {
         goal = g;
         pressTries = 0;
         SlotGuard.take(this); // from the moment it opens, the hovered slot is one you didn't pick
-        if (mc.screen instanceof InventoryScreen) { // already open (the player's): just move it, and leave it open
+        if (mc.gui.screen() instanceof InventoryScreen) { // already open (the player's): just move it, and leave it open
             openedByUs = false;
             cursorBack = InputSim.cursorGui(); // their inventory, their cursor: put it back where they had it
             startMove();
@@ -422,7 +422,7 @@ public final class AutoTotem extends Module {
     }
 
     private void press() {
-        if (!(mc.screen instanceof AbstractContainerScreen<?> screen)) {
+        if (!(mc.gui.screen() instanceof AbstractContainerScreen<?> screen)) {
             finish();
             return;
         }
@@ -469,7 +469,7 @@ public final class AutoTotem extends Module {
         int pick = SlotGuard.release(this);
         // a number key pressed while the inventory was held: the slot the player wanted, now that it's closed (in
         // their own inventory, still open, it would have swapped the hovered item, so it's dropped)
-        if (pick >= 0 && mc.player != null && mc.screen == null) InputSim.selectSlot(pick);
+        if (pick >= 0 && mc.player != null && mc.gui.screen() == null) InputSim.selectSlot(pick);
     }
 
     /**
@@ -477,7 +477,7 @@ public final class AutoTotem extends Module {
      * had it; either way the lock is released, so their mouse is theirs again.
      */
     private void handBack() {
-        if (cursorBack != null && mc.player != null && mc.screen instanceof AbstractContainerScreen<?>) {
+        if (cursorBack != null && mc.player != null && mc.gui.screen() instanceof AbstractContainerScreen<?>) {
             InputSim.moveCursorGui(cursorBack[0], cursorBack[1]);
         }
         releaseCursor();
@@ -514,7 +514,7 @@ public final class AutoTotem extends Module {
 
     /** Screen position (GUI coordinates) of the middle of the slot holding inventory index {@code index}, or null. */
     private double[] slotCenter(int index) {
-        if (!(mc.screen instanceof AbstractContainerScreen<?> screen)) return null;
+        if (!(mc.gui.screen() instanceof AbstractContainerScreen<?> screen)) return null;
         var acc = (ContainerScreenAccess) screen;
         for (Slot s : screen.getMenu().slots) {
             if (s.container == mc.player.getInventory() && s.getContainerSlot() == index) {

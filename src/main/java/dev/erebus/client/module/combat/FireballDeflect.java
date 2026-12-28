@@ -615,7 +615,7 @@ public final class FireballDeflect extends Module {
 
     /** Why the hands are not free for a turn now, or null when they are. */
     private String blockedReason() {
-        if (mc.screen != null || !mc.mouseHandler.isMouseGrabbed()) return "screen open";
+        if (mc.gui.screen() != null || !mc.mouseHandler.isMouseGrabbed()) return "screen open";
         if (Freecam.active() != null) return "freecam";
         if (BlockClutch.catching() || InputLock.heldByOther(this)) return "hands busy";
         if (mc.options.keyAttack.isUnbound()) return "attack key unbound"; // no click could go out: keep the camera

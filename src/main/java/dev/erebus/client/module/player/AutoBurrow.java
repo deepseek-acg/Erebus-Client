@@ -168,7 +168,7 @@ public final class AutoBurrow extends Module {
             idle(p);
             return;
         }
-        if (mc.screen != null || InputLock.lost(this) || p.isDeadOrDying() || Freecam.active() != null
+        if (mc.gui.screen() != null || InputLock.lost(this) || p.isDeadOrDying() || Freecam.active() != null
                 || p.hurtTime > hurtBefore || !p.onGround()) {
             stop(); // hit or falling: the keys are yours again to do something about it
             return;
@@ -231,7 +231,7 @@ public final class AutoBurrow extends Module {
 
     /** The block you are mining by hand, or null. */
     private BlockPos mining(LocalPlayer p) {
-        if (mc.screen != null || Freecam.active() != null || p.isUsingItem() || p.isPassenger()) return null;
+        if (mc.gui.screen() != null || Freecam.active() != null || p.isUsingItem() || p.isPassenger()) return null;
         if (!mc.options.keyAttack.isDown() || !InputSim.attackHeldPhysically()) return null;
         if (!mc.gameMode.getPlayerMode().isSurvival()) return null;
         return mc.hitResult instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK
@@ -445,7 +445,7 @@ public final class AutoBurrow extends Module {
     }
 
     private void slotBack() {
-        if (ourSlot >= 0 && originalSlot >= 0 && InputSim.selectedSlot() == ourSlot && mc.screen == null) {
+        if (ourSlot >= 0 && originalSlot >= 0 && InputSim.selectedSlot() == ourSlot && mc.gui.screen() == null) {
             InputSim.scrollTo(originalSlot);
         }
         ourSlot = -1;

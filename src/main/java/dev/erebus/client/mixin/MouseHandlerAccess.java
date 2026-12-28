@@ -9,8 +9,15 @@ import org.spongepowered.asm.mixin.gen.Invoker;
 @Mixin(MouseHandler.class)
 public interface MouseHandlerAccess {
     @Invoker("onMove")
-    void erebus$onMove(long window, double x, double y);
+    void erebus$onMove(long window, double x, double y, double xrel, double yrel);
 
     @Invoker("onButton")
     void erebus$onButton(long window, MouseButtonInfo button, int action);
+
+    /** The cursor's raw window position, which the handler's own methods keep private now. */
+    @org.spongepowered.asm.mixin.gen.Accessor("xpos")
+    double erebus$xpos();
+
+    @org.spongepowered.asm.mixin.gen.Accessor("ypos")
+    double erebus$ypos();
 }

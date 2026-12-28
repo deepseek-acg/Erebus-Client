@@ -58,6 +58,6 @@ public final class Chat {
         MutableComponent prefix = Component.literal(source + " ").withStyle(s -> s.withColor(TextColor.fromRgb(accent)).withBold(true));
         MutableComponent arrow = Component.literal("» ").withStyle(s -> s.withColor(TextColor.fromRgb(0x6B6680)));
         MutableComponent body = Component.literal(message).withStyle(s -> s.withColor(TextColor.fromRgb(0xD8D4E6)));
-        mc.gui.getChat().addMessage(prefix.append(arrow).append(body));
+        mc.gui.hud.getChat().addClientSystemMessage(prefix.append(arrow).append(body));
     }
 }

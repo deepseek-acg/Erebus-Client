@@ -174,7 +174,7 @@ public final class AutoHitCrystal extends Module {
             abort();
             return;
         }
-        if (stage == Stage.ENGAGE && (mc.screen != null || Freecam.active() != null)) {
+        if (stage == Stage.ENGAGE && (mc.gui.screen() != null || Freecam.active() != null)) {
             fail("the hands are no longer free");
             return;
         }
@@ -284,7 +284,7 @@ public final class AutoHitCrystal extends Module {
         if (!weaponEarly.get() || handBack || InputLock.heldByOther(this)) return;
         // a few ticks in, not at once: holding use keeps throwing, and a second tap on its own delay still goes out
         if (ticks - stageTick < 4) return;
-        if (mc.screen != null || !mc.mouseHandler.isMouseGrabbed() || mc.player.isUsingItem() || mc.player.isHandsBusy()) return;
+        if (mc.gui.screen() != null || !mc.mouseHandler.isMouseGrabbed() || mc.player.isUsingItem() || mc.player.isHandsBusy()) return;
         // a held use key is another pearl; a held attack key is mining or fighting, and neither is ours to take
         if (mc.options.keyUse.isDown() || mc.options.keyAttack.isDown()) return;
         if (TriggerBot.aimTarget() != null) return; // it would swing the sword mid-flight and spend the charge
@@ -322,7 +322,7 @@ public final class AutoHitCrystal extends Module {
             resetIdle();
             return;
         }
-        if (mc.screen != null || !mc.mouseHandler.isMouseGrabbed() || mc.player.isSpectator() || Freecam.active() != null) {
+        if (mc.gui.screen() != null || !mc.mouseHandler.isMouseGrabbed() || mc.player.isSpectator() || Freecam.active() != null) {
             undoPreSwap();
             resetIdle();
             return;
@@ -526,7 +526,7 @@ public final class AutoHitCrystal extends Module {
     }
 
     private boolean handsReady() {
-        if (mc.screen != null || !mc.mouseHandler.isMouseGrabbed()) return false;
+        if (mc.gui.screen() != null || !mc.mouseHandler.isMouseGrabbed()) return false;
         if (mc.player.isUsingItem() || mc.player.isHandsBusy()) return false;
         // another module's click or slot pick queued for this tick would share the click or change the hand under it
         if (InputSim.clickOrSlotQueued()) return false;

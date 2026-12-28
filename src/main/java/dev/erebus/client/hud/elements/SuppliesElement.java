@@ -77,7 +77,7 @@ public final class SuppliesElement extends HudElement {
             int n = counts.get(i);
             int ix = vertical ? (alignRight() ? x + width - pad - 16 : x + pad) : x + pad + i * 20;
             int iy = vertical ? y + pad + i * 18 : y + pad;
-            ui.g.renderItem(stack, ix, iy);
+            ui.g.item(stack, ix, iy);
             String count = Integer.toString(n);
             int color = n == 0 ? dev.erebus.client.theme.Theme.BAD : 0xFFFFFFFF;
             if (vertical) {

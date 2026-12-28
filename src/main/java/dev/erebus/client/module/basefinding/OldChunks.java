@@ -85,7 +85,7 @@ public final class OldChunks extends Module {
             queueIndex = 0;
             int r = Math.max(2, mc.options.getEffectiveRenderDistance());
             ChunkPos c = mc.player.chunkPosition();
-            for (int dx = -r; dx <= r; dx++) for (int dz = -r; dz <= r; dz++) queue.add(ChunkPos.asLong(c.x + dx, c.z + dz));
+            for (int dx = -r; dx <= r; dx++) for (int dz = -r; dz <= r; dz++) queue.add(ChunkPos.pack(c.x() + dx, c.z() + dz));
             Set<Long> inRange = new HashSet<>(queue);
             ages.keySet().removeIf(k -> !inRange.contains(k));
             int n = 0;
@@ -161,7 +161,7 @@ public final class OldChunks extends Module {
             if (!dev.erebus.client.render.Projection.visible(box.expandTowards(0, 2.5, 0))) continue; // the corner posts too
             int fillA = outline.get() ? 0 : a == Age.OLD ? 0x45 : 0x20;
             Gizmos.cuboid(box, fillA > 0 ? GizmoStyle.strokeAndFill(color, 1f, (fillA << 24) | (color & 0xFFFFFF)) : GizmoStyle.stroke(color, 1f));
-            if (a == Age.OLD && visuals() && Math.abs((x >> 4) - mc.player.chunkPosition().x) <= 6 && Math.abs((z >> 4) - mc.player.chunkPosition().z) <= 6) {
+            if (a == Age.OLD && visuals() && Math.abs((x >> 4) - mc.player.chunkPosition().x()) <= 6 && Math.abs((z >> 4) - mc.player.chunkPosition().z()) <= 6) {
                 // posts at the corners and a shimmer sweeping across
                 for (int k = 0; k < 4; k++) {
                     double px = x + ((k & 1) == 0 ? 0 : 16), pz = z + ((k & 2) == 0 ? 0 : 16);

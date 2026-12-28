@@ -2,7 +2,7 @@ package dev.erebus.client.input;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.erebus.client.mixin.KeyMappingAccess;
-import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 
@@ -22,8 +22,8 @@ public final class InputSim {
     public static boolean click(KeyMapping mapping) {
         // the game only reads key presses with no screen open; one queued now would fire whenever the screen closes,
         // at whatever is in hand and under the crosshair by then
-        if (mc().screen != null) return false;
-        InputConstants.Key key = KeyBindingHelper.getBoundKeyOf(mapping);
+        if (mc().gui.screen() != null) return false;
+        InputConstants.Key key = KeyMappingHelper.getBoundKeyOf(mapping);
         if (key == null || key.equals(InputConstants.UNKNOWN)) return false;
         KeyMapping.click(key);
         if (mapping == mc().options.keyAttack) {
@@ -56,7 +56,7 @@ public final class InputSim {
         if (sel >= 0 && sel != pickedSlot) pickInHand = false;
         notePlayerSlot();
         HotbarUse.tick();
-        int back = SLOT_RETURN.due(mc().screen != null, mc().player == null ? -1 : selectedSlot());
+        int back = SLOT_RETURN.due(mc().gui.screen() != null, mc().player == null ? -1 : selectedSlot());
         if (back >= 0) selectSlot(back);
     }
 
@@ -120,7 +120,7 @@ public final class InputSim {
      * The click is only read later in the tick, so checking the activators now wouldn't be enough.
      */
     public static void selectSlot(int slot) {
-        if (mc().player == null || mc().screen != null || mc().player.getInventory().getSelectedSlot() == slot) return;
+        if (mc().player == null || mc().gui.screen() != null || mc().player.getInventory().getSelectedSlot() == slot) return;
         notePlayerSlot();
         if (mc().player.hasInfiniteMaterials() || !click(mc().options.keyHotbarSlots[slot])) {
             mc().player.getInventory().setSelectedSlot(slot);
@@ -136,7 +136,7 @@ public final class InputSim {
      */
     public static void returnSlot(int slot) {
         if (mc().player == null) return;
-        if (mc().screen == null) selectSlot(slot);
+        if (mc().gui.screen() == null) selectSlot(slot);
         else SLOT_RETURN.owe(slot, selectedSlot());
     }
 
@@ -150,7 +150,7 @@ public final class InputSim {
      * the weapon's number key in the same input step. Not in a screen, where the wheel scrolls the screen instead.
      */
     public static boolean scrollTo(int slot) {
-        if (mc().player == null || mc().screen != null || slot < 0 || slot > 8) return false;
+        if (mc().player == null || mc().gui.screen() != null || slot < 0 || slot > 8) return false;
         if (mc().player.getInventory().getSelectedSlot() == slot) return true;
         notePlayerSlot();
         mc().player.getInventory().setSelectedSlot(slot);
@@ -163,7 +163,7 @@ public final class InputSim {
     /** Whether a hotbar slot's number key is bound, so {@link #selectSlot} presses it rather than scrolling. */
     public static boolean slotKeyBound(int slot) {
         if (slot < 0 || slot > 8) return false;
-        InputConstants.Key key = KeyBindingHelper.getBoundKeyOf(mc().options.keyHotbarSlots[slot]);
+        InputConstants.Key key = KeyMappingHelper.getBoundKeyOf(mc().options.keyHotbarSlots[slot]);
         return key != null && !key.equals(InputConstants.UNKNOWN);
     }
 
@@ -191,7 +191,7 @@ public final class InputSim {
 
     /** Gives a key a module held (or held up) back to the player. In a screen every key is up until it closes. */
     public static void handBack(KeyMapping mapping) {
-        HOLD.handBack(mapping, toggles(mapping), mc().screen == null && heldPhysically(mapping));
+        HOLD.handBack(mapping, toggles(mapping), mc().gui.screen() == null && heldPhysically(mapping));
     }
 
     /** Whether one of the game's toggle options makes this key stay down after a press. */
@@ -234,25 +234,28 @@ public final class InputSim {
     public static boolean heldPhysically(KeyMapping mapping) {
         // No binding or no window yet (a module turned on by the config during start-up): nothing can be held.
         if (mapping == null || mc().getWindow() == null) return false;
-        InputConstants.Key key = KeyBindingHelper.getBoundKeyOf(mapping);
+        InputConstants.Key key = KeyMappingHelper.getBoundKeyOf(mapping);
         if (key == null || key.equals(InputConstants.UNKNOWN)) return false;
-        long window = mc().getWindow().handle();
         if (key.getType() == InputConstants.Type.MOUSE) {
-            return org.lwjgl.glfw.GLFW.glfwGetMouseButton(window, key.getValue())
-                    == org.lwjgl.glfw.GLFW.GLFW_PRESS;
+            return mouseButtonDown(key.getValue());
         }
-        if (key.getType() == InputConstants.Type.SCANCODE) {
-            // GLFW has no query by scancode, so find the key token with that scancode and ask for its physical state.
-            for (int code = org.lwjgl.glfw.GLFW.GLFW_KEY_SPACE; code <= org.lwjgl.glfw.GLFW.GLFW_KEY_LAST; code++) {
-                if (org.lwjgl.glfw.GLFW.glfwGetKeyScancode(code) == key.getValue()
-                        && org.lwjgl.glfw.GLFW.glfwGetKey(window, code) == org.lwjgl.glfw.GLFW.GLFW_PRESS) {
-                    return true;
-                }
-            }
-            return false;
-        }
-        if (key.getType() != InputConstants.Type.KEYSYM) return mapping.isDown();
-        return InputConstants.isKeyDown(mc().getWindow(), key.getValue());
+        if (key.getType() != InputConstants.Type.KEYBOARD) return mapping.isDown();
+        // keyboard keys are SDL scancodes now, and InputConstants.isKeyDown asks SDL for that key's state directly
+        return InputConstants.isKeyDown(key.getValue());
+    }
+
+    /** Whether a mouse button (InputConstants numbering: 1 left, 2 middle, 3 right, 4 and 5 extra) is down. */
+    private static boolean mouseButtonDown(int button) {
+        int mask = switch (button) {
+            case InputConstants.MOUSE_BUTTON_LEFT -> org.lwjgl.sdl.SDLMouse.SDL_BUTTON_LMASK;
+            case InputConstants.MOUSE_BUTTON_MIDDLE -> org.lwjgl.sdl.SDLMouse.SDL_BUTTON_MMASK;
+            case InputConstants.MOUSE_BUTTON_RIGHT -> org.lwjgl.sdl.SDLMouse.SDL_BUTTON_RMASK;
+            case InputConstants.MOUSE_BUTTON_4 -> org.lwjgl.sdl.SDLMouse.SDL_BUTTON_X1MASK;
+            case InputConstants.MOUSE_BUTTON_5 -> org.lwjgl.sdl.SDLMouse.SDL_BUTTON_X2MASK;
+            default -> 0;
+        };
+        if (mask == 0) return false;
+        return (org.lwjgl.sdl.SDLMouse.SDL_GetMouseState(null, null) & mask) != 0;
     }
 
     // ---------------------------------------------------------------- inside screens (inventory)
@@ -266,7 +269,7 @@ public final class InputSim {
      * moves and presses and before the next tick.
      */
     public static boolean pressInScreen(KeyMapping mapping) {
-        InputConstants.Key key = KeyBindingHelper.getBoundKeyOf(mapping);
+        InputConstants.Key key = KeyMappingHelper.getBoundKeyOf(mapping);
         if (key == null || key.equals(InputConstants.UNKNOWN)) return false;
         Jitter.screen(() -> {
             simulating++; // the module's own press: SlotGuard holds back only the player's
@@ -287,10 +290,10 @@ public final class InputSim {
      */
     public static void closeScreen() {
         Jitter.flush();
-        if (mc().screen == null) return;
-        InputConstants.Key key = KeyBindingHelper.getBoundKeyOf(mc().options.keyInventory);
+        if (mc().gui.screen() == null) return;
+        InputConstants.Key key = KeyMappingHelper.getBoundKeyOf(mc().options.keyInventory);
         if (key == null || key.equals(InputConstants.UNKNOWN)) {
-            mc().screen.onClose();
+            mc().gui.screen().onClose();
             return;
         }
         simulating++;
@@ -313,24 +316,23 @@ public final class InputSim {
         if (key.getType() == InputConstants.Type.MOUSE) {
             var mouse = (dev.erebus.client.mixin.MouseHandlerAccess) mc().mouseHandler;
             var info = new net.minecraft.client.input.MouseButtonInfo(key.getValue(), 0);
-            mouse.erebus$onButton(window, info, org.lwjgl.glfw.GLFW.GLFW_PRESS);
-            mouse.erebus$onButton(window, info, org.lwjgl.glfw.GLFW.GLFW_RELEASE);
+            mouse.erebus$onButton(window, info, InputConstants.PRESS);
+            mouse.erebus$onButton(window, info, InputConstants.RELEASE);
             return true;
         }
-        int code = key.getValue();
-        int scan = key.getType() == InputConstants.Type.SCANCODE ? code : org.lwjgl.glfw.GLFW.glfwGetKeyScancode(code);
-        int glfwKey = key.getType() == InputConstants.Type.SCANCODE ? -1 : code;
+        // keyboard keys are scancodes; the event also carries the keycode (the character-level key SDL reports)
+        int scan = key.getValue();
+        int keycode = org.lwjgl.sdl.SDLKeyboard.SDL_GetKeyFromScancode(scan, (short) 0, false);
         var kb = (dev.erebus.client.mixin.KeyboardHandlerAccess) mc().keyboardHandler;
-        kb.erebus$keyPress(window, org.lwjgl.glfw.GLFW.GLFW_PRESS, new net.minecraft.client.input.KeyEvent(glfwKey, scan, 0));
-        kb.erebus$keyPress(window, org.lwjgl.glfw.GLFW.GLFW_RELEASE, new net.minecraft.client.input.KeyEvent(glfwKey, scan, 0));
+        kb.erebus$keyPress(window, InputConstants.PRESS, new net.minecraft.client.input.KeyEvent(scan, keycode, 0, false));
+        kb.erebus$keyPress(window, InputConstants.RELEASE, new net.minecraft.client.input.KeyEvent(scan, keycode, 0, false));
         return true;
     }
 
     /** Where the cursor is, in GUI coordinates (what screens use). */
     public static double[] cursorGui() {
         var w = mc().getWindow();
-        return new double[]{mc().mouseHandler.xpos() * w.getGuiScaledWidth() / w.getScreenWidth(),
-                mc().mouseHandler.ypos() * w.getGuiScaledHeight() / w.getScreenHeight()};
+        return new double[]{mc().mouseHandler.getScaledXPos(w), mc().mouseHandler.getScaledYPos(w)};
     }
 
     /**
@@ -347,7 +349,7 @@ public final class InputSim {
         var w = mc().getWindow();
         double x = gx * w.getScreenWidth() / w.getGuiScaledWidth(), y = gy * w.getScreenHeight() / w.getGuiScaledHeight();
         CursorLock.moved(x, y); // a locked cursor follows the module that put it there, not the player
-        org.lwjgl.glfw.GLFW.glfwSetCursorPos(w.handle(), x, y);
-        ((dev.erebus.client.mixin.MouseHandlerAccess) mc().mouseHandler).erebus$onMove(w.handle(), x, y);
+        org.lwjgl.sdl.SDLMouse.SDL_WarpMouseInWindow(w.handle(), (float) x, (float) y);
+        ((dev.erebus.client.mixin.MouseHandlerAccess) mc().mouseHandler).erebus$onMove(w.handle(), x, y, 0, 0);
     }
 }

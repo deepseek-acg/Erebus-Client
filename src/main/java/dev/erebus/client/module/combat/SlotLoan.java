@@ -18,7 +18,7 @@ final class SlotLoan {
     void giveBack() {
         Minecraft mc = Minecraft.getInstance();
         if (own >= 0 && mc.player != null && InputSim.selectedSlot() == borrowed) {
-            if (mc.screen == null) InputSim.selectSlot(own);
+            if (mc.gui.screen() == null) InputSim.selectSlot(own);
             else mc.player.getInventory().setSelectedSlot(own); // no key works in a screen; the game sends the change
         }
         drop();

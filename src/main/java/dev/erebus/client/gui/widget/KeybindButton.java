@@ -1,12 +1,13 @@
 package dev.erebus.client.gui.widget;
 
+import com.mojang.blaze3d.platform.InputConstants;
+
 import com.mojang.blaze3d.platform.cursor.CursorTypes;
 import dev.erebus.client.gui.Ui;
 import dev.erebus.client.input.KeyGuard;
 import dev.erebus.client.setting.KeybindSetting;
 import dev.erebus.client.util.Colors;
-import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
-import org.lwjgl.glfw.GLFW;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 
 import java.util.function.IntConsumer;
 import java.util.function.IntSupplier;
@@ -48,9 +49,9 @@ public final class KeybindButton extends Widget {
 
     @Override
     public boolean keyPressed(Ui ui, int key, int modifiers) {
-        if (key == GLFW.GLFW_KEY_ESCAPE) {
+        if (key == InputConstants.KEY_ESCAPE) {
             ui.focus(null);
-        } else if (key == GLFW.GLFW_KEY_BACKSPACE || key == GLFW.GLFW_KEY_DELETE) {
+        } else if (key == InputConstants.KEY_BACKSPACE || key == InputConstants.KEY_DELETE) {
             setter.accept(KeybindSetting.NONE);
             ui.focus(null);
         } else if (!KeyGuard.canBind(key, boundKey(ui, true), boundKey(ui, false))) {
@@ -68,6 +69,6 @@ public final class KeybindButton extends Widget {
     private static int boundKey(Ui ui, boolean modifier) {
         if (ui.mc == null || ui.mc.options == null) return KeybindSetting.NONE;
         var mapping = modifier ? ui.mc.options.keyDebugModifier : ui.mc.options.keyDebugOverlay;
-        return mapping == null ? KeybindSetting.NONE : KeyBindingHelper.getBoundKeyOf(mapping).getValue();
+        return mapping == null ? KeybindSetting.NONE : KeyMappingHelper.getBoundKeyOf(mapping).getValue();
     }
 }

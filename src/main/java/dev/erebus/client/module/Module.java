@@ -159,6 +159,8 @@ public abstract class Module {
      * way to the config.
      */
     public final boolean savedEnabled() {
+        // the Blatant section is never saved as on: every start and every server begins with it off
+        if (category == Category.BLATANT) return false;
         return CombatRules.savedOn(enabled, suspended, lent());
     }
 
@@ -189,6 +191,12 @@ public abstract class Module {
      * when its own side is back instead of being turned on against a server that has nothing for it.
      */
     public void loadEnabled(boolean on) {
+        // the Blatant section is always off when a config is read; only a confirmed player in game turns one on
+        if (category == Category.BLATANT) {
+            suspend(false);
+            setEnabled(false, false);
+            return;
+        }
         // only combat modules are ever held off by the side: a movement module can't carry a mark from an older config
         if (category != Category.COMBAT) suspend(false);
         if (CombatRules.keepOff(on, LegacyMode.blocked(this) != null)) {
@@ -208,8 +216,15 @@ public abstract class Module {
     public void setEnabled(boolean on, boolean announce) {
         if (on && !isAvailable()) return;
         if (on == enabled) return;
-        // the open side rules it out: a config marks it suspended (loadEnabled), a person is told why
-        String blocked = on ? LegacyMode.blocked(this) : null;
+        // the Blatant section asks first: a person gets the warning and confirms, a silent on (from a config or a set)
+        // stays off, so nothing turns a Blatant module on without a confirmed player deciding to
+        if (on && category == Category.BLATANT && !dev.erebus.client.BlatantMode.confirmed()) {
+            if (announce) dev.erebus.client.BlatantMode.requestConfirm(this);
+            return;
+        }
+        // the open side rules it out: a config marks it suspended (loadEnabled), a person is told why. Only combat
+        // modules can be ruled out by the side (see LegacyMode.blocked), so the rest never look the side up
+        String blocked = on && category == Category.COMBAT ? LegacyMode.blocked(this) : null;
         if (blocked != null) {
             if (announce) alert(blocked + sideNote());
             return;

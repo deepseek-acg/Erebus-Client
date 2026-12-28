@@ -2,12 +2,11 @@ package dev.erebus.client.input;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.erebus.client.module.Module;
-import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.input.KeyEvent;
-import org.lwjgl.glfw.GLFW;
 
 /**
  * Keeps the player's own slot input off an inventory a module is working in.
@@ -65,7 +64,7 @@ public final class SlotGuard {
             return false;
         }
         // only the player's own inventory: both users open it by that key, no other container is theirs to block
-        return !InputSim.simulating() && mc.screen instanceof InventoryScreen;
+        return !InputSim.simulating() && mc.gui.screen() instanceof InventoryScreen;
     }
 
     /** Called by the keyboard handler first: true holds the key back from the screen. */
@@ -74,7 +73,7 @@ public final class SlotGuard {
         var o = Minecraft.getInstance().options;
         for (int i = 0; i < 9; i++) {
             if (o.keyHotbarSlots[i].matches(event)) {
-                if (action == GLFW.GLFW_PRESS) pick = i;
+                if (action == InputConstants.PRESS) pick = i;
                 return true;
             }
         }
@@ -89,13 +88,13 @@ public final class SlotGuard {
         if (!guarding() || window != Minecraft.getInstance().getWindow().handle()) return false;
         var o = Minecraft.getInstance().options;
         for (int i = 0; i < 9; i++) {
-            if (action == GLFW.GLFW_PRESS && boundToButton(o.keyHotbarSlots[i], button)) pick = i;
+            if (action == InputConstants.PRESS && boundToButton(o.keyHotbarSlots[i], button)) pick = i;
         }
         return true;
     }
 
     private static boolean boundToButton(KeyMapping mapping, int button) {
-        InputConstants.Key key = KeyBindingHelper.getBoundKeyOf(mapping);
+        InputConstants.Key key = KeyMappingHelper.getBoundKeyOf(mapping);
         return key != null && key.getType() == InputConstants.Type.MOUSE && key.getValue() == button;
     }
 

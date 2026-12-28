@@ -41,7 +41,7 @@ public final class WorldInfoElement extends TextHudElement {
             return;
         }
         if (time.get()) {
-            long dt = p.level().getDayTime();
+            long dt = p.level().getOverworldClockTime();
             long day = dt / 24000L + 1;
             long tod = (dt + 6000L) % 24000L; // 0 is 6:00
             int h = (int) (tod / 1000), m = (int) ((tod % 1000) * 60 / 1000);

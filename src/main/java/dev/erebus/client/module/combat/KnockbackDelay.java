@@ -374,7 +374,7 @@ public final class KnockbackDelay extends Module {
         }
         if (!hasHoldTarget) return false;
         if (packet instanceof ClientboundRemoveEntitiesPacket removed) {
-            return removed.getEntityIds().contains(holdTargetId);
+            return removed.entityIds().contains(holdTargetId);
         }
         if (packet instanceof ClientboundEntityEventPacket event) {
             // Event 3 is a living entity's death: the frozen copy is no longer worth hitting.
@@ -392,9 +392,9 @@ public final class KnockbackDelay extends Module {
             if (!move.hasPosition() || mc.level == null) return;
             Entity e = move.getEntity(mc.level);
             if (e == null || e.getId() != holdTargetId) return;
-            holdTargetPosition.setBase(holdTargetPosition.decode(move.getXa(), move.getYa(), move.getZa()));
+            holdTargetPosition.setBase(move.getPositionDelta().decode(holdTargetPosition).endPosition());
         } else if (packet instanceof ClientboundEntityPositionSyncPacket sync) {
-            if (sync.id() == holdTargetId) holdTargetPosition.setBase(sync.values().position());
+            if (sync.id() == holdTargetId) holdTargetPosition.setBase(sync.position().endPosition());
         } else if (packet instanceof ClientboundTeleportEntityPacket teleport) {
             if (teleport.id() != holdTargetId) return;
             Vec3 base = holdTargetPosition.getBase();
@@ -441,7 +441,7 @@ public final class KnockbackDelay extends Module {
         AABB box = realTargetBox();
         if (box == null) return false;
         double distance = Math.sqrt(box.distanceToSqr(mc.player.getEyePosition()));
-        AttackRange range = mc.player.entityAttackRange();
+        AttackRange range = mc.player.getAttackRangeWith(mc.player.getMainHandItem());
         return KnockbackDelayMath.outOfServerReach(distance, range.effectiveMaxRange(mc.player), range.hitboxMargin());
     }
 
@@ -642,7 +642,7 @@ public final class KnockbackDelay extends Module {
     }
 
     private static boolean isOwnKnockback(ClientboundSetEntityMotionPacket motion, int yourId) {
-        return motion.getId() == yourId && KnockbackDelayMath.nonZeroMotion(motion.getMovement().lengthSqr());
+        return motion.id() == yourId && KnockbackDelayMath.nonZeroMotion(motion.movement().lengthSqr());
     }
 
     /**

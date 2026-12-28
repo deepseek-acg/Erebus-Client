@@ -263,7 +263,7 @@ public final class LegacyRod extends LegacyModule {
             finish(false); // your own pick stands
             return;
         }
-        if (mc.screen != null) return; // no key works in a screen: put it back after
+        if (mc.gui.screen() != null) return; // no key works in a screen: put it back after
         FishingHook line = mc.player.fishing;
         boolean arrived = hook && (seenHook && line == null || line != null && line.getHookedIn() != null);
         seenHook |= line != null;
@@ -302,6 +302,6 @@ public final class LegacyRod extends LegacyModule {
 
     private boolean keyDown() {
         int k = key.get();
-        return k >= 0 && mc.player != null && mc.screen == null && InputConstants.isKeyDown(mc.getWindow(), k);
+        return k >= 0 && mc.player != null && mc.gui.screen() == null && InputConstants.isKeyDown(k);
     }
 }

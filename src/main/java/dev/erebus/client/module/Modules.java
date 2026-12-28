@@ -88,5 +88,11 @@ public final class Modules {
         modules.register(new dev.erebus.client.module.player.XpOptimizer());
         modules.register(new dev.erebus.client.module.movement.AutoSprint());
         modules.register(new dev.erebus.client.module.movement.ElytraFly()); // after the click modules: while it flies it holds the camera
+        // Blatant: warned about and confirmed one at a time, and turned off whenever the server changes (BlatantMode)
+        modules.register(new dev.erebus.client.module.blatant.HardLock());
+        modules.register(new dev.erebus.client.module.blatant.Flight());
+        modules.register(new dev.erebus.client.module.blatant.NoFall());
+        modules.register(new dev.erebus.client.module.blatant.Speed());
+        modules.register(new dev.erebus.client.module.blatant.HighJump());
     }
 }

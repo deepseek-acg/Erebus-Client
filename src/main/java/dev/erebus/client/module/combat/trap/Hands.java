@@ -153,7 +153,7 @@ public final class Hands {
             HeldView.release(owner);
             return;
         }
-        if (lookBack && mc.screen == null && !MouseSim.returning() && !MouseSim.userMoved(TAKEN_OVER_DEG, 400)) {
+        if (lookBack && mc.gui.screen() == null && !MouseSim.returning() && !MouseSim.userMoved(TAKEN_OVER_DEG, 400)) {
             MouseSim.returnWithHand(startYaw, startPitch, profile, owner);
         } else if (MouseSim.active() && !MouseSim.returning() && !HeldView.engaged()) {
             MouseSim.stop(); // a held view's catch-up is a turn too, and stopping it would make the screen jump
@@ -200,7 +200,7 @@ public final class Hands {
             return;
         }
         if (handed == null || System.currentTimeMillis() < handedUntil || InputLock.holder() != null) return;
-        if (mc.player != null && mc.screen == null && !MouseSim.userMoved(TAKEN_OVER_DEG, 400)) {
+        if (mc.player != null && mc.gui.screen() == null && !MouseSim.userMoved(TAKEN_OVER_DEG, 400)) {
             MouseSim.returnWithHand(handed[0], handed[1], handedProfile, handedBy);
         }
         handed = null;
@@ -254,7 +254,7 @@ public final class Hands {
         if (clicksHeld) {
             clicksHeld = false;
             for (KeyMapping k : new KeyMapping[]{mc.options.keyUse, mc.options.keyAttack}) {
-                k.setDown(mc.screen == null && InputSim.heldPhysically(k));
+                k.setDown(mc.gui.screen() == null && InputSim.heldPhysically(k));
             }
         }
         boolean ours = claimed && !InputLock.lost(owner);
@@ -270,7 +270,7 @@ public final class Hands {
             }
             // the turn has usually ended by now, as the view isn't held while the answer is waited for: the look back
             // is started afresh, unless you have turned the view yourself since
-            boolean back = turned && smoothly && lookBack && mc.screen == null && !MouseSim.returning()
+            boolean back = turned && smoothly && lookBack && mc.gui.screen() == null && !MouseSim.returning()
                     && !MouseSim.userMoved(TAKEN_OVER_DEG, 400);
             if (back) MouseSim.returnWithHand(startYaw, startPitch, profile, owner);
             else if (MouseSim.active() && !MouseSim.returning() && !HeldView.engaged()) MouseSim.stop();

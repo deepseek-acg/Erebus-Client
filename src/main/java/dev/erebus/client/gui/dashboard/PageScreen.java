@@ -11,7 +11,7 @@ import dev.erebus.client.gui.widget.TextBlock;
 import dev.erebus.client.render.font.Icon;
 import dev.erebus.client.theme.Theme;
 import dev.erebus.client.util.Colors;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
 
 import java.util.ArrayList;
@@ -63,19 +63,19 @@ public abstract class PageScreen extends UiScreen {
 
     public void openHudEditor() {
         Erebus.config().save();
-        minecraft.setScreen(new dev.erebus.client.gui.hud.HudEditorScreen(this));
+        minecraft.gui.setScreen(new dev.erebus.client.gui.hud.HudEditorScreen(this));
     }
 
     /** Opens the macro sandbox fullscreen, on {@code macro} (or the first one when null), like the map does. */
     public void openMacroEditor(dev.erebus.client.macro.Macro macro) {
         Erebus.config().save();
-        minecraft.setScreen(new dev.erebus.client.gui.macro.MacroEditorScreen(this, macro));
+        minecraft.gui.setScreen(new dev.erebus.client.gui.macro.MacroEditorScreen(this, macro));
     }
 
     /** What the terminal was asked to show goes over everything. */
     @Override
-    public void render(GuiGraphics g, int mouseX, int mouseY, float delta) {
-        super.render(g, mouseX, mouseY, delta);
+    public void extractRenderState(GuiGraphicsExtractor g) {
+        super.extractRenderState(g);
         EggShow.render(g, Erebus.theme(), minecraft.getWindow().getGuiScale());
     }
 

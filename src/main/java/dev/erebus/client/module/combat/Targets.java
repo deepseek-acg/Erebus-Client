@@ -108,7 +108,7 @@ final class Targets {
         Vec3 eye = mc.player.getEyePosition();
         Vec3 to = le.getBoundingBox().getCenter().subtract(eye).normalize();
         Vec3 look = mc.player.getViewVector(1f);
-        return Math.toDegrees(Math.acos(Mth.clamp(to.dot(look), -1, 1)));
+        return Math.toDegrees(Math.acos(Math.clamp(to.dot(look), -1, 1)));
     }
 
     /** Whether this one isn't a target, with no message built. */

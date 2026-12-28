@@ -37,6 +37,7 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
+import dev.erebus.client.util.Swings;
 
 /**
  * Raises your shield against a mace smash or an elytra mace dive before it lands. Every tick it follows the players
@@ -393,7 +394,7 @@ public final class AutoShield extends Module {
     private void giveClicksBack() {
         if (heldClicks <= 0) return;
         KeyMappingAccess key = (KeyMappingAccess) mc.options.keyAttack;
-        if (mc.screen == null) key.erebus$setClickCount(key.erebus$clickCount() + heldClicks);
+        if (mc.gui.screen() == null) key.erebus$setClickCount(key.erebus$clickCount() + heldClicks);
         heldClicks = 0;
     }
 
@@ -415,7 +416,7 @@ public final class AutoShield extends Module {
             else fall = ShieldMath.nextFall(fall, p.getY() - p.yo, p.isFallFlying());
             seen.put(p.getId(), fall);
             // the server shows other players' swings: a fresh one with a spear in hand is a jab
-            if (p.swinging && p.swingTime <= 1 && WeaponMath.spear(p.getMainHandItem())) jabbedAt.put(p.getId(), mc.player.tickCount);
+            if (Swings.justStarted(p, 1) && WeaponMath.spear(p.getMainHandItem())) jabbedAt.put(p.getId(), mc.player.tickCount);
         }
         falls.clear();
         falls.putAll(seen);
@@ -542,7 +543,7 @@ public final class AutoShield extends Module {
      */
     private static double reach(Player p) {
         net.minecraft.world.item.component.AttackRange r = p.getMainHandItem().get(net.minecraft.core.component.DataComponents.ATTACK_RANGE);
-        return r == null ? ShieldMath.REACH : Math.max(ShieldMath.REACH, r.maxRange() + r.hitboxMargin());
+        return r == null ? ShieldMath.REACH : Math.max(ShieldMath.REACH, r.maxReach() + r.hitboxMargin());
     }
 
     /** The level of Lunge on a stack, 0 when it has none or the world has no such enchantment. */
@@ -562,7 +563,7 @@ public final class AutoShield extends Module {
 
     /** Whether the shield can go up now: in game, not in a menu or freecam, the hands not taken by another module. */
     private boolean free() {
-        if (mc.screen != null || !mc.mouseHandler.isMouseGrabbed() || Freecam.active() != null) {
+        if (mc.gui.screen() != null || !mc.mouseHandler.isMouseGrabbed() || Freecam.active() != null) {
             why = "menu open";
             return false;
         }
@@ -717,7 +718,7 @@ public final class AutoShield extends Module {
         if (pressedUse && mc.options != null) InputSim.handBack(mc.options.keyUse);
         pressedUse = false;
         if (shielding && MouseSim.active() && !MouseSim.returning()) MouseSim.stop();
-        if (restoreSlot && swapBack.get() && originalSlot >= 0 && ourSlot >= 0 && mc.player != null && mc.screen == null
+        if (restoreSlot && swapBack.get() && originalSlot >= 0 && ourSlot >= 0 && mc.player != null && mc.gui.screen() == null
                 && InputSim.selectedSlot() == ourSlot) {
             InputSim.selectSlot(originalSlot);
         }

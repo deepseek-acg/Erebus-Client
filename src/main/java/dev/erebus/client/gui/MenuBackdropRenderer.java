@@ -5,7 +5,7 @@ import dev.erebus.client.theme.MenuBackdrop;
 import dev.erebus.client.theme.Theme;
 import dev.erebus.client.util.Anim;
 import dev.erebus.client.util.Colors;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 /**
  * Draws the animated, theme-colored backdrop behind the dashboard. Everything is built from a handful of soft
@@ -29,7 +29,7 @@ public final class MenuBackdropRenderer {
     }
 
     /** Draws the current backdrop into the given box; call {@link #begin(Theme)} once per frame first. */
-    public static void draw(GuiGraphics g, Theme theme, int w, int h, float fade) {
+    public static void draw(GuiGraphicsExtractor g, Theme theme, int w, int h, float fade) {
         MenuBackdrop style = theme.backdrop;
         if (style == MenuBackdrop.NONE || w <= 0 || h <= 0) return;
         switch (style) {
@@ -46,7 +46,7 @@ public final class MenuBackdropRenderer {
     // ---------------------------------------------------------------- styles
 
     /** Wide silk ribbons drifting and swaying across the screen. */
-    private static void flow(GuiGraphics g, Theme t, int w, int h, float fade) {
+    private static void flow(GuiGraphicsExtractor g, Theme t, int w, int h, float fade) {
         for (int i = 0; i < 6; i++) {
             double p = i * 1.7;
             float x = (float) (w * 0.5 + Math.sin(time * 0.12 + p) * w * 0.55);
@@ -59,7 +59,7 @@ public final class MenuBackdropRenderer {
     }
 
     /** A soft glow that breathes in and out around the middle of the screen. */
-    private static void pulse(GuiGraphics g, Theme t, int w, int h, float fade) {
+    private static void pulse(GuiGraphicsExtractor g, Theme t, int w, int h, float fade) {
         float breathe = (float) (0.5 + 0.5 * Math.sin(time * 1.05));
         float cx = w * 0.5f;
         float cy = (float) (h * 0.5 + Math.sin(time * 0.4) * h * 0.06);
@@ -71,7 +71,7 @@ public final class MenuBackdropRenderer {
     }
 
     /** Vertical curtains of light that lean and shimmer like an aurora. */
-    private static void aurora(GuiGraphics g, Theme t, int w, int h, float fade) {
+    private static void aurora(GuiGraphicsExtractor g, Theme t, int w, int h, float fade) {
         for (int i = 0; i < 5; i++) {
             double p = i * 2.1;
             float angle = (float) (1.15 + Math.sin(time * 0.13 + p) * 0.18);
@@ -84,7 +84,7 @@ public final class MenuBackdropRenderer {
     }
 
     /** Slow embers rising and twinkling in the theme colors. */
-    private static void sparks(GuiGraphics g, Theme t, int w, int h, float fade) {
+    private static void sparks(GuiGraphicsExtractor g, Theme t, int w, int h, float fade) {
         for (int i = 0; i < 30; i++) {
             float s = frac(i * 0.6180339f + 0.13f);
             float speed = 0.012f + frac(s * 7.31f) * 0.02f;
@@ -104,7 +104,7 @@ public final class MenuBackdropRenderer {
     }
 
     /** A perspective floor of lines sliding towards the viewer, under a glowing horizon. */
-    private static void grid(GuiGraphics g, Theme t, int w, int h, float fade) {
+    private static void grid(GuiGraphicsExtractor g, Theme t, int w, int h, float fade) {
         float horizon = h * 0.56f;
         int glow = Colors.withAlpha(t.accent(),
                 Math.round(fade * (0.07f + 0.03f * (float) Math.sin(time * 0.8)) * 255f));
@@ -134,7 +134,7 @@ public final class MenuBackdropRenderer {
      * A soft band of light through (cx, cy): full brightness along its center line, fading out towards both long
      * edges. Drawn as two gradient quads and rotated, so it stays smooth at any size.
      */
-    private static void ribbon(GuiGraphics g, float cx, float cy, float len, float thick, float angle,
+    private static void ribbon(GuiGraphicsExtractor g, float cx, float cy, float len, float thick, float angle,
                                int color, float alpha) {
         if (alpha < 0.004f) return;
         int core = Colors.withAlpha(color, Math.round(Math.max(0f, Math.min(1f, alpha)) * 255f));

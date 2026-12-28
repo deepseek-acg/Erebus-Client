@@ -298,7 +298,7 @@ public final class AntiDTap extends Module {
             if (threat.any()) {
                 // never work in the inventory while a crystal could land: close what we opened now
                 abortStock();
-                if (mc.screen != null) return; // the player's own inventory: it has to close before a switch
+                if (mc.gui.screen() != null) return; // the player's own inventory: it has to close before a switch
                 // an inventory this module opened is closed: go on to protect in the same tick
             } else {
                 stockTick();
@@ -562,7 +562,7 @@ public final class AntiDTap extends Module {
         int slot = TapMath.hotbarIndex(slotSetting.intValue());
         float hp = me.getHealth() + me.getAbsorptionAmount();
 
-        if (mc.screen != null) {
+        if (mc.gui.screen() != null) {
             why = "menu open";
             return;
         }
@@ -627,9 +627,9 @@ public final class AntiDTap extends Module {
         }
 
         // the last look before the press: the slot must still hold a totem and no screen may have opened
-        if (mc.screen != null || !me.getInventory().getItem(slot).is(Items.TOTEM_OF_UNDYING)) {
+        if (mc.gui.screen() != null || !me.getInventory().getItem(slot).is(Items.TOTEM_OF_UNDYING)) {
             InputLock.release(this);
-            why = mc.screen != null ? "menu open" : "slot " + (slot + 1) + " empty";
+            why = mc.gui.screen() != null ? "menu open" : "slot " + (slot + 1) + " empty";
             return;
         }
         // The hotbar key is only queued here: in survival the game changes the slot later in this tick. Record the
@@ -711,7 +711,7 @@ public final class AntiDTap extends Module {
             forgetHold();
             return;
         }
-        if (mc.screen != null) {
+        if (mc.gui.screen() != null) {
             // the slot is still ours; the swap back waits for the screen to close
             why = hold.state() == TapHold.State.PENDING ? "menu open" : "totem";
             return;
@@ -754,8 +754,8 @@ public final class AntiDTap extends Module {
         if (mc.player.isCreative() || mc.player.isDeadOrDying()) return;
         if (mc.player.isUsingItem() || mc.player.isHandsBusy()) return;
         if (Freecam.active() != null) return;
-        if (mc.screen != null && !(mc.screen instanceof InventoryScreen)) return;
-        if (mc.screen instanceof InventoryScreen && !mc.player.containerMenu.getCarried().isEmpty()) return;
+        if (mc.gui.screen() != null && !(mc.gui.screen() instanceof InventoryScreen)) return;
+        if (mc.gui.screen() instanceof InventoryScreen && !mc.player.containerMenu.getCarried().isEmpty()) return;
         if (stockOnlySafe.get()) {
             if (!mc.player.onGround() || mc.player.getDeltaMovement().horizontalDistanceSqr() > 1e-4) return;
             for (Player p : mc.level.players()) {
@@ -775,7 +775,7 @@ public final class AntiDTap extends Module {
         stockIndex = index;
         pressTries = 0;
         SlotGuard.take(this); // the player's number keys and clicks stay off the inventory while it's ours
-        if (mc.screen instanceof InventoryScreen) { // already open (the player's): work in it and leave it open
+        if (mc.gui.screen() instanceof InventoryScreen) { // already open (the player's): work in it and leave it open
             openedByUs = false;
             cursorBack = InputSim.cursorGui(); // their inventory, their cursor: put it back where they had it
             startMove();
@@ -795,7 +795,7 @@ public final class AntiDTap extends Module {
     private void stockTick() {
         why = "stocking";
         if (stockPhase == Stock.MOVING || stockPhase == Stock.PRESS) {
-            if (!(mc.screen instanceof InventoryScreen)) {
+            if (!(mc.gui.screen() instanceof InventoryScreen)) {
                 releaseStock();
                 return;
             }
@@ -806,10 +806,10 @@ public final class AntiDTap extends Module {
         }
         switch (stockPhase) {
             case OPENING -> {
-                if (mc.screen instanceof InventoryScreen) {
+                if (mc.gui.screen() instanceof InventoryScreen) {
                     if (--wait > 0) return;
                     startMove();
-                } else if (mc.screen != null || ++openTicks > 10) { // it never opened, or something else did
+                } else if (mc.gui.screen() != null || ++openTicks > 10) { // it never opened, or something else did
                     releaseStock();
                 }
             }
@@ -824,7 +824,7 @@ public final class AntiDTap extends Module {
             }
             case PRESS -> pressStock();
             case CLOSING -> {
-                if (!(mc.screen instanceof InventoryScreen)) { // closed by the player
+                if (!(mc.gui.screen() instanceof InventoryScreen)) { // closed by the player
                     releaseStock();
                     return;
                 }
@@ -851,7 +851,7 @@ public final class AntiDTap extends Module {
     }
 
     private void pressStock() {
-        var screen = (InventoryScreen) mc.screen;
+        var screen = (InventoryScreen) mc.gui.screen();
         Slot hovered = ((ContainerScreenAccess) screen).erebus$hoveredSlot();
         // the slot has to still be the one picked, and still hold a totem: the server can move items, and pressing
         // on whatever is there now would swap the wrong item into the hotbar
@@ -876,12 +876,12 @@ public final class AntiDTap extends Module {
 
     /** The cursor and the slot keys are done with; a number key the player pressed meanwhile is picked now. */
     private void releaseStock() {
-        if (cursorBack != null && mc.player != null && mc.screen instanceof AbstractContainerScreen<?>) {
+        if (cursorBack != null && mc.player != null && mc.gui.screen() instanceof AbstractContainerScreen<?>) {
             InputSim.moveCursorGui(cursorBack[0], cursorBack[1]);
         }
         CursorLock.release(this);
         int pick = SlotGuard.release(this);
-        if (pick >= 0 && mc.player != null && mc.screen == null) InputSim.selectSlot(pick);
+        if (pick >= 0 && mc.player != null && mc.gui.screen() == null) InputSim.selectSlot(pick);
         InputLock.release(this);
         resetStock();
         stockPauseUntil = ticks + STOCK_COOLDOWN;
@@ -889,7 +889,7 @@ public final class AntiDTap extends Module {
 
     /** Closes an inventory this module opened; the player's own stays open. */
     private void closeInventory() {
-        if (!openedByUs || !(mc.screen instanceof InventoryScreen)) return;
+        if (!openedByUs || !(mc.gui.screen() instanceof InventoryScreen)) return;
         InputSim.closeScreen();
         KeyMapping.setAll(); // a screen lets go of every key: pick up the ones still held
     }
@@ -919,7 +919,7 @@ public final class AntiDTap extends Module {
 
     /** Screen position (GUI coordinates) of the middle of the slot holding inventory index {@code index}, or null. */
     private double[] slotCenter(int index) {
-        if (!(mc.screen instanceof AbstractContainerScreen<?> screen)) return null;
+        if (!(mc.gui.screen() instanceof AbstractContainerScreen<?> screen)) return null;
         var acc = (ContainerScreenAccess) screen;
         for (Slot s : screen.getMenu().slots) {
             if (s.container == mc.player.getInventory() && s.getContainerSlot() == index) {

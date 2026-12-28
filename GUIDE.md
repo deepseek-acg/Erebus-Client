@@ -30,9 +30,9 @@ Sliders and other numbers already start on tested values, so you can leave them 
 
 ## Install it
 
-You need Minecraft **1.21.11**, **Java 21** and **Fabric Loader** 0.20 or newer.
+You need Minecraft **26.4**, **Java 25** and **Fabric Loader** 0.20.1 or newer.
 
-1. Download [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11.
+1. Download [Fabric API](https://modrinth.com/mod/fabric-api) for 26.4 (0.169.4+26.4).
 2. Download `erebus-<version>.jar` from the
    [latest release](https://github.com/deepseek-acg/Erebus-Client/releases/latest).
 3. Put both files in your `mods` folder and start the game with Fabric.
@@ -168,6 +168,20 @@ Silent Aura already aims and clicks, so use it instead of Trigger Bot and Aim As
 | Block Clutch | Places blocks under you when you're knocked off | **Let go of movement**, **Look back**, **Swap back**. Set **Bridge guard** to Always, and **Own falls** to Void to catch your own jumps too |
 | Scaffold | Crouches at the edge for you as you bridge backwards | **Place**, so it places the blocks as well |
 | Anti Void | Pearls you out of the void when nothing else can | **Swap back** |
+
+### Blatant
+
+Blatant modules are open cheats for servers with no anticheat. The Blatant page and panel open with a warning, turning any of them
+on asks you to confirm first, and entering a new server turns them all off again. Turn them on only where the server
+allows it.
+
+| Module | What it does | Turn on |
+| --- | --- | --- |
+| HardLock | Locks your aim onto an opponent and holds it there, even with your mouse untouched | **Range**, **Priority**, **Target mobs**, **Through walls**, **Ignore invisible**, **Ignore bots**, **Ignore creative**, **Ignore teammates**, **Friends** |
+| Flight | Flies freely at your own speeds | **Horizontal speed**, **Vertical speed** |
+| NoFall | Stops fall damage | Works as it is |
+| Speed | Runs at the speed you set | **Speed** |
+| HighJump | Jumps higher | **Height** |
 
 ### Finding bases
 

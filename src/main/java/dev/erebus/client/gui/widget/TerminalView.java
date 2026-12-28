@@ -1,11 +1,12 @@
 package dev.erebus.client.gui.widget;
 
+import com.mojang.blaze3d.platform.InputConstants;
+
 import com.mojang.blaze3d.platform.cursor.CursorTypes;
 import dev.erebus.client.gui.Ui;
 import dev.erebus.client.terminal.Terminal;
 import dev.erebus.client.util.Colors;
 import net.minecraft.client.input.InputQuirks;
-import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -201,7 +202,7 @@ public final class TerminalView extends Widget {
         boolean ctrl = (modifiers & InputQuirks.EDIT_SHORTCUT_KEY_MODIFIER) != 0;
         typedAt = System.currentTimeMillis();
         switch (key) {
-            case GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER -> {
+            case InputConstants.KEY_RETURN, InputConstants.KEY_NUMPADENTER -> {
                 String line = input;
                 setInput("");
                 historyAt = -1;
@@ -209,29 +210,29 @@ public final class TerminalView extends Widget {
                 Terminal.run(line);
                 return true;
             }
-            case GLFW.GLFW_KEY_TAB -> {
+            case InputConstants.KEY_TAB -> {
                 complete();
                 return true;
             }
-            case GLFW.GLFW_KEY_UP -> {
+            case InputConstants.KEY_UP -> {
                 history(-1);
                 return true;
             }
-            case GLFW.GLFW_KEY_DOWN -> {
+            case InputConstants.KEY_DOWN -> {
                 history(1);
                 return true;
             }
-            case GLFW.GLFW_KEY_PAGE_UP -> {
+            case InputConstants.KEY_PAGEUP -> {
                 scrollUp += outputHeight() - LINE_H * 2;
                 clampScroll();
                 return true;
             }
-            case GLFW.GLFW_KEY_PAGE_DOWN -> {
+            case InputConstants.KEY_PAGEDOWN -> {
                 scrollUp -= outputHeight() - LINE_H * 2;
                 clampScroll();
                 return true;
             }
-            case GLFW.GLFW_KEY_BACKSPACE -> {
+            case InputConstants.KEY_BACKSPACE -> {
                 if (cursor > 0) {
                     int from = ctrl ? wordStart(cursor) : cursor - 1;
                     input = input.substring(0, from) + input.substring(cursor);
@@ -239,19 +240,19 @@ public final class TerminalView extends Widget {
                 }
                 return true;
             }
-            case GLFW.GLFW_KEY_DELETE -> {
+            case InputConstants.KEY_DELETE -> {
                 if (cursor < input.length()) input = input.substring(0, cursor) + input.substring(cursor + 1);
                 return true;
             }
-            case GLFW.GLFW_KEY_LEFT -> {
+            case InputConstants.KEY_LEFT -> {
                 cursor = ctrl ? wordStart(cursor) : Math.max(0, cursor - 1);
                 return true;
             }
-            case GLFW.GLFW_KEY_RIGHT -> {
+            case InputConstants.KEY_RIGHT -> {
                 cursor = Math.min(input.length(), cursor + 1);
                 return true;
             }
-            case GLFW.GLFW_KEY_HOME -> {
+            case InputConstants.KEY_HOME -> {
                 if (ctrl) {
                     scrollUp = maxScroll();
                 } else {
@@ -259,7 +260,7 @@ public final class TerminalView extends Widget {
                 }
                 return true;
             }
-            case GLFW.GLFW_KEY_END -> {
+            case InputConstants.KEY_END -> {
                 if (ctrl || input.isEmpty() || cursor == input.length()) scrollUp = 0; // End again: back to the newest lines
                 cursor = input.length();
                 return true;
@@ -269,27 +270,27 @@ public final class TerminalView extends Widget {
         }
         if (ctrl) {
             switch (key) {
-                case GLFW.GLFW_KEY_L -> {
+                case InputConstants.KEY_L -> {
                     Terminal.clear();
                     return true;
                 }
-                case GLFW.GLFW_KEY_U -> {
+                case InputConstants.KEY_U -> {
                     setInput("");
                     return true;
                 }
-                case GLFW.GLFW_KEY_V -> {
+                case InputConstants.KEY_V -> {
                     insert(ui.mc.keyboardHandler.getClipboard());
                     return true;
                 }
-                case GLFW.GLFW_KEY_C -> {
+                case InputConstants.KEY_C -> {
                     if (!input.isEmpty()) ui.mc.keyboardHandler.setClipboard(input);
                     return true;
                 }
-                case GLFW.GLFW_KEY_A -> {
+                case InputConstants.KEY_A -> {
                     cursor = 0;
                     return true;
                 }
-                case GLFW.GLFW_KEY_E -> {
+                case InputConstants.KEY_E -> {
                     cursor = input.length();
                     return true;
                 }

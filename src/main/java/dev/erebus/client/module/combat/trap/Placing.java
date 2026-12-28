@@ -99,7 +99,7 @@ public final class Placing {
         if (kind == Kind.SCOOP) return pos;
         BlockState state = mc.level.getBlockState(pos);
         if (kind == Kind.WATER && state.getBlock() instanceof LiquidBlockContainer c
-                && c.canPlaceLiquid(p, mc.level, pos, state, Fluids.WATER)) return pos;
+                && c.canPlaceLiquid(p, mc.level, pos, state, Fluids.WATER.getSource())) return pos;
         return pos.relative(ray.getDirection());
     }
 

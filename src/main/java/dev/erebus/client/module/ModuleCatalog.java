@@ -74,6 +74,12 @@ public final class ModuleCatalog {
         put("Blink", Icon.GHOST);
 
         fill(null); // the other categories are short enough to read whole
+        // Blatant: the open-cheat section
+        put("HardLock", Icon.LOCK);
+        put("Flight", Icon.FLIGHT);
+        put("NoFall", Icon.NO_FALL);
+        put("Speed", Icon.SPEED);
+        put("HighJump", Icon.HIGH_JUMP);
         put("Auto MLG", Icon.BUCKET);
         put("Block Clutch", Icon.BLOCK_CATCH);
         put("Anti Void", Icon.VOID);

@@ -1,5 +1,7 @@
 package dev.erebus.client.terminal;
 
+import com.mojang.blaze3d.platform.InputConstants;
+
 import dev.erebus.client.Erebus;
 import dev.erebus.client.debug.Debuggable;
 import dev.erebus.client.debug.Trace;
@@ -36,7 +38,6 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
-import org.lwjgl.glfw.GLFW;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -195,7 +196,7 @@ final class Commands {
                             o.ok("Loaded from " + dir.toAbsolutePath());
                         }
                         case "folder", "open" -> {
-                            Util.getPlatform().openPath(dir);
+                            com.mojang.blaze3d.Blaze3D.openPath(dir);
                             o.ok("Opened " + dir.toAbsolutePath());
                         }
                         default -> throw Args.usage("save, load or folder?");
@@ -452,34 +453,34 @@ final class Commands {
     // ===================================================================================================== keys
 
     private static final Map<String, Integer> KEY_ALIASES = Map.ofEntries(
-            Map.entry("rshift", GLFW.GLFW_KEY_RIGHT_SHIFT), Map.entry("lshift", GLFW.GLFW_KEY_LEFT_SHIFT),
-            Map.entry("rctrl", GLFW.GLFW_KEY_RIGHT_CONTROL), Map.entry("lctrl", GLFW.GLFW_KEY_LEFT_CONTROL),
-            Map.entry("rcontrol", GLFW.GLFW_KEY_RIGHT_CONTROL), Map.entry("lcontrol", GLFW.GLFW_KEY_LEFT_CONTROL),
-            Map.entry("ralt", GLFW.GLFW_KEY_RIGHT_ALT), Map.entry("lalt", GLFW.GLFW_KEY_LEFT_ALT),
-            Map.entry("esc", GLFW.GLFW_KEY_ESCAPE), Map.entry("del", GLFW.GLFW_KEY_DELETE),
-            Map.entry("ins", GLFW.GLFW_KEY_INSERT), Map.entry("pgup", GLFW.GLFW_KEY_PAGE_UP),
-            Map.entry("pgdn", GLFW.GLFW_KEY_PAGE_DOWN), Map.entry("caps", GLFW.GLFW_KEY_CAPS_LOCK),
-            Map.entry("return", GLFW.GLFW_KEY_ENTER), Map.entry("backtick", GLFW.GLFW_KEY_GRAVE_ACCENT),
-            Map.entry("grave", GLFW.GLFW_KEY_GRAVE_ACCENT));
+            Map.entry("rshift", InputConstants.KEY_RSHIFT), Map.entry("lshift", InputConstants.KEY_LSHIFT),
+            Map.entry("rctrl", InputConstants.KEY_RCONTROL), Map.entry("lctrl", InputConstants.KEY_LCONTROL),
+            Map.entry("rcontrol", InputConstants.KEY_RCONTROL), Map.entry("lcontrol", InputConstants.KEY_LCONTROL),
+            Map.entry("ralt", InputConstants.KEY_RALT), Map.entry("lalt", InputConstants.KEY_LALT),
+            Map.entry("esc", InputConstants.KEY_ESCAPE), Map.entry("del", InputConstants.KEY_DELETE),
+            Map.entry("ins", InputConstants.KEY_INSERT), Map.entry("pgup", InputConstants.KEY_PAGEUP),
+            Map.entry("pgdn", InputConstants.KEY_PAGEDOWN), Map.entry("caps", InputConstants.KEY_CAPSLOCK),
+            Map.entry("return", InputConstants.KEY_RETURN), Map.entry("backtick", InputConstants.KEY_GRAVE),
+            Map.entry("grave", InputConstants.KEY_GRAVE));
 
-    /** A key's code from its name (as the game shows it, a short form, or the GLFW number); null if it isn't one. */
+    /** A key's code from its name (as the game shows it, a short form, or the key number); null if it isn't one. */
     static Integer keyCode(String name) {
         String n = Parse.compact(name);
         if (n.isEmpty()) return null;
         if (KEY_ALIASES.containsKey(n)) return KEY_ALIASES.get(n);
-        if (n.matches("kp\\d")) return GLFW.GLFW_KEY_KP_0 + (n.charAt(2) - '0');
+        if (n.matches("kp\\d")) return InputConstants.KEY_NUMPAD0 + (n.charAt(2) - '0');
         if (name.strip().length() == 1) { // a letter, digit or symbol: the key that types it on this layout
             char c = Character.toUpperCase(name.strip().charAt(0));
-            if (c >= 'A' && c <= 'Z') return GLFW.GLFW_KEY_A + (c - 'A');
-            if (c >= '0' && c <= '9') return GLFW.GLFW_KEY_0 + (c - '0');
+            if (c >= 'A' && c <= 'Z') return InputConstants.KEY_A + (c - 'A');
+            if (c >= '0' && c <= '9') return InputConstants.KEY_0 + (c - '0');
         }
-        for (int code = GLFW.GLFW_KEY_SPACE; code <= GLFW.GLFW_KEY_LAST; code++) {
+        for (int code = InputConstants.KEY_SPACE; code <= org.lwjgl.sdl.SDLScancode.SDL_SCANCODE_COUNT - 1; code++) {
             String shown = KeybindSetting.keyName(code);
             if (shown != null && Parse.compact(shown).equals(n)) return code;
         }
-        if (n.matches("\\d{2,3}")) { // a raw GLFW key number
+        if (n.matches("\\d{2,3}")) { // a raw key number (SDL scancode)
             int code = Integer.parseInt(n);
-            if (code >= GLFW.GLFW_KEY_SPACE && code <= GLFW.GLFW_KEY_LAST) return code;
+            if (code >= InputConstants.KEY_SPACE && code <= org.lwjgl.sdl.SDLScancode.SDL_SCANCODE_COUNT - 1) return code;
         }
         return null;
     }
@@ -798,7 +799,7 @@ final class Commands {
             o.row("View", (dev.erebus.client.input.HeldView.syncing() ? "your player is turning back onto your view"
                     : "held for " + (holder instanceof Module m ? m.name : "a module") + ": your mouse turns only your view"));
         }
-        o.row("Screen", mc().screen == null ? "none" : mc().screen.getClass().getSimpleName());
+        o.row("Screen", mc().gui.screen() == null ? "none" : mc().gui.screen().getClass().getSimpleName());
         o.dim("The terminal itself is a screen: modules that wait for no screen are waiting now.");
     }
 

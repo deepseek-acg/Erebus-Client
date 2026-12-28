@@ -148,7 +148,7 @@ public final class SpearSwap extends Module {
 
     /** Whether the hands, the screen and the attack are free for a swap right now. */
     private boolean free() {
-        if (mc.screen != null || !mc.mouseHandler.isMouseGrabbed()) return blocked("menu open");
+        if (mc.gui.screen() != null || !mc.mouseHandler.isMouseGrabbed()) return blocked("menu open");
         if (mc.player.isSpectator() || mc.player.isDeadOrDying() || mc.player.isHandsBusy()) return blocked(null);
         if (Freecam.active() != null) return blocked("freecam");
         if (mc.player.hasInfiniteMaterials()) return blocked("creative"); // the number keys there can load a saved hotbar

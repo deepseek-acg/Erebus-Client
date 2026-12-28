@@ -84,7 +84,7 @@ public final class TargetElement extends HudElement {
         int bx = x + pad, by = y + pad;
         // face
         if (t instanceof AbstractClientPlayer cp) {
-            net.minecraft.client.gui.components.PlayerFaceRenderer.draw(ui.g, cp.getSkin(), bx, by, FACE);
+            net.minecraft.client.gui.components.PlayerFaceExtractor.extractRenderState(ui.g, cp.getSkin(), bx, by, FACE);
         } else {
             ui.round(bx, by, FACE, FACE, 3, ui.theme.track());
         }

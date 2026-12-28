@@ -100,7 +100,7 @@ public final class IntelGraphics {
 
     /** Draws a 16×16 item icon at (x, y), or nothing for an empty stack. */
     public static void item(Ui ui, ItemStack s, int x, int y) {
-        if (s != null && !s.isEmpty()) ui.g.renderItem(s, x, y);
+        if (s != null && !s.isEmpty()) ui.g.item(s, x, y);
     }
 
     /** A small panel with a hairline border. */

@@ -186,11 +186,11 @@ public final class LightFinder extends Module {
         instance = this;
         ClientChunkEvents.CHUNK_LOAD.register((level, chunk) -> {
             LightFinder m = instance;
-            if (m != null && m.isEnabled()) m.queue.add(chunk.getPos().toLong());
+            if (m != null && m.isEnabled()) m.queue.add(chunk.getPos().pack());
         });
         ClientChunkEvents.CHUNK_UNLOAD.register((level, chunk) -> {
             LightFinder m = instance;
-            if (m != null) m.chunks.remove(chunk.getPos().toLong());
+            if (m != null) m.chunks.remove(chunk.getPos().pack());
         });
         BlockChanges.listen((pos, before, after) -> {
             LightFinder m = instance;
@@ -282,9 +282,9 @@ public final class LightFinder extends Module {
         if (!structures.get()) return false;
         for (int dx = -7; dx <= 7; dx++) {
             for (int dz = -7; dz <= 7; dz++) {
-                ChunkLight c = chunks.get(ChunkPos.asLong(cx + dx, cz + dz));
+                ChunkLight c = chunks.get(ChunkPos.pack(cx + dx, cz + dz));
                 if (c != null && c.markerRadius >= Math.max(Math.abs(dx), Math.abs(dz))) return true;
-                Integer il = illagers.get(ChunkPos.asLong(cx + dx, cz + dz));
+                Integer il = illagers.get(ChunkPos.pack(cx + dx, cz + dz));
                 if (il != null && il >= Math.max(Math.abs(dx), Math.abs(dz))) return true;
             }
         }
@@ -332,7 +332,7 @@ public final class LightFinder extends Module {
         if (ticks % 20 == 0) {
             illagers.clear();
             for (Entity e : mc.level.entitiesForRendering()) {
-                if (e instanceof AbstractIllager) illagers.merge(ChunkPos.asLong(e.blockPosition()), 4, Math::max); // outposts, mansions
+                if (e instanceof AbstractIllager) illagers.merge(ChunkPos.pack(e.blockPosition()), 4, Math::max); // outposts, mansions
             }
         }
         for (int n = 0, looked = 0; n < 4 && looked < 64 && !queue.isEmpty(); looked++) {
@@ -361,18 +361,18 @@ public final class LightFinder extends Module {
     }
 
     private static int cdist(long k, ChunkPos me) {
-        return Math.max(Math.abs(ChunkPos.getX(k) - me.x), Math.abs(ChunkPos.getZ(k) - me.z));
+        return Math.max(Math.abs(ChunkPos.getX(k) - me.x()), Math.abs(ChunkPos.getZ(k) - me.z()));
     }
 
     private void queueLoaded() {
         int r = mc.options.getEffectiveRenderDistance() + 1;
         ChunkPos c = mc.player.chunkPosition();
-        for (int x = -r; x <= r; x++) for (int z = -r; z <= r; z++) queue.add(ChunkPos.asLong(c.x + x, c.z + z));
+        for (int x = -r; x <= r; x++) for (int z = -r; z <= r; z++) queue.add(ChunkPos.pack(c.x() + x, c.z() + z));
     }
 
     private void scan(int cx, int cz) {
         LevelChunk chunk = mc.level.getChunkSource().getChunk(cx, cz, ChunkStatus.FULL, false);
-        long key = ChunkPos.asLong(cx, cz);
+        long key = ChunkPos.pack(cx, cz);
         if (chunk == null) {
             chunks.remove(key);
             return;
@@ -422,10 +422,10 @@ public final class LightFinder extends Module {
         c.lit = lit.stream().mapToInt(Integer::intValue).toArray();
         chunks.put(key, c);
         // this chunk's sources and markers change what's explained around it
-        for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) dirty.add(ChunkPos.asLong(cx + dx, cz + dz));
+        for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) dirty.add(ChunkPos.pack(cx + dx, cz + dz));
         if (c.markerRadius > 0) {
             int r = c.markerRadius;
-            for (int dx = -r; dx <= r; dx++) for (int dz = -r; dz <= r; dz++) dirty.add(ChunkPos.asLong(cx + dx, cz + dz));
+            for (int dx = -r; dx <= r; dx++) for (int dz = -r; dz <= r; dz++) dirty.add(ChunkPos.pack(cx + dx, cz + dz));
         }
     }
 
@@ -470,7 +470,7 @@ public final class LightFinder extends Module {
         Map<Long, Integer> explain = new HashMap<>();
         for (int dx = -1; dx <= 1; dx++) {
             for (int dz = -1; dz <= 1; dz++) {
-                ChunkLight n = chunks.get(ChunkPos.asLong(cx + dx, cz + dz));
+                ChunkLight n = chunks.get(ChunkPos.pack(cx + dx, cz + dz));
                 if (n == null) continue;
                 for (int[] e : n.natural) explain.merge(BlockPos.asLong(e[0], e[1], e[2]), e[3], Math::max);
                 boolean ex = n == c ? c.excused : inStructure(cx + dx, cz + dz);
@@ -493,7 +493,7 @@ public final class LightFinder extends Module {
         boolean neighbours = true;
         for (int dx = -1; dx <= 1 && neighbours; dx++) {
             for (int dz = -1; dz <= 1; dz++) {
-                if (!chunks.containsKey(ChunkPos.asLong(cx + dx, cz + dz))) {
+                if (!chunks.containsKey(ChunkPos.pack(cx + dx, cz + dz))) {
                     neighbours = false;
                     break;
                 }
@@ -572,7 +572,7 @@ public final class LightFinder extends Module {
                 int cx = ChunkPos.getX(k), cz = ChunkPos.getZ(k);
                 for (int dx = -1; dx <= 1; dx++) {
                     for (int dz = -1; dz <= 1; dz++) {
-                        long n = ChunkPos.asLong(cx + dx, cz + dz);
+                        long n = ChunkPos.pack(cx + dx, cz + dz);
                         ChunkLight c = chunks.get(n);
                         if (c != null && c.flagged && seen.add(n)) stack.push(n);
                     }
@@ -636,7 +636,7 @@ public final class LightFinder extends Module {
 
     private void blockChanged(BlockPos pos, BlockState before, BlockState after) {
         if (mc.player == null || mc.level == null || dim == null) return;
-        long key = ChunkPos.asLong(pos.getX() >> 4, pos.getZ() >> 4);
+        long key = ChunkPos.pack(pos.getX() >> 4, pos.getZ() >> 4);
         queue.add(key); // rescan it soon
         if (after.getLightEmission() <= before.getLightEmission()) return;
         Kind k = classify(after, dim);
@@ -648,7 +648,7 @@ public final class LightFinder extends Module {
         if (fresh.size() > 200) fresh.remove(0);
         if (!freshAlerts.get()) return;
         // one alert per area every 30 seconds (redstone lamps on a clock would flood it otherwise)
-        long area = ChunkPos.asLong(pos.getX() >> 5, pos.getZ() >> 5);
+        long area = ChunkPos.pack(pos.getX() >> 5, pos.getZ() >> 5);
         Long last = freshNotified.get(area);
         long now = System.currentTimeMillis();
         if (last != null && now - last < 30_000) return;
@@ -713,7 +713,7 @@ public final class LightFinder extends Module {
 
     @Override
     public void onRenderOverlay(dev.erebus.client.gui.Ui ui) {
-        if (mc.player == null || mc.options.hideGui) return;
+        if (mc.player == null || mc.gui.hud.isHidden()) return;
         Vec3 me = mc.player.position();
         long now = System.currentTimeMillis();
         for (Fresh f : fresh) {

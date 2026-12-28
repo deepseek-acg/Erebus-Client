@@ -39,7 +39,7 @@ import net.minecraft.network.protocol.game.ServerboundSetBeaconPacket;
 import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
 import net.minecraft.network.protocol.game.ServerboundSetCreativeModeSlotPacket;
 import net.minecraft.network.protocol.game.ServerboundSignUpdatePacket;
-import net.minecraft.network.protocol.game.ServerboundSwingPacket;
+import net.minecraft.network.protocol.game.ServerboundPunchPacket;
 import net.minecraft.network.protocol.game.ServerboundTeleportToEntityPacket;
 import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket;
 import net.minecraft.network.protocol.game.ServerboundUseItemPacket;
@@ -417,7 +417,7 @@ public final class PacketGate {
             // and a swing let through ahead of it reaches the server before the block it swung for; NoCheatPlus counts
             // the swings between blocks and flags BLOCKPLACE_NOSWING (and cancels the block) when one comes without
             boolean heldByAction = !heldByFull && !actionHolds.isEmpty() && (actionPacket(packet)
-                    || packet instanceof ServerboundSwingPacket && !actionQueue.isEmpty());
+                    || packet instanceof ServerboundPunchPacket && !actionQueue.isEmpty());
             boolean delayEligible = delayable(packet);
             long delayNanos = delayEligible && !delays.isEmpty() ? effectiveDelayNanos() : 0;
 
@@ -478,7 +478,7 @@ public final class PacketGate {
                 || packet instanceof ServerboundUseItemPacket
                 || packet instanceof ServerboundUseItemOnPacket
                 || packet instanceof ServerboundInteractPacket
-                || packet instanceof ServerboundSwingPacket
+                || packet instanceof ServerboundPunchPacket
                 || packet instanceof ServerboundPlayerCommandPacket
                 || packet instanceof ServerboundPlayerInputPacket;
     }

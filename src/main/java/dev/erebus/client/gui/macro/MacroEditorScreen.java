@@ -1,5 +1,7 @@
 package dev.erebus.client.gui.macro;
 
+import com.mojang.blaze3d.platform.InputConstants;
+
 import dev.erebus.client.Erebus;
 import dev.erebus.client.gui.UiScreen;
 import dev.erebus.client.gui.widget.Button;
@@ -36,6 +38,7 @@ import java.util.function.Consumer;
 import java.util.function.DoubleConsumer;
 import java.util.function.DoubleSupplier;
 import java.util.function.Supplier;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 /**
  * The full-screen macro sandbox (opened from the dashboard's Client page, like the map). The left column lists the
@@ -91,7 +94,7 @@ public final class MacroEditorScreen extends UiScreen {
     }
 
     @Override
-    public void renderBackground(net.minecraft.client.gui.GuiGraphics g, int mouseX, int mouseY, float delta) {
+    public void extractBackground(GuiGraphicsExtractor g) {
         // the editor paints the whole window itself: no vanilla menu blur or gradient behind it
     }
 
@@ -104,7 +107,7 @@ public final class MacroEditorScreen extends UiScreen {
         Erebus.config().save();
         // the dashboard picks its macro by name and may have just been handed a copy: show that pick at once
         if (parent instanceof dev.erebus.client.gui.dashboard.PageScreen menu) menu.rebuild();
-        minecraft.setScreen(parent);
+        minecraft.gui.setScreen(parent);
     }
 
     // =====================================================================================================
@@ -815,8 +818,8 @@ public final class MacroEditorScreen extends UiScreen {
     private static String vanillaUse(int key) {
         if (key < 0) return null;
         for (net.minecraft.client.KeyMapping km : net.minecraft.client.Minecraft.getInstance().options.keyMappings) {
-            com.mojang.blaze3d.platform.InputConstants.Key k = net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper.getBoundKeyOf(km);
-            if (k != null && k.getType() == com.mojang.blaze3d.platform.InputConstants.Type.KEYSYM && k.getValue() == key) {
+            com.mojang.blaze3d.platform.InputConstants.Key k = net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper.getBoundKeyOf(km);
+            if (k != null && k.getType() == com.mojang.blaze3d.platform.InputConstants.Type.KEYBOARD && k.getValue() == key) {
                 return net.minecraft.network.chat.Component.translatable(km.getName()).getString();
             }
         }

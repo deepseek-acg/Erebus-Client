@@ -95,7 +95,7 @@ public final class AutoTool extends Module {
             return;
         }
         // another module's slot, or a slot key not handled yet: what is selected now says nothing about you
-        if (mc.screen != null || InputLock.heldByOther(this) || InputSim.clickOrSlotQueued()) {
+        if (mc.gui.screen() != null || InputLock.heldByOther(this) || InputSim.clickOrSlotQueued()) {
             wanted = -1;
             return;
         }

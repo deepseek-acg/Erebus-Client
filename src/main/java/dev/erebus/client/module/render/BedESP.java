@@ -120,7 +120,7 @@ public final class BedESP extends Module {
     private void startScan() {
         seen.clear();
         int r = Math.max(1, range.intValue() / 16);
-        int cx = mc.player.chunkPosition().x, cz = mc.player.chunkPosition().z;
+        int cx = mc.player.chunkPosition().x(), cz = mc.player.chunkPosition().z();
         for (int dx = -r; dx <= r; dx++) {
             for (int dz = -r; dz <= r; dz++) {
                 queue.add(((long) (cx + dx) << 32) | ((cz + dz) & 0xFFFFFFFFL));
@@ -213,7 +213,7 @@ public final class BedESP extends Module {
 
     @Override
     public void onRenderOverlay(Ui ui) {
-        if (!labels.get() || mc.player == null || mc.options.hideGui) return;
+        if (!labels.get() || mc.player == null || mc.gui.hud.isHidden()) return;
         double r = range.intValue();
         String mine = ownTeam();
         IntelModel m = BedwarsIntel.model();

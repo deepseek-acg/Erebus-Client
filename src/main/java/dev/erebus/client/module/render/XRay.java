@@ -223,7 +223,7 @@ public final class XRay extends Module {
     /** Rebuilds every chunk mesh (like F3+A) so the change shows. */
     private void reload() {
         try {
-            if (mc.levelRenderer != null) mc.levelRenderer.allChanged();
+            if (mc.levelRenderer != null) mc.levelExtractor.allChanged();
         } catch (Throwable ignored) {
         }
     }
@@ -306,7 +306,7 @@ public final class XRay extends Module {
             long[] q = queue.get(queueIndex++);
             long k = key((int) q[0], (int) q[1], (int) q[2]);
             // a section's exposure reads the blocks over its borders, in the chunks around it
-            long stamp = dev.erebus.client.util.ChunkStamps.around(net.minecraft.world.level.ChunkPos.asLong((int) q[0], (int) q[2]), 1);
+            long stamp = dev.erebus.client.util.ChunkStamps.around(net.minecraft.world.level.ChunkPos.pack((int) q[0], (int) q[2]), 1);
             if (!seen.due(k, stamp)) continue;
             n++;
             Section s = scan((int) q[0], (int) q[1], (int) q[2]);

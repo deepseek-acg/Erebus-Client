@@ -158,10 +158,10 @@ public final class MouseSim {
         // the shape of the turn: the module's own, or the one recorded from the player's hand when that style is on.
         // The module's two speed ends are kept; only ease, bow, overshoot and the correction pace come from it.
         p = CameraStyle.shaped(p);
-        pitch = Mth.clamp(pitch, -90f, 90f);
+        pitch = Math.clamp(pitch, -90f, 90f);
         long now = System.nanoTime();
         lastAimAt = now;
-        MouseSim.speed = Mth.clamp((float) speed, 0.01f, 1f);
+        MouseSim.speed = Math.clamp((float) speed, 0.01f, 1f);
         holdCamera = hold;
         returning = false;
         returnCarries = false;
@@ -232,7 +232,7 @@ public final class MouseSim {
             double dy = Mth.wrapDegrees(yaw - pl.getYRot()) / dist, dp = (pitch - pl.getXRot()) / dist;
             double extra = p.overshootDeg() * (0.6 + 0.8 * ThreadLocalRandom.current().nextDouble());
             targetYaw = (float) (yaw + dy * extra);
-            targetPitch = Mth.clamp((float) (pitch + dp * extra), -90f, 90f);
+            targetPitch = Math.clamp((float) (pitch + dp * extra), -90f, 90f);
         } else {
             targetYaw = yaw;
             targetPitch = pitch;
@@ -302,7 +302,7 @@ public final class MouseSim {
     /** Moves the view the running turn goes to, in degrees. */
     static void moveGoal(double dYaw, double dPitch) {
         targetYaw += (float) dYaw;
-        targetPitch = Mth.clamp((float) (targetPitch + dPitch), -90f, 90f);
+        targetPitch = Math.clamp((float) (targetPitch + dPitch), -90f, 90f);
         finalYaw = targetYaw;
         finalPitch = targetPitch;
     }
@@ -336,7 +336,7 @@ public final class MouseSim {
     public static void handShare(Object owner, double share) {
         if (shareOwner != owner) shareCarry[0] = shareCarry[1] = 0;
         shareOwner = owner;
-        MouseSim.share = Mth.clamp(share, 0, 1);
+        MouseSim.share = Math.clamp(share, 0, 1);
         shareAt = System.nanoTime();
     }
 
@@ -617,7 +617,7 @@ public final class MouseSim {
         if (returning && now < returnAt) return new double[]{0, 0};
         // a screen or a free cursor: these counts would move the cursor, not the camera. A turn nobody has asked for
         // in a while ends here, so it can't swing to an old target once the screen closes.
-        if (mc.screen != null || !mc.mouseHandler.isMouseGrabbed()) {
+        if (mc.gui.screen() != null || !mc.mouseHandler.isMouseGrabbed()) {
             if (abandoned(now - lastAimAt, false, false, returning)) stop();
             return null;
         }

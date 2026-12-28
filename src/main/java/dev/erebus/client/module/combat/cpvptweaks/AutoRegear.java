@@ -35,6 +35,7 @@ import net.minecraft.world.level.block.ShulkerBoxBlock;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.concurrent.ThreadLocalRandom;
+import dev.erebus.client.util.Swings;
 
 /**
  * Auto Regear: when supplies run low in a fight while you stand on fire, looks down, opens your inventory, drops a
@@ -98,13 +99,13 @@ final class AutoRegear extends CPvPSubmodule {
     }
 
     void disable() {
-        if (openedByUs && mc.screen instanceof InventoryScreen) {
+        if (openedByUs && mc.gui.screen() instanceof InventoryScreen) {
             InputSim.closeScreen();
             KeyMapping.setAll();
         }
         CursorLock.release(this);
         int pick = SlotGuard.release(this);
-        if (pick >= 0 && mc.player != null && mc.screen == null) InputSim.selectSlot(pick);
+        if (pick >= 0 && mc.player != null && mc.gui.screen() == null) InputSim.selectSlot(pick);
         InputLock.release(this);
         if (turned && mc.player != null) {
             if (backProfile != null) MouseSim.returnTo(startYaw, startPitch, backProfile, 0, this);
@@ -115,13 +116,13 @@ final class AutoRegear extends CPvPSubmodule {
 
     /** Drops everything without touching the camera; for a new world, a respawn or an error. */
     void reset() {
-        if (openedByUs && mc.screen instanceof InventoryScreen) {
+        if (openedByUs && mc.gui.screen() instanceof InventoryScreen) {
             InputSim.closeScreen();
             KeyMapping.setAll();
         }
         CursorLock.release(this);
         int pick = SlotGuard.release(this);
-        if (pick >= 0 && mc.player != null && mc.screen == null) InputSim.selectSlot(pick);
+        if (pick >= 0 && mc.player != null && mc.gui.screen() == null) InputSim.selectSlot(pick);
         if (turned) stopOurTurn();
         InputLock.release(this);
         clearState();
@@ -213,7 +214,7 @@ final class AutoRegear extends CPvPSubmodule {
             pending = false;
             return;
         }
-        if (mc.screen != null) {
+        if (mc.gui.screen() != null) {
             pending = false;
             return;
         }
@@ -264,7 +265,7 @@ final class AutoRegear extends CPvPSubmodule {
             why = "waiting: " + InputLock.holderName();
             return;
         }
-        if (mc.screen != null || !canAct()) {
+        if (mc.gui.screen() != null || !canAct()) {
             InputLock.release(this);
             return;
         }
@@ -293,7 +294,7 @@ final class AutoRegear extends CPvPSubmodule {
     }
 
     private void turning() {
-        if (mc.screen != null) {
+        if (mc.gui.screen() != null) {
             cancel(true);
             return;
         }
@@ -325,10 +326,10 @@ final class AutoRegear extends CPvPSubmodule {
     }
 
     private void opening() {
-        if (mc.screen instanceof InventoryScreen) {
+        if (mc.gui.screen() instanceof InventoryScreen) {
             if (--wait > 0) return;
             startMove();
-        } else if (mc.screen != null || ++openTicks > 10) { // never opened, or something else opened instead
+        } else if (mc.gui.screen() != null || ++openTicks > 10) { // never opened, or something else opened instead
             cancel(true);
         }
     }
@@ -349,7 +350,7 @@ final class AutoRegear extends CPvPSubmodule {
     }
 
     private void moving() {
-        if (!(mc.screen instanceof InventoryScreen)) {
+        if (!(mc.gui.screen() instanceof InventoryScreen)) {
             finishAfterClose(false); // closed by the player
             return;
         }
@@ -367,7 +368,7 @@ final class AutoRegear extends CPvPSubmodule {
     }
 
     private void press() {
-        if (!(mc.screen instanceof AbstractContainerScreen<?> screen)) {
+        if (!(mc.gui.screen() instanceof AbstractContainerScreen<?> screen)) {
             finishAfterClose(false);
             return;
         }
@@ -398,7 +399,7 @@ final class AutoRegear extends CPvPSubmodule {
     }
 
     private void closing() {
-        if (!(mc.screen instanceof InventoryScreen)) { // closed by the player
+        if (!(mc.gui.screen() instanceof InventoryScreen)) { // closed by the player
             finishAfterClose(true);
             return;
         }
@@ -408,14 +409,14 @@ final class AutoRegear extends CPvPSubmodule {
 
     /** Closes the inventory if this module opened it, releases every lock and gives the view back. */
     private void finishAfterClose(boolean dropped) {
-        if (openedByUs && mc.screen instanceof InventoryScreen) {
+        if (openedByUs && mc.gui.screen() instanceof InventoryScreen) {
             InputSim.closeScreen();
             KeyMapping.setAll(); // pick up the keys you're still holding
         }
         openedByUs = false;
         CursorLock.release(this);
         int pick = SlotGuard.release(this);
-        if (pick >= 0 && mc.player != null && mc.screen == null) InputSim.selectSlot(pick);
+        if (pick >= 0 && mc.player != null && mc.gui.screen() == null) InputSim.selectSlot(pick);
         InputLock.release(this);
         if (turned && mc.player != null && backProfile != null) {
             MouseSim.returnTo(startYaw, startPitch, backProfile, 0, this);
@@ -432,14 +433,14 @@ final class AutoRegear extends CPvPSubmodule {
 
     /** Stops before dropping: closes an inventory we opened and gives the camera back. */
     private void cancel(boolean giveView) {
-        if (openedByUs && mc.screen instanceof InventoryScreen) {
+        if (openedByUs && mc.gui.screen() instanceof InventoryScreen) {
             InputSim.closeScreen();
             KeyMapping.setAll();
         }
         openedByUs = false;
         CursorLock.release(this);
         int pick = SlotGuard.release(this);
-        if (pick >= 0 && mc.player != null && mc.screen == null) InputSim.selectSlot(pick);
+        if (pick >= 0 && mc.player != null && mc.gui.screen() == null) InputSim.selectSlot(pick);
         InputLock.release(this);
         if (turned && mc.player != null) {
             if (giveView && backProfile != null) MouseSim.returnTo(startYaw, startPitch, backProfile, 0, this);
@@ -509,7 +510,7 @@ final class AutoRegear extends CPvPSubmodule {
             if (distance > PotMath.AIM_RANGE) continue;
             Vec3 toMe = mc.player.getEyePosition().subtract(p.getEyePosition());
             double facing = toMe.lengthSqr() < 1e-9 ? 1 : p.getViewVector(1f).dot(toMe.normalize());
-            if (p.swinging && PotMath.swingingAtYou(distance, p.swingTime, facing)) return true;
+            if (PotMath.swingingAtYou(distance, Swings.ticks(p), facing)) return true;
             if (p.isUsingItem() && aimed(p.getUseItem()) && PotMath.drawingAtYou(distance, facing)) return true;
             boolean crystal = p.getMainHandItem().is(Items.END_CRYSTAL) || p.getOffhandItem().is(Items.END_CRYSTAL);
             if (crystal && PotMath.crystalAtYou(distance, facing)) return true;
@@ -539,7 +540,7 @@ final class AutoRegear extends CPvPSubmodule {
             if (!refills(s)) continue;
             ItemContainerContents c = s.get(DataComponents.CONTAINER);
             int count = 0;
-            if (c != null) for (ItemStack ignored : c.nonEmptyItems()) count++;
+            if (c != null) count = (int) c.nonEmptyItemCopyStream().count();
             contents[i] = Math.max(1, count);
             named[i] = isRegearName(s);
         }
@@ -550,7 +551,7 @@ final class AutoRegear extends CPvPSubmodule {
     private boolean refills(ItemStack s) {
         if (!isRegearShulker(s)) return false;
         boolean hasTotems = false, hasHealing = false;
-        for (ItemStack in : s.getOrDefault(DataComponents.CONTAINER, ItemContainerContents.EMPTY).nonEmptyItems()) {
+        for (ItemStack in : s.getOrDefault(DataComponents.CONTAINER, ItemContainerContents.EMPTY).nonEmptyItemCopyStream().toList()) {
             hasTotems |= in.is(Items.TOTEM_OF_UNDYING);
             hasHealing |= heals(in);
         }
@@ -566,14 +567,14 @@ final class AutoRegear extends CPvPSubmodule {
             return false;
         }
         ItemContainerContents c = s.get(DataComponents.CONTAINER);
-        if (c == null || c.nonEmptyStream().findAny().isEmpty()) return false;
+        if (c == null || c.nonEmptyItemCopyStream().findAny().isEmpty()) return false;
         boolean named = isRegearName(s);
         if (namedOnly.get()) return named;
         return CPvPMath.regearShulker(named, hasGearContents(c));
     }
 
     private static boolean hasGearContents(ItemContainerContents c) {
-        for (ItemStack s : c.nonEmptyItems()) {
+        for (ItemStack s : c.nonEmptyItemCopyStream().toList()) {
             if (s.isEmpty()) continue;
             if (s.is(Items.TOTEM_OF_UNDYING) || s.is(Items.ENDER_PEARL) || s.is(Items.ENDER_EYE)
                     || s.is(Items.OBSIDIAN) || s.is(Items.END_CRYSTAL) || s.is(Items.RESPAWN_ANCHOR)

@@ -193,7 +193,7 @@ public final class AntiWeb extends Module {
         if (holdOff > 0) holdOff--;
         ticks++;
         boolean hands = phase != Phase.IDLE && phase != Phase.WAIT;
-        if (hands && (mc.screen != null || Freecam.active() != null || InputLock.lost(this))) {
+        if (hands && (mc.gui.screen() != null || Freecam.active() != null || InputLock.lost(this))) {
             release(false);
             // the water is still there to pick up, a turn that never clicked is started afresh
             enter(source != null ? Phase.WAIT : Phase.IDLE);
@@ -229,7 +229,7 @@ public final class AntiWeb extends Module {
             stuckSince = now;
             waitMs = delay.low() + (delay.high() - delay.low()) * ThreadLocalRandom.current().nextDouble();
         }
-        if (mc.screen != null || Freecam.active() != null || p.isPassenger()
+        if (mc.gui.screen() != null || Freecam.active() != null || p.isPassenger()
                 || !mc.gameMode.getPlayerMode().isSurvival() || now - stuckSince < waitMs) {
             return;
         }
@@ -398,7 +398,7 @@ public final class AntiWeb extends Module {
     private double turnBack(Cell c) {
         LocalPlayer p = mc.player;
         Vec3 eye = p.getEyePosition();
-        if (cell(BlockPos.containing(eye)).equals(c) && eye.y - c.y() < Fluids.WATER.getSource(false).getOwnHeight()) {
+        if (cell(BlockPos.containing(eye)).equals(c) && eye.y - c.y() < Fluids.WATER.getSource().getOwnHeight()) {
             return 0;
         }
         float[] to = towards(eye, new BlockPos(c.x(), c.y(), c.z()), p.getYRot());
@@ -419,7 +419,7 @@ public final class AntiWeb extends Module {
     private static boolean steady(Pour one) {
         for (int i = -1; i <= 1; i += 2) {
             if (!one.cell().equals(pouredInto(one.yaw() + i * SLACK_DEG, one.pitch()))) return false;
-            float pitch = Mth.clamp(one.pitch() + i * SLACK_DEG, -90, 90);
+            float pitch = Math.clamp(one.pitch() + i * SLACK_DEG, -90, 90);
             if (!one.cell().equals(pouredInto(one.yaw(), pitch))) return false;
         }
         return true;
@@ -457,7 +457,7 @@ public final class AntiWeb extends Module {
     private static boolean open(int x, int y, int z) {
         BlockPos pos = new BlockPos(x, y, z);
         BlockState s = mc.level.getBlockState(pos);
-        return !s.blocksMotion() && s.getCollisionShape(mc.level, pos).isEmpty()
+        return !s.isSolid() && s.getCollisionShape(mc.level, pos).isEmpty()
                 && !(s.getBlock() instanceof LiquidBlockContainer) && !(s.getBlock() instanceof DoorBlock)
                 && !s.is(BlockTags.SIGNS) && !s.is(Blocks.LADDER) && !s.is(Blocks.SUGAR_CANE)
                 && !s.is(Blocks.NETHER_PORTAL) && !s.is(Blocks.END_PORTAL) && !s.is(Blocks.END_GATEWAY);
@@ -483,7 +483,7 @@ public final class AntiWeb extends Module {
             done();
             return;
         }
-        if (mc.screen != null || Freecam.active() != null || p.isUsingItem() || !claim()) return;
+        if (mc.gui.screen() != null || Freecam.active() != null || p.isUsingItem() || !claim()) return;
         start(p, slotOf(p, Items.BUCKET));
         clickedAt = -SWAP_BACK_TICKS;
         enter(Phase.PICK_UP);
@@ -695,14 +695,14 @@ public final class AntiWeb extends Module {
         if (clicksHeld) {
             clicksHeld = false;
             for (KeyMapping k : new KeyMapping[]{mc.options.keyUse, mc.options.keyAttack}) {
-                k.setDown(mc.screen == null && InputSim.heldPhysically(k));
+                k.setDown(mc.gui.screen() == null && InputSim.heldPhysically(k));
             }
         }
         boolean ours = !InputLock.lost(this);
         if (ours && mc.player != null) {
             if (slotOurs && originalSlot >= 0 && InputSim.selectedSlot() == slot) InputSim.returnSlot(originalSlot);
             if (MouseSim.active() && !MouseSim.returning()) {
-                if (smoothly && mc.screen == null) MouseSim.returnWithHand(startYaw, startPitch, profile(), this);
+                if (smoothly && mc.gui.screen() == null) MouseSim.returnWithHand(startYaw, startPitch, profile(), this);
                 else MouseSim.stop();
             }
         }

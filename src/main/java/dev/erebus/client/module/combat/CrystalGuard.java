@@ -495,7 +495,7 @@ public final class CrystalGuard extends Module {
 
     /** Whether the hands are ours to use now (taking them when a blast could kill and Take over allows). */
     private boolean canAct(float hp) {
-        if (mc.screen != null || mc.player.isDeadOrDying() || dev.erebus.client.module.render.Freecam.active() != null) return false;
+        if (mc.gui.screen() != null || mc.player.isDeadOrDying() || dev.erebus.client.module.render.Freecam.active() != null) return false;
         if (!holding) {
             if (InputLock.heldByOther(this)) {
                 Object holder = InputLock.holder();
@@ -1139,7 +1139,7 @@ public final class CrystalGuard extends Module {
 
     @Override
     public void onRenderOverlay(dev.erebus.client.gui.Ui ui) {
-        if (!showDanger.get() || !visuals() || threats.isEmpty() || mc.options.hideGui || mc.player == null) return;
+        if (!showDanger.get() || !visuals() || threats.isEmpty() || mc.gui.hud.isHidden() || mc.player == null) return;
         Threat t = threats.get(0);
         float hp = mc.player.getHealth() + mc.player.getAbsorptionAmount();
         String state = shielding ? "Shield up" : (!wall.isEmpty() || pending != null) ? "Walling" : t.damage() >= hp ? "Lethal" : "Danger";

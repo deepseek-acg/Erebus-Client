@@ -69,6 +69,9 @@ import java.util.regex.Pattern;
 public final class Macros {
     private static final Minecraft mc = Minecraft.getInstance();
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+    /** The file version written by this build: 3 since keys are SDL scancodes (1.21.11 and before wrote 2). */
+    private static final int VERSION = 3;
+    private static final int SDL_KEY_VERSION = 3;
     private static final Gson COMPACT = new Gson();
 
     private static final List<Macro> MACROS = new ArrayList<>();
@@ -452,12 +455,12 @@ public final class Macros {
         if (joined) EVENTS.add(new Event(Macro.Trigger.JOIN, null));
         pollEvents();
         dispatchEvents();
-        if (pending != null && mc.screen == null) {
+        if (pending != null && mc.gui.screen() == null) {
             Macro m = pending;
             pending = null;
             start(m);
         }
-        if (RUNNING.isEmpty() || mc.screen != null || mc.player.isDeadOrDying()) return;
+        if (RUNNING.isEmpty() || mc.gui.screen() != null || mc.player.isDeadOrDying()) return;
         for (Run r : new ArrayList<>(RUNNING)) {
             if (!RUNNING.contains(r)) continue;
             try {
@@ -697,7 +700,7 @@ public final class Macros {
         end(r);
         Macro m = r.macro;
         if (m.repeat && m.enabled && (m.trigger == null || m.trigger == Macro.Trigger.KEY) && m.key >= 0
-                && InputConstants.isKeyDown(mc.getWindow(), m.key)) {
+                && InputConstants.isKeyDown(m.key)) {
             // again from the top, the next tick (never twice on one tick, so a step list without a wait is bounded too)
             RUNNING.add(new Run(m));
         }
@@ -818,7 +821,7 @@ public final class Macros {
     /** macros.json: every macro, its key, its flags and its steps. */
     public static JsonObject save() {
         JsonObject o = new JsonObject();
-        o.addProperty("version", 2);
+        o.addProperty("version", VERSION);
         JsonArray arr = new JsonArray();
         for (Macro m : MACROS) arr.add(GSON.toJsonTree(m));
         o.add("macros", arr);
@@ -832,13 +835,21 @@ public final class Macros {
         RUNNING.clear();
         pending = null;
         if (o == null || !o.has("macros") || !o.get("macros").isJsonArray()) return;
+        int version = jsonVersion(o);
         for (JsonElement e : o.getAsJsonArray("macros")) {
             if (MACROS.size() >= Macro.COUNT_MAX) break;
             Macro m = parse(e);
             if (m == null) continue;
+            if (version < SDL_KEY_VERSION) m.key = KeybindSetting.fromGlfw(m.key);
             m.name = uniqueName(m.name, "", null); // a hand-edited file can't give two macros one name
             MACROS.add(m);
         }
+    }
+
+    /** The version written in a macros file or export, or 0 for one from before any was written. */
+    private static int jsonVersion(JsonObject o) {
+        return o.has("version") && o.get("version").isJsonPrimitive() && o.get("version").getAsJsonPrimitive().isNumber()
+                ? o.get("version").getAsInt() : 0;
     }
 
     /** One macro from JSON, cleaned up, or null when it isn't one. */
@@ -861,7 +872,7 @@ public final class Macros {
     public static String exportText(Macro m) {
         JsonObject o = new JsonObject();
         o.addProperty("erebus", "macro");
-        o.addProperty("version", 2);
+        o.addProperty("version", VERSION);
         o.add("macro", COMPACT.toJsonTree(m));
         return COMPACT.toJson(o);
     }
@@ -870,7 +881,7 @@ public final class Macros {
     public static String exportAllText() {
         JsonObject o = new JsonObject();
         o.addProperty("erebus", "macros");
-        o.addProperty("version", 2);
+        o.addProperty("version", VERSION);
         JsonArray arr = new JsonArray();
         for (Macro m : MACROS) arr.add(COMPACT.toJsonTree(m));
         o.add("macros", arr);
@@ -905,6 +916,7 @@ public final class Macros {
             root.getAsJsonArray().forEach(found::add);
         }
         if (found.isEmpty()) return new ImportResult(added, "that is not a macro export");
+        int version = root.isJsonObject() ? jsonVersion(root.getAsJsonObject()) : 0;
         int skipped = 0;
         for (JsonElement e : found) {
             if (MACROS.size() >= Macro.COUNT_MAX) {
@@ -916,6 +928,7 @@ public final class Macros {
                 skipped++;
                 continue;
             }
+            if (version < SDL_KEY_VERSION) m.key = KeybindSetting.fromGlfw(m.key);
             m.name = uniqueName(m.name, "", null);
             m.enabled = false;
             MACROS.add(m);
@@ -940,7 +953,7 @@ public final class Macros {
         Path p = dir.resolve(safe + ".json");
         JsonObject o = new JsonObject();
         o.addProperty("erebus", "macro");
-        o.addProperty("version", 2);
+        o.addProperty("version", VERSION);
         o.add("macro", GSON.toJsonTree(m));
         Files.writeString(p, GSON.toJson(o), StandardCharsets.UTF_8);
         return p.getFileName().toString();

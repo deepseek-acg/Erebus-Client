@@ -886,6 +886,41 @@ def icon_shield_nuke(p):
         stroke(p, C + dx, 720, C + dx * 0.8, 600, 70)
 
 
+# ---- modules: blatant
+
+def icon_lock(p):
+    # a padlock: shackle, body, keyhole
+    arc(p, C, 430, 170, 78, 0, 180)
+    rounded(p, 130, 40, 500, 400, 74)
+    ellipse(p, C, 300, 58, 58, clockwise=False)
+    hole(p, [(C - 28, 300), (C - 40, 130), (C + 40, 130), (C + 28, 300)])
+
+
+def icon_flight(p):
+    # taking off: an arrow up over a runway line
+    polygon(p, [(C, 700), (C + 220, 390), (C + 80, 390), (C + 80, 210), (C - 80, 210), (C - 80, 390), (C - 220, 390)])
+    rect(p, 80, 20, 600, 90)
+
+
+def icon_no_fall(p):
+    # a downward arrow crossed out
+    rect(p, C - 78, 300, 156, 390)
+    polygon(p, [(C, 20), (C - 235, 320), (C + 235, 320)])
+    stroke(p, 100, 30, 660, 650, 92)
+
+
+def icon_speed(p):
+    # two chevrons right, like fast-forward
+    polyline(p, [(80, 600), (330, 330), (80, 60)], W)
+    polyline(p, [(370, 600), (620, 330), (370, 60)], W)
+
+
+def icon_high_jump(p):
+    # two stacked chevrons up
+    polyline(p, [(90, 20), (380, 300), (670, 20)], W)
+    polyline(p, [(90, 350), (380, 630), (670, 350)], W)
+
+
 def icon_gear(p):
     # a thin-walled cog: eight teeth around a large hole
     pts = []
@@ -998,7 +1033,12 @@ ICONS = [
     (0xE061, "lava", icon_lava),
     (0xE062, "fire_out", icon_fire_out),
     (0xE063, "shield_nuke", icon_shield_nuke),
-    (0xE064, "gear", icon_gear),
+    (0xE064, "lock", icon_lock),
+    (0xE065, "flight", icon_flight),
+    (0xE066, "no_fall", icon_no_fall),
+    (0xE067, "speed", icon_speed),
+    (0xE068, "high_jump", icon_high_jump),
+    (0xE069, "gear", icon_gear),
 ]
 
 

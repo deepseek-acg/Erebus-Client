@@ -68,6 +68,7 @@ import net.minecraft.world.phys.Vec3;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
+import dev.erebus.client.util.Swings;
 
 /**
  * Throws splash potions at your feet for you: Instant Health when your health drops to a threshold, and the buffs you
@@ -390,7 +391,7 @@ public final class AutoPot extends Module {
             return;
         }
         hands.poll();
-        if (lentSlot >= 0 && !openedByUs && mc.screen instanceof AbstractContainerScreen<?>) lentTouched = true;
+        if (lentSlot >= 0 && !openedByUs && mc.gui.screen() instanceof AbstractContainerScreen<?>) lentTouched = true;
         if (mc.player.isDeadOrDying()) {
             if (phase != Phase.IDLE) finish(false);
             pending = false;
@@ -402,7 +403,7 @@ public final class AutoPot extends Module {
             abandon();
             return;
         }
-        if (phase != Phase.IDLE && mc.screen == null && hands.picked()) {
+        if (phase != Phase.IDLE && mc.gui.screen() == null && hands.picked()) {
             // the player reached for something else (a pearl, their sword): their pick stands, and it isn't undone by
             // the swap back or by the next potion. Their key is only handled later this tick, so the slot held now
             // still looks like ours
@@ -484,7 +485,7 @@ public final class AutoPot extends Module {
             return;
         }
         long now = System.currentTimeMillis();
-        if (mc.screen != null) return;
+        if (mc.gui.screen() != null) return;
         if (lentSlot >= 0 && giveBackItem(now)) return;
         if (now < cooldownUntil || now < recheckAt) return;
         boolean healNeed = healNeeded();
@@ -696,7 +697,7 @@ public final class AutoPot extends Module {
             if (distance > PotMath.AIM_RANGE) continue;
             Vec3 toMe = mc.player.getEyePosition().subtract(p.getEyePosition());
             double facing = toMe.lengthSqr() < 1e-9 ? 1 : p.getViewVector(1f).dot(toMe.normalize());
-            if (p.swinging && PotMath.swingingAtYou(distance, p.swingTime, facing)) return true;
+            if (PotMath.swingingAtYou(distance, Swings.ticks(p), facing)) return true;
             if (p.isUsingItem() && aimed(p.getUseItem()) && PotMath.drawingAtYou(distance, facing)) return true;
             boolean crystal = !LegacyMode.active()
                     && (p.getMainHandItem().is(Items.END_CRYSTAL) || p.getOffhandItem().is(Items.END_CRYSTAL));
@@ -893,7 +894,7 @@ public final class AutoPot extends Module {
     }
 
     private void opening() {
-        if (mc.screen instanceof InventoryScreen) {
+        if (mc.gui.screen() instanceof InventoryScreen) {
             if (--wait > 0) return;
             move = moves.remove(0);
             startMove();
@@ -919,7 +920,7 @@ public final class AutoPot extends Module {
     }
 
     private void moving() {
-        if (!(mc.screen instanceof AbstractContainerScreen<?>) || !carriedEmpty()) {
+        if (!(mc.gui.screen() instanceof AbstractContainerScreen<?>) || !carriedEmpty()) {
             phase = Phase.CLOSING;
             wait = 1;
             return;
@@ -933,7 +934,7 @@ public final class AutoPot extends Module {
     }
 
     private void press() {
-        if (!(mc.screen instanceof AbstractContainerScreen<?> screen) || !carriedEmpty()) {
+        if (!(mc.gui.screen() instanceof AbstractContainerScreen<?> screen) || !carriedEmpty()) {
             phase = Phase.CLOSING;
             wait = 1;
             return;
@@ -983,7 +984,7 @@ public final class AutoPot extends Module {
 
     private void nextMove() {
         if (--wait > 0) return;
-        if (!moves.isEmpty() && mc.screen instanceof InventoryScreen) {
+        if (!moves.isEmpty() && mc.gui.screen() instanceof InventoryScreen) {
             move = moves.remove(0);
             startMove();
             return;
@@ -993,8 +994,8 @@ public final class AutoPot extends Module {
     }
 
     private void closing() {
-        if (--wait > 0 && mc.screen instanceof InventoryScreen) return;
-        if (openedByUs && mc.screen instanceof InventoryScreen) {
+        if (--wait > 0 && mc.gui.screen() instanceof InventoryScreen) return;
+        if (openedByUs && mc.gui.screen() instanceof InventoryScreen) {
             InputSim.closeScreen();
             KeyMapping.setAll(); // pick up the keys you're still holding (a screen lets go of them all)
         }
@@ -1018,7 +1019,7 @@ public final class AutoPot extends Module {
     }
 
     private void switchSlot() {
-        if (mc.screen != null) { // a key can't go in now, and a click would fire when it closes
+        if (mc.gui.screen() != null) { // a key can't go in now, and a click would fire when it closes
             finish(true);
             return;
         }
@@ -1066,7 +1067,7 @@ public final class AutoPot extends Module {
     }
 
     private void aim() {
-        if (mc.screen != null) {
+        if (mc.gui.screen() != null) {
             finish(true);
             return;
         }
@@ -1164,7 +1165,7 @@ public final class AutoPot extends Module {
             InputSim.sneak(InputSim.sneakHeldPhysically());
             sneaking = false;
         }
-        if (openedByUs && mc.screen instanceof InventoryScreen) {
+        if (openedByUs && mc.gui.screen() instanceof InventoryScreen) {
             InputSim.closeScreen();
             KeyMapping.setAll();
         }
@@ -1176,7 +1177,7 @@ public final class AutoPot extends Module {
             // own later pick; a number key the player pressed in the inventory is theirs, so it goes in even with Swap
             // back off, as the inventory guard promises
             if ((swapBack.get() || pickOwed) && originalSlot >= 0 && ourSlot >= 0 && InputSim.selectedSlot() == ourSlot
-                    && InputSim.selectedSlot() != originalSlot && mc.screen == null) {
+                    && InputSim.selectedSlot() != originalSlot && mc.gui.screen() == null) {
                 InputSim.selectSlot(originalSlot);
             }
             if (turned) {
@@ -1245,7 +1246,7 @@ public final class AutoPot extends Module {
             return new float[]{startYaw, startPitch};
         }
         float[] at = anglesTo(backTo);
-        return new float[]{startYaw + Mth.wrapDegrees(at[0] - backToYaw), Mth.clamp(startPitch + at[1] - backToPitch, -90f, 90f)};
+        return new float[]{startYaw + Mth.wrapDegrees(at[0] - backToYaw), Math.clamp(startPitch + at[1] - backToPitch, -90f, 90f)};
     }
 
     /** While our look back runs, it keeps following them; it ends the way any look back does, or with your own mouse. */
@@ -1416,7 +1417,7 @@ public final class AutoPot extends Module {
 
     /** Screen position (GUI coordinates) of the middle of the slot holding inventory index {@code index}, or null. */
     private double[] slotCenter(int index) {
-        if (!(mc.screen instanceof AbstractContainerScreen<?> screen)) return null;
+        if (!(mc.gui.screen() instanceof AbstractContainerScreen<?> screen)) return null;
         var acc = (ContainerScreenAccess) screen;
         for (Slot s : screen.getMenu().slots) {
             if (s.container == mc.player.getInventory() && s.getContainerSlot() == index) {

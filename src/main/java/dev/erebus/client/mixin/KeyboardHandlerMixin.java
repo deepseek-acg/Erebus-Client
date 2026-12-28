@@ -1,10 +1,11 @@
 package dev.erebus.client.mixin;
 
+import com.mojang.blaze3d.platform.InputConstants;
+
 import dev.erebus.client.Erebus;
 import net.minecraft.client.KeyboardHandler;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.input.KeyEvent;
-import org.lwjgl.glfw.GLFW;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -24,7 +25,7 @@ public abstract class KeyboardHandlerMixin {
     @Inject(method = "keyPress", at = @At("HEAD"))
     private void erebus$onKeyPress(long window, int action, KeyEvent event, CallbackInfo ci) {
         Minecraft mc = Minecraft.getInstance();
-        if (action == GLFW.GLFW_PRESS && mc.screen == null && window == mc.getWindow().handle()) {
+        if (action == InputConstants.PRESS && mc.gui.screen() == null && window == mc.getWindow().handle()) {
             var options = mc.options;
             boolean debugDown = options != null
                     && (options.keyDebugModifier.isDown() || options.keyDebugOverlay.isDown());

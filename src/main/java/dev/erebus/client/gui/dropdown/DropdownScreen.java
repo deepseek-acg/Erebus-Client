@@ -1,5 +1,7 @@
 package dev.erebus.client.gui.dropdown;
 
+import com.mojang.blaze3d.platform.InputConstants;
+
 import com.mojang.blaze3d.platform.cursor.CursorTypes;
 import dev.erebus.client.Erebus;
 import dev.erebus.client.LegacyMode;
@@ -42,11 +44,10 @@ import dev.erebus.client.theme.ThemePreset;
 import dev.erebus.client.util.Anim;
 import dev.erebus.client.util.Colors;
 import net.minecraft.SharedConstants;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.input.InputQuirks;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.chat.Component;
-import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -287,6 +288,12 @@ public final class DropdownScreen extends PageScreen {
         if (mods.isEmpty()) note(panel, DragPanel.HEAD, none);
         boolean grouped = !id.equals(FAVORITES) && mods.stream().map(Module::listGroup).distinct().count() > 1;
         int y = DragPanel.HEAD;
+        // the Blatant panel opens with the warning in words, as the window menu's Blatant page does
+        if (Category.BLATANT.name().toLowerCase(Locale.ROOT).equals(id)) {
+            TextBlock warn = panel.body.add(new TextBlock(9, y + 2, DragPanel.WIDTH - 18,
+                    dev.erebus.client.BlatantMode.panelNote(), TextBlock.Tone.DIM));
+            y = warn.bottom() + 6;
+        }
         ModuleGroup under = null;
         for (Module m : mods) {
             String group = grouped ? id + ":" + m.listGroup().name() : null;
@@ -643,25 +650,27 @@ public final class DropdownScreen extends PageScreen {
 
     /** Nothing between the panels and the game. */
     @Override
-    public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float delta) {
-        if (minecraft.level == null) super.renderBackground(g, mouseX, mouseY, delta);
+    public void extractBackground(GuiGraphicsExtractor g) {
+        if (minecraft.level == null) super.extractBackground(g);
     }
 
     @Override
-    public void render(GuiGraphics g, int mouseX, int mouseY, float delta) {
+    public void extractRenderState(GuiGraphicsExtractor g) {
+        int mouseX = g.mouseX(), mouseY = g.mouseY();
+        float delta = g.partialTicks();
         fade.update(ui.dt);
-        super.render(g, mouseX, mouseY, delta);
+        super.extractRenderState(g);
     }
 
     /** Escape in the search box leaves the search, not only the box, and Escape on a page goes back to the panels. */
     @Override
     public boolean keyPressed(KeyEvent event) {
-        if (page != null && !searching && event.key() == GLFW.GLFW_KEY_ESCAPE && ui.popover() == null
+        if (page != null && !searching && event.key() == InputConstants.KEY_ESCAPE && ui.popover() == null
                 && (ui.focused() == null || ui.focused() instanceof TerminalView)) {
             page(null);
             return true;
         }
-        if (searching && event.key() == GLFW.GLFW_KEY_ESCAPE && ui.popover() == null
+        if (searching && event.key() == InputConstants.KEY_ESCAPE && ui.popover() == null
                 && (ui.focused() == null || ui.focused() == searchField)) {
             search(false);
             return true;
@@ -671,7 +680,7 @@ public final class DropdownScreen extends PageScreen {
 
     @Override
     protected boolean onKey(int key, int modifiers) {
-        if (key == GLFW.GLFW_KEY_F && (modifiers & InputQuirks.EDIT_SHORTCUT_KEY_MODIFIER) != 0) {
+        if (key == InputConstants.KEY_F && (modifiers & InputQuirks.EDIT_SHORTCUT_KEY_MODIFIER) != 0) {
             if (searching) ui.focus(searchField);
             else search(true);
             return true;

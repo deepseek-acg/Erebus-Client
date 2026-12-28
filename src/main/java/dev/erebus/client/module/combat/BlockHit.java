@@ -27,6 +27,7 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.concurrent.ThreadLocalRandom;
+import dev.erebus.client.util.Swings;
 
 /**
  * Blocks around your attacks. On a 1.8 server a sword blocks through the hit; on 1.21 a shield cannot stay up while the
@@ -158,7 +159,7 @@ public final class BlockHit extends Module {
     /** Called when the player physically presses attack in game. */
     public static void manualAttackPressed() {
         BlockHit m = instance;
-        if (m == null || !m.isEnabled() || mc.player == null || mc.level == null || mc.screen != null) return;
+        if (m == null || !m.isEnabled() || mc.player == null || mc.level == null || mc.gui.screen() != null) return;
         if (!LegacyMode.active() && m.blocking) {
             // The shield is up from an earlier block. The game would drop this click; lower the shield and take the
             // click off the key, then give it back next tick with the shield down.
@@ -197,7 +198,7 @@ public final class BlockHit extends Module {
     /** Called just before a module queues an attack click. */
     public static void beforeAttackClick() {
         BlockHit m = instance;
-        if (m == null || !m.isEnabled() || mc.player == null || mc.level == null || mc.screen != null) return;
+        if (m == null || !m.isEnabled() || mc.player == null || mc.level == null || mc.gui.screen() != null) return;
         if (m.mode.is("Auto")) {
             // 1.8: Auto's own pulse does the blocking while attack is held. 1.21: follow a module click with the shield.
             if (!LegacyMode.active() && !m.blocking && m.autoTarget() != null) {
@@ -246,7 +247,7 @@ public final class BlockHit extends Module {
         if (blocking && source == Source.AUTO && !mode.is("Auto")) releaseBlock(false);
         if (blocking && source == Source.PREDICT && !mode.is("Predict")) releaseBlock(false);
         if (blocking && (source == Source.MANUAL || source == Source.LAG)) {
-            if (mc.screen != null || !mc.mouseHandler.isMouseGrabbed() || mc.player.isDeadOrDying()
+            if (mc.gui.screen() != null || !mc.mouseHandler.isMouseGrabbed() || mc.player.isDeadOrDying()
                     || mc.player.isSpectator() || mc.player.isHandsBusy() || Freecam.active() != null
                     || InputLock.heldByOther(this) || AutoMace.smashComing()
                     || (mc.player.isUsingItem() && !usingShield())) {
@@ -282,7 +283,7 @@ public final class BlockHit extends Module {
         pendingManual = false;
         pendingAuto = false;
         pendingModule = false;
-        if (mc.screen != null || mc.player.isDeadOrDying()) return;
+        if (mc.gui.screen() != null || mc.player.isDeadOrDying()) return;
         // On 1.21 the shield goes up only after an attack packet really went out: a click on air, a block break or a
         // click Hit Select held back does not raise it or take the hands.
         if (auto) {
@@ -374,7 +375,7 @@ public final class BlockHit extends Module {
             double angle = Math.toDegrees(Math.acos(clamp(to.normalize().dot(p.getViewVector(1f)))));
             if (!BlockHitMath.facing(angle, PREDICT_FACING)) continue;
             // A swing already showing is the clearest sign; otherwise use the bar and the item's cooldown.
-            if (p.swinging && p.swingTime <= 2) return true;
+            if (Swings.justStarted(p, 2)) return true;
             int ready = BlockHitMath.ticksUntilReady(p.getAttackStrengthScale(0.5f),
                     p.getCurrentItemAttackStrengthDelay());
             if (ready <= lead + 1) return true;
@@ -402,7 +403,7 @@ public final class BlockHit extends Module {
 
     /** Whether the use key can be worked now: in game, the hands free, and no other item in use. */
     private boolean free() {
-        if (mc.screen != null || !mc.mouseHandler.isMouseGrabbed()) {
+        if (mc.gui.screen() != null || !mc.mouseHandler.isMouseGrabbed()) {
             why = "menu open";
             return false;
         }
@@ -575,7 +576,7 @@ public final class BlockHit extends Module {
     /** Puts held attack clicks back once the shield is down and no screen is open. */
     private void giveClicksBack() {
         if (heldClicks <= 0 || mc.player == null || mc.options == null) return;
-        if (mc.screen != null || blocking) return;
+        if (mc.gui.screen() != null || blocking) return;
         KeyMappingAccess key = (KeyMappingAccess) mc.options.keyAttack;
         key.erebus$setClickCount(key.erebus$clickCount() + heldClicks);
         heldClicks = 0;

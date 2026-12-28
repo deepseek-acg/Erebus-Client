@@ -482,7 +482,7 @@ public final class Backtrack extends Module {
 
     @Override
     public void onRenderOverlay(dev.erebus.client.gui.Ui ui) {
-        if (mc.options.hideGui || mc.player == null || mc.level == null) return;
+        if (mc.gui.hud.isHidden() || mc.player == null || mc.level == null) return;
         AABB actualBox = actualBox();
         LivingEntity target = session.target();
         if (actualBox == null || target == null) return;
@@ -663,12 +663,12 @@ public final class Backtrack extends Module {
             // Only updates that carry a new position move or freeze the hitbox; rotation-only ones pass at once.
             if (!move.hasPosition() || move.getEntity(mc.level) != target) return false;
             if (shadow == null) resetShadow(target);
-            Vec3 endpoint = shadow.decode(move.getXa(), move.getYa(), move.getZa());
+            Vec3 endpoint = move.getPositionDelta().decode(shadow).endPosition();
             return holdPosition(packet, target, endpoint, listener, now);
         }
         if (packet instanceof ClientboundEntityPositionSyncPacket sync) {
             if (sync.id() != target.getId()) return false;
-            Vec3 endpoint = sync.values().position();
+            Vec3 endpoint = sync.position().endPosition();
             if (shownPosition(target).distanceToSqr(endpoint) > SYNC_SNAP_DISTANCE_SQR) {
                 // The game snaps to an update this far away instead of interpolating: a real correction.
                 handleCorrection(listener, now, endpoint);
@@ -834,7 +834,8 @@ public final class Backtrack extends Module {
         int steps = 0;
         InterpolationHandler interpolation = le.getInterpolation();
         if (interpolation != null && interpolation.hasActiveInterpolation()) {
-            endpoint = interpolation.position();
+            var target = interpolation.target();
+            endpoint = target == null ? at : target.position();
             steps = interpolation instanceof InterpolationSteps remaining
                     ? remaining.erebus$remainingSteps()
                     : BacktrackLerp.STEPS;
@@ -940,7 +941,7 @@ public final class Backtrack extends Module {
         ItemStack item = mc.player.getMainHandItem();
         AttackRange range = item == null ? null : item.get(DataComponents.ATTACK_RANGE);
         if (range != null) {
-            base = mc.player.isCreative() ? range.maxCreativeRange() : range.maxRange();
+            base = mc.player.isCreative() ? range.maxCreativeReach() : range.maxReach();
             margin = range.hitboxMargin();
         }
         return base + margin;
@@ -968,9 +969,9 @@ public final class Backtrack extends Module {
         interpolation.cancel();
         int steps = real.steps();
         if (steps > 0) {
-            interpolation.setInterpolationLength(steps);
-            interpolation.interpolateTo(real.target(), yRot, xRot);
-            interpolation.setInterpolationLength(BacktrackLerp.STEPS);
+            if (interpolation instanceof net.minecraft.world.entity.LinearInterpolationHandler linear) linear.setInterpolationLength(steps);
+            interpolation.interpolateTo(net.minecraft.world.entity.PositionPath.of(real.target()), yRot, xRot, true);
+            if (interpolation instanceof net.minecraft.world.entity.LinearInterpolationHandler linear) linear.setInterpolationLength(BacktrackLerp.STEPS);
         }
     }
 

@@ -261,8 +261,8 @@ public final class AntiVoid extends Module {
                 mc.level.getMinY());
         keepKeysUp(p);
         // a screen open, or another module taking the hands: the pearl must not stay in hand
-        if (phase != Phase.IDLE && (mc.screen != null || InputLock.lost(this))) {
-            log("throw dropped: %s", mc.screen != null ? "a screen opened" : "hands lost to " + InputLock.holderName());
+        if (phase != Phase.IDLE && (mc.gui.screen() != null || InputLock.lost(this))) {
+            log("throw dropped: %s", mc.gui.screen() != null ? "a screen opened" : "hands lost to " + InputLock.holderName());
             boolean aiming = phase == Phase.AIM;
             release(false);
             if (aiming) giveKeysBack(); // a pearl already thrown still needs you to keep still
@@ -344,7 +344,7 @@ public final class AntiVoid extends Module {
                 KeyMapping::isDown), terrain, killY, MAX_FALL_TICKS, deadlyFall(p),
                 p.isSprinting() ? AIR_PUSH_SPRINTING : AIR_PUSH, VoidRules.inOwnJump(ownJump, p.getY(), takeOffY),
                 ElytraFly.hasWings(p), slot >= 0,
-                slot >= 0 && coolingDown(p, p.getInventory().getItem(slot)), mc.screen != null,
+                slot >= 0 && coolingDown(p, p.getInventory().getItem(slot)), mc.gui.screen() != null,
                 BlockClutch.saving(), Ping.ticks(2), this::budget), (fall, delay) -> planner(p, fall, terrain, delay),
                 save, now -> pearlOnItsWay(p, now));
         voidAhead = call.ahead();
@@ -582,7 +582,7 @@ public final class AntiVoid extends Module {
     private void keepKeysUp(LocalPlayer p) {
         if (keysUp.isEmpty()) return;
         // flying after a death without a death screen, as BedWars servers have it: there is nothing to land on
-        if (mc.screen != null || p.isDeadOrDying() || !BlockClutch.fallsHurt(p) || ++keysUpTicks > KEYS_UP_TICKS) {
+        if (mc.gui.screen() != null || p.isDeadOrDying() || !BlockClutch.fallsHurt(p) || ++keysUpTicks > KEYS_UP_TICKS) {
             giveKeysBack();
             return;
         }
@@ -606,7 +606,7 @@ public final class AntiVoid extends Module {
 
     /** A key as the player really holds it. In a screen every key is up. */
     private static void restore(KeyMapping k) {
-        if (mc.options != null) k.setDown(mc.screen == null && InputSim.heldPhysically(k));
+        if (mc.options != null) k.setDown(mc.gui.screen() == null && InputSim.heldPhysically(k));
     }
 
     /**
@@ -619,12 +619,12 @@ public final class AntiVoid extends Module {
         boolean ours = !InputLock.heldByOther(this);
         if (p != null && ourSlot >= 0 && originalSlot >= 0 && originalSlot != ourSlot
                 && InputSim.selectedSlot() == ourSlot && swapBack.get()) {
-            if (giveBack && ours && mc.screen == null) InputSim.selectSlot(originalSlot);
+            if (giveBack && ours && mc.gui.screen() == null) InputSim.selectSlot(originalSlot);
             // no key press can go out now: set the slot as the scroll wheel does
             else p.getInventory().setSelectedSlot(originalSlot);
         }
         if (ours && MouseSim.active() && !MouseSim.returning()) {
-            if (giveBack && mc.screen == null && mc.mouseHandler.isMouseGrabbed()) {
+            if (giveBack && mc.gui.screen() == null && mc.mouseHandler.isMouseGrabbed()) {
                 MouseSim.returnTo(startYaw, startPitch, profile(), 0, this);
             } else {
                 MouseSim.stop();

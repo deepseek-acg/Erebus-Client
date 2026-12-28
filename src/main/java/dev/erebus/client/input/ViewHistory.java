@@ -41,7 +41,7 @@ public final class ViewHistory {
     public static void record() {
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer p = mc.player;
-        if (p == null || p.isDeadOrDying() || mc.screen != null) {
+        if (p == null || p.isDeadOrDying() || mc.gui.screen() != null) {
             count = 0;
             return;
         }

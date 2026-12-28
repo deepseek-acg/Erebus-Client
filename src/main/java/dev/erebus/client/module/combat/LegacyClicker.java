@@ -350,7 +350,7 @@ public final class LegacyClicker extends LegacyModule {
         m.keptSlot = InputSim.selectedSlot();
         if (m.lastSwing != m.ticks) {
             m.lastSwing = m.ticks;
-            mc.player.swing(InteractionHand.MAIN_HAND);
+            mc.player.swing(InteractionHand.MAIN_HAND, net.minecraft.world.item.component.SwingAnimation.DEFAULT, false);
         }
         return false;
     }

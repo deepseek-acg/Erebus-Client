@@ -1,14 +1,14 @@
 # Erebus
 
-A utility client for the 6b6t anarchy server, built as a Fabric mod for Minecraft **1.21.11**.
+A utility client for the 6b6t anarchy server, built as a Fabric mod for Minecraft **26.4**.
 
 It has a dashboard with an editable theme, a HUD with a drag-and-drop editor, its own UI font
 (Erebus Sans), a recorded world map with waypoints, and basefinding modules ported from Nyx.
 
 ## Requirements
 
-- Java 21
-- Fabric Loader 0.20+ and Fabric API for 1.21.11
+- Java 25
+- Fabric Loader 0.20.1+ and Fabric API 0.169.4+26.4 for Minecraft 26.4
 
 ## Build and run
 
@@ -79,7 +79,7 @@ beside it.
 
 One window with a sidebar. Set **Menu style** to Window on the Client page, or pick **Window menu** under the gear.
 
-- **Module categories** (Combat, Movement, Render, Player, World, Basefinding, Other) list modules on the left
+- **Module categories** (Combat, Movement, Render, Player, World, Basefinding, Other, Blatant) list modules on the left
   and the selected module's settings on the right. Settings render automatically from the module's
   setting definitions: switches, sliders, two-ended range sliders (one slider for every Min/Max pair
   of the same value), mode pickers, color pickers, text fields and keybinds.
@@ -535,6 +535,22 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 
 ## Modules
 
+### Blatant modules
+
+**Blatant** modules are open cheats for servers with no anticheat: they make no attempt to look like a normal player. The
+Blatant page and panel open with a warning. Turning any Blatant module on first shows a warning that names it and
+asks you to confirm; **Cancel** or Escape turns nothing on. After you confirm, the section is armed for the server you
+are in, and entering a new server turns every Blatant module off again and asks before the next one turns on. Blatant
+modules are never saved as on, are kept out of module sets, and a config never turns them on.
+
+| Module | What it does |
+| --- | --- |
+| HardLock | Locks your aim onto an opponent and keeps it there. Your own mouse movement is ignored while a target is in range, so it also works without touching the mouse. |
+| Flight | Flies freely at the horizontal and vertical speeds you set. Hold jump to rise, sneak to go down, release both to hover. Servers with `allow-flight` off kick you after a few seconds in the air. |
+| NoFall | Stops fall damage. Your movement packets say you are on the ground while you fall, so fall crits and mace smashes do not land while it is on. |
+| Speed | Moves at the speed you set while you hold a movement key. |
+| HighJump | Jumps higher, by the jump power multiplier you set. |
+
 | Module | Category | What it does |
 | --- | --- | --- |
 | Map | World | Maps everywhere you go and marks structures, bases and stashes for you. Press M to open it, or add the Minimap from the HUD page. |
@@ -608,6 +624,11 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 | Auto Rod | Combat | 1.8 side. Throws a rod, snowball or egg at opponents just out of reach to start or extend a combo, then goes back to your sword. You still have to aim. |
 | Auto Heal | Combat | 1.8 side. Heals you with golden heads, golden apples and potions when there's a gap in the fight. Attacking or switching slots cancels it. |
 | Anchor Aura | Combat | Places, charges and blows up respawn anchors on nearby opponents while shielding you from the blast. |
+| HardLock | Blatant | Locks your aim onto an opponent and holds it there, ignoring your mouse while a target is in range. Works without touching the mouse. |
+| Flight | Blatant | Flies freely at the horizontal and vertical speeds you set. Needs a server that allows flying (`allow-flight` on). |
+| NoFall | Blatant | Stops fall damage by telling the server you are on the ground while you fall. |
+| Speed | Blatant | Moves at the speed you set while you hold a movement key. |
+| HighJump | Blatant | Jumps higher, by the multiplier you set. |
 
 Some modules were renamed in 0.9.66: Auto Clutch is Auto MLG, Auto Bridge is Scaffold, Stash ESP is Storage ESP
 and Fireball Deflect is Anti Fireball. In that version only, Attribute Swap was called Lunge Swap and Anti D-Tap was
@@ -615,7 +636,7 @@ called Auto Double Hand. Saved settings, keybinds, module sets, macros and share
 search box and the terminal.
 
 Map, Storage ESP, Player Blocks, Old Chunks and Logout Spots are ported from Nyx and adapted to
-1.21.11. Compared with Nyx: the minimap is a HUD element you can place anywhere, there are personal
+26.4. Compared with Nyx: the minimap is a HUD element you can place anywhere, there are personal
 waypoints (on the maps and in the world), finds are listed in the map's sidebar where you can
 highlight any of them in the world, world labels are drawn as crisp HUD text, and Storage ESP's
 "Silent Mode" confidence scoring became a plain "Dim lone blocks" option. Nyx's team map sharing,
@@ -1575,6 +1596,11 @@ bits is correlated, and some sets of positions pin down the low bits much less t
 module waits until it estimates there's enough, checks the real size of the search before starting
 it (and asks for another temple, igloo or outpost if it would take more than a minute or so), and
 the hashed seed settles whatever few candidates are left.
+
+**Minecraft 26.4 and later.** The game no longer sends any world seed to the client, so the server's hashed
+seed is not there to check against. Seed Cracker still finds the 48-bit structure seed (enough to predict
+structures) when the recorded structures leave one candidate, and singleplayer still knows the full seed.
+The top 16 bits of a multiplayer seed can't be found or confirmed, and Allow misreads is off there.
 
 **Why not dungeons.** Since 1.18, features like dungeons are placed with a different random
 generator (Xoroshiro) seeded from the full 64-bit seed, which can't be run backwards the way the

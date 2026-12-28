@@ -190,7 +190,7 @@ public final class AntiFire extends Module {
         scanLava(p);
         ticks++;
         if (phase != Phase.IDLE && phase != Phase.WAIT
-                && (mc.screen != null || Freecam.active() != null || hands.lost())) {
+                && (mc.gui.screen() != null || Freecam.active() != null || hands.lost())) {
             hands.release(false, swapBack.get(), lookBack.get(), profile());
             if (task != null) OwnLiquid.unmark(task.cell());
             task = null;
@@ -426,7 +426,7 @@ public final class AntiFire extends Module {
      * {@code urgent} (lava you stand in) the upper hand doesn't count.
      */
     private String holdOff(LocalPlayer p, boolean urgent) {
-        if (mc.screen != null || Freecam.active() != null) return "waiting";
+        if (mc.gui.screen() != null || Freecam.active() != null) return "waiting";
         if (p.isUsingItem()) return "item in use";
         if (InputLock.holder() != null) return "hands busy";
         if (mc.gameMode.getPlayerMode().isBlockPlacingRestricted()) return "can't place";
@@ -452,7 +452,7 @@ public final class AntiFire extends Module {
         BlockState s = mc.level.getBlockState(c);
         FluidState f = mc.level.getFluidState(c);
         if (f.is(FluidTags.WATER) && f.isSource()) return false;
-        if (s.getBlock() instanceof LiquidBlockContainer box && box.canPlaceLiquid(p, mc.level, c, s, Fluids.WATER)) {
+        if (s.getBlock() instanceof LiquidBlockContainer box && box.canPlaceLiquid(p, mc.level, c, s, Fluids.WATER.getSource())) {
             return true;
         }
         return s.canBeReplaced(Fluids.WATER) && (intoLava || !f.is(FluidTags.LAVA));

@@ -1,5 +1,7 @@
 package dev.erebus.client.gui.bedwars;
 
+import com.mojang.blaze3d.platform.InputConstants;
+
 import static dev.erebus.client.gui.bedwars.IntelGraphics.ACCENT;
 import static dev.erebus.client.gui.bedwars.IntelGraphics.ACCENT_2;
 import static dev.erebus.client.gui.bedwars.IntelGraphics.BORDER;
@@ -65,14 +67,13 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import net.minecraft.client.KeyMapping;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
-import org.lwjgl.glfw.GLFW;
 
 /**
  * The Bedwars Intel board: a full-window command view of the current match. A large tactical map fills the left and
@@ -1540,29 +1541,34 @@ public final class IntelSheetScreen extends UiScreen {
     // ------------------------------------------------------------------------------------------------ input
 
     @Override
-    public void render(GuiGraphics g, int mouseX, int mouseY, float delta) {
+    public void extractRenderState(GuiGraphicsExtractor g) {
+        int mouseX = g.mouseX(), mouseY = g.mouseY();
+        float delta = g.partialTicks();
         if (SheetCloseRules.shouldClose(FireballDeflect.threatened(), AntiVoid.needs(), BedwarsIntel.model() == null)) {
             close();
             return;
         }
-        super.render(g, mouseX, mouseY, delta);
+        super.extractRenderState(g);
     }
 
     @Override
-    public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float delta) {
+    public void extractBackground(GuiGraphicsExtractor g) {
+        int mouseX = g.mouseX(), mouseY = g.mouseY();
+        float delta = g.partialTicks();
         g.fill(0, 0, width, height, 0xFF060A11);
     }
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        int button = widgetButton(event.button());
         // the sheet's key can be a mouse button; the left one stays the board's own
-        if (event.button() != 0 && Erebus.sheetKey() != null && Erebus.sheetKey().matchesMouse(event)) {
+        if (button != 0 && Erebus.sheetKey() != null && Erebus.sheetKey().matchesMouse(event)) {
             close();
             return true;
         }
         double mx = toLocalX(event.x()), my = toLocalY(event.y());
         int ix = (int) Math.floor(mx), iy = (int) Math.floor(my);
-        if (event.button() == 0 && dossierExpanded && inside(ix, iy, expandedRect)) {
+        if (button == 0 && dossierExpanded && inside(ix, iy, expandedRect)) {
             if (inside(ix, iy, expandedCloseRect)) {
                 closeDetail();
             } else if (inside(ix, iy, expandedCollapseRect)) {
@@ -1575,7 +1581,7 @@ public final class IntelSheetScreen extends UiScreen {
             }
             return true;
         }
-        if (event.button() == 0 && inside(ix, iy, teamOverlayRect)) {
+        if (button == 0 && inside(ix, iy, teamOverlayRect)) {
             if (inside(ix, iy, teamCloseRect)) {
                 closeDetail();
             } else {
@@ -1588,11 +1594,11 @@ public final class IntelSheetScreen extends UiScreen {
             }
             return true;
         }
-        if (event.button() == 0 && inside(ix, iy, bedOverlayRect)) {
+        if (button == 0 && inside(ix, iy, bedOverlayRect)) {
             if (inside(ix, iy, bedCloseRect)) closeDetail();
             return true;
         }
-        if (event.button() == 0 && inside(ix, iy, dossierRect)) {
+        if (button == 0 && inside(ix, iy, dossierRect)) {
             if (inside(ix, iy, dossierCloseRect)) {
                 closeDetail();
             } else if (inside(ix, iy, dossierExpandRect) && selectedPlayer != null) {
@@ -1605,7 +1611,7 @@ public final class IntelSheetScreen extends UiScreen {
             }
             return true;
         }
-        if (event.button() == 0 && live.click(ix, iy)) return true;
+        if (button == 0 && live.click(ix, iy)) return true;
         return super.mouseClicked(event, doubleClick);
     }
 
@@ -1655,7 +1661,7 @@ public final class IntelSheetScreen extends UiScreen {
 
     @Override
     protected boolean onKey(int key, int modifiers) {
-        if (key == GLFW.GLFW_KEY_ESCAPE) {
+        if (key == InputConstants.KEY_ESCAPE) {
             if (dossierExpanded) {
                 dossierExpanded = false;
                 dossierExpandedScroll = 0;
@@ -1667,15 +1673,15 @@ public final class IntelSheetScreen extends UiScreen {
             return true;
         }
         if (dossierExpanded) return false;
-        if (map != null && (key == GLFW.GLFW_KEY_F || key == GLFW.GLFW_KEY_SPACE)) {
+        if (map != null && (key == InputConstants.KEY_F || key == InputConstants.KEY_SPACE)) {
             map.resetView();
             return true;
         }
-        if (map != null && (key == GLFW.GLFW_KEY_EQUAL || key == GLFW.GLFW_KEY_KP_ADD)) {
+        if (map != null && (key == InputConstants.KEY_EQUALS || key == InputConstants.KEY_ADD)) {
             map.zoomStep(1.25);
             return true;
         }
-        if (map != null && (key == GLFW.GLFW_KEY_MINUS || key == GLFW.GLFW_KEY_KP_SUBTRACT)) {
+        if (map != null && (key == InputConstants.KEY_MINUS || key == org.lwjgl.sdl.SDLScancode.SDL_SCANCODE_KP_MINUS)) {
             map.zoomStep(1 / 1.25);
             return true;
         }
@@ -1683,7 +1689,7 @@ public final class IntelSheetScreen extends UiScreen {
     }
 
     private void close() {
-        if (minecraft != null) minecraft.setScreen(null);
+        if (minecraft != null) minecraft.gui.setScreen(null);
     }
 
     /** The header's close button; the screen also closes on its own key and Esc. */

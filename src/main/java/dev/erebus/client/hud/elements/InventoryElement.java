@@ -116,7 +116,7 @@ public final class InventoryElement extends HudElement {
                 }
                 ItemStack s = stacks[slot];
                 if (s == null || s.isEmpty()) continue;
-                ui.g.renderItem(s, cx + 1, rowY + 1);
+                ui.g.item(s, cx + 1, rowY + 1);
                 if (s.getCount() > 1) {
                     String n = Integer.toString(s.getCount());
                     ui.textShadowed(n, cx + CELL - 2 - ui.widthBold(n), rowY + CELL - 10, 0xFFFFFFFF, true);

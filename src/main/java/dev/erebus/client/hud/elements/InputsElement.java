@@ -61,9 +61,9 @@ public final class InputsElement extends HudElement {
         if (!live && !preview) return new int[]{0, 0};
         if (!keys.get() && !mouse.get()) return new int[]{0, 0}; // nothing to show
         // keys can't be observed while a screen is open, so the editor shows one held, as the other elements show sample content
-        sample = !live || (preview && ui.mc.screen != null);
+        sample = !live || (preview && ui.mc.gui.screen() != null);
         if (live && !sample) {
-            boolean inGame = ui.mc.screen == null;
+            boolean inGame = ui.mc.gui.screen() == null;
             leftHeld = inGame && held(ui.mc.options.keyAttack);
             rightHeld = inGame && held(ui.mc.options.keyUse);
             leftCps = MouseClicks.perSecond(0);
@@ -90,7 +90,7 @@ public final class InputsElement extends HudElement {
         int bx = x + pad;
         int by = y + pad;
         boolean keyRow = keys.get();
-        boolean live = ui.mc.screen == null;
+        boolean live = ui.mc.gui.screen() == null;
         int inner = width - pad * 2;
         if (keyRow) {
             boolean w = sample || (live && held(ui.mc.options.keyUp));

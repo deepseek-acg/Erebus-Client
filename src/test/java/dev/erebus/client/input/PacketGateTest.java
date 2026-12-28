@@ -11,7 +11,7 @@ import net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket;
 import net.minecraft.network.protocol.game.ServerboundClientTickEndPacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
-import net.minecraft.network.protocol.game.ServerboundSwingPacket;
+import net.minecraft.network.protocol.game.ServerboundPunchPacket;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.InteractionHand;
 import org.junit.jupiter.api.AfterEach;
@@ -704,10 +704,10 @@ class PacketGateTest {
     }
 
     private static Packet<?> swing(InteractionHand hand) {
-        return new ServerboundSwingPacket(hand);
+        return ServerboundPunchPacket.INSTANCE;
     }
 
     private static Packet<?> passThrough(int teleportId) {
-        return new ServerboundAcceptTeleportationPacket(teleportId);
+        return new ServerboundAcceptTeleportationPacket(teleportId, 0, 0, 0, 0, 0);
     }
 }

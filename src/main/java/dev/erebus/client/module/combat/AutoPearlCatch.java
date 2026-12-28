@@ -226,7 +226,7 @@ public final class AutoPearlCatch extends Module {
         // the catch overrides Auto Shield: a shield it had up comes down now, before your slot is taken note of
         boolean shieldLowered = AutoShield.yieldToCatch();
         originalSlot = InputSim.selectedSlot();
-        if (mc.screen != null || Freecam.active() != null) {
+        if (mc.gui.screen() != null || Freecam.active() != null) {
             fail("close menus and freecam first");
             return;
         }
@@ -324,7 +324,7 @@ public final class AutoPearlCatch extends Module {
                 fail(who == null ? "another module took the hands" : who + " took the hands");
                 return;
             }
-            if (mc.screen != null) {
+            if (mc.gui.screen() != null) {
                 fail("a menu opened");
                 return;
             }
@@ -578,7 +578,7 @@ public final class AutoPearlCatch extends Module {
     // =====================================================================================================
 
     private boolean useReady() {
-        return mc.screen == null && mc.mouseHandler.isMouseGrabbed()
+        return mc.gui.screen() == null && mc.mouseHandler.isMouseGrabbed()
                 && !mc.player.isUsingItem() && !mc.player.isHandsBusy();
     }
 
@@ -962,7 +962,7 @@ public final class AutoPearlCatch extends Module {
     @Override
     public void onRenderOverlay(dev.erebus.client.gui.Ui ui) {
         PearlCatchMath.Plan p = plan;
-        if (!visuals() || p == null || planEye == null || mc.options.hideGui) return;
+        if (!visuals() || p == null || planEye == null || mc.gui.hud.isHidden()) return;
         if (stage != Stage.CHARGE && stage != Stage.CONFIRM) return;
         String detail = String.format(Locale.ROOT, "in %d ticks · %.1f high", p.tick(), p.y() - planEye.y);
         dev.erebus.client.render.Visuals.label(ui, new Vec3(p.x(), p.y() + 1.2, p.z()),

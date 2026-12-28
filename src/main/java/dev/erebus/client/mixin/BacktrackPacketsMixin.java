@@ -61,7 +61,7 @@ public abstract class BacktrackPacketsMixin {
 
     @Inject(method = "handleRemoveEntities", at = @At("RETURN"))
     private void erebus$backtrackRemoveEntities(ClientboundRemoveEntitiesPacket packet, CallbackInfo ci) {
-        Backtrack.onRemoveEntities(packet.getEntityIds());
+        Backtrack.onRemoveEntities(packet.entityIds());
     }
 
     @Inject(method = "handleMovePlayer", at = @At("RETURN"))

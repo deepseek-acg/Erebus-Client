@@ -223,7 +223,7 @@ public final class AutoLava extends Module {
         notePoured(p);
         ticks++;
         if (phase != Phase.IDLE && phase != Phase.WAIT
-                && (mc.screen != null || Freecam.active() != null || hands.lost())) {
+                && (mc.gui.screen() != null || Freecam.active() != null || hands.lost())) {
             hands.release(false, swapBack.get(), lookBack.get(), profile());
             enter(Phase.IDLE);
             return;
@@ -286,7 +286,7 @@ public final class AutoLava extends Module {
     }
 
     private static boolean canAct(LocalPlayer p) {
-        return !mc.gameMode.getPlayerMode().isBlockPlacingRestricted() && mc.screen == null
+        return !mc.gameMode.getPlayerMode().isBlockPlacingRestricted() && mc.gui.screen() == null
                 && Freecam.active() == null && !p.isUsingItem() && InputLock.holder() == null;
     }
 

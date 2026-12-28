@@ -198,7 +198,7 @@ public final class AutoClicker extends Module {
 
     /** Whether the hands and the view are free for a click right now. */
     private boolean ready() {
-        if (mc.screen != null || !mc.mouseHandler.isMouseGrabbed()) return idle("menu open");
+        if (mc.gui.screen() != null || !mc.mouseHandler.isMouseGrabbed()) return idle("menu open");
         if (mc.player.isSpectator() || mc.player.isDeadOrDying() || mc.player.isHandsBusy()) return idle(null);
         if (Freecam.active() != null) return idle("freecam"); // attack clicks are blocked while the camera is out
         if (InputLock.heldByOther(this)) return idle(InputLock.holderName() + " has the hands");

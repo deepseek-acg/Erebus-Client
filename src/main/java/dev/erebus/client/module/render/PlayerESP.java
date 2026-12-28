@@ -175,7 +175,7 @@ public final class PlayerESP extends Module {
 
     @Override
     public void onRenderOverlay(dev.erebus.client.gui.Ui ui) {
-        if (!tags.get() || mc.player == null || mc.options.hideGui) return;
+        if (!tags.get() || mc.player == null || mc.gui.hud.isHidden()) return;
         float pt = mc.getDeltaTracker().getGameTimeDeltaPartialTick(false);
         List<Player> ps = players();
         double tr2 = tagRange.get() * tagRange.get();

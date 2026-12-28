@@ -4,8 +4,8 @@ import dev.erebus.client.render.Render2D;
 import dev.erebus.client.render.font.Icon;
 import dev.erebus.client.render.font.Text;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.player.Player;
 
@@ -47,7 +47,7 @@ public final class MapRenderer {
      * @param rotation degrees to turn the map (0 = north up)
      * @param out      filled with the markers drawn (may be null)
      */
-    public static void draw(GuiGraphics g, int x, int y, int w, int h, double cx, double cz, double scale, float rotation,
+    public static void draw(GuiGraphicsExtractor g, int x, int y, int w, int h, double cx, double cz, double scale, float rotation,
                             Layers layers, List<Drawn> out) {
         g.fill(x, y, x + w, y + h, BACKGROUND);
         if (!MapStore.ready()) return;
@@ -83,9 +83,9 @@ public final class MapRenderer {
                     g.pose().translate((float) ((double) rx * MapStore.R - cx), (float) ((double) rz * MapStore.R - cz));
                     if (useLow) {
                         g.pose().scale(4f, 4f);
-                        g.blit(RenderPipelines.GUI_TEXTURED, tex, 0, 0, 0f, 0f, MapStore.LOW, MapStore.LOW, MapStore.LOW, MapStore.LOW);
+                        g.blit(GuiPipeline.TEXTURED, tex, 0, 0, 0f, 0f, MapStore.LOW, MapStore.LOW, MapStore.LOW, MapStore.LOW);
                     } else {
-                        g.blit(RenderPipelines.GUI_TEXTURED, tex, 0, 0, 0f, 0f, MapStore.R, MapStore.R, MapStore.R, MapStore.R);
+                        g.blit(GuiPipeline.TEXTURED, tex, 0, 0, 0f, 0f, MapStore.R, MapStore.R, MapStore.R, MapStore.R);
                     }
                     g.pose().popMatrix();
                 }
@@ -208,7 +208,7 @@ public final class MapRenderer {
         return m.x() + " " + m.y() + " " + m.z();
     }
 
-    private static void drawThumbnails(GuiGraphics g, int x, int y, int w, int h, double cx, double cz, double scale, float mx, float my) {
+    private static void drawThumbnails(GuiGraphicsExtractor g, int x, int y, int w, int h, double cx, double cz, double scale, float mx, float my) {
         double tilePx = MapStore.R * scale, cellPx = tilePx / 4;
         HashSet<Long> filled = cellPx < 1.5 ? new HashSet<>() : null; // tiny tiles: one fill per screen pixel
         for (var e : MapStore.thumbs().entrySet()) {
@@ -242,7 +242,7 @@ public final class MapRenderer {
     }
 
     /** Faint chunk borders when zoomed in. */
-    private static void drawChunkGrid(GuiGraphics g, int x, int y, int w, int h, double cx, double cz, double scale, float mx, float my) {
+    private static void drawChunkGrid(GuiGraphicsExtractor g, int x, int y, int w, int h, double cx, double cz, double scale, float mx, float my) {
         double left = cx - (mx - x) / scale, top = cz - (my - y) / scale;
         int color = scale >= 6 ? 0x26FFFFFF : 0x18FFFFFF;
         for (double wx = Math.floor(left / 16) * 16; wx <= left + w / scale; wx += 16) {
@@ -281,7 +281,7 @@ public final class MapRenderer {
         return p[0] >= x - 4 && p[0] <= x + w + 4 && p[1] >= y - 4 && p[1] <= y + h + 4;
     }
 
-    private static void square(GuiGraphics g, float sx, float sy, float r, int color) {
+    private static void square(GuiGraphicsExtractor g, float sx, float sy, float r, int color) {
         int ri = Math.max(1, Math.round(r));
         int px = Math.round(sx), py = Math.round(sy);
         g.fill(px - ri - 1, py - ri - 1, px + ri + 1, py + ri + 1, 0xC0000000);
@@ -289,7 +289,7 @@ public final class MapRenderer {
     }
 
     /** A structure: a rounded coloured tile with its first letter. */
-    private static void badge(GuiGraphics g, float sx, float sy, String letter, int color) {
+    private static void badge(GuiGraphicsExtractor g, float sx, float sy, String letter, int color) {
         int px = Math.round(sx), py = Math.round(sy);
         Render2D.roundRect(g, px - 6, py - 6, 12, 12, 3, 0xE0000000);
         Render2D.roundRect(g, px - 5, py - 5, 10, 10, 2, color);
@@ -297,7 +297,7 @@ public final class MapRenderer {
     }
 
     /** A predicted structure: an outlined tile with its first letter in its colour (found ones are filled). */
-    private static void outlineBadge(GuiGraphics g, float sx, float sy, String letter, int color) {
+    private static void outlineBadge(GuiGraphicsExtractor g, float sx, float sy, String letter, int color) {
         int px = Math.round(sx), py = Math.round(sy);
         Render2D.roundRect(g, px - 6, py - 6, 12, 12, 3, 0xC0000000);
         Render2D.roundRectBorder(g, px - 5, py - 5, 10, 10, 2, color);
@@ -305,7 +305,7 @@ public final class MapRenderer {
     }
 
     /** A smooth diamond marker, drawn through the feathered rotated-shape path. */
-    private static void diamond(GuiGraphics g, float sx, float sy, int r, int color) {
+    private static void diamond(GuiGraphicsExtractor g, float sx, float sy, int r, int color) {
         g.pose().pushMatrix();
         g.pose().translate(sx, sy);
         g.pose().rotate((float) (Math.PI / 4));
@@ -314,7 +314,7 @@ public final class MapRenderer {
         g.pose().popMatrix();
     }
 
-    private static void ring(GuiGraphics g, float sx, float sy, int r, int color) {
+    private static void ring(GuiGraphicsExtractor g, float sx, float sy, int r, int color) {
         int px = Math.round(sx), py = Math.round(sy);
         Render2D.roundRectBorder(g, px - r - 1, py - r - 1, r * 2 + 2, r * 2 + 2, r + 1, 0x90000000);
         Render2D.roundRectBorder(g, px - r, py - r, r * 2, r * 2, r, color);
@@ -322,7 +322,7 @@ public final class MapRenderer {
     }
 
     /** Your position: a smooth white navigation arrow pointing where you look, with a dark halo. */
-    private static void arrow(GuiGraphics g, float sx, float sy, float degrees) {
+    private static void arrow(GuiGraphicsExtractor g, float sx, float sy, float degrees) {
         g.pose().pushMatrix();
         g.pose().translate(sx, sy);
         g.pose().rotate((float) Math.toRadians(degrees));

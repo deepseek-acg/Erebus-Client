@@ -324,7 +324,7 @@ public final class ElytraFly extends Module {
         releaseJump();
         // the rocket's click went out with the tick it was pressed in: the hand goes back to what the player held, so
         // the flight borrows it for three ticks at a time instead of keeping it
-        if (firedAt >= 0 && tick > firedAt && mc.screen == null) restoreSlot();
+        if (firedAt >= 0 && tick > firedAt && mc.gui.screen() == null) restoreSlot();
         if (mc.player.isSpectator() || mc.player.isDeadOrDying()) {
             setEnabled(false);
             return;
@@ -348,7 +348,7 @@ public final class ElytraFly extends Module {
             show("waiting: " + InputLock.holderName());
             return;
         }
-        if (mc.screen != null) {
+        if (mc.gui.screen() != null) {
             watchdog.reset();
             show("paused");
             return;
@@ -607,8 +607,8 @@ public final class ElytraFly extends Module {
         // the plan's aim is eased into, not snapped to: a heading that moves a degree at a time (a route point
         // going by, the height control correcting) becomes one continuous turn, and the camera follows that turn
         if (!aim.started()) aim.start(mc.player.getYRot(), mc.player.getXRot());
-        double tau = Mth.clamp(1.0 / Math.max(1.0, smoothing.get()), 0.05, 0.3);
-        aim.step((float) FlightModel.wrap(goalYaw), (float) Mth.clamp(goalPitch, -90, 90), tau, TICK_SECONDS);
+        double tau = Math.clamp(1.0 / Math.max(1.0, smoothing.get()), 0.05, 0.3);
+        aim.step((float) FlightModel.wrap(goalYaw), (float) Math.clamp(goalPitch, -90, 90), tau, TICK_SECONDS);
         float yaw = aim.yaw();
         float pitch = aim.pitch();
 
@@ -689,7 +689,7 @@ public final class ElytraFly extends Module {
         if (!InputSim.use()) return "";
         firedAt = tick;
         // a little unevenness in the rhythm, so the boosts don't land on a metronome
-        double uneven = Mth.clamp(1 + 0.25 * ThreadLocalRandom.current().nextGaussian(), 0.5, 2.0);
+        double uneven = Math.clamp(1 + 0.25 * ThreadLocalRandom.current().nextGaussian(), 0.5, 2.0);
         nextRocket = tick + (int) Math.max(2, Math.round(rocketEvery.get() * uneven));
         return "";
     }

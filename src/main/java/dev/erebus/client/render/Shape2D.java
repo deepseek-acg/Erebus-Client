@@ -1,16 +1,15 @@
 package dev.erebus.client.render;
 
-import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.erebus.client.util.Colors;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.render.TextureSetup;
-import net.minecraft.client.gui.render.state.GuiElementRenderState;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.state.gui.GuiElementRenderState;
 import org.joml.Matrix3x2f;
 import org.jspecify.annotations.Nullable;
+import net.minecraft.client.gui.GuiPipeline;
 
 /**
  * Draws rectangles, rounded shapes and anti-aliased lines. When the current pose is unrotated and uniform, shapes
@@ -23,7 +22,7 @@ final class Shape2D {
     }
 
     /** Filled rounded rectangle in GUI coordinates. {@code roundTop}/{@code roundBottom} pick which corners curve. */
-    static boolean roundRect(GuiGraphics g, int x, int y, int w, int h, int r, int color,
+    static boolean roundRect(GuiGraphicsExtractor g, int x, int y, int w, int h, int r, int color,
                              boolean roundTop, boolean roundBottom) {
         if (w <= 0 || h <= 0 || (color >>> 24) == 0) return false;
         Geometry geo = Geometry.begin(g, x, y, w, h);
@@ -35,7 +34,7 @@ final class Shape2D {
     }
 
     /** One-unit rounded outline, drawn only where the border is so translucent interiors are not overpainted. */
-    static boolean roundBorder(GuiGraphics g, int x, int y, int w, int h, int r, int color) {
+    static boolean roundBorder(GuiGraphicsExtractor g, int x, int y, int w, int h, int r, int color) {
         if (w <= 1 || h <= 1 || (color >>> 24) == 0) return false;
         Geometry geo = Geometry.begin(g, x, y, w, h);
         if (geo == null) return generalRoundBorder(g, x, y, w, h, r, color);
@@ -46,7 +45,7 @@ final class Shape2D {
     }
 
     /** Horizontal two-colour gradient snapped to whole pixels; the GPU interpolates, so there are no bands. */
-    static boolean gradientH(GuiGraphics g, int x, int y, int w, int h, int leftColor, int rightColor) {
+    static boolean gradientH(GuiGraphicsExtractor g, int x, int y, int w, int h, int leftColor, int rightColor) {
         if (w <= 0 || h <= 0) return false;
         Geometry geo = Geometry.begin(g, x, y, w, h);
         if (geo == null) {
@@ -61,7 +60,7 @@ final class Shape2D {
     }
 
     /** Plain rectangle snapped to whole pixels. */
-    static boolean rect(GuiGraphics g, int x, int y, int w, int h, int color) {
+    static boolean rect(GuiGraphicsExtractor g, int x, int y, int w, int h, int color) {
         if (w <= 0 || h <= 0 || (color >>> 24) == 0) return false;
         Geometry geo = Geometry.begin(g, x, y, w, h);
         if (geo == null) {
@@ -79,7 +78,7 @@ final class Shape2D {
      * Anti-aliased thick line from (x1,y1) to (x2,y2) in the current GUI pose. The line has a solid core and a
      * one-screen-pixel feathered edge on each side, so diagonal lines stay smooth instead of stepping by pixels.
      */
-    static boolean line(GuiGraphics g, double x1, double y1, double x2, double y2, int color, double thickness) {
+    static boolean line(GuiGraphicsExtractor g, double x1, double y1, double x2, double y2, int color, double thickness) {
         if ((color >>> 24) == 0) return false;
         double dx = x2 - x1, dy = y2 - y1;
         double len = Math.hypot(dx, dy);
@@ -115,7 +114,7 @@ final class Shape2D {
         return submit(g, pose, batch, (float) minX, (float) minY, (float) (maxX - minX), (float) (maxY - minY));
     }
 
-    private static float pxPerUnit(GuiGraphics g, Matrix3x2f pose) {
+    private static float pxPerUnit(GuiGraphicsExtractor g, Matrix3x2f pose) {
         float sx = (float) Math.hypot(pose.m00(), pose.m01());
         float sy = (float) Math.hypot(pose.m10(), pose.m11());
         float s = Math.min(sx, sy);
@@ -124,7 +123,7 @@ final class Shape2D {
     }
 
     /** Feathered fill for rotated, skewed or tiny poses; the edge gets one screen pixel of coverage falloff. */
-    private static boolean generalRoundRect(GuiGraphics g, int x, int y, int w, int h, int r, int color,
+    private static boolean generalRoundRect(GuiGraphicsExtractor g, int x, int y, int w, int h, int r, int color,
                                             boolean roundTop, boolean roundBottom) {
         Matrix3x2f pose = new Matrix3x2f(g.pose());
         float px = pxPerUnit(g, pose);
@@ -135,7 +134,7 @@ final class Shape2D {
     }
 
     /** Feathered rounded outline for rotated, skewed or tiny poses. */
-    private static boolean generalRoundBorder(GuiGraphics g, int x, int y, int w, int h, int r, int color) {
+    private static boolean generalRoundBorder(GuiGraphicsExtractor g, int x, int y, int w, int h, int r, int color) {
         Matrix3x2f pose = new Matrix3x2f(g.pose());
         float px = pxPerUnit(g, pose);
         if (px <= 0.001f) return false;
@@ -144,15 +143,15 @@ final class Shape2D {
         return submit(g, pose, batch, x - f - 1, y - f - 1, w + 2 * f + 2, h + 2 * f + 2);
     }
 
-    private static boolean submit(GuiGraphics g, Matrix3x2f pose, QuadBatch batch,
+    private static boolean submit(GuiGraphicsExtractor g, Matrix3x2f pose, QuadBatch batch,
                                   float x, float y, float w, float h) {
         if (batch.vertices == 0) return false;
         ScreenRectangle bounds = new ScreenRectangle(Math.round(x) - 1, Math.round(y) - 1, Math.round(w) + 2,
                 Math.round(h) + 2).transformMaxBounds(pose);
-        ScreenRectangle scissor = g.scissorStack.peek();
+        ScreenRectangle scissor = dev.erebus.client.mixin.GuiGraphicsAccessor.scissor(g);
         if (scissor != null) bounds = scissor.intersection(bounds);
         if (bounds == null) return false;
-        g.guiRenderState.submitGuiElement(new Mesh(pose, batch.xy, batch.colors, batch.vertices, scissor, bounds));
+        dev.erebus.client.mixin.GuiGraphicsAccessor.addElement(g, new Mesh(pose, batch.xy, batch.colors, batch.vertices, scissor, bounds));
         return true;
     }
 
@@ -191,7 +190,7 @@ final class Shape2D {
         }
 
         /** The current pose as a screen-pixel transform, or null when the pose is rotated, flipped or tiny. */
-        static @Nullable Geometry begin(GuiGraphics g, int x, int y, int w, int h) {
+        static @Nullable Geometry begin(GuiGraphicsExtractor g, int x, int y, int w, int h) {
             Matrix3x2f pose = new Matrix3x2f(g.pose());
             if (Math.abs(pose.m01()) > 1e-3f || Math.abs(pose.m10()) > 1e-3f) return null;
             float scale = pose.m00();
@@ -331,16 +330,16 @@ final class Shape2D {
             colors[i] = color;
         }
 
-        void submit(GuiGraphics g) {
+        void submit(GuiGraphicsExtractor g) {
             if (vertices == 0) return;
             // bounds and the scissor stack are both in GUI space: the rect has to be transformed by the pose,
             // not built from the snapped screen pixels, or a scissor would cull every shape at GUI scale > 1.
             // One unit of margin covers the snapped pixels (and a sub-pixel rect at a tiny scale).
             ScreenRectangle bounds = new ScreenRectangle(rectX - 1, rectY - 1, rectW + 2, rectH + 2).transformMaxBounds(pose);
-            ScreenRectangle scissor = g.scissorStack.peek();
+            ScreenRectangle scissor = dev.erebus.client.mixin.GuiGraphicsAccessor.scissor(g);
             if (scissor != null) bounds = scissor.intersection(bounds);
             if (bounds == null) return;
-            g.guiRenderState.submitGuiElement(new Mesh(pose, xy, colors, vertices, scissor, bounds));
+            dev.erebus.client.mixin.GuiGraphicsAccessor.addElement(g, new Mesh(pose, xy, colors, vertices, scissor, bounds));
         }
     }
 
@@ -371,8 +370,8 @@ final class Shape2D {
         }
 
         @Override
-        public RenderPipeline pipeline() {
-            return RenderPipelines.GUI;
+        public GuiPipeline pipeline() {
+            return GuiPipeline.DEFAULT;
         }
 
         @Override

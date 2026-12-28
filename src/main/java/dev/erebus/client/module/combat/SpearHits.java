@@ -23,7 +23,7 @@ public final class SpearHits {
 
     /** The nearest living entity a stab by {@code p} hits right now, found the way the server does, or null. */
     public static LivingEntity target(Player p) {
-        Collection<EntityHitResult> hits = ProjectileUtil.getHitEntitiesAlong(p, p.entityAttackRange(),
+        Collection<EntityHitResult> hits = ProjectileUtil.getHitEntitiesAlong(p, p.getAttackRangeWith(p.getMainHandItem()),
                 e -> PiercingWeapon.canHitEntity(p, e), ClipContext.Block.COLLIDER).map(block -> List.of(), c -> c);
         Vec3 eye = p.getEyePosition();
         LivingEntity nearest = null;

@@ -54,7 +54,7 @@ public final class TemplateStarts {
 
     /** Watchtower blocks: the overgrown overlay's mossy variants count as the plain ones, its vines and banners don't count. */
     private static final Function<Block, Block> OUTPOST = StructureTemplates.memo(b -> {
-        if (StructureTemplates.ignored(b) || b == Blocks.VINE || b == Blocks.WHITE_WALL_BANNER || b == Blocks.WHITE_BANNER) return null;
+        if (StructureTemplates.ignored(b) || b == Blocks.VINE || b == Blocks.WALL_BANNER.white() || b == Blocks.BANNER.white()) return null;
         if (b == Blocks.MOSSY_COBBLESTONE) return Blocks.COBBLESTONE;
         if (b == Blocks.MOSSY_COBBLESTONE_STAIRS) return Blocks.COBBLESTONE_STAIRS;
         if (b == Blocks.MOSSY_COBBLESTONE_SLAB) return Blocks.COBBLESTONE_SLAB;
@@ -92,7 +92,7 @@ public final class TemplateStarts {
             if (kind == StructureScanner.Kind.VILLAGE && s.maybeHas(b -> b.is(Blocks.BELL) || b.is(Blocks.DIRT_PATH) || b.is(Blocks.SMOOTH_SANDSTONE)))
                 return true;
             if (kind == StructureScanner.Kind.IGLOO && s.maybeHas(b -> b.is(Blocks.SNOW_BLOCK))
-                    && s.maybeHas(b -> b.is(Blocks.WHITE_CARPET) || b.is(Blocks.LIGHT_GRAY_CARPET) || b.is(Blocks.RED_BED))) return true;
+                    && s.maybeHas(b -> b.is(Blocks.CARPET.white()) || b.is(Blocks.CARPET.lightGray()) || b.is(Blocks.BED.red()))) return true;
             if (kind == StructureScanner.Kind.OUTPOST && s.maybeHas(b -> b.is(Blocks.DARK_OAK_LOG)) && s.maybeHas(b -> b.is(Blocks.BIRCH_PLANKS)))
                 return true;
         }

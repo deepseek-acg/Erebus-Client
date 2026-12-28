@@ -1,8 +1,9 @@
 package dev.erebus.client.render.font;
 
 import com.mojang.blaze3d.platform.NativeImage;
+import com.mojang.blaze3d.systems.RenderSystem;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
-import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.client.renderer.texture.TextureResources;
 import org.lwjgl.stb.STBTruetype;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
@@ -28,7 +29,11 @@ final class GlyphAtlas {
     final FontFace face;
     final float pixelSize;
     final float scale;
-    final List<DynamicTexture> pages = new ArrayList<>();
+    /** One atlas page: the pixels new glyphs are drawn into, and the GPU texture they are uploaded to. */
+    record Page(NativeImage pixels, TextureResources texture) {
+    }
+
+    final List<Page> pages = new ArrayList<>();
     private final boolean[] dirty = new boolean[64];
     private final Int2ObjectOpenHashMap<Glyph> glyphs = new Int2ObjectOpenHashMap<>();
     private int cursorX;
@@ -73,7 +78,7 @@ final class GlyphAtlas {
         ByteBuffer bitmap = MemoryUtil.memAlloc(w * h);
         try {
             STBTruetype.stbtt_MakeGlyphBitmap(face.info(), bitmap, w, h, w, scale, scale, glyph);
-            NativeImage img = pages.get(page).getPixels();
+            NativeImage img = pages.get(page).pixels();
             for (int yy = 0; yy < h; yy++) {
                 for (int xx = 0; xx < w; xx++) {
                     int alpha = bitmap.get(yy * w + xx) & 0xFF;
@@ -93,7 +98,9 @@ final class GlyphAtlas {
     private void newPage() {
         NativeImage img = new NativeImage(PAGE, PAGE, true);
         img.fillRect(0, 0, PAGE, PAGE, 0x00FFFFFF);
-        pages.add(new DynamicTexture(() -> "erebus font " + pixelSize, img));
+        TextureResources texture = TextureResources.from2dImage(() -> "erebus font " + pixelSize, img,
+                RenderSystem.getSamplerCache().getClampToEdge(com.mojang.renderpearl.api.textures.FilterMode.NEAREST));
+        pages.add(new Page(img, texture));
         cursorX = 0;
         cursorY = 0;
         rowHeight = 0;
@@ -103,14 +110,18 @@ final class GlyphAtlas {
     void upload() {
         for (int i = 0; i < pages.size(); i++) {
             if (dirty[i]) {
-                pages.get(i).upload();
+                Page page = pages.get(i);
+                page.pixels().writeToGpuTexture(RenderSystem.getDevice().createCommandEncoder(), page.texture().texture());
                 dirty[i] = false;
             }
         }
     }
 
     void close() {
-        for (DynamicTexture t : pages) t.close();
+        for (Page t : pages) {
+            t.texture().close();
+            t.pixels().close();
+        }
         pages.clear();
         glyphs.clear();
     }

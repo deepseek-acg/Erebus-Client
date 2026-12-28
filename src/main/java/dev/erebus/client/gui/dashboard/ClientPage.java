@@ -18,7 +18,7 @@ import dev.erebus.client.notify.Notifications;
 import dev.erebus.client.setting.KeybindSetting;
 import dev.erebus.client.setting.Setting;
 import dev.erebus.client.util.Colors;
-import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.SharedConstants;
 import net.minecraft.util.Util;
@@ -47,7 +47,7 @@ public final class ClientPage extends Page {
 
     /** Opens the folder everything is saved in. */
     public static void openFolder() {
-        Util.getPlatform().openPath(FabricLoader.getInstance().getConfigDir().resolve("erebus"));
+        com.mojang.blaze3d.Blaze3D.openPath(FabricLoader.getInstance().getConfigDir().resolve("erebus"));
     }
 
     public static void save() {
@@ -146,11 +146,11 @@ public final class ClientPage extends Page {
 
     private int keybind(Container into, String name, KeyMapping mapping, int x, int y, int w) {
         return SettingsBuilder.control(into, name, x, y, w, (cx, cy, cw, ch) -> new KeybindButton(cx, cy, cw, ch,
-                () -> mapping == null ? KeybindSetting.NONE : KeyBindingHelper.getBoundKeyOf(mapping).getValue(),
+                () -> mapping == null ? KeybindSetting.NONE : KeyMappingHelper.getBoundKeyOf(mapping).getValue(),
                 key -> {
                     if (mapping == null) return;
                     mapping.setKey(key == KeybindSetting.NONE ? InputConstants.UNKNOWN
-                            : InputConstants.Type.KEYSYM.getOrCreate(key));
+                            : InputConstants.Type.KEYBOARD.getOrCreate(key));
                     KeyMapping.resetMapping();
                     screen.minecraftOptionsSave();
                 }));

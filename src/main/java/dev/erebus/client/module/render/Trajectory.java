@@ -283,7 +283,7 @@ public final class Trajectory extends Module {
         }
         ChargedProjectiles charged = stack.getOrDefault(DataComponents.CHARGED_PROJECTILES,
                 ChargedProjectiles.EMPTY);
-        return fan(charged.getItems().size(), 1f);
+        return fan(charged.items().size(), 1f);
     }
 
     /** The dimmed full-strength arcs of a launcher that isn't ready yet. */

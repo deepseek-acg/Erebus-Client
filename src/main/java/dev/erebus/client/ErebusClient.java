@@ -7,15 +7,15 @@ import dev.erebus.client.module.Modules;
 import dev.erebus.client.module.world.MapModule;
 import dev.erebus.client.module.PreviewModules;
 import dev.erebus.client.module.WorldRender;
-import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderEvents;
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingContext;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
 import net.minecraft.client.KeyMapping;
-import org.lwjgl.glfw.GLFW;
 
 public final class ErebusClient implements ClientModInitializer {
     @Override
@@ -30,21 +30,24 @@ public final class ErebusClient implements ClientModInitializer {
         Erebus.config().load();
 
         KeyMapping.Category category = KeyMapping.Category.register(Erebus.id("main"));
-        KeyMapping menu = KeyBindingHelper.registerKeyBinding(new KeyMapping(
-                "key.erebus.open_menu", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_RIGHT_SHIFT, category));
+        KeyMapping menu = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.erebus.open_menu", InputConstants.KEY_RSHIFT, category), KeyMappingContext.IN_GAME);
         Erebus.setMenuKey(menu);
-        KeyMapping map = KeyBindingHelper.registerKeyBinding(new KeyMapping(
-                "key.erebus.open_map", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_M, category));
+        KeyMapping map = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.erebus.open_map", InputConstants.KEY_M, category), KeyMappingContext.IN_GAME);
         Erebus.setMapKey(map);
-        KeyMapping sheet = KeyBindingHelper.registerKeyBinding(new KeyMapping(
-                "key.erebus.open_bedwars_sheet", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_I, category));
+        KeyMapping sheet = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.erebus.open_bedwars_sheet", InputConstants.KEY_I, category), KeyMappingContext.IN_GAME);
         Erebus.setSheetKey(sheet);
 
-        HudElementRegistry.attachElementBefore(VanillaHudElements.CHAT, Erebus.id("hud"), Erebus.hud()::render);
+        HudElementRegistry.attachElementBefore(VanillaHudElements.CHAT, Erebus.id("hud"), Erebus.hud()::extractRenderState);
 
-        WorldRenderEvents.END_EXTRACTION.register(ctx -> {
-            WorldRender wr = new WorldRender(ctx.camera(), ctx.tickCounter().getGameTimeDeltaPartialTick(false));
-            dev.erebus.client.render.Projection.update(ctx.viewMatrix(), ctx.cullProjectionMatrix(), ctx.camera().position());
+        LevelRenderEvents.END_EXTRACTION.register(ctx -> {
+            // the camera's render state is extracted just before the level's, so it already holds this frame's
+            // view rotation and projection for the screen projection of world labels
+            var cam = ctx.levelState().cameraRenderState;
+            WorldRender wr = new WorldRender(ctx.camera(), ctx.deltaTracker().getGameTimeDeltaPartialTick(false));
+            dev.erebus.client.render.Projection.update(cam.viewRotationMatrix, cam.projectionMatrix, ctx.camera().position());
             Erebus.modules().renderWorld(wr);
             dev.erebus.client.module.basefinding.BaseFinds.render(wr);
         });
@@ -69,6 +72,9 @@ public final class ErebusClient implements ClientModInitializer {
             dev.erebus.client.input.HeldView.tick();
             // a restore that couldn't finish when the modern side was opened gets another try on join
             LegacyMode.settle();
+            // the Blatant section belongs to one server: a new connection turns it off and clears its confirmation,
+            // and a warning a player asked for opens at the start of this tick
+            dev.erebus.client.BlatantMode.tick();
             // the player's own macros first: the modules then see the keys a macro pressed or let go and may
             // override them, instead of a module's key press being undone by a macro later in the tick
             dev.erebus.client.macro.Macros.tick();
@@ -84,20 +90,19 @@ public final class ErebusClient implements ClientModInitializer {
             Erebus.hud().tick(mc);
             Erebus.modules().tick();
             while (menu.consumeClick()) {
-                if (mc.screen == null) Menus.open();
+                if (mc.gui.screen() == null) Menus.open();
             }
             while (map.consumeClick()) {
-                if (mc.screen == null) MapModule.openFullMap();
+                if (mc.gui.screen() == null) MapModule.openFullMap();
             }
             while (sheet.consumeClick()) {
-                if (mc.screen != null) continue;
+                if (mc.gui.screen() != null) continue;
                 if (dev.erebus.client.module.misc.BedwarsIntel.model() != null) {
-                    mc.setScreen(new dev.erebus.client.gui.bedwars.IntelSheetScreen());
+                    mc.gui.setScreen(new dev.erebus.client.gui.bedwars.IntelSheetScreen());
                 } else if (mc.player != null) {
-                    mc.player.displayClientMessage(net.minecraft.network.chat.Component.literal(
+                    mc.player.sendOverlayMessage(net.minecraft.network.chat.Component.literal(
                             "Bedwars Intel is off: turn it on in the module list (Dashboard or Right Shift) "
-                                    + "to open the sheet."),
-                            true);
+                                    + "to open the sheet."));
                 }
             }
         });

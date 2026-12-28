@@ -1,5 +1,7 @@
 package dev.erebus.client.module.combat;
 
+import com.mojang.blaze3d.platform.InputConstants;
+
 import dev.erebus.client.debug.Debuggable;
 import dev.erebus.client.debug.Trace;
 import dev.erebus.client.input.Crosshair;
@@ -512,7 +514,7 @@ public final class AutoMace extends Module implements Debuggable {
         if (jumpStage != 0) giveJumpBack();
         if (jumpOwed) {
             jumpOwed = false;
-            if (mc.screen == null && !BlockClutch.holdsMovementKeys()) {
+            if (mc.gui.screen() == null && !BlockClutch.holdsMovementKeys()) {
                 mc.options.keyJump.setDown(InputSim.heldPhysically(mc.options.keyJump));
             }
         }
@@ -870,7 +872,7 @@ public final class AutoMace extends Module implements Debuggable {
 
     /** Whether the attack key has a binding, so a click queued on it will really go out. */
     private static boolean attackBound() {
-        var key = net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper.getBoundKeyOf(mc.options.keyAttack);
+        var key = net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper.getBoundKeyOf(mc.options.keyAttack);
         return key != null && !key.equals(com.mojang.blaze3d.platform.InputConstants.UNKNOWN);
     }
 
@@ -1218,7 +1220,7 @@ public final class AutoMace extends Module implements Debuggable {
             if (InputSim.selectedSlot() == elytraSlot) InputSim.selectSlot(pickAfterWear);
             pickAfterWear = -1;
         }
-        boolean looking = mc.screen == null && mc.mouseHandler.isMouseGrabbed();
+        boolean looking = mc.gui.screen() == null && mc.mouseHandler.isMouseGrabbed();
         if (mc.player.isFallFlying()) {
             // the wings are already off and the server ends the glide within a tick or two: the smash is committed, and
             // at rocket speed those ticks are most of the time there is to turn, so the turn starts now. It also bends
@@ -1367,7 +1369,7 @@ public final class AutoMace extends Module implements Debuggable {
             return;
         }
         // dead, the click would go to the world you are leaving: Grim took one as a block placed against air
-        if (InputLock.heldByOther(this) || mc.screen != null || mc.player.isDeadOrDying()
+        if (InputLock.heldByOther(this) || mc.gui.screen() != null || mc.player.isDeadOrDying()
                 || InputSim.clickOrSlotQueued()) {
             return;
         }
@@ -1414,7 +1416,7 @@ public final class AutoMace extends Module implements Debuggable {
             if (jumpStage != 0) {
                 jumpStage = 0;
                 jumpOwed = true;
-                if (mc.screen == null) mc.options.keyJump.setDown(false);
+                if (mc.gui.screen() == null) mc.options.keyJump.setDown(false);
             }
             return;
         }
@@ -1422,7 +1424,7 @@ public final class AutoMace extends Module implements Debuggable {
             // give the key back once the player is down, or at once if they let it go: a fresh press in the air with
             // wings on would start a glide into the catch
             boolean physical = InputSim.heldPhysically(mc.options.keyJump);
-            if (mc.screen == null && mc.player != null && (mc.player.onGround() || !physical)) {
+            if (mc.gui.screen() == null && mc.player != null && (mc.player.onGround() || !physical)) {
                 jumpOwed = false;
                 mc.options.keyJump.setDown(physical);
             }
@@ -1439,7 +1441,7 @@ public final class AutoMace extends Module implements Debuggable {
             return;
         }
         if (jumpStage == 1) {
-            if (mc.screen != null) {
+            if (mc.gui.screen() != null) {
                 giveJumpBack(); // a screen opened in between: the press would go nowhere
                 return;
             }
@@ -1454,7 +1456,7 @@ public final class AutoMace extends Module implements Debuggable {
             return;
         }
         if (p.onGround()) return; // still leaving the ground: the glide needs the air
-        if (stage != Stage.IDLE || mc.screen != null || !mc.mouseHandler.isMouseGrabbed()) return; // the hands are busy
+        if (stage != Stage.IDLE || mc.gui.screen() != null || !mc.mouseHandler.isMouseGrabbed()) return; // the hands are busy
         if (p.isInWater() || p.isInLava() || p.onClimbable() || p.isPassenger() || p.getAbilities().flying
                 || p.hasEffect(MobEffects.LEVITATION)) {
             return; // the game wouldn't start a glide here
@@ -1482,7 +1484,7 @@ public final class AutoMace extends Module implements Debuggable {
     /** Gives jump back after a re-glide press: the player's own key, or the held state another input gave it. */
     private void giveJumpBack() {
         jumpStage = 0;
-        if (mc.screen != null) return; // a screen let go of every key: the game picks them up again when it closes
+        if (mc.gui.screen() != null) return; // a screen let go of every key: the game picks them up again when it closes
         mc.options.keyJump.setDown(jumpWasDown && !jumpPhysical || InputSim.heldPhysically(mc.options.keyJump));
     }
 
@@ -2085,7 +2087,7 @@ public final class AutoMace extends Module implements Debuggable {
     /** Gives the forward key back after a sprint drop: the player's own key, or the held state another input gave it. */
     private void giveForwardBack() {
         forwardDropped = false;
-        if (mc.screen != null) return; // a screen let go of every key: the game picks them up again when it closes
+        if (mc.gui.screen() != null) return; // a screen let go of every key: the game picks them up again when it closes
         if (BlockClutch.holdsMovementKeys()) return; // Block Clutch gives the movement keys back itself
         mc.options.keyUp.setDown(!forwardPhysical || InputSim.heldPhysically(mc.options.keyUp));
     }
@@ -2111,7 +2113,7 @@ public final class AutoMace extends Module implements Debuggable {
     private void finish() {
         reEquip(); // the wings come back before the hands are let go, so a burst bounce can be caught
         boolean back = swapBack.get() && originalSlot >= 0;
-        if (back && mc.screen != null) {
+        if (back && mc.gui.screen() != null) {
             // the slot key can't go in with a screen open: keep the old slot and finish once it closes
             why = "swapping back";
             stage(Stage.BACK);
@@ -2128,7 +2130,7 @@ public final class AutoMace extends Module implements Debuggable {
             resetHands();
             return;
         }
-        if (mc.screen != null) return; // still open: the slot key can't go in, so wait
+        if (mc.gui.screen() != null) return; // still open: the slot key can't go in, so wait
         if (InputSim.selectedSlot() != maceSlot) {
             resetHands(); // the player picked another slot: leave it alone
             return;
@@ -2159,7 +2161,7 @@ public final class AutoMace extends Module implements Debuggable {
      * reason to leave the wings on: a glide needs the hands for the chest swap and nothing else.
      */
     private boolean freeForDive() {
-        if (mc.screen != null || !mc.mouseHandler.isMouseGrabbed()) return blocked("menu open");
+        if (mc.gui.screen() != null || !mc.mouseHandler.isMouseGrabbed()) return blocked("menu open");
         if (mc.player.isSpectator() || mc.player.isDeadOrDying() || mc.player.isHandsBusy()) return blocked(null);
         if (Freecam.active() != null) return blocked("freecam");
         if (mc.player.isUsingItem()) return blocked("using an item");
@@ -2180,7 +2182,7 @@ public final class AutoMace extends Module implements Debuggable {
      * down, or the fall is over before the module looks again. The cooldown only stops the click itself.
      */
     private boolean free(boolean click) {
-        if (mc.screen != null || !mc.mouseHandler.isMouseGrabbed()) return blocked("menu open");
+        if (mc.gui.screen() != null || !mc.mouseHandler.isMouseGrabbed()) return blocked("menu open");
         if (mc.player.isSpectator() || mc.player.isDeadOrDying() || mc.player.isHandsBusy()) return blocked(null);
         if (Freecam.active() != null) return blocked("freecam");
         if (mc.player.isUsingItem()) return blocked("using an item");

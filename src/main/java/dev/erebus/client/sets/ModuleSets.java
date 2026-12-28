@@ -95,7 +95,8 @@ public final class ModuleSets {
 
     /** Whether a module can be in a set: one that runs once when turned on can't. */
     public static boolean selectable(Module m) {
-        return !m.oneShot();
+        // a set cannot turn on the Blatant section: those modules are confirmed one at a time, on one server
+        return !m.oneShot() && m.category != dev.erebus.client.module.Category.BLATANT;
     }
 
     // =====================================================================================================
@@ -303,6 +304,7 @@ public final class ModuleSets {
 
     public static JsonObject save() {
         JsonObject o = new JsonObject();
+        o.addProperty("version", 2);
         for (Setting<?> s : settings()) o.add(s.id, s.toJson());
         if (active != null) o.addProperty("active", active);
         JsonArray arr = new JsonArray();
@@ -325,7 +327,9 @@ public final class ModuleSets {
 
     /** Reads sets.json. Without a list in it the default sets stay. A module that isn't there any more is dropped. */
     public static void load(JsonObject o) {
-        for (Setting<?> s : settings()) if (o.has(s.id)) s.fromJson(o.get(s.id));
+        // version 2 is the first with SDL key codes; before it keys were GLFW key codes and are converted on load
+        boolean old = num(o, "version", 1) < 2;
+        for (Setting<?> s : settings()) if (o.has(s.id)) s.fromSaved(o.get(s.id), old ? 0 : KeybindSetting.SDL_KEYS_SINCE);
         if (o.has("sets") && o.get("sets").isJsonArray()) {
             SETS.clear();
             for (JsonElement e : o.getAsJsonArray("sets")) {
@@ -350,6 +354,7 @@ public final class ModuleSets {
                 }
                 if (j.has("key") && j.get("key").isJsonPrimitive() && j.get("key").getAsJsonPrimitive().isNumber()) {
                     int key = j.get("key").getAsInt();
+                    if (old) key = KeybindSetting.fromGlfw(key);
                     s.key = KeybindSetting.isBindable(key) ? key : KeybindSetting.NONE;
                 }
                 String preset = str(j, "preset");
@@ -359,6 +364,10 @@ public final class ModuleSets {
         }
         String a = str(o, "active");
         active = byName(a) != null ? byName(a).name : null;
+    }
+
+    private static int num(JsonObject o, String k, int def) {
+        return o.has(k) && o.get(k).isJsonPrimitive() && o.get(k).getAsJsonPrimitive().isNumber() ? o.get(k).getAsInt() : def;
     }
 
     private static String str(JsonObject o, String k) {

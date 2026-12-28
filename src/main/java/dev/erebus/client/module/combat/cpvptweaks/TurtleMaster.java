@@ -96,13 +96,13 @@ final class TurtleMaster extends CPvPSubmodule {
     void disable() {
         boolean pendingRevert = swapped && mc.player != null && mc.level != null
                 && !mc.player.isDeadOrDying() && !mc.player.isSpectator();
-        if (openedByUs && mc.screen instanceof InventoryScreen) {
+        if (openedByUs && mc.gui.screen() instanceof InventoryScreen) {
             InputSim.closeScreen();
             KeyMapping.setAll();
         }
         CursorLock.release(this);
         int pick = SlotGuard.release(this);
-        if (mc.player != null && mc.screen == null) {
+        if (mc.player != null && mc.gui.screen() == null) {
             if (pick >= 0) InputSim.selectSlot(pick);
             else restoreSelection();
         } else if (pick >= 0) {
@@ -131,13 +131,13 @@ final class TurtleMaster extends CPvPSubmodule {
 
     /** Drops everything without touching the camera; keeps a borrowed slot for the next tick after an error. */
     void reset() {
-        if (openedByUs && mc.screen instanceof InventoryScreen) {
+        if (openedByUs && mc.gui.screen() instanceof InventoryScreen) {
             InputSim.closeScreen();
             KeyMapping.setAll();
         }
         CursorLock.release(this);
         int pick = SlotGuard.release(this);
-        if (pick >= 0 && mc.player != null && mc.screen == null) InputSim.selectSlot(pick);
+        if (pick >= 0 && mc.player != null && mc.gui.screen() == null) InputSim.selectSlot(pick);
         if (turned) stopOurTurn();
         restoreSneak();
         restoreUse();
@@ -158,7 +158,7 @@ final class TurtleMaster extends CPvPSubmodule {
     }
 
     private void restoreSelection() {
-        if (mc.player == null || mc.screen != null) return;
+        if (mc.player == null || mc.gui.screen() != null) return;
         if (originalSlot >= 0 && targetSlot >= 0 && originalSlot != targetSlot
                 && InputSim.selectedSlot() == targetSlot) {
             InputSim.selectSlot(originalSlot);
@@ -254,7 +254,7 @@ final class TurtleMaster extends CPvPSubmodule {
             pending = false;
             return;
         }
-        if (mc.screen != null) {
+        if (mc.gui.screen() != null) {
             pending = false;
             return;
         }
@@ -301,7 +301,7 @@ final class TurtleMaster extends CPvPSubmodule {
             why = "waiting: " + InputLock.holderName();
             return;
         }
-        if (mc.screen != null || !canAct()) {
+        if (mc.gui.screen() != null || !canAct()) {
             InputLock.release(this);
             return;
         }
@@ -369,10 +369,10 @@ final class TurtleMaster extends CPvPSubmodule {
     }
 
     private void opening() {
-        if (mc.screen instanceof InventoryScreen) {
+        if (mc.gui.screen() instanceof InventoryScreen) {
             if (--wait > 0) return;
             startMove();
-        } else if (mc.screen != null || ++openTicks > 10) { // never opened, or something else opened instead
+        } else if (mc.gui.screen() != null || ++openTicks > 10) { // never opened, or something else opened instead
             abortInventory();
         }
     }
@@ -393,7 +393,7 @@ final class TurtleMaster extends CPvPSubmodule {
     }
 
     private void moving() {
-        if (!(mc.screen instanceof InventoryScreen) || !carriedEmpty()) {
+        if (!(mc.gui.screen() instanceof InventoryScreen) || !carriedEmpty()) {
             abortInventory();
             return;
         }
@@ -407,7 +407,7 @@ final class TurtleMaster extends CPvPSubmodule {
     }
 
     private void press() {
-        if (!(mc.screen instanceof AbstractContainerScreen<?> screen) || !carriedEmpty()) {
+        if (!(mc.gui.screen() instanceof AbstractContainerScreen<?> screen) || !carriedEmpty()) {
             abortInventory();
             return;
         }
@@ -450,7 +450,7 @@ final class TurtleMaster extends CPvPSubmodule {
     }
 
     private void closing() {
-        if (!(mc.screen instanceof InventoryScreen)) { // closed by the player
+        if (!(mc.gui.screen() instanceof InventoryScreen)) { // closed by the player
             inventoryStepFinished();
             return;
         }
@@ -462,14 +462,14 @@ final class TurtleMaster extends CPvPSubmodule {
     private void inventoryStepFinished() {
         InvAction action = invAction;
         invAction = InvAction.NONE;
-        if (openedByUs && mc.screen instanceof InventoryScreen) {
+        if (openedByUs && mc.gui.screen() instanceof InventoryScreen) {
             InputSim.closeScreen();
             KeyMapping.setAll(); // pick up the keys you're still holding
         }
         openedByUs = false;
         CursorLock.release(this);
         int pick = SlotGuard.release(this);
-        if (pick >= 0 && mc.player != null && mc.screen == null) {
+        if (pick >= 0 && mc.player != null && mc.gui.screen() == null) {
             InputSim.selectSlot(pick);
             originalSlot = pick; // the slot the player asked for while the inventory was ours
         }
@@ -513,9 +513,9 @@ final class TurtleMaster extends CPvPSubmodule {
             startRestore();
             return;
         }
-        if (mc.player == null || mc.screen != null || targetSlot < 0 || targetSlot > 8
+        if (mc.player == null || mc.gui.screen() != null || targetSlot < 0 || targetSlot > 8
                 || !isTurtlePotion(mc.player.getInventory().getItem(targetSlot))) {
-            why = mc.screen != null ? "menu open" : "swap failed";
+            why = mc.gui.screen() != null ? "menu open" : "swap failed";
             startRestore();
             return;
         }
@@ -535,7 +535,7 @@ final class TurtleMaster extends CPvPSubmodule {
     }
 
     private void aiming() {
-        if (mc.screen != null) {
+        if (mc.gui.screen() != null) {
             startRestore();
             return;
         }
@@ -584,7 +584,7 @@ final class TurtleMaster extends CPvPSubmodule {
     }
 
     private void holding() {
-        if (mc.screen != null) {
+        if (mc.gui.screen() != null) {
             startRestore();
             return;
         }
@@ -640,7 +640,7 @@ final class TurtleMaster extends CPvPSubmodule {
             wait--;
             return;
         }
-        if (mc.screen != null) return;
+        if (mc.gui.screen() != null) return;
         if (mc.player.isDeadOrDying() || mc.player.isSpectator()) {
             InputLock.release(this);
             clearAll();
@@ -661,14 +661,14 @@ final class TurtleMaster extends CPvPSubmodule {
 
     /** Stops mid-inventory: closes what we opened, then either retries the revert or finishes. */
     private void abortInventory() {
-        if (openedByUs && mc.screen instanceof InventoryScreen) {
+        if (openedByUs && mc.gui.screen() instanceof InventoryScreen) {
             InputSim.closeScreen();
             KeyMapping.setAll();
         }
         openedByUs = false;
         CursorLock.release(this);
         int pick = SlotGuard.release(this);
-        if (pick >= 0 && mc.player != null && mc.screen == null) {
+        if (pick >= 0 && mc.player != null && mc.gui.screen() == null) {
             InputSim.selectSlot(pick);
             originalSlot = pick;
         }
@@ -687,7 +687,7 @@ final class TurtleMaster extends CPvPSubmodule {
 
     /** Another module took the hands mid-sequence: keep the pending revert and wait for free hands. */
     private void deferRevert() {
-        if (openedByUs && mc.screen instanceof InventoryScreen) {
+        if (openedByUs && mc.gui.screen() instanceof InventoryScreen) {
             InputSim.closeScreen();
             KeyMapping.setAll();
         }
@@ -695,7 +695,7 @@ final class TurtleMaster extends CPvPSubmodule {
         invAction = InvAction.NONE;
         CursorLock.release(this);
         int pick = SlotGuard.release(this);
-        if (pick >= 0 && mc.player != null && mc.screen == null) {
+        if (pick >= 0 && mc.player != null && mc.gui.screen() == null) {
             InputSim.selectSlot(pick);
             originalSlot = pick;
         }
@@ -708,7 +708,7 @@ final class TurtleMaster extends CPvPSubmodule {
     }
 
     private void abandon() {
-        if (openedByUs && mc.screen instanceof InventoryScreen) {
+        if (openedByUs && mc.gui.screen() instanceof InventoryScreen) {
             InputSim.closeScreen();
             KeyMapping.setAll();
         }
@@ -716,7 +716,7 @@ final class TurtleMaster extends CPvPSubmodule {
         invAction = InvAction.NONE;
         CursorLock.release(this);
         int pick = SlotGuard.release(this);
-        if (pick >= 0 && mc.player != null && mc.screen == null) {
+        if (pick >= 0 && mc.player != null && mc.gui.screen() == null) {
             InputSim.selectSlot(pick);
             originalSlot = pick;
         }
@@ -730,7 +730,7 @@ final class TurtleMaster extends CPvPSubmodule {
 
     /** Done: selection and view back, keys handed back, locks released. */
     private void finish(boolean usedPotion) {
-        if (openedByUs && mc.screen instanceof InventoryScreen) {
+        if (openedByUs && mc.gui.screen() instanceof InventoryScreen) {
             InputSim.closeScreen();
             KeyMapping.setAll();
         }
@@ -738,7 +738,7 @@ final class TurtleMaster extends CPvPSubmodule {
         CursorLock.release(this);
         int pick = SlotGuard.release(this);
         boolean ownHands = !InputLock.heldByOther(this);
-        if (mc.player != null && mc.screen == null) {
+        if (mc.player != null && mc.gui.screen() == null) {
             if (pick >= 0) {
                 if (ownHands) InputSim.selectSlot(pick);
             } else if (ownHands) {
@@ -859,7 +859,7 @@ final class TurtleMaster extends CPvPSubmodule {
     private void restoreUse() {
         if (!useHeldBack) return;
         useHeldBack = false;
-        if (mc.screen == null) mc.options.keyUse.setDown(InputSim.heldPhysically(mc.options.keyUse));
+        if (mc.gui.screen() == null) mc.options.keyUse.setDown(InputSim.heldPhysically(mc.options.keyUse));
     }
 
     private void restoreSneak() {

@@ -247,7 +247,7 @@ public final class PearlPlanner {
         double far = Math.hypot(dx, dz);
         float ahead = (float) Math.toDegrees(Math.atan2(-dx, dz));
         // near someone there are ways around them from wide angles; far off only a narrow cone is any use
-        double span = Mth.clamp(Math.toDegrees(Math.atan2(7, Math.max(0.5, far))) + 8, 16, 80);
+        double span = Math.clamp(Math.toDegrees(Math.atan2(7, Math.max(0.5, far))) + 8, 16.0, 80.0);
         for (double off = 0; off <= span; off += off < 6 ? 2 : 4) {
             for (int side = off == 0 ? 1 : -1; side <= 1; side += 2) {
                 for (float pitch = -87; pitch <= 75; pitch += 2.5f) {
@@ -389,7 +389,7 @@ public final class PearlPlanner {
             for (int dy = -1; dy <= 1; dy++) {
                 for (int dp = -1; dp <= 1; dp++) {
                     if (dy == 0 && dp == 0) continue;
-                    Plan p = consider(Mth.wrapDegrees(at.yaw() + dy * s), Mth.clamp(at.pitch() + dp * s, -90f, 90f));
+                    Plan p = consider(Mth.wrapDegrees(at.yaw() + dy * s), Math.clamp(at.pitch() + dp * s, -90f, 90f));
                     if (p != null && p.landing().cost() < top.landing().cost()) top = p;
                 }
             }

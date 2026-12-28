@@ -1,6 +1,5 @@
 package dev.erebus.client.module.world;
 
-import dev.erebus.client.mixin.BiomeManagerAccessor;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
 import dev.erebus.client.notify.Notifications;
@@ -111,7 +110,7 @@ public final class SeedCracker extends Module {
      */
     public static Long knownSeed() {
         try {
-            if (mc.getSingleplayerServer() != null) return mc.getSingleplayerServer().getWorldData().worldGenOptions().seed();
+            if (mc.getSingleplayerServer() != null) return mc.getSingleplayerServer().overworld().getSeed();
         } catch (Throwable ignored) {
         }
         SeedCracker m = instance;
@@ -175,9 +174,9 @@ public final class SeedCracker extends Module {
             clearQueues();
             if (mc.level.dimension() == Level.OVERWORLD) queueLoaded();
         }
-        long hashed = ((BiomeManagerAccessor) mc.level.getBiomeManager()).erebus$hashedSeed();
-        if (hashed != data.hashedSeed && mc.level.dimension() == Level.OVERWORLD) { // the End or Nether may have their own seed on some servers
-            data.hashedSeed = hashed;
+        // 26.4 sends no world seed to the client at all, so there is no hashed seed to check a cracked one against
+        if (data.hashedSeed != 0 && mc.level.dimension() == Level.OVERWORLD) {
+            data.hashedSeed = 0;
             data.save();
         }
         if (mc.level.dimension() != Level.OVERWORLD && (!queue.isEmpty() || !templateQueued.isEmpty())) clearQueues();
@@ -188,12 +187,12 @@ public final class SeedCracker extends Module {
         Set<StructureScanner.Kind> kinds = kinds();
         for (int i = 0; i < 8 && !queue.isEmpty(); i++) {
             ChunkPos p = queue.poll();
-            LevelChunk chunk = mc.level.getChunkSource().getChunk(p.x, p.z, ChunkStatus.FULL, false);
+            LevelChunk chunk = mc.level.getChunkSource().getChunk(p.x(), p.z(), ChunkStatus.FULL, false);
             if (chunk == null) continue;
             for (StructureScanner.Found f : StructureScanner.scan(chunk, kinds)) record(f);
             for (StructureScanner.Kind k : TEMPLATE_KINDS) {
                 if (kinds.contains(k) && dev.erebus.client.seed.TemplateStarts.worthChecking(chunk, k)) {
-                    for (int[] c : dev.erebus.client.seed.TemplateStarts.candidates(p.x, p.z)) {
+                    for (int[] c : dev.erebus.client.seed.TemplateStarts.candidates(p.x(), p.z())) {
                         if (templateQueued.add(k.name() + c[0] + "," + c[1])) templateQueue.add(new Object[]{k, c[0], c[1]});
                     }
                 }
@@ -255,7 +254,7 @@ public final class SeedCracker extends Module {
                 // the rest of it hasn't arrived yet (new terrain can take a while): wait while it's within render distance
                 ChunkPos me = mc.player.chunkPosition();
                 int r = mc.options.getEffectiveRenderDistance() + 1;
-                if (Math.abs(cx - me.x) <= r && Math.abs(cz - me.z) <= r && templateQueued.add(key)) templateWaiting.add(q);
+                if (Math.abs(cx - me.x()) <= r && Math.abs(cz - me.z()) <= r && templateQueued.add(key)) templateWaiting.add(q);
                 continue;
             }
             budget--;
@@ -317,7 +316,7 @@ public final class SeedCracker extends Module {
 
     @Override
     public void onRenderOverlay(dev.erebus.client.gui.Ui ui) {
-        if (!visuals() || data == null || mc.player == null || mc.options.hideGui) return;
+        if (!visuals() || data == null || mc.player == null || mc.gui.hud.isHidden()) return;
         net.minecraft.world.phys.Vec3 me = mc.player.position();
         if (mc.level.dimension() == Level.END && data.pillars != null && data.pillars.length == 10) {
             for (int i = 0; i < 10; i++) { // what was read off each pillar
@@ -444,7 +443,7 @@ public final class SeedCracker extends Module {
         int r = mc.options.getEffectiveRenderDistance() + 1;
         ChunkPos c = mc.player.chunkPosition();
         for (int x = -r; x <= r; x++) {
-            for (int z = -r; z <= r; z++) queue.add(new ChunkPos(c.x + x, c.z + z));
+            for (int z = -r; z <= r; z++) queue.add(new ChunkPos(c.x() + x, c.z() + z));
         }
     }
 
@@ -782,17 +781,17 @@ public final class SeedCracker extends Module {
             int use = salt == null ? k.salt : salt;
             RandomSpreadStructurePlacement placement = switch (k) {
                 case OUTPOST -> new RandomSpreadStructurePlacement(net.minecraft.core.Vec3i.ZERO,
-                        net.minecraft.world.level.levelgen.structure.placement.StructurePlacement.FrequencyReductionMethod.LEGACY_TYPE_1, 0.2F,
+                        net.minecraft.world.level.levelgen.structure.placement.AbstractSpreadingStructurePlacement.FrequencyReductionMethod.LEGACY_TYPE_1, 0.2F,
                         use, java.util.Optional.empty(), k.spacing, k.separation, RandomSpreadType.LINEAR);
                 case MINESHAFT -> new RandomSpreadStructurePlacement(net.minecraft.core.Vec3i.ZERO,
-                        net.minecraft.world.level.levelgen.structure.placement.StructurePlacement.FrequencyReductionMethod.LEGACY_TYPE_3, 0.004F,
+                        net.minecraft.world.level.levelgen.structure.placement.AbstractSpreadingStructurePlacement.FrequencyReductionMethod.LEGACY_TYPE_3, 0.004F,
                         use, java.util.Optional.empty(), k.spacing, k.separation, RandomSpreadType.LINEAR);
                 default -> new RandomSpreadStructurePlacement(k.spacing, k.separation, RandomSpreadType.LINEAR, use);
             };
             // a kind whose salt isn't known yet only counts for what doesn't depend on it
             if (salt != null) {
                 ChunkPos p = placement.getPotentialStructureChunk(seed, e.chunkX(), e.chunkZ());
-                if (p.x != e.chunkX() || p.z != e.chunkZ()) return false;
+                if (p.x() != e.chunkX() || p.z() != e.chunkZ()) return false;
             }
             if (!placement.applyAdditionalChunkRestrictions(e.chunkX(), e.chunkZ(), seed)) return false;
         }

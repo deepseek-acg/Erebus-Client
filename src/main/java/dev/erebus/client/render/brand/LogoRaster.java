@@ -1,19 +1,18 @@
 package dev.erebus.client.render.brand;
 
-import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.erebus.client.render.brand.LogoGeometry.Poly;
 import dev.erebus.client.util.Colors;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.render.TextureSetup;
-import net.minecraft.client.gui.render.state.GuiElementRenderState;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.state.gui.GuiElementRenderState;
 import org.joml.Matrix3x2f;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Fills the logo's polygons straight into a {@link GuiGraphics}: a small scanline rasteriser with non-zero winding,
+ * Fills the logo's polygons straight into a {@link GuiGraphicsExtractor}: a small scanline rasteriser with non-zero winding,
  * so overlapping strokes join without seams. It samples on the screen-pixel grid (the caller passes the screen pixels
  * per GUI unit: the GUI scale, times any UI frame scale), so every edge quad is exactly one screen pixel and the
  * diagonal cuts get one pixel of coverage instead of uneven sub-pixel rows at GUI scales 2 and 3.
@@ -33,7 +32,7 @@ public final class LogoRaster {
      * @param deviceScale screen pixels per GUI unit (the GUI scale, times any UI frame scale), clamped to 1..16 so
      *                    every cell lands on the framebuffer grid even with automatic GUI scales
      */
-    public static void fill(GuiGraphics g, Poly[] polys, float ox, float oy, float scale,
+    public static void fill(GuiGraphicsExtractor g, Poly[] polys, float ox, float oy, float scale,
                             int from, int to, boolean horizontal,
                             float gx0, float gy0, float gx1, float gy1, float alpha, float deviceScale) {
         if (alpha <= 0.004f || polys.length == 0) return;
@@ -98,10 +97,10 @@ public final class LogoRaster {
         float width = Math.max(1f, (maxX - minX) * scale), height = Math.max(1f, (maxY - minY) * scale);
         ScreenRectangle box = new ScreenRectangle(Math.round(left) - 1, Math.round(top) - 1,
                 Math.round(width) + 2, Math.round(height) + 2).transformMaxBounds(g.pose());
-        ScreenRectangle scissor = g.scissorStack.peek();
+        ScreenRectangle scissor = dev.erebus.client.mixin.GuiGraphicsAccessor.scissor(g);
         if (scissor != null) box = scissor.intersection(box);
         if (box == null) return;
-        g.guiRenderState.submitGuiElement(new Mesh(new Matrix3x2f(g.pose()), batch, scissor, box));
+        dev.erebus.client.mixin.GuiGraphicsAccessor.addElement(g, new Mesh(new Matrix3x2f(g.pose()), batch, scissor, box));
     }
 
     /** Screen pixels per GUI unit, clamped to a sane sampling range for automatic GUI scales. */
@@ -222,8 +221,8 @@ public final class LogoRaster {
         }
 
         @Override
-        public RenderPipeline pipeline() {
-            return RenderPipelines.GUI;
+        public GuiPipeline pipeline() {
+            return GuiPipeline.DEFAULT;
         }
 
         @Override
