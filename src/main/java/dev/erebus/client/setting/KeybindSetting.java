@@ -10,9 +10,10 @@ public final class KeybindSetting extends Setting<Integer> {
     /**
      * The settings version ({@code ConfigManager.SETTINGS_VERSION}) since which key codes are SDL scancodes. Before
      * 26.4 they were GLFW key codes, whose numbers disagree with SDL's everywhere: a saved key with a lower version is
-     * converted with {@link #fromGlfw} when it loads.
+     * converted with {@link #fromGlfw} when it loads. Released 1.1.0 was settings version 7 and still saved GLFW
+     * codes; version 6 was only 26.4 test builds, so everything older than 8 is read as GLFW.
      */
-    public static final int SDL_KEYS_SINCE = 6;
+    public static final int SDL_KEYS_SINCE = 8;
 
     public KeybindSetting(String name, String description, int defaultValue) {
         super(name, description, defaultValue);
@@ -60,7 +61,7 @@ public final class KeybindSetting extends Setting<Integer> {
         if (json != null && json.isJsonPrimitive() && json.getAsJsonPrimitive().isNumber()) set(json.getAsInt());
     }
 
-    /** A config from before 26.4 holds a GLFW key code: it is converted, as long as it was saved with an older version. */
+    /** A config from before 26.4 (or 1.1.0) holds a GLFW key code: it is converted when saved with an older version. */
     @Override
     public void fromSaved(JsonElement json, int version) {
         if (version < SDL_KEYS_SINCE && json != null && json.isJsonPrimitive() && json.getAsJsonPrimitive().isNumber()) {

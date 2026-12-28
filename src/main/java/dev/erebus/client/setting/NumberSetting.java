@@ -3,11 +3,15 @@ package dev.erebus.client.setting;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonPrimitive;
 
+import java.math.BigDecimal;
+import java.math.MathContext;
+
 public final class NumberSetting extends Setting<Double> {
     public final double min;
     public final double max;
     public final double step;
     private String unit = "";
+    private boolean fine;
     /** Defaults this setting had before it changed (see {@link #formerDefault}). */
     private double[] formerDefaults = new double[0];
     /** The settings version the default changed in. */
@@ -27,6 +31,29 @@ public final class NumberSetting extends Setting<Double> {
     public NumberSetting unit(String unit) {
         this.unit = unit;
         return this;
+    }
+
+    /**
+     * Gives most of the slider to the small values, for a setting from 0 whose steps are far finer than a pixel of an
+     * even one. Dragged, it stops at two digits (0.0013, 0.27, 4.1); any step in between can be typed.
+     */
+    public NumberSetting fine() {
+        this.fine = true;
+        return this;
+    }
+
+    public boolean isFine() {
+        return fine;
+    }
+
+    /** What the value is counted in, as it is shown after the number; empty for a plain number. */
+    public String unit() {
+        return unit;
+    }
+
+    /** The value without its unit, as it would be typed. */
+    public String text() {
+        return Numbers.number(value, step);
     }
 
     /**
@@ -53,11 +80,14 @@ public final class NumberSetting extends Setting<Double> {
 
     /** Normalized position of the value between min and max. */
     public double fraction() {
-        return max == min ? 0 : (value - min) / (max - min);
+        double f = max == min ? 0 : (value - min) / (max - min);
+        return fine ? Math.cbrt(f) : f;
     }
 
     public void setFraction(double f) {
-        set(min + Math.max(0, Math.min(1, f)) * (max - min));
+        double part = Math.max(0, Math.min(1, f));
+        if (fine) set(new BigDecimal(min + part * part * part * (max - min)).round(new MathContext(2)).doubleValue());
+        else set(min + part * (max - min));
     }
 
     @Override

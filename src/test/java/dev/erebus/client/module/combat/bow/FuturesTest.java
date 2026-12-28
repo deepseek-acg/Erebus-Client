@@ -611,4 +611,16 @@ class FuturesTest {
             for (int t = 0; t < p.y().length; t++) assertEquals(0, p.y()[t], 1e-9, p.kind() + " tick " + t);
         }
     }
+
+    @Test
+    void speedPotionsCarryFurtherOnTheGroundOnly() {
+        Habits h = new Habits(0.7);
+        for (int i = 0; i < 30; i++) h.add(new Keys(1, 0, false, true, false, false), true);
+        Path plain = of(Futures.roll(STAND, 0, h, FLAT, 40), "keep");
+        Path fast = of(Futures.roll(STAND, 0, h, FLAT, 40, 1.4), "keep");
+        assertEquals(1.4, fast.z()[40] / plain.z()[40], 0.01);
+        State air = new State(0, 200, 0, 0, 0, 0.2, false);
+        assertEquals(of(Futures.roll(air, 0, h, FLAT, 5), "keep").z()[5],
+                of(Futures.roll(air, 0, h, FLAT, 5, 1.4), "keep").z()[5], 1e-9);
+    }
 }

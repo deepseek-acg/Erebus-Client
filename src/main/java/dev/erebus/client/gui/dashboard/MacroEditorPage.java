@@ -24,7 +24,7 @@ public final class MacroEditorPage extends Page {
 
     private Macro selected;
 
-    public MacroEditorPage(DashboardScreen screen) {
+    public MacroEditorPage(PageScreen screen) {
         super(screen);
     }
 
@@ -57,10 +57,10 @@ public final class MacroEditorPage extends Page {
         else DashboardScreen.PICKED.put(id(), selected.name);
 
         // the macros, in the list column (right click turns one on or off, like a module)
-        int lx = DashboardScreen.cardX(x);
-        int lw = DashboardScreen.cardWidth();
+        int lx = PageScreen.cardX(x);
+        int lw = screen.cardWidth();
         if (all.isEmpty()) {
-            screen.emptyState(root, lx, y + 8, DashboardScreen.LIST - 16, h - 14, Icon.GRID, "No macros yet",
+            screen.emptyState(root, lx, y + 8, screen.listWidth() - 16, h - 14, Icon.GRID, "No macros yet",
                     "Open the editor and build one: a key, then the steps it runs.");
         } else {
             ScrollPanel list = screen.cardList(root, x, y + 8, h - 14, "macros-list");
@@ -99,8 +99,8 @@ public final class MacroEditorPage extends Page {
         }
 
         // the page: what the editor is, then the picked macro and the way in
-        int paneX = x + DashboardScreen.LIST + 1;
-        ScrollPanel pane = screen.listPanel(root, paneX, y + 1, w - DashboardScreen.LIST - 2, h - 2).key("macros");
+        int paneX = x + screen.listWidth() + 1;
+        ScrollPanel pane = screen.listPanel(root, paneX, y + 1, w - screen.listWidth() - 2, h - 2).key("macros");
         int px = paneX + 12;
         int pw = pane.width - 24;
         int py = y + 12;
@@ -117,7 +117,7 @@ public final class MacroEditorPage extends Page {
                 () -> screen.openMacroEditor(selected)).icon(Icon.GRID));
         py += 30;
         py = SettingsBuilder.build(pane, dev.erebus.client.Erebus.client().macroSettings(), px, py, pw,
-                DashboardScreen.W, DashboardScreen.H, screen::rebuild);
+                screen.roomW(), screen.roomH(), screen::rebuild);
         if (selected == null) {
             py = screen.paragraph(pane, px, py, pw, "Press New macro to start one.");
             return;

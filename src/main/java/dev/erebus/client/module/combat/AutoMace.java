@@ -2295,7 +2295,7 @@ public final class AutoMace extends Module implements Debuggable {
                 && !p.isPassenger() && !p.isSprinting();
     }
 
-    private static int density(ItemStack stack) {
+    static int density(ItemStack stack) {
         return enchantmentLevel(Enchantments.DENSITY, stack);
     }
 

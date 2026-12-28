@@ -21,7 +21,7 @@ import java.util.List;
  * through a protocol translator, or a modern one that runs 1.8 combat). The charge the client shows is only a local
  * thing then: a click that waited for it spent time a 1.8 player would have spent clicking, and all the damage was on
  * the server's side anyway. On the legacy side every module that waits for the charge reads it as full
- * ({@link #charge(Player)}), so Silent Aura, Auto P-Crit and Auto Pearl click on their own timing instead of the
+ * ({@link #charge(Player)}), so Silent Aura and Auto P-Crit click on their own timing instead of the
  * client's.
  *
  * <p>Fighting there has its own modules, built around the ten ticks after a hit in which an equal one does nothing:

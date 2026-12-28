@@ -268,7 +268,7 @@ public final class AutoShield extends Module {
             why = "pearl catch";
             return;
         }
-        if (yieldToSmash.get() && AutoMace.smashComing()) {
+        if (yieldToSmash.get() && (AutoMace.smashComing() || AutoPearl.smashComing())) {
             if (shielding) lower(true);
             forget();
             why = "your smash";

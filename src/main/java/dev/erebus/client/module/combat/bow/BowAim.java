@@ -10,7 +10,11 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.core.BlockPos;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.attributes.AttributeInstance;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
@@ -87,6 +91,10 @@ public final class BowAim {
 
     private final Map<Integer, Tracked> tracked = new HashMap<>();
     private final Latency latency = new Latency();
+    /** A player's speed attribute with nothing on it, and the id of what sprinting adds. */
+    private static final double BASE_SPEED = 0.1;
+    private static final Identifier SPRINT_MODIFIER = Identifier.withDefaultNamespace("sprinting");
+
     private double trust;
     private int now;
     private Level level;
@@ -162,7 +170,7 @@ public final class BowAim {
         Tracked tr = tracked.get(t.getId());
         if (tr == null || tr.track.entity() != t || tr.motion.size() < MIN_SAMPLES) return null;
         if (tr.solvedAt == now && tr.solvedSpeed == speed && tr.solvedDelay == launchDelay) return tr.result;
-        Sample c = tr.motion.arrival(0), prev = tr.motion.arrival(1);
+        Sample c = tr.motion.arrival(0);
         // the newest sample may be a tick old while the next position is on its way: it is where the paths start, so
         // that tick is lead like the round trip
         int lead = lead((int) Math.round(latency.rtt()), now - c.tick(), launchDelay);
@@ -171,9 +179,7 @@ public final class BowAim {
         int flight = (int) Math.ceil(dist / speed) + FLIGHT_SLACK;
         int horizon = Math.min(MAX_HORIZON, lead + flight + HORIZON_SLACK);
         Level lv = t.level();
-        if (floor == null) floor = PlaceRules.floor(lv);
-        FlightModel.Floor ground = rollFloor(floor, c, bridgingBlock(t.getMainHandItem()));
-        List<Futures.Path> paths = Futures.roll(state(prev, c), c.yaw(), tr.habits, ground, horizon);
+        List<Futures.Path> paths = roll(tr, t, horizon);
         Intercept.Result r = Intercept.solve(paths, sx, sy, sz, speed, shooterMotion.x, shooterMotion.y,
                 shooterMotion.z, lead, (from, to) -> blocked(lv, from, to),
                 heldAim(tr.lastAim, tr.lastAimAt, now));
@@ -187,6 +193,49 @@ public final class BowAim {
         }
         tr.paths = paths;
         return r;
+    }
+
+    /** Where {@code tr} may go from its newest sample over the next {@code horizon} ticks. */
+    private List<Futures.Path> roll(Tracked tr, LivingEntity t, int horizon) {
+        if (floor == null) floor = PlaceRules.floor(t.level());
+        Sample c = tr.motion.arrival(0);
+        FlightModel.Floor ground = rollFloor(floor, c, bridgingBlock(t.getMainHandItem()));
+        return Futures.roll(state(tr.motion.arrival(1), c), c.yaw(), tr.habits, ground, horizon, pace(t));
+    }
+
+    /**
+     * How hard the keys push {@code t} on the ground, against an ordinary player: the server sends everyone's speed
+     * attribute, and with it Speed, Slowness and Soul Speed. A mob's speed counts twice, as its keys and as its push.
+     */
+    private static double pace(LivingEntity t) {
+        AttributeInstance speed = t.getAttribute(Attributes.MOVEMENT_SPEED);
+        if (speed == null) return 1;
+        double v = speed.getValue();
+        if (!(t instanceof Player)) return Math.max(0.2, Math.min(3, v * v / BASE_SPEED));
+        // the sprint is in the keys already
+        if (speed.hasModifier(SPRINT_MODIFIER)) v /= 1.3;
+        return Math.max(0.2, Math.min(3, v / BASE_SPEED));
+    }
+
+    /**
+     * Where someone may be, for a throw other than an arrow.
+     *
+     * @param paths their feet per tick, from the newest position the server sent
+     * @param lead  how far along the paths they are on the server when something thrown now leaves your hand
+     */
+    public record Forecast(List<Futures.Path> paths, int lead) {
+    }
+
+    /**
+     * The futures of {@code t} for something used this tick that is in the air for up to {@code ticks} ticks. Null when
+     * {@code t} has not been tracked long enough.
+     */
+    public Forecast forecast(LivingEntity t, int ticks) {
+        Tracked tr = tracked.get(t.getId());
+        if (tr == null || tr.track.entity() != t || tr.motion.size() < MIN_SAMPLES) return null;
+        int lead = lead((int) Math.round(latency.rtt()), now - tr.motion.arrival(0).tick(),
+                LaunchTiming.USE_LAUNCH_DELAY);
+        return new Forecast(roll(tr, t, Math.min(MAX_HORIZON, lead + ticks)), lead);
     }
 
     /**

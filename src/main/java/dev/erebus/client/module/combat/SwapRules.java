@@ -1,5 +1,7 @@
 package dev.erebus.client.module.combat;
 
+import java.util.List;
+
 /**
  * The rules behind an attribute swap, kept apart from the module so they can be tested without a game.
  *
@@ -17,6 +19,41 @@ package dev.erebus.client.module.combat;
  */
 public final class SwapRules {
     private SwapRules() {
+    }
+
+    /** A way for a swap to go wrong, as it does by hand. */
+    public enum Fail {
+        /** The keys never came: the hit is your own item's. */
+        NO_SWAP,
+        /** The slot key a tick behind the click: your own item hits, then the swap follows for nothing. */
+        LATE,
+        /** The click a tick behind the slot key: the item hits with its own damage and an empty bar. */
+        EARLY,
+        /** The key beside the right one. */
+        WRONG_SLOT,
+        /** The swap works, and the way back takes too long. */
+        SLOW_BACK
+    }
+
+    /** Whether a swap fails at {@code chance} percent, for a {@code roll} of 0 (inclusive) to 1 (exclusive). */
+    public static boolean fails(double chance, double roll) {
+        return roll * 100 < chance;
+    }
+
+    /** The way it fails: each of {@code picked} is as likely, and with none picked each one there is. */
+    public static Fail way(List<Fail> picked, double roll) {
+        List<Fail> from = picked.isEmpty() ? List.of(Fail.values()) : picked;
+        return from.get(Math.min(from.size() - 1, (int) (roll * from.size())));
+    }
+
+    /**
+     * The slot hit by mistake: one beside {@code slot}, never the one in hand, which would be no swap at all. -1 when
+     * there is no other beside it.
+     */
+    public static int wrongSlot(int slot, int held, double roll) {
+        int first = roll < 0.5 ? slot - 1 : slot + 1, second = 2 * slot - first;
+        for (int s : new int[]{first, second}) if (s >= 0 && s < 9 && s != held) return s;
+        return -1;
     }
 
     /**

@@ -28,7 +28,6 @@ import dev.erebus.client.module.combat.crystal.ManualRules;
 import dev.erebus.client.module.combat.crystal.MouseYield;
 import dev.erebus.client.module.combat.crystal.PearlBack;
 import dev.erebus.client.module.combat.crystal.PlaceRules;
-import dev.erebus.client.module.combat.crystal.Protection;
 import dev.erebus.client.module.combat.crystal.Rating;
 import dev.erebus.client.module.combat.crystal.Reject;
 import dev.erebus.client.module.combat.crystal.Rules;
@@ -235,7 +234,7 @@ public final class CrystalAura extends Module implements Debuggable {
 
     private enum Mode { IDLE, ENGAGED, FINISH }
 
-    /** The one Crystal Aura, for other modules that chain into it (Auto Pearl's hit crystal). */
+    /** The one Crystal Aura, for other modules that chain into it (Auto Hit Crystal). */
     private static CrystalAura instance;
     /** Who a chained hit crystal is for, and until which tick it runs as "After a hit" whatever Activation says. */
     private LivingEntity chainTarget;
@@ -623,7 +622,7 @@ public final class CrystalAura extends Module implements Debuggable {
         reset();
         // this world is the one the fresh state belongs to: a level left over from the last time it ran would make the
         // first tick read a world change and reset again, throwing away a chained hit registered in between (Auto Hit
-        // Crystal and Auto Pearl switch it on and hit in the same tick, often after a pearl into another dimension)
+        // Crystal switches it on and hits in the same tick, often after a pearl into another dimension)
         seenLevel = mc.level;
     }
 
@@ -662,34 +661,10 @@ public final class CrystalAura extends Module implements Debuggable {
         return null;
     }
 
-    /**
-     * The damage limits a chained hit crystal will be held to against {@code target}, so a module planning ahead of
-     * the chain (Auto Pearl) only counts spots the aura would really take: {least damage to them, most damage to you}.
-     * The max self damage includes the Thorns allowance when that target has Thorns. Null when the aura isn't loaded.
-     */
-    public static float[] chainLimits(LivingEntity target) {
-        CrystalAura ca = instance;
-        if (ca == null) return null;
-        // no track while the aura is off: nothing would update it or drop it, and with it the target's old world
-        boolean thorns = target != null && (ca.isEnabled() ? ca.engine.targetThorns(ca.engine.track(target), ca.ticks)
-                : Protection.of(target, -1, false).thorns());
-        return new float[]{ca.minDamage.floatValue(),
-                dev.erebus.client.module.combat.crystal.SelfDamage.maxSelf(ca.maxSelfDamage.floatValue(), thorns)};
-    }
-
     /** Whether a chained hit crystal is running (or waiting for its hit). */
     public static boolean chaining() {
         CrystalAura ca = instance;
         return ca != null && ca.isEnabled() && ca.chainLive();
-    }
-
-    /**
-     * Whether another module may plan a chained hit crystal at all. False with Manual override on (only manual mode
-     * works), so Auto Pearl does not score landings around a chain that will never fire.
-     */
-    public static boolean chainingAllowed() {
-        CrystalAura ca = instance;
-        return ca != null && ManualRules.chainAllowed(ca.manualOverride.get());
     }
 
     /** Whether Crystal Aura currently holds the shared hands lock (for a chained hit crystal or its own spot). */
@@ -715,14 +690,14 @@ public final class CrystalAura extends Module implements Debuggable {
      * and chained activation. See {@link ManualRules#act}.
      */
     private boolean act(String mode) {
-        // a borrowed aura (switched on for Auto Pearl's hit) runs as "After a hit" for the whole borrow, not just the
-        // chain window: otherwise a player whose Activation is Always keeps it controlling the fight afterwards
+        // a borrowed aura (switched on for Auto Hit Crystal's hit) runs as "After a hit" for the whole borrow, not just
+        // the chain window: otherwise a player whose Activation is Always keeps it controlling the fight afterwards
         return ManualRules.act(mode, manualOverride.get(), activation.get(), chainLive(), borrowed);
     }
 
     @Override
     protected boolean lent() {
-        return borrowed; // Auto Pearl's hit crystal: on for the hit window only, not the player's own on
+        return borrowed; // Auto Hit Crystal's hit: on for the hit window only, not the player's own on
     }
 
     /** Forget the fight: on enable, and when the world changes under it. */

@@ -7,6 +7,8 @@ import java.util.List;
 
 public final class ModeSetting extends Setting<String> {
     private final List<String> modes;
+    private int defaultChangedIn;
+    private String formerDefault;
 
     /**
      * @param working the mode the module is built around. It is also the default, unless one of {@code modes} turns the
@@ -26,6 +28,22 @@ public final class ModeSetting extends Setting<String> {
     /** Mode setting without a description. */
     public static ModeSetting of(String name, String working, String... modes) {
         return new ModeSetting(name, "", working, modes);
+    }
+
+    /**
+     * For a default that was {@code old} before settings version {@code changedIn}: an older config holding it gets the
+     * new default once, as with {@link NumberSetting#formerDefault}.
+     */
+    public ModeSetting formerDefault(int changedIn, String old) {
+        this.defaultChangedIn = changedIn;
+        this.formerDefault = old;
+        return this;
+    }
+
+    @Override
+    public void fromSaved(JsonElement json, int version) {
+        fromJson(json);
+        if (version < defaultChangedIn && value.equals(formerDefault)) reset();
     }
 
     /** The modes on offer. */

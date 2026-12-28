@@ -65,6 +65,15 @@ public abstract class UiScreen extends net.minecraft.client.gui.screens.Screen {
         return null;
     }
 
+    /** Whether this screen is drawn in Erebus Sans even when the theme's font option is off. */
+    protected boolean smoothFont() {
+        return false;
+    }
+
+    private boolean inFont(java.util.function.BooleanSupplier run) {
+        return dev.erebus.client.render.font.Text.smooth(smoothFont(), run::getAsBoolean);
+    }
+
     /** True for screens whose design space is the whole window at GUI scale (no fitting). */
     protected boolean fullWindow() {
         return false;
@@ -97,6 +106,13 @@ public abstract class UiScreen extends net.minecraft.client.gui.screens.Screen {
     }
 
     public void rebuild() {
+        inFont(() -> {
+            rebuildNow();
+            return true;
+        });
+    }
+
+    private void rebuildNow() {
         Widget focused = ui.focused();
         if (focused != null) ui.focus(null);
         ui.release();
@@ -152,6 +168,13 @@ public abstract class UiScreen extends net.minecraft.client.gui.screens.Screen {
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor g) {
+        inFont(() -> {
+            draw(g);
+            return true;
+        });
+    }
+
+    private void draw(GuiGraphicsExtractor g) {
         int mouseX = g.mouseX(), mouseY = g.mouseY();
         float delta = g.partialTicks();
         ui.begin(g);
@@ -233,15 +256,14 @@ public abstract class UiScreen extends net.minecraft.client.gui.screens.Screen {
         Widget pop = ui.popover();
         if (pop != null) {
             if (pop.contains(mx, my)) {
-                pop.mouseClicked(ui, mx, my, button);
-                return true;
+                return inFont(() -> pop.mouseClicked(ui, mx, my, button) || true);
             }
             ui.closePopover();
             return true;
         }
         Widget focused = ui.focused();
         if (focused != null && !focused.contains(mx, my + ui.focusedOffsetY())) ui.focus(null);
-        return root.mouseClicked(ui, mx, my, button) || super.mouseClicked(event, doubleClick);
+        return inFont(() -> root.mouseClicked(ui, mx, my, button)) || super.mouseClicked(event, doubleClick);
     }
 
     @Override
@@ -279,7 +301,7 @@ public abstract class UiScreen extends net.minecraft.client.gui.screens.Screen {
     public boolean keyPressed(KeyEvent event) {
         ui.takeSwallowChar();
         Widget focused = ui.focused();
-        if (focused != null && focused.keyPressed(ui, event.key(), event.modifiers())) return true;
+        if (focused != null && inFont(() -> focused.keyPressed(ui, event.key(), event.modifiers()))) return true;
         if (ui.popover() != null && event.key() == InputConstants.KEY_ESCAPE) {
             ui.closePopover();
             return true;
@@ -297,7 +319,7 @@ public abstract class UiScreen extends net.minecraft.client.gui.screens.Screen {
     public boolean charTyped(CharacterEvent event) {
         if (ui.takeSwallowChar()) return true;
         Widget focused = ui.focused();
-        if (focused != null && focused.charTyped(ui, event.codepointAsString())) return true;
+        if (focused != null && inFont(() -> focused.charTyped(ui, event.codepointAsString()))) return true;
         return onChar(event.codepointAsString()) || super.charTyped(event);
     }
 

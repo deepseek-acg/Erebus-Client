@@ -921,6 +921,17 @@ def icon_high_jump(p):
     polyline(p, [(90, 350), (380, 630), (670, 350)], W)
 
 
+def icon_gear(p):
+    # a thin-walled cog: eight teeth around a large hole
+    pts = []
+    for i in range(8):
+        a = math.pi / 4 * i
+        for off, rad in ((-0.27, 258), (-0.17, 352), (0.17, 352), (0.27, 258)):
+            pts.append((C + rad * math.cos(a + off), 350 + rad * math.sin(a + off)))
+    polygon(p, pts)
+    ellipse(p, C, 350, 172, 172, clockwise=False)
+
+
 ICONS = [
     (0xE000, "search", icon_search),
     (0xE001, "close", icon_close),
@@ -1027,6 +1038,7 @@ ICONS = [
     (0xE066, "no_fall", icon_no_fall),
     (0xE067, "speed", icon_speed),
     (0xE068, "high_jump", icon_high_jump),
+    (0xE069, "gear", icon_gear),
 ]
 
 

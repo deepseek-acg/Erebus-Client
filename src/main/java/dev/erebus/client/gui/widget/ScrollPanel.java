@@ -10,6 +10,11 @@ public class ScrollPanel extends Container {
     private float target;
     public int paddingBottom = 6;
     /**
+     * How far past its right and bottom edge it may draw. The clipped area is rounded down to whole GUI pixels, so in a
+     * menu that isn't drawn at full size, rows as wide as the panel would lose their last sliver.
+     */
+    public int bleed;
+    /**
      * What this panel shows (a module's settings, a page...). When the screen is rebuilt, a new panel with the same
      * key takes over the old one's scroll position, so changing a setting doesn't jump back to the top.
      */
@@ -77,7 +82,7 @@ public class ScrollPanel extends Container {
         float s = scroll.update(ui.dt);
         int off = Math.round(s);
         boolean inside = contains(mx, my);
-        ui.g.enableScissor(x, y, x + width, y + height);
+        ui.g.enableScissor(x, y, x + width + bleed, y + height + bleed);
         ui.g.pose().pushMatrix();
         ui.g.pose().translate(0, -off);
         int top = y + off - 12;

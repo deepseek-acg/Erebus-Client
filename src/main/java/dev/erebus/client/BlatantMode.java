@@ -30,6 +30,11 @@ public final class BlatantMode {
         return STATE.confirmed();
     }
 
+    /** The short warning at the top of the Blatant panel in the dropdown menu. */
+    public static String panelNote() {
+        return "Open cheats: turn them on only on servers with no anticheat. Entering a new server turns every Blatant module off.";
+    }
+
     /** The warning shown at the top of the Blatant page in the dashboard. */
     public static String warning() {
         String base = "Blatant modules are open cheats: they make it obvious that you are cheating, and a server with an "

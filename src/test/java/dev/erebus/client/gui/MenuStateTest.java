@@ -54,4 +54,21 @@ class MenuStateTest {
         assertTrue(MenuState.favorite("Velocity"));
         assertFalse(MenuState.favorite("Jump Reset"));
     }
+
+    @Test
+    void openPanelsAreKeptInTheirOrder() {
+        MenuState.load(new JsonObject(), n -> n);
+        assertEquals(java.util.List.of("combat"), MenuState.open()); // a new menu starts with one
+        MenuState.toggleOpen("world");
+        MenuState.toggleOpen("render");
+        MenuState.toggleOpen("combat");
+        JsonObject saved = MenuState.save();
+        MenuState.load(new JsonObject(), n -> n);
+        MenuState.load(saved, n -> n);
+        assertEquals(java.util.List.of("world", "render"), MenuState.open());
+        MenuState.toggleOpen("world");
+        MenuState.toggleOpen("render");
+        MenuState.load(MenuState.save(), n -> n);
+        assertEquals(java.util.List.of(), MenuState.open()); // all closed stays that way
+    }
 }

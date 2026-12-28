@@ -26,6 +26,7 @@ public final class ModulesPage extends Page {
     /** From this many modules on, a list gets the strip even with no groups in it. */
     private static final int LONG_LIST = 10;
 
+    private final DashboardScreen window;
     private final String id;
     /** The category it lists, or null for the favorites and the search results. */
     private final Category category;
@@ -47,6 +48,7 @@ public final class ModulesPage extends Page {
 
     private ModulesPage(DashboardScreen screen, String id, Category category) {
         super(screen);
+        this.window = screen;
         this.id = id;
         this.category = category;
     }
@@ -64,7 +66,7 @@ public final class ModulesPage extends Page {
     /** What it lists on that side, before the strip above the list narrows it down. */
     private List<Module> modules(boolean legacy) {
         if (category != null) return Erebus.modules().byCategory(category, legacy);
-        if (id.equals(SEARCH)) return Erebus.modules().search(screen.search(), legacy);
+        if (id.equals(SEARCH)) return Erebus.modules().search(window.search(), legacy);
         return Erebus.modules().favorites(legacy);
     }
 
@@ -72,7 +74,7 @@ public final class ModulesPage extends Page {
     public String badge() {
         if (id.equals(SEARCH)) return null;
         // the badge counts the side's own list: the legacy Combat page does not list the modern-only combat modules
-        List<Module> mods = modules(screen.legacy());
+        List<Module> mods = modules(window.legacy());
         if (mods.isEmpty()) return null;
         int on = 0;
         for (Module m : mods) if (m.isEnabled()) on++;
@@ -81,7 +83,7 @@ public final class ModulesPage extends Page {
 
     @Override
     public void build(Container root, int x, int y, int w, int h) {
-        boolean legacy = screen.legacy();
+        boolean legacy = window.legacy();
         List<Module> mods = modules(legacy);
         if (mods.isEmpty()) {
             emptyContent(true); // no list means no divider either: the empty state gets the whole content area
@@ -90,7 +92,7 @@ public final class ModulesPage extends Page {
                         "Point at a module in any list and click its star to keep it here.");
             } else if (category == null) {
                 screen.emptyState(root, x, y, w, h, Icon.SEARCH, "No results",
-                        "Nothing matches “" + screen.search().trim() + "”" + (legacy ? " on the 1.8 side." : ". Try a module or category name."));
+                        "Nothing matches “" + window.search().trim() + "”" + (legacy ? " on the 1.8 side." : ". Try a module or category name."));
             } else {
                 screen.emptyState(root, x, y, w, h, category.icon, "No " + category.label + " modules",
                         "No modules in this category on this side of the client.");
@@ -114,8 +116,8 @@ public final class ModulesPage extends Page {
         list(root, mods, x, listTop, bodyH, legacy);
 
         Module m = selected;
-        int paneX = x + DashboardScreen.LIST + 1;
-        ScrollPanel pane = screen.listPanel(root, paneX, listTop + 1, w - DashboardScreen.LIST - 2, bodyH - 2).key("module:" + m.name);
+        int paneX = x + screen.listWidth() + 1;
+        ScrollPanel pane = screen.listPanel(root, paneX, listTop + 1, w - screen.listWidth() - 2, bodyH - 2).key("module:" + m.name);
         if (!m.name.equals(shownModule)) { // a module just picked: its settings cascade in (not on every rebuild)
             if (shownModule != null) pane.reveal();
             shownModule = m.name;
@@ -154,10 +156,10 @@ public final class ModulesPage extends Page {
         }
         if (!m.settings().isEmpty()) {
             if (SettingsBuilder.startsUngrouped(m.settings())) py = SettingsBuilder.section(pane, "Settings", px, py, pw);
-            py = SettingsBuilder.build(pane, m.settings(), px, py, pw, DashboardScreen.W, DashboardScreen.H, screen::rebuild) + 8;
+            py = SettingsBuilder.build(pane, m.settings(), px, py, pw, screen.roomW(), screen.roomH(), screen::rebuild) + 8;
         }
         py = SettingsBuilder.section(pane, "Controls", px, py, pw);
-        py = SettingsBuilder.row(pane, m.keybind, px, py, pw, DashboardScreen.W, DashboardScreen.H, screen::rebuild) + 8;
+        py = SettingsBuilder.row(pane, m.keybind, px, py, pw, screen.roomW(), screen.roomH(), screen::rebuild) + 8;
         screen.paragraph(pane, px, py, pw, legacy
                 ? "Tip: right-click a module in the list to turn it on or off. Its settings are here."
                 : "Tip: use a module's switch or right-click its row to turn it on or off.");
@@ -173,8 +175,8 @@ public final class ModulesPage extends Page {
         if (!strip) onOnly = false;
         if (!grouped || !groups.contains(only)) only = null;
 
-        int lx = DashboardScreen.cardX(x);
-        int rowW = DashboardScreen.cardWidth();
+        int lx = PageScreen.cardX(x);
+        int rowW = screen.cardWidth();
         int top = y + 8;
         if (strip) {
             root.add(new GroupBar(lx, top, rowW, grouped ? groups : List.of(), only, onOnly, g -> {

@@ -34,8 +34,10 @@ public final class ConfigManager {
     /**
      * The version of the settings this build writes. Raise it by one when a default changes and the setting names its
      * {@code formerDefault}: a config with a lower version, or none, still holds defaults nobody picked.
+     *
+     * <p>8 is the 26.4 SDL key codes. 7 was released as 1.1.0 with GLFW key codes, so every older config holds GLFW keys.
      */
-    static final int SETTINGS_VERSION = 6;
+    static final int SETTINGS_VERSION = 8;
     /** The settings version since which every switch starts off (see {@link BoolSetting}). */
     private static final int ALL_OFF_SINCE = 5;
     /** Written with every group of settings, so a share or a single module's settings carry it along. */

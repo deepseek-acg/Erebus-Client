@@ -106,7 +106,7 @@ public final class MacroEditorScreen extends UiScreen {
         }
         Erebus.config().save();
         // the dashboard picks its macro by name and may have just been handed a copy: show that pick at once
-        if (parent instanceof dev.erebus.client.gui.dashboard.DashboardScreen dashboard) dashboard.rebuild();
+        if (parent instanceof dev.erebus.client.gui.dashboard.PageScreen menu) menu.rebuild();
         minecraft.gui.setScreen(parent);
     }
 

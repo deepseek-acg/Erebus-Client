@@ -1,9 +1,11 @@
 package dev.erebus.client;
 
+import dev.erebus.client.module.combat.Friends;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.ModeSetting;
 import dev.erebus.client.setting.NumberSetting;
 import dev.erebus.client.setting.Setting;
+import dev.erebus.client.setting.TextSetting;
 
 import java.util.List;
 
@@ -24,9 +26,13 @@ public final class ClientSettings {
     public final BoolSetting advancedMode = new BoolSetting("Advanced mode", "For the nerds", false);
 
     /** Whether the menu key opens the dropdown menu instead of the dashboard window. */
-    public final ModeSetting menuStyle = new ModeSetting("Menu style", "Window: one window with pages and a settings "
-            + "pane. Dropdown: a panel for each category you can drag around, with settings under each module.",
-            "Window", "Window", "Dropdown");
+    public final ModeSetting menuStyle = new ModeSetting("Menu style", "Dropdown: a list of categories that open as "
+            + "panels you can drag around, with settings under each module. Window: one window with pages and a "
+            + "settings pane.", "Dropdown", "Dropdown", "Window").formerDefault(6, "Window");
+    /** Whether the dropdown menu keeps its own look or takes the player's theme. */
+    public final ModeSetting menuColors = new ModeSetting("Menu colors", "Colors of the dropdown menu. Classic: dark "
+            + "gray with green. Theme: the colors, corners and font from Theme.", "Classic", "Classic",
+            "Theme");
     public final BoolSetting compactList = new BoolSetting("Compact module list",
             "Use slimmer rows in the window's module lists, so more modules fit without scrolling.", false);
     public final NumberSetting uiScale = new NumberSetting("Menu scale",
@@ -60,6 +66,7 @@ public final class ClientSettings {
 
     {
         jitterSpread.visibleWhen(timingJitter::get).advanced();
+        menuColors.visibleWhen(() -> menuStyle.is("Dropdown"));
     }
 
     // ---- World tags: the labels floating over finds, spots, players and waypoints
@@ -74,6 +81,10 @@ public final class ClientSettings {
     public final ModeSetting tagDetails = new ModeSetting("Tag details",
             "The second part of a tag, such as distance, counts or time. Near crosshair: only for tags you look at.",
             "Always", "Always", "Near crosshair", "Never");
+
+    /** The Friends list that isn't one module's: the dropdown menu's Friends panel edits it. */
+    public final TextSetting friends = Friends.list(new TextSetting("Friends", "Player names no module attacks, "
+            + "separated by commas. Counts together with the Friends lists of single modules.", "", 2048).personal());
 
     // ---- Teams: who Ignore teammates skips in every combat module (see module.combat.teams.Teams)
     public final BoolSetting teamLeather = new BoolSetting("Leather color",
@@ -128,8 +139,8 @@ public final class ClientSettings {
     }
 
     public List<Setting<?>> interfaceSettings() {
-        return List.of(advancedMode, menuStyle, uiScale, compactList, menuKeyCloses, clickSounds, rememberPage,
-                betterVisuals, hudApart);
+        return List.of(advancedMode, menuStyle, menuColors, uiScale, compactList, menuKeyCloses, clickSounds,
+                rememberPage, betterVisuals, hudApart);
     }
 
     public List<Setting<?>> messageSettings() {
@@ -146,9 +157,9 @@ public final class ClientSettings {
         return List.of(timingJitter, jitterSpread);
     }
 
-    /** How teammates are recognized, for every combat module's Ignore teammates. */
+    /** Friends, and how teammates are recognized for every combat module's Ignore teammates. */
     public List<Setting<?>> teamSettings() {
-        return List.of(teamLeather, teamTrims, teamScoreboard);
+        return List.of(friends, teamLeather, teamTrims, teamScoreboard);
     }
 
     public List<Setting<?>> tagSettings() {
