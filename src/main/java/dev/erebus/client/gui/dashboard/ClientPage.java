@@ -16,7 +16,7 @@ import dev.erebus.client.input.CameraStyle;
 import dev.erebus.client.notify.Notifications;
 import dev.erebus.client.setting.KeybindSetting;
 import dev.erebus.client.util.Colors;
-import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.SharedConstants;
 import net.minecraft.util.Util;
@@ -67,7 +67,7 @@ public final class ClientPage extends Page {
         }));
         cy += 68;
         root.add(new ListRow(lx, cy, lw, ListRow.CARD_HEIGHT, "Open config folder", () -> false, null,
-                () -> Util.getPlatform().openPath(FabricLoader.getInstance().getConfigDir().resolve("erebus")), null)
+                () -> com.mojang.blaze3d.Blaze3D.openPath(FabricLoader.getInstance().getConfigDir().resolve("erebus")), null)
                 .icon(dev.erebus.client.render.font.Icon.MAP).detail(() -> "config/erebus").chevron());
         cy += ListRow.CARD_PITCH;
         root.add(new ListRow(lx, cy, lw, ListRow.CARD_HEIGHT, "Save settings now", () -> false, null, () -> {
@@ -135,10 +135,10 @@ public final class ClientPage extends Page {
             KeyMapping mapping = (KeyMapping) kb[1];
             screen.label(pane, px, py, pw - 110, SettingsBuilder.ROW, (String) kb[0]);
             pane.add(new KeybindButton(px + pw - 96, py + 1, 96, 16,
-                    () -> mapping == null ? KeybindSetting.NONE : KeyBindingHelper.getBoundKeyOf(mapping).getValue(),
+                    () -> mapping == null ? KeybindSetting.NONE : KeyMappingHelper.getBoundKeyOf(mapping).getValue(),
                     key -> {
                         if (mapping == null) return;
-                        mapping.setKey(key == KeybindSetting.NONE ? InputConstants.UNKNOWN : InputConstants.Type.KEYSYM.getOrCreate(key));
+                        mapping.setKey(key == KeybindSetting.NONE ? InputConstants.UNKNOWN : InputConstants.Type.KEYBOARD.getOrCreate(key));
                         KeyMapping.resetMapping();
                         screen.minecraftOptionsSave();
                     }));

@@ -6,7 +6,7 @@ import dev.erebus.client.render.brand.LogoRaster;
 import dev.erebus.client.terminal.EasterEggs;
 import dev.erebus.client.theme.Theme;
 import dev.erebus.client.util.Colors;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 /** Draws the terminal's shows over the whole window: sesame seeds from the top, or the logo for a blink. */
 final class EggShow {
@@ -25,7 +25,7 @@ final class EggShow {
     }
 
     /** Draws what the terminal was asked to show, if it's still going. {@code deviceScale}: pixels per GUI unit. */
-    static void render(GuiGraphics g, Theme theme, float deviceScale) {
+    static void render(GuiGraphicsExtractor g, Theme theme, float deviceScale) {
         EasterEggs.Show show = EasterEggs.show();
         if (show == EasterEggs.Show.NONE) return;
         float t = EasterEggs.showSeconds();
@@ -35,7 +35,7 @@ final class EggShow {
         else logo(g, theme, t, deviceScale);
     }
 
-    private static void sesame(GuiGraphics g, float t, float deviceScale) {
+    private static void sesame(GuiGraphicsExtractor g, float t, float deviceScale) {
         for (int i = 0; i < SesameRain.SEEDS; i++) {
             SesameRain.Seed s = SesameRain.at(i, t);
             if (s == null) continue;
@@ -52,7 +52,7 @@ final class EggShow {
         }
     }
 
-    private static void logo(GuiGraphics g, Theme theme, float t, float deviceScale) {
+    private static void logo(GuiGraphicsExtractor g, Theme theme, float t, float deviceScale) {
         float a = Math.max(0f, Math.min(1f, Math.min(t / LOGO_IN, (LOGO_LASTS - t) / LOGO_OUT)));
         int w = g.guiWidth(), h = g.guiHeight();
         g.fill(0, 0, w, h, Colors.withAlpha(0x06040C, Math.round(0xD8 * a)));

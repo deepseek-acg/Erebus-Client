@@ -1,6 +1,6 @@
 # Handoff: stop Block Clutch / Auto Bridge catches from leaving the player on a knife edge
 
-You are taking over work on **Erebus**, a Fabric client mod for Minecraft **1.21.11** (Java, Gradle,
+You are taking over work on **Erebus**, a Fabric client mod for Minecraft **26.4** (Java, Gradle,
 package `dev.erebus.client`, repo `deepseek-acg/Erebus-Client`). This document is everything the previous
 engineer learned that matters for this task. Read it all before touching code.
 

@@ -85,7 +85,7 @@ public final class ArmorElement extends HudElement {
                 ui.round(ix + 1, iy + 1, CELL - 2, CELL - 2, HudStyle.radius(ui, 3), ui.theme.tile());
                 continue;
             }
-            ui.g.renderItem(s, ix + 1, iy);
+            ui.g.item(s, ix + 1, iy);
             int barW = CELL - 2;
             float f = Math.max(0f, Math.min(1f, left[i]));
             int wear = f > 0.5f ? Theme.GOOD : f > 0.25f ? Theme.WARN : Theme.BAD;

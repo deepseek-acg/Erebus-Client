@@ -169,13 +169,13 @@ public final class Jitter {
      */
     public static void screen(Runnable input) {
         Minecraft mc = Minecraft.getInstance();
-        if (PENDING.isEmpty() && (mc.screen == null || !on())) {
+        if (PENDING.isEmpty() && (mc.gui.screen() == null || !on())) {
             input.run();
             return;
         }
         if (PENDING.isEmpty()) {
             dueAt = System.nanoTime() + Math.round(screenDelayMs(rnd().nextGaussian(), spreadMs()) * 1_000_000);
-            screenFor = mc.screen;
+            screenFor = mc.gui.screen();
         }
         PENDING.addLast(new Pending(input, true));
     }
@@ -216,13 +216,13 @@ public final class Jitter {
      * the input it gave last tick, however few frames there were in between.
      */
     public static void flush() {
-        Object open = Minecraft.getInstance().screen;
+        Object open = Minecraft.getInstance().gui.screen();
         while (!PENDING.isEmpty()) {
             Pending p = PENDING.pollFirst();
             // the screen closed or changed in the meantime (the player shut it, the game opened another): a key meant
             // for an inventory must not land in game or in a chat box
             if (!p.inScreen() || (open == screenFor && open != null)) p.run().run();
-            open = Minecraft.getInstance().screen;
+            open = Minecraft.getInstance().gui.screen();
         }
         screenFor = null;
     }

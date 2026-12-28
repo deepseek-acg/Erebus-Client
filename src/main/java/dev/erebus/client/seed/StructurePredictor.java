@@ -178,7 +178,7 @@ public final class StructurePredictor {
     private void init() {
         try {
             if (lookup == null) {
-                HolderLookup.Provider l = VanillaRegistries.createLookup();
+                HolderLookup.Provider l = VanillaRegistries.createWorldLookup();
                 bindBiomeTags(l);
                 lookup = l;
             }
@@ -199,8 +199,8 @@ public final class StructurePredictor {
                         .getOrThrow(MultiNoiseBiomeSourceParameterLists.OVERWORLD));
                 heights = LevelHeightAccessor.create(-64, 384);
             }
-            random = RandomState.create(settings.value(), lookup.lookupOrThrow(Registries.NOISE), seed);
             generator = new NoiseBasedChunkGenerator(biomes, settings);
+            random = RandomState.createForGenerator(lookup.lookupOrThrow(Registries.NOISE), seed, generator, heights);
             // the structure sets that can generate in this dimension: any of their structures allows one of its biomes
             java.util.Set<net.minecraft.resources.Identifier> possible = new java.util.HashSet<>();
             for (Holder<Biome> b : biomes.possibleBiomes()) b.unwrapKey().ifPresent(k -> possible.add(k.identifier()));
@@ -277,8 +277,8 @@ public final class StructurePredictor {
         var js = (dev.erebus.client.mixin.JigsawAccess.Structure) structure;
         if (js.erebus$startJigsawName().isPresent()) return null;
         WorldgenRandom r = new WorldgenRandom(new LegacyRandomSource(0L));
-        r.setLargeFeatureSeed(seed, chunk.x, chunk.z);
-        int y0 = js.erebus$startHeight().sample(r, new net.minecraft.world.level.levelgen.WorldGenerationContext(generator, heights));
+        r.setLargeFeatureSeed(seed, chunk.x(), chunk.z());
+        int y0 = js.erebus$startHeight().sample(r, net.minecraft.world.level.levelgen.VerticalAnchor.Context.from(generator, heights));
         net.minecraft.world.level.block.Rotation rotation = net.minecraft.world.level.block.Rotation.getRandom(r);
         var element = js.erebus$startPool().value().getRandomTemplate(r);
         if (!(element instanceof net.minecraft.world.level.levelgen.structure.pools.SinglePoolElement single)) return null;
@@ -331,7 +331,7 @@ public final class StructurePredictor {
         for (int cx = x - range; cx <= x + range; cx++) {
             for (int cz = z - range; cz <= z + range; cz++) {
                 ChunkPos p = villages.getPotentialStructureChunk(seed, cx, cz);
-                if (p.x == cx && p.z == cz) return true;
+                if (p.x() == cx && p.z() == cz) return true;
             }
         }
         return false;
@@ -356,7 +356,7 @@ public final class StructurePredictor {
             int cz = (int) Math.round(Math.sin(angle) * dist);
             net.minecraft.util.RandomSource fork = rnd.fork();
             var found = biomes.findBiomeHorizontal(net.minecraft.core.SectionPos.sectionToBlockCoord(cx, 8), 0,
-                    net.minecraft.core.SectionPos.sectionToBlockCoord(cz, 8), 112, ok, fork, random.sampler());
+                    net.minecraft.core.SectionPos.sectionToBlockCoord(cz, 8), 112, ok, fork, random);
             if (found != null) {
                 BlockPos b = found.getFirst();
                 out.add(new ChunkPos(net.minecraft.core.SectionPos.blockToSectionCoord(b.getX()), net.minecraft.core.SectionPos.blockToSectionCoord(b.getZ())));
@@ -524,14 +524,14 @@ public final class StructurePredictor {
         RandomSpreadStructurePlacement spread = s.spread();
         ChunkPos chunk = spread.getPotentialStructureChunk(seed, rx * spread.spacing(), rz * spread.spacing());
         // the set's own rules: frequency, and pillager outposts keep 10 chunks away from village start chunks
-        if (!spread.applyAdditionalChunkRestrictions(chunk.x, chunk.z, seed)) return Optional.empty();
-        if (s.path().equals("pillager_outposts") && villages != null && villageNear(chunk.x, chunk.z, 10)) return Optional.empty();
+        if (!spread.applyAdditionalChunkRestrictions(chunk.x(), chunk.z(), seed)) return Optional.empty();
+        if (s.path().equals("pillager_outposts") && villages != null && villageNear(chunk.x(), chunk.z(), 10)) return Optional.empty();
         List<Entry> entries = s.entries();
         if (entries.size() == 1) return place(entries.get(0), chunk);
         // several structures share the set: the game picks one by weight, and the next if that one can't go there
         List<Entry> left = new ArrayList<>(entries);
         WorldgenRandom r = new WorldgenRandom(new LegacyRandomSource(0L));
-        r.setLargeFeatureSeed(seed, chunk.x, chunk.z);
+        r.setLargeFeatureSeed(seed, chunk.x(), chunk.z());
         int total = 0;
         for (Entry e : left) total += e.weight();
         while (!left.isEmpty()) {
@@ -556,7 +556,8 @@ public final class StructurePredictor {
         Structure structure = e.structure().value();
         if (structure.type() != StructureType.JIGSAW) {
             try {
-                Structure.GenerationContext ctx = new Structure.GenerationContext(RegistryAccess.EMPTY, generator, biomes, random, null, seed, chunk,
+                var climate = random.createClimateSampler(net.minecraft.world.level.levelgen.densityfunction.SamplerContext.EMPTY_UNCACHED);
+                Structure.GenerationContext ctx = new Structure.GenerationContext(lookup, generator, biomes, climate, random, null, seed, chunk,
                         heights, e::allows);
                 Optional<Structure.GenerationStub> stub = structure.findValidGenerationPoint(ctx);
                 if (stub.isEmpty()) return Optional.empty();
@@ -571,8 +572,8 @@ public final class StructurePredictor {
             try {
                 BlockPos start = jigsawStart(structure, chunk);
                 if (start != null) {
-                    Holder<Biome> biome = biomes.getNoiseBiome(QuartPos.fromBlock(start.getX()), QuartPos.fromBlock(start.getY()),
-                            QuartPos.fromBlock(start.getZ()), random.sampler());
+                    Holder<Biome> biome = biomes.createUncachedResolver(random).getNoiseBiome(QuartPos.fromBlock(start.getX()),
+                            QuartPos.fromBlock(start.getY()), QuartPos.fromBlock(start.getZ()));
                     if (!e.allows(biome) || e.kind() == null) return Optional.empty();
                     return Optional.of(new Predicted(e.kind(), start.getX(), start.getZ()));
                 }
@@ -586,7 +587,7 @@ public final class StructurePredictor {
         else if (e.path().equals("trial_chambers")) y = -30;
         else if (dimension == Level.NETHER) y = 64;
         else y = generator.getFirstOccupiedHeight(x, z, Heightmap.Types.WORLD_SURFACE_WG, heights, random);
-        Holder<Biome> biome = biomes.getNoiseBiome(QuartPos.fromBlock(x), QuartPos.fromBlock(y), QuartPos.fromBlock(z), random.sampler());
+        Holder<Biome> biome = biomes.createUncachedResolver(random).getNoiseBiome(QuartPos.fromBlock(x), QuartPos.fromBlock(y), QuartPos.fromBlock(z));
         if (!e.allows(biome) || e.kind() == null) return Optional.empty();
         return Optional.of(new Predicted(e.kind(), x, z));
     }

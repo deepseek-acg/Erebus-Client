@@ -206,12 +206,12 @@ public final class ClickRhythm {
     void endLift(Object owner) {
         if (!released || InputLock.heldByOther(owner)) return;
         released = false;
-        if (mc.screen == null) mc.options.keyAttack.setDown(InputSim.heldPhysically(mc.options.keyAttack));
+        if (mc.gui.screen() == null) mc.options.keyAttack.setDown(InputSim.heldPhysically(mc.options.keyAttack));
     }
 
     /** Puts the key back as your finger has it, for a module turning off mid-lift. */
     void putBack(Object owner) {
-        if (released && !InputLock.heldByOther(owner) && mc.player != null && mc.screen == null)
+        if (released && !InputLock.heldByOther(owner) && mc.player != null && mc.gui.screen() == null)
             mc.options.keyAttack.setDown(InputSim.heldPhysically(mc.options.keyAttack));
         released = false;
     }

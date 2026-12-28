@@ -160,7 +160,7 @@ public final class LegacyHeal extends LegacyModule {
             finish(false, AFTER);
             return;
         }
-        if (mc.screen != null) {
+        if (mc.gui.screen() != null) {
             finish(true, AFTER);
             return;
         }

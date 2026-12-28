@@ -82,7 +82,7 @@ public final class SharePage extends Page {
             } catch (java.io.IOException ignored) {
                 // the file manager shows the config folder's error itself
             }
-            Util.getPlatform().openPath(SettingsShare.folder());
+            com.mojang.blaze3d.Blaze3D.openPath(SettingsShare.folder());
         }, null).icon(Icon.MAP).detail(() -> "Browse files").chevron());
 
         int paneX = x + DashboardScreen.LIST + 1;

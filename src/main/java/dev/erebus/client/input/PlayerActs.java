@@ -55,7 +55,7 @@ public final class PlayerActs {
      */
     public static String work() {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || mc.gameMode == null || mc.screen != null) return null;
+        if (mc.player == null || mc.gameMode == null || mc.gui.screen() != null) return null;
         if (mc.gameMode.isDestroying() && InputSim.heldPhysically(mc.options.keyAttack)) return "mining";
         boolean blocks = mc.player.getMainHandItem().getItem() instanceof BlockItem
                 || mc.player.getOffhandItem().getItem() instanceof BlockItem;

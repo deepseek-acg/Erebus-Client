@@ -277,7 +277,7 @@ public final class HitFlick extends Module {
         }
         giveClickBack();
         if (stage == Stage.IDLE) return;
-        if (mc.screen != null || !mc.mouseHandler.isMouseGrabbed()) {
+        if (mc.gui.screen() != null || !mc.mouseHandler.isMouseGrabbed()) {
             abort("menu open");
             return;
         }
@@ -384,7 +384,7 @@ public final class HitFlick extends Module {
         LivingEntity t = giveBackTarget;
         giveBackTarget = null;
         passClick = false;
-        if (t == null || stage != Stage.IDLE || mc.screen != null || !mc.mouseHandler.isMouseGrabbed()) return;
+        if (t == null || stage != Stage.IDLE || mc.gui.screen() != null || !mc.mouseHandler.isMouseGrabbed()) return;
         if (mc.player.isSpectator() || mc.player.isDeadOrDying() || mc.player.isHandsBusy() || mc.player.isUsingItem()
                 || InputLock.heldByOther(this) || !validTarget(t) || !Crosshair.hits(Crosshair.current(), t)) {
             return;
@@ -447,8 +447,8 @@ public final class HitFlick extends Module {
                     eye.x, eye.y, eye.z);
             point = new Vec3(closest[0], closest[1], closest[2]);
         }
-        return new Vec3(Mth.clamp(point.x, box.minX, box.maxX), Mth.clamp(point.y, box.minY, box.maxY),
-                Mth.clamp(point.z, box.minZ, box.maxZ));
+        return new Vec3(Math.clamp(point.x, box.minX, box.maxX), Math.clamp(point.y, box.minY, box.maxY),
+                Math.clamp(point.z, box.minZ, box.maxZ));
     }
 
     /** The aim point led by one tick of the target's movement: where it will be when the attack goes out. */
@@ -535,7 +535,7 @@ public final class HitFlick extends Module {
     // =====================================================================================================
 
     private boolean canStart(LivingEntity le) {
-        if (mc.player == null || mc.level == null || mc.screen != null || !mc.mouseHandler.isMouseGrabbed()) return false;
+        if (mc.player == null || mc.level == null || mc.gui.screen() != null || !mc.mouseHandler.isMouseGrabbed()) return false;
         if (mc.player.isSpectator() || mc.player.isDeadOrDying() || mc.player.isHandsBusy()
                 || mc.player.isUsingItem()) return false;
         if (Freecam.active() != null) return false;

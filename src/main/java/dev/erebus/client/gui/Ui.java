@@ -9,19 +9,19 @@ import dev.erebus.client.render.font.Text;
 import dev.erebus.client.theme.Theme;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 import java.util.List;
 
 /**
- * Per-screen UI context: holds the current {@link GuiGraphics}, theme and frame time for widgets,
+ * Per-screen UI context: holds the current {@link GuiGraphicsExtractor}, theme and frame time for widgets,
  * and tracks focus, pointer capture and the open popover.
  */
 public final class Ui {
     public static final int LINE = 9;
 
     public final Minecraft mc = Minecraft.getInstance();
-    public GuiGraphics g;
+    public GuiGraphicsExtractor g;
     public Font font;
     public Theme theme;
     /** Seconds since the previous frame (clamped). */
@@ -36,7 +36,7 @@ public final class Ui {
     /** Vertical scroll offset accumulated while dispatching an event through scroll panels. */
     public double offsetY;
 
-    public void begin(GuiGraphics g) {
+    public void begin(GuiGraphicsExtractor g) {
         this.g = g;
         this.font = mc.font;
         this.theme = Erebus.theme();

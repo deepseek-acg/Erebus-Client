@@ -1,6 +1,7 @@
 package dev.erebus.client.module.render;
 
 import com.mojang.blaze3d.platform.NativeImage;
+import com.mojang.blaze3d.systems.RenderSystem;
 import dev.erebus.client.Erebus;
 import dev.erebus.client.LegacyMode;
 import dev.erebus.client.module.Category;
@@ -13,7 +14,8 @@ import dev.erebus.client.theme.LegacyTheme;
 import dev.erebus.client.theme.Theme;
 import dev.erebus.client.util.Colors;
 import net.minecraft.client.player.AbstractClientPlayer;
-import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.client.renderer.texture.ExternalTextureProvider;
+import net.minecraft.client.renderer.texture.TextureResources;
 import net.minecraft.core.ClientAsset;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.player.PlayerSkin;
@@ -44,7 +46,7 @@ public final class Cape extends Module {
 
     private final BoolSetting overOwn;
     private NativeImage image;
-    private DynamicTexture texture;
+    private TextureResources texture;
     /** The colors the texture was last painted with, so it is painted again only when the theme changes. */
     private long paintedFor = Long.MIN_VALUE;
 
@@ -78,8 +80,8 @@ public final class Cape extends Module {
         if (mc.getTextureManager() == null) return false;
         if (image == null) {
             image = new NativeImage(W, H, true);
-            texture = new DynamicTexture(() -> "erebus cape", image);
-            mc.getTextureManager().register(TEXTURE, texture);
+            texture = TextureResources.from2dImage(() -> "erebus cape", image);
+            mc.getTextureManager().registerProvider(TEXTURE, new ExternalTextureProvider(texture));
         }
         for (int y = 0; y < H; y++) {
             // top to bottom of the cape's faces, which the elytra's wings and the cape's edges follow too
@@ -87,7 +89,7 @@ public final class Cape extends Module {
             for (int x = 0; x < W; x++) image.setPixel(x, y, row);
         }
         for (int face : new int[]{1, 12}) paintFace(face * S, S, top, bottom, base, word);
-        texture.upload();
+        image.writeToGpuTexture(RenderSystem.getDevice().createCommandEncoder(), texture.texture());
         paintedFor = key;
         return true;
     }

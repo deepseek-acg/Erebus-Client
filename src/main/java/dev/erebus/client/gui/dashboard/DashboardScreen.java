@@ -1,5 +1,7 @@
 package dev.erebus.client.gui.dashboard;
 
+import com.mojang.blaze3d.platform.InputConstants;
+
 import com.mojang.blaze3d.platform.cursor.CursorTypes;
 import dev.erebus.client.Erebus;
 import dev.erebus.client.LegacyMode;
@@ -26,11 +28,10 @@ import dev.erebus.client.theme.Theme;
 import dev.erebus.client.util.Anim;
 import dev.erebus.client.util.Colors;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.InputQuirks;
 import net.minecraft.network.chat.Component;
-import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -191,13 +192,13 @@ public final class DashboardScreen extends UiScreen {
 
     public void openHudEditor() {
         Erebus.config().save();
-        minecraft.setScreen(new dev.erebus.client.gui.hud.HudEditorScreen(this));
+        minecraft.gui.setScreen(new dev.erebus.client.gui.hud.HudEditorScreen(this));
     }
 
     /** Opens the macro sandbox fullscreen, on {@code macro} (or the first one when null), like the map does. */
     public void openMacroEditor(dev.erebus.client.macro.Macro macro) {
         Erebus.config().save();
-        minecraft.setScreen(new dev.erebus.client.gui.macro.MacroEditorScreen(this, macro));
+        minecraft.gui.setScreen(new dev.erebus.client.gui.macro.MacroEditorScreen(this, macro));
     }
 
     @Override
@@ -508,9 +509,11 @@ public final class DashboardScreen extends UiScreen {
     // ------------------------------------------------------------------ frame
 
     @Override
-    public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float delta) {
+    public void extractBackground(GuiGraphicsExtractor g) {
+        int mouseX = g.mouseX(), mouseY = g.mouseY();
+        float delta = g.partialTicks();
         if (minecraft.level == null) {
-            super.renderBackground(g, mouseX, mouseY, delta);
+            super.extractBackground(g);
             return;
         }
         Theme t = legacy ? LegacyTheme.get() : Erebus.theme(); // the legacy side is flat: its theme has blur off
@@ -526,7 +529,9 @@ public final class DashboardScreen extends UiScreen {
     }
 
     @Override
-    public void render(GuiGraphics g, int mouseX, int mouseY, float delta) {
+    public void extractRenderState(GuiGraphicsExtractor g) {
+        int mouseX = g.mouseX(), mouseY = g.mouseY();
+        float delta = g.partialTicks();
         if (!legacy) MenuBackdropRenderer.begin(Erebus.theme()); // the legacy side draws its own backdrop
         legacyTime += Math.min(0.1f, ui.dt);
         open.update(ui.dt);
@@ -540,7 +545,7 @@ public final class DashboardScreen extends UiScreen {
             if (!allPages().contains(current)) current = page("combat");
             rebuild();
         }
-        super.render(g, mouseX, mouseY, delta);
+        super.extractRenderState(g);
         EggShow.render(g, Erebus.theme(), minecraft.getWindow().getGuiScale());
         if (closing && (open.get() < 0.03f || !Anim.Animations.enabled())) {
             closing = false;
@@ -736,7 +741,7 @@ public final class DashboardScreen extends UiScreen {
             if (button != 0 || !contains(mx, my)) return false;
             if (Erebus.client().clickSounds.get()) {
                 ui.mc.getSoundManager().play(net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(
-                        net.minecraft.sounds.SoundEvents.UI_BUTTON_CLICK.value(), 1.6f, 0.18f));
+                        net.minecraft.sounds.SoundEvents.UI_BUTTON_CLICK, 1.6f, 0.18f));
             }
             beginSideSwitch();
             return true;
@@ -747,7 +752,7 @@ public final class DashboardScreen extends UiScreen {
 
     @Override
     protected boolean onKey(int key, int modifiers) {
-        if (key == GLFW.GLFW_KEY_F && (modifiers & InputQuirks.EDIT_SHORTCUT_KEY_MODIFIER) != 0) {
+        if (key == InputConstants.KEY_F && (modifiers & InputQuirks.EDIT_SHORTCUT_KEY_MODIFIER) != 0) {
             ui.focus(searchField);
             return true;
         }
@@ -769,7 +774,7 @@ public final class DashboardScreen extends UiScreen {
     }
 
     private void leave() {
-        minecraft.setScreen(parent);
+        minecraft.gui.setScreen(parent);
     }
 
     /** Closing fades and shrinks the window away first (the game gets your mouse back once it's gone). */

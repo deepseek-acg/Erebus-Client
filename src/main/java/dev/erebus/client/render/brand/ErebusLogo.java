@@ -4,7 +4,7 @@ import dev.erebus.client.render.brand.LogoGeometry.Glyph;
 import dev.erebus.client.render.brand.LogoGeometry.MarkPart;
 import dev.erebus.client.render.brand.LogoGeometry.Poly;
 import dev.erebus.client.util.Colors;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 /**
  * Draws the Erebus logo: the sigil (which can assemble itself), the drawn wordmark (which can rise into place), and
@@ -35,7 +35,7 @@ public final class ErebusLogo {
      * @param emberPulse  -1 to 1: a gentle breathing of the floating ember
      * @param deviceScale screen pixels per GUI unit (see {@link LogoRaster#fill})
      */
-    public static void mark(GuiGraphics g, float left, float top, float size,
+    public static void mark(GuiGraphicsExtractor g, float left, float top, float size,
                             int from, int to, float alpha, float assemble, float emberPulse, float deviceScale) {
         float scale = size / LogoGeometry.BOX;
         MarkPart[] parts = LogoGeometry.MARK;
@@ -86,7 +86,7 @@ public final class ErebusLogo {
      * @param assemble 0 to 1: letters rise from below, one after another
      * @param deviceScale screen pixels per GUI unit (see {@link LogoRaster#fill})
      */
-    public static void wordmark(GuiGraphics g, float left, float baseline, float cap,
+    public static void wordmark(GuiGraphicsExtractor g, float left, float baseline, float cap,
                                 int from, int to, float alpha, float tracking, float assemble,
                                 float deviceScale) {
         float scale = cap / LogoGeometry.CAP;
@@ -115,7 +115,7 @@ public final class ErebusLogo {
     }
 
     /** Draws the sigil and wordmark side by side, centred on {@code centerY}; returns the width used. */
-    public static float lockup(GuiGraphics g, float left, float centerY, float markSize, float cap,
+    public static float lockup(GuiGraphicsExtractor g, float left, float centerY, float markSize, float cap,
                                int markFrom, int markTo, int wordFrom, int wordTo, float alpha,
                                float deviceScale) {
         float gap = cap * LOCKUP_GAP;

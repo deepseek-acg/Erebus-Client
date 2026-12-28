@@ -184,7 +184,7 @@ public final class WindJump extends Module {
 
     /** Whether a jump now is worth pressing: on the ground, in game, not swimming or climbing. */
     private boolean canJump() {
-        if (mc.screen != null || Freecam.active() != null) return false;
+        if (mc.gui.screen() != null || Freecam.active() != null) return false;
         if (InputLock.heldByOther(this) || BlockClutch.holdsMovementKeys()) return false; // not into another module's catch
         if (!mc.player.onGround() || mc.player.isInWater() || mc.player.isInLava() || mc.player.onClimbable()) return false;
         // throwing the charge is an item use: that is the point, so it is not a reason to hold back
@@ -205,6 +205,6 @@ public final class WindJump extends Module {
     private void release() {
         if (!pressed) return;
         pressed = false;
-        if (mc.screen == null) mc.options.keyJump.setDown(InputSim.heldPhysically(mc.options.keyJump));
+        if (mc.gui.screen() == null) mc.options.keyJump.setDown(InputSim.heldPhysically(mc.options.keyJump));
     }
 }

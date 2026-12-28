@@ -53,7 +53,7 @@ import net.minecraft.world.level.block.GrindstoneBlock;
 import net.minecraft.world.level.block.LeverBlock;
 import net.minecraft.world.level.block.LoomBlock;
 import net.minecraft.world.level.block.NoteBlock;
-import net.minecraft.world.level.block.RedStoneWireBlock;
+import net.minecraft.world.level.block.RedstoneWireBlock;
 import net.minecraft.world.level.block.RepeaterBlock;
 import net.minecraft.world.level.block.RespawnAnchorBlock;
 import net.minecraft.world.level.block.StonecutterBlock;
@@ -526,7 +526,7 @@ public abstract class AnchorSequence extends Module implements Debuggable {
         }
         // a dead player or an open screen can't click: hold the sequence rather than spend it (ViewHistory breaks its
         // run of views there too, so the first click after the screen can't ride on views from before it)
-        if (mc.player.isDeadOrDying() || mc.screen != null) return;
+        if (mc.player.isDeadOrDying() || mc.gui.screen() != null) return;
         // Keep view: the player's body is still turning back onto their view, and a click now would go where it faces
         if (handsOff() && HeldView.syncing()) return;
         if (wait > 0) {
@@ -539,7 +539,7 @@ public abstract class AnchorSequence extends Module implements Debuggable {
     /** Whether this module's keybind is physically held. */
     protected final boolean keyHeld() {
         int key = keybind.get();
-        return key >= 0 && InputConstants.isKeyDown(mc.getWindow(), key);
+        return key >= 0 && InputConstants.isKeyDown(key);
     }
 
     // =====================================================================================================
@@ -1558,7 +1558,7 @@ public abstract class AnchorSequence extends Module implements Debuggable {
 
     @Override
     public void onRenderOverlay(dev.erebus.client.gui.Ui ui) {
-        if (!visuals() || !sequenceActive() || anchorPos == null || mc.options.hideGui) return;
+        if (!visuals() || !sequenceActive() || anchorPos == null || mc.gui.hud.isHidden()) return;
         String detail = stage == Stage.CHARGE ? charges() + "/4" : visualDetail();
         dev.erebus.client.render.Visuals.label(ui, net.minecraft.world.phys.Vec3.atCenterOf(anchorPos).add(0, 1.0, 0),
                 dev.erebus.client.render.font.Icon.TARGET, stepName(), detail, stepColor());
@@ -1650,7 +1650,7 @@ public abstract class AnchorSequence extends Module implements Debuggable {
                 || b instanceof CakeBlock || b instanceof CraftingTableBlock || b instanceof AnvilBlock || b instanceof GrindstoneBlock
                 || b instanceof StonecutterBlock || b instanceof LoomBlock || b instanceof CartographyTableBlock || b instanceof BedBlock
                 || b instanceof NoteBlock || b instanceof RepeaterBlock || b instanceof FlowerPotBlock || b instanceof ComposterBlock
-                || b instanceof RedStoneWireBlock || b instanceof DragonEggBlock;
+                || b instanceof RedstoneWireBlock || b instanceof DragonEggBlock;
     }
 
     private int findDetonateSlot() {

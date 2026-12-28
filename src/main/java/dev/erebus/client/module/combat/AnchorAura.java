@@ -395,7 +395,7 @@ public final class AnchorAura extends AnchorSequence {
 
     private boolean holdKeyOk() {
         int key = holdKey.get();
-        return key < 0 || InputConstants.isKeyDown(mc.getWindow(), key);
+        return key < 0 || InputConstants.isKeyDown(key);
     }
 
     /**
@@ -431,7 +431,7 @@ public final class AnchorAura extends AnchorSequence {
             rearm--;
             return;
         }
-        if (mc.screen != null || mc.player.isDeadOrDying() || !holdKeyOk()) return;
+        if (mc.gui.screen() != null || mc.player.isDeadOrDying() || !holdKeyOk()) return;
         if (--searchWait > 0) return;
         searchWait = searchInterval.intValue();
         String why = cannotStart(true);

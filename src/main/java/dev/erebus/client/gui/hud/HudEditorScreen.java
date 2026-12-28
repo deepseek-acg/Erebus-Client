@@ -14,11 +14,10 @@ import dev.erebus.client.notify.Notifications;
 import dev.erebus.client.render.Render2D;
 import dev.erebus.client.theme.Theme;
 import dev.erebus.client.util.Colors;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
-import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -144,16 +143,20 @@ public final class HudEditorScreen extends UiScreen {
     }
 
     @Override
-    public void render(GuiGraphics g, int mouseX, int mouseY, float delta) {
+    public void extractRenderState(GuiGraphicsExtractor g) {
+        int mouseX = g.mouseX(), mouseY = g.mouseY();
+        float delta = g.partialTicks();
         // get the toolbar out of the way while dragging, so elements can be placed under it
         for (dev.erebus.client.gui.widget.Widget w : toolbar) w.visible = !toolbarHidden && dragging == null && resizing == null;
-        super.render(g, mouseX, mouseY, delta);
+        super.extractRenderState(g);
     }
 
     @Override
-    public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float delta) {
+    public void extractBackground(GuiGraphicsExtractor g) {
+        int mouseX = g.mouseX(), mouseY = g.mouseY();
+        float delta = g.partialTicks();
         if (minecraft.level == null) {
-            super.renderBackground(g, mouseX, mouseY, delta);
+            super.extractBackground(g);
         }
         g.fill(0, 0, width, height, 0x38000000);
         int line = 0x0EFFFFFF;
@@ -219,8 +222,8 @@ public final class HudEditorScreen extends UiScreen {
     /** The diagonal resize cursor: top-left to bottom-right ({@code down}) or bottom-left to top-right. */
     private static CursorType diagonal(boolean down) {
         if (diagonalDown == null) {
-            diagonalDown = CursorType.createStandardCursor(GLFW.GLFW_RESIZE_NWSE_CURSOR, "resize_nwse", CursorTypes.RESIZE_ALL);
-            diagonalUp = CursorType.createStandardCursor(GLFW.GLFW_RESIZE_NESW_CURSOR, "resize_nesw", CursorTypes.RESIZE_ALL);
+            diagonalDown = CursorType.createStandardCursor(5 /* SDL_SYSTEM_CURSOR_NWSE_RESIZE */, "resize_nwse", CursorTypes.RESIZE_ALL);
+            diagonalUp = CursorType.createStandardCursor(6 /* SDL_SYSTEM_CURSOR_NESW_RESIZE */, "resize_nesw", CursorTypes.RESIZE_ALL);
         }
         return down ? diagonalDown : diagonalUp;
     }
@@ -289,7 +292,8 @@ public final class HudEditorScreen extends UiScreen {
         if (super.mouseClicked(event, doubleClick)) return true;
         double mx = event.x();
         double my = event.y();
-        Grip grip = event.button() == 0 ? gripAt(mx, my) : null;
+        int button = widgetButton(event.button());
+        Grip grip = button == 0 ? gripAt(mx, my) : null;
         if (grip != null) {
             resizing = grip.e;
             selected = grip.e;
@@ -304,13 +308,13 @@ public final class HudEditorScreen extends UiScreen {
             selected = null;
             return false;
         }
-        if (event.button() == 1) {
+        if (button == 1) {
             Erebus.hud().setEnabled(e, false);
             if (selected == e) selected = null;
             Notifications.info(e.name, "Hidden. Turn it back on from the HUD page.");
             return true;
         }
-        if (event.button() == 0) {
+        if (button == 0) {
             dragging = e;
             selected = e;
             grabX = (int) Math.round(mx) - e.x;
@@ -325,8 +329,8 @@ public final class HudEditorScreen extends UiScreen {
         // a failed element is not on screen, so it can't be dragged or resized while it's off
         if (dragging != null && dragging.isBroken()) dragging = null;
         if (resizing != null && resizing.isBroken()) resizing = null;
-        boolean free = InputConstants.isKeyDown(minecraft.getWindow(), GLFW.GLFW_KEY_LEFT_ALT)
-                || InputConstants.isKeyDown(minecraft.getWindow(), GLFW.GLFW_KEY_RIGHT_ALT);
+        boolean free = InputConstants.isKeyDown(InputConstants.KEY_LALT)
+                || InputConstants.isKeyDown(InputConstants.KEY_RALT);
         if (resizing != null) {
             resizeTo(event.x(), event.y(), free);
             return true;
@@ -381,7 +385,7 @@ public final class HudEditorScreen extends UiScreen {
 
     @Override
     protected boolean onKey(int key, int modifiers) {
-        if (key == GLFW.GLFW_KEY_H) {
+        if (key == InputConstants.KEY_H) {
             toolbarHidden = !toolbarHidden;
             return true;
         }
@@ -389,23 +393,23 @@ public final class HudEditorScreen extends UiScreen {
             selected = null; // a failed element has nothing on screen to nudge, scale or hide
             return false;
         }
-        int step = (modifiers & GLFW.GLFW_MOD_SHIFT) != 0 ? GRID * 2 : 1;
+        int step = (modifiers & InputConstants.MOD_SHIFT) != 0 ? GRID * 2 : 1;
         int dx = 0;
         int dy = 0;
         switch (key) {
-            case GLFW.GLFW_KEY_LEFT -> dx = -step;
-            case GLFW.GLFW_KEY_RIGHT -> dx = step;
-            case GLFW.GLFW_KEY_UP -> dy = -step;
-            case GLFW.GLFW_KEY_DOWN -> dy = step;
-            case GLFW.GLFW_KEY_EQUAL, GLFW.GLFW_KEY_KP_ADD -> {
+            case InputConstants.KEY_LEFT -> dx = -step;
+            case InputConstants.KEY_RIGHT -> dx = step;
+            case InputConstants.KEY_UP -> dy = -step;
+            case InputConstants.KEY_DOWN -> dy = step;
+            case InputConstants.KEY_EQUALS, InputConstants.KEY_ADD -> {
                 stepScale(selected, 1);
                 return true;
             }
-            case GLFW.GLFW_KEY_MINUS, GLFW.GLFW_KEY_KP_SUBTRACT -> {
+            case InputConstants.KEY_MINUS, org.lwjgl.sdl.SDLScancode.SDL_SCANCODE_KP_MINUS -> {
                 stepScale(selected, -1);
                 return true;
             }
-            case GLFW.GLFW_KEY_DELETE, GLFW.GLFW_KEY_BACKSPACE -> {
+            case InputConstants.KEY_DELETE, InputConstants.KEY_BACKSPACE -> {
                 Erebus.hud().setEnabled(selected, false);
                 Notifications.info(selected.name, "Hidden");
                 selected = null;
@@ -424,6 +428,6 @@ public final class HudEditorScreen extends UiScreen {
     @Override
     public void onClose() {
         Erebus.config().save();
-        minecraft.setScreen(parent);
+        minecraft.gui.setScreen(parent);
     }
 }

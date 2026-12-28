@@ -33,7 +33,7 @@ public final class ThrowPath {
             double rad = yaw * Mth.DEG_TO_RAD;
             Vec3 flat = new Vec3(-Math.sin(rad), 0, Math.cos(rad));
             pos = eye.add(flat.scale(0.3));
-            double slope = Mth.clamp(-Math.tan(pitch * Mth.DEG_TO_RAD), -5.0, 5.0);
+            double slope = Math.clamp(-Math.tan(pitch * Mth.DEG_TO_RAD), -5.0, 5.0);
             Vec3 dir = new Vec3(flat.x, slope, flat.z);
             vel = dir.scale(0.6 / dir.length() + 0.5);
         } else {
@@ -42,7 +42,7 @@ public final class ThrowPath {
         }
         for (int tick = 1; tick <= max; tick++) {
             if (!hook) vel = vel.add(0, -GRAVITY, 0).scale(0.99); // ThrowableProjectile moves after both
-            double margin = Mth.clamp((tick - 2) / 20.0, 0, 0.3); // ProjectileUtil.computeMargin
+            double margin = Math.clamp((tick - 2) / 20.0, 0, 0.3); // ProjectileUtil.computeMargin
             AABB box = target.apply(tick).inflate(margin);
             if (box.contains(pos) || box.clip(pos, pos.add(vel)).isPresent()) return tick;
             if (hook) { // FishingHook looks for a hit first, then falls, moves and slows down

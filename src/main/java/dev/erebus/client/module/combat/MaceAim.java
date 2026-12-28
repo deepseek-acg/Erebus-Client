@@ -32,12 +32,12 @@ public final class MaceAim {
         double mx = Math.min(0.06, halfWidth * 0.5);
         double my = Math.min(h * 0.2, 0.28);
         double x = (box.minX + box.maxX) / 2 + (drift == null ? 0 : drift.x);
-        double y = box.minY + h * Mth.clamp(height, 0, 1) + (drift == null ? 0 : drift.y);
+        double y = box.minY + h * Math.clamp(height, 0, 1) + (drift == null ? 0 : drift.y);
         double z = (box.minZ + box.maxZ) / 2 + (drift == null ? 0 : drift.z);
         return new Vec3(
-                Mth.clamp(x, box.minX + mx, box.maxX - mx),
-                Mth.clamp(y, box.minY + my, box.maxY - my),
-                Mth.clamp(z, box.minZ + mx, box.maxZ - mx));
+                Math.clamp(x, box.minX + mx, box.maxX - mx),
+                Math.clamp(y, box.minY + my, box.maxY - my),
+                Math.clamp(z, box.minZ + mx, box.maxZ - mx));
     }
 
     /**
@@ -49,7 +49,7 @@ public final class MaceAim {
     public static double heightFor(AABB box, Vec3 eye) {
         double h = box.maxY - box.minY;
         if (h <= 1e-9) return 0.5;
-        return Mth.clamp((eye.y - box.minY) / h, 0.05, 0.95);
+        return Math.clamp((eye.y - box.minY) / h, 0.05, 0.95);
     }
 
     /**
@@ -62,9 +62,9 @@ public final class MaceAim {
         double my = Math.min(0.05, (box.maxY - box.minY) / 2);
         double mz = Math.min(0.06, (box.maxZ - box.minZ) / 2);
         return new Vec3(
-                Mth.clamp(eye.x, box.minX + mx, box.maxX - mx),
-                Mth.clamp(box.minY + (box.maxY - box.minY) * height, box.minY + my, box.maxY - my),
-                Mth.clamp(eye.z, box.minZ + mz, box.maxZ - mz));
+                Math.clamp(eye.x, box.minX + mx, box.maxX - mx),
+                Math.clamp(box.minY + (box.maxY - box.minY) * height, box.minY + my, box.maxY - my),
+                Math.clamp(eye.z, box.minZ + mz, box.maxZ - mz));
     }
 
     /**
@@ -84,9 +84,9 @@ public final class MaceAim {
         double zMin = Math.max(now.minZ, next.minZ) + 0.06;
         double zMax = Math.min(now.maxZ, next.maxZ) - 0.06;
         return new Vec3(
-                xMax > xMin ? Mth.clamp(point.x, xMin, xMax) : point.x,
-                yMax > yMin ? Mth.clamp(point.y, yMin, yMax) : point.y,
-                zMax > zMin ? Mth.clamp(point.z, zMin, zMax) : point.z);
+                xMax > xMin ? Math.clamp(point.x, xMin, xMax) : point.x,
+                yMax > yMin ? Math.clamp(point.y, yMin, yMax) : point.y,
+                zMax > zMin ? Math.clamp(point.z, zMin, zMax) : point.z);
     }
 
     /**
@@ -161,7 +161,7 @@ public final class MaceAim {
     }
 
     private static double degrees(Vec3 d, Vec3 p) {
-        return Math.toDegrees(Math.acos(Mth.clamp(d.dot(p), -1.0, 1.0)));
+        return Math.toDegrees(Math.acos(Math.clamp(d.dot(p), -1.0, 1.0)));
     }
 
     /** How far below the eyes a box has to start before it counts as under you. */

@@ -1,5 +1,7 @@
 package dev.erebus.client.gui.dropdown;
 
+import com.mojang.blaze3d.platform.InputConstants;
+
 import com.mojang.blaze3d.platform.cursor.CursorTypes;
 import dev.erebus.client.Erebus;
 import dev.erebus.client.LegacyMode;
@@ -24,10 +26,9 @@ import dev.erebus.client.theme.LegacyTheme;
 import dev.erebus.client.theme.Theme;
 import dev.erebus.client.util.Anim;
 import dev.erebus.client.util.Colors;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.input.InputQuirks;
 import net.minecraft.network.chat.Component;
-import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -340,7 +341,7 @@ public final class DropdownScreen extends UiScreen {
         @Override
         public boolean mouseClicked(Ui ui, double mx, double my, int button) {
             if (button != 0 || !contains(mx, my)) return false;
-            minecraft.setScreen(new DashboardScreen(entry.id(), DropdownScreen.this));
+            minecraft.gui.setScreen(new DashboardScreen(entry.id(), DropdownScreen.this));
             return true;
         }
     }
@@ -348,15 +349,19 @@ public final class DropdownScreen extends UiScreen {
     // ------------------------------------------------------------------ frame and input
 
     @Override
-    public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float delta) {
-        if (minecraft.level == null) super.renderBackground(g, mouseX, mouseY, delta);
+    public void extractBackground(GuiGraphicsExtractor g) {
+        int mouseX = g.mouseX(), mouseY = g.mouseY();
+        float delta = g.partialTicks();
+        if (minecraft.level == null) super.extractBackground(g);
         else g.fill(0, 0, width, height, Colors.withAlpha(0x000000, Math.round(0x78 * fade.get())));
     }
 
     @Override
-    public void render(GuiGraphics g, int mouseX, int mouseY, float delta) {
+    public void extractRenderState(GuiGraphicsExtractor g) {
+        int mouseX = g.mouseX(), mouseY = g.mouseY();
+        float delta = g.partialTicks();
         fade.update(ui.dt);
-        super.render(g, mouseX, mouseY, delta);
+        super.extractRenderState(g);
     }
 
     @Override
@@ -370,7 +375,7 @@ public final class DropdownScreen extends UiScreen {
 
     @Override
     protected boolean onKey(int key, int modifiers) {
-        if (key == GLFW.GLFW_KEY_F && (modifiers & InputQuirks.EDIT_SHORTCUT_KEY_MODIFIER) != 0) {
+        if (key == InputConstants.KEY_F && (modifiers & InputQuirks.EDIT_SHORTCUT_KEY_MODIFIER) != 0) {
             ui.focus(searchField);
             return true;
         }

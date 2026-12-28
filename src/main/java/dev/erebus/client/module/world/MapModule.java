@@ -170,7 +170,7 @@ public final class MapModule extends Module {
         if (mc.player == null) return;
         MapModule m = get();
         if (m != null && !m.isEnabled()) m.setEnabled(true);
-        mc.setScreen(new dev.erebus.client.gui.map.WorldMapScreen(mc.screen));
+        mc.gui.setScreen(new dev.erebus.client.gui.map.WorldMapScreen(mc.gui.screen()));
     }
 
     @Override
@@ -218,7 +218,7 @@ public final class MapModule extends Module {
         }
         if (autoExplore.get() && ++exploreTick % 10 == 0) checkExplored();
 
-        int pcx = mc.player.chunkPosition().x, pcz = mc.player.chunkPosition().z;
+        int pcx = mc.player.chunkPosition().x(), pcz = mc.player.chunkPosition().z();
         int r = Math.max(2, mc.options.getEffectiveRenderDistance());
         if (pcx != orderCx || pcz != orderCz || r != orderR) buildOrder(pcx, pcz, r);
 
@@ -263,7 +263,7 @@ public final class MapModule extends Module {
 
     @Override
     public void onRenderOverlay(dev.erebus.client.gui.Ui ui) {
-        if (visuals() && mc.player != null && MapStore.ready() && !mc.options.hideGui) {
+        if (visuals() && mc.player != null && MapStore.ready() && !mc.gui.hud.isHidden()) {
             for (MapStore.Mark m : MapStore.alerts()) {
                 if (!m.kind().equals("structure")) continue;
                 Vec3 at = new Vec3(m.x() + 0.5, m.y() + 4, m.z() + 0.5);
@@ -271,7 +271,7 @@ public final class MapModule extends Module {
                 if (d < 192) dev.erebus.client.render.Visuals.label(ui, at, dev.erebus.client.render.font.Icon.MAP, m.label(), Math.round(d) + "m", m.color());
             }
         }
-        if (!worldWaypoints.get() || mc.player == null || !MapStore.ready() || mc.options.hideGui) return;
+        if (!worldWaypoints.get() || mc.player == null || !MapStore.ready() || mc.gui.hud.isHidden()) return;
         for (Waypoints.Waypoint w : Waypoints.all()) {
             Vec3 base = new Vec3(w.x() + 0.5, w.y() + 1.5, w.z() + 0.5);
             float[] p = dev.erebus.client.render.Projection.toScreen(base);
@@ -413,7 +413,7 @@ public final class MapModule extends Module {
         net.minecraft.world.level.block.Blocks.GOLD_BLOCK, net.minecraft.world.level.block.Blocks.BUDDING_AMETHYST,
         net.minecraft.world.level.block.Blocks.AMETHYST_BLOCK, net.minecraft.world.level.block.Blocks.CALCITE,
         net.minecraft.world.level.block.Blocks.SMOOTH_BASALT, net.minecraft.world.level.block.Blocks.SUSPICIOUS_SAND,
-        net.minecraft.world.level.block.Blocks.SUSPICIOUS_GRAVEL, net.minecraft.world.level.block.Blocks.BLUE_TERRACOTTA,
+        net.minecraft.world.level.block.Blocks.SUSPICIOUS_GRAVEL, net.minecraft.world.level.block.Blocks.DYED_TERRACOTTA.blue(),
         net.minecraft.world.level.block.Blocks.CAULDRON));
     private static final java.util.Set<net.minecraft.world.level.block.Block> NETHER_KEYS = java.util.Set.of(B(
         net.minecraft.world.level.block.Blocks.NETHER_BRICKS, net.minecraft.world.level.block.Blocks.NETHER_BRICK_FENCE,
@@ -508,7 +508,7 @@ public final class MapModule extends Module {
                 && n.applyAsInt(net.minecraft.world.level.block.Blocks.SEA_LANTERN) >= 4)
                 verified(Structure.OceanMonument, cx, cz, () -> dev.erebus.client.map.StructureVerifier.monument(cx, cz));
             // Desert pyramid, jungle temple, swamp hut: their marker blocks at the exact spot in their start chunk
-            if (n.applyAsInt(net.minecraft.world.level.block.Blocks.BLUE_TERRACOTTA) >= 1)
+            if (n.applyAsInt(net.minecraft.world.level.block.Blocks.DYED_TERRACOTTA.blue()) >= 1)
                 verified(Structure.DesertPyramid, cx, cz, () -> dev.erebus.client.map.StructureVerifier.desertPyramid(cx, cz));
             if (n.applyAsInt(net.minecraft.world.level.block.Blocks.STICKY_PISTON) >= 3)
                 verified(Structure.JungleTemple, cx, cz, () -> dev.erebus.client.map.StructureVerifier.jungleTemple(cx, cz));

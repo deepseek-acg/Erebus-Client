@@ -2,8 +2,6 @@ package dev.erebus.client.mixin;
 
 import dev.erebus.client.module.render.Freecam;
 import net.minecraft.client.Camera;
-import net.minecraft.world.entity.Entity;
-import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -23,11 +21,12 @@ public abstract class FreecamCameraMixin {
     @Shadow
     protected abstract void setRotation(float yRot, float xRot);
 
-    @Inject(method = "setup", at = @At("TAIL"))
-    private void erebus$freecam(Level level, Entity entity, boolean detached, boolean mirror, float partialTick, CallbackInfo ci) {
+    /** After the camera is placed on the player, before the frustum is built from it (Camera.update). */
+    @Inject(method = "alignWithEntity", at = @At("TAIL"))
+    private void erebus$freecam(float partialTicks, CallbackInfo ci) {
         Freecam fc = Freecam.active();
         if (fc == null) return;
-        setPosition(fc.cameraPos(partialTick));
+        setPosition(fc.cameraPos(partialTicks));
         setRotation(fc.yaw(), fc.pitch());
         this.detached = true;
     }

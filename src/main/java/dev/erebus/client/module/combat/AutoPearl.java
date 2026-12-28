@@ -203,7 +203,7 @@ public final class AutoPearl extends Module {
         }
         lastPos = mc.player.position();
         originalSlot = InputSim.selectedSlot();
-        if (mc.screen != null || Freecam.active() != null) {
+        if (mc.gui.screen() != null || Freecam.active() != null) {
             fail("close menus and freecam first");
             return;
         }
@@ -330,7 +330,7 @@ public final class AutoPearl extends Module {
             fail("took too long");
             return;
         }
-        if (mc.screen != null && stage != Stage.FLY) {
+        if (mc.gui.screen() != null && stage != Stage.FLY) {
             fail("a menu opened");
             return;
         }
@@ -612,7 +612,7 @@ public final class AutoPearl extends Module {
     }
 
     private boolean handsReady() {
-        if (mc.screen != null || !mc.mouseHandler.isMouseGrabbed()) return false;
+        if (mc.gui.screen() != null || !mc.mouseHandler.isMouseGrabbed()) return false;
         if (mc.player.isUsingItem() || mc.player.isHandsBusy()) return false;
         // the game drops an attack click right after a swing at nothing
         return ((dev.erebus.client.mixin.MinecraftAccess) mc).erebus$missTime() <= 0;
@@ -820,7 +820,7 @@ public final class AutoPearl extends Module {
     @Override
     public void onRenderOverlay(dev.erebus.client.gui.Ui ui) {
         PearlPlanner.Plan p = plan;
-        if (!visuals() || p == null || mc.options.hideGui || (stage != Stage.AIM && stage != Stage.FLY)) return;
+        if (!visuals() || p == null || mc.gui.hud.isHidden() || (stage != Stage.AIM && stage != Stage.FLY)) return;
         PearlPlanner.Landing l = p.landing();
         String cover = l.cover() == 4 ? " · hole" : l.cover() == 3 ? " · covered" : "";
         String detail = String.format(java.util.Locale.ROOT, "reach %.1f · %s%.1f high%s%s", l.reach(), l.height() >= 0 ? "+" : "",

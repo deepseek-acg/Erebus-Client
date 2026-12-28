@@ -1,5 +1,7 @@
 package dev.erebus.client.gui.map;
 
+import com.mojang.blaze3d.platform.InputConstants;
+
 import com.mojang.blaze3d.platform.cursor.CursorTypes;
 import dev.erebus.client.Erebus;
 import dev.erebus.client.gui.Ui;
@@ -26,11 +28,10 @@ import dev.erebus.client.render.font.Icon;
 import dev.erebus.client.setting.KeybindSetting;
 import dev.erebus.client.util.Anim;
 import dev.erebus.client.util.Colors;
-import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
-import net.minecraft.client.gui.GuiGraphics;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
-import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -458,12 +459,16 @@ public final class WorldMapScreen extends UiScreen {
     // ------------------------------------------------------------------------------------------------ frame
 
     @Override
-    public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float delta) {
+    public void extractBackground(GuiGraphicsExtractor g) {
+        int mouseX = g.mouseX(), mouseY = g.mouseY();
+        float delta = g.partialTicks();
         // the map covers the screen
     }
 
     @Override
-    public void render(GuiGraphics g, int mouseX, int mouseY, float delta) {
+    public void extractRenderState(GuiGraphicsExtractor g) {
+        int mouseX = g.mouseX(), mouseY = g.mouseY();
+        float delta = g.partialTicks();
         if (closeAfterRender) { // a route button started the flight: get out of the way so it can be seen
             closeAfterRender = false;
             onClose();
@@ -491,7 +496,7 @@ public final class WorldMapScreen extends UiScreen {
                 && (signature() != listSignature || now - lastListBuild > 4000)) {
             rebuild();
         }
-        super.render(g, mouseX, mouseY, delta);
+        super.extractRenderState(g);
     }
 
     @Override
@@ -533,7 +538,7 @@ public final class WorldMapScreen extends UiScreen {
         List<ElytraPlan.Point> path = ElytraPlan.path();
         ElytraPlan.Point goal = ElytraPlan.goal();
         if (area.isEmpty() && path.isEmpty() && goal == null) return;
-        GuiGraphics g = ui.g;
+        GuiGraphicsExtractor g = ui.g;
         g.enableScissor(0, TOP, mapW(), TOP + mapH());
         if (area.size() == 2) {
             drawArea(g, area.get(0), area.get(1));
@@ -572,7 +577,7 @@ public final class WorldMapScreen extends UiScreen {
     }
 
     /** The area's rectangle, with a faint preview of the lanes Elytra Fly will sweep. */
-    private void drawArea(GuiGraphics g, ElytraPlan.Point a, ElytraPlan.Point b) {
+    private void drawArea(GuiGraphicsExtractor g, ElytraPlan.Point a, ElytraPlan.Point b) {
         float[] pa = planScreen(a.x(), a.z()), pb = planScreen(b.x(), b.z());
         int x0 = Math.round(Math.min(pa[0], pb[0])), x1 = Math.round(Math.max(pa[0], pb[0]));
         int y0 = Math.round(Math.min(pa[1], pb[1])), y1 = Math.round(Math.max(pa[1], pb[1]));
@@ -624,12 +629,12 @@ public final class WorldMapScreen extends UiScreen {
     }
 
     /** An anti-aliased line in screen space, used for routes and sweep lanes. */
-    private static void line(GuiGraphics g, float x1, float y1, float x2, float y2, int color, int thickness) {
+    private static void line(GuiGraphicsExtractor g, float x1, float y1, float x2, float y2, int color, int thickness) {
         Render2D.line(g, x1, y1, x2, y2, color, thickness);
     }
 
     /** A round marker with a dark edge, legible over bright and dark terrain alike. */
-    private static void marker(GuiGraphics g, float sx, float sy, int color, int r) {
+    private static void marker(GuiGraphicsExtractor g, float sx, float sy, int color, int r) {
         int px = Math.round(sx), py = Math.round(sy);
         Render2D.circle(g, px, py, r + 1, 0xB0000000);
         Render2D.circle(g, px, py, r, color);
@@ -749,39 +754,39 @@ public final class WorldMapScreen extends UiScreen {
     @Override
     protected boolean onKey(int key, int modifiers) {
         if (ui.focused() instanceof TextField) return false;
-        if (key == GLFW.GLFW_KEY_SPACE) {
+        if (key == InputConstants.KEY_SPACE) {
             follow = true;
             travel.snap(1f);
             return true;
         }
-        if (key == GLFW.GLFW_KEY_TAB) {
+        if (key == InputConstants.KEY_TAB) {
             sidebarOpen = !sidebarOpen;
             sidebarChosen = true;
             rebuild();
             return true;
         }
-        if (key == GLFW.GLFW_KEY_G) {
+        if (key == InputConstants.KEY_G) {
             flip("Grid");
             return true;
         }
-        int dx = key == GLFW.GLFW_KEY_LEFT || key == GLFW.GLFW_KEY_A ? -1 : key == GLFW.GLFW_KEY_RIGHT || key == GLFW.GLFW_KEY_D ? 1 : 0;
-        int dz = key == GLFW.GLFW_KEY_UP || key == GLFW.GLFW_KEY_W ? -1 : key == GLFW.GLFW_KEY_DOWN || key == GLFW.GLFW_KEY_S ? 1 : 0;
+        int dx = key == InputConstants.KEY_LEFT || key == InputConstants.KEY_A ? -1 : key == InputConstants.KEY_RIGHT || key == InputConstants.KEY_D ? 1 : 0;
+        int dz = key == InputConstants.KEY_UP || key == InputConstants.KEY_W ? -1 : key == InputConstants.KEY_DOWN || key == InputConstants.KEY_S ? 1 : 0;
         if (dx != 0 || dz != 0) {
-            double step = 80 / scale() * ((modifiers & GLFW.GLFW_MOD_SHIFT) != 0 ? 4 : 1);
+            double step = 80 / scale() * ((modifiers & InputConstants.MOD_SHIFT) != 0 ? 4 : 1);
             goTo(cx + dx * step, cz + dz * step);
             return true;
         }
-        if (key == GLFW.GLFW_KEY_EQUAL || key == GLFW.GLFW_KEY_KP_ADD) {
+        if (key == InputConstants.KEY_EQUALS || key == InputConstants.KEY_ADD) {
             zoomBy(1.5, mapW() / 2.0, TOP + mapH() / 2.0);
             return true;
         }
-        if (key == GLFW.GLFW_KEY_MINUS || key == GLFW.GLFW_KEY_KP_SUBTRACT) {
+        if (key == InputConstants.KEY_MINUS || key == org.lwjgl.sdl.SDLScancode.SDL_SCANCODE_KP_MINUS) {
             zoomBy(1 / 1.5, mapW() / 2.0, TOP + mapH() / 2.0);
             return true;
         }
         var mapKey = Erebus.mapKey();
         if (mapKey != null && KeybindSetting.isBindable(key)
-                && KeyBindingHelper.getBoundKeyOf(mapKey).getValue() == key
+                && KeyMappingHelper.getBoundKeyOf(mapKey).getValue() == key
                 && System.currentTimeMillis() - openedAt > 250) {
             onClose();
             return true;
@@ -792,7 +797,7 @@ public final class WorldMapScreen extends UiScreen {
     @Override
     public void onClose() {
         savedScale = Math.exp(zoom.target());
-        minecraft.setScreen(parent);
+        minecraft.gui.setScreen(parent);
     }
 
     // ------------------------------------------------------------------------------------------------ widgets

@@ -37,7 +37,7 @@ public final class InputFreeze {
         for (KeyMapping k : held(o)) drop(k);
         for (KeyMapping k : o.keyHotbarSlots) drop(k);
         for (KeyMapping k : new KeyMapping[]{o.keyDrop, o.keySwapOffhand, o.keyPickItem, o.keyInventory, o.keyChat,
-                o.keyCommand, o.keySocialInteractions, o.keyAdvancements, o.keyQuickActions}) {
+                o.keyCommand, o.keyFriends, o.keyOtherPlayers, o.keyAdvancements, o.keyQuickActions}) {
             drop(k);
         }
         MouseSim.handShare(who, 0);

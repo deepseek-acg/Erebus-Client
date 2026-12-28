@@ -35,7 +35,7 @@ public final class ConfigManager {
      * The version of the settings this build writes. Raise it by one when a default changes and the setting names its
      * {@code formerDefault}: a config with a lower version, or none, still holds defaults nobody picked.
      */
-    static final int SETTINGS_VERSION = 5;
+    static final int SETTINGS_VERSION = 6;
     /** The settings version since which every switch starts off (see {@link BoolSetting}). */
     private static final int ALL_OFF_SINCE = 5;
     /** Written with every group of settings, so a share or a single module's settings carry it along. */
@@ -152,7 +152,10 @@ public final class ConfigManager {
                 m.migrateSettings(settings); // an older version's defaults or names, before they are read
                 loadSettings(m.settings(), settings);
             }
-            if (j.has("keybind")) m.keybind.fromJson(j.get("keybind"));
+            if (j.has("keybind")) { // stored next to the settings, so it is converted with their version
+                int keyVersion = j.get("settings") instanceof JsonObject set ? num(set, SETTINGS_VERSION_KEY, 0) : 0;
+                m.keybind.fromSaved(j.get("keybind"), keyVersion);
+            }
             saved.put(m, bool(j, "enabled", false));
             loaded.add(m.name);
         }

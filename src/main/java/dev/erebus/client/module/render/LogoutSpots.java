@@ -171,7 +171,7 @@ public final class LogoutSpots extends Module {
 
     @Override
     public void onRenderOverlay(dev.erebus.client.gui.Ui ui) {
-        if (mc.player == null || mc.level == null || spots.isEmpty() || mc.options.hideGui) return;
+        if (mc.player == null || mc.level == null || spots.isEmpty() || mc.gui.hud.isHidden()) return;
         var dim = mc.level.dimension();
         long nowMs = System.currentTimeMillis();
         for (Spot sp : spots) {

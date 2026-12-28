@@ -7,6 +7,7 @@ import net.minecraft.client.multiplayer.MultiPlayerGameMode;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.component.PiercingWeapon;
+import net.minecraft.world.item.component.SwingAnimation;
 import net.minecraft.world.phys.EntityHitResult;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -24,7 +25,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * spears there), Crystal Aura (it stands down for a spear), and Backtrack and KnockbackDelay (built around a plain
  * attack's packet, charge and crit).
  * Backtrack runs first: when a held hit is no longer safe for the server's hit check, it releases the hold and this
- * cancels the attack before anything is sent, and {@link LocalPlayerSwingMixin} drops the arm swing that follows, so
+ * cancels the attack before anything is sent, and {@link SwingMixin} drops the arm swing that follows, so
  * none of the other callbacks run and no swing packet goes out alone. The way out is reached only once
  * the vanilla attack path has finished, send included, so it means the attack really was sent. The converse doesn't
  * hold: a Fabric {@code AttackEntityCallback} from another mod can cancel the method at the send (sending the packet
@@ -53,7 +54,7 @@ public abstract class AttackMixin {
     }
 
     @Inject(method = "piercingAttack", at = @At("HEAD"))
-    private void erebus$piercingAttack(PiercingWeapon weapon, CallbackInfo ci) {
+    private void erebus$piercingAttack(SwingAnimation animation, PiercingWeapon weapon, CallbackInfo ci) {
         // A spear stab never calls attack(): release FakeLag's queue for the entity under the crosshair instead.
         Entity target = net.minecraft.client.Minecraft.getInstance().hitResult instanceof EntityHitResult hit
                 ? hit.getEntity() : null;
@@ -62,7 +63,7 @@ public abstract class AttackMixin {
     }
 
     @Inject(method = "piercingAttack", at = @At("TAIL"))
-    private void erebus$pierced(PiercingWeapon weapon, CallbackInfo ci) {
+    private void erebus$pierced(SwingAnimation animation, PiercingWeapon weapon, CallbackInfo ci) {
         Player player = net.minecraft.client.Minecraft.getInstance().player;
         if (player == null) return;
         Entity target = dev.erebus.client.module.combat.SpearHits.target(player);

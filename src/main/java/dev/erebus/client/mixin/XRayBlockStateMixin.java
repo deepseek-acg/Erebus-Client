@@ -41,7 +41,7 @@ public abstract class XRayBlockStateMixin {
     }
 
     @Inject(method = "emissiveRendering", at = @At("HEAD"), cancellable = true)
-    private void erebus$xrayBright(BlockGetter level, BlockPos pos, CallbackInfoReturnable<Boolean> cir) {
+    private void erebus$xrayBright(CallbackInfoReturnable<Boolean> cir) {
         if (XRayState.enabled && !XRayState.hides((BlockState) (Object) this)) cir.setReturnValue(true);
     }
 

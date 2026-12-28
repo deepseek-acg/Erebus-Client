@@ -62,7 +62,7 @@ import net.minecraft.tags.ItemTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
 import net.minecraft.world.entity.monster.Enemy;
@@ -1060,7 +1060,7 @@ public final class CrystalAura extends Module implements Debuggable {
         if (!removeOnHitActive() || mc.player.isSpectator() || engine.clock.settling(ticks, engine.latency)) return;
         if (crystalSlot() != -1 || pending(mc.options.keyUse) || mc.gameMode.isDestroying()) return; // a swap would come a tick late
         removeLocally(c);
-        mc.gameRenderer.pick(1f);
+        ((dev.erebus.client.mixin.MinecraftAccess) mc).erebus$pick(1f);
         if (manualOn) {
             if (manualLook(mc.hitResult).crystalFits() && mc.hitResult instanceof BlockHitResult b
                     && !placeUnanswered(b.getBlockPos())) { // another base may have come under the crosshair
@@ -1151,7 +1151,7 @@ public final class CrystalAura extends Module implements Debuggable {
      */
     private boolean restore(GhostTracker.Pending p) {
         if (!PlaceRules.isBase(mc.level.getBlockState(p.base())) || crystalOn(p.base()) != null) return false;
-        EndCrystal e = new EndCrystal(EntityType.END_CRYSTAL, mc.level);
+        EndCrystal e = new EndCrystal(EntityTypes.END_CRYSTAL, mc.level);
         // snapTo sets the old position too, as the game's own spawn does, so it isn't drawn sliding in from the origin
         // before its first tick (a restore on disable runs outside a tick)
         e.snapTo(p.pos().x, p.pos().y, p.pos().z);
@@ -1212,7 +1212,7 @@ public final class CrystalAura extends Module implements Debuggable {
             return true;
         }
         boolean held = !borrowed && manualHeld(); // switched on only for another module's hit: not the player's own on
-        boolean runs = ManualCrystals.runs(manualOn, held, mc.player.isUsingItem(), mc.screen != null,
+        boolean runs = ManualCrystals.runs(manualOn, held, mc.player.isUsingItem(), mc.gui.screen() != null,
                 haveCrystals() || lastCrystalDue(), !manualOn && held && manualMayStart());
         if (!runs) {
             if (manualOn) endManual();
@@ -1274,7 +1274,7 @@ public final class CrystalAura extends Module implements Debuggable {
      * @return true when the slot's key was pressed: the aura must not read the old slot as the player's this tick
      */
     private boolean giveSlotBack() {
-        if (!manualSlotDue || mc.screen != null || InputLock.heldByOther(this) || slotStillLent()) return false;
+        if (!manualSlotDue || mc.gui.screen() != null || InputLock.heldByOther(this) || slotStillLent()) return false;
         manualSlotDue = false;
         int back = originalSlot;
         // not over a slot the player picked, or is picking this very tick
@@ -2851,15 +2851,15 @@ public final class CrystalAura extends Module implements Debuggable {
     /** Why nothing may be clicked right now, or null. {@code idle} also asks the activation. */
     private String pauseReason(boolean idle) {
         // held with nothing to place: say so, rather than blame the held key
-        if (idle && mc.screen == null && manualHeld() && !haveCrystals()) return "no crystals";
+        if (idle && mc.gui.screen() == null && manualHeld() && !haveCrystals()) return "no crystals";
         return pauseReason(idle, false);
     }
 
     /** {@link #pauseReason(boolean)}, or with {@code manual} for a manual session, which the held use key is for. */
     private String pauseReason(boolean idle, boolean manual) {
         if (mc.player.isDeadOrDying()) return "dead";
-        if (mc.screen != null) return "menu open";
-        if (mc.getOverlay() != null) return "loading"; // the game skips its key step: a queued click would fire later
+        if (mc.gui.screen() != null) return "menu open";
+        if (mc.gui.overlay() != null) return "loading"; // the game skips its key step: a queued click would fire later
         if (mc.player.isUsingItem()) return "using an item";
         if (!manual && pauseOnUse.get() && mc.options.keyUse.isDown()) return "use key held";
         if (mc.gameMode.isDestroying()) return "mining";
@@ -2890,7 +2890,7 @@ public final class CrystalAura extends Module implements Debuggable {
 
     private boolean holdKeyDown() {
         int key = holdKey.get();
-        return key >= 0 && InputConstants.isKeyDown(mc.getWindow(), key);
+        return key >= 0 && InputConstants.isKeyDown(key);
     }
 
     /** The hit opponent is still inside the hit window, whatever the first crystal is doing. */
@@ -3175,9 +3175,9 @@ public final class CrystalAura extends Module implements Debuggable {
 
     /** The speed keys: one step per press; a menu holds them so closing it doesn't fire a step. */
     private void pollSpeedKeys() {
-        boolean up = speedUpKey.get() >= 0 && InputConstants.isKeyDown(mc.getWindow(), speedUpKey.get());
-        boolean down = speedDownKey.get() >= 0 && InputConstants.isKeyDown(mc.getWindow(), speedDownKey.get());
-        if (mc.screen != null) { // remember the keys as they are, so a held key isn't a fresh press when it closes
+        boolean up = speedUpKey.get() >= 0 && InputConstants.isKeyDown(speedUpKey.get());
+        boolean down = speedDownKey.get() >= 0 && InputConstants.isKeyDown(speedDownKey.get());
+        if (mc.gui.screen() != null) { // remember the keys as they are, so a held key isn't a fresh press when it closes
             speedUpHeld = up;
             speedDownHeld = down;
             return;
@@ -3606,7 +3606,7 @@ public final class CrystalAura extends Module implements Debuggable {
     @Override
     public void onRenderOverlay(dev.erebus.client.gui.Ui ui) {
         Spot s = spot;
-        if (!visuals() || mode == Mode.IDLE || s == null || mc.options.hideGui) return;
+        if (!visuals() || mode == Mode.IDLE || s == null || mc.gui.hud.isHidden()) return;
         if (placingBlock()) {
             dev.erebus.client.render.Visuals.label(ui, Vec3.atCenterOf(s.base()).add(0, 0.9, 0),
                     dev.erebus.client.render.font.Icon.PLUS, "Obsidian", "for a better spot", 0xFFA5B4FC);

@@ -219,19 +219,19 @@ public final class AttributeSwap extends Module {
     private void giveSlotBack(boolean byKey) {
         if (mc.player == null || pickedSlot < 0 || originalSlot < 0) return;
         if (InputSim.selectedSlot() != pickedSlot) return; // the player moved on: leave their slot alone
-        if (byKey && mc.screen == null) InputSim.selectSlot(originalSlot);
+        if (byKey && mc.gui.screen() == null) InputSim.selectSlot(originalSlot);
         else mc.player.getInventory().setSelectedSlot(originalSlot);
     }
 
     /** Whether the hold key allows a swap: no key set, or the key is down right now. */
     private boolean holdKeyOk() {
         int key = holdKey.get();
-        return key < 0 || InputConstants.isKeyDown(mc.getWindow(), key);
+        return key < 0 || InputConstants.isKeyDown(key);
     }
 
     /** Whether the hands, the screen and the view are free to swap right now. */
     private boolean free() {
-        if (mc.screen != null || !mc.mouseHandler.isMouseGrabbed()) return blocked("menu open");
+        if (mc.gui.screen() != null || !mc.mouseHandler.isMouseGrabbed()) return blocked("menu open");
         if (mc.player.isSpectator() || mc.player.isDeadOrDying() || mc.player.isHandsBusy()) return blocked(null);
         if (Freecam.active() != null) return blocked("freecam");
         if (mc.player.isUsingItem()) return blocked("using an item");

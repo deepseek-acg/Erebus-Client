@@ -382,12 +382,12 @@ public final class AutoClutch extends Module {
      * (ServerPlayer.onExplosionHit, Player.causeFallDamage): the server's position at the blast, which is the client's
      * from about a ping ago. A blast pushes you up, so the lowest point over that time is where it hit.
      */
-    public static void exploded(ClientboundExplodePacket packet) {
+    public static void exploded(ClientboundExplodePacket packet, boolean pushed) {
         AutoClutch m = instance;
-        if (m == null || !m.isEnabled() || mc.player == null || packet.playerKnockback().isEmpty()) return;
+        if (m == null || !m.isEnabled() || mc.player == null || !pushed) return;
         // Wind Burst's blast sounds like a wind charge's but is bigger, and is nobody's (ExplodeEffect): it bounces you
         // up and ends the cap the smash just set, so the fall from up there counts in full
-        boolean gust = packet.explosionSound().value() == SoundEvents.WIND_CHARGE_BURST.value();
+        boolean gust = packet.explosionSound().map(h -> h.value() == SoundEvents.WIND_CHARGE_BURST.value()).orElse(false);
         boolean charge = gust && packet.radius() < CHARGE_RADIUS;
         boolean bounce = gust && !charge && m.swungLately(mc.player);
         // a blast that hurt you (a crystal, an anchor) sends its damage first: its push is a knock, not a dive
@@ -579,7 +579,7 @@ public final class AutoClutch extends Module {
 
         aimAt(p, pl);
         keepAim();
-        if (mc.screen != null) return;
+        if (mc.gui.screen() != null) return;
         // the number key and the click are both handled in this tick's input step, the key first, so the click
         // already uses the item the key picks (Minecraft.handleKeybinds)
         ItemStack held = p.getInventory().getItem(pl.slot());
@@ -716,7 +716,7 @@ public final class AutoClutch extends Module {
     private boolean eligible(LocalPlayer p) {
         if (p.isCreative() || p.isSpectator() || p.getAbilities().mayfly || p.getAbilities().invulnerable) return false;
         if (p.isFallFlying() || p.hasEffect(MobEffects.SLOW_FALLING) || p.hasEffect(MobEffects.LEVITATION)) return false;
-        if (mc.screen != null || Freecam.active() != null) return false;
+        if (mc.gui.screen() != null || Freecam.active() != null) return false;
         // going for a hit: the dive is aimed with the camera, and the turn down to a bucket throws it away. A swing that
         // hits nothing is a miss, and {@link DiveHold} hands the fall back to the clutch from that tick. This also ends a
         // plan already begun (the arms are up, nothing clicked): the aim comes back to the player, and the fall is theirs
@@ -812,7 +812,7 @@ public final class AutoClutch extends Module {
             Vec3 to = o.getBoundingBox().getCenter().subtract(eye);
             double d = to.length();
             if (d < 1.0E-3 || d > look) continue;
-            if (Math.toDegrees(Math.acos(Mth.clamp(to.scale(1 / d).dot(view), -1, 1))) > DIVE_CONE) continue;
+            if (Math.toDegrees(Math.acos(Math.clamp(to.scale(1 / d).dot(view), -1, 1))) > DIVE_CONE) continue;
             return true;
         }
         return false;
@@ -915,8 +915,8 @@ public final class AutoClutch extends Module {
         double tx = 0, ty = 0, tz = 0, clickLift = 0;
         boolean evaporates = false;
         if (click != null) {
-            tx = Mth.clamp(l.x(), click.x() + 0.15, click.x() + 0.85);
-            tz = Mth.clamp(l.z(), click.z() + 0.15, click.z() + 0.85);
+            tx = Math.clamp(l.x(), click.x() + 0.15, click.x() + 0.85);
+            tz = Math.clamp(l.z(), click.z() + 0.15, click.z() + 0.85);
             ty = click.top();
             clickLift = click.lift();
             evaporates = mc.level.environmentAttributes().getValue(EnvironmentAttributes.WATER_EVAPORATES,
@@ -1105,7 +1105,7 @@ public final class AutoClutch extends Module {
     private MouseSim.Profile profile() {
         MouseSim.Profile d = MouseSim.Profile.DEFAULT;
         float top = (float) (turnSpeed.high() * (1 + ThreadLocalRandom.current().nextGaussian() * 0.04));
-        top = (float) Mth.clamp(top, turnSpeed.low(), turnSpeed.high());
+        top = (float) Math.clamp(top, turnSpeed.low(), turnSpeed.high());
         return new MouseSim.Profile(top, turnSpeed.lowFloat(), rushed ? RUSH_EASE : d.ease(), d.curve(), 0f,
                 d.overshootDeg(), d.overshootMin()).promptly();
     }
@@ -1118,7 +1118,7 @@ public final class AutoClutch extends Module {
         }
         if (useHeldBack) {
             useHeldBack = false;
-            if (mc.screen == null) mc.options.keyUse.setDown(InputSim.heldPhysically(mc.options.keyUse));
+            if (mc.gui.screen() == null) mc.options.keyUse.setDown(InputSim.heldPhysically(mc.options.keyUse));
         }
         if (jumpHeldBack) {
             jumpHeldBack = false;
@@ -1126,7 +1126,7 @@ public final class AutoClutch extends Module {
         }
         if (giveBack && mc.player != null) {
             if (swapBack.get() && originalSlot >= 0 && ourSlot >= 0 && InputSim.selectedSlot() == ourSlot
-                    && originalSlot != ourSlot && mc.screen == null) {
+                    && originalSlot != ourSlot && mc.gui.screen() == null) {
                 InputSim.selectSlot(originalSlot);
             }
             if (turned) {

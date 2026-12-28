@@ -187,7 +187,7 @@ public final class AutoPCrit extends Module {
 
     /** Whether the hands and the view are free for the click right now. */
     private boolean ready() {
-        if (mc.screen != null || !mc.mouseHandler.isMouseGrabbed()) return false;
+        if (mc.gui.screen() != null || !mc.mouseHandler.isMouseGrabbed()) return false;
         // the game drops attack clicks while an item is in use or right after a swing at nothing: the p-crit would
         // be spent on a click that never went out
         if (mc.player.isUsingItem() || ((dev.erebus.client.mixin.MinecraftAccess) mc).erebus$missTime() > 0) return false;

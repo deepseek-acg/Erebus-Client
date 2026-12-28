@@ -271,7 +271,7 @@ public final class WTap extends Module {
 
     /** Whether the hands and the screen allow W to be tapped right now. */
     private boolean ready() {
-        if (mc.screen != null || !mc.mouseHandler.isMouseGrabbed()) return false;
+        if (mc.gui.screen() != null || !mc.mouseHandler.isMouseGrabbed()) return false;
         if (mc.player == null || mc.player.isSpectator() || mc.player.isDeadOrDying()) return false;
         return Freecam.active() == null;
     }
@@ -306,11 +306,11 @@ public final class WTap extends Module {
     /** Drops whatever the tap was doing and, if W is up, puts it back when you're still holding it. */
     private void cancel() {
         boolean wasTapping = phase == Phase.TAPPING;
-        if (mc.player != null && mc.screen == null) releaseS();
+        if (mc.player != null && mc.gui.screen() == null) releaseS();
         else sActive = false; // a screen has let go of every key already
         releaseSprint();
         reset();
-        if (wasTapping && mc.player != null && mc.screen == null && InputSim.heldPhysically(mc.options.keyUp)) {
+        if (wasTapping && mc.player != null && mc.gui.screen() == null && InputSim.heldPhysically(mc.options.keyUp)) {
             mc.options.keyUp.setDown(true);
         }
     }

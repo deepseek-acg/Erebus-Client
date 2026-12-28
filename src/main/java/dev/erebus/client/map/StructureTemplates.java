@@ -296,7 +296,7 @@ public final class StructureTemplates {
                 || b == Blocks.STRUCTURE_BLOCK || b == Blocks.CHEST || b == Blocks.TRAPPED_CHEST || b == Blocks.BARREL || b == Blocks.SPAWNER
                 || b == Blocks.LAVA || b == Blocks.WATER || b == Blocks.GOLD_BLOCK || b == Blocks.LANTERN || b == Blocks.SOUL_LANTERN
                 || b == Blocks.TORCH || b == Blocks.WALL_TORCH || b == Blocks.LADDER || b == Blocks.VINE || b == Blocks.BREWING_STAND
-                || b == Blocks.DRAGON_WALL_HEAD || b == Blocks.DRAGON_HEAD || b == Blocks.MAGENTA_BANNER || b == Blocks.MAGENTA_WALL_BANNER
+                || b == Blocks.DRAGON_WALL_HEAD || b == Blocks.DRAGON_HEAD || b == Blocks.BANNER.magenta() || b == Blocks.WALL_BANNER.magenta()
                 || b == Blocks.ENDER_CHEST || b == Blocks.IRON_BARS || b == Blocks.MAGMA_BLOCK;
     }
 

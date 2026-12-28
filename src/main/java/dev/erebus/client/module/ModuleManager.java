@@ -110,7 +110,7 @@ public final class ModuleManager {
 
     /**
      * Toggles every module bound to {@code key}. Called for key presses while no screen is open. Unknown keys arrive
-     * as -1 (GLFW_KEY_UNKNOWN), the same value as an unbound keybind, so they must never be matched: that would toggle
+     * as -1 (an unknown key), the same value as an unbound keybind, so they must never be matched: that would toggle
      * every module with no key bound at once.
      *
      * <p>A key can be bound to a module of each side (the two Auto Clickers, say): it then toggles the one the open

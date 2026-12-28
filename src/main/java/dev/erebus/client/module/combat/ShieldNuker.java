@@ -254,7 +254,7 @@ public final class ShieldNuker extends Module {
 
     /** Whether the hands, the view and the screen are free for the clicks, with the reason when they are not. */
     private boolean free() {
-        if (mc.screen != null || !mc.mouseHandler.isMouseGrabbed()) {
+        if (mc.gui.screen() != null || !mc.mouseHandler.isMouseGrabbed()) {
             why = "menu open";
             return false;
         }
@@ -303,7 +303,7 @@ public final class ShieldNuker extends Module {
             originalSlot = -1; // nothing to give back, or you picked a slot yourself since
             return;
         }
-        if (mc.screen != null || InputLock.heldByOther(this)) {
+        if (mc.gui.screen() != null || InputLock.heldByOther(this)) {
             if (last) originalSlot = -1;
             return;
         }

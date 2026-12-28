@@ -1,10 +1,14 @@
 package dev.erebus.client.module.combat;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.level.ClipContext;
-import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 /**
@@ -45,13 +49,29 @@ final class ServerFall {
 
     /**
      * Whether the server has the fall reset by the time an attack from {@code feet} reaches it, with {@code move} as
-     * the coming move: water, a ladder, vine, cobweb or berry bush ({@code ClipContext.Block.FALLDAMAGE_RESETTING})
+     * the coming move: water, a ladder, vine, cobweb or berry bush ({@code ServerPlayer.fallDamageResettingHack}:
+     * blocks in {@code BlockTags.FALL_DAMAGE_RESETTING} whose inside shape meets the move, the exit portals, or water)
      * where the feet are, or, moving a block or more a tick, along that move ({@link DiveMath#resetsNext}).
      */
     static boolean resets(Player p, Vec3 feet, Vec3 move) {
+        var level = Minecraft.getInstance().level;
+        if (level == null) return false;
         Vec3 from = feet.add(0, 0.01, 0);
         Vec3 to = move.lengthSqr() >= 1 ? feet.add(move) : feet;
-        return Minecraft.getInstance().level.clip(new ClipContext(from, to, ClipContext.Block.FALLDAMAGE_RESETTING,
-                ClipContext.Fluid.WATER, p)).getType() == HitResult.Type.BLOCK;
+        AABB box = p.getDimensions(p.getPose()).makeBoundingBox(to); // the sweep takes the box at the end of the move
+        boolean[] reset = {false};
+        BlockGetter.forEachBlockIntersectedBetween(from, to, box, (pos, iteration) -> {
+            BlockState state = level.getBlockState(pos);
+            var fluid = state.getFluidState();
+            if (state.is(Blocks.END_PORTAL) || state.is(Blocks.END_GATEWAY)
+                    || state.is(BlockTags.FALL_DAMAGE_RESETTING)
+                    && state.getEntityInsideCollisionShape(level, pos, p).clip(from, to, pos) != null
+                    || fluid.is(FluidTags.WATER) && p.collidedWithFluid(fluid, pos, from, to)) {
+                reset[0] = true;
+                return false;
+            }
+            return true;
+        });
+        return reset[0];
     }
 }

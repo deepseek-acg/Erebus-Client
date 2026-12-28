@@ -10,7 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class KeyHoldTest {
     private boolean toggle;
-    private final KeyMapping key = new ToggleKeyMapping("erebus.test.sneak", InputConstants.Type.KEYSYM, 340,
+    private final KeyMapping key = new ToggleKeyMapping("erebus.test.sneak", InputConstants.Type.KEYBOARD, 340,
             KeyMapping.Category.MOVEMENT, () -> toggle, true);
     private final KeyHold hold = new KeyHold();
 

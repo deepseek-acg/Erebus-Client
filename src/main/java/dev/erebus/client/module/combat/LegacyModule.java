@@ -57,7 +57,7 @@ public abstract class LegacyModule extends Module {
 
     /** Whether you are in the game with nothing over it: no screen, no Freecam, alive, not driving a boat. */
     static boolean playing() {
-        return mc.player != null && mc.level != null && mc.screen == null && mc.mouseHandler.isMouseGrabbed()
+        return mc.player != null && mc.level != null && mc.gui.screen() == null && mc.mouseHandler.isMouseGrabbed()
                 && !mc.player.isSpectator() && !mc.player.isDeadOrDying() && !mc.player.isHandsBusy()
                 && Freecam.active() == null;
     }

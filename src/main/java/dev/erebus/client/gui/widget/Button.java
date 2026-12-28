@@ -99,7 +99,7 @@ public class Button extends Widget {
         if (button != 0 || !contains(mx, my)) return false;
         if (dev.erebus.client.Erebus.client().clickSounds.get()) {
             ui.mc.getSoundManager().play(net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(
-                    net.minecraft.sounds.SoundEvents.UI_BUTTON_CLICK.value(), 1.6f, 0.18f));
+                    net.minecraft.sounds.SoundEvents.UI_BUTTON_CLICK, 1.6f, 0.18f));
         }
         press.snap(1f);
         press.target(0f);

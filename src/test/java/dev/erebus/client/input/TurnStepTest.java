@@ -186,7 +186,7 @@ class TurnStepTest {
             hand.advance(dt, r);
             int[] own = step.frame(new TurnStep.Turn(p, hand, false, i * dt, start, 1), left, up, 0, 0, per, yaw, dt);
             yaw += (float) (own[0] * per / 0.15F) * 0.15F;
-            pitch = Mth.clamp(pitch + (float) (own[1] * per / 0.15F) * 0.15F, -90f, 90f);
+            pitch = Math.clamp(pitch + (float) (own[1] * per / 0.15F) * 0.15F, -90f, 90f);
         }
         return false;
     }

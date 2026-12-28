@@ -168,7 +168,7 @@ public final class XpOptimizer extends Module {
         // a thrown bottle counts only what it is guaranteed to give; orbs it can see count exactly
         incoming = Math.max(visible, pending);
         boolean covered = stopWhenRepaired.get() && incoming >= need + extraBottles.get() * XP_PER_BOTTLE_MIN;
-        if (mc.screen != null || mc.player.isUsingItem() || dev.erebus.client.input.InputLock.heldByOther(this)) {
+        if (mc.gui.screen() != null || mc.player.isUsingItem() || dev.erebus.client.input.InputLock.heldByOther(this)) {
             nextClick = 0;
             return;
         }
@@ -365,7 +365,7 @@ public final class XpOptimizer extends Module {
 
     @Override
     public void onRenderOverlay(Ui ui) {
-        if (!visuals() || mc.player == null || mc.options.hideGui) return;
+        if (!visuals() || mc.player == null || mc.gui.hud.isHidden()) return;
         if (System.currentTimeMillis() - lastActive > 1500) return;
         int[] d = durability();
         if (d[1] == 0) return;

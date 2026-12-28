@@ -300,7 +300,13 @@ public final class BlockClutch extends Module {
     private int keysAt = Integer.MIN_VALUE / 2;
     /** The camera at the last tick the view waited, to see how far your own mouse has moved it since. */
     private float heldYaw, heldPitch;
-    private static final ItemStack WIND_CHARGE = new ItemStack(Items.WIND_CHARGE);
+    /** Built on first use: an ItemStack cannot be made before the item components are bound (unit tests load modules first). */
+    private static ItemStack windCharge;
+
+    private static ItemStack windCharge() {
+        if (windCharge == null) windCharge = new ItemStack(Items.WIND_CHARGE);
+        return windCharge;
+    }
     /** One line per catch start and first air tick, with {@code -Derebus.clutch.debug=true}, to see what it decided. */
     private static final boolean DEBUG = Boolean.getBoolean("erebus.clutch.debug");
     private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger("Erebus");
@@ -441,7 +447,7 @@ public final class BlockClutch extends Module {
         BlockClutch m = instance;
         if (m == null || !m.isEnabled() || mc.player == null) return;
         int now = mc.player.tickCount;
-        boolean windBurst = packet.explosionSound().value() == SoundEvents.WIND_CHARGE_BURST.value();
+        boolean windBurst = packet.explosionSound().map(h -> h.value() == SoundEvents.WIND_CHARGE_BURST.value()).orElse(false);
         boolean ownCharge = m.ownChargeAt >= 0 && now - m.ownChargeAt >= 0 && now - m.ownChargeAt <= 30;
         if (windBurst && ownCharge) return;
         m.knock();
@@ -488,7 +494,7 @@ public final class BlockClutch extends Module {
             viewBridging = false;
             HeldView.release(this);
         }
-        if (settleSlot >= 0 && mc.player != null && InputSim.selectedSlot() == settleOurSlot && mc.screen == null) {
+        if (settleSlot >= 0 && mc.player != null && InputSim.selectedSlot() == settleOurSlot && mc.gui.screen() == null) {
             InputSim.scrollTo(settleSlot);
         }
         // a view still waiting to settle goes back now too, as Look back always did when the module was turned off
@@ -558,7 +564,7 @@ public final class BlockClutch extends Module {
             // the keys-only save: hold the four movement keys up until you land (or the save has to end)
             // another module's hands (the camera, slot and use keys) do not stop the save: the four movement keys are
             // not part of that lock, and holding them up is the whole save
-            if (p.isDeadOrDying() || mc.screen != null || Freecam.active() != null
+            if (p.isDeadOrDying() || mc.gui.screen() != null || Freecam.active() != null
                     || !saveEligible(p) || ++heldBackTicks > 200) {
                 if (logging()) LOG.info("Block Clutch: keys-up save ended ({} ticks)", heldBackTicks);
                 heldBack = false;
@@ -620,7 +626,7 @@ public final class BlockClutch extends Module {
             // else: another module holds the view; use it as it is and do not take it from them
         }
         // the throw's cooldown (WindChargeItem.use) outlasts the flight down to a burst at your feet
-        if (p.getCooldowns().isOnCooldown(WIND_CHARGE)) ownChargeAt = p.tickCount;
+        if (p.getCooldowns().isOnCooldown(windCharge())) ownChargeAt = p.tickCount;
         boolean down = stopped(p);
         if (down && !p.onGround()) clearKnock(); // water, a ladder: the knock is over
 
@@ -1192,7 +1198,7 @@ public final class BlockClutch extends Module {
 
     /** Whether a fall can hurt here at all, and the module may act. */
     private boolean eligible(LocalPlayer p) {
-        if (!fallsHurt(p) || mc.screen != null || Freecam.active() != null) return false;
+        if (!fallsHurt(p) || mc.gui.screen() != null || Freecam.active() != null) return false;
         return active || knocked || !ownFalls.is("Off");
     }
 
@@ -1615,7 +1621,7 @@ public final class BlockClutch extends Module {
         double flat = Math.sqrt(to[0] * to[0] + to[2] * to[2]);
         if (!turned || Math.abs(to[0] - view.x) + Math.abs(to[1] - view.y) + Math.abs(to[2] - view.z) > 1e-6) {
             aimYaw = flat < 0.02 ? p.getYRot() : (float) Math.toDegrees(Math.atan2(-to[0], to[2]));
-            aimPitch = (float) Mth.clamp(Math.toDegrees(-Math.atan2(to[1], flat)), -90, 90);
+            aimPitch = (float) Math.clamp(Math.toDegrees(-Math.atan2(to[1], flat)), -90, 90);
             float beside = (float) YawSteps.offSeam(aimYaw, Math.toDegrees(Math.atan2(-view.x, view.z)));
             Vec3 v = Vec3.directionFromRotation(aimPitch, beside);
             if (BridgeMath.onFace(run.get(0), v.x, v.y, v.z, 0.02)) aimYaw = beside;
@@ -1788,12 +1794,12 @@ public final class BlockClutch extends Module {
         Vec3 to = new Vec3(x + 0.5 + d.getStepX() * 0.5, y + 0.5 + d.getStepY() * 0.5, z + 0.5 + d.getStepZ() * 0.5)
                 .subtract(p.getEyePosition());
         Vec3 view = Vec3.directionFromRotation(p.getXRot(), p.getYRot());
-        double cos = Mth.clamp(view.dot(to.normalize()), -1, 1);
+        double cos = Math.clamp(view.dot(to.normalize()), -1, 1);
         double angle = Math.toDegrees(Math.acos(cos));
         // how far off the middle of the face the crosshair is still on it: a little inside its half width, as the face
         // is seen (a side face looked down at shows only a sliver of itself)
         double facing = Math.abs(to.normalize().dot(new Vec3(d.getStepX(), d.getStepY(), d.getStepZ())));
-        double tol = Mth.clamp(Math.toDegrees(Math.atan2(0.3 * Math.max(0.2, facing), Math.max(to.length(), 0.5))), 1,
+        double tol = Math.clamp(Math.toDegrees(Math.atan2(0.3 * Math.max(0.2, facing), Math.max(to.length(), 0.5))), 1,
                 10);
         MouseSim.Profile shape = CameraStyle.shaped(turnProfile(turnSpeed.highFloat()));
         return BridgeMath.turnTicks(angle, tol, shape.ease(), shape.minSpeed(), shape.maxSpeed());
@@ -1807,7 +1813,7 @@ public final class BlockClutch extends Module {
     /** The fastest a turn may go this time: the top of Turn speed, or a little less. */
     private double topSpeed() {
         double top = turnSpeed.high() * (1 + ThreadLocalRandom.current().nextGaussian() * 0.04);
-        return Mth.clamp(top, turnSpeed.low(), turnSpeed.high());
+        return Math.clamp(top, turnSpeed.low(), turnSpeed.high());
     }
 
     /**
@@ -1874,7 +1880,7 @@ public final class BlockClutch extends Module {
 
     /** Whether the bridge guard would crouch here now, leaving Scaffold's crouch out of it. */
     private boolean guardWants(LocalPlayer p) {
-        if (active || mc.screen != null || Freecam.active() != null || InputLock.heldByOther(this) || !guardOn(p)
+        if (active || mc.gui.screen() != null || Freecam.active() != null || InputLock.heldByOther(this) || !guardOn(p)
                 || !p.onGround() || jumpsNow(p) || !steady(p) || InputSim.sneakHeldPhysically()) {
             return false;
         }
@@ -2066,7 +2072,7 @@ public final class BlockClutch extends Module {
 
     /** Starts the push-back save for a knock if one lands you back; see {@link #pushBackKeys}. */
     private boolean startPushBack(LocalPlayer p, BridgeMath.Body body, BridgeMath.World world) {
-        if (mc.screen != null || Freecam.active() != null || !saveEligible(p)) return false;
+        if (mc.gui.screen() != null || Freecam.active() != null || !saveEligible(p)) return false;
         int[] k = pushBackKeys(p, body, world);
         if (k == null) return false;
         if (logging()) LOG.info("Block Clutch: push-back save, keys forward={} strafe={}", k[0], k[1]);
@@ -2085,7 +2091,7 @@ public final class BlockClutch extends Module {
      * this tick as usual (a new knock, or a forecast that no longer lands).
      */
     private boolean pushBackTick(LocalPlayer p) {
-        if (p.isDeadOrDying() || mc.screen != null || Freecam.active() != null || !saveEligible(p)
+        if (p.isDeadOrDying() || mc.gui.screen() != null || Freecam.active() != null || !saveEligible(p)
                 || ++pushTicks > 60) {
             endPushBack();
             why = null;
@@ -2174,7 +2180,7 @@ public final class BlockClutch extends Module {
     private boolean saveEligible(LocalPlayer p) {
         return !p.isCreative() && !p.isSpectator() && !p.getAbilities().mayfly && !p.getAbilities().invulnerable
                 && !p.isFallFlying() && !p.hasEffect(MobEffects.SLOW_FALLING) && !p.hasEffect(MobEffects.LEVITATION)
-                && mc.screen == null && Freecam.active() == null;
+                && mc.gui.screen() == null && Freecam.active() == null;
     }
 
     private void restoreMovementKeys() {
@@ -2221,7 +2227,7 @@ public final class BlockClutch extends Module {
         }
         if (giveBack && mc.player != null) {
             boolean slotBack = swapBack.get() && originalSlot >= 0 && ourSlot >= 0 && InputSim.selectedSlot() == ourSlot
-                    && originalSlot != ourSlot && mc.screen == null;
+                    && originalSlot != ourSlot && mc.gui.screen() == null;
             boolean lookBackNow = turned && !heldView && lookBack.get();
             bridging = ownCatch && caught && placed > 0;
             if ((mc.player.tickCount - lastClickAt < SETTLE || bridgingOn(mc.player)) && (slotBack || lookBackNow)) {
@@ -2277,14 +2283,14 @@ public final class BlockClutch extends Module {
                 if (settleSlot < 0) return;
             }
             settleYaw += yaw;
-            settlePitch = Mth.clamp(settlePitch + pitch, -90, 90);
+            settlePitch = Math.clamp(settlePitch + pitch, -90, 90);
             heldYaw = p.getYRot();
             heldPitch = p.getXRot();
         }
         if (since >= 0 && since < SETTLE) return; // (a respawn restarts the tick count: nothing to wait for then)
         if (bridgingOn(p)) return;
         if (InputLock.holder() == null) {
-            if (settleSlot >= 0 && InputSim.selectedSlot() == settleOurSlot && mc.screen == null) {
+            if (settleSlot >= 0 && InputSim.selectedSlot() == settleOurSlot && mc.gui.screen() == null) {
                 InputSim.scrollTo(settleSlot);
             }
             if (settleLook) lookBack();
@@ -2302,7 +2308,7 @@ public final class BlockClutch extends Module {
     private boolean bridgingOn(LocalPlayer p) {
         int since = p.tickCount - lastClickAt;
         if (!bridging || since < 0 || since > BRIDGE_HOLD || p.tickCount - keysAt > KEY_GAP || knocked
-                || mc.screen != null || InputLock.heldByOther(this) || InputSim.heldPhysically(mc.options.keyAttack)
+                || mc.gui.screen() != null || InputLock.heldByOther(this) || InputSim.heldPhysically(mc.options.keyAttack)
                 || settleSlot >= 0 && InputSim.selectedSlot() != settleOurSlot
                 || MouseSim.userMoved(HAND_BACK, 250)) {
             return false;

@@ -25,15 +25,15 @@ public final class ChunkStamps {
                 level = lvl;
                 STAMPS.clear();
             }
-            bump(chunk.getPos().x, chunk.getPos().z);
+            bump(chunk.getPos().x(), chunk.getPos().z());
         });
         ClientChunkEvents.CHUNK_UNLOAD.register((lvl, chunk) -> {
-            int cx = chunk.getPos().x, cz = chunk.getPos().z;
-            STAMPS.remove(ChunkPos.asLong(cx, cz));
+            int cx = chunk.getPos().x(), cz = chunk.getPos().z();
+            STAMPS.remove(ChunkPos.pack(cx, cz));
             // what a scan of the chunks around it saw at its border (or of loaded neighbours) is out of date now
             for (int dx = -2; dx <= 2; dx++) {
                 for (int dz = -2; dz <= 2; dz++) {
-                    long k = ChunkPos.asLong(cx + dx, cz + dz);
+                    long k = ChunkPos.pack(cx + dx, cz + dz);
                     if (STAMPS.containsKey(k)) STAMPS.put(k, ++counter);
                 }
             }
@@ -49,7 +49,7 @@ public final class ChunkStamps {
 
     /** Something in this chunk changed. */
     public static void bump(int cx, int cz) {
-        STAMPS.put(ChunkPos.asLong(cx, cz), ++counter);
+        STAMPS.put(ChunkPos.pack(cx, cz), ++counter);
     }
 
     /** The chunk's last change, 0 for one that isn't loaded. */
@@ -62,7 +62,7 @@ public final class ChunkStamps {
         int cx = ChunkPos.getX(chunkKey), cz = ChunkPos.getZ(chunkKey);
         long max = 0;
         for (int dx = -r; dx <= r; dx++) {
-            for (int dz = -r; dz <= r; dz++) max = Math.max(max, STAMPS.get(ChunkPos.asLong(cx + dx, cz + dz)));
+            for (int dz = -r; dz <= r; dz++) max = Math.max(max, STAMPS.get(ChunkPos.pack(cx + dx, cz + dz)));
         }
         return max;
     }

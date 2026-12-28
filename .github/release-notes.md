@@ -1,6 +1,12 @@
-Erebus for Minecraft **1.21.11** (Fabric).
+Erebus for Minecraft **26.4** (Fabric).
 
-**Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11. Requires Fabric Loader 0.20+ and Java 21. Open the dashboard with Right Shift.
+**Install:** put the `erebus-<version>.jar` below in your `mods` folder together with [Fabric API](https://modrinth.com/mod/fabric-api) for 26.4 (0.169.4+26.4). Requires Fabric Loader 0.20.1+ and Java 25. Open the dashboard with Right Shift.
+
+### New in 1.1.0
+- **Minecraft 26.4.** Erebus now runs on Minecraft 26.4 (Fabric API 0.169.4+26.4, Fabric Loader 0.20.1+, Java 25). The modules, HUD, dashboard and other menus, world map, world rendering, keybinds and simulated input are ported to 26.4's new screen, input and rendering code.
+- **Seed Cracker on 26.4.** Minecraft 26.4 no longer sends any world seed to the client, so the server's hashed seed is gone. On multiplayer servers Seed Cracker now finds only the 48-bit structure seed when the structures leave a single candidate (still enough for structure predictions), not the full seed; singleplayer still knows the full seed, and Allow misreads is off without a hashed seed.
+- **Saved keybinds, macros and module sets still work.** 26.4 reports keys as SDL scancodes where older versions used GLFW key codes. Your saved module keys, hold keys, macro keys, module set keys and minimap zoom keys are converted on first load. Older macro files, macro exports and settings shares are converted when you import them.
+- **Explosion knockback (Velocity, Auto MLG, Block Clutch, Auto Void).** 26.4 sends an explosion's push in its own packet before the explosion packet; these modules read it from there, with the same rules as before (wind charge bursts are jumps, not hits).
 
 ### New in 1.0.1
 - **Everything starts off.** A fresh install has no modules and no HUD elements on, and every on/off setting is off too, in the modules, the HUD, the Client page and the theme. Modes with an Off, None or Never choice start on that. Turn on what you want: a module that needs to know what to act on does nothing until you pick it in its settings, and the README marks the recommended switches with (on). Switches hidden by Advanced mode keep working as before while it is off. Your existing setup stays as it is.

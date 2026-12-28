@@ -66,7 +66,7 @@ public final class AutoSprint extends Module {
             pressed = false;
             return;
         }
-        if (mc.screen != null) {
+        if (mc.gui.screen() != null) {
             // a screen lets go of every key and it's pressed again once you're back in game; a toggle stays ours, since
             // the game switches it back on by itself when the screen closes
             if (!toggleSprint()) pressed = false;
@@ -101,7 +101,7 @@ public final class AutoSprint extends Module {
         pressed = false;
         if (mc.player == null) return;
         KeyMapping sprint = mc.options.keySprint;
-        if (mc.screen != null) {
+        if (mc.gui.screen() != null) {
             // the screen already let go of it; with toggle sprint the game would switch it back on when the screen
             // closes, so take that back (asking clears it)
             if (sprint instanceof net.minecraft.client.ToggleKeyMapping t) t.shouldRestoreStateOnScreenClosed();

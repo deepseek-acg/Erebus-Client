@@ -13,7 +13,7 @@ import net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket;
 import net.minecraft.network.protocol.game.ClientboundRespawnPacket;
 import net.minecraft.network.protocol.game.ClientboundSetTimePacket;
 import net.minecraft.network.protocol.game.ClientboundStartConfigurationPacket;
-import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EntityTypes;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -49,12 +49,12 @@ public abstract class CrystalPacketsMixin {
 
     @Unique
     private static void erebus$stampCrystal(ClientboundAddEntityPacket packet) {
-        if (packet.getType() == EntityType.END_CRYSTAL) TickPhase.arrived(packet.getId());
+        if (packet.getType() == EntityTypes.END_CRYSTAL) TickPhase.arrived(packet.getId());
     }
 
     @Inject(method = "handleRemoveEntities", at = @At("RETURN"))
     private void erebus$removeEntities(ClientboundRemoveEntitiesPacket packet, CallbackInfo ci) {
-        CrystalEvents.removed(packet.getEntityIds());
+        CrystalEvents.removed(packet.entityIds());
     }
 
     @Inject(method = "handleSetTime", at = @At("RETURN"))

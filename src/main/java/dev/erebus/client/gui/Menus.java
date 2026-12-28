@@ -4,7 +4,7 @@ import dev.erebus.client.Erebus;
 import dev.erebus.client.gui.dashboard.DashboardScreen;
 import dev.erebus.client.gui.dropdown.DropdownScreen;
 import dev.erebus.client.setting.KeybindSetting;
-import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.minecraft.client.Minecraft;
 
 /** The client's menu in the shape the player picked: the dashboard window or the dropdown panels. */
@@ -14,7 +14,7 @@ public final class Menus {
 
     /** Opens the menu. */
     public static void open() {
-        Minecraft.getInstance().setScreen(Erebus.client().menuStyle.is("Dropdown") ? new DropdownScreen()
+        Minecraft.getInstance().gui.setScreen(Erebus.client().menuStyle.is("Dropdown") ? new DropdownScreen()
                 : new DashboardScreen());
     }
 
@@ -28,6 +28,6 @@ public final class Menus {
     /** Whether this key closes an open menu: the menu key does, unless that is switched off. */
     public static boolean closes(int key) {
         return Erebus.client().menuKeyCloses.get() && Erebus.menuKey() != null && KeybindSetting.isBindable(key)
-                && KeyBindingHelper.getBoundKeyOf(Erebus.menuKey()).getValue() == key;
+                && KeyMappingHelper.getBoundKeyOf(Erebus.menuKey()).getValue() == key;
     }
 }

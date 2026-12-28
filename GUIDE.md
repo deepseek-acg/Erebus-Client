@@ -30,9 +30,9 @@ Sliders and other numbers already start on tested values, so you can leave them 
 
 ## Install it
 
-You need Minecraft **1.21.11**, **Java 21** and **Fabric Loader** 0.20 or newer.
+You need Minecraft **26.4**, **Java 25** and **Fabric Loader** 0.20.1 or newer.
 
-1. Download [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11.
+1. Download [Fabric API](https://modrinth.com/mod/fabric-api) for 26.4 (0.169.4+26.4).
 2. Download `erebus-<version>.jar` from the
    [latest release](https://github.com/deepseek-acg/Erebus-Client/releases/latest).
 3. Put both files in your `mods` folder and start the game with Fabric.

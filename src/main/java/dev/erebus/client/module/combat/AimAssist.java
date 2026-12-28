@@ -428,7 +428,7 @@ public final class AimAssist extends Module {
     }
 
     private String pauseReason() {
-        if (mc.player == null || mc.screen != null || !mc.mouseHandler.isMouseGrabbed()) return "menu open";
+        if (mc.player == null || mc.gui.screen() != null || !mc.mouseHandler.isMouseGrabbed()) return "menu open";
         if (dev.erebus.client.module.render.Freecam.active() != null) return "freecam";
         if (MouseSim.active()) return "camera busy"; // another module is turning the camera
         // a sequence (Crystal Aura, Anchor Aura...) between its turns: pulling now drags the crosshair off the block
@@ -570,7 +570,7 @@ public final class AimAssist extends Module {
 
     @Override
     public void onRenderOverlay(dev.erebus.client.gui.Ui ui) {
-        if (mc.player == null || mc.options.hideGui || mc.screen != null) return;
+        if (mc.player == null || mc.gui.hud.isHidden() || mc.gui.screen() != null) return;
         int cx = mc.getWindow().getGuiScaledWidth() / 2, cy = mc.getWindow().getGuiScaledHeight() / 2;
         if (showFov.get()) {
             float r = fovRadius(cx, cy);
@@ -598,7 +598,7 @@ public final class AimAssist extends Module {
 
     /** The FOV cone's radius on screen, worked out by projecting a point at its edge. */
     private float fovRadius(int cx, int cy) {
-        var cam = mc.gameRenderer.getMainCamera();
+        var cam = mc.gameRenderer.mainCamera();
         Vec3 dir = Vec3.directionFromRotation(cam.xRot(), cam.yRot() + (float) (fov.get() / 2));
         if (fov.get() >= 170) return -1;
         float[] p = Projection.toScreen(cam.position().add(dir.scale(16)));

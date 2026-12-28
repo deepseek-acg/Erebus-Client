@@ -194,7 +194,7 @@ public final class ShieldBreaker extends Module {
 
     /** Whether the hands, the view and the screen are free for the swap and the hit. */
     private boolean free() {
-        if (mc.screen != null || !mc.mouseHandler.isMouseGrabbed() || Freecam.active() != null) return false;
+        if (mc.gui.screen() != null || !mc.mouseHandler.isMouseGrabbed() || Freecam.active() != null) return false;
         if (mc.player.isUsingItem() || mc.player.isHandsBusy() || mc.player.isDeadOrDying()) return false;
         if (MouseSim.active()) return false;
         return !InputLock.heldByOther(this);
@@ -218,7 +218,7 @@ public final class ShieldBreaker extends Module {
 
     /** Swaps back (if it swapped) and frees the hands. */
     private void finish() {
-        if (swapBack.get() && originalSlot >= 0 && originalSlot != axeSlot && InputSim.selectedSlot() == axeSlot && mc.screen == null) {
+        if (swapBack.get() && originalSlot >= 0 && originalSlot != axeSlot && InputSim.selectedSlot() == axeSlot && mc.gui.screen() == null) {
             InputSim.selectSlot(originalSlot);
         }
         originalSlot = -1;

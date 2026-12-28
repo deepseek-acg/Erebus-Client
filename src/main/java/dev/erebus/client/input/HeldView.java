@@ -151,7 +151,7 @@ public final class HeldView {
         double per = MouseSim.degreesPerCount();
         if (inGame) {
             viewYaw += (float) (dx * per * (mc.options.invertMouseX().get() ? -1 : 1));
-            viewPitch = Mth.clamp(viewPitch + (float) (dy * per * (mc.options.invertMouseY().get() ? -1 : 1)), -90f, 90f);
+            viewPitch = Math.clamp(viewPitch + (float) (dy * per * (mc.options.invertMouseY().get() ? -1 : 1)), -90f, 90f);
         }
         // the player's own speed this frame, with a short tail after the mouse stops: the catch-up is never slower
         // than the hand that moves the view, so the view cannot get away from it

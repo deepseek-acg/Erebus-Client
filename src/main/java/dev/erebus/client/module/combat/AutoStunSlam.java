@@ -636,7 +636,7 @@ public final class AutoStunSlam extends Module {
 
     /** Whether the hands, the view and the screen are free for the clicks, with the reason when they are not. */
     private boolean free() {
-        if (mc.screen != null || !mc.mouseHandler.isMouseGrabbed()) {
+        if (mc.gui.screen() != null || !mc.mouseHandler.isMouseGrabbed()) {
             why = "menu open";
             return false;
         }
@@ -693,7 +693,7 @@ public final class AutoStunSlam extends Module {
 
     /** Puts your slot back (if it was changed and nobody picked another since) and frees the hands. */
     private void finish() {
-        if (swapBack.get() && originalSlot >= 0 && mc.player != null && mc.screen == null && !InputLock.lost(this)
+        if (swapBack.get() && originalSlot >= 0 && mc.player != null && mc.gui.screen() == null && !InputLock.lost(this)
                 && InputSim.selectedSlot() != originalSlot
                 && (InputSim.selectedSlot() == maceSlot || InputSim.selectedSlot() == axeSlot)) {
             InputSim.selectSlot(originalSlot);

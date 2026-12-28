@@ -236,7 +236,7 @@ public final class ActivityRadar extends Module {
             return;
         }
         switch (type) {
-            case LevelEvent.SOUND_DISPENSER_DISPENSE, LevelEvent.SOUND_DISPENSER_FAIL, LevelEvent.SOUND_DISPENSER_PROJECTILE_LAUNCH -> {
+            case LevelEvent.SOUND_DISPENSER_DISPENSE, LevelEvent.SOUND_DISPENSER_FAIL -> {
                 if (machines.get()) hold(pos, Kind.Dispense); // unless it's a jungle temple trap a mob walked into
             }
             case LevelEvent.SOUND_CRAFTER_CRAFT, LevelEvent.SOUND_CRAFTER_FAIL -> {
@@ -815,7 +815,7 @@ public final class ActivityRadar extends Module {
 
     @Override
     public void onRenderOverlay(dev.erebus.client.gui.Ui ui) {
-        if (!showLabels.get() || mc.player == null || mc.options.hideGui) return;
+        if (!showLabels.get() || mc.player == null || mc.gui.hud.isHidden()) return;
         long now = System.currentTimeMillis();
         for (Spot s : spots) {
             if (s.box == null) continue;

@@ -4,7 +4,7 @@ import dev.erebus.client.input.Crosshair;
 import dev.erebus.client.input.InputSim;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.inventory.ClickType;
+import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -102,7 +102,7 @@ final class ChestSwap {
         if (mc.gameMode == null) return false;
         if (p.containerMenu == null || p.containerMenu.containerId != 0) return false;
         if (hotbar < 0 || hotbar > 8) return false;
-        mc.gameMode.handleInventoryMouseClick(0, CHEST_SLOT, hotbar, ClickType.SWAP, p);
+        mc.gameMode.handleContainerInput(0, CHEST_SLOT, hotbar, ContainerInput.SWAP, p);
         return true;
     }
 }

@@ -44,7 +44,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
@@ -909,7 +909,7 @@ public final class IntelMapPanel extends Widget {
     }
 
     /** An anti-aliased line in screen space, used for links and marker pointers. */
-    private static void drawLine(GuiGraphics g, double x1, double y1, double x2, double y2, int color, int thickness) {
+    private static void drawLine(GuiGraphicsExtractor g, double x1, double y1, double x2, double y2, int color, int thickness) {
         Render2D.line(g, x1, y1, x2, y2, color, thickness);
     }
 }

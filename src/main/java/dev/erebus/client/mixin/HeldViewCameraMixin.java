@@ -15,12 +15,12 @@ import org.spongepowered.asm.mixin.injection.Redirect;
  */
 @Mixin(Camera.class)
 public abstract class HeldViewCameraMixin {
-    @Redirect(method = "setup", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;getViewYRot(F)F"))
+    @Redirect(method = "alignWithEntity", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;getViewYRot(F)F"))
     private float erebus$heldYaw(Entity entity, float partialTick) {
         return HeldView.engaged() && entity == Minecraft.getInstance().player ? HeldView.yaw() : entity.getViewYRot(partialTick);
     }
 
-    @Redirect(method = "setup", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;getViewXRot(F)F"))
+    @Redirect(method = "alignWithEntity", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;getViewXRot(F)F"))
     private float erebus$heldPitch(Entity entity, float partialTick) {
         return HeldView.engaged() && entity == Minecraft.getInstance().player ? HeldView.pitch() : entity.getViewXRot(partialTick);
     }

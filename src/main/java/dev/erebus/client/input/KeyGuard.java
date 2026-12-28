@@ -10,7 +10,7 @@ public final class KeyGuard {
     }
 
     /**
-     * False for a key the window cannot name (GLFW_KEY_UNKNOWN is -1, the same value as an unbound keybind: every
+     * False for a key the window cannot name (an unknown key is -1, the same value as an unbound keybind: every
      * unbound module would match it), and false while a game debug key is held or the press is that debug key itself
      * (the debug modifier and the debug overlay key, both F3 by default), so debug combos such as F3+B and F3+F6 only
      * do the game's own debug action.

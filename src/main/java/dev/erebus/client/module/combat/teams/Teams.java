@@ -50,7 +50,7 @@ public final class Teams {
         Set<Integer> out = new HashSet<>(4);
         for (EquipmentSlot slot : ARMOR) {
             ItemStack s = p.getItemBySlot(slot);
-            if (s.isEmpty() || !s.is(ItemTags.DYEABLE)) continue;
+            if (s.isEmpty()) continue;
             DyedItemColor dye = s.get(DataComponents.DYED_COLOR);
             if (dye != null) out.add(dye.rgb() & 0xFFFFFF);
         }

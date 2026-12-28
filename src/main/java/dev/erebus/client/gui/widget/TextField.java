@@ -1,10 +1,11 @@
 package dev.erebus.client.gui.widget;
 
+import com.mojang.blaze3d.platform.InputConstants;
+
 import com.mojang.blaze3d.platform.cursor.CursorTypes;
 import dev.erebus.client.gui.Ui;
 import dev.erebus.client.util.Colors;
 import net.minecraft.client.input.InputQuirks;
-import org.lwjgl.glfw.GLFW;
 
 import java.util.function.Consumer;
 import java.util.function.Predicate;
@@ -137,7 +138,7 @@ public final class TextField extends Widget {
         boolean ctrl = (modifiers & InputQuirks.EDIT_SHORTCUT_KEY_MODIFIER) != 0;
         focusTime = System.currentTimeMillis();
         switch (key) {
-            case GLFW.GLFW_KEY_BACKSPACE -> {
+            case InputConstants.KEY_BACKSPACE -> {
                 if (allSelected) change("");
                 else if (cursor > 0) {
                     int from = ctrl ? wordStart(cursor) : cursor - 1;
@@ -147,37 +148,37 @@ public final class TextField extends Widget {
                 }
                 return true;
             }
-            case GLFW.GLFW_KEY_DELETE -> {
+            case InputConstants.KEY_DELETE -> {
                 if (allSelected) change("");
                 else if (cursor < text.length()) change(text.substring(0, cursor) + text.substring(cursor + 1));
                 return true;
             }
-            case GLFW.GLFW_KEY_LEFT -> {
+            case InputConstants.KEY_LEFT -> {
                 cursor = allSelected ? 0 : Math.max(0, ctrl ? wordStart(cursor) : cursor - 1);
                 allSelected = false;
                 return true;
             }
-            case GLFW.GLFW_KEY_RIGHT -> {
+            case InputConstants.KEY_RIGHT -> {
                 cursor = allSelected ? text.length() : Math.min(text.length(), cursor + 1);
                 allSelected = false;
                 return true;
             }
-            case GLFW.GLFW_KEY_HOME -> {
+            case InputConstants.KEY_HOME -> {
                 cursor = 0;
                 allSelected = false;
                 return true;
             }
-            case GLFW.GLFW_KEY_END -> {
+            case InputConstants.KEY_END -> {
                 cursor = text.length();
                 allSelected = false;
                 return true;
             }
-            case GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER -> {
+            case InputConstants.KEY_RETURN, InputConstants.KEY_NUMPADENTER -> {
                 onSubmit.accept(text);
                 ui.focus(null);
                 return true;
             }
-            case GLFW.GLFW_KEY_ESCAPE -> {
+            case InputConstants.KEY_ESCAPE -> {
                 ui.focus(null);
                 return true;
             }
@@ -186,21 +187,21 @@ public final class TextField extends Widget {
         }
         if (ctrl) {
             switch (key) {
-                case GLFW.GLFW_KEY_A -> {
+                case InputConstants.KEY_A -> {
                     allSelected = true;
                     cursor = text.length();
                     return true;
                 }
-                case GLFW.GLFW_KEY_C -> {
+                case InputConstants.KEY_C -> {
                     ui.mc.keyboardHandler.setClipboard(text);
                     return true;
                 }
-                case GLFW.GLFW_KEY_X -> {
+                case InputConstants.KEY_X -> {
                     ui.mc.keyboardHandler.setClipboard(text);
                     change("");
                     return true;
                 }
-                case GLFW.GLFW_KEY_V -> {
+                case InputConstants.KEY_V -> {
                     insert(ui.mc.keyboardHandler.getClipboard());
                     return true;
                 }

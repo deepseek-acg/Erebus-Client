@@ -4,7 +4,7 @@ import dev.erebus.client.seed.StructureScanner;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -134,7 +134,7 @@ final class StructureChecks {
         for (BlockPos p : find(cx, cz, Set.of(Blocks.SPAWNER), 16)) {
             if (level.getBlockEntity(p) instanceof SpawnerBlockEntity s) {
                 Entity e = s.getSpawner().getOrCreateDisplayEntity(level, p);
-                if (e != null && e.getType() == EntityType.BLAZE) return p;
+                if (e != null && e.getType() == EntityTypes.BLAZE) return p;
             }
         }
         List<BlockPos> bricks = find(cx, cz, Set.of(Blocks.NETHER_BRICKS), 20000);

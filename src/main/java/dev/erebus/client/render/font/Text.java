@@ -4,7 +4,7 @@ import dev.erebus.client.Erebus;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
 
 import java.util.ArrayList;
@@ -74,7 +74,7 @@ public final class Text {
     }
 
     /** Draws text with the line box's top-left at (x, y); returns the width drawn. */
-    public static int draw(GuiGraphics g, String s, int x, int y, int color, boolean bold, boolean shadow) {
+    public static int draw(GuiGraphicsExtractor g, String s, int x, int y, int color, boolean bold, boolean shadow) {
         if (s == null || s.isEmpty()) return 0;
         if (custom()) {
             ErebusFont.draw(g, s, x, y, color, bold, shadow);
@@ -82,15 +82,15 @@ public final class Text {
         }
         if (bold) {
             Component c = Component.literal(s).withStyle(ChatFormatting.BOLD);
-            g.drawString(mcFont(), c, x, y, color, shadow);
+            g.text(mcFont(), c, x, y, color, shadow);
             return mcFont().width(c);
         }
-        g.drawString(mcFont(), s, x, y, color, shadow);
+        g.text(mcFont(), s, x, y, color, shadow);
         return mcFont().width(s);
     }
 
     /** Draws an icon glyph whose box is {@code size} GUI units tall, with its top-left at (x, y). */
-    public static void icon(GuiGraphics g, Icon icon, float x, float y, float size, int color) {
+    public static void icon(GuiGraphicsExtractor g, Icon icon, float x, float y, float size, int color) {
         if (!ErebusFont.available()) return;
         // icons are drawn 0..700 units above the baseline; size the em so that box is `size` tall
         float em = size / 0.7f;

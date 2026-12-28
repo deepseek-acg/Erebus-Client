@@ -1,10 +1,12 @@
 package dev.erebus.client.map;
 
 import com.mojang.blaze3d.platform.NativeImage;
+import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.Minecraft;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.client.renderer.texture.ExternalTextureProvider;
+import net.minecraft.client.renderer.texture.TextureResources;
 import net.minecraft.resources.Identifier;
 
 import java.io.File;
@@ -50,11 +52,11 @@ public final class MapStore {
 
     private static final class Tile {
         final int rx, rz;
-        NativeImage full;         // owned by fullTex once it exists
-        DynamicTexture fullTex;
+        NativeImage full;         // owned here, closed when the tile is dropped
+        TextureResources fullTex;
         Identifier fullId;
         NativeImage low;
-        DynamicTexture lowTex;
+        TextureResources lowTex;
         Identifier lowId;
         boolean dirty, fullGpu, lowGpu;
 
@@ -228,24 +230,24 @@ public final class MapStore {
         if (low) {
             if (t.low == null) return null;
             if (t.lowTex == null) {
-                t.lowTex = new DynamicTexture(() -> "erebus map low", t.low);
+                t.lowTex = TextureResources.from2dImage(() -> "erebus map low", t.low);
                 t.lowId = Identifier.fromNamespaceAndPath("erebus", "map/l" + (texCounter++));
-                mc().getTextureManager().register(t.lowId, t.lowTex);
+                mc().getTextureManager().registerProvider(t.lowId, new ExternalTextureProvider(t.lowTex));
                 t.lowGpu = false;
             } else if (t.lowGpu) {
-                t.lowTex.upload();
+                t.low.writeToGpuTexture(RenderSystem.getDevice().createCommandEncoder(), t.lowTex.texture());
                 t.lowGpu = false;
             }
             return t.lowId;
         }
         if (t.full == null) return null;
         if (t.fullTex == null) {
-            t.fullTex = new DynamicTexture(() -> "erebus map", t.full);
+            t.fullTex = TextureResources.from2dImage(() -> "erebus map", t.full);
             t.fullId = Identifier.fromNamespaceAndPath("erebus", "map/f" + (texCounter++));
-            mc().getTextureManager().register(t.fullId, t.fullTex);
+            mc().getTextureManager().registerProvider(t.fullId, new ExternalTextureProvider(t.fullTex));
             t.fullGpu = false;
         } else if (t.fullGpu) {
-            t.fullTex.upload();
+            t.full.writeToGpuTexture(RenderSystem.getDevice().createCommandEncoder(), t.fullTex.texture());
             t.fullGpu = false;
         }
         return t.fullId;
@@ -319,19 +321,23 @@ public final class MapStore {
 
     private static void freeFull(Tile t) {
         if (t.fullTex != null) {
-            mc().getTextureManager().release(t.fullId); // also frees the image
+            mc().getTextureManager().release(t.fullId);
+            t.fullTex.close(); // the provider hands the texture back on release, so free it here
             t.fullTex = null;
             t.fullId = null;
-        } else if (t.full != null) t.full.close();
+        }
+        if (t.full != null) t.full.close();
         t.full = null;
     }
 
     private static void freeLow(Tile t) {
         if (t.lowTex != null) {
             mc().getTextureManager().release(t.lowId);
+            t.lowTex.close();
             t.lowTex = null;
             t.lowId = null;
-        } else if (t.low != null) t.low.close();
+        }
+        if (t.low != null) t.low.close();
         t.low = null;
     }
 

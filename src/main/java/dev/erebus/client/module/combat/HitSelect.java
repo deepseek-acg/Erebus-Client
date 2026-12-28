@@ -168,7 +168,7 @@ public final class HitSelect extends Module {
         if (bufferedAt == 0) return;
         long now = System.nanoTime();
         long memory = (long) (bufferRoll.ms(bufferTime.get(), bufferedAt) * 1e6);
-        if (!buffer.get() || now - bufferedAt > memory || mc.screen != null
+        if (!buffer.get() || now - bufferedAt > memory || mc.gui.screen() != null
                 || InputSim.selectedSlot() != bufferedSlot || mc.player.isUsingItem()) {
             bufferedAt = 0;
             bufferedTarget = -1;

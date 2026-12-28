@@ -224,7 +224,7 @@ public final class Crosshair {
                         if (valid == null && cost >= bestCost) continue;
                         // pull the view onto the nearest whole-yaw step the camera can reach from here
                         float qYaw = curYaw + quantize(Mth.wrapDegrees(yaw - curYaw));
-                        float qPitch = Mth.clamp(curPitch + quantize(pitch - curPitch), -90f, 90f);
+                        float qPitch = Math.clamp(curPitch + quantize(pitch - curPitch), -90f, 90f);
                         HitResult hit = predict(qYaw, qPitch, mover, moverAt, blockers);
                         if (!hits(hit, pos, face == null ? null : d)) continue;
                         // the view the click would actually be made from, up to where it lands: a block that only
@@ -313,7 +313,7 @@ public final class Crosshair {
                 if (valid == null && cost >= bestCost) continue; // the raycasts below are the expensive part
                 // the view the camera can actually reach from here: a whole number of mouse counts away
                 float qYaw = curYaw + quantize(Mth.wrapDegrees(yaw - curYaw));
-                float qPitch = Mth.clamp(curPitch + quantize(pitch - curPitch), -90f, 90f);
+                float qPitch = Math.clamp(curPitch + quantize(pitch - curPitch), -90f, 90f);
                 Vec3 dir = Vec3.directionFromRotation(qPitch, qYaw);
                 // (1) what the crosshair would click at the click (the mover where it will be by then)
                 HitResult hit = predict(qYaw, qPitch, mover, moverAt, blockers);
@@ -402,7 +402,7 @@ public final class Crosshair {
                     double cost = mode == AimPoint.CENTER ? Math.abs(u - 0.5) + Math.abs(v - 0.5) + Math.abs(w - 0.5) + turn * 0.001 : turn;
                     if (valid == null && cost >= bestCost) continue;
                     float qYaw = curYaw + quantize(Mth.wrapDegrees(yaw - curYaw));
-                    float qPitch = Mth.clamp(curPitch + quantize(pitch - curPitch), -90f, 90f);
+                    float qPitch = Math.clamp(curPitch + quantize(pitch - curPitch), -90f, 90f);
                     if (!hits(predict(qYaw, qPitch), entity)) continue;
                     if (valid != null) {
                         valid.add(new Aim(qYaw, qPitch, pt));

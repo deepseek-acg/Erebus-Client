@@ -47,7 +47,7 @@ public final class OwnMovement {
             }
             return false;
         }
-        if (packet instanceof ClientboundSetEntityMotionPacket motion) return motion.getId() == self;
+        if (packet instanceof ClientboundSetEntityMotionPacket motion) return motion.id() == self;
         if (packet instanceof ClientboundSetEntityDataPacket data) return data.id() == self || rocket.test(data.id());
         if (packet instanceof ClientboundUpdateAttributesPacket update) return update.getEntityId() == self;
         if (packet instanceof ClientboundUpdateMobEffectPacket effect) return effect.getEntityId() == self;

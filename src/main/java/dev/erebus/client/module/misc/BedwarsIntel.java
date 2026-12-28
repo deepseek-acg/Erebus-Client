@@ -324,8 +324,8 @@ public final class BedwarsIntel extends Module {
     private void startBedScan() {
         if (!scanQueue.isEmpty() || mc.player == null) return;
         int r = Math.max(1, scanRadius.intValue() / 16);
-        int cx = mc.player.chunkPosition().x;
-        int cz = mc.player.chunkPosition().z;
+        int cx = mc.player.chunkPosition().x();
+        int cz = mc.player.chunkPosition().z();
         for (int dx = -r; dx <= r; dx++) {
             for (int dz = -r; dz <= r; dz++) scanQueue.add(new int[]{cx + dx, cz + dz});
         }

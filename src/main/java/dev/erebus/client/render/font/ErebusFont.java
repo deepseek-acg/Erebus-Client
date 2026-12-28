@@ -1,14 +1,11 @@
 package dev.erebus.client.render.font;
 
-import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.textures.FilterMode;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.render.TextureSetup;
-import net.minecraft.client.renderer.RenderPipelines;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import org.joml.Matrix3x2f;
 
 import java.util.Arrays;
@@ -83,11 +80,11 @@ public final class ErebusFont {
     // ------------------------------------------------------------------------------------------------ drawing
 
     /** Draws text with its line box's top-left at (x, y). Returns the advance width in GUI units. */
-    public static float draw(GuiGraphics g, String s, float x, float y, int color, boolean isBold, boolean shadow) {
+    public static float draw(GuiGraphicsExtractor g, String s, float x, float y, int color, boolean isBold, boolean shadow) {
         return draw(g, s, x, y, color, isBold, shadow, SIZE);
     }
 
-    public static float draw(GuiGraphics g, String s, float x, float y, int color, boolean isBold, boolean shadow, float size) {
+    public static float draw(GuiGraphicsExtractor g, String s, float x, float y, int color, boolean isBold, boolean shadow, float size) {
         if (s == null || s.isEmpty() || (color >>> 24) == 0 || !available()) return 0;
         Matrix3x2f pose = new Matrix3x2f(g.pose());
         float poseScale = (float) Math.hypot(pose.m00(), pose.m01());
@@ -102,7 +99,7 @@ public final class ErebusFont {
         return emit(g, pose, pxPerUnit, s, x, y, color, isBold, size);
     }
 
-    private static float emit(GuiGraphics g, Matrix3x2f pose, float pxPerUnit, String s, float x, float y, int color, boolean isBold, float size) {
+    private static float emit(GuiGraphicsExtractor g, Matrix3x2f pose, float pxPerUnit, String s, float x, float y, int color, boolean isBold, float size) {
         FontFace f = face(isBold);
         float pixelSize = Math.max(4f, Math.round(size * pxPerUnit * 4f) / 4f);
         GlyphAtlas atlas = atlas(f, isBold, pixelSize);
@@ -167,15 +164,15 @@ public final class ErebusFont {
             ScreenRectangle local = new ScreenRectangle((int) Math.floor(minX), (int) Math.floor(minY),
                     (int) Math.ceil(maxX - Math.floor(minX)) + 1, (int) Math.ceil(maxY - Math.floor(minY)) + 1);
             ScreenRectangle bounds = local.transformMaxBounds(pose);
-            ScreenRectangle scissor = g.scissorStack.peek();
+            ScreenRectangle scissor = dev.erebus.client.mixin.GuiGraphicsAccessor.scissor(g);
             if (scissor != null) bounds = scissor.intersection(bounds);
             if (bounds != null) {
-                var sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
                 for (int p = 0; p < perPage.length; p++) {
                     if (counts[p] == 0) continue;
-                    DynamicTexture tex = atlas.pages.get(p);
-                    g.guiRenderState.submitGuiElement(new TextRenderState(RenderPipelines.GUI_TEXTURED,
-                            TextureSetup.singleTexture(tex.getTextureView(), sampler), pose, perPage[p], counts[p], scissor, bounds));
+                    GlyphAtlas.Page page = atlas.pages.get(p);
+                    dev.erebus.client.mixin.GuiGraphicsAccessor.addElement(g, new TextRenderState(GuiPipeline.TEXTURED,
+                            TextureSetup.singleTexture(page.texture().textureView(), page.texture().sampler()),
+                            pose, perPage[p], counts[p], scissor, bounds));
                 }
             }
         }

@@ -2,7 +2,7 @@ package dev.erebus.client.setting;
 
 import com.google.gson.JsonPrimitive;
 import org.junit.jupiter.api.Test;
-import org.lwjgl.glfw.GLFW;
+import com.mojang.blaze3d.platform.InputConstants;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -12,28 +12,28 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class KeybindSettingTest {
     @Test
     void onlyRealKeysAreBindable() {
-        assertTrue(KeybindSetting.isBindable(GLFW.GLFW_KEY_F1));
-        assertTrue(KeybindSetting.isBindable(GLFW.GLFW_KEY_RIGHT_SHIFT));
-        assertFalse(KeybindSetting.isBindable(GLFW.GLFW_KEY_UNKNOWN));
+        assertTrue(KeybindSetting.isBindable(InputConstants.KEY_F1));
+        assertTrue(KeybindSetting.isBindable(InputConstants.KEY_RSHIFT));
+        assertFalse(KeybindSetting.isBindable(InputConstants.UNKNOWN.getValue()));
         assertFalse(KeybindSetting.isBindable(0));
         assertFalse(KeybindSetting.isBindable(-5));
     }
 
     @Test
     void unknownKeysAndBadConfigValuesLoadAsUnbound() {
-        KeybindSetting s = new KeybindSetting("Key", GLFW.GLFW_KEY_F4);
+        KeybindSetting s = new KeybindSetting("Key", InputConstants.KEY_F4);
         assertTrue(s.isBound());
 
-        s.set(GLFW.GLFW_KEY_UNKNOWN);
+        s.set(InputConstants.UNKNOWN.getValue());
         assertFalse(s.isBound());
         assertEquals(KeybindSetting.NONE, s.get().intValue());
 
-        s.set(GLFW.GLFW_KEY_F4);
+        s.set(InputConstants.KEY_F4);
         s.set(-7);
         assertFalse(s.isBound());
         assertEquals(KeybindSetting.NONE, s.get().intValue());
 
-        s.fromJson(new JsonPrimitive(GLFW.GLFW_KEY_F4));
+        s.fromJson(new JsonPrimitive(InputConstants.KEY_F4));
         assertTrue(s.isBound());
         s.fromJson(new JsonPrimitive(-9));
         assertFalse(s.isBound());

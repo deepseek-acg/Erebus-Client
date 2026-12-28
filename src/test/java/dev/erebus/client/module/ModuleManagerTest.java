@@ -2,7 +2,7 @@ package dev.erebus.client.module;
 
 import dev.erebus.client.setting.KeybindSetting;
 import org.junit.jupiter.api.Test;
-import org.lwjgl.glfw.GLFW;
+import com.mojang.blaze3d.platform.InputConstants;
 
 import java.util.List;
 
@@ -30,11 +30,11 @@ class ModuleManagerTest {
         ModuleManager manager = new ModuleManager();
         TestModule unbound = new TestModule();
         TestModule bound = new TestModule();
-        bound.keybind.set(GLFW.GLFW_KEY_F4);
+        bound.keybind.set(InputConstants.KEY_F4);
         manager.register(unbound);
         manager.register(bound);
 
-        manager.onKey(GLFW.GLFW_KEY_UNKNOWN);
+        manager.onKey(InputConstants.UNKNOWN.getValue());
         manager.onKey(KeybindSetting.NONE);
         manager.onKey(0);
 
@@ -47,15 +47,15 @@ class ModuleManagerTest {
         ModuleManager manager = new ModuleManager();
         TestModule unbound = new TestModule();
         TestModule bound = new TestModule();
-        bound.keybind.set(GLFW.GLFW_KEY_F4);
+        bound.keybind.set(InputConstants.KEY_F4);
         manager.register(unbound);
         manager.register(bound);
 
-        manager.onKey(GLFW.GLFW_KEY_F1);
+        manager.onKey(InputConstants.KEY_F1);
         assertEquals(0, unbound.toggles);
         assertEquals(0, bound.toggles);
 
-        manager.onKey(GLFW.GLFW_KEY_F4);
+        manager.onKey(InputConstants.KEY_F4);
         assertEquals(0, unbound.toggles);
         assertEquals(1, bound.toggles);
     }

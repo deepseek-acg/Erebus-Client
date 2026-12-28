@@ -84,9 +84,9 @@ public final class Freecam extends Module {
 
     @Override
     public void onRenderOverlay(dev.erebus.client.gui.Ui ui) {
-        if (!visuals() || active() == null || mc.options.hideGui) return;
+        if (!visuals() || active() == null || mc.gui.hud.isHidden()) return;
         Vec3 at = mc.player.position().add(0, mc.player.getBbHeight() + 0.9, 0);
-        Vec3 cam = mc.gameRenderer.getMainCamera().position();
+        Vec3 cam = mc.gameRenderer.mainCamera().position();
         dev.erebus.client.render.Visuals.label(ui, at, dev.erebus.client.render.font.Icon.PLAYER, "You", Math.round(cam.distanceTo(mc.player.position())) + "m away",
                 0xFF7DD3FC);
     }
@@ -103,7 +103,7 @@ public final class Freecam extends Module {
             setEnabled(false, false);
             return;
         }
-        pos = mc.gameRenderer.getMainCamera().position();
+        pos = mc.gameRenderer.mainCamera().position();
         prevPos = pos;
         anchor = mc.player.position();
         yaw = mc.player.getYRot();
@@ -147,7 +147,7 @@ public final class Freecam extends Module {
             prevPos = prevPos.add(shift);
         }
         anchor = actual;
-        if (mc.screen != null) return;
+        if (mc.gui.screen() != null) return;
 
         double forward = (mc.options.keyUp.isDown() ? 1 : 0) - (mc.options.keyDown.isDown() ? 1 : 0);
         double strafe = (mc.options.keyLeft.isDown() ? 1 : 0) - (mc.options.keyRight.isDown() ? 1 : 0);
@@ -191,13 +191,13 @@ public final class Freecam extends Module {
     // ---- read by the mixins ----
 
     public Vec3 cameraPos(float partialTick) {
-        return prevPos.lerp(pos, Mth.clamp(partialTick, 0, 1));
+        return prevPos.lerp(pos, Math.clamp(partialTick, 0, 1));
     }
 
     /** Mouse movement, scaled the way the game scales it for the player. */
     public void turn(double yRot, double xRot) {
         yaw += (float) yRot * 0.15F;
-        pitch = Mth.clamp(pitch + (float) xRot * 0.15F, -90, 90);
+        pitch = Math.clamp(pitch + (float) xRot * 0.15F, -90, 90);
     }
 
     public float yaw() {

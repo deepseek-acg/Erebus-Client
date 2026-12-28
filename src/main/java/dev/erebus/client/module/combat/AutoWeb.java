@@ -165,7 +165,7 @@ public final class AutoWeb extends Module {
         motion.tick();
         ticks++;
         if (phase != Phase.IDLE && phase != Phase.WAIT
-                && (mc.screen != null || Freecam.active() != null || hands.lost())) {
+                && (mc.gui.screen() != null || Freecam.active() != null || hands.lost())) {
             hands.release(false, swapBack.get(), lookBack.get(), profile());
             enter(Phase.IDLE);
             return;
@@ -228,7 +228,7 @@ public final class AutoWeb extends Module {
 
     /** Whether you are free to web at all: a world you can build in, no screen, not eating or blocking. */
     private static boolean canAct(LocalPlayer p) {
-        return !mc.gameMode.getPlayerMode().isBlockPlacingRestricted() && mc.screen == null
+        return !mc.gameMode.getPlayerMode().isBlockPlacingRestricted() && mc.gui.screen() == null
                 && Freecam.active() == null && !p.isUsingItem() && InputLock.holder() == null;
     }
 

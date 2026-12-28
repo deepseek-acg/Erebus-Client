@@ -8,7 +8,7 @@ import dev.erebus.client.util.Anim;
 import dev.erebus.client.util.Colors;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.ActiveTextCollector;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.TextAlignment;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.network.chat.Component;
@@ -65,7 +65,7 @@ public final class TitleBrand {
      * Draws the standing scrim behind the menu. Call it after the panorama and before the screen's own drawing, so
      * the buttons and version line sit on top of it instead of being dimmed by the brand pass.
      */
-    public static void backdrop(GuiGraphics g) {
+    public static void backdrop(GuiGraphicsExtractor g) {
         int w = g.guiWidth(), h = g.guiHeight();
         if (w <= 0 || h <= 0) return;
         Layout l = layout(h);
@@ -83,9 +83,9 @@ public final class TitleBrand {
     }
 
     /** Draws the brand lockup over the title screen; call once at the end of its render. */
-    public static void render(GuiGraphics g) {
+    public static void render(GuiGraphicsExtractor g) {
         Minecraft mc = Minecraft.getInstance();
-        if (!(mc.screen instanceof TitleScreen screen)) return;
+        if (!(mc.gui.screen() instanceof TitleScreen screen)) return;
         if (screen != owner.get()) {
             owner = new java.lang.ref.WeakReference<>(screen);
             started = Util.getMillis();
@@ -149,7 +149,7 @@ public final class TitleBrand {
      * the longer it is. The game centres it on its wide logo's corner; this wordmark is too narrow for that (half the
      * text would cross the name), so it starts just past the wordmark's right edge and rises from there.
      */
-    private static void splash(GuiGraphics g, Minecraft mc, float x, float y, float opacity) {
+    private static void splash(GuiGraphicsExtractor g, Minecraft mc, float x, float y, float opacity) {
         if (opacity <= 0.004f) return;
         int width = mc.font.width(splash);
         ActiveTextCollector text = g.textRenderer();

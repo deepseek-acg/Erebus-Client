@@ -151,7 +151,7 @@ public final class AutoBridge extends Module {
      * walk away from the bridge, look up or jump.
      */
     private boolean engaged(LocalPlayer p) {
-        if (mc.screen != null || Freecam.active() != null || p.getAbilities().flying || p.isPassenger()) return false;
+        if (mc.gui.screen() != null || Freecam.active() != null || p.getAbilities().flying || p.isPassenger()) return false;
         if (!p.onGround() || mc.options.keyJump.isDown() || p.isInWater() || p.onClimbable()) return false;
         if (InputLock.heldByOther(this)) return false;
         // Block Clutch is saving you or bridging: one module placing at a time

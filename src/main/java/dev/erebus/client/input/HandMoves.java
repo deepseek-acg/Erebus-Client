@@ -48,7 +48,7 @@ final class HandMoves {
         double[] net = net(now, millis);
         int first = back(n - 1);
         return new float[]{(float) (cameraYaw[first] + net[0]),
-                Mth.clamp((float) (cameraPitch[first] + net[1]), -90f, 90f)};
+                Math.clamp((float) (cameraPitch[first] + net[1]), -90f, 90f)};
     }
 
     /**

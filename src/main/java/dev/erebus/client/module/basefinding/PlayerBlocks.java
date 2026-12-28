@@ -141,7 +141,7 @@ public final class PlayerBlocks extends Module {
             queueIndex = 0;
             int r = Math.max(2, mc.options.getEffectiveRenderDistance());
             ChunkPos c = mc.player.chunkPosition();
-            for (int dx = -r; dx <= r; dx++) for (int dz = -r; dz <= r; dz++) queue.add(ChunkPos.asLong(c.x + dx, c.z + dz));
+            for (int dx = -r; dx <= r; dx++) for (int dz = -r; dz <= r; dz++) queue.add(ChunkPos.pack(c.x() + dx, c.z() + dz));
             Set<Long> inRange = new HashSet<>(queue);
             byChunk.keySet().removeIf(k -> !inRange.contains(k));
             seen.retain(inRange::contains);
@@ -152,7 +152,7 @@ public final class PlayerBlocks extends Module {
             for (Entity e : mc.level.entitiesForRendering()) {
                 if (e instanceof net.minecraft.world.entity.monster.illager.AbstractIllager) {
                     int y = e.blockPosition().getY();
-                    entityStructures.merge(ChunkPos.asLong(e.blockPosition().getX() >> 4, e.blockPosition().getZ() >> 4), new int[]{4, y, y},
+                    entityStructures.merge(ChunkPos.pack(e.blockPosition().getX() >> 4, e.blockPosition().getZ() >> 4), new int[]{4, y, y},
                             (a, b) -> new int[]{4, Math.min(a[1], b[1]), Math.max(a[2], b[2])});
                 }
             }
@@ -209,7 +209,7 @@ public final class PlayerBlocks extends Module {
         List<BlockPos> out = new ArrayList<>();
         for (int dx = -r; dx <= r; dx++) {
             for (int dz = -r; dz <= r; dz++) {
-                long k = ChunkPos.asLong(cx + dx, cz + dz);
+                long k = ChunkPos.pack(cx + dx, cz + dz);
                 ChunkData d = byChunk.get(k);
                 if (d == null) continue;
                 for (Hit h : shown(k, d)) if (h.type != Type.NaturalStructures && typeShown(h.type)) out.add(h.pos);
@@ -413,7 +413,7 @@ public final class PlayerBlocks extends Module {
     private static final Map<Block, Integer> EXCUSED = Map.ofEntries(
         Map.entry(Blocks.COMPARATOR, 1 << K_ANCIENT_CITY), Map.entry(Blocks.REDSTONE_BLOCK, 1 << K_ANCIENT_CITY),
         Map.entry(Blocks.TARGET, 1 << K_ANCIENT_CITY), Map.entry(Blocks.NOTE_BLOCK, 1 << K_ANCIENT_CITY),
-        Map.entry(Blocks.WHITE_CONCRETE, 1 << K_TRIAL_CHAMBERS), Map.entry(Blocks.RED_CONCRETE, 1 << K_TRIAL_CHAMBERS),
+        Map.entry(Blocks.CONCRETE.white(), 1 << K_TRIAL_CHAMBERS), Map.entry(Blocks.CONCRETE.red(), 1 << K_TRIAL_CHAMBERS),
         Map.entry(Blocks.DIAMOND_BLOCK, 1 << K_MANSION), Map.entry(Blocks.LAPIS_BLOCK, 1 << K_MANSION),
         Map.entry(Blocks.DAMAGED_ANVIL, 1 << K_MANSION | 1 << K_RUINS),
         Map.entry(Blocks.QUARTZ_BLOCK, 1 << K_BASTION), Map.entry(Blocks.SMOOTH_QUARTZ, 1 << K_BASTION),
@@ -446,7 +446,7 @@ public final class PlayerBlocks extends Module {
     /** The kinds of structure whose area this block is in, as bits ({@link #ANY} for any at all; 0 = none). */
     private int structureKinds(int cx, int cz, int y) {
         int kinds = 0;
-        for (int[] a : structureCache.computeIfAbsent(ChunkPos.asLong(cx, cz), k -> areasReaching(cx, cz))) {
+        for (int[] a : structureCache.computeIfAbsent(ChunkPos.pack(cx, cz), k -> areasReaching(cx, cz))) {
             if (y >= a[1] - MARGIN && y <= a[2] + MARGIN) kinds |= a[0];
         }
         return kinds;
@@ -535,7 +535,7 @@ public final class PlayerBlocks extends Module {
         if (!chunk.getBlockState(foot.above(2)).is(net.minecraft.tags.BlockTags.PLANKS)) return false;
         for (net.minecraft.core.Direction d : new net.minecraft.core.Direction[]{net.minecraft.core.Direction.EAST, net.minecraft.core.Direction.SOUTH}) {
             BlockPos other = foot.relative(d, 2);
-            if ((other.getX() >> 4) != chunk.getPos().x || (other.getZ() >> 4) != chunk.getPos().z) continue;
+            if ((other.getX() >> 4) != chunk.getPos().x() || (other.getZ() >> 4) != chunk.getPos().z()) continue;
             if (chunk.getBlockState(other).is(net.minecraft.tags.BlockTags.WOODEN_FENCES)
                     && chunk.getBlockState(other.above()).is(net.minecraft.tags.BlockTags.WOODEN_FENCES)
                     && chunk.getBlockState(foot.relative(d).above(2)).is(net.minecraft.tags.BlockTags.PLANKS)
@@ -573,7 +573,7 @@ public final class PlayerBlocks extends Module {
         int qx = pos.getX() >> 2, qy = pos.getY() >> 2, qz = pos.getZ() >> 2;
         for (int dy = -1; dy <= 1; dy++) for (int dx = -r; dx <= r; dx++) for (int dz = -r; dz <= r; dz++) {
             int x = qx + dx, y = qy + dy, z = qz + dz;
-            String biome = noise.computeIfAbsent(BlockPos.asLong(x, y, z), k -> mc.level.getNoiseBiome(x, y, z).unwrapKey()
+            String biome = noise.computeIfAbsent(BlockPos.asLong(x, y, z), k -> mc.level.getBiome(new BlockPos(x << 2, y << 2, z << 2)).unwrapKey()
                     .map(key -> key.identifier().getPath()).orElse(""));
             if (naturalForBiome(st, biome)) return true;
         }

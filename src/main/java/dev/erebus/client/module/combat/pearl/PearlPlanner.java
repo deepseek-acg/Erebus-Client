@@ -290,7 +290,7 @@ public final class PearlPlanner {
         double dist = Math.sqrt(dx * dx + dz * dz);
         float centerYaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
         // a near opponent can be reached around from wide angles; a far one only from a narrow cone
-        double span = Mth.clamp(Math.toDegrees(Math.atan2(6, Math.max(0.5, dist))) + 15, 25, 90);
+        double span = Math.clamp(Math.toDegrees(Math.atan2(6, Math.max(0.5, dist))) + 15, 25, 90);
         for (double yo = 0; yo <= span + 1e-6; yo += 4) {
             for (int s = (yo == 0 ? 1 : -1); s <= 1; s += 2) {
                 float yaw = Mth.wrapDegrees(centerYaw + (float) (yo * s));
@@ -359,7 +359,7 @@ public final class PearlPlanner {
                 refineDy++;
             }
             if (dy == 0 && dp == 0) continue;
-            consider(Mth.wrapDegrees(p.yaw() + dy), Mth.clamp(p.pitch() + dp, -90f, 90f));
+            consider(Mth.wrapDegrees(p.yaw() + dy), Math.clamp(p.pitch() + dp, -90f, 90f));
             if (System.nanoTime() > end) return false;
         }
         if (refineAll == null) {

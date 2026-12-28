@@ -127,7 +127,7 @@ public final class TargetTrack {
 
         // fresh hurt: the window ends 10 server ticks after the event, which is as of about now − down; a click at C
         // arrives at C + up, so it is fresh from now + 10 − rtt
-        int inv = e.invulnerableTime;
+        int inv = e.getInvulnerableTime();
         boolean freshHurt = first ? inv == 20 : inv > lastInvulnerable;
         lastInvulnerable = inv;
         while (!actions.isEmpty() && now - actions.peekFirst().clickTick() > 40) actions.removeFirst();
@@ -384,7 +384,9 @@ public final class TargetTrack {
 
     private static Vec3 serverPosition(LivingEntity e) {
         InterpolationHandler h = e.getInterpolation();
-        return h == null ? e.position() : h.position();
+        if (h == null) return e.position();
+        var target = h.target();
+        return target == null ? e.position() : target.position();
     }
 
     private static int victimPing(LivingEntity e) {

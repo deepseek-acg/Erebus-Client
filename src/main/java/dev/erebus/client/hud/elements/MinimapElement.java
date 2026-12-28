@@ -112,12 +112,12 @@ public final class MinimapElement extends HudElement {
 
     /** The zoom keys: one step per press, only while no screen is open. */
     private void pollZoomKeys(Ui ui) {
-        if (ui.mc.screen != null) {
+        if (ui.mc.gui.screen() != null) {
             inHeld = outHeld = false;
             return;
         }
-        boolean in = zoomIn.get() >= 0 && InputConstants.isKeyDown(ui.mc.getWindow(), zoomIn.get());
-        boolean out = zoomOut.get() >= 0 && InputConstants.isKeyDown(ui.mc.getWindow(), zoomOut.get());
+        boolean in = zoomIn.get() >= 0 && InputConstants.isKeyDown(zoomIn.get());
+        boolean out = zoomOut.get() >= 0 && InputConstants.isKeyDown(zoomOut.get());
         if (in && !inHeld) stepZoom(1);
         if (out && !outHeld) stepZoom(-1);
         inHeld = in;

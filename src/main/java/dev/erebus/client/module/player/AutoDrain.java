@@ -175,7 +175,7 @@ public final class AutoDrain extends Module {
         scan(p);
         ticks++;
         boolean hands = phase != Phase.IDLE;
-        if (hands && (mc.screen != null || Freecam.active() != null || InputLock.lost(this))) {
+        if (hands && (mc.gui.screen() != null || Freecam.active() != null || InputLock.lost(this))) {
             release(false);
             enter(Phase.IDLE);
             return;
@@ -289,7 +289,7 @@ public final class AutoDrain extends Module {
         why = null;
         BlockPos next = next(p);
         if (next == null) return;
-        if (!mc.gameMode.getPlayerMode().isSurvival() || mc.screen != null || Freecam.active() != null) return;
+        if (!mc.gameMode.getPlayerMode().isSurvival() || mc.gui.screen() != null || Freecam.active() != null) return;
         int bucket = slotOf(p, Items.BUCKET);
         if (bucket < 0) {
             why = "no bucket";
@@ -452,7 +452,7 @@ public final class AutoDrain extends Module {
         if (clicksHeld) {
             clicksHeld = false;
             for (KeyMapping k : new KeyMapping[]{mc.options.keyUse, mc.options.keyAttack}) {
-                k.setDown(mc.screen == null && InputSim.heldPhysically(k));
+                k.setDown(mc.gui.screen() == null && InputSim.heldPhysically(k));
             }
         }
         boolean ours = !InputLock.lost(this);
@@ -462,7 +462,7 @@ public final class AutoDrain extends Module {
             }
             // the turn has usually ended by now, as the view isn't held while the scoop is waited for: the look back is
             // started afresh, unless you have turned the view yourself since
-            boolean back = turned && smoothly && lookBack.get() && mc.screen == null && !MouseSim.returning()
+            boolean back = turned && smoothly && lookBack.get() && mc.gui.screen() == null && !MouseSim.returning()
                     && !MouseSim.userMoved(TAKEN_OVER_DEG, 400);
             if (back) MouseSim.returnWithHand(startYaw, startPitch, profile(), this);
             else if (MouseSim.active() && !MouseSim.returning()) MouseSim.stop();

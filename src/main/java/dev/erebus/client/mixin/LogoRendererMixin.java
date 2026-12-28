@@ -1,7 +1,7 @@
 package dev.erebus.client.mixin;
 
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.LogoRenderer;
 import net.minecraft.client.gui.screens.TitleScreen;
 import org.spongepowered.asm.mixin.Mixin;
@@ -16,8 +16,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(LogoRenderer.class)
 public abstract class LogoRendererMixin {
-    @Inject(method = "renderLogo(Lnet/minecraft/client/gui/GuiGraphics;IF)V", at = @At("HEAD"), cancellable = true)
-    private void erebus$hideVanillaLogo(GuiGraphics g, int width, float alpha, CallbackInfo ci) {
-        if (Minecraft.getInstance().screen instanceof TitleScreen) ci.cancel();
+    @Inject(method = "extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IF)V", at = @At("HEAD"), cancellable = true)
+    private void erebus$hideVanillaLogo(GuiGraphicsExtractor g, int width, float alpha, CallbackInfo ci) {
+        if (Minecraft.getInstance().gui.screen() instanceof TitleScreen) ci.cancel();
     }
 }

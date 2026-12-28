@@ -19,7 +19,7 @@ public final class Macro {
     public static final int COUNT_MAX = 32;
 
     public String name = "Macro";
-    /** The GLFW key that runs this macro, or {@link dev.erebus.client.setting.KeybindSetting#NONE}. */
+    /** The key that runs this macro (SDL scancode), or {@link dev.erebus.client.setting.KeybindSetting#NONE}. */
     public int key = dev.erebus.client.setting.KeybindSetting.NONE;
     /** Whether its key runs it at all (the editor's on/off dot). */
     public boolean enabled = true;

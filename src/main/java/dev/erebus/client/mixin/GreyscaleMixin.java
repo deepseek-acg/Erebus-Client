@@ -2,7 +2,6 @@ package dev.erebus.client.mixin;
 
 import com.mojang.blaze3d.resource.CrossFrameResourcePool;
 import dev.erebus.client.module.misc.Greyscale;
-import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.LevelTargetBundle;
@@ -25,10 +24,10 @@ public abstract class GreyscaleMixin {
     @Shadow @Final private CrossFrameResourcePool resourcePool;
 
     @Inject(method = "render", at = @At(value = "INVOKE", shift = At.Shift.AFTER,
-            target = "Lnet/minecraft/client/gui/render/GuiRenderer;incrementFrameNumber()V"))
-    private void erebus$greyscale(DeltaTracker deltaTracker, boolean renderLevel, CallbackInfo ci) {
+            target = "Lnet/minecraft/client/gui/render/GuiRenderer;render()V"))
+    private void erebus$greyscale(CallbackInfo ci) {
         if (!Greyscale.on() || !minecraft.isGameLoadFinished()) return;
         PostChain chain = minecraft.getShaderManager().getPostChain(Greyscale.EFFECT, LevelTargetBundle.MAIN_TARGETS);
-        if (chain != null) chain.process(minecraft.getMainRenderTarget(), resourcePool);
+        if (chain != null) chain.process(minecraft.gameRenderer.mainRenderTarget(), resourcePool);
     }
 }

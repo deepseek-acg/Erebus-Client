@@ -1,14 +1,14 @@
 # Erebus
 
-A utility client for the 6b6t anarchy server, built as a Fabric mod for Minecraft **1.21.11**.
+A utility client for the 6b6t anarchy server, built as a Fabric mod for Minecraft **26.4**.
 
 It has a dashboard with an editable theme, a HUD with a drag-and-drop editor, its own UI font
 (Erebus Sans), a recorded world map with waypoints, and basefinding modules ported from Nyx.
 
 ## Requirements
 
-- Java 21
-- Fabric Loader 0.20+ and Fabric API for 1.21.11
+- Java 25
+- Fabric Loader 0.20.1+ and Fabric API 0.169.4+26.4 for Minecraft 26.4
 
 ## Build and run
 
@@ -597,7 +597,7 @@ called Auto Double Hand. Saved settings, keybinds, module sets, macros and share
 search box and the terminal.
 
 Map, Storage ESP, Player Blocks, Old Chunks and Logout Spots are ported from Nyx and adapted to
-1.21.11. Compared with Nyx: the minimap is a HUD element you can place anywhere, there are personal
+26.4. Compared with Nyx: the minimap is a HUD element you can place anywhere, there are personal
 waypoints (on the maps and in the world), finds are listed in the map's sidebar where you can
 highlight any of them in the world, world labels are drawn as crisp HUD text, and Storage ESP's
 "Silent Mode" confidence scoring became a plain "Dim lone blocks" option. Nyx's team map sharing,
@@ -1531,6 +1531,11 @@ bits is correlated, and some sets of positions pin down the low bits much less t
 module waits until it estimates there's enough, checks the real size of the search before starting
 it (and asks for another temple, igloo or outpost if it would take more than a minute or so), and
 the hashed seed settles whatever few candidates are left.
+
+**Minecraft 26.4 and later.** The game no longer sends any world seed to the client, so the server's hashed
+seed is not there to check against. Seed Cracker still finds the 48-bit structure seed (enough to predict
+structures) when the recorded structures leave one candidate, and singleplayer still knows the full seed.
+The top 16 bits of a multiplayer seed can't be found or confirmed, and Allow misreads is off there.
 
 **Why not dungeons.** Since 1.18, features like dungeons are placed with a different random
 generator (Xoroshiro) seeded from the full 64-bit seed, which can't be run backwards the way the

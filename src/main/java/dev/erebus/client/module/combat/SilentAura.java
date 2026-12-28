@@ -422,7 +422,7 @@ public final class SilentAura extends Module {
             pause("hold attack");
             return;
         }
-        if (mc.screen != null || !mc.mouseHandler.isMouseGrabbed()) {
+        if (mc.gui.screen() != null || !mc.mouseHandler.isMouseGrabbed()) {
             pause("menu open");
             return;
         }
@@ -628,7 +628,7 @@ public final class SilentAura extends Module {
         double dt = pull.frame(tuning);
         LivingEntity t = target;
         if (dt <= 0 || !pulling || t == null || mc.player == null || HeldView.owner() != this || HeldView.syncing()
-                || mc.screen != null || !mc.mouseHandler.isMouseGrabbed() || MouseSim.active()) {
+                || mc.gui.screen() != null || !mc.mouseHandler.isMouseGrabbed() || MouseSim.active()) {
             pull.idle();
             return null;
         }
@@ -638,7 +638,7 @@ public final class SilentAura extends Module {
         Vec3 aim = pull.point(t, eye, pt, aimAt.get(), pointSpread.get() / 100.0, prediction.get(), true);
         float[] rot = AimPull.rotation(eye, aim);
         double dYaw = Mth.wrapDegrees(rot[0] - mc.player.getYRot());
-        double dPitch = Mth.clamp(rot[1], -90f, 90f) - mc.player.getXRot();
+        double dPitch = Math.clamp(rot[1], -90f, 90f) - mc.player.getXRot();
         boolean onIt = AimPull.onTarget(t, eye, mc.player.getViewVector(pt), pt,
                 mc.player.entityInteractionRange() + extraSwingDistance.get());
         double[] turn = pull.turn(dYaw, dPitch, onIt, dt, tuning);

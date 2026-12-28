@@ -54,7 +54,7 @@ abstract class CPvPSubmodule {
 
     /** Screen position (GUI coordinates) of the middle of the slot holding inventory index {@code index}, or null. */
     protected double[] slotCenter(int index) {
-        if (!(mc.screen instanceof AbstractContainerScreen<?> screen) || mc.player == null) return null;
+        if (!(mc.gui.screen() instanceof AbstractContainerScreen<?> screen) || mc.player == null) return null;
         var acc = (ContainerScreenAccess) screen;
         for (Slot s : screen.getMenu().slots) {
             if (s.container == mc.player.getInventory() && s.getContainerSlot() == index) {

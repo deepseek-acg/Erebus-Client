@@ -13,7 +13,7 @@ import dev.erebus.client.hud.elements.SuppliesElement;
 import dev.erebus.client.hud.elements.WatermarkElement;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.player.LocalPlayer;
 
 import java.util.ArrayList;
@@ -144,7 +144,7 @@ public final class HudManager {
             else bad++;
         }
         if (good + bad > 0) out.add(new int[]{sw - 25 * Math.max(good, bad) - 2, 0, sw, (bad > 0 ? 51 : 25) + 2});
-        if (mc.screen instanceof net.minecraft.client.gui.screens.ChatScreen) out.add(new int[]{0, sh - 16, sw, sh});
+        if (mc.gui.screen() instanceof net.minecraft.client.gui.screens.ChatScreen) out.add(new int[]{0, sh - 16, sw, sh});
         return out;
     }
 
@@ -237,11 +237,11 @@ public final class HudManager {
     }
 
     /** HUD layer callback, registered with Fabric's HUD element registry. */
-    public void render(GuiGraphics g, DeltaTracker delta) {
+    public void extractRenderState(GuiGraphicsExtractor g) {
         Minecraft mc = Minecraft.getInstance();
         // the F3 screen only: showDebugScreen() is also true while a debug entry left always on (F3+B hitboxes,
         // F3+G chunk borders, saved in debug-profile.json) is enabled, which would hide the whole HUD for good
-        if (mc.options.hideGui || mc.screen instanceof HudEditorScreen || mc.debugEntries.isOverlayVisible()) return;
+        if (mc.gui.hud.isHidden() || mc.gui.screen() instanceof HudEditorScreen || mc.debugEntries.isOverlayVisible()) return;
         ui.begin(g);
         dev.erebus.client.Erebus.modules().renderOverlay(ui);
         int sw = g.guiWidth();
