@@ -11,11 +11,15 @@ import dev.erebus.client.setting.Setting;
 import dev.erebus.client.setting.TextSetting;
 
 import java.util.List;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 /** Turns a list of {@link Setting}s into labeled editing rows. */
 public final class SettingsBuilder {
     public static final int ROW = 20;
     private static final int CONTROL_W = 96;
+    /** The field a very fine number is typed in. */
+    private static final int FINE_W = 46;
     /** Narrower than this, a control goes under its name instead of beside it. */
     private static final int BESIDE = 170;
 
@@ -54,6 +58,25 @@ public final class SettingsBuilder {
 
     public static int row(Container into, Setting<?> s, int x, int y, int w, int designW, int designH, Runnable relayout) {
         int cx = x + w - CONTROL_W;
+        if (s instanceof NumberSetting n && n.isFine()) {
+            // finer than the slider can be dragged to: the value is a field to type in
+            into.add(label(x, y + 1, w - FINE_W - 4, s, () -> n.unit().trim()));
+            TextField typed = new TextField(x + w - FINE_W, y - 1, FINE_W, 14, n.text(), "0", 9)
+                    .filter(c -> Character.isDigit(c) || c == '.')
+                    .onChange(t -> {
+                        try {
+                            n.set(Double.parseDouble(t));
+                        } catch (NumberFormatException unfinished) {
+                            // an empty field or a lone dot on the way to a number: the last value stays
+                        }
+                    });
+            into.add(typed);
+            into.add(new Slider(x, y + 15, w, n::fraction, f -> {
+                n.setFraction(f);
+                typed.setText(n.text());
+            }));
+            return y + 31;
+        }
         if (s instanceof NumberSetting n) {
             into.add(label(x, y + 3, w, s, n::format));
             into.add(new Slider(x, y + 15, w, n::fraction, f -> n.setFraction(f)));
@@ -66,7 +89,8 @@ public final class SettingsBuilder {
             return y + 31;
         }
         boolean under = w < BESIDE && !(s instanceof BoolSetting);
-        int beside = s instanceof BoolSetting && w < BESIDE ? Switch.W : CONTROL_W;
+        int sw = w < BESIDE ? 20 : Switch.W, sh = w < BESIDE ? 11 : Switch.H;
+        int beside = s instanceof BoolSetting && w < BESIDE ? sw : CONTROL_W;
         into.add(label(x, y, under ? w : w - beside - 6, s, null));
         int cw = CONTROL_W;
         if (under) {
@@ -75,7 +99,7 @@ public final class SettingsBuilder {
             cw = w;
         }
         if (s instanceof BoolSetting b) {
-            into.add(new Switch(x + w - Switch.W, y + (ROW - Switch.H) / 2 - 1, b::get, v -> {
+            into.add(new Switch(x + w - sw, y + (ROW - sh) / 2 - 1, sw, sh, b::get, v -> {
                 b.set(v);
                 relayout.run();
             }));
@@ -106,6 +130,34 @@ public final class SettingsBuilder {
                 ui.tooltip(s, s.description);
             }
         });
+    }
+
+    /** Makes a control that fills the given place. */
+    public interface Control {
+        Widget at(int x, int y, int w, int h);
+    }
+
+    /** A row for something that isn't a {@link Setting}: its name, with the control beside or under it. */
+    public static int control(Container into, String name, int x, int y, int w, Control make) {
+        boolean under = w < BESIDE;
+        name(into, name, x, y, under ? w : w - CONTROL_W - 6);
+        if (under) y += ROW - 5;
+        into.add(make.at(under ? x : x + w - CONTROL_W, y + 1, under ? w : CONTROL_W, 16));
+        return y + ROW + (under ? 1 : 0);
+    }
+
+    /** A switch for something that isn't a {@link Setting}. */
+    public static int toggle(Container into, String name, int x, int y, int w, BooleanSupplier get,
+                             Consumer<Boolean> set) {
+        int sw = w < BESIDE ? 20 : Switch.W, sh = w < BESIDE ? 11 : Switch.H;
+        name(into, name, x, y, w - sw - 6);
+        into.add(new Switch(x + w - sw, y + (ROW - sh) / 2 - 1, sw, sh, get, set));
+        return y + ROW;
+    }
+
+    private static void name(Container into, String name, int x, int y, int w) {
+        into.add(new Drawable(x, y, w, ROW, (ui, self, mx, my) ->
+                ui.text(ui.ellipsize(name, self.width), self.x, Ui.centerY(self.y, ROW) - 1, ui.theme.text())));
     }
 
     /** Uppercase, letterspaced section label with a hairline divider underneath. */

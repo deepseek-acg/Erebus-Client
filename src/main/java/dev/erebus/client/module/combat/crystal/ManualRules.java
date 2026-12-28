@@ -2,7 +2,7 @@ package dev.erebus.client.module.combat.crystal;
 
 /**
  * Pure rules for when Crystal Aura's Manual mode is asked for, and for Manual override, which makes only manual mode
- * work: normal activation and chained hit crystals (including Auto Pearl's chain planning) are ignored. Turning the
+ * work: normal activation and chained hit crystals are ignored. Turning the
  * override on also turns on manual behaviour, so it is never a dead toggle. What a manual session then does is in
  * {@link ManualCrystals}.
  */

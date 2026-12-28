@@ -58,7 +58,8 @@ public final class Modules {
         modules.register(new dev.erebus.client.module.combat.AutoLava()); // after Auto Web: a webbed opponent is best
         modules.register(new dev.erebus.client.module.combat.AutoPearl()); // after Crystal Aura (its hand-off is read next tick), before the click modules (its lock holds them)
         modules.register(new dev.erebus.client.module.combat.AutoPearlCatch()); // after Auto Pearl: one-press pearl sequences; before Auto Hit Crystal, which skips pearls thrown while the hands are held
-        modules.register(new dev.erebus.client.module.combat.AutoHitCrystal()); // after Auto Pearl: pearls thrown while its lock is held are skipped; before the click modules (its lock holds them)
+        // after Auto Pearl: pearls of its mace drops are skipped; before the click modules (its lock holds them)
+        modules.register(new dev.erebus.client.module.combat.AutoHitCrystal());
         modules.register(new dev.erebus.client.module.combat.ShieldBreaker()); // before Trigger Bot: it reads the break this tick
         modules.register(new dev.erebus.client.module.combat.LegacyHeal()); // 1.8 side: after Auto Pot, before everything that clicks: a heal takes the hands first
         modules.register(new dev.erebus.client.module.combat.LegacyRod()); // after Auto Heal, before the sword: a throw takes the hands from the click modules

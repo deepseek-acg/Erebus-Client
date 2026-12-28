@@ -37,10 +37,11 @@ file is the full reference.
 
 | Action | Default |
 | --- | --- |
-| Open or close the dashboard | Right Shift (rebind in the dashboard's Client page or in Controls) |
+| Open or close the menu | Right Shift (rebind on the Client page or in Controls) |
 | Open the map | M |
 | Search modules | Start typing, or Ctrl+F |
-| Toggle a module from the list | Click its switch, or right-click the row |
+| Toggle a module | Click it (in the window: click its switch, or right-click the row) |
+| Open a module's settings | Right-click it, or click its three dots (in the window: click it) |
 | Clear a keybind | Right-click the keybind button, or press Backspace while it's listening |
 
 Erebus keybinds ignore keys the window cannot name (some Fn and media keys report an unknown key), so those keys never turn
@@ -50,11 +51,35 @@ key keeps the button listening; press Escape to cancel.
 
 ### Menu
 
-The menu comes in two styles, picked with **Menu style** on the Client page or with the button at the top right of either:
-the dashboard window, and the [dropdown menu](#dropdown-menu).
+The menu comes in two styles, picked with **Menu style** on the Client page: the dropdown menu and the window.
 
+#### Dropdown menu
 
-- **Module categories** (Combat, Movement, Render, Player, World, Basefinding, Misc) list modules on the left
+The menu you get by default: one panel with the categories, over the game. Each category opens as a panel of its own
+beside it.
+
+- **Left click** turns a module on or off. **Right click**, or the three dots, opens its settings under it. **Middle
+  click** makes it a favorite. A module that is on is filled green.
+- **Drag** a panel by its title, and press the arrow in its title to fold it. Which panels are open, where they are and
+  what is folded is remembered. Once you moved one, **Tidy panels** under the gear puts them back in place.
+- **Type anywhere** to search, or press the magnifier at the bottom left. Escape leaves the search.
+- **Friends** lists every player no module attacks. Type a name and press Enter to add it, click one to remove it.
+- **Module Sets** switches sets, and **Macros** turns macros on and off. The last row of each opens its page.
+- **The gear** has everything else: messages, HUD, theme, client settings, sharing, the terminal, the map, Legacy mode
+  and the window menu. The star at the bottom opens your favorites, and the button beside it the HUD.
+- **HUD, Theme and Client settings** are panels too. HUD elements work like modules: click to turn one on, right click
+  for its settings. The Theme and Client settings panels have a row for each group of settings, which opens under it.
+  Where this README says the HUD, Theme or Client page, these are the panels it means.
+- **Messages, Share settings, Terminal** and the set and macro editors need more room, so they open as one wide panel
+  in place of the others. Its cross, Escape or any row of the main panel brings the others back.
+- **Menu colors** under Client settings, Interface is Classic (dark gray and green) by default. Theme uses your own
+  theme instead; **Use in this menu** at the top of the Theme panel is the same switch.
+
+#### Window menu
+
+One window with a sidebar. Set **Menu style** to Window on the Client page, or pick **Window menu** under the gear.
+
+- **Module categories** (Combat, Movement, Render, Player, World, Basefinding, Other) list modules on the left
   and the selected module's settings on the right. Settings render automatically from the module's
   setting definitions: switches, sliders, two-ended range sliders (one slider for every Min/Max pair
   of the same value), mode pickers, color pickers, text fields and keybinds.
@@ -85,17 +110,6 @@ the dashboard window, and the [dropdown menu](#dropdown-menu).
   or the whole message. The sidebar shows how many came in since you last looked.
 - **Client** has **Advanced mode** (below), the menu scale, menu keybind and general preferences, the Teams and
   World tags settings, the camera style, **Timing jitter** and **Also in chat**.
-
-#### Dropdown menu
-
-A panel for each category over the whole screen, plus one for your favorites and one with the Client pages.
-
-- **Left click** turns a module on or off, **right click** opens its settings under it, **middle click** makes it a
-  favorite. Combat's groups fold when you click their name.
-- **Drag** a panel by its title, and right click the title to fold it. Both are remembered. The grid button at the top
-  puts every panel back in place, and shows once you moved one.
-- Type anywhere to search. The other buttons at the top switch sides, open the map and go to the window.
-- The Client panel opens that page in the window; closing it brings you back.
 - **Legacy mode** (the button under Client in the sidebar) opens the client's 1.8 side: a square, hard-framed
   dashboard with its own look, and only the combat modules a 1.8 server can use. A short cinematic squeezes the window
   shut behind letterbox bars, cuts to a title card and opens on the other side; the same button, now **Modern mode**,
@@ -222,7 +236,7 @@ only for you.
 
 Who counts as a teammate for every combat module's **Ignore teammates** (Silent Aura, Trigger Bot, Aim Assist, Hit
 Flick, Backtrack), and who Auto P-Crit, Auto Mace, Crystal Aura and Anchor Aura never go for. Set on the Client page,
-under Teams:
+under Friends and teams:
 
 - **Leather color** (on), checked first: a player wearing leather armor dyed a color you also wear, on any piece, is a
   teammate. When you both wear dyed leather the dye decides, so a different color is an opponent whatever their
@@ -236,9 +250,13 @@ color)`).
 
 ### Friends
 
-Several modules have a **Friends** or **Ignore names** list on their page: Trigger Bot, Auto Clicker, Aim Assist,
-Silent Aura, Hit Flick, Backtrack, Crystal Aura, Anchor Aura, Crystal Guard, Anti D-Tap and Player ESP. A name on any
-of them is a friend in every module: no module attacks, aims at, crystals or backtracks them, Crystal Guard and Anti
+No module attacks a friend. The easiest place to add one is **Friends** in the [dropdown menu](#dropdown-menu), or the
+**Friends** box on the Client page. The menu's panel shows every friend, whichever list they are on, and clicking one
+removes them from all of them.
+
+Several modules also have a **Friends** or **Ignore names** list on their page: Trigger Bot, Auto Clicker, Aim Assist,
+Silent Aura, Hit Flick, Backtrack, Crystal Aura, Anchor Aura, Anti Crystal, Anti D-Tap and Player ESP. A name on any
+of them is a friend in every module: no module attacks, aims at, crystals or backtracks them, Anti Crystal and Anti
 D-Tap don't count them as a threat, and Player ESP shows them in its friend color. Auto Shield still blocks a friend's
 mace dive: the list is about your hits, and theirs would smash you all the same. Before, each module read only its own
 list, so a friend on Trigger Bot's list was still hit by Silent Aura and blown up by Crystal Aura.
@@ -555,7 +573,7 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 | Anti Crystal | Combat | Protects you from enemy crystals by placing obsidian in the way, or by raising your shield when blocks aren't enough. |
 | Anti Fireball | Combat | Hits fireballs back at whoever threw them before they reach you. |
 | Aim Assist | Combat | Helps you aim at nearby opponents without taking over your mouse. |
-| Auto Pearl | Combat | Pearls to the best spot near your opponent and hits them as you land. Won't throw if the landing isn't safe or if you're better off staying where you are. |
+| Auto Pearl | Combat | Pearls to your opponent the fastest way there is, around walls. With a mace, it lands on them and smashes them on the way down. |
 | Pearl Catch | Combat | Throws a pearl straight up and hits it with a wind charge, so you teleport up almost instantly. Won't throw if there's no catch to make. |
 | Auto Hit Crystal | Combat | Hits your opponent after you pearl to them, then follows up with a hit crystal. Works even with Crystal Aura off. |
 | Auto Web | Combat | Webs your opponent with a cobweb when it is likely to catch them: as they rush you, as you run from them low, under your mace smash. |
@@ -573,8 +591,8 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 | Auto Shield | Combat | Raises your shield when someone is about to mace you or dive at you with an elytra, and turns you to face them. |
 | Hit Select | Combat | Holds back clicks that wouldn't do anything, so you only hit when it counts. Can also let your opponent hit first. |
 | Block Hit | Combat | Hidden until unlocked with the owner's passphrase (see [Unlocking](#backtrack)). Blocks around your hits, with your sword on 1.8 and with your shield on 1.21. |
-| Bedwars Intel | Misc | Keeps track of every team in your BedWars game and shows you their players, beds, how dangerous they are and what to do next, all on one screen. |
-| Greyscale | Misc | Makes your whole screen black and white. |
+| Bedwars Intel | Other | Keeps track of every team in your BedWars game and shows you their players, beds, how dangerous they are and what to do next, all on one screen. |
+| Greyscale | Other | Makes your whole screen black and white. |
 | Bed ESP | Render | Shows beds through walls in their team's color. With Bedwars Intel on, you can also see how many layers of defense they have. |
 | Backtrack | Combat | Hidden until unlocked with the owner's passphrase (see [Unlocking](#backtrack)). Lets you hit players where they were a moment ago by delaying their movement on your screen. |
 | FakeLag | Combat | Hidden until unlocked with the owner's passphrase (see [Unlocking](#backtrack)). Delays your packets so you appear further back on your opponent's screen, giving you the first hit. |
@@ -733,7 +751,7 @@ Safe Anchor adds using an anchor you're looking at, and two ways to use a held k
   (**Settle time** isn't waited for), the next anchor goes where you look at that moment, and there is no
   look back. A turn another module had running stops, and Crystal Aura and Anchor Aura stay out of the way
   until you let go. Between two anchors (**Repeat delay**) another module that aims, such as Auto
-  Shield, Crystal Guard or Silent Aura, may still turn the camera if it is on.
+  Shield, Anti Crystal or Silent Aura, may still turn the camera if it is on.
   A crystal Crystal Aura still had in progress is broken first if your crosshair is on it. One it can't
   break (Weakness), or anyone else's, is in the way until it's gone or you look elsewhere. Look away from an anchor before it has gone
   off and it is left standing after 3 ticks; look back at it and it is used (**Use existing**).
@@ -761,21 +779,44 @@ timeout.
 An anchor above your feet is detonated without a shield, however far to the side: the
 shield search is skipped for it. A shield is also never placed where it would sit in the only view
 of the anchor: with the block in place the charged anchor has to still be clickable, so the
-sequence doesn't shield itself out of the detonation. Anchor Aura adds target range, place range,
-target priority (closest, lowest health, most damage), ignoring unarmored players or names, min
-damage, max self damage, how much self damage counts against a spot, a lethal override that will
-take a kill even when it costs more than Max self damage (Anti suicide still applies), a lower min
-damage against low-health opponents, using an anchor that is already standing (one a cancelled or
-handed-back sequence left behind, charged or not, or one of theirs) instead of leaving it there for the
-opponent and spending a new one, re-arm delay and randomness, per-spot cooldown, search
-interval, an optional key to hold for it to run, and a chance to take a nearly-as-good spot so
-cycles don't all look the same. It stands down when you switch to a sword, axe, spear, trident or
-mace yourself and stays out of the way until you hit someone with it (**Wait for your hit**, on by
-default), and it yields the hands while Safe Anchor is working from a held key (**Spam while
-held** or the safe repeat) or still turning back from one. A spot that failed is skipped for a moment and the next one tried at
-once, instead of sitting out the old re-arm pause. "Target mobs" lets you try settings out on a
-dummy. Like Crystal Aura it sticks to one spot (see below), and it swaps back and looks back only
-once no new anchor has followed for a moment, not after every anchor.
+sequence doesn't shield itself out of the detonation.
+
+**Anchor Aura picks its own spots.** It rates every spot for the moment the anchor could go off, not for
+where your opponent stands now: how they are moving, your ping, the turn to the spot and the clicks
+still to come all count.
+- **Quicker is better.** Of two spots that hurt about the same, it takes the one that is ready
+  sooner: a short turn, or an anchor that already stands there.
+- **It keeps them close.** A blast throws both of you. Spots that would throw your opponent out of reach
+  count for less, and one on their far side throws them at you.
+- **It looks again before every click.** If your opponent walks into the spot or away from it, the
+  sequence moves to a better one instead of cancelling. If there is none, it stops before spending
+  the anchor or the glowstone.
+- **It times the blast.** Someone who was just hurt takes only the extra damage from a second hit for
+  half a second. A charged anchor waits that out with your crosshair on it, waits for
+  someone still walking into it, and goes off early if they're about to leave. A weak blast is still
+  taken over a wasted anchor; one that would do nothing is left for a better moment. **Hold
+  detonation** (10 ticks) is the longest it waits; 0 blows it up right away.
+- **It thinks about the shield.** Spots are compared with the shield counted in, and a shield block
+  that would cover your opponent too is used only when nothing else works.
+- **It knows what won't hurt.** An opponent facing the anchor with a raised shield takes nothing, so
+  it looks for a spot behind them. With **Anti suicide** on, it also leaves out blasts that would throw
+  you into the void.
+
+It has settings for target range, place range, target priority (closest, lowest health, most
+damage), ignoring unarmored players or names, min damage, max self damage, how much self damage
+counts against a spot, a lethal override that will take a kill even when it costs more than Max self
+damage (Anti suicide still applies), a lower min damage against low-health opponents, using an
+anchor that is already standing (one a cancelled or handed-back sequence left behind, charged or
+not, or one of theirs) instead of leaving it there for the opponent and spending a new one, re-arm
+delay and randomness, per-spot cooldown, search interval, an optional key to hold for it to run, and
+a chance to take a nearly-as-good spot so cycles don't all look the same. It stands down when you
+switch to a sword, axe, spear, trident or mace yourself and stays out of the way until you hit
+someone with it (**Wait for your hit**, on by default), and it yields the hands while Safe Anchor is
+working from a held key (**Spam while held** or the safe repeat) or still turning back from one. A
+spot that failed is skipped for a moment and the next one tried at once, instead of sitting out the
+old re-arm pause. "Target mobs" lets you try settings out on a dummy. Like Crystal Aura it sticks to
+one spot (see below), and it swaps back and looks back only once no new anchor has followed for a
+moment, not after every anchor.
 
 **Trying them in singleplayer.** Crystal Aura and Anchor Aura only go for other players unless
 "Target mobs" is on, and a singleplayer world has none, so turn it on and use a hostile mob as a
@@ -784,7 +825,7 @@ dummy. For Crystal Aura's hit flow use a zombie with its AI on and its movement 
 can't be knocked up. Auto Hit Crystal has **Target mobs** too, so a pearl that lands by a zombie runs
 the same hit and crystal there. Turning either on in singleplayer without it says so in a message, and
 the module list shows why either is idle ("no players: turn on Target mobs", "no crystals", "no
-glowstone in your hotbar", "no good spot"...).
+glowstone in your hotbar", "every good spot would hurt you too much"...).
 
 The three share the camera, hotbar and keys through one lock (`input/InputLock`): only one of them
 clicks at a time, the automatic ones wait for each other, and pressing Safe Anchor's key takes
@@ -875,8 +916,8 @@ module holding the key does not trigger it.
 
 **Manual override** (off) makes only manual mode work: normal activation and chained hit crystals (Auto
 Pearl, Auto Hit Crystal) are ignored. It turns on what Manual mode does by itself, so Manual mode does not need
-to be on too. Auto Pearl and Auto Hit Crystal then do not chain a hit crystal and say "manual override is on
-(only manual mode works)" in chat, and Auto Pearl does not plan its landing around one. When you are not holding
+to be on too. Auto Hit Crystal then does not chain a hit crystal and says "manual override is on (only manual mode
+works)" in chat. When you are not holding
 right-click it shows "manual: hold right-click with a sword". Checked by unit tests only, not tried in game yet.
 
 **Standing down for your own hit.** Switching to a sword, axe, spear, trident or mace yourself (by its
@@ -1110,66 +1151,68 @@ where your player faces, and the server sees every turn as usual: only your scre
 
 ### Auto Pearl
 
-Bind it to a key. One press runs the whole combo; pressing again cancels it.
+Bind it to a key. One press throws one pearl; pressing again cancels it. What it does with the pearl depends on
+**Kit**: Chase gets you to your opponent, Mace lands on them and smashes them. **Auto** (default) picks Mace while you
+hold a mace, or have one in your hotbar and no end crystals, and Chase otherwise.
 
-1. **Plan.** It picks the opponent you're looking at (then the closest) and flies every throw worth
-   considering through the world, tick for tick as the server does (gravity, drag, water, the throw
-   picking up your own movement, block colliders, and every entity a pearl can hit). A landing is where
-   the server really puts you: where the pearl was when its impact tick began, then dropped to the floor.
-   Each landing is rated on reach to where the opponent will be when you arrive, the low ground, cover
-   from their crystals, a crystal spot near them you can reach from there (that hurts them more than you,
-   a little more if it's beyond them so your hit knocks them into it), line of sight, flight time, and
-   your damage, against staying where you are. Only a landing better than staying by **Min gain**
-   is thrown; already in reach, only a clear win (twice Min gain) is, and already in reach with your weapon
-   charged it hits straight away without planning a pearl at all.
-   On the modern side, a crystal spot only counts if Crystal Aura would take it (its **Min damage** and
-   **Max self damage**) and its crosshair can reach it from the landing, not through a block and not through
-   the opponent's body. Landings closer than about two blocks to them are marked down: their body hides the
-   floor around them from your crosshair, so the hit crystal would have nowhere to go. On the 1.8 side there
-   are no crystals: the same plan is rated on reach, low ground, terrain cover and safety, and the landing
-   hit is a plain hit.
-2. **Refused landings.** No floor within six blocks (the void or a long fall), lava, fire, cobwebs, powder
-   snow, magma, cactus and berry bushes, inside blocks, unloaded chunks, a standing crystal that could kill
-   you there, a throw that would hit a crystal on the way (a pearl's hit sets it off), and anything you
-   wouldn't survive with the pearl's 5 damage (keeping **Min health after**). The finalists are flown
-   again with the throw's random spread pushed to its corners; a throw whose spread could put you
-   somewhere refused is marked down or dropped, so ledges are only taken when nothing else will do.
-3. **Throw.** While the search runs (a tick or a few) the camera already turns towards the best throw found
-   so far, or stays on the opponent when they're in reach, and your weapon stays in hand charging: the
-   pearl comes out by its number key only once the throw is decided. The camera is turned by synthetic
-   mouse movement, and right
-   before the use click the throw is flown once more from the exact view the camera ended up on and from
-   where you stand by then. If it got worse it falls back to the next finalist, or plans again. It won't
-   click with a chest, door, villager, mount or other entity that takes the use click under the crosshair;
-   a player or monster there passes the click on to the pearl, so it doesn't stop the throw.
-4. **Flight.** Your weapon goes in hand as the pearl leaves (it charges in flight) and the camera turns to
-   where the opponent will be from your landing. The landing is the moment the server removes your pearl
-   (or the teleport's jump, whichever shows first), so a short throw is caught even while you walk.
-5. **Hit and chain.** After the teleport it aims at them, waits for the charge (**Wait for charge**) and
-   attacks with the game's own click. In the same tick it tells Crystal Aura the hit is coming, and
-   Crystal Aura runs its After a hit hit crystal on them with its own settings (damage limits, obsidian,
-   speed), whatever its Activation is and even when it's off: it switches itself on for the hit window
-   and off again, and is never saved as on.
+**Finding the throw.** It picks the opponent you're looking at (then the closest) and flies every throw worth
+considering through the world, tick for tick as the server does: gravity, drag, water, the throw picking up your own
+movement, block colliders and every entity a pearl can hit. A landing is where the server really puts you, which is
+where the pearl was when its last tick began. Your opponent is not where they stand now: each throw is judged against
+the places they may be by then, from the keys they seem to hold and their habits so far (the same predictions Aim
+Assist uses for bows, Speed potions included). It starts with the flat throws straight at them, which are the fastest
+there are, and only searches on when something is in the way.
 
-**Low ground and cover.** Crystal damage depends on how much of you a blast can see, measured to your
-feet, so a crystal fight is won by exposure, not height. About one block under the opponent is the best
-spot: your crystals still go off at their feet, and theirs have to blast through the blocks you stand
-among. Level is neutral. Above them in the open is marked down (that's where a face-place finds you), and
-so is a deep pit (they place over you, and you can't hit them). Blast-proof blocks on the sides of your
-feet count (obsidian, bedrock, anchors, ender chests); four of them make a hole, the best cover of all.
-The finalists are also rated on the worst crystal the opponent could set off at you there, on any
-obsidian or bedrock within their reach, with real exposure. A spot where one of their crystals would kill
-you is marked down hard. **Goal** sets the balance. **Auto** weighs everything. **Engage** puts reach
-first. **Cover** puts safety first: a hole or the low ground beside them, close enough to fight from.
+**Chase.** It throws, and that's all: no hit and no crystal. The view, the slot and what comes next are yours, and the
+module turns itself off as the pearl leaves.
 
-Picking a hotbar slot of your own stops it where it is, and it doesn't start while Auto Totem, Block Clutch,
-Auto MLG or Anti Void is saving you. If there are no pearls, you're too low, you're riding, or no throw beats staying,
-it hits from where you are when they're in reach, and otherwise tells you why it stopped. Auto Totem (or any module the
-game gives the hands to) stops it.
+- **Fastest arrival.** A throw's cost is its flight time plus the time you'd still need to walk from the landing, so
+  a longer flight is only taken when it saves more than it costs.
+- **Walls.** The walk is measured around blocks, not through them. A landing right behind a wall from your opponent
+  counts as far away, so it goes over, around, or through the opening instead.
+- **Skip if in reach** (on) keeps the pearl when you can already hit them.
 
-**Known limits.** The opponent's position at your landing is their walk carried on for a few ticks at
-most; a player who turns around is met by the re-check before the throw but not after it. Feather Falling
-and Protection aren't counted against the pearl's 5 damage, so the health check is on the safe side.
+**Mace.** The pearl goes onto their hitbox, high up, so you appear next to their head with room to fall.
+
+1. **Clean throws only.** While a hit is unlikely, for example in the middle of a strafe, it holds the pearl for up to
+   12 ticks for a better moment.
+2. **In flight** your sword or axe is in hand and charging, and the camera turns to where they will be from the
+   landing. With **Swap on the hit** off, the mace is in hand instead.
+3. **The fall.** The pearl resets your fall, so you have to fall more than 1.5 blocks for a smash. It keeps the
+   crosshair on them and hits at **Min fall** (2.5 blocks). On flat ground there is less room than that, so it hits on
+   the last tick that still smashes, a tick sooner when that makes it a crit. It lets go of forward for the fall, since a
+   sprinting hit is never a crit.
+4. **Shields.** If they hold a shield up at you and you have an axe, the axe takes it down on the way.
+
+With no way to land on them (a wall or a roof in between) it still pearls you as close as it can, and leaves the smash
+out.
+
+**Refused landings.** The void or a long fall, lava, fire, cobwebs, powder snow, magma, cactus and berry bushes, inside
+blocks, unloaded chunks, a standing crystal that could kill you there (**Avoid crystals**), and anything you wouldn't
+survive with the pearl's 5 damage (**Min health after**). The random spread of a throw is counted in, so ledges are
+only taken when nothing else will do.
+
+**The throw.** The camera starts turning while the search still runs, and right before the click the throw is flown
+once more from the exact view you ended up on. It won't click with a chest, door, villager or boat under the crosshair.
+**Keep view** leaves your screen where you're looking while your player turns; others still see you turn, and some
+servers flag it. Picking a hotbar slot of your own stops it, and so do Auto Totem, Block Clutch, Auto MLG and Anti
+Void when they need to save you.
+
+**Measured** in singleplayer against a moving mob, mostly 16 to 21 blocks away, 8 to 15 throws each:
+
+| Test | Chase | Mace smashes |
+| --- | --- | --- |
+| Standing still | landed 9 of 9, 1.2 blocks away after 17 ticks | 7 to 9 of 10 |
+| Running away | 10 of 10, 2.5 blocks after 24 ticks | 7 of 11 (8 of 9 at 100 ms) |
+| Strafing at random | 11 of 11, 2.5 blocks after 22 ticks | 7 of 15 (1 of 15 at 100 ms) |
+| Behind a wall | 9 of 9, 4.7 blocks after 18 ticks | none, pearls close instead |
+| In a hole | 9 of 9, 2.2 blocks after 18 ticks | not tested |
+| 31 to 39 blocks away | 8 of 8, 1.4 blocks after 30 ticks | not tested |
+
+**Known limits.** A pearl flies for about 15 ticks and has to touch a hitbox just over a block wide, so someone who
+strafes at random or jumps around is often missed with the mace, more so with high ping. A miss flies on and lands
+several blocks behind them. Feather Falling and Protection aren't counted against the pearl's damage, so the health
+check is on the safe side. Not tried against real players yet.
 
 ### Pearl Catch
 
@@ -1256,7 +1299,8 @@ The early weapon is left alone while you use an item or hold the use key (anothe
 (mining, fighting), and while Trigger Bot has someone in its sights (its click would spend the charge); it
 goes back if the pearl lands with nobody in range.
 One hit per pearl it follows; a pearl already in the air when it is switched on, one Auto Pearl Catch owns, or one
-thrown while another module has the hands (Auto Pearl) is left alone. A pearl thrown while the previous hit's
+thrown while another module has the hands (an Auto Pearl mace drop) is left alone. A pearl Auto Pearl throws to chase
+someone is followed like one of yours. A pearl thrown while the previous hit's
 crystal is still running, or while the last pearl is still in flight, is followed once that hit is done: the
 next landed pearl takes the hands back from Crystal Aura's chained hit and hits, then chains its own crystal.
 It keeps listening after the hit, and Crystal Aura keeps the hands for the crystal when it can take the hit;
@@ -1825,7 +1869,7 @@ group). Both are recommended.
 | Module | What it adds |
 | --- | --- |
 | Safe Anchor, Anchor Aura | The step the sequence is on, colour-coded at the anchor (placing, charging with its four charges lit up, shielding, detonating), the shield block still to come, the blast radius with a ripple as it goes off, an arc to where it's aiming, and the opponent it's for with the damage the spot should do. |
-| Auto Pearl | A label over the landing with your reach to the opponent from there, your height over them, whether it's a hole or covered, and, on the modern side, whether a crystal spot is in reach. |
+| Auto Pearl | A label over the landing with its flight time and the distance to your opponent from there, and the fall for a smash. |
 | Pearl Catch | A line to the catch point and a label with how many ticks and how high it is. |
 | Anti Crystal | Brackets on each dangerous crystal spot (red when it could kill you, orange with a ring for a crystal already standing), a label on the worst one with its damage and what's being done about it, a soft glow on the obsidian about to go down, and the arc the raised shield covers. |
 | Crystal Aura | Brackets on the locked spot, the crystal with points circling it, the blast radius, the obsidian it's placing, and the opponent with the damage to them and to you ("kill" or "pop" when it would, and "in Nt" while a break waits out their hurt time). |
@@ -2492,6 +2536,16 @@ enchantments of the item it swaps to. Holding the key does nothing on its own.
   the module only swaps when the bar you built on the item in your hand is full. That is the bar the jab goes out with:
   the hotbar key and the attack are handled in the same input step, and the item's attack speed only changes on the
   next player tick. A mace or a sword has no minimum and swaps at any charge, but a half-charged hit is still a weak one.
+- **Fail chance** makes some swaps go wrong on purpose, from 0 to 100% in steps of 0.0001%. The slider is finer towards
+  the low end, and the field beside it takes an exact number. Pick the ways it may fail; with none picked, all five can
+  happen, each as often as the others:
+  - **No swap** hits with the item you're holding.
+  - **Late swap** swaps a tick after the hit, so the hit is your own item's.
+  - **Early swap** swaps a tick before the hit, so the hit loses your weapon's damage and charge.
+  - **Wrong slot** swaps to a slot next to the right one.
+  - **Slow swap back** hits right, then stays on the swapped item 4 to 10 ticks longer.
+
+  The module list counts the failed ones apart. Each way was tried in game at 100% and did what it says.
 - **Swapping back.** The game sends the slot change before the attack, so by the time your slot goes back the hit has
   already been worked out.
 - **With the other modules.** It takes the hands for the tick of the swap and the swap back, waits while another
@@ -3394,7 +3448,7 @@ it under where you're flying, before you're below it.
 - **With Auto MLG.** Auto MLG waits while Block Clutch is catching you. When the run can't be done (too far out,
   no time, no blocks), Block Clutch lets go and Auto MLG plans the fall with your water, wind charges or pearls. Over
   the void the hands are taken from anything but Auto Totem, Auto MLG and a pearl catch that is already throwing.
-- **With the other modules.** Auto Pot's low-health takeover, Crystal Guard's lethal takeover and Anti D-Tap's
+- **With the other modules.** Auto Pot's low-health takeover, Anti Crystal's lethal takeover and Anti D-Tap's
   lethal takeover leave an active catch alone, so none of them can stop it halfway through the fall. Auto Totem can
   still take the hands for a totem swap: Block Clutch waits a few ticks for the swap and goes on with the fall if it is
   still on. W Tap, Velocity, Wind Jump and Auto Mace leave the movement and jump keys to the catch and to the keys-up
@@ -3844,7 +3898,7 @@ Not tried yet: a real 1.8-combat plugin, anarchy.place, or human opponents.
 
 **What else is on this side.** Aim Assist, Silent Aura, Auto P-Crit, Auto Pot, Auto Pearl
 and Anti Fireball. A 1.8 server's crit has no sprint rule, so a sprinting fall counts as a crit; Auto Pot keeps buffing
-while a player hits you; Auto Pearl hits as it lands, with no crystal chain. Modules that need something a 1.8 server
+while a player hits you; Auto Pearl only chases, as there is no mace. Modules that need something a 1.8 server
 doesn't have, such as Crystal Aura or Auto Mace, are left out, and so are the modern versions of the ones above. What was
 on comes back when you switch sides, and trying to turn on a module of the other side says why it can't. Movement,
 render, player, world and basefinding modules are the same on both sides. The side changes what the modules expect from

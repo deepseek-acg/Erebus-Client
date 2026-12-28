@@ -886,6 +886,17 @@ def icon_shield_nuke(p):
         stroke(p, C + dx, 720, C + dx * 0.8, 600, 70)
 
 
+def icon_gear(p):
+    # a thin-walled cog: eight teeth around a large hole
+    pts = []
+    for i in range(8):
+        a = math.pi / 4 * i
+        for off, rad in ((-0.27, 258), (-0.17, 352), (0.17, 352), (0.27, 258)):
+            pts.append((C + rad * math.cos(a + off), 350 + rad * math.sin(a + off)))
+    polygon(p, pts)
+    ellipse(p, C, 350, 172, 172, clockwise=False)
+
+
 ICONS = [
     (0xE000, "search", icon_search),
     (0xE001, "close", icon_close),
@@ -987,6 +998,7 @@ ICONS = [
     (0xE061, "lava", icon_lava),
     (0xE062, "fire_out", icon_fire_out),
     (0xE063, "shield_nuke", icon_shield_nuke),
+    (0xE064, "gear", icon_gear),
 ]
 
 

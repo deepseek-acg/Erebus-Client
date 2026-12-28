@@ -2,6 +2,7 @@ package dev.erebus.client.module.combat;
 
 import dev.erebus.client.LegacyMode;
 import dev.erebus.client.input.Crosshair;
+import dev.erebus.client.input.HeldView;
 import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
 import dev.erebus.client.input.Jitter;
@@ -10,7 +11,10 @@ import dev.erebus.client.input.PlayerActs;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
 import dev.erebus.client.module.WorldRender;
+import dev.erebus.client.module.combat.bow.BowAim;
 import dev.erebus.client.module.combat.pearl.PearlPlanner;
+import dev.erebus.client.module.combat.pearl.PearlRules;
+import dev.erebus.client.module.combat.pearl.PearlRules.Kit;
 import dev.erebus.client.module.movement.AntiVoid;
 import dev.erebus.client.module.movement.AutoClutch;
 import dev.erebus.client.module.movement.BlockClutch;
@@ -32,65 +36,81 @@ import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Predicate;
+
 /**
- * One press: pearl to the best spot near the opponent and hit them as you arrive. On the modern side the hit can be
- * handed to Crystal Aura for the hit crystal; on the legacy (1.8) side it is a plain hit, with no crystal chain.
+ * One press: an ender pearl to your opponent. What it is for goes by the kit you play ({@link Kit}): with crystals it
+ * only gets you to them, as soon as a pearl can, and everything after the throw is yours; with a mace it lands you on
+ * them and smashes them on the way down.
  *
  * <ol>
- * <li><b>Plan.</b> {@link PearlPlanner} flies every throw worth considering through the world and rates where each
- * puts you (reach, the low ground, terrain cover, line of sight, safety, flight time, the throw's spread, and a
- * crystal spot on the modern side) against
- * staying where you are. If you're already in reach and nothing beats it, there's no pearl: straight to the hit.</li>
- * <li><b>Aim and throw.</b> Pearl slot by its number key, the camera turned by synthetic mouse movement, and right
- * before the use click the throw is flown again from the exact view the camera landed on and from where you stand by
- * then. If it no longer lands well it falls back to the next best throw, or plans again.</li>
- * <li><b>Fly.</b> Your weapon goes in hand as the pearl leaves (so it charges in flight) and the camera turns to
- * where the opponent will be from where you'll land.</li>
- * <li><b>Hit and chain.</b> Once the teleport lands: aim at them, wait for the charge (already full on the 1.8 side),
- * and attack with the game's own click. On the modern side Crystal Aura is told the hit is coming in the same tick and runs its "After a hit" hit
- * crystal on them with its own settings (even if it's off, or set to another activation); the legacy side stops here.</li>
+ * <li><b>Plan.</b> {@link PearlPlanner} flies the throws worth considering through the world, against where the
+ * opponent may be by the time each lands, walls and all.</li>
+ * <li><b>Aim and throw.</b> Pearl slot by its number key, the camera turned by synthetic mouse movement. The throw is
+ * lined up again every tick from where you and they are by then, and goes out the moment the view the camera is on is
+ * about as good as the best one.</li>
+ * <li><b>Chase</b> ends there: your slot comes back and the hands are yours.</li>
+ * <li><b>Mace.</b> Your sword or axe charges on the way. A pearl resets your fall, so once you are on them the smash
+ * waits: for the fall in Min fall, or the last tick before the ground or out of reach when that is all there is. A
+ * raised shield gets the axe first.</li>
  * </ol>
  *
  * <p>Simulated input only. Press the key again to cancel. Another module taking the controls (Auto Totem) stops it.
  */
 public final class AutoPearl extends Module {
-    private enum Stage { PLAN, AIM, FLY, ENGAGE }
+    private enum Stage { PLAN, AIM, FLY, DROP, BACK }
 
     /** Most time a planning tick may spend on the search before it continues next tick. */
     private static final long PLAN_BUDGET = 12_000_000L;
     /** The whole sequence gives up after this many ticks. */
     private static final int TIMEOUT = 200;
-    /** A re-check this much worse than the plan means the landing has changed. */
-    private static final double DEGRADED = 15;
-    private static final float CHARGED = 0.9f;
+    /** How much worse than the best throw the one on the camera may be to go out now, in ticks... */
+    private static final double CLOSE_ENOUGH = 1;
+    /** ...and what each tick of lining up adds to that: a tick spent turning is a tick later too. */
+    private static final double PATIENCE = 0.25;
+    /** Ticks the camera gets to line a throw up. */
+    private static final int LINE_UP = 40;
+    /** A mace drop less likely than this to end in a smash waits for a better moment, for so many ticks. */
+    private static final double LIKELY = 0.5;
+    private static final int WAIT_FOR_IT = 12;
+    /** Watched this far past Target range, so someone walking in is known by the time they are in it. */
+    private static final double WATCH_MARGIN = 8;
+
+    private static AutoPearl instance;
+    /** This module's smash is queued this tick, for Hit Select's mixin (see {@link #takeAttackBypass}). */
+    private static boolean attackQueued;
 
     // pearl
-    private final ModeSetting goal;
+    private final ModeSetting kit;
     private final NumberSetting range;
     private final BoolSetting skipInReach;
-    private final NumberSetting minGain;
     private final NumberSetting maxFlight;
     private final NumberSetting minHealth;
     private final BoolSetting avoidCrystals;
     private final BoolSetting targetMobs;
-    // hit crystal
-    private final BoolSetting chain;
-    private final ModeSetting weapon;
-    private final BoolSetting waitCharge;
-    private final NumberSetting reachWait;
+    // smash
+    private final NumberSetting minFall;
+    private final BoolSetting swapOnHit;
     // camera
     private final RangeSetting turnSpeed;
     private final NumberSetting settleTicks;
+    private final BoolSetting keepView;
     private final BoolSetting swapBack;
     // render
     private final BoolSetting showPath;
     private final ColorSetting pathColor;
 
+    /** What has been watching the players around, so where one is heading is known when the key is pressed. */
+    private final BowAim eyes = new BowAim(0.7);
+    private int watched;
+
     private Stage stage;
     private LivingEntity target;
+    private Kit playing = Kit.CHASE;
     private PearlPlanner planner;
     private PearlPlanner.Plan plan;
-    private int finalist;
     private int ticks;
     private int stageTick;
     private int settled;
@@ -107,14 +127,20 @@ public final class AutoPearl extends Module {
     private boolean throwConfirmed;
     private int pearlsBefore;
     private Vec3 lastPos;
-    private int landedTick = -1;
     /** Our pearl's entity id once seen (−1 before), and the tick it was gone from the world (−1 while it flies). */
     private int pearlId = -1;
     private int pearlGoneTick = -1;
-    private boolean hitSent;
     /** What the player does by hand meanwhile: their own slot pick ends the sequence. */
     private final PlayerActs.Watch hands = new PlayerActs.Watch();
     private int blockedTicks;
+    /** The fall since the pearl put you there, as the server counts it. */
+    private double fall;
+    private final ServerFall fallTrack = new ServerFall();
+    private int groundTicks;
+    private boolean axed;
+    private boolean forwardDropped;
+    /** Ticks until the slot goes back after the smash. */
+    private int wait;
 
     @Override
     public String[] formerNames() {
@@ -122,53 +148,104 @@ public final class AutoPearl extends Module {
     }
 
     public AutoPearl() {
-        super("Auto Pearl", "Pearls to the best spot near your opponent and hits them as you land. Won't throw if the "
-                + "landing isn't safe or if you're better off staying where you are.", Category.COMBAT);
+        super("Auto Pearl", "Pearls to your opponent the fastest way there is, around walls. With a mace, it lands on "
+                + "them and smashes them on the way down.", Category.COMBAT);
+        instance = this;
         group("Pearl");
-        goal = add(new ModeSetting("Goal", "Engage: land close enough to hit right away. Cover: land behind terrain, "
-                + "but close enough to keep fighting. Auto: finds a balance between the two.",
-                "Auto", "Auto", "Engage", "Cover"));
-        range = add(new NumberSetting("Target range", "How far away an opponent can be, in blocks.", 16, 4, 32, 0.5).unit(" blocks"));
-        skipInReach = add(new BoolSetting("Skip if in reach", "If your opponent is already in reach, only throw for a "
-                + "much better spot. Otherwise just hit them.", true));
-        minGain = add(new NumberSetting("Min gain", "How much better the new spot has to be than staying where you "
-                + "are. Higher values throw less often.", 10, 0, 40, 1));
+        kit = add(new ModeSetting("Kit", "Chase: gets you next to your opponent and leaves the rest to you. Mace: "
+                + "lands on your opponent, then smashes them once you've fallen far enough. Auto: Mace while you hold "
+                + "a mace, or have one in your hotbar without crystals. Otherwise Chase.",
+                "Auto", "Auto", "Chase", "Mace"));
+        range = add(new NumberSetting("Target range", "How far away an opponent can be, in blocks.", 48, 4, 64, 0.5)
+                .unit(" blocks").formerDefault(7, 16));
+        skipInReach = add(new BoolSetting("Skip if in reach", "Don't throw at an opponent you can already hit. A mace "
+                + "drop is thrown from any distance.", true).visibleWhen(() -> !kit.is("Mace")));
         maxFlight = add(new NumberSetting("Max flight", "The longest pearl flight to go for, in ticks. Longer flights "
-                + "give your opponent more time to move.",
-                40, 10, 80, 1).unit(" ticks"));
+                + "give your opponent more time to move.", 60, 10, 80, 1).unit(" ticks").formerDefault(7, 40));
         minHealth = add(new NumberSetting("Min health after", "How much health you need to have left after the pearl "
                 + "and any fall damage, in half hearts.", 6, 0, 20, 0.5));
-        avoidCrystals = add(new BoolSetting("Avoid crystals", "Reject landings where an existing crystal could kill you. Hidden on the 1.8 side.", true).visibleWhen(() -> !LegacyMode.active()));
+        avoidCrystals = add(new BoolSetting("Avoid crystals", "Reject landings where an existing crystal could kill "
+                + "you. Hidden on the 1.8 side.", true).visibleWhen(() -> !LegacyMode.active()));
         targetMobs = add(new BoolSetting("Target mobs", "Also target hostile mobs.", false));
 
-        group("Hit");
-        chain = add(new BoolSetting("Chain hit crystal", "Follow up your hit with a hit crystal, using your Crystal "
-                + "Aura settings. Works even if Crystal Aura is off. Modern side only.",
-                true).visibleWhen(() -> !LegacyMode.active()));
-        weapon = add(new ModeSetting("Weapon", "The weapon to hit with. It's taken out as you throw, so it charges "
-                + "during the flight. Keep: don't switch.", "Sword", "Sword", "Axe", "Any", "Keep"));
-        waitCharge = add(new BoolSetting("Wait for charge", "Wait until your weapon is charged, so you deal full "
-                + "damage and can crit. Modern side only.", true).visibleWhen(() -> !LegacyMode.active()));
-        reachWait = add(new NumberSetting("Reach wait", "Ticks to wait for the opponent to come into reach after landing.",
-                20, 5, 60, 1).unit(" ticks"));
+        group("Smash");
+        minFall = add(new NumberSetting("Min fall", "How far to fall before the smash. If you can't fall that far "
+                + "before you land, it smashes at the last moment instead.", 2.5, 1.6, 6, 0.1).unit(" blocks")
+                .visibleWhen(this::maceSide));
+        swapOnHit = add(new BoolSetting("Swap on the hit", "Hold your sword or axe on the way and switch to the mace "
+                + "right as you hit, so the smash gets its charge and can crit. Off: the mace comes out as you "
+                + "throw.", true)
+                .visibleWhen(this::maceSide));
 
         group("Camera");
         turnSpeed = add(new RangeSetting("Turn speed", "How fast the camera turns, in degrees per second. It starts "
                 + "fast and slows down as it lines up.", 400, 2000, 50, 3000, 10).unit("°/s").logScale());
-        settleTicks = add(new NumberSetting("Settle time", "Ticks the camera must hold steady on the throw before the pearl is released.",
-                1, 0, 5, 1));
-        swapBack = add(new BoolSetting("Swap back", "Return to your previous slot if the throw is cancelled.", true));
+        settleTicks = add(new NumberSetting("Settle time", "Ticks the camera must be on the throw before the pearl is "
+                + "released.", 0, 0, 5, 1).formerDefault(7, 1));
+        keepView = add(new BoolSetting("Keep view", "Keep your screen where you're looking while your player turns. "
+                + "Others still see you turn, and some servers flag it.", false));
+        swapBack = add(new BoolSetting("Swap back", "Return to your previous slot after the throw, or after the smash.",
+                true));
 
         group("Render");
         showPath = add(new BoolSetting("Show path", "Draw the planned pearl path and landing spot.", true));
         pathColor = add(new ColorSetting("Path color", 0xFF7DD3FC).visibleWhen(showPath::get));
-        addVisuals("Labels the landing with its reach, height, cover, and on modern servers its crystal spot.");
-        advanced("Min gain", "Max flight", "Min health after", "Reach wait", "Settle time");
+        addVisuals("Labels the landing with its flight time and distance, and the fall for a smash.");
+        advanced("Max flight", "Min health after", "Settle time");
+    }
+
+    private boolean maceSide() {
+        return !kit.is("Chase") && !LegacyMode.active();
     }
 
     @Override
     protected boolean announcesToggle() {
         return false;
+    }
+
+    /**
+     * Once per client tick, on or off: a throw is led by how someone has been moving, and by the time the key is
+     * pressed it is too late to start watching. Only with a key set, as nothing else presses it mid-fight.
+     */
+    public static void watch() {
+        AutoPearl m = instance;
+        if (m == null) return;
+        if (mc.player == null || mc.level == null) {
+            m.eyes.clear();
+            return;
+        }
+        if (!m.isEnabled() && m.keybind.get() < 0) return;
+        double r = m.range.get() + WATCH_MARGIN;
+        List<LivingEntity> near = new ArrayList<>();
+        for (Player p : mc.level.players()) if (p != mc.player && PearlPlanner.plannable(p)) near.add(p);
+        if (m.targetMobs.get()) {
+            for (LivingEntity e : mc.level.getEntitiesOfClass(LivingEntity.class, mc.player.getBoundingBox().inflate(r),
+                    e -> e instanceof net.minecraft.world.entity.monster.Enemy && PearlPlanner.plannable(e))) {
+                near.add(e);
+            }
+        }
+        near = BowAim.nearest(near, e -> mc.player.distanceToSqr(e), r);
+        if (m.target != null && PearlPlanner.plannable(m.target) && !near.contains(m.target)) near.add(m.target);
+        m.eyes.tick(near, m.watched++);
+    }
+
+    /** Whether a chase is throwing right now: its pearl is the player's own, for Auto Hit Crystal to follow. */
+    static boolean chasing() {
+        AutoPearl m = instance;
+        return m != null && m.isEnabled() && m.stage == Stage.FLY && m.playing == Kit.CHASE;
+    }
+
+    /** Whether a smash of this module's is on its way: Auto Shield keeps the shield down for it. */
+    static boolean smashComing() {
+        AutoPearl m = instance;
+        return m != null && m.isEnabled() && m.playing == Kit.MACE && (m.stage == Stage.FLY || m.stage == Stage.DROP);
+    }
+
+    /** Takes the flag that this tick's attack click is this module's smash (see {@link AutoMace#takeAttackBypass}). */
+    public static boolean takeAttackBypass() {
+        boolean queued = attackQueued;
+        attackQueued = false;
+        return queued;
     }
 
     // =====================================================================================================
@@ -180,7 +257,6 @@ public final class AutoPearl extends Module {
         stage = null;
         planner = null;
         plan = null;
-        finalist = 0;
         ticks = 0;
         settled = 0;
         replans = 0;
@@ -189,11 +265,11 @@ public final class AutoPearl extends Module {
         throwConfirmed = false;
         ourSlot = -1;
         olderPearls = java.util.Set.of();
-        landedTick = -1;
         pearlId = -1;
         pearlGoneTick = -1;
-        hitSent = false;
         blockedTicks = 0;
+        groundTicks = 0;
+        axed = false;
         offhandPearl = false;
         info = null;
         hands.reset();
@@ -217,46 +293,53 @@ public final class AutoPearl extends Module {
             fail(holder() + " is saving you, try again");
             return;
         }
-        // the player pressed the key: the hands are ours, whoever else had them
-        InputLock.take(this);
-        boolean inReach = reachTo(target) <= mc.player.entityInteractionRange() - 0.1 && Targets.visible(target);
+        playing = playing();
+        if (playing == Kit.MACE && maceSlot() < 0) {
+            fail("no mace in your hotbar");
+            return;
+        }
         if (mc.player.isPassenger()) {
-            if (inReach) engage();
-            else fail("can't pearl while riding");
+            fail("can't pearl while riding");
             return;
         }
         if (mc.player.getHealth() + mc.player.getAbsorptionAmount() - 5 < minHealth.get()) {
-            if (inReach) engage();
-            else fail("too low on health for the pearl's 5 damage");
+            fail("too low on health for the pearl's 5 damage");
             return;
         }
         if (!hasPearl()) {
-            if (inReach) engage();
-            else fail("no ender pearls in your hotbar or offhand");
+            fail("no ender pearls in your hotbar or offhand");
             return;
         }
-        // already in reach with the weapon charged: the hit can go out now, and a pearl would only cost it (the pearl
-        // slot resets the charge, and the throw takes the best part of a second)
-        if (inReach && skipInReach.get() && weaponOk(mc.player.getMainHandItem())
-                && (!waitCharge.get() || LegacyMode.charge(mc.player) > CHARGED)) {
-            engage();
+        if (playing == Kit.CHASE && skipInReach.get() && inReachNow()) {
+            fail(target.getName().getString() + " is already in reach");
             return;
         }
-        // the pearl stays in the hotbar while the search runs: the weapon in hand keeps charging, and if the plan is
-        // to stay, nothing was swapped for nothing
-        planner = new PearlPlanner(target, options());
+        // the player pressed the key: the hands are ours, whoever else had them
+        InputLock.take(this);
+        planner = new PearlPlanner(target, options(playing), eyes);
         setStage(Stage.PLAN);
+    }
+
+    /** What the pearl is for: the setting, or with Auto what you carry. There are no maces on the 1.8 side. */
+    private Kit playing() {
+        if (LegacyMode.active() || kit.is("Chase")) return Kit.CHASE;
+        if (kit.is("Mace")) return Kit.MACE;
+        return PearlRules.kit(mc.player.getMainHandItem().is(Items.MACE), maceSlot() >= 0, hasItem(Items.END_CRYSTAL));
     }
 
     @Override
     protected void onDisable() {
         // only stop a turn this module started: with no stage it never aimed, and the camera may be another module's
         boolean ours = stage != null && !InputLock.heldByOther(this);
-        // a throw that never went out leaves the pearl in hand: put the player's slot back, unless they picked one
-        boolean neverThrew = stage == Stage.PLAN || stage == Stage.AIM || (stage == Stage.FLY && !throwConfirmed);
         if (ours && MouseSim.active() && !MouseSim.returning()) MouseSim.stop();
-        if (ours && neverThrew && mc.player != null && swapBack.get() && ourSlot >= 0
-                && InputSim.selectedSlot() == ourSlot && originalSlot >= 0 && InputSim.selectedSlot() != originalSlot) {
+        HeldView.release(this); // your player turns back onto your view
+        if (forwardDropped) {
+            forwardDropped = false;
+            if (!BlockClutch.holdsMovementKeys()) InputSim.handBack(mc.options.keyUp);
+        }
+        // the player's slot goes back however it ended, unless they picked one
+        if (ours && mc.player != null && swapBack.get() && ourSlot >= 0 && InputSim.selectedSlot() == ourSlot
+                && originalSlot >= 0 && ourSlot != originalSlot) {
             InputSim.returnSlot(originalSlot);
         }
         ourSlot = -1;
@@ -280,19 +363,12 @@ public final class AutoPearl extends Module {
         settled = 0;
     }
 
-    private PearlPlanner.Options options() {
-        PearlPlanner.Goal g = switch (goal.get()) {
-            case "Engage" -> PearlPlanner.Goal.ENGAGE;
-            case "Cover" -> PearlPlanner.Goal.COVER;
-            default -> PearlPlanner.Goal.AUTO;
-        };
-        // no crystals in 1.8; Manual override refuses chained hit crystals, so do not plan landings around one
-        boolean chainable = chain.get() && !LegacyMode.active() && hasItem(Items.END_CRYSTAL) && CrystalAura.chainingAllowed();
-        float[] limits = chainable ? CrystalAura.chainLimits(target) : null; // the chained hit crystal is held to the aura's own limits
-        float minCrystal = limits != null ? limits[0] : 4, maxSelf = limits != null ? limits[1] : 20;
+    private PearlPlanner.Options options(Kit kit) {
+        int mace = maceSlot();
+        int density = mace < 0 ? 0 : AutoMace.density(mc.player.getInventory().getItem(mace));
         boolean avoid = avoidCrystals.get() && !LegacyMode.active(); // no crystals in 1.8
-        return new PearlPlanner.Options(g, maxFlight.intValue(), minHealth.floatValue(), avoid,
-                chainable, hotbarSlot(Items.OBSIDIAN) >= 0, minCrystal, maxSelf);
+        return new PearlPlanner.Options(kit, maxFlight.intValue(), minHealth.floatValue(), avoid, minFall.get(),
+                density);
     }
 
     // =====================================================================================================
@@ -301,6 +377,7 @@ public final class AutoPearl extends Module {
 
     @Override
     public void onPreTick() {
+        attackQueued = false; // a click from last tick that the game never stepped is not this tick's
         if (stage == null) return;
         if (mc.player == null || mc.level == null) {
             setEnabled(false, false);
@@ -334,22 +411,16 @@ public final class AutoPearl extends Module {
             fail("a menu opened");
             return;
         }
+        if (keepView.get()) HeldView.hold(this, profile());
         switch (stage) {
             case PLAN -> plan();
             case AIM -> aim();
             case FLY -> fly(before, pos);
-            case ENGAGE -> engageTick();
+            case DROP -> drop();
+            case BACK -> {
+                if (--wait <= 0) setEnabled(false, false); // which gives the slot back
+            }
         }
-    }
-
-    /** The hit went out this tick: the hands go back, so Crystal Aura can take them on its next tick. */
-    @Override
-    public void onTick() {
-        if (!hitSent) return;
-        hitSent = false;
-        if (MouseSim.active() && !MouseSim.returning() && !InputLock.heldByOther(this)) MouseSim.stop();
-        InputLock.release(this);
-        setEnabled(false, false);
     }
 
     // ---- plan ----------------------------------------------------------------------------------------
@@ -363,37 +434,24 @@ public final class AutoPearl extends Module {
             fail("no ender pearls in your hotbar or offhand");
             return;
         }
-        boolean reachable = inReachNow();
-        if (!planner.step(PLAN_BUDGET)) {
-            info = "planning";
-            // the search takes a few ticks: the camera spends them on what's likely next, the opponent when they're in
-            // reach (staying is likely), otherwise the best throw so far (the final one is usually close to it)
-            PearlPlanner.Plan so = planner.provisional();
-            if (reachable) MouseSim.aim(viewYaw(target), viewPitch(target), profile(), false);
-            else if (so != null) MouseSim.aim(so.yaw(), so.pitch(), profile(), false);
-            return;
-        }
+        boolean finished = planner.step(PLAN_BUDGET);
         PearlPlanner.Plan best = planner.best();
-        boolean inReach = reachable;
-        if (best == null) {
-            if (inReach) engage();
-            else fail("no pearl: " + planner.failure());
+        // the camera and the pearl don't wait for the search: the final throw is usually close to the best so far
+        if (best != null) MouseSim.aim(best.yaw(), best.pitch(), profile(), false);
+        if (best != null && planner.worthIt(best) && !pearlInHand()) selectPearl();
+        if (!finished) {
+            info = "planning";
             return;
         }
-        double gain = best.landing().score() - planner.stay().score();
-        if (gain < minGain.get()) {
-            if (inReach) engage();
-            else fail("no throw beats where you stand");
-            return;
-        }
-        if (inReach && skipInReach.get() && gain < minGain.get() * 2) {
-            engage(); // in reach already: a pearl only costs time (and 5 damage) unless it's a clear win
+        if (best == null || !planner.worthIt(best)) {
+            fail(best == null ? "no pearl reaches " + target.getName().getString() + " safely from here"
+                    : "no pearl gets you closer than you are");
             return;
         }
         plan = best;
-        finalist = 0;
         info = null;
         setStage(Stage.AIM);
+        aim(); // the pearl comes out in this same tick
     }
 
     // ---- aim and throw -------------------------------------------------------------------------------
@@ -404,57 +462,54 @@ public final class AutoPearl extends Module {
             return;
         }
         if (!pearlInHand()) {
-            // the pearl comes out only now the throw is decided; the camera starts its turn in the same tick
             MouseSim.aim(plan.yaw(), plan.pitch(), profile(), true);
             if (!selectPearl()) fail("no ender pearls in your hotbar or offhand");
             return; // the pick is handled by the game later this tick
         }
         ItemStack pearl = offhandPearl ? mc.player.getOffhandItem() : mc.player.getMainHandItem();
-        if (mc.player.getCooldowns().isOnCooldown(pearl)) {
-            if (mc.player.getCooldowns().getCooldownPercent(pearl, 0f) > 0.5f) {
-                fail("ender pearl on cooldown");
-                return;
-            }
-            info = "pearl cooldown";
+        boolean cooling = mc.player.getCooldowns().isOnCooldown(pearl);
+        if (cooling && mc.player.getCooldowns().getCooldownPercent(pearl, 0f) > 0.5f) {
+            fail("ender pearl on cooldown");
+            return;
         }
+        PearlPlanner.Plan now = planner.follow(plan);
+        if (now == null || !planner.worthIt(now)) {
+            again("it no longer lands");
+            return;
+        }
+        plan = now;
         MouseSim.aim(plan.yaw(), plan.pitch(), profile(), true);
-        if (!MouseSim.settled()) {
+        // the throw as the server will fly it: the exact view the camera is on, from where you stand now
+        PearlPlanner.Plan here = planner.from(mc.player.getYRot(), mc.player.getXRot());
+        double spare = CLOSE_ENOUGH + PATIENCE * (ticks - stageTick);
+        if (here == null || here.landing().cost() > plan.landing().cost() + spare) {
             settled = 0;
-            if (ticks - stageTick > 40) fallback("the camera couldn't line up the throw");
+            if (ticks - stageTick > LINE_UP) again("the camera couldn't line up the throw");
+            return;
+        }
+        double chance = here.landing().chance();
+        // with none at all there is something in the way, and the nearest landing is what is left
+        if (playing == Kit.MACE && chance > 0 && chance < LIKELY && ticks - stageTick < WAIT_FOR_IT) {
+            settled = 0;
+            info = "waiting for a clean throw"; // a strafe is easiest to read right after it turned
             return;
         }
         // Settle time with the sub-tick jitter, rolled once per still streak (the tick it began keys it)
         if (++settled <= settleRoll.ticks(settleTicks.intValue(), ticks - settled)) return;
-        if (mc.player.getCooldowns().isOnCooldown(pearl)) return;
+        if (cooling) {
+            info = "pearl cooldown";
+            return;
+        }
         if (mc.player.isUsingItem()) {
             info = "using an item";
             return;
         }
-        // the use click goes to whatever the crosshair is on first: a chest, a door or an entity would take it
-        HitResult look = Crosshair.current();
-        // a player or a monster under the crosshair passes the click on to the pearl; anything else (a villager, a
-        // horse, an item frame, a boat) may take it for itself
-        boolean blocked = (look instanceof EntityHitResult eh && !(eh.getEntity() instanceof Player)
-                && !(eh.getEntity() instanceof net.minecraft.world.entity.monster.Enemy))
-                || (look instanceof BlockHitResult b && b.getType() == HitResult.Type.BLOCK
-                && AnchorSequence.isClickable(mc.level.getBlockState(b.getBlockPos())));
-        if (blocked) {
+        if (clickTaken()) {
             info = "something clickable in the way";
             if (++blockedTicks > 4) {
                 blockedTicks = 0;
-                fallback("something clickable is in the way");
+                again("something clickable is in the way");
             }
-            return;
-        }
-        // only now fly the throw again: with something in the way, re-checking it every tick was wasted work
-        // the throw as the server will fly it: the exact view the camera is on, from where you stand now
-        float yaw = mc.player.getYRot(), pitch = mc.player.getXRot();
-        PearlPlanner.Plan now = planner.recheck(yaw, pitch);
-        double stay = planner.stay().score();
-        boolean good = now != null && now.landing().ok() && now.landing().score() >= plan.landing().score() - DEGRADED
-                && now.landing().score() >= stay + minGain.get() * 0.5;
-        if (!good) {
-            fallback(now == null ? "it no longer lands" : now.landing().ok() ? "the landing got worse" : now.landing().why());
             return;
         }
         pearlsBefore = countPearls();
@@ -463,33 +518,35 @@ public final class AutoPearl extends Module {
             fail("the use key has no bind");
             return;
         }
-        plan = now;
+        plan = here;
         throwTick = ticks;
         throwConfirmed = false;
         info = null;
         setStage(Stage.FLY);
     }
 
-    /** The plan stopped working: the next finalist, a fresh plan, or (in reach) just the hit. */
-    private void fallback(String why) {
-        var list = planner.finalists();
-        while (++finalist < list.size()) {
-            PearlPlanner.Plan p = planner.recheck(list.get(finalist).yaw(), list.get(finalist).pitch());
-            if (p != null && p.landing().ok() && p.landing().score() >= planner.stay().score() + minGain.get() * 0.5) {
-                plan = list.get(finalist);
-                setStage(Stage.AIM); // a fresh turn, with its own time to line up
-                return;
-            }
+    /**
+     * Whether what is under the crosshair would take the use click for itself: a chest, a door, a villager, a boat. A
+     * player or a monster passes it on to the pearl.
+     */
+    private static boolean clickTaken() {
+        HitResult look = Crosshair.current();
+        if (look instanceof EntityHitResult e) {
+            return !(e.getEntity() instanceof Player)
+                    && !(e.getEntity() instanceof net.minecraft.world.entity.monster.Enemy);
         }
-        if (replans++ < 2) {
-            planner = new PearlPlanner(target, options());
-            finalist = 0; // the new plan's first finalist, not the old list's second entry
-            throwTries = 0;
-            setStage(Stage.PLAN);
+        return look instanceof BlockHitResult b && b.getType() == HitResult.Type.BLOCK
+                && AnchorSequence.isClickable(mc.level.getBlockState(b.getBlockPos()));
+    }
+
+    /** The throw stopped working: search again from here, a few times. */
+    private void again(String why) {
+        if (replans++ >= 3) {
+            fail("no pearl: " + why);
             return;
         }
-        if (inReachNow()) engage();
-        else fail("no pearl: " + why);
+        planner = new PearlPlanner(target, options(playing), eyes);
+        setStage(Stage.PLAN);
     }
 
     // ---- flight --------------------------------------------------------------------------------------
@@ -497,24 +554,23 @@ public final class AutoPearl extends Module {
     private void fly(Vec3 before, Vec3 pos) {
         if (!throwConfirmed) {
             ItemStack pearl = offhandPearl ? mc.player.getOffhandItem() : mc.player.getMainHandItem();
-            boolean gone = countPearls() < pearlsBefore || (pearl.is(Items.ENDER_PEARL) && mc.player.getCooldowns().isOnCooldown(pearl))
-                    || ownPearl() != null;
+            boolean gone = countPearls() < pearlsBefore || ownPearl() != null
+                    || (pearl.is(Items.ENDER_PEARL) && mc.player.getCooldowns().isOnCooldown(pearl));
             // the count and the cooldown are the client's own prediction, there the tick after the click; in creative
             // neither changes, and only the pearl itself (a round trip later) shows the throw went out
-            int wait = mc.player.hasInfiniteMaterials() ? 20 : 3;
-            if (gone) {
-                throwConfirmed = true;
-                selectWeapon(); // charges while the pearl flies
-            } else if (ticks - throwTick >= wait) {
-                if (throwTries++ < 1) {
-                    setStage(Stage.AIM); // the click didn't take: once more
-                    return;
-                }
-                fail("the throw didn't go out");
-                return;
-            } else {
+            int patience = mc.player.hasInfiniteMaterials() ? 20 : 3;
+            if (!gone) {
+                if (ticks - throwTick < patience) return;
+                if (throwTries++ < 1) setStage(Stage.AIM); // the click didn't take: once more
+                else fail("the throw didn't go out");
                 return;
             }
+            throwConfirmed = true;
+            if (playing == Kit.CHASE || plan.landing().chance() <= 0) {
+                setEnabled(false, false); // it is on its way, with no smash to wait for: the rest is the player's
+                return;
+            }
+            selectForFlight(); // charges while the pearl flies
         }
         // our pearl, followed once it shows up: the server removes it in the tick it teleports you, so its removal is
         // the landing even when the teleport is too short to tell from walking
@@ -525,18 +581,17 @@ public final class AutoPearl extends Module {
             var e = mc.level.getEntity(pearlId);
             if (e == null || e.isRemoved()) pearlGoneTick = ticks;
         }
-        // the teleport: a jump between two ticks that movement can't explain
+        // the teleport: a jump between two ticks that movement can't explain, or the pearl gone a tick ago with no jump
+        // since (a short teleport, or one that came in with the removal)
         double jump = before == null ? 0 : pos.distanceTo(before);
         double moving = mc.player.getDeltaMovement().length();
-        if (jump > Math.max(1.6, moving * 2 + 0.6)) {
-            landedTick = ticks;
-            engage();
-            return;
-        }
-        if (pearlGoneTick >= 0 && ticks - pearlGoneTick >= 1) {
-            // gone a tick ago and no jump since: a short teleport (or one that came in with the removal)
-            landedTick = ticks;
-            engage();
+        if (jump > Math.max(1.6, moving * 2 + 0.6) || pearlGoneTick >= 0 && ticks > pearlGoneTick) {
+            fall = 0; // the pearl reset it
+            fallTrack.reset();
+            fallTrack.update(mc.player, 0, AutoMace.keyPush()); // from here on it is counted by the tick
+            setStage(Stage.DROP);
+            lineUp();
+            dropSprint();
             return;
         }
         if (ticks - throwTick > plan.landing().ticks() + 40) {
@@ -546,69 +601,108 @@ public final class AutoPearl extends Module {
         // meanwhile, turn to where they'll be from where you'll be
         if (targetValid()) {
             Vec3 eye = plan.landing().feet().add(0, mc.player.getEyeHeight(), 0);
-            Vec3 to = target.getBoundingBox().getCenter().subtract(eye);
-            float yaw = (float) Math.toDegrees(Math.atan2(-to.x, to.z));
-            float pitch = (float) Math.toDegrees(-Math.atan2(to.y, Math.sqrt(to.x * to.x + to.z * to.z)));
-            MouseSim.aim(yaw, pitch, profile(), false);
+            MaceAim.View view = MaceAim.view(eye, target.getBoundingBox().getCenter());
+            MouseSim.aim(view.yaw(), view.pitch(), profile(), false);
         }
         info = "pearl in flight";
     }
 
-    // ---- hit and chain -------------------------------------------------------------------------------
+    // ---- the smash -----------------------------------------------------------------------------------
 
-    private void engage() {
-        if (landedTick < 0) landedTick = ticks;
-        selectWeapon();
-        setStage(Stage.ENGAGE);
-    }
-
-    private void engageTick() {
+    /** Falling onto them: the crosshair stays on them, and the smash goes out once there is enough fall behind it. */
+    private void drop() {
         if (!targetValid()) {
             fail("the opponent is gone");
             return;
         }
-        int wslot = weaponSlot();
-        if (wslot >= 0 && InputSim.selectedSlot() != wslot && !weaponOk(mc.player.getMainHandItem())) {
-            InputSim.selectSlot(wslot);
+        fall = fallTrack.update(mc.player, fall, AutoMace.keyPush());
+        groundTicks = mc.player.onGround() ? groundTicks + 1 : 0;
+        if (groundTicks > 1) {
+            fail("no smash on " + target.getName().getString() + ": you landed first");
             return;
         }
-        double reach = reachTo(target);
-        if (reach > mc.player.entityInteractionRange()) {
-            info = "waiting for reach";
-            MouseSim.aim(viewYaw(target), viewPitch(target), profile(), false);
-            if (ticks - landedTick > reachWait.intValue()) fail(target.getName().getString() + " stayed out of reach");
+        int mace = maceSlot();
+        if (mace < 0) {
+            fail("no mace in your hotbar");
             return;
         }
-        Crosshair.Aim a = Crosshair.solve(target, Crosshair.AimPoint.NEAREST);
-        if (a != null) MouseSim.aim(a.yaw(), a.pitch(), profile(), true);
-        else MouseSim.aim(viewYaw(target), viewPitch(target), profile(), false);
-        if (ticks - landedTick > reachWait.intValue() + 20) {
-            fail("couldn't get a clean hit on " + target.getName().getString());
+        info = String.format(java.util.Locale.ROOT, "fell %.1f", fall);
+        boolean ready = handsReady() && Crosshair.hits(Crosshair.current(), target);
+        if (ready && !axed && shieldUp()) {
+            int axe = axeSlot();
+            if (axe >= 0) { // the smash would be blocked: the axe takes the shield down for it, a tick ahead
+                axed = click(axe);
+                lineUp();
+                return;
+            }
+        }
+        if (ready && PearlRules.hitNow(fall, minFall.get(), nextTickBetter())) {
+            if (!click(mace)) {
+                fail("the attack key has no bind");
+                return;
+            }
+            attackQueued = true;
+            info = null;
+            if (MouseSim.active() && !MouseSim.returning()) MouseSim.stop();
+            wait = Math.max(1, Jitter.ticks(2));
+            setStage(Stage.BACK);
             return;
         }
-        if (waitCharge.get() && LegacyMode.charge(mc.player) <= CHARGED) {
-            info = "charging";
-            return;
+        lineUp();
+        dropSprint();
+    }
+
+    /** Puts a slot in hand by its key and clicks attack, in one input step: the key is handled first. */
+    private boolean click(int slot) {
+        if (mc.options.keyAttack.isUnbound()) return false;
+        if (InputSim.selectedSlot() != slot) {
+            InputSim.selectSlot(slot);
+            ourSlot = slot;
         }
-        if (!handsReady()) return;
-        if (!Crosshair.hits(Crosshair.current(), target)) {
-            info = "lining up";
-            return;
+        return InputSim.click(mc.options.keyAttack);
+    }
+
+    /** Turns to where they will be from where you will be at the next tick's click. */
+    private void lineUp() {
+        Vec3 step = target.position().subtract(target.xo, target.yo, target.zo);
+        AABB now = target.getBoundingBox(), next = now.move(step);
+        Vec3 eye = mc.player.getEyePosition(1f).add(mc.player.getDeltaMovement());
+        double reach = mc.player.entityInteractionRange();
+        if (next.contains(eye)) return; // inside them everything is a hit, and there is no way to look at them
+        Vec3 point = MaceAim.aimPoint(now, next, eye, step, 1, reach);
+        MaceAim.View view = MaceAim.facing(next, eye, point, mc.player.getYRot(), reach, mc.player.getDeltaMovement());
+        // the fall is over in a few ticks, so the turn is never slower than it takes
+        MouseSim.aim(view.yaw(), view.pitch(), new MouseSim.Profile(Math.max(turnSpeed.highFloat(), 900f),
+                Math.max(turnSpeed.lowFloat(), 300f), 22f, 0.08f, 0f, 0f, 1e9f), true);
+    }
+
+    /**
+     * Whether the next tick is a better one to smash on: still in reach, and further down with a crit in it, which
+     * takes some more room under you ({@link PearlRules#crits}).
+     */
+    private boolean nextTickBetter() {
+        Vec3 move = mc.player.getDeltaMovement();
+        AABB then = mc.player.getBoundingBox().move(move);
+        double fallen = (move.y - 0.08) * 0.98; // the move after it, which the server is one ahead of
+        if (!mc.level.noBlockCollision(mc.player, mc.player.getBoundingBox().expandTowards(move))
+                || !mc.level.noBlockCollision(mc.player, then.expandTowards(0, (fallen - 0.08) * 0.98, 0))) {
+            return false;
         }
-        if (mc.options.keyAttack.isUnbound()) {
-            fail("the attack key has no bind"); // don't arm the aura for a hit that can't go out
-            return;
-        }
-        if (chain.get() && !LegacyMode.active()) { // nowhere to chain a crystal to on a 1.8 server
-            String why = CrystalAura.chain(target); // before the click: it has to be listening when the attack goes out
-            if (why != null) chat("hit without the crystal: " + why);
-        }
-        if (!InputSim.click(mc.options.keyAttack)) {
-            fail("the attack key has no bind");
-            return;
-        }
-        hitSent = true; // the hands go back at the end of this tick (onTick)
-        info = null;
+        Vec3 step = target.position().subtract(target.xo, target.yo, target.zo);
+        double next = Math.sqrt(target.getBoundingBox().move(step).distanceToSqr(mc.player.getEyePosition().add(move)));
+        return next <= mc.player.entityInteractionRange() - 0.2;
+    }
+
+    /** Lets go of forward for the fall: a hit while sprinting is never a crit. */
+    private void dropSprint() {
+        if (forwardDropped || !mc.player.isSprinting() || BlockClutch.holdsMovementKeys()) return;
+        InputSim.setKey(mc.options.keyUp, false);
+        forwardDropped = true;
+    }
+
+    /** Whether they hold a shield up at you. */
+    private boolean shieldUp() {
+        return target instanceof Player p && AutoStunSlam.shieldUpAt(p);
     }
 
     private boolean handsReady() {
@@ -616,6 +710,27 @@ public final class AutoPearl extends Module {
         if (mc.player.isUsingItem() || mc.player.isHandsBusy()) return false;
         // the game drops an attack click right after a swing at nothing
         return ((dev.erebus.client.mixin.MinecraftAccess) mc).erebus$missTime() <= 0;
+    }
+
+    /** What is held while the pearl flies: a weapon that charges for the smash, or the mace itself. */
+    private void selectForFlight() {
+        int slot = -1;
+        if (swapOnHit.get()) {
+            slot = slotOf(s -> s.is(ItemTags.SWORDS));
+            if (slot < 0) slot = axeSlot();
+        }
+        if (slot < 0) slot = maceSlot();
+        if (slot < 0 || slot == InputSim.selectedSlot()) return;
+        InputSim.selectSlot(slot);
+        ourSlot = slot;
+    }
+
+    private static int maceSlot() {
+        return slotOf(s -> s.is(Items.MACE));
+    }
+
+    private static int axeSlot() {
+        return slotOf(s -> s.is(ItemTags.AXES));
     }
 
     // =====================================================================================================
@@ -650,16 +765,6 @@ public final class AutoPearl extends Module {
     /** From your eyes to the nearest point of their hitbox: how the game measures attack reach. */
     private static double reachTo(LivingEntity le) {
         return Math.sqrt(le.getBoundingBox().distanceToSqr(mc.player.getEyePosition()));
-    }
-
-    private static float viewYaw(LivingEntity le) {
-        Vec3 to = le.getBoundingBox().getCenter().subtract(mc.player.getEyePosition());
-        return (float) Math.toDegrees(Math.atan2(-to.x, to.z));
-    }
-
-    private static float viewPitch(LivingEntity le) {
-        Vec3 to = le.getBoundingBox().getCenter().subtract(mc.player.getEyePosition());
-        return (float) Math.toDegrees(-Math.atan2(to.y, Math.sqrt(to.x * to.x + to.z * to.z)));
     }
 
     private MouseSim.Profile profile() {
@@ -713,44 +818,18 @@ public final class AutoPearl extends Module {
         return false;
     }
 
-    /** Puts the weapon in hand, unless one that fits already is (a swap resets the charge, even to another sword). */
-    private void selectWeapon() {
-        if (!weapon.is("Keep") && weaponOk(mc.player.getMainHandItem())) return;
-        int slot = weaponSlot();
-        if (slot >= 0) {
-            InputSim.selectSlot(slot);
-            ourSlot = slot;
-        }
-    }
-
-    /** The hotbar slot of the weapon to hit with, or −1 to keep what's in hand. */
-    private int weaponSlot() {
-        if (weapon.is("Keep")) return -1;
-        int any = -1;
-        for (int i = 0; i < 9; i++) {
-            ItemStack s = mc.player.getInventory().getItem(i);
-            if (weapon.is("Sword") && s.is(ItemTags.SWORDS)) return i;
-            if (weapon.is("Axe") && s.is(ItemTags.AXES)) return i;
-            if (any < 0 && Targets.weapon(s)) any = i;
-        }
-        return any;
-    }
-
-    private boolean weaponOk(ItemStack s) {
-        if (weapon.is("Sword")) return s.is(ItemTags.SWORDS);
-        if (weapon.is("Axe")) return s.is(ItemTags.AXES);
-        return Targets.weapon(s);
-    }
-
     private static boolean passive(ItemStack s) {
         return s.isEmpty() || s.is(ItemTags.SWORDS) || s.is(ItemTags.AXES) || s.is(ItemTags.PICKAXES) || s.is(ItemTags.SHOVELS)
                 || s.is(ItemTags.HOES) || s.is(Items.MACE) || s.is(Items.TOTEM_OF_UNDYING);
     }
 
     private static int hotbarSlot(net.minecraft.world.item.Item item) {
-        for (int i = 0; i < 9; i++) {
-            if (mc.player.getInventory().getItem(i).is(item)) return i;
-        }
+        return slotOf(s -> s.is(item));
+    }
+
+    /** The first hotbar slot with such an item, or −1. */
+    private static int slotOf(Predicate<ItemStack> wanted) {
+        for (int i = 0; i < 9; i++) if (wanted.test(mc.player.getInventory().getItem(i))) return i;
         return -1;
     }
 
@@ -812,9 +891,6 @@ public final class AutoPearl extends Module {
         float w = mc.player == null ? 0.3f : mc.player.getBbWidth() / 2, h = mc.player == null ? 1.8f : mc.player.getBbHeight();
         AABB box = new AABB(f.x - w, f.y, f.z - w, f.x + w, f.y + h, f.z + w);
         dev.erebus.client.render.Visuals.glowBox(box, c, 1.8f, 0x50);
-        if (p.landing().base() != null) {
-            dev.erebus.client.render.Visuals.brackets(new AABB(p.landing().base()).inflate(0.04), 0xFFC084FC, 1.8f);
-        }
     }
 
     @Override
@@ -822,9 +898,8 @@ public final class AutoPearl extends Module {
         PearlPlanner.Plan p = plan;
         if (!visuals() || p == null || mc.options.hideGui || (stage != Stage.AIM && stage != Stage.FLY)) return;
         PearlPlanner.Landing l = p.landing();
-        String cover = l.cover() == 4 ? " · hole" : l.cover() == 3 ? " · covered" : "";
-        String detail = String.format(java.util.Locale.ROOT, "reach %.1f · %s%.1f high%s%s", l.reach(), l.height() >= 0 ? "+" : "",
-                l.height(), cover, l.base() != null ? " · crystal spot" : "");
+        String detail = String.format(java.util.Locale.ROOT, "%.1f s · %.1f blocks away%s", l.ticks() / 20.0, l.away(),
+                l.fall() > 0 ? String.format(java.util.Locale.ROOT, " · smash from %.1f", l.fall()) : "");
         dev.erebus.client.render.Visuals.label(ui, l.feet().add(0, 2.3, 0), dev.erebus.client.render.font.Icon.TARGET, "Pearl", detail,
                 pathColor.get());
     }
@@ -836,7 +911,8 @@ public final class AutoPearl extends Module {
             case PLAN -> "planning";
             case AIM -> "aiming";
             case FLY -> "in flight";
-            case ENGAGE -> target != null ? target.getName().getString() : "hit";
+            case DROP -> "falling";
+            case BACK -> "smash";
         };
     }
 }

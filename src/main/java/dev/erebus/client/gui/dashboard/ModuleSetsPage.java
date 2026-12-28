@@ -31,7 +31,7 @@ public final class ModuleSetsPage extends Page {
 
     private ModuleSet selected;
 
-    public ModuleSetsPage(DashboardScreen screen) {
+    public ModuleSetsPage(PageScreen screen) {
         super(screen);
     }
 
@@ -57,8 +57,8 @@ public final class ModuleSetsPage extends Page {
         else DashboardScreen.PICKED.put(id(), selected.name);
 
         // the sets, in the list column; the switch shows the active one, right click switches to it
-        int lx = DashboardScreen.cardX(x);
-        int lw = DashboardScreen.cardWidth();
+        int lx = PageScreen.cardX(x);
+        int lw = screen.cardWidth();
         ScrollPanel list = screen.cardList(root, x, y + 8, h - 14, "sets-list");
         int ry = y + 8;
         for (ModuleSet s : all) {
@@ -88,8 +88,8 @@ public final class ModuleSetsPage extends Page {
         }, null).icon(Icon.FLAG).detail(() -> "Any you deleted").chevron());
 
         // the page: what sets are, auto detect and the cycle key, then the picked set
-        int paneX = x + DashboardScreen.LIST + 1;
-        ScrollPanel pane = screen.listPanel(root, paneX, y + 1, w - DashboardScreen.LIST - 2, h - 2).key("sets");
+        int paneX = x + screen.listWidth() + 1;
+        ScrollPanel pane = screen.listPanel(root, paneX, y + 1, w - screen.listWidth() - 2, h - 2).key("sets");
         int px = paneX + 12;
         int pw = pane.width - 24;
         int py = y + 12;
@@ -101,7 +101,7 @@ public final class ModuleSetsPage extends Page {
                 + "gamemode. Switching turns its modules on and turns off modules that only other sets use. Modules no set "
                 + "lists are left alone. Switch from this list (right click), with the cycle key or with a set's own key. "
                 + "One-shot modules (Safe Anchor, Auto Pearl and Pearl Catch) cannot be in a set.");
-        py = SettingsBuilder.build(pane, ModuleSets.settings(), px, py, pw, DashboardScreen.W, DashboardScreen.H, screen::rebuild);
+        py = SettingsBuilder.build(pane, ModuleSets.settings(), px, py, pw, screen.roomW(), screen.roomH(), screen::rebuild);
         pane.add(new Drawable(px, py + 2, pw, 12, (ui, self, mx, my) -> {
             ModuleSet d = ModuleSets.detected();
             String t = "Your kit matches: " + (d == null ? "no set" : d.name);

@@ -29,7 +29,7 @@ public final class SharePage extends Page {
     /** A share read and waiting for Import or Cancel; kept while the dashboard is closed and opened again. */
     private static SettingsShare.Share pending;
 
-    public SharePage(DashboardScreen screen) {
+    public SharePage(PageScreen screen) {
         super(screen);
     }
 
@@ -57,8 +57,8 @@ public final class SharePage extends Page {
 
     @Override
     public void build(Container root, int x, int y, int w, int h) {
-        int lx = DashboardScreen.cardX(x);
-        int lw = DashboardScreen.cardWidth();
+        int lx = PageScreen.cardX(x);
+        int lw = screen.cardWidth();
         int cy = SettingsBuilder.section(root, "Give", lx, y + 10, lw);
         root.add(new ListRow(lx, cy, lw, ListRow.CARD_HEIGHT, "Copy to clipboard", () -> false, null, this::copy, null)
                 .icon(Icon.COPY).detail(() -> giveDetail("One line for a message")).chevron());
@@ -85,8 +85,8 @@ public final class SharePage extends Page {
             Util.getPlatform().openPath(SettingsShare.folder());
         }, null).icon(Icon.MAP).detail(() -> "Browse files").chevron());
 
-        int paneX = x + DashboardScreen.LIST + 1;
-        ScrollPanel pane = screen.listPanel(root, paneX, y + 1, w - DashboardScreen.LIST - 2, h - 2).key("share");
+        int paneX = x + screen.listWidth() + 1;
+        ScrollPanel pane = screen.listPanel(root, paneX, y + 1, w - screen.listWidth() - 2, h - 2).key("share");
         int px = paneX + 12;
         int pw = pane.width - 24;
         int py = y + 12;
@@ -95,7 +95,7 @@ public final class SharePage extends Page {
         py = screen.paragraph(pane, px, py, pw, "Give your settings to someone, or import theirs. Copy to clipboard puts the "
                 + "selected parts on one line for a message. Save to a file writes them to config/erebus/shared. Imports "
                 + "show their changes before anything is applied.");
-        py = SettingsBuilder.build(pane, Erebus.client().shareSettings(), px, py, pw, DashboardScreen.W, DashboardScreen.H, screen::rebuild);
+        py = SettingsBuilder.build(pane, Erebus.client().shareSettings(), px, py, pw, screen.roomW(), screen.roomH(), screen::rebuild);
         screen.paragraph(pane, px, py + 4, pw, "The same switches choose which parts an import applies. Keybinds, module "
                 + "on/off states and friend lists stay yours unless switched on. An import without them keeps your own. "
                 + "Imported macros are added next to yours and start turned off. Every import first saves a backup in "

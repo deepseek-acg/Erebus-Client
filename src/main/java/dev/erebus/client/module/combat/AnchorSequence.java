@@ -380,6 +380,31 @@ public abstract class AnchorSequence extends Module implements Debuggable {
         return true;
     }
 
+    /**
+     * Called before each step while the anchor isn't down or isn't charged yet, for a subclass that picks spots itself:
+     * it can move the sequence with {@link #retarget} or end it.
+     */
+    protected void review() {
+    }
+
+    /** Whether a shield there would also keep the blast off the opponent. Such a cell is taken only when no other is. */
+    protected boolean coversOpponent(BlockPos shield) {
+        return false;
+    }
+
+    /** What to do with the charged anchor now: set it off, wait with the crosshair on it, or leave it. */
+    protected AnchorRules.Fire fire() {
+        return AnchorRules.Fire.NOW;
+    }
+
+    /** The click that sets the anchor off went out. */
+    protected void detonateClicked() {
+    }
+
+    /** The anchor went off, this many ticks after that click. */
+    protected void blastSeen(int ticks) {
+    }
+
     /** Whether to show this cancel reason (with Warnings on); a subclass that retries fast can skip repeats. */
     protected boolean shouldWarn(String reason) {
         return true;
@@ -610,6 +635,7 @@ public abstract class AnchorSequence extends Module implements Debuggable {
 
     private void step() {
         actedThisTick = false; // at most one pass through the stages, and at most one click per tick
+        if (stage == Stage.PLACE || stage == Stage.CHARGE) review();
         for (int i = 0; i < Stage.values().length && sequenceActive() && wait == 0 && !actedThisTick; i++) {
             switch (stage) {
                 case PLACE -> {
@@ -680,7 +706,8 @@ public abstract class AnchorSequence extends Module implements Debuggable {
                     if (press() == KeyPress.Kind.UNDECIDED) return; // a hold gets no shield: wait to see if it is one
                     if (spamming() || !shieldHelps() || !needsShield()) {
                         trace.add("no shield: " + (spamming() ? "spamming (key held)"
-                                : !shieldHelps() ? "anchor above your feet" : "the blast wouldn't reach you"));
+                                : !shieldHelps() ? "anchor above your feet" : shieldMode.is("Never") ? "Shield is Never"
+                                : "the blast wouldn't reach you"));
                         stage = Stage.DETONATE;
                         wait = delay(noShieldDelay);
                         continue;
@@ -765,6 +792,18 @@ public abstract class AnchorSequence extends Module implements Debuggable {
                             return;
                         }
                     }
+                    switch (spamming() ? AnchorRules.Fire.NOW : fire()) {
+                        case LEAVE -> {
+                            abort("they got away from the anchor");
+                            return;
+                        }
+                        case HOLD -> {
+                            lineUp();
+                            return;
+                        }
+                        default -> {
+                        }
+                    }
                     BlockState before = mc.level.getBlockState(anchorPos);
                     boolean fillsInstead = offhandCharges(before);
                     switch (detonate()) {
@@ -775,7 +814,10 @@ public abstract class AnchorSequence extends Module implements Debuggable {
                             // with glowstone in the offhand and room for more charge, the click charges the anchor
                             // instead of setting it off (MC RespawnAnchorBlock.java:86-89: the main hand passes, then the
                             // offhand's glowstone is used on it): that isn't a failed detonate
-                            if (!fillsInstead) detonateAttempts++;
+                            if (!fillsInstead) {
+                                detonateAttempts++;
+                                detonateClicked();
+                            }
                             detonateCharges = before.getValue(BlockStateProperties.RESPAWN_ANCHOR_CHARGES);
                             rememberBack(visualTarget()); // the blast is going out: this is where the move starts
                             stage = Stage.VERIFY; // the anchor only disappears once the explosion reaches us
@@ -787,6 +829,7 @@ public abstract class AnchorSequence extends Module implements Debuggable {
                 case VERIFY -> {
                     BlockState state = mc.level.getBlockState(anchorPos);
                     if (!state.is(Blocks.RESPAWN_ANCHOR)) { // it went off
+                        blastSeen(ticksRunning - detonateTick);
                         finish();
                         return;
                     }
@@ -832,6 +875,37 @@ public abstract class AnchorSequence extends Module implements Debuggable {
                 default -> {
                 }
             }
+        }
+    }
+
+    /** Moves a sequence whose anchor isn't down yet to another spot. */
+    protected final void retarget(BlockPos spot) {
+        BlockState state = mc.level.getBlockState(spot);
+        trace.add("moved from " + anchorPos.toShortString() + " to " + spot.toShortString()
+                + " (tick " + ticksRunning + ")");
+        anchorPos = spot;
+        lookHit = null;
+        aim = null;
+        chaseTicks = 0;
+        if (state.is(Blocks.RESPAWN_ANCHOR)) {
+            stage = state.getValue(BlockStateProperties.RESPAWN_ANCHOR_CHARGES) > 0 ? Stage.SHIELD : Stage.CHARGE;
+        } else {
+            stage = Stage.PLACE;
+        }
+    }
+
+    /** Keeps the crosshair on the charged anchor, with the slot ready, so the click can go out on any tick. */
+    private void lineUp() {
+        if (handsOff() || mc.player.isUsingItem()) return;
+        if (Crosshair.hits(Crosshair.current(), anchorPos, null)) {
+            if (MouseSim.active() && !MouseSim.returning()) MouseSim.stop();
+        } else {
+            aimAhead(anchorPos, null);
+        }
+        int slot = findDetonateSlot();
+        if (slot >= 0 && InputSim.selectedSlot() != slot) {
+            InputSim.selectSlot(slot);
+            swapTick = ticksRunning;
         }
     }
 
@@ -1085,7 +1159,23 @@ public abstract class AnchorSequence extends Module implements Debuggable {
      * crosshair on a visible face, checked with the game's own raycast.
      */
     private ShieldPlan planShield() {
-        Vec3 anchorCenter = Vec3.atCenterOf(anchorPos);
+        Crosshair.AimPoint mode = aimMode();
+        double margin = edgeMargin.get();
+        // a shield can only take views away: if the anchor can't be clicked now, no spot can be a shield spot
+        if (Crosshair.solve(anchorPos, null, mode, margin) == null) return null;
+        ShieldPlan fallback = null;
+        for (BlockPos pos : shieldCells(anchorPos)) {
+            ShieldPlan plan = shieldAt(pos, mode, margin);
+            if (plan == null) continue;
+            if (plan.supportSide() == null && !plan.replace() || !coversOpponent(pos)) return plan;
+            if (fallback == null) fallback = plan;
+        }
+        return fallback;
+    }
+
+    /** The cells a blast at {@code anchor} crosses on its way to our body and eyes, nearest the anchor first. */
+    private List<BlockPos> shieldCells(BlockPos anchor) {
+        Vec3 anchorCenter = Vec3.atCenterOf(anchor);
         Vec3 body = mc.player.getBoundingBox().getCenter();
         Vec3 eyes = mc.player.getEyePosition();
         double reach = shieldRange.get();
@@ -1096,42 +1186,65 @@ public abstract class AnchorSequence extends Module implements Debuggable {
                 Vec3 p = anchorCenter.add(end.subtract(anchorCenter).scale(t));
                 if (p.distanceTo(anchorCenter) > reach) continue;
                 BlockPos bp = BlockPos.containing(p);
-                if (!bp.equals(anchorPos)) ordered.add(bp);
+                if (!bp.equals(anchor)) ordered.add(bp);
             }
         }
         List<BlockPos> candidates = new ArrayList<>(ordered);
         candidates.sort((a, b) -> Double.compare(Vec3.atCenterOf(a).distanceToSqr(anchorCenter), Vec3.atCenterOf(b).distanceToSqr(anchorCenter)));
-        Crosshair.AimPoint mode = aimMode();
-        double margin = edgeMargin.get();
-        // a shield can only take views away: if the anchor can't be clicked now, no spot can be a shield spot
-        if (Crosshair.solve(anchorPos, null, mode, margin) == null) return null;
-        for (BlockPos pos : candidates) {
-            BlockState existing = mc.level.getBlockState(pos);
-            if (!existing.canBeReplaced() && Block.isShapeFullBlock(existing.getCollisionShape(mc.level, pos))) {
-                return new ShieldPlan(pos, null, false, false); // already shielded
+        return candidates;
+    }
+
+    /** How a shield goes into this cell, or null when it can't. */
+    private ShieldPlan shieldAt(BlockPos pos, Crosshair.AimPoint mode, double margin) {
+        BlockState existing = mc.level.getBlockState(pos);
+        if (!existing.canBeReplaced() && Block.isShapeFullBlock(existing.getCollisionShape(mc.level, pos))) {
+            return new ShieldPlan(pos, null, false, false); // already shielded
+        }
+        if (failedShields.contains(pos)) return null;
+        // thick snow can't be replaced
+        if (existing.is(Blocks.SNOW) && existing.getValue(BlockStateProperties.LAYERS) > 1) return null;
+        if (!canPlaceBlockAt(existing) || blockedByEntity(pos)) return null;
+        if (existing.canBeReplaced() && !existing.isAir() && !existing.getShape(mc.level, pos).isEmpty()) {
+            boolean works = Crosshair.solve(pos, null, mode, margin) != null && detonatableWith(pos);
+            return works ? new ShieldPlan(pos, null, false, true) : null;
+        }
+        for (Direction support : supportSides(pos)) {
+            if (Crosshair.solve(pos.relative(support), support.getOpposite(), mode, margin) != null
+                    && detonatableWith(pos)) {
+                return new ShieldPlan(pos, support, false, false);
             }
-            if (failedShields.contains(pos)) continue;
-            if (existing.is(Blocks.SNOW) && existing.getValue(BlockStateProperties.LAYERS) > 1) continue; // thick snow can't be replaced
-            if (!canPlaceBlockAt(existing) || blockedByEntity(pos)) continue;
-            if (existing.canBeReplaced() && !existing.isAir() && !existing.getShape(mc.level, pos).isEmpty()) {
-                if (Crosshair.solve(pos, null, mode, margin) != null && detonatableWith(pos)) return new ShieldPlan(pos, null, false, true);
-                continue;
-            }
-            for (Direction support : supportSides(pos)) {
-                if (Crosshair.solve(pos.relative(support), support.getOpposite(), mode, margin) != null && detonatableWith(pos)) {
-                    return new ShieldPlan(pos, support, false, false);
-                }
-            }
-            if (crouchPlace.get()) { // only the anchor is adjacent: crouch and place against the anchor itself
-                for (Direction d : Direction.values()) {
-                    if (pos.relative(d).equals(anchorPos) && Crosshair.solve(anchorPos, d.getOpposite(), mode, margin) != null
-                            && detonatableWith(pos)) {
-                        return new ShieldPlan(pos, d, true, false);
-                    }
+        }
+        if (crouchPlace.get()) { // only the anchor is adjacent: crouch and place against the anchor itself
+            for (Direction d : Direction.values()) {
+                if (pos.relative(d).equals(anchorPos) && detonatableWith(pos)
+                        && Crosshair.solve(anchorPos, d.getOpposite(), mode, margin) != null) {
+                    return new ShieldPlan(pos, d, true, false);
                 }
             }
         }
         return null;
+    }
+
+    /**
+     * Where a shield for an anchor at {@code anchor} would most likely go, or null for none: the settings want none, there
+     * is nothing to build it from, or nowhere for it. For rating a spot before anything is there to click on, so it only
+     * asks whether the cell can take a block.
+     */
+    protected final BlockPos likelyShield(BlockPos anchor, java.util.function.Predicate<BlockPos> covers) {
+        if (shieldMode.is("Never") || findShieldSlot() == -1) return null;
+        BlockPos fallback = null;
+        for (BlockPos pos : shieldCells(anchor)) {
+            BlockState existing = mc.level.getBlockState(pos);
+            if (!canPlaceBlockAt(existing) || blockedByEntity(pos)) continue;
+            boolean beside = pos.distManhattan(anchor) == 1;
+            if (!(beside && crouchPlace.get())
+                    && supportSides(pos).stream().allMatch(d -> pos.relative(d).equals(anchor))) {
+                continue;
+            }
+            if (!covers.test(pos)) return pos;
+            if (fallback == null) fallback = pos;
+        }
+        return fallback;
     }
 
     /**

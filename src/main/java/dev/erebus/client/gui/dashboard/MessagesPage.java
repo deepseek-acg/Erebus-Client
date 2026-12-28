@@ -24,7 +24,7 @@ public final class MessagesPage extends Page {
     private String source = DashboardScreen.PICKED.get("messages");
     private boolean revealedSelection;
 
-    public MessagesPage(DashboardScreen screen) {
+    public MessagesPage(PageScreen screen) {
         super(screen);
     }
 
@@ -59,8 +59,8 @@ public final class MessagesPage extends Page {
         if (source == null) DashboardScreen.PICKED.remove("messages");
         else DashboardScreen.PICKED.put("messages", source);
 
-        int lx = DashboardScreen.cardX(x);
-        int lw = DashboardScreen.cardWidth();
+        int lx = PageScreen.cardX(x);
+        int lw = screen.cardWidth();
         // a small action in the list's header gutter (like a filter button), not a full-width pill
         root.add(new Button(lx + lw - 22, y + 8, 22, 22, "", Button.Style.GHOST, () -> {
             Notifications.clearHistory();
@@ -84,8 +84,8 @@ public final class MessagesPage extends Page {
             revealedSelection = true;
         }
 
-        int paneX = x + DashboardScreen.LIST + 1;
-        int paneW = w - DashboardScreen.LIST - 2;
+        int paneX = x + screen.listWidth() + 1;
+        int paneW = w - screen.listWidth() - 2;
         ScrollPanel pane = screen.listPanel(root, paneX, y + 1, paneW, h - 2).key("messages:" + source);
         int px = paneX + 12;
         int pw = pane.width - 24;

@@ -18,8 +18,24 @@ public final class Text {
     private Text() {
     }
 
+    private static boolean smooth;
+
+    /**
+     * Runs {@code draw} with Erebus Sans whatever the theme's font option says, for a screen whose look depends on it.
+     * What is drawn outside of it, like the HUD behind that screen, keeps the player's choice.
+     */
+    public static <T> T smooth(boolean on, java.util.function.Supplier<T> draw) {
+        boolean before = smooth;
+        smooth |= on;
+        try {
+            return draw.get();
+        } finally {
+            smooth = before;
+        }
+    }
+
     public static boolean custom() {
-        return Erebus.theme().customFont && ErebusFont.available();
+        return (smooth || Erebus.theme().customFont) && ErebusFont.available();
     }
 
     private static Font mcFont() {
@@ -30,12 +46,16 @@ public final class Text {
         return width(s, false);
     }
 
-    /** Measured widths, so the same labels and wrapped lines aren't re-measured every frame. */
+    /**
+     * Measured widths, so the same labels and wrapped lines aren't re-measured every frame. Each font has its own: both
+     * are in use at once while a screen in Erebus Sans is open over a HUD in Minecraft's font.
+     */
     private static final int WIDTH_CACHE_LIMIT = 4096;
     private static final java.util.Map<String, Integer> WIDTHS = lru();
     private static final java.util.Map<String, Integer> BOLD_WIDTHS = lru();
-    /** What the cached widths were measured with: the font in use and vanilla's Unicode-font option. */
-    private static boolean widthsForCustomFont;
+    private static final java.util.Map<String, Integer> MC_WIDTHS = lru();
+    private static final java.util.Map<String, Integer> MC_BOLD_WIDTHS = lru();
+    /** Vanilla's Unicode-font option when Minecraft's font was measured. */
     private static boolean widthsForUnicode;
 
     /** Least-recently-used first out, so text that changes every frame (coords, timers) doesn't push out the labels. */
@@ -52,18 +72,22 @@ public final class Text {
     public static void clearWidths() {
         WIDTHS.clear();
         BOLD_WIDTHS.clear();
+        MC_WIDTHS.clear();
+        MC_BOLD_WIDTHS.clear();
     }
 
     public static int width(String s, boolean bold) {
         if (s == null || s.isEmpty()) return 0;
         boolean custom = custom();
-        boolean unicode = !custom && Minecraft.getInstance().options.forceUnicodeFont().get();
-        if (custom != widthsForCustomFont || unicode != widthsForUnicode) {
-            widthsForCustomFont = custom;
-            widthsForUnicode = unicode;
-            clearWidths();
+        if (!custom) {
+            boolean unicode = Minecraft.getInstance().options.forceUnicodeFont().get();
+            if (unicode != widthsForUnicode) {
+                widthsForUnicode = unicode;
+                clearWidths();
+            }
         }
-        java.util.Map<String, Integer> cache = bold ? BOLD_WIDTHS : WIDTHS;
+        java.util.Map<String, Integer> cache = custom ? (bold ? BOLD_WIDTHS : WIDTHS)
+                : bold ? MC_BOLD_WIDTHS : MC_WIDTHS;
         Integer cached = cache.get(s);
         if (cached != null) return cached;
         int w = custom

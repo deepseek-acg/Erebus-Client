@@ -8,7 +8,7 @@ import dev.erebus.client.gui.widget.TerminalView;
  * The terminal takes the whole content area; what it printed and the line being typed stay while the menu is closed.
  */
 public final class TerminalPage extends Page {
-    public TerminalPage(DashboardScreen screen) {
+    public TerminalPage(PageScreen screen) {
         super(screen);
     }
 

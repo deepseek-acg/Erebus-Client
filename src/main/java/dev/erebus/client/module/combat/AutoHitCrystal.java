@@ -36,8 +36,8 @@ import java.util.Set;
  * can go out on the first tick after the landing, instead of two or three.
  *
  * <p>Only pearls this module saw appear are followed: one already in the air when it is switched on, one Auto Pearl
- * Catch owns, or one thrown while another module has the hands (Auto Pearl) is never taken over. Real input only: the
- * hotbar key, the attack key and the game's own attack step.
+ * Catch owns, or one thrown while another module has the hands (an Auto Pearl mace drop) is never taken over. Real
+ * input only: the hotbar key, the attack key and the game's own attack step.
  */
 public final class AutoHitCrystal extends Module {
     private enum Stage { IDLE, FLYING, ENGAGE }
@@ -46,7 +46,7 @@ public final class AutoHitCrystal extends Module {
     private static final float CHARGED = 0.9f;
     /** Longest a followed pearl may stay in the air before it is given up on. */
     private static final int FLIGHT_TIMEOUT = 120;
-    /** Extra ticks after the reach wait to line the click up, as Auto Pearl allows. */
+    /** Extra ticks after the reach wait to line the click up. */
     private static final int ENGAGE_SLACK = 20;
 
     private final NumberSetting range;
@@ -212,10 +212,11 @@ public final class AutoHitCrystal extends Module {
                 seen.add(e.getId());
                 continue;
             }
-            // Auto Pearl Catch owns its catch pearl; another module holding the hands threw a pearl of its own (Auto
-            // Pearl). Crystal Aura's chained hit holds the hands after our last hit, and the next pearl is still ours.
+            // Auto Pearl Catch owns its catch pearl; another module holding the hands threw a pearl of its own (an Auto
+            // Pearl mace drop). Auto Pearl's chase is like a throw of yours: it gets you there, the rest is open.
+            // Crystal Aura's chained hit holds the hands after our last hit, and the next pearl is still ours.
             boolean follow = AutoHitRules.followNewPearl(AutoPearlCatch.ownsPearl(e.getId()),
-                    InputLock.heldByOther(this), auraHands);
+                    InputLock.heldByOther(this) && !AutoPearl.chasing(), auraHands);
             seen.add(e.getId());
             if (!follow) continue;
             stage = Stage.FLYING;

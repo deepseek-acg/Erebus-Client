@@ -1,6 +1,7 @@
 package dev.erebus.client.mixin;
 
 import dev.erebus.client.module.combat.AutoMace;
+import dev.erebus.client.module.combat.AutoPearl;
 import dev.erebus.client.module.combat.HitFlick;
 import dev.erebus.client.module.combat.HitSelect;
 import dev.erebus.client.module.combat.LegacyClicker;
@@ -25,10 +26,10 @@ public abstract class HitSelectMixin {
 
     @Inject(method = "startAttack", at = @At("HEAD"), cancellable = true)
     private void erebus$hitSelect(CallbackInfoReturnable<Boolean> cir) {
-        // Hit Select holds the player's own clicks. Auto Mace chose its smash already and tagged it (one click only):
+        // Hit Select holds the player's own clicks. Auto Mace and Auto Pearl tagged their smash (one click):
         // holding that one here would drop a hit the module counted, and the target in front would go unhit. Trigger
         // Bot and the other modules still ask Hit Select themselves.
-        if (AutoMace.takeAttackBypass()) return;
+        if (AutoMace.takeAttackBypass() | AutoPearl.takeAttackBypass()) return; // both: each flag is for this click
         // Silent Aura's activation click is held back unless its target is already under the crosshair and ready
         if (SilentAura.suppressesManualAttack(hitResult)) {
             cir.setReturnValue(false);
