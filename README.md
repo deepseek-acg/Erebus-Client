@@ -719,9 +719,9 @@ view for its silent aim: your camera stays on your own view while the simulated 
 Flick that starts while the view is held stays hidden too.
 
 Block Hit's Lag, FakeLag and Blink hold or delay the connection's own outgoing game packets through `input/PacketGate` and
-`mixin/ConnectionSendMixin`. A full hold has a scope: Blink's All holds every delayable play packet but keepalive replies, and its Movement Only holds only position packets. Block Hit's Lag holds only use and item action packets (use item, use item on and player action),
-so movement, attacks, swings, input, commands, tick end, keepalive, chat, inventory and configuration traffic always
-pass, except a swing sent while a use is waiting, which waits behind the use it belongs to (NoCheatPlus NoSwing); a held action packet waits in its own queue and cannot block FakeLag movement. FakeLag delays play packets and latency replies in one ordered stream and releases each at its exact due time.
+`mixin/ConnectionSendMixin`. A hold has a scope: Blink's All and Block Hit's Lag hold every delayable play packet but
+keepalive replies, and Blink's Movement Only holds only position packets. FakeLag delays play packets and latency replies
+in one ordered stream and releases each at its exact due time.
 Each hold has a deadline and queued packets keep their order. Hit Flick never holds packets; its order comes from when
 the return turn starts. Block Hit, Hit Flick, FakeLag, KnockbackDelay, Blink and Backtrack are hidden until unlocked with
 the owner's passphrase (`terminal/UnlockKey`).
@@ -3710,9 +3710,11 @@ Presses attack for you while you hold left click, at a click speed that doesn't 
   ticks, and a menu that was open locks them until you let go of the button; with the button held neither clears
   early, so clicks into it are thrown away (on a server, where opponents slip out of the crosshair, that held the
   real rate to about 2 clicks a second, and closing chat or the inventory with the button down stopped it
-  altogether). A finger clicking fast lets go between clicks and never sees either, so when the lockout is on, it lets
-  go of the attack key for one tick, the game clears it, and the next click is not lost. The same goes for a block: the
-  held key starts breaking it on the next tick, instead of when the lockout has run out.
+  altogether). A finger clicking fast lets go between clicks and never sees either, so after a swing at nothing it lets
+  go of the attack key in that same tick. The game clears the lockout at once and the very next tick can hit, so an
+  opponent who crosses your crosshair right after isn't missed. If the lockout is on for another reason (a menu, or an
+  opponent who slipped away on the tick of the click), it lets go for one tick. The same goes for a block: the held key
+  starts breaking it on the next tick, instead of when the lockout has run out.
 - **It works with Trigger Bot.** **Pause for Trigger Bot** (on) makes it stand down while Trigger Bot has
   someone in its sights, so Trigger Bot's charged hit lands instead of being cut short by a spam click; the module
   list says `trigger bot` while it waits. With both on, Trigger Bot handles the hits that count and Auto Clicker
@@ -3735,9 +3737,11 @@ Takes less knockback from the hits you get, on both sides. **Mode** picks how.
   - **Delay** (default 0 ticks) waits first; 0 takes off the most. **Jump when you land** (on) makes up for a hit that
     caught you in the air.
   - **Players only** (on) ignores mobs, explosions and arrows; **Min knockback** (default 0.15) ignores nudges.
-  - The jump key is held for one tick and let go, unless you're holding it yourself. It does not jump while another module
-    has the hands or Block Clutch is steering the movement keys. The module list shows jumps out of knockbacks seen
-    (`3/5`).
+  - **Hold** (default 1-3 ticks) is how long the jump key stays down, a random length for every jump. It comes up early if
+    you're back on the ground, so a long press never jumps twice, and it's left alone while you're holding it yourself.
+    Intave has a check for exactly one tick ("pressed jump for one tick on receiving velocity").
+  - It does not jump while another module has the hands or Block Clutch is steering the movement keys. The module list
+    shows jumps out of knockbacks seen (`3/5`).
 - **Packet** changes the knockback the server sends before your game applies it. **Horizontal** and **Vertical** are how
   much of it you still take (0% each by default, where you keep moving as you were), **Only from hits** leaves launch
   pads and the like alone, and **Explosions** does the same to crystals, anchors and TNT. A wind charge always pushes you
@@ -4062,14 +4066,15 @@ packet leaves at its exact due time, so packets keep about 50 ms spacing and an 
 Repel, and Dynamic without a target, ramp down instead of flushing. After a teleport, respawn, forced rotation or large
 move resets the gate, the delay restarts from zero and ramps up again, so no movement gap opens. Keepalive, pong, cookie
 and resource-pack replies are delayed with the stream so measured latency matches the delay; a packet another module's
-hold does not cover (a keepalive reply during Blink, for example) still leaves on its due time, and queued replies
-survive a teleport, respawn or reset. Teleport acceptance, client commands and common/login/configuration packets always
-pass. Gameplay packets leave in order and are dropped on teleport, respawn or disconnect; a teleport drops them before
-the game answers it, so the position that confirms the teleport always goes out. The Vape docs do not give Dynamic/Repel
+hold does not cover (a keepalive reply during Blink, for example) still leaves on its due time. Teleport acceptance,
+client commands and common/login/configuration packets always pass. Packets leave in order. When the server teleports
+you or you respawn, everything waiting goes out before the game answers, as on a slow connection (the server ignores the
+old movement until that answer); a disconnect drops it. The Vape docs do not give Dynamic/Repel
 formulas, offset units, ranges or defaults; those are Erebus choices here. FakeLag raises measured ping while it is
 delaying, which changes the value Backtrack's Ping-Adaptive mode reads. Dynamic's first-hit release was checked on a
-vanilla test server at 400 ms (about 120 ms ping), before these combat fixes; Latency, Repel and the combat fixes were
-not tested in game.
+vanilla test server at 400 ms (about 120 ms ping). In a test fight on local servers (90 ms ping),
+Latency at 100 ms and Dynamic and Repel at 200 ms ran without a flag on Grim, NoCheatPlus and Intave. At 400 ms Grim
+stays quiet, NoCheatPlus flags some hits (Fight Direction) and Intave flags "delays player movement packets".
 
 ## KnockbackDelay
 
@@ -4111,11 +4116,14 @@ packets, so attacks, clicks and chat still go out from the position the server l
 **Breadcrumbs** draws the path from where Blink started to where you are, and a box where the server still has you.
 **Spawn Fake** shows a copy of you, visible only to you, at that spot. **Auto Send** lets everything go once **Send
 Threshold** outgoing packets wait (default 60), then keeps blinking from there. Turning it off sends everything in
-order. A server teleport, respawn or world change drops what was held and Blink starts again from where you are; leaving
+order, and so does a server teleport, respawn or world change, after which Blink starts again from where you are; leaving
 the world turns it off. Checked in game on a vanilla server: the server kept the start position while the client walked
 2.8 blocks and took the new position on release with no movement warning; All held chat until release while Movement
-Only let it through; Bi-directional held incoming chat until release; Auto Send at 20 released in steps. Not tested
-against an anticheat.
+Only let it through; Bi-directional held incoming chat until release; Auto Send at 20 released in steps. The copy of you
+can't be hit, targeted or bumped into. In a test fight on local servers, All with Auto Send
+at 60 (blinks of about a second) ran without a Grim flag; blinks longer than a second flag TimerLimit there and set you
+back. NoCheatPlus flags some of the hits (Fight Direction: by the time they arrive your opponent has moved on), and
+Intave sees the delay and cancels most hits. Movement Only is flagged by all three, and Intave kicks for it.
 
 ## Block Hit
 
@@ -4127,14 +4135,17 @@ packet.
   pulses blocking while you hold attack on a valid target on the 1.8 side, and on 1.21 follows a real hit or module
   click with a shield after the hit. **Predict** watches nearby players in reach who are facing you with an attack
   almost ready and raises the block ahead of the expected hit. **Lag** does the Manual/entry block and then holds
-  outgoing action and use packets for **Delay** (default 50 ms, 0–500) so the server keeps the block up after it is
-  released while movement keeps flowing.
+  everything you send for **Delay** (default 50 ms, 0–500), so the server keeps the block up after it is released and
+  then gets it all in the order you did it. Holding only the release let your next hit and steps overtake it, which
+  Grim flagged several times a second.
 - **Chance** (default 70%) applies to Manual and Lag clicks. **Require mouse down** (on) limits them to
   while you physically hold the use key; on 1.21 it cannot apply to the post-hit shield because a held shield makes
   the game drop the attack click, so the shield still goes up after the hit.
 - **Predict** has **Maximum hurt time** (default 50 ms), **Include ping** (on, adds your measured round
   trip) and **Hold after** (default 2 ticks). On 1.21 its lead also includes the shield's 5-tick raise time; on the
-  1.8 side a sword blocks at once.
+  1.8 side a sword blocks at once. An opponent with a sword is about to hit nearly all the time, so on 1.21 the shield
+  comes down for your own hits: when your weapon is at least 95% charged, your crosshair is on someone and you hold
+  attack (or have Trigger Bot or Silent Aura on), it lowers for that hit, for at most 4 ticks, and goes back up right after.
 - **What can block.** On a 1.8 (legacy) server a sword in your main hand blocks through the hit. On 1.21 a shield in
   either hand (or a sword in hand with a shield in the offhand) goes up right after the hit and holds the hands while
   it is up so click modules wait for it to come down instead of clicking into it; a manual click during that moment
@@ -4170,6 +4181,10 @@ movement and the game's own attack key.
   **Strafe invert** (flips the angle when you strafe sideways), **Select hits**, **Blink**, and **Limit to
   items** with **Allowed items** (default `swords`; categories, item ids, names, `slot 1`–`slot 9` or `*`). Angle 0
   with no randomization leaves clicks as normal attacks.
+- **Anticheats.** In a test fight on local servers Grim had nothing to say. NoCheatPlus flags
+  Fight Direction for most flicks at 90°, because the server has you looking away from the opponent when the hit comes in,
+  which is what turns the knockback; at 40° that was 2 flags instead of 9. Intave flags the fast turn back at 90° and
+  nothing at 40°.
 - **Blink.** A hidden legacy option kept for old configs. Hit Flick never holds outgoing packets: choking the
   movement stream during the flick caused blink, timer and combat-lag flags on Intave, and the packet order is now
   kept by the flick and return timing itself.

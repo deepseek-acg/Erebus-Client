@@ -769,7 +769,8 @@ public final class AutoClutch extends Module {
         // knock off a ledge in that fight was never saved. A knock also ends the hold, unless the mace or the spear is
         // in hand: the hit threw you off, it is not a dive you chose
         attacking = leaveAttacks.get() && !down && armed && (!knockedFall || diveWeapon(p.getMainHandItem()))
-                && DiveHold.attacking(diveHold, mc.options.keyAttack.isDown(), inView);
+                && DiveHold.attacking(diveHold,
+                mc.options.keyAttack.isDown() || InputSim.attackHeldPhysically(), inView);
     }
 
     /**

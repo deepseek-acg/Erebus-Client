@@ -50,4 +50,20 @@ class VelocityMathTest {
         assertFalse(VelocityMath.fromHit(5, 100));
         assertFalse(VelocityMath.fromHit(5, -1));
     }
+
+    @Test
+    void theJumpKeyIsHeldForAnyLengthInTheRange() {
+        assertEquals(1, VelocityMath.holdTicks(1, 3, 0));
+        assertEquals(2, VelocityMath.holdTicks(1, 3, 0.5));
+        assertEquals(3, VelocityMath.holdTicks(1, 3, 0.999));
+        assertEquals(1, VelocityMath.holdTicks(1, 1, 0.999)); // a fixed length stays fixed
+        assertEquals(1, VelocityMath.holdTicks(0, 0, 0.5));   // the press itself takes a tick
+    }
+
+    @Test
+    void theJumpKeyComesUpInTimeForNoSecondJump() {
+        assertFalse(VelocityMath.letGo(2, false)); // still in the air with ticks to go
+        assertTrue(VelocityMath.letGo(0, false));  // held for as long as it was meant to be
+        assertTrue(VelocityMath.letGo(2, true));   // down again already (a low ceiling): held on, it jumps twice
+    }
 }

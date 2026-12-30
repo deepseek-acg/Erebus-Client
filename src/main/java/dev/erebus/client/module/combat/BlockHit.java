@@ -40,8 +40,10 @@ import dev.erebus.client.util.Swings;
  * holds the use key. Auto pulses a block while the player holds attack on a valid target; on 1.21 it waits for a real
  * attack and blocks after it, because a shield in front of the click would eat the click. Predict watches nearby
  * players who are facing you and whose attack is close to ready, and raises the block ahead of the expected hit,
- * counting your round trip when Include ping is on. Lag holds only the outgoing use and attack packets after the
- * block is released, so the server keeps the block up for the set delay while movement keeps flowing.
+ * counting your round trip when Include ping is on; on 1.21 it comes down for each charged hit of your own. Lag holds
+ * everything you send from the moment the block is released, so the server keeps the block up for the set delay and
+ * then gets it all in the order you did it. It used to hold only the release: your next hit and steps went ahead of it,
+ * and a server that sees someone hit and run at full speed behind a raised shield knows it's no normal client.
  *
  * <p>Real input only: the use key is pressed and released through the game's own input step, and the lag is the
  * connection's own packets held for a moment. No packet is crafted and no rotation is written.
@@ -81,6 +83,8 @@ public final class BlockHit extends Module {
     private boolean pendingModule;
     /** The last tick an attack packet really went out, set by the attack hook. */
     private int lastAttackSentTick = -1000;
+    /** Predict's shield came down for your hit on this tick, stays down until, and may do so again from. */
+    private int wayFrom, wayUntil, nextWay;
     /** Attack clicks taken off the key while a shield was lowered for them; given back on the next tick. */
     private int heldClicks;
     private boolean lowerForClick;
@@ -107,7 +111,7 @@ public final class BlockHit extends Module {
         add(mode);
         group("Lag");
         lagDelay = add(new NumberSetting("Delay", "How long your packets are held after the block, so the server "
-                + "keeps it up. Your movement and attacks aren't held.",
+                + "keeps it up.",
                 50, 0, 500, 10).unit(" ms").visibleWhen(() -> mode.is("Lag")));
         group("Predict");
         predictMaxHurt = add(new NumberSetting("Maximum hurt time", "How far ahead an incoming hit is looked for.",
@@ -334,6 +338,28 @@ public final class BlockHit extends Module {
         if (startBlock(Source.AUTO, false)) autoNextStart = ticks + holdTicks() + 2;
     }
 
+    /**
+     * Whether the shield is down, or now comes down, for your own charged hit on whoever is under your crosshair. It
+     * goes back up right after the hit.
+     */
+    private boolean makeWay() {
+        if (LegacyMode.active()) return false; // a sword block doesn't stop your hits
+        if (ticks < wayUntil) {
+            if (lastAttackSentTick < wayFrom) return true;
+            wayUntil = nextWay = 0;
+            return false;
+        }
+        boolean wants = (InputSim.attackHeldPhysically() || TriggerBot.running() || SilentAura.running())
+                && autoTarget() != null;
+        if (!BlockHitMath.makesWay(wants, mc.player.getAttackStrengthScale(0.5f), ticks, nextWay)) return false;
+        wayFrom = ticks;
+        wayUntil = ticks + BlockHitMath.MAKE_WAY_TICKS;
+        nextWay = wayUntil + BlockHitMath.MAKE_WAY_PAUSE;
+        if (blocking && source == Source.PREDICT) releaseBlock(false);
+        why = "your hit";
+        return true;
+    }
+
     /** Predict: block ahead of a player who is facing you and whose attack is nearly ready. */
     private void predictTick() {
         if (AutoMace.smashComing()) {
@@ -345,6 +371,7 @@ public final class BlockHit extends Module {
             releaseBlock(false);
             return;
         }
+        if (makeWay()) return;
         boolean threat = predictThreat();
         if (threat) {
             predictHoldUntil = ticks + predictHoldAfter.intValue();
@@ -526,8 +553,8 @@ public final class BlockHit extends Module {
         if (lagNow) {
             long nanos = BlockHitMath.lagNanos(lagDelay.get());
             if (nanos > 0) {
-                // Lag holds only use and item action packets: movement and attacks keep flowing.
-                PacketGate.holdActionOnly(this, nanos);
+                // everything waits behind the release: a hit or a step that overtook it would reach a raised shield
+                PacketGate.hold(this, nanos, false, PacketGate.Scope.ALL);
                 lagging = true;
                 lagReleaseAt = System.nanoTime() + nanos;
             }
@@ -556,6 +583,7 @@ public final class BlockHit extends Module {
         pendingAuto = false;
         pendingModule = false;
         lastAttackSentTick = -1000;
+        wayFrom = wayUntil = nextWay = 0;
         heldClicks = 0;
         lowerForClick = false;
         releaseLockPending = false;

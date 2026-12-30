@@ -61,15 +61,12 @@ import java.util.function.LongSupplier;
  * Holds outgoing game packets for modules that need the server to see an older state or a delayed stream. One FIFO
  * serves every owner, so packets never overtake each other between Block Hit's Lag and FakeLag.
  *
- * <p>Owner holds are either full or action-only. A full hold holds the packets in its {@link Scope} (movement only,
- * movement and actions, or every delayable play packet but keepalive replies; Blink uses the first and last) until the
- * last full hold is released; a hold marked {@code flushOnAttack} ends as soon as an interact packet reaches the gate, after
- * that packet has been put behind the held ones. A full hold that is not marked keeps its share of the queue until
- * its own timer runs out. Block Hit's Lag uses an action-only hold ({@link #holdActionOnly}) that holds only use and
- * item action packets (use item, use item on and player action); movement, attacks, swings, player commands and
- * inputs, tick end and protocol replies keep flowing. Action-held packets wait in their own short queue and join the
- * main FIFO when the hold ends, so they never block FakeLag-delayed movement. Non-held packets may pass a held or
- * delayed stream; that is the safety boundary. Packet order inside the held stream is still first in, first out.
+ * <p>A hold holds the packets in its {@link Scope} (movement only, movement and actions, or every delayable play packet
+ * but keepalive replies; Blink uses the first and last, Block Hit's Lag the last) until the last hold is released; one
+ * marked {@code flushOnAttack} ends as soon as an interact packet reaches the gate, after that packet has been put
+ * behind the held ones. One that is not marked keeps its share of the queue until its own timer runs out. Packets no
+ * hold covers may pass a held or delayed stream; that is the safety boundary. Packet order inside the held stream is
+ * still first in, first out.
  *
  * <p>FakeLag registers a per-owner delay source instead. Delayed packets carry their own due time, stamped when they
  * enter the queue, so a later packet can never overtake an earlier one even when the delay changes. The due-aware
@@ -88,11 +85,10 @@ import java.util.function.LongSupplier;
  * replies). Delaying those replies too keeps the latency the server measures in step with the delayed stream.
  * Login, configuration, teleport acceptance, player-loaded, client commands, chat signing session setup and custom
  * payloads always pass, so a hold cannot time out the connection or block protocol setup. Every owner hold has a
- * deadline and the queue has a hard cap, so a stalled module can never grow it without bound. A disconnect, respawn,
- * dimension change, server teleport or large position correction drops gameplay in the queue without sending it, so
- * packets about the old place never go out after a teleport; queued protocol replies are sent first by
- * {@link #resetPreservingReplies()}. {@link #resetGeneration()} changes on every reset so delay sources such as
- * FakeLag can restart from zero instead of holding new movement behind the old delay.
+ * deadline and the queue has a hard cap, so a stalled module can never grow it without bound. A server teleport,
+ * respawn, dimension change or large position correction sends the whole queue at once, in order and ahead of the
+ * answer to the teleport ({@link #resetSending()}); a disconnect drops it. {@link #resetGeneration()} changes on every
+ * reset so delay sources such as FakeLag can restart from zero instead of holding new movement behind the old delay.
  */
 public final class PacketGate {
     /** Sends one packet back through the connection. Given by the connection mixin on every send. */
@@ -151,10 +147,7 @@ public final class PacketGate {
     private static final LongSupplier SYSTEM_CLOCK = System::nanoTime;
 
     private static final ArrayDeque<Held> queue = new ArrayDeque<>();
-    /** Use and item action packets waiting for an action-only hold; they never block the main queue. */
-    private static final ArrayDeque<Held> actionQueue = new ArrayDeque<>();
     private static final Map<Object, Hold> holds = new LinkedHashMap<>();
-    private static final Map<Object, Long> actionHolds = new LinkedHashMap<>();
     private static final Map<Object, LongSupplier> delays = new LinkedHashMap<>();
     private static Sender sender;
     private static boolean flushing;
@@ -170,7 +163,7 @@ public final class PacketGate {
     private static ScheduledFuture<?> scheduledFlush;
     private static long scheduledForNanos = NOT_SCHEDULED;
 
-    // Where the player was on the last tick, to drop held packets across a teleport or respawn.
+    // Where the player was on the last tick, to send held packets off across a teleport or respawn.
     private static LocalPlayer lastPlayer;
     private static ResourceKey<Level> lastDimension;
     private static double lastX, lastY, lastZ;
@@ -228,24 +221,6 @@ public final class PacketGate {
     }
 
     /**
-     * Holds only use and item action packets for {@code owner} until {@link #release(Object)} or {@code maxNanos},
-     * whichever comes first. Use item, use item on and player action packets wait, and so does a swing sent while one
-     * of them is waiting (it belongs to that use); movement, attacks, other swings, player commands, player input, tick
-     * end, protocol replies and all other packets keep flowing. Held action packets wait
-     * in their own queue and join the main FIFO when the hold ends, so they never block FakeLag-delayed movement.
-     * Calling it again refreshes the deadline. This is what Block Hit's Lag uses so a delayed block release never stops
-     * movement.
-     */
-    public static void holdActionOnly(Object owner, long maxNanos) {
-        if (owner == null || maxNanos <= 0) return;
-        synchronized (LOCK) {
-            long now = clock.getAsLong();
-            actionHolds.put(owner, now + maxNanos);
-            scheduleLocked(now);
-        }
-    }
-
-    /**
      * Registers a per-packet delay for {@code owner}. The source is read on each queued gameplay packet while the
      * gate holds its lock, so it must only read volatile fields and must not touch game state or the gate.
      */
@@ -266,9 +241,7 @@ public final class PacketGate {
     public static void release(Object owner) {
         if (owner == null) return;
         synchronized (LOCK) {
-            boolean removed = holds.remove(owner) != null;
-            removed |= actionHolds.remove(owner) != null;
-            if (!removed) return;
+            if (holds.remove(owner) == null) return;
             long now = clock.getAsLong();
             flushDue(now);
             scheduleLocked(now);
@@ -277,9 +250,8 @@ public final class PacketGate {
 
     /**
      * Makes every queued packet due now and sends them in order, unless a full hold still blocks the queue (then
-     * they leave as soon as it ends). Action-held packets keep waiting for their hold. FakeLag's Dynamic mode uses
-     * this to let its delayed stream go at once, so the attack that follows reaches the server right behind the
-     * movement that puts you in range.
+     * they leave as soon as it ends). FakeLag's Dynamic mode uses this to let its delayed stream go at once, so the
+     * attack that follows reaches the server right behind the movement that puts you in range.
      */
     public static void releaseDelayed() {
         synchronized (LOCK) {
@@ -299,18 +271,20 @@ public final class PacketGate {
     }
 
     /**
-     * Like {@link #reset()}, but first sends queued protocol replies (keepalive, pong, cookie and resource-pack
-     * replies) in their queue order. Gameplay packets are dropped without sending. Used on teleports, respawns,
-     * dimension changes and large position corrections so a required reply is not lost with old gameplay packets.
+     * Like {@link #reset()}, but first sends everything queued, in order, whatever holds it. For a teleport, before the
+     * client answers it, and for a respawn. That is what a slow connection looks like: the server ignores the movement
+     * in there while it waits for your answer to the teleport. The rest has to arrive, because the game sends a change
+     * only once: without a lost sprint, key, slot or stopped-using packet the server keeps the old state (Grim then
+     * sees you move at the wrong speed), and a lost chat message is just gone.
      */
-    public static void resetPreservingReplies() {
+    public static void resetSending() {
         synchronized (LOCK) {
-            if (sender != null && !queue.isEmpty() && !flushing) {
+            Sender s = sender;
+            if (s != null && !flushing) {
                 flushing = true;
                 try {
-                    for (Held held : queue) {
-                        if (isProtocolReply(held.packet)) sender.send(held.packet, held.listener);
-                    }
+                    Held held;
+                    while ((held = queue.pollFirst()) != null) s.send(held.packet, held.listener);
                 } catch (RuntimeException ignored) {
                     // The connection may already be closing; the state is cleared below either way.
                 } finally {
@@ -323,10 +297,8 @@ public final class PacketGate {
 
     private static void resetLocked() {
         holds.clear();
-        actionHolds.clear();
         delays.clear();
         queue.clear();
-        actionQueue.clear();
         flushing = false;
         sender = null;
         generation++;
@@ -336,20 +308,19 @@ public final class PacketGate {
     /** Whether anything holds or delays outgoing packets, or some are still waiting to leave. */
     public static boolean busy() {
         synchronized (LOCK) {
-            return !holds.isEmpty() || !actionHolds.isEmpty() || !delays.isEmpty() || !queue.isEmpty()
-                    || !actionQueue.isEmpty();
+            return !holds.isEmpty() || !delays.isEmpty() || !queue.isEmpty();
         }
     }
 
     /** How many packets are waiting in the gate. */
     public static int pending() {
         synchronized (LOCK) {
-            return queue.size() + actionQueue.size();
+            return queue.size();
         }
     }
 
     /**
-     * Once per client tick: drops a stale queue on a disconnect, respawn, dimension change or large position jump,
+     * Once per client tick: ends the queue on a disconnect, respawn, dimension change or large position jump,
      * releases holds whose deadline has passed, and sends delayed packets whose due time has arrived. The scheduler
      * handles due times on time; the connection send hook also checks before every packet, so this mainly keeps an
      * idle queue from lingering and catches the reset conditions.
@@ -359,8 +330,7 @@ public final class PacketGate {
         LocalPlayer player = mc.player;
         if (player == null || mc.level == null || mc.getConnection() == null) {
             synchronized (LOCK) {
-                if (!holds.isEmpty() || !actionHolds.isEmpty() || !queue.isEmpty() || !actionQueue.isEmpty()
-                        || !delays.isEmpty()) resetLocked();
+                if (!holds.isEmpty() || !queue.isEmpty() || !delays.isEmpty()) resetLocked();
             }
             lastPlayer = null;
             lastDimension = null;
@@ -370,11 +340,11 @@ public final class PacketGate {
         long generationNow = generation;
         ResourceKey<Level> dimension = mc.level.dimension();
         double dx = player.getX() - lastX, dy = player.getY() - lastY, dz = player.getZ() - lastZ;
-        // A reset since the last tick (a server teleport or respawn) already dropped the old position's packets;
-        // checking the same jump again would drop the fresh packets sent for the new position.
+        // A reset since the last tick (a server teleport or respawn) already dealt with the old position's packets;
+        // checking the same jump again would end the holds that started after it.
         boolean movedFar = havePos && generationNow == lastTickGeneration && teleportJump(dx, dy, dz);
         if (player != lastPlayer || dimension != lastDimension && !dimension.equals(lastDimension) || movedFar) {
-            resetPreservingReplies();
+            resetSending();
         }
         lastPlayer = player;
         lastDimension = dimension;
@@ -414,25 +384,8 @@ public final class PacketGate {
 
             boolean attack = packet instanceof ServerboundAttackPacket || packet instanceof ServerboundInteractPacket;
             boolean heldByFull = !holds.isEmpty() && heldByAnyHold(packet);
-            // an arm swing waits behind a held use packet: the game sends the swing right after the use it belongs to,
-            // and a swing let through ahead of it reaches the server before the block it swung for; NoCheatPlus counts
-            // the swings between blocks and flags BLOCKPLACE_NOSWING (and cancels the block) when one comes without
-            boolean heldByAction = !heldByFull && !actionHolds.isEmpty() && (actionPacket(packet)
-                    || packet instanceof ServerboundPunchPacket && !actionQueue.isEmpty());
             boolean delayEligible = delayable(packet);
             long delayNanos = delayEligible && !delays.isEmpty() ? effectiveDelayNanos() : 0;
-
-            if (heldByAction) {
-                if (queue.size() + actionQueue.size() >= MAX_QUEUED) {
-                    scheduleLocked(now);
-                    return false;
-                }
-                long due = now + delayNanos;
-                if (!actionQueue.isEmpty()) due = Math.max(due, actionQueue.peekLast().dueNanos);
-                actionQueue.addLast(new Held(packet, listener, due));
-                scheduleLocked(now);
-                return true;
-            }
 
             // Even with the delay source gone, a packet behind an earlier delayed one must wait for it.
             boolean wouldOvertake = delayEligible && !queue.isEmpty() && queue.peekLast().dueNanos > now;
@@ -483,13 +436,6 @@ public final class PacketGate {
                 || packet instanceof ServerboundPunchPacket
                 || packet instanceof ServerboundPlayerCommandPacket
                 || packet instanceof ServerboundPlayerInputPacket;
-    }
-
-    /** Use and item action packets that an action-only hold may keep while movement keeps flowing. */
-    private static boolean actionPacket(Packet<?> packet) {
-        return packet instanceof ServerboundUseItemPacket
-                || packet instanceof ServerboundUseItemOnPacket
-                || packet instanceof ServerboundPlayerActionPacket;
     }
 
     /** Replies to the server's latency probes, delayed with play packets so measured ping matches the delay. */
@@ -560,13 +506,6 @@ public final class PacketGate {
                 changed = true;
             }
         }
-        Iterator<Map.Entry<Object, Long>> actionIt = actionHolds.entrySet().iterator();
-        while (actionIt.hasNext()) {
-            if (actionIt.next().getValue() <= now) {
-                actionIt.remove();
-                changed = true;
-            }
-        }
         return changed;
     }
 
@@ -581,19 +520,16 @@ public final class PacketGate {
     }
 
     /**
-     * Sends due entries in queue order. When no full hold is active and no action-only hold remains, action-held
-     * packets join the main FIFO first. A full hold keeps back only the packets its scope covers: due packets it does
+     * Sends due entries in queue order. A full hold keeps back only the packets its scope covers: due packets it does
      * not cover still leave on time. Must be called with LOCK held. A later entry never jumps ahead of an earlier one
      * that is not due.
      */
     private static void flushDue(long now) {
         if (flushing) return;
-        if (holds.isEmpty() && actionHolds.isEmpty() && !actionQueue.isEmpty()) mergeActionQueueLocked();
         if (queue.isEmpty()) return;
         Sender s = sender;
         if (s == null) {
             queue.clear();
-            actionQueue.clear();
             return;
         }
         flushing = true;
@@ -610,29 +546,19 @@ public final class PacketGate {
             }
         } catch (RuntimeException e) {
             queue.clear();
-            actionQueue.clear();
             throw e;
         } finally {
             flushing = false;
         }
     }
 
-    /** Moves action-held packets into the main FIFO at the hold's end, keeping order and due times. */
-    private static void mergeActionQueueLocked() {
-        Held h;
-        while ((h = actionQueue.pollFirst()) != null) {
-            if (!queue.isEmpty()) h.dueNanos = Math.max(h.dueNanos, queue.peekLast().dueNanos);
-            queue.addLast(h);
-        }
-    }
-
     /**
-     * Wakes the gate when the queue head can first leave: after all full holds end, after all action-only holds end
-     * when the head is an action packet waiting on them, or at the head's due time. While a full hold is active it
-     * also wakes at the earliest due time of a queued packet that hold does not cover. Must be called with LOCK held.
+     * Wakes the gate when the queue head can first leave: after all full holds end, or at the head's due time. While a
+     * full hold is active it also wakes at the earliest due time of a queued packet that hold does not cover. Must be
+     * called with LOCK held.
      */
     private static long nextWakeLocked() {
-        if (queue.isEmpty() && actionQueue.isEmpty()) return Long.MAX_VALUE;
+        if (queue.isEmpty()) return Long.MAX_VALUE;
         if (!holds.isEmpty()) {
             long holdWake = Long.MIN_VALUE;
             for (Hold h : holds.values()) holdWake = Math.max(holdWake, h.deadlineNanos());
@@ -645,16 +571,7 @@ public final class PacketGate {
             }
             return Math.min(holdWake, dueWake);
         }
-        if (!actionHolds.isEmpty()) {
-            long actionWake = Long.MIN_VALUE;
-            for (long deadline : actionHolds.values()) actionWake = Math.max(actionWake, deadline);
-            long queueWake = queue.isEmpty() ? Long.MAX_VALUE : queue.peekFirst().dueNanos;
-            if (actionQueue.isEmpty()) return queueWake;
-            return Math.min(actionWake, queueWake);
-        }
-        if (!actionQueue.isEmpty()) mergeActionQueueLocked();
-        Held head = queue.peekFirst();
-        return head == null ? Long.MAX_VALUE : head.dueNanos;
+        return queue.peekFirst().dueNanos;
     }
 
     /**

@@ -107,6 +107,16 @@ public final class ClickerMath {
     }
 
     /**
+     * Whether the button is let go of in the same tick as a click with the crosshair on {@code aim}. A swing at nothing
+     * starts the game's 10-tick lockout, which only a released key clears. Cleared on the tick after the swing, that
+     * tick could not attack either, so an opponent the crosshair crossed just then was missed. Let go of together
+     * with the click, as a finger tapping the button does, the lockout is over before the tick is.
+     */
+    public static boolean tap(Aim aim) {
+        return aim == Aim.NOTHING;
+    }
+
+    /**
      * Where on the rhythm's own timeline a click sent on tick {@code now} belongs, for the gap to the next one to start
      * from: the moment it was due, since a click can only go out on the first tick after it. Measured from the tick
      * itself, every gap would be rounded up to whole ticks, and every speed from 11 to 19 would come out as 10. Only the

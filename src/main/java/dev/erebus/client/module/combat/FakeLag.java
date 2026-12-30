@@ -59,7 +59,7 @@ import java.util.function.LongSupplier;
  * gameplay packets. A packet another full hold does not cover (a keepalive reply during Blink, for example) still
  * leaves on its own due time. Login, configuration, teleport acceptance and client commands pass straight through.
  * The gate releases each packet at its exact due time (the client tick is only a fallback), so one tick of spacing
- * stays one tick. When a teleport or respawn resets the gate and drops the queue, the delay restarts from zero and
+ * stays one tick. When a teleport or respawn empties the gate, the delay restarts from zero and
  * ramps up again, so new movement is not held behind the old delay and no long gap opens.
  *
  * <p>FakeLag is hidden until the hidden terminal command <code>unlock</code> unlocks hidden modules for the current
@@ -84,7 +84,7 @@ public final class FakeLag extends Module {
     private double jitterRandom01 = 0.5;
     private long jitterPickedAtNanos;
     private boolean jitterPicked;
-    /** Last gate reset generation this module saw, to restart from zero after the gate drops the queue. */
+    /** Last gate reset generation this module saw, to restart from zero after the gate was emptied. */
     private long lastResetGeneration;
     /** Your hurt animation counter last tick, to notice a new hit on you. Client thread only. */
     private int lastHurtTime;
@@ -209,7 +209,7 @@ public final class FakeLag extends Module {
         justReleased = false;
         long generation = PacketGate.resetGeneration();
         if (generation != lastResetGeneration) {
-            // The gate already dropped our delay source and queue; never register the old delay again.
+            // The gate already dropped our delay source; never register the old delay again.
             lastResetGeneration = generation;
             currentDelayMs = 0;
             currentDelayNanos = 0;
@@ -250,7 +250,7 @@ public final class FakeLag extends Module {
         }
         long generation = PacketGate.resetGeneration();
         if (generation != lastResetGeneration) {
-            // The gate dropped our delay source and queue on a teleport, respawn or large move. Ramp from zero so
+            // The gate dropped our delay source on a teleport, respawn or large move. Ramp from zero so
             // the first new packets go out at once and the delay rises smoothly again instead of opening a gap.
             lastResetGeneration = generation;
             currentDelayMs = 0;
@@ -330,7 +330,7 @@ public final class FakeLag extends Module {
     private void stepRetiring() {
         long generation = PacketGate.resetGeneration();
         if (generation != lastResetGeneration) {
-            // The gate already dropped the delay source and queue; nothing is left to retire.
+            // The gate already dropped the delay source; nothing is left to retire.
             lastResetGeneration = generation;
             currentDelayMs = 0;
             currentDelayNanos = 0;

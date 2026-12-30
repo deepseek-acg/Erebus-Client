@@ -28,7 +28,8 @@ import java.util.concurrent.ThreadLocalRandom;
  * the ground, where no jump is possible: with Jump when you land on, the jump comes on the tick you touch down instead,
  * which stops the slide back and closes the gap again. Any other jump only lifts you, so you fly further (measured
  * standing still: 2.13 blocks instead of 1.99), so by default it only jumps while you sprint into the hit. This was a
- * module of its own, Jump Reset, whose saved settings load here ({@code CombatRules.mergeJumpReset}).
+ * module of its own, Jump Reset, whose saved settings load here ({@code CombatRules.mergeJumpReset}). The key stays
+ * down for a random few ticks (Hold), as no finger presses it for exactly one tick every time.
  *
  * <p><b>Packet</b> applies only a share of the knockback the server sends (see {@link #knock} and {@link #blast}). The
  * server knows how far a hit should have moved you, so an anticheat that checks velocity notices it: Jump reset is the
@@ -52,6 +53,7 @@ public final class Velocity extends Module {
     private final BoolSetting explosions;
     private final NumberSetting chance;
     private final RangeSetting delay;
+    private final RangeSetting hold;
     private final BoolSetting landing;
     private final BoolSetting playersOnly;
     private final BoolSetting onlyWhenHelps;
@@ -61,6 +63,8 @@ public final class Velocity extends Module {
     /** Ticks until the jump, or -1 for none; ticks left to wait for the ground; whether the key is down for a jump. */
     private int dueIn = -1, landWait;
     private boolean pressed;
+    /** Ticks the key stays down after this one, for the jump it is down for. */
+    private int holdLeft;
     private int jumps, hits;
     /** The tick something last hurt you on, or -1; whether the last knockback was dropped whole. */
     private int hitAt = -1;
@@ -84,6 +88,8 @@ public final class Velocity extends Module {
         chance = add(new NumberSetting("Chance", "Chance to reduce a hit's knockback.", 100, 0, 100, 5).unit("%"));
         delay = add(new RangeSetting("Delay", "Ticks after the knockback before jumping. 0 takes off the most.", 0, 0, 0,
                 3, 1).unit(" ticks").visibleWhen(() -> !packet()));
+        hold = add(new RangeSetting("Hold", "How long to hold the jump key. Every jump picks a random length in this "
+                + "range.", 1, 3, 1, 8, 1).unit(" ticks").visibleWhen(() -> !packet()));
         landing = add(new BoolSetting("Jump when you land", "If the hit caught you in the air, jump on the tick you touch "
                 + "down.", true).visibleWhen(() -> !packet()));
         playersOnly = add(new BoolSetting("Players only", "Only react to hits from players.", true)
@@ -96,7 +102,7 @@ public final class Velocity extends Module {
                 + "bounces.", true).visibleWhen(this::packet));
         explosions = add(new BoolSetting("Explosions", "Also take less knockback from crystals, anchors and TNT. Wind "
                 + "charges always push you as usual.", true).visibleWhen(this::packet));
-        advanced("Delay", "Only when it helps", "Min knockback");
+        advanced("Delay", "Hold", "Only when it helps", "Min knockback");
     }
 
     private boolean packet() {
@@ -220,8 +226,10 @@ public final class Velocity extends Module {
 
     @Override
     public void onPreTick() {
-        if (pressed) {
-            release();
+        if (pressed) { // a hit meanwhile still counts down to its own jump, which needs the key to come up first
+            if (dueIn > 0) dueIn--;
+            if (landWait > 0) landWait--;
+            if (VelocityMath.letGo(--holdLeft, mc.player == null || mc.player.onGround())) release();
             return;
         }
         if (dueIn < 0 && landWait <= 0) return;
@@ -243,6 +251,7 @@ public final class Velocity extends Module {
         if (!helps()) return;
         InputSim.setKey(mc.options.keyJump, true);
         pressed = true;
+        holdLeft = VelocityMath.holdTicks(hold.lowInt(), hold.highInt(), ThreadLocalRandom.current().nextDouble());
         jumps++;
     }
 

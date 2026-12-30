@@ -233,8 +233,10 @@ public final class LegacyClicker extends LegacyModule {
             }
             case CLICK -> {
                 boolean timed = follow(on);
+                boolean due = !press && rhythm.due(now, arrived || timed);
                 if (press) rhythm.pressed(now); // the press itself was a click
-                else if (rhythm.due(now, arrived || timed)) click(now, on);
+                else if (due) click(now, on);
+                if ((press || due) && ClickerMath.tap(aim)) rhythm.tap();
             }
         }
     }

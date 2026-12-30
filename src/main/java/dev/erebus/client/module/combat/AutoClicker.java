@@ -26,7 +26,8 @@ import java.util.function.Supplier;
  * the rate stays at or below that end. A click goes out even when no opponent is in reach, so the clicker is already
  * running when someone enters range; it only holds back while the crosshair is on a block inside reach, because the
  * key you hold already breaks that block, and for someone just about to arrive (Preemptive, below). A swing at nothing
- * can spend the weapon's charge and start the game's 10-tick pause, which the finger lift below clears. Trigger Bot is
+ * can spend the weapon's charge and starts the game's 10-tick pause; the button is let go of in that same tick, as a
+ * tapping finger does, so the pause is over before the next tick and the next click can land. Trigger Bot is
  * the other half: while it has someone in its sights, the clicker stands down (with Pause for Trigger Bot on), so the
  * charged hit it is waiting for isn't cut short by a spam click.
  *
@@ -35,10 +36,10 @@ import java.util.function.Supplier;
  * the game can attack, whatever the rhythm and the set speed say. That is the first hit of the fight, instead of one
  * click gap after they arrive. The module list shows {@code armed} with the time to their entry.
  *
- * <p>If the game's attack lockout is already on (from your own swing at nothing, or a menu that was open with the
- * button held), it lets go of the attack key for one tick, the way a finger does between clicks, so the game clears
- * the lockout and the next click is not thrown away. A lockout still on when the crosshair is on a block is cleared
- * first too, so the held key does not wait it out.
+ * <p>If the game's attack lockout is already on (an opponent stepped away on the very tick of the click, or a menu was
+ * open with the button held), it lets go of the attack key for one tick, the way a finger does between clicks, so the
+ * game clears the lockout and the next click is not thrown away. A lockout still on when the crosshair is on a block is
+ * cleared first too, so the held key does not wait it out.
  *
  * <p>Realistic mode (off by default) makes a long hold tiring and adds random slow and fast periods. After Drift after
  * seconds of continuous clicking the speed loses Drift CPS for every further second, up to Max drift. A slow or fast
@@ -172,7 +173,7 @@ public final class AutoClicker extends Module {
                 boolean onEntity = aim == ClickerMath.Aim.ENTITY;
                 boolean loaded = onEntity && armed != null; // a click has waited for them since they were out of reach
                 if (onEntity) armed = null;
-                clickIfDue(now, press, loaded, onEntity);
+                clickIfDue(now, press, loaded, aim);
             }
         }
     }
@@ -188,12 +189,13 @@ public final class AutoClicker extends Module {
      * them, not for a gap, and waiting past their first reachable tick is how the first hit of a fight is lost. Clicks
      * land on ticks, so the fastest it can ever go is one attack a tick (20 CPS), and the rhythm carries on from it.
      */
-    private void clickIfDue(long now, boolean press, boolean loaded, boolean onEntity) {
+    private void clickIfDue(long now, boolean press, boolean loaded, ClickerMath.Aim aim) {
         if (press) { // the press itself was a click: the next one comes one gap later
             rhythm.pressed(now);
+            if (ClickerMath.tap(aim)) rhythm.tap();
             return;
         }
-        if (rhythm.due(now, loaded)) click(now, onEntity);
+        if (rhythm.due(now, loaded)) click(now, aim);
     }
 
     /** Whether the hands and the view are free for a click right now. */
@@ -253,14 +255,15 @@ public final class AutoClicker extends Module {
     }
 
     /** Sends one click and schedules the next. */
-    private void click(long now, boolean onEntity) {
+    private void click(long now, ClickerMath.Aim aim) {
         // Block Hit's chance is rolled for this click before the attack goes out, so its block is already up. Only for
         // a click that can hit someone: a block for every swing at air would slow your approach.
-        if (onEntity) BlockHit.beforeAttackClick();
+        if (aim == ClickerMath.Aim.ENTITY) BlockHit.beforeAttackClick();
         if (!InputSim.click(mc.options.keyAttack)) {
             stop("bind attack");
             return;
         }
         rhythm.clicked(now);
+        if (ClickerMath.tap(aim)) rhythm.tap();
     }
 }

@@ -15,6 +15,7 @@ import dev.erebus.client.macro.Macro;
 import dev.erebus.client.macro.Macros;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
+import dev.erebus.client.module.combat.Blink;
 import dev.erebus.client.notify.Notifications;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.KeybindSetting;
@@ -735,7 +736,7 @@ final class Commands {
         Player me = player();
         int r = a.integer(64, 1, 256);
         List<Player> found = new ArrayList<>();
-        for (Player p : mc().level.players()) if (p != me && p.distanceTo(me) <= r) found.add(p);
+        for (Player p : mc().level.players()) if (p != me && !Blink.isCopy(p) && p.distanceTo(me) <= r) found.add(p);
         if (found.isEmpty()) {
             o.dim("Nobody within " + r + " blocks.");
             return;

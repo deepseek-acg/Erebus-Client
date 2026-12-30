@@ -172,6 +172,11 @@ public final class SilentAura extends Module {
     private long breakStartedAt;
     private long breakDelayNanos;
 
+    /** Whether it is on, so hits may come from it without you holding attack. */
+    public static boolean running() {
+        return instance != null && instance.isEnabled();
+    }
+
     public SilentAura() {
         super("Silent Aura", "Attacks opponents all around you without moving your screen. Think of it as Aim Assist, "
                 + "Trigger Bot and Auto Clicker in one.", Category.COMBAT);

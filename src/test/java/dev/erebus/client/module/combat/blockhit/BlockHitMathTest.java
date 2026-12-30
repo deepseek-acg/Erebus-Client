@@ -80,4 +80,13 @@ class BlockHitMathTest {
         assertFalse(BlockHitMath.facing(60.1, 60));
         assertFalse(BlockHitMath.facing(Double.NaN, 60));
     }
+
+    @Test
+    void theShieldMakesWayForYourChargedHit() {
+        assertTrue(BlockHitMath.makesWay(true, 1, 20, 0));
+        assertFalse(BlockHitMath.makesWay(false, 1, 20, 0));   // not attacking, or nobody under the crosshair
+        assertFalse(BlockHitMath.makesWay(true, 0.9, 20, 0));  // your weapon still charges: keep blocking
+        assertFalse(BlockHitMath.makesWay(true, 1, 20, 21));   // it just came down for a hit that never came
+        assertTrue(BlockHitMath.makesWay(true, 1, 21, 21));
+    }
 }

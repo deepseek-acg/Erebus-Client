@@ -200,6 +200,15 @@ public final class ClickRhythm {
     }
 
     /**
+     * Lets go of the button along with the swing at nothing that goes out this tick (see {@link ClickerMath#tap}). The
+     * click is already queued: the game swings, starts its lockout, sees the button up and clears it, all in this tick.
+     */
+    void tap() {
+        mc.options.keyAttack.setDown(false);
+        released = true;
+    }
+
+    /**
      * Ends a one-tick lift at the start of the next tick: the key is down again, as your finger still holds it. While
      * another module has the hands it stays up until that module is done with them.
      */

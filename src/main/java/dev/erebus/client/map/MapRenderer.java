@@ -1,5 +1,6 @@
 package dev.erebus.client.map;
 
+import dev.erebus.client.module.combat.Blink;
 import dev.erebus.client.render.Render2D;
 import dev.erebus.client.render.font.Icon;
 import dev.erebus.client.render.font.Text;
@@ -186,7 +187,7 @@ public final class MapRenderer {
         Minecraft mc = Minecraft.getInstance();
         if (layers.players && mc.level != null) {
             for (Player pl : mc.level.players()) {
-                if (pl == mc.player) continue;
+                if (pl == mc.player || Blink.isCopy(pl)) continue;
                 float[] p = toScreen(pl.getX(), pl.getZ(), cx, cz, scale, cos, sin, mx, my);
                 if (!inside(p, x, y, w, h)) continue;
                 Render2D.circle(g, Math.round(p[0]), Math.round(p[1]), 3, 0xD0000000);

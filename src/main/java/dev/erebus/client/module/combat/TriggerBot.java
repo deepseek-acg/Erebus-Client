@@ -80,6 +80,11 @@ public final class TriggerBot extends Module {
     /** The due click is held because their shield would take it. */
     private boolean shielded;
 
+    /** Whether it is on, so hits may come from it without you holding attack. */
+    public static boolean running() {
+        return instance != null && instance.isEnabled();
+    }
+
     public TriggerBot() {
         super("Trigger Bot", "Attacks for you whenever your crosshair is on an opponent.",
                 Category.COMBAT);
