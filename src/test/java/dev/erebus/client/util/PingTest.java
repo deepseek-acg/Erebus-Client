@@ -37,4 +37,14 @@ class PingTest {
         e.sample(9000);
         assertEquals(0, e.samples());
     }
+
+    @Test
+    void timeAPacketIsHeldBackIsLeftOutOfTheWireEstimate() throws InterruptedException {
+        Ping.sent(1);
+        Thread.sleep(60); // held back, as FakeLag does
+        Ping.left(1);
+        Ping.acked(1);
+        assertTrue(Ping.lowMs() >= 40, "from the click: " + Ping.lowMs());
+        assertTrue(Ping.wireLowMs() < 30, "from the send: " + Ping.wireLowMs());
+    }
 }

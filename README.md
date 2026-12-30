@@ -4048,7 +4048,10 @@ even inside reach, where lag would leave the server with your closer position. W
 attack (or a spear stab aimed at someone) first sends everything waiting and then goes out itself, so the server sees
 you step into range and hit at once, about Delay before the opponent sees you arrive; until that attack the delay is
 kept inside reach. Attacks on crystals, item frames, armor stands, teammates and Friends keep the delay; anyone else you
-hit releases it, also an invisible player or an iron golem. With the option off, the attack waits in line, and the
+hit releases it, also an invisible player or an iron golem. A hit their hurt window swallows doesn't release it either:
+for half a second after a hit (yours or anyone's), another one does nothing, so the delay is kept for the hit that
+counts, and the wasted attack waits in line. A mace smash always releases, since its damage goes through. Your real ping
+is counted, measured without FakeLag's own delay. With the option off, the attack waits in line, and the
 opponent sees you in range just as your hit lands, so the delay gains you nothing. **Release when hit** (on) sends the
 queue as soon as the server plays your hurt animation and keeps the delay at zero through the next tick, so the opponent
 sees your knockback at once. Dynamic's delay rises by up to 50 ms per tick (400 ms in 8 ticks). A release sends what was

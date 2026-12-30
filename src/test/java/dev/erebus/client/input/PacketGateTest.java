@@ -8,6 +8,7 @@ import net.minecraft.network.protocol.common.ServerboundPongPacket;
 import net.minecraft.network.protocol.common.ServerboundResourcePackPacket;
 import net.minecraft.network.protocol.cookie.ServerboundCookieResponsePacket;
 import net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket;
+import net.minecraft.network.protocol.game.ServerboundAttackPacket;
 import net.minecraft.network.protocol.game.ServerboundClientTickEndPacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
@@ -165,6 +166,29 @@ class PacketGateTest {
         assertFalse(PacketGate.submit(pass, null, sender));
         assertEquals(List.of(first, second), sent);
         assertEquals(0, PacketGate.pending());
+    }
+
+    @Test
+    void anAttackWaitsBehindTheDelayedStream() {
+        long[] now = {0L};
+        PacketGate.setClockForTests(() -> now[0]);
+        PacketGate.setDelay(new Object(), () -> 100_000_000L);
+        Packet<?> step = movement();
+        Packet<?> attack = new ServerboundAttackPacket(5);
+        assertTrue(PacketGate.submit(step, null, sender));
+        assertTrue(PacketGate.submit(attack, null, sender), "an attack must not overtake the steps before it");
+        PacketGate.releaseDelayed();
+        assertEquals(List.of(step, attack), sent);
+    }
+
+    @Test
+    void anAttackEndsAHoldThatAsksForIt() {
+        Packet<?> held = movement();
+        Packet<?> attack = new ServerboundAttackPacket(5);
+        PacketGate.hold(new Object(), 1_000_000_000L, true);
+        assertTrue(PacketGate.submit(held, null, sender));
+        assertTrue(PacketGate.submit(attack, null, sender));
+        assertEquals(List.of(held, attack), sent);
     }
 
     @Test

@@ -8,6 +8,7 @@ import net.minecraft.network.protocol.common.ServerboundKeepAlivePacket;
 import net.minecraft.network.protocol.common.ServerboundPongPacket;
 import net.minecraft.network.protocol.common.ServerboundResourcePackPacket;
 import net.minecraft.network.protocol.cookie.ServerboundCookieResponsePacket;
+import net.minecraft.network.protocol.game.ServerboundAttackPacket;
 import net.minecraft.network.protocol.game.ServerboundChatAckPacket;
 import net.minecraft.network.protocol.game.ServerboundChatCommandPacket;
 import net.minecraft.network.protocol.game.ServerboundChatCommandSignedPacket;
@@ -411,7 +412,7 @@ public final class PacketGate {
             expire(now);
             flushDue(now);
 
-            boolean attack = packet instanceof ServerboundInteractPacket;
+            boolean attack = packet instanceof ServerboundAttackPacket || packet instanceof ServerboundInteractPacket;
             boolean heldByFull = !holds.isEmpty() && heldByAnyHold(packet);
             // an arm swing waits behind a held use packet: the game sends the swing right after the use it belongs to,
             // and a swing let through ahead of it reaches the server before the block it swung for; NoCheatPlus counts
@@ -477,6 +478,7 @@ public final class PacketGate {
                 || packet instanceof ServerboundPlayerActionPacket
                 || packet instanceof ServerboundUseItemPacket
                 || packet instanceof ServerboundUseItemOnPacket
+                || packet instanceof ServerboundAttackPacket
                 || packet instanceof ServerboundInteractPacket
                 || packet instanceof ServerboundPunchPacket
                 || packet instanceof ServerboundPlayerCommandPacket

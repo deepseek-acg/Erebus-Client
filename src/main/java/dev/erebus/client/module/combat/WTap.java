@@ -6,16 +6,11 @@ import dev.erebus.client.input.InputSim;
 import dev.erebus.client.input.Jitter;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
-import dev.erebus.client.module.combat.legacy.LegacyCombat;
-import dev.erebus.client.module.combat.select.SelectMath;
 import dev.erebus.client.module.movement.BlockClutch;
 import dev.erebus.client.module.render.Freecam;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.NumberSetting;
 import dev.erebus.client.util.Ping;
-import net.minecraft.tags.DamageTypeTags;
-import net.minecraft.world.damagesource.DamageSource;
-import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -59,14 +54,8 @@ public final class WTap extends Module {
     /** The last tick a player hurt you, by your own tick count, for Only in trades. */
     private int lastHurtByPlayer = -1000;
     private int ownTicks;
-    /** Charge above which a hit is a full one. */
-    private static final float FULL_CHARGE = 0.9f;
-    /** Ticks past your ping in which the hurt window a hit opened can still show up here. */
-    private static final int WINDOW_SLACK = 2;
-    /** The hurt window your last hit is in: whose (entity id), its first tick, and whether a full hit is in it. */
-    private int windowOf = -1;
-    private int windowTick;
-    private boolean windowFull;
+    /** The hurt windows your hits land in. */
+    private final HitWindow hits = new HitWindow();
     /** Whether the tap under way presses S (so S has to be let go when it ends). */
     private boolean sActive;
 
@@ -129,7 +118,7 @@ public final class WTap extends Module {
         if (!m.ready() || !m.canLift() || !mc.player.isSprinting()) return;
         // only a full hit's knockback is what a tap resets for: Auto Clicker's spam clicks would otherwise tap W
         // every few ticks and just slow you down (this runs before the hit resets the charge)
-        if (charge <= FULL_CHARGE) return;
+        if (charge <= HitWindow.FULL_CHARGE) return;
         // a hit that did nothing neither knocked them back nor used up your sprint: there is nothing to reset
         if (wasted && m.skipWasted.get()) return;
         // one tap at a time: a tap on its way is never postponed, and the next roll only happens once it has finished,
@@ -150,24 +139,8 @@ public final class WTap extends Module {
      * that swallows it.
      */
     private boolean noteHit(LivingEntity target, float charge) {
-        int now = mc.player.tickCount;
-        if (now < windowTick) windowOf = -1; // a new life or world counts its ticks from 0 again
-        if (Shields.blocksYou(target)) return true; // a blocked hit opens no window either
-        int own = target.getId() == windowOf ? windowTick : SelectMath.NO_HIT;
-        int ping = LegacyCombat.pingTicks(Ping.lowMs());
-        DamageSource source = target.getLastDamageSource();
-        // by the kind of damage too: whoever dealt it may be somewhere we can't see
-        boolean byOpponent = source != null && (source.getEntity() instanceof LivingEntity
-                || source.is(DamageTypeTags.IS_PLAYER_ATTACK) || source.is(DamageTypes.PLAYER_EXPLOSION));
-        boolean wasted = SelectMath.wastedInWindow(now, target.hurtDuration, target.hurtTime, own, windowFull,
-                byOpponent, ping, WINDOW_SLACK);
-        int window = SelectMath.windowOf(now, target.hurtDuration, target.hurtTime, own, ping, WINDOW_SLACK);
-        boolean full = charge > FULL_CHARGE;
-        // a full hit on top of a weak one's window makes it a full one: the next is swallowed
-        windowFull = full || window == own && windowFull;
-        windowOf = target.getId();
-        windowTick = window;
-        return wasted;
+        return Shields.blocksYou(target) // a blocked hit opens no window either
+                || hits.note(target, charge, Ping.lowMs());
     }
 
     @Override

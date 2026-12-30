@@ -1,11 +1,16 @@
 package dev.erebus.client.mixin;
 
 import dev.erebus.client.input.PacketGate;
+import dev.erebus.client.util.Ping;
 import io.netty.channel.ChannelFutureListener;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
+import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket;
+import net.minecraft.network.protocol.game.ServerboundUseItemPacket;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -26,5 +31,14 @@ public abstract class ConnectionSendMixin {
         // nor be the one your held packets go back out through: that ends the connection.
         if (self.getSending() != PacketFlow.SERVERBOUND) return;
         if (PacketGate.submit(packet, listener, (p, l) -> self.send(p, l, true))) ci.cancel();
+        else erebus$leaves(packet);
+    }
+
+    /** Tells {@link Ping} when a packet the server will acknowledge goes out, however long it was held back. */
+    @Unique
+    private static void erebus$leaves(Packet<?> packet) {
+        if (packet instanceof ServerboundUseItemOnPacket p) Ping.left(p.sequence());
+        else if (packet instanceof ServerboundUseItemPacket p) Ping.left(p.sequence());
+        else if (packet instanceof ServerboundPlayerActionPacket p) Ping.left(p.getSequence());
     }
 }
