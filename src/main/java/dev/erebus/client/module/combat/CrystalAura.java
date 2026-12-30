@@ -1,6 +1,5 @@
 package dev.erebus.client.module.combat;
 
-import com.mojang.blaze3d.platform.InputConstants;
 import dev.erebus.client.input.Crosshair;
 import dev.erebus.client.debug.Debuggable;
 import dev.erebus.client.input.HeldView;
@@ -9,6 +8,7 @@ import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
 import dev.erebus.client.input.Jitter;
 import dev.erebus.client.input.MouseSim;
+import dev.erebus.client.input.PlayerKeys;
 import dev.erebus.client.input.TickPhase;
 import dev.erebus.client.mixin.KeyMappingAccess;
 import dev.erebus.client.mixin.MinecraftAccess;
@@ -415,7 +415,8 @@ public final class CrystalAura extends Module implements Debuggable {
         activation = add(new ModeSetting("Activation", "After a hit: only runs on someone you just hit. Always: runs "
                 + "whenever there's a good spot. Hold key: runs while you hold the key.",
                 "After a hit", "After a hit", "Always", "Hold key"));
-        holdKey = add(new KeybindSetting("Hold key", "Key to hold to activate Crystal Aura.", KeybindSetting.NONE).visibleWhen(() -> activation.is("Hold key")));
+        holdKey = add(new KeybindSetting("Hold key", "Key to hold to activate Crystal Aura.", KeybindSetting.NONE)
+                .hold().visibleWhen(() -> activation.is("Hold key")));
         hitWindow = add(new NumberSetting("Hit window", "Ticks after a weapon hit to keep working on that opponent.", 15, 3, 60, 1));
         requireWeapon = add(new BoolSetting("Require weapon", "Only run with a weapon, pickaxe, crystal, totem, or empty "
                 + "hand.", true));
@@ -2902,7 +2903,7 @@ public final class CrystalAura extends Module implements Debuggable {
 
     private boolean holdKeyDown() {
         int key = holdKey.get();
-        return key >= 0 && InputConstants.isKeyDown(key);
+        return key >= 0 && PlayerKeys.holding(key);
     }
 
     /** The hit opponent is still inside the hit window, whatever the first crystal is doing. */
@@ -3194,8 +3195,8 @@ public final class CrystalAura extends Module implements Debuggable {
 
     /** The speed keys: one step per press; a menu holds them so closing it doesn't fire a step. */
     private void pollSpeedKeys() {
-        boolean up = speedUpKey.get() >= 0 && InputConstants.isKeyDown(speedUpKey.get());
-        boolean down = speedDownKey.get() >= 0 && InputConstants.isKeyDown(speedDownKey.get());
+        boolean up = speedUpKey.get() >= 0 && PlayerKeys.keyDown(speedUpKey.get());
+        boolean down = speedDownKey.get() >= 0 && PlayerKeys.keyDown(speedDownKey.get());
         if (mc.gui.screen() != null) { // remember the keys as they are, so a held key isn't a fresh press when it closes
             speedUpHeld = up;
             speedDownHeld = down;

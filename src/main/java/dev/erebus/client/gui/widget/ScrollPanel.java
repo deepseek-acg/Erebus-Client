@@ -6,6 +6,9 @@ import dev.erebus.client.util.Colors;
 
 /** A clipped, vertically scrolling container. Children are laid out in unscrolled coordinates. */
 public class ScrollPanel extends Container {
+    /** How far one step of the wheel scrolls. */
+    public static final float STEP = 22f;
+
     private final Anim scroll = new Anim(0f, 20f);
     private float target;
     public int paddingBottom = 6;
@@ -151,6 +154,12 @@ public class ScrollPanel extends Container {
     }
 
     @Override
+    public boolean drags(double mx, double my, boolean sideways) {
+        if (!contains(mx, my)) return false;
+        return maxScroll() > 0 && mx >= x + width - 6 || super.drags(mx, my + Math.round(scroll.get()), sideways);
+    }
+
+    @Override
     public void mouseDragged(Ui ui, double mx, double my, int button) {
         if (!draggingBar) return;
         int max = maxScroll();
@@ -174,7 +183,7 @@ public class ScrollPanel extends Container {
             ui.offsetY = prev;
         }
         if (maxScroll() <= 0) return false;
-        target = Math.max(0, Math.min(maxScroll(), target - (float) amount * 22f));
+        target = Math.max(0, Math.min(maxScroll(), target - (float) amount * STEP));
         return true;
     }
 }

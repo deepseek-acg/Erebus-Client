@@ -1,9 +1,9 @@
 package dev.erebus.client.module.combat;
 
-import com.mojang.blaze3d.platform.InputConstants;
 import dev.erebus.client.input.Crosshair;
 import dev.erebus.client.input.InputSim;
 import dev.erebus.client.input.Jitter;
+import dev.erebus.client.input.PlayerKeys;
 import dev.erebus.client.mixin.KeyMappingAccess;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.setting.BoolSetting;
@@ -206,7 +206,7 @@ public final class AnchorAura extends AnchorSequence {
         restoreAfter = add(new NumberSetting("Restore after", "How many ticks to wait after the last anchor before "
                 + "swapping and looking back.", 10, 0, 60, 1));
         holdKey = add(new KeybindSetting("Only while holding", "Only place anchors while you hold this key. The "
-                + "module's own keybind still turns it on and off.", KeybindSetting.NONE));
+                + "module's own keybind still turns it on and off.", KeybindSetting.NONE).hold());
 
         group("Spot");
         stickToSpot = add(new BoolSetting("Stick to spot", "Keep using the same spot until it stops being good, "
@@ -426,7 +426,7 @@ public final class AnchorAura extends AnchorSequence {
 
     private boolean holdKeyOk() {
         int key = holdKey.get();
-        return key < 0 || InputConstants.isKeyDown(key);
+        return key < 0 || PlayerKeys.holding(key);
     }
 
     /**

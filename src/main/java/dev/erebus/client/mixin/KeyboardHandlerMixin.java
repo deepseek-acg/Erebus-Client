@@ -17,6 +17,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(KeyboardHandler.class)
 public abstract class KeyboardHandlerMixin {
+    // before anything can cancel the event: a release that is missed would leave the key held
+    @Inject(method = "keyPress", at = @At("HEAD"))
+    private void erebus$followHeld(long window, int action, KeyEvent event, CallbackInfo ci) {
+        dev.erebus.client.input.PlayerKeys.keySent(event.key(), action);
+    }
+
     @Inject(method = "keyPress", at = @At("HEAD"), cancellable = true)
     private void erebus$guardSlots(long window, int action, KeyEvent event, CallbackInfo ci) {
         if (dev.erebus.client.input.SlotGuard.blocksKey(window, action, event)) ci.cancel();
@@ -35,6 +41,7 @@ public abstract class KeyboardHandlerMixin {
             // Erebus keybinds; debug combos must never toggle modules, macros or sets behind the debug action
             if (!dev.erebus.client.input.KeyGuard.dispatch(event.key(), debugDown, debugKey)) return;
             Erebus.modules().onKey(event.key());
+            dev.erebus.client.input.PlayerKeys.tapped(event.key()); // a hold key, with Tap to hold on
             dev.erebus.client.macro.Macros.onKey(event.key()); // the player's own macros, on their own keys
             dev.erebus.client.sets.ModuleSets.onKey(event.key()); // the module sets' cycle key and each set's own key
             // a press that is being dropped (InputFreeze) switches and hits nothing

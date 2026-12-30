@@ -23,6 +23,7 @@ public final class Erebus {
     private static KeyMapping menuKey;
     private static KeyMapping mapKey;
     private static KeyMapping sheetKey;
+    private static KeyMapping quickKey;
 
     private Erebus() {
     }
@@ -73,5 +74,13 @@ public final class Erebus {
 
     static void setSheetKey(KeyMapping key) {
         sheetKey = key;
+    }
+
+    public static KeyMapping quickKey() {
+        return quickKey;
+    }
+
+    static void setQuickKey(KeyMapping key) {
+        quickKey = key;
     }
 }

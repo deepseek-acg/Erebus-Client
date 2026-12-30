@@ -33,6 +33,12 @@ public final class ClientSettings {
     public final ModeSetting menuColors = new ModeSetting("Menu colors", "Colors of the dropdown menu. Classic: dark "
             + "gray with green. Theme: the colors, corners and font from Theme.", "Classic", "Classic",
             "Theme");
+    /** Whether the menus are used with a finger (see {@link dev.erebus.client.gui.Touch}). */
+    public final BoolSetting touchMode = new BoolSetting("Touch mode", "Menus for a touchscreen: bigger rows and "
+            + "switches, hold for a right-click, drag to scroll, and buttons on the pause screen that open the menu "
+            + "without a key.", false);
+    public final BoolSetting tapToHold = new BoolSetting("Tap to hold", "Tap a hold key, such as Only while holding, "
+            + "once to hold it and again to let go. It also lets go when you die.", false);
     public final BoolSetting compactList = new BoolSetting("Compact module list",
             "Use slimmer rows in the window's module lists, so more modules fit without scrolling.", false);
     public final NumberSetting uiScale = new NumberSetting("Menu scale",
@@ -143,6 +149,11 @@ public final class ClientSettings {
                 rememberPage, betterVisuals, hudApart);
     }
 
+    /** For playing on a phone or tablet. */
+    public List<Setting<?>> touchSettings() {
+        return List.of(touchMode, tapToHold);
+    }
+
     public List<Setting<?>> messageSettings() {
         return List.of(messagesInChat);
     }
@@ -169,6 +180,7 @@ public final class ClientSettings {
     /** Everything that's saved. */
     public List<Setting<?>> all() {
         List<Setting<?>> l = new java.util.ArrayList<>(interfaceSettings());
+        l.addAll(touchSettings());
         l.addAll(messageSettings());
         l.addAll(cameraSettings());
         l.addAll(timingSettings());

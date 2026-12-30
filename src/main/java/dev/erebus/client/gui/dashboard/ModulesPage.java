@@ -2,6 +2,7 @@ package dev.erebus.client.gui.dashboard;
 
 import dev.erebus.client.Erebus;
 import dev.erebus.client.gui.MenuState;
+import dev.erebus.client.gui.Touch;
 import dev.erebus.client.gui.widget.Container;
 import dev.erebus.client.gui.widget.Drawable;
 import dev.erebus.client.gui.widget.ListRow;
@@ -161,8 +162,8 @@ public final class ModulesPage extends Page {
         py = SettingsBuilder.section(pane, "Controls", px, py, pw);
         py = SettingsBuilder.row(pane, m.keybind, px, py, pw, screen.roomW(), screen.roomH(), screen::rebuild) + 8;
         screen.paragraph(pane, px, py, pw, legacy
-                ? "Tip: right-click a module in the list to turn it on or off. Its settings are here."
-                : "Tip: use a module's switch or right-click its row to turn it on or off.");
+                ? "Tip: " + Touch.rightClick() + " a module in the list to turn it on or off. Its settings are here."
+                : "Tip: use a module's switch or " + Touch.rightClick() + " its row to turn it on or off.");
     }
 
     /** The left column: the strip that narrows the list down when it is long, then the modules under their groups. */

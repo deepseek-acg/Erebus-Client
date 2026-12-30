@@ -39,6 +39,10 @@ public final class ErebusClient implements ClientModInitializer {
         KeyMapping sheet = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "key.erebus.open_bedwars_sheet", InputConstants.KEY_I, category), KeyMappingContext.IN_GAME);
         Erebus.setSheetKey(sheet);
+        KeyMapping quick = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.erebus.open_quick_panel", InputConstants.UNKNOWN.getValue(), category), KeyMappingContext.IN_GAME);
+        Erebus.setQuickKey(quick);
+        dev.erebus.client.gui.PauseButtons.register();
 
         HudElementRegistry.attachElementBefore(VanillaHudElements.CHAT, Erebus.id("hud"), Erebus.hud()::extractRenderState);
 
@@ -60,6 +64,8 @@ public final class ErebusClient implements ClientModInitializer {
             dev.erebus.client.input.Jitter.flush();
             // from here on, an attack click a macro or a module queues is counted as simulated, not the player's own
             InputSim.beginTick();
+            // which keys and buttons you hold, before any module asks
+            dev.erebus.client.input.PlayerKeys.tick();
             // held packets go out on their own if a hold ran out or the world was left
             dev.erebus.client.input.PacketGate.tick();
             dev.erebus.client.input.InboundGate.tick();
@@ -95,6 +101,9 @@ public final class ErebusClient implements ClientModInitializer {
             Erebus.modules().tick();
             while (menu.consumeClick()) {
                 if (mc.gui.screen() == null) Menus.open();
+            }
+            while (quick.consumeClick()) {
+                if (mc.gui.screen() == null) mc.gui.setScreen(new dev.erebus.client.gui.QuickPanelScreen());
             }
             while (map.consumeClick()) {
                 if (mc.gui.screen() == null) MapModule.openFullMap();

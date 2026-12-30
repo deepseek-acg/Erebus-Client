@@ -1558,8 +1558,17 @@ public final class IntelSheetScreen extends UiScreen {
         g.fill(0, 0, width, height, 0xFF060A11);
     }
 
+    /** The cards over the map scroll under a finger; the map behind them stays where it is. */
     @Override
-    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+    protected boolean dragsAt(double x, double y, boolean sideways) {
+        int ix = (int) Math.floor(toLocalX(x)), iy = (int) Math.floor(toLocalY(y));
+        boolean onCard = dossierExpanded && inside(ix, iy, expandedRect) || inside(ix, iy, teamOverlayRect)
+                || inside(ix, iy, bedOverlayRect) || inside(ix, iy, dossierRect);
+        return !onCard && super.dragsAt(x, y, sideways);
+    }
+
+    @Override
+    protected boolean onPress(MouseButtonEvent event, boolean doubleClick) {
         int button = widgetButton(event.button());
         // the sheet's key can be a mouse button; the left one stays the board's own
         if (button != 0 && Erebus.sheetKey() != null && Erebus.sheetKey().matchesMouse(event)) {
@@ -1612,7 +1621,7 @@ public final class IntelSheetScreen extends UiScreen {
             return true;
         }
         if (button == 0 && live.click(ix, iy)) return true;
-        return super.mouseClicked(event, doubleClick);
+        return super.onPress(event, doubleClick);
     }
 
     @Override

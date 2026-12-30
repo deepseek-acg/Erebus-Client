@@ -39,6 +39,14 @@ public abstract class Widget {
         return false;
     }
 
+    /**
+     * Whether a finger going down here, then mostly {@code sideways} or mostly up and down, moves something of this
+     * widget, like a slider's knob. Otherwise it scrolls what is under it (Touch mode).
+     */
+    public boolean drags(double mx, double my, boolean sideways) {
+        return false;
+    }
+
     public void mouseDragged(Ui ui, double mx, double my, int button) {
     }
 

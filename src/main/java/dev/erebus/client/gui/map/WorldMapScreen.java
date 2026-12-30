@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 
 import com.mojang.blaze3d.platform.cursor.CursorTypes;
 import dev.erebus.client.Erebus;
+import dev.erebus.client.gui.Touch;
 import dev.erebus.client.gui.Ui;
 import dev.erebus.client.gui.UiScreen;
 import dev.erebus.client.gui.widget.Button;
@@ -222,7 +223,9 @@ public final class WorldMapScreen extends UiScreen {
                 case PATH -> "Click to add a path point";
                 case AREA -> "Click two corners for the area";
             };
-            String help = routeDraw ? hint + "  ·  Scroll: zoom  ·  Right-click: actions"
+            String help = Touch.on() ? routeDraw ? hint.replace("Click", "Tap")
+                    : "Drag: move  ·  Tap, then the dots: actions"
+                    : routeDraw ? hint + "  ·  Scroll: zoom  ·  Right-click: actions"
                     : "Drag: move  ·  Scroll: zoom  ·  Right-click: actions  ·  Space: center on you";
             int right = width - 8;
             int zw = ui.width(z);
@@ -231,7 +234,26 @@ public final class WorldMapScreen extends UiScreen {
             if (x + hw + zw + 40 < right) ui.text(help, right - zw - 24 - hw, ty, Colors.mulAlpha(ui.theme.dim(), 0.8f));
         }));
 
+        if (Touch.on()) touchButtons();
         if (sidebarOpen) buildSidebar();
+    }
+
+    /** Where the map was last pressed: the place the actions button is about, or NaN before that. */
+    private double touchedX = Double.NaN, touchedY;
+
+    /** What the wheel and a right-click do, as buttons over the corner of the map. */
+    private void touchButtons() {
+        int size = 24, x = mapW() - size - 8, y = TOP + mapH() - 3 * (size + 6) - 2;
+        root.add(new Button(x, y, size, size, "", Button.Style.SECONDARY, () -> zoomMiddle(1.5)).icon(Icon.PLUS));
+        root.add(new Button(x, y + size + 6, size, size, "−", Button.Style.SECONDARY, () -> zoomMiddle(1 / 1.5)));
+        root.add(new Button(x, y + 2 * (size + 6), size, size, "", Button.Style.SECONDARY, () -> {
+            boolean picked = touchedX >= 0 && touchedX < mapW();
+            contextMenu((int) (picked ? touchedX : mapW() / 2.0), (int) (picked ? touchedY : TOP + mapH() / 2.0));
+        }).icon(Icon.DOTS));
+    }
+
+    private void zoomMiddle(double factor) {
+        zoomBy(factor, mapW() / 2.0, TOP + mapH() / 2.0);
     }
 
     private int chipsLeft;
@@ -275,7 +297,8 @@ public final class WorldMapScreen extends UiScreen {
             List<Waypoints.Waypoint> wps = Waypoints.all();
             if (wps.isEmpty()) {
                 list.add(new dev.erebus.client.gui.widget.TextBlock(sx + 10, ry + 4, side() - 22,
-                        "No waypoints yet. Right-click the map and choose Add waypoint, or use the button below.",
+                        "No waypoints yet. " + (Touch.on() ? "Hold" : "Right-click")
+                                + " the map and choose Add waypoint, or use the button below.",
                         dev.erebus.client.gui.widget.TextBlock.Tone.DIM));
             }
             for (Waypoints.Waypoint w : wps) {
@@ -777,11 +800,11 @@ public final class WorldMapScreen extends UiScreen {
             return true;
         }
         if (key == InputConstants.KEY_EQUALS || key == InputConstants.KEY_ADD) {
-            zoomBy(1.5, mapW() / 2.0, TOP + mapH() / 2.0);
+            zoomMiddle(1.5);
             return true;
         }
         if (key == InputConstants.KEY_MINUS || key == org.lwjgl.sdl.SDLScancode.SDL_SCANCODE_KP_MINUS) {
-            zoomBy(1 / 1.5, mapW() / 2.0, TOP + mapH() / 2.0);
+            zoomMiddle(1 / 1.5);
             return true;
         }
         var mapKey = Erebus.mapKey();
@@ -829,8 +852,15 @@ public final class WorldMapScreen extends UiScreen {
         }
 
         @Override
+        public boolean drags(double mx, double my, boolean sideways) {
+            return contains(mx, my);
+        }
+
+        @Override
         public boolean mouseClicked(Ui ui, double mx, double my, int button) {
             if (!contains(mx, my)) return false;
+            touchedX = mx;
+            touchedY = my;
             if (button == 1) {
                 contextMenu((int) mx, (int) my);
                 return true;

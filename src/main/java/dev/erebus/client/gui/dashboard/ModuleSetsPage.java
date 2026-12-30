@@ -116,13 +116,13 @@ public final class ModuleSetsPage extends Page {
         ModuleSet s = selected;
         py = SettingsBuilder.section(pane, "Picked set", px, py + 4, pw);
 
-        screen.label(pane, px, py, 60, SettingsBuilder.ROW, "Name");
+        screen.label(pane, px, py, 60, SettingsBuilder.rowHeight(), "Name");
         TextField name = new TextField(px + 64, py + 1, pw - 64, 16, s.name, "Set name", ModuleSet.NAME_MAX);
         name.onChange(t -> {
             if (ModuleSets.rename(s, t)) DashboardScreen.PICKED.put(id(), s.name);
         }).onSubmit(t -> screen.rebuild());
         pane.add(name);
-        py += SettingsBuilder.ROW;
+        py += SettingsBuilder.rowHeight();
         pane.add(new Drawable(px + 64, py, pw - 64, 12, (ui, self, mx, my) -> {
             String typed = name.text().trim();
             if (typed.isEmpty()) ui.text("A set needs a name.", self.x, self.y, ui.theme.dim());
@@ -130,9 +130,9 @@ public final class ModuleSetsPage extends Page {
         }));
         py += 12;
 
-        screen.label(pane, px, py, pw - 110, SettingsBuilder.ROW, "Key");
-        pane.add(new KeybindButton(px + pw - 96, py + 1, 96, 16, () -> s.key, k -> s.key = k));
-        py += SettingsBuilder.ROW + 4;
+        screen.label(pane, px, py, pw - 110, SettingsBuilder.rowHeight(), "Key");
+        pane.add(new KeybindButton(px + pw - 96, py + 1, 96, 16, s, () -> s.key, k -> s.key = k));
+        py += SettingsBuilder.rowHeight() + 4;
 
         int bw = (pw - 6) / 2;
         pane.add(new Button(px, py, bw, 18, "Switch to it", Button.Style.PRIMARY, () -> {
@@ -183,10 +183,10 @@ public final class ModuleSetsPage extends Page {
             pane.add(new Drawable(px, top, pw, 12, (ui, self, mx, my) -> ui.text(c.label, self.x, self.y + 1, ui.theme.accent())));
             py += 14;
             for (Module m : mods) {
-                screen.label(pane, px + 6, py, pw - Switch.W - 12, SettingsBuilder.ROW, m.name);
-                pane.add(new Switch(px + pw - Switch.W, py + (SettingsBuilder.ROW - Switch.H) / 2 - 1,
+                screen.label(pane, px + 6, py, pw - Switch.W - 12, SettingsBuilder.rowHeight(), m.name);
+                pane.add(new Switch(px + pw - Switch.W, py + (SettingsBuilder.rowHeight() - Switch.H) / 2 - 1,
                         () -> s.modules.contains(m.name), on -> ModuleSets.toggleModule(s, m.name)));
-                py += SettingsBuilder.ROW;
+                py += SettingsBuilder.rowHeight();
             }
             py += 4;
         }
@@ -198,10 +198,10 @@ public final class ModuleSetsPage extends Page {
                 + "lists that you lack, or one you carry that it does not list, counts against it. Sets with no items are "
                 + "never picked.");
         for (Material m : Material.values()) {
-            screen.label(pane, px + 6, py, pw - Switch.W - 12, SettingsBuilder.ROW, m.label);
-            pane.add(new Switch(px + pw - Switch.W, py + (SettingsBuilder.ROW - Switch.H) / 2 - 1,
+            screen.label(pane, px + 6, py, pw - Switch.W - 12, SettingsBuilder.rowHeight(), m.label);
+            pane.add(new Switch(px + pw - Switch.W, py + (SettingsBuilder.rowHeight() - Switch.H) / 2 - 1,
                     () -> s.materials.contains(m), on -> ModuleSets.toggleMaterial(s, m)));
-            py += SettingsBuilder.ROW;
+            py += SettingsBuilder.rowHeight();
         }
     }
 

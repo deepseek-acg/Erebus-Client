@@ -38,7 +38,7 @@ final class DropRow extends Widget {
 
     private DropRow(int y, String label, String tip, String warning, BooleanSupplier isOn, Runnable toggle,
                     boolean open, Runnable expand) {
-        bounds(0, y, DragPanel.WIDTH, DropItem.HEIGHT);
+        bounds(0, y, DragPanel.WIDTH, DropItem.rowHeight());
         this.label = label;
         this.tip = warning == null ? tip : tip + "  " + warning;
         this.warning = warning;

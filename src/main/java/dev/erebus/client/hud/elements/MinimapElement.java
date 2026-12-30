@@ -1,8 +1,8 @@
 package dev.erebus.client.hud.elements;
 
-import com.mojang.blaze3d.platform.InputConstants;
 import dev.erebus.client.gui.Ui;
 import dev.erebus.client.hud.HudElement;
+import dev.erebus.client.input.PlayerKeys;
 import dev.erebus.client.map.MapRenderer;
 import dev.erebus.client.map.MapStore;
 import dev.erebus.client.map.Waypoints;
@@ -116,8 +116,8 @@ public final class MinimapElement extends HudElement {
             inHeld = outHeld = false;
             return;
         }
-        boolean in = zoomIn.get() >= 0 && InputConstants.isKeyDown(zoomIn.get());
-        boolean out = zoomOut.get() >= 0 && InputConstants.isKeyDown(zoomOut.get());
+        boolean in = zoomIn.get() >= 0 && PlayerKeys.keyDown(zoomIn.get());
+        boolean out = zoomOut.get() >= 0 && PlayerKeys.keyDown(zoomOut.get());
         if (in && !inHeld) stepZoom(1);
         if (out && !outHeld) stepZoom(-1);
         inHeld = in;

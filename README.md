@@ -43,11 +43,16 @@ file is the full reference.
 | Toggle a module | Click it (in the window: click its switch, or right-click the row) |
 | Open a module's settings | Right-click it, or click its three dots (in the window: click it) |
 | Clear a keybind | Right-click the keybind button, or press Backspace while it's listening |
+| Pick a key from a list | The arrow on the keybind button |
+| Play on a phone | [Phones and touchscreens](#phones-and-touchscreens) |
 
 Erebus keybinds ignore keys the window cannot name (some Fn and media keys report an unknown key), so those keys never turn
 unbound modules on or off. They also stay out of the game's debug shortcuts while the debug modifier is held or pressed
 (F3 by default): F3+B, F3+G and F3+F6 do only the game's debug action. While binding, an unknown key or a game debug
 key keeps the button listening; press Escape to cancel.
+
+A **warning sign** on a keybind means the game, another mod or something else in Erebus uses that key too. Point at it to
+see what. In the key list, a dot marks every key that is taken.
 
 ### Menu
 
@@ -121,6 +126,28 @@ One window with a sidebar. Set **Menu style** to Window on the Client page, or p
   **ELI5 mode**, colorful snap-together blocks (below).
 - **Share settings** gives your settings to someone else, or takes theirs (below).
 - **Terminal** is a command line for checking and debugging the client (below).
+
+### Phones and touchscreens
+
+For phone launchers such as MojoLauncher (MJLauncher). The settings are on the Client page under **Phone and touch**, and
+all of them start off.
+
+- **Touch mode** makes rows, switches and sliders bigger. **Hold** a finger on something for a right-click, and **drag** to
+  scroll. What needs a middle click, a scroll wheel or pointing has a button too: a **Favorite** switch at the top of a
+  module's settings, and +, − and actions on the map. Tapping a keybind opens the key list, so you don't need a
+  keyboard.
+- **Getting in without a key.** With Touch mode on, or when Erebus notices an Android launcher, the pause screen has an
+  **Erebus** and a **Quick panel** button.
+- **Quick panel** has one big button for each favorite module, then for everything else that is on. Open it from the pause
+  screen, or give it a key and put that key on one of the launcher's buttons.
+- **Tap to hold** is for keys you have to hold, such as **Only while holding** in Anchor Aura and Attribute Swap or
+  Crystal Aura's **Hold key**. Tap once to hold, tap again to let go. Dying or turning the module off lets go too.
+- **Held buttons.** Many modules act only while you hold attack or use, and ask the system whether you do. Some launchers
+  never tell the system. Erebus notices after a few ticks and goes by the presses the game received instead. Nothing
+  changes on a computer.
+- **Input test** shows this over the game. Each line is one control: whether the launcher **sent** the press, whether the
+  **system** knows, and whether Erebus counts it as **held**. Hold a launcher button and look at its line. If **sent**
+  stays "no", the launcher sends something else, so check the button's key in the launcher.
 
 ### Everything starts off
 

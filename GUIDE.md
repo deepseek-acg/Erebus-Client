@@ -288,6 +288,22 @@ your back and fireworks in your hotbar.
 
 Your settings are saved in `config/erebus` in your Minecraft folder. Copy that folder to keep a backup.
 
+## Play on a phone
+
+For MJLauncher (MojoLauncher) and similar launchers.
+
+1. **Open the pause screen** and tap **Erebus** at the top left.
+2. Tap the gear, **Client settings**, **Phone and touch**, and turn on **Touch mode**. Now you can hold a finger on something
+   for a right-click and drag to scroll.
+3. **Make your fighting modules favorites**: open a module's settings and turn on **Favorite**.
+4. **Open the Quick panel** from the pause screen. It has a big button for each favorite.
+5. To open it faster, tap **Quick panel** under **Keybinds**, pick a key with no dot, and add a launcher button that presses
+   that key.
+6. If a module needs a key held down, turn on **Tap to hold**. One tap holds it, the next lets go.
+
+If a module does nothing while you hold attack, turn on **Input test** and hold the button. The attack line should say
+**held yes**.
+
 ## When something doesn't work
 
 | Problem | Try this |

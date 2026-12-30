@@ -7,6 +7,7 @@ import dev.erebus.client.Erebus;
 import dev.erebus.client.LegacyMode;
 import dev.erebus.client.gui.MenuState;
 import dev.erebus.client.gui.Menus;
+import dev.erebus.client.gui.Touch;
 import dev.erebus.client.gui.Ui;
 import dev.erebus.client.gui.dashboard.ClientPage;
 import dev.erebus.client.gui.dashboard.DashboardScreen;
@@ -111,9 +112,11 @@ public final class DropdownScreen extends PageScreen {
 
     @Override
     protected void init() {
-        float fit = Math.min(width / (float) (COLUMNS * (DragPanel.WIDTH + GAP) - GAP + 2 * EDGE),
+        int columns = Touch.size(COLUMNS, COLUMNS - 1);
+        float size = Touch.on() ? 1f : SIZE;
+        float fit = Math.min(width / (float) (columns * (DragPanel.WIDTH + GAP) - GAP + 2 * EDGE),
                 height / (float) TALL);
-        scale = Math.min(fit, Math.min(fit, 1) * SIZE * Erebus.client().uiScale.floatValue());
+        scale = Math.min(fit, Math.min(fit, 1) * size * Erebus.client().uiScale.floatValue());
         areaW = Math.round(width / scale);
         areaH = Math.round(height / scale);
         rebuild();
@@ -213,11 +216,16 @@ public final class DropdownScreen extends PageScreen {
         main.row(opener(MACROS, "Macros"));
         main.foot();
         main.footButton(3, Icon.SEARCH, "Search (or just type)", () -> searching, () -> search(!searching));
-        main.footButton(DragPanel.WIDTH - 42, Icon.STAR, "Favorites. Middle click a module to add it.",
+        main.footButton(DragPanel.WIDTH - 42, Icon.STAR, "Favorites. " + howToStar(),
                 () -> isOpen(FAVORITES), () -> toggle(FAVORITES));
         main.footButton(DragPanel.WIDTH - 21, Icon.PANELS, "HUD", () -> isOpen(HudPage.ID),
                 () -> toggle(HudPage.ID));
         return main;
+    }
+
+    private static String howToStar() {
+        return Touch.on() ? "Open a module's settings and turn on Favorite to add it."
+                : "Middle click a module to add it.";
     }
 
     private DropItem opener(String id, String label) {
@@ -229,7 +237,7 @@ public final class DropdownScreen extends PageScreen {
         switch (id) {
             case FAVORITES -> {
                 return modulePanel(id, "Favorites", Icon.STAR, Erebus.modules().favorites(LegacyMode.active()),
-                        "Middle click a module to put it here.");
+                        howToStar());
             }
             case FRIENDS -> {
                 return friendsPanel();
@@ -340,6 +348,12 @@ public final class DropdownScreen extends PageScreen {
                 a.run().run();
             }));
             y += 20;
+        }
+        if (Touch.on()) { // a finger has no middle button to star it with
+            y = SettingsBuilder.toggle(body, "Favorite", x, y, w, () -> MenuState.favorite(m.name), on -> {
+                MenuState.toggleFavorite(m.name);
+                rebuild();
+            });
         }
         y = SettingsBuilder.build(body, m.settings(), x, y, w, areaW, areaH, this::rebuild);
         return SettingsBuilder.row(body, m.keybind, x, y, w, areaW, areaH, this::rebuild);
@@ -603,6 +617,15 @@ public final class DropdownScreen extends PageScreen {
         }
 
         @Override
+        public boolean drags(double mx, double my, boolean sideways) {
+            for (int i = children.size() - 1; i >= 0; i--) {
+                Widget w = children.get(i);
+                if (w.contains(mx, my)) return w.drags(mx, my, sideways);
+            }
+            return false;
+        }
+
+        @Override
         public boolean mouseClicked(Ui ui, double mx, double my, int button) {
             for (int i = children.size() - 1; i >= 0; i--) {
                 if (!(children.get(i) instanceof DragPanel p) || !p.contains(mx, my)) continue;
@@ -622,7 +645,7 @@ public final class DropdownScreen extends PageScreen {
         private final String id;
 
         GroupRow(int y, String label, String id) {
-            bounds(0, y, DragPanel.WIDTH, 16);
+            bounds(0, y, DragPanel.WIDTH, Touch.size(16, 21));
             this.label = label;
             this.id = id;
         }
@@ -633,8 +656,9 @@ public final class DropdownScreen extends PageScreen {
             if (hot) ui.cursor(CursorTypes.POINTING_HAND);
             int color = Colors.mulAlpha(ui.theme.dim(), hot ? 0.9f : 0.5f);
             ui.rect(x, y, width, height, ui.theme.header());
-            MainPanel.small(ui, label.toUpperCase(Locale.ROOT), x + 8, y + 5, color);
-            ui.icon(MenuState.folded(id) ? Icon.CHEVRON_DOWN : Icon.CHEVRON_UP, right() - 14, y + 5, 6, color);
+            MainPanel.small(ui, label.toUpperCase(Locale.ROOT), x + 8, y + (height - 6) / 2, color);
+            ui.icon(MenuState.folded(id) ? Icon.CHEVRON_DOWN : Icon.CHEVRON_UP, right() - 14,
+                    y + (height - 6) / 2f, 6, color);
         }
 
         @Override

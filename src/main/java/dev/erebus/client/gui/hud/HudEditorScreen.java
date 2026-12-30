@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.platform.cursor.CursorType;
 import com.mojang.blaze3d.platform.cursor.CursorTypes;
 import dev.erebus.client.Erebus;
+import dev.erebus.client.gui.Touch;
 import dev.erebus.client.gui.Ui;
 import dev.erebus.client.gui.UiScreen;
 import dev.erebus.client.gui.widget.Button;
@@ -138,7 +139,9 @@ public final class HudEditorScreen extends UiScreen {
         toolbarBottom = barY + barH;
 
         toolbar.add(root.add(new Drawable(0, toolbarBottom + 4, width, 10, (ui, self, mx, my) ->
-                ui.textCentered(ui.ellipsize("Drag to move · Scroll or corners to resize · Alt for free movement · Arrows nudge · Right-click hides · H toggles toolbar",
+                ui.textCentered(ui.ellipsize(Touch.on() ? "Drag to move · Corners to resize · Hold to hide"
+                        : "Drag to move · Scroll or corners to resize · Alt for free movement · "
+                                + "Arrows nudge · Right-click hides · H toggles toolbar",
                         width - 16), width / 2, self.y, Colors.mulAlpha(ui.theme.text(), 0.85f)))));
     }
 
@@ -288,8 +291,13 @@ public final class HudEditorScreen extends UiScreen {
     }
 
     @Override
-    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-        if (super.mouseClicked(event, doubleClick)) return true;
+    protected boolean dragsAt(double x, double y, boolean sideways) {
+        return super.dragsAt(x, y, sideways) || gripAt(x, y) != null || elementAt(x, y) != null;
+    }
+
+    @Override
+    protected boolean onPress(MouseButtonEvent event, boolean doubleClick) {
+        if (super.onPress(event, doubleClick)) return true;
         double mx = event.x();
         double my = event.y();
         int button = widgetButton(event.button());
@@ -325,7 +333,7 @@ public final class HudEditorScreen extends UiScreen {
     }
 
     @Override
-    public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
+    protected boolean onDrag(MouseButtonEvent event, double dx, double dy) {
         // a failed element is not on screen, so it can't be dragged or resized while it's off
         if (dragging != null && dragging.isBroken()) dragging = null;
         if (resizing != null && resizing.isBroken()) resizing = null;
@@ -335,7 +343,7 @@ public final class HudEditorScreen extends UiScreen {
             resizeTo(event.x(), event.y(), free);
             return true;
         }
-        if (dragging == null) return super.mouseDragged(event, dx, dy);
+        if (dragging == null) return super.onDrag(event, dx, dy);
         int nx = (int) Math.round(event.x()) - grabX;
         int ny = (int) Math.round(event.y()) - grabY;
         if (!free) {
@@ -355,13 +363,13 @@ public final class HudEditorScreen extends UiScreen {
     }
 
     @Override
-    public boolean mouseReleased(MouseButtonEvent event) {
+    protected boolean onRelease(MouseButtonEvent event) {
         if (dragging != null || resizing != null) {
             dragging = null;
             resizing = null;
             return true;
         }
-        return super.mouseReleased(event);
+        return super.onRelease(event);
     }
 
     @Override

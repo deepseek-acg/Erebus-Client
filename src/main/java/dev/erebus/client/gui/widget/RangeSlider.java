@@ -1,6 +1,7 @@
 package dev.erebus.client.gui.widget;
 
 import com.mojang.blaze3d.platform.cursor.CursorTypes;
+import dev.erebus.client.gui.Touch;
 import dev.erebus.client.gui.Ui;
 import dev.erebus.client.util.Anim;
 import dev.erebus.client.util.Colors;
@@ -65,9 +66,20 @@ public final class RangeSlider extends Widget {
         ui.round(kx, y + height / 2 - size / 2, size, size, size / 2, Colors.lighten(ui.theme.accent(), 0.35f));
     }
 
+    /** A finger gets more room above and below than the thin line. */
+    private boolean over(double mx, double my) {
+        int more = Touch.size(0, 7);
+        return mx >= x - 3 && mx < x + width + 3 && my >= y - more && my < y + height + more;
+    }
+
+    @Override
+    public boolean drags(double mx, double my, boolean sideways) {
+        return sideways && over(mx, my);
+    }
+
     @Override
     public boolean mouseClicked(Ui ui, double mx, double my, int button) {
-        if (button != 0 || !(mx >= x - 3 && mx < x + width + 3 && my >= y && my < y + height)) return false;
+        if (button != 0 || !over(mx, my)) return false;
         double f = clamp((mx - x) / width);
         double lo = lowFraction.getAsDouble(), hi = highFraction.getAsDouble();
         double dl = Math.abs(f - lo), dh = Math.abs(f - hi);

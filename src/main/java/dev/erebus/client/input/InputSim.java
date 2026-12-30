@@ -237,25 +237,10 @@ public final class InputSim {
         InputConstants.Key key = KeyMappingHelper.getBoundKeyOf(mapping);
         if (key == null || key.equals(InputConstants.UNKNOWN)) return false;
         if (key.getType() == InputConstants.Type.MOUSE) {
-            return mouseButtonDown(key.getValue());
+            return PlayerKeys.mouseDown(key.getValue());
         }
         if (key.getType() != InputConstants.Type.KEYBOARD) return mapping.isDown();
-        // keyboard keys are SDL scancodes now, and InputConstants.isKeyDown asks SDL for that key's state directly
-        return InputConstants.isKeyDown(key.getValue());
-    }
-
-    /** Whether a mouse button (InputConstants numbering: 1 left, 2 middle, 3 right, 4 and 5 extra) is down. */
-    private static boolean mouseButtonDown(int button) {
-        int mask = switch (button) {
-            case InputConstants.MOUSE_BUTTON_LEFT -> org.lwjgl.sdl.SDLMouse.SDL_BUTTON_LMASK;
-            case InputConstants.MOUSE_BUTTON_MIDDLE -> org.lwjgl.sdl.SDLMouse.SDL_BUTTON_MMASK;
-            case InputConstants.MOUSE_BUTTON_RIGHT -> org.lwjgl.sdl.SDLMouse.SDL_BUTTON_RMASK;
-            case InputConstants.MOUSE_BUTTON_4 -> org.lwjgl.sdl.SDLMouse.SDL_BUTTON_X1MASK;
-            case InputConstants.MOUSE_BUTTON_5 -> org.lwjgl.sdl.SDLMouse.SDL_BUTTON_X2MASK;
-            default -> 0;
-        };
-        if (mask == 0) return false;
-        return (org.lwjgl.sdl.SDLMouse.SDL_GetMouseState(null, null) & mask) != 0;
+        return PlayerKeys.keyDown(key.getValue());
     }
 
     // ---------------------------------------------------------------- inside screens (inventory)

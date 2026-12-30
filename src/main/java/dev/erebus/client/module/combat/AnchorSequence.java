@@ -1,6 +1,5 @@
 package dev.erebus.client.module.combat;
 
-import com.mojang.blaze3d.platform.InputConstants;
 import dev.erebus.client.debug.Debuggable;
 import dev.erebus.client.debug.Trace;
 import dev.erebus.client.input.Crosshair;
@@ -9,6 +8,7 @@ import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
 import dev.erebus.client.input.Jitter;
 import dev.erebus.client.input.MouseSim;
+import dev.erebus.client.input.PlayerKeys;
 import dev.erebus.client.input.ViewHistory;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
@@ -579,7 +579,7 @@ public abstract class AnchorSequence extends Module implements Debuggable {
     /** Whether this module's keybind is physically held. */
     protected final boolean keyHeld() {
         int key = keybind.get();
-        return key >= 0 && InputConstants.isKeyDown(key);
+        return key >= 0 && PlayerKeys.keyDown(key);
     }
 
     // =====================================================================================================

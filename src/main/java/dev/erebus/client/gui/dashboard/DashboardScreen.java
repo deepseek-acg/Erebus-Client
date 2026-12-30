@@ -405,8 +405,8 @@ public final class DashboardScreen extends PageScreen {
     }
 
     @Override
-    public boolean mouseClicked(net.minecraft.client.input.MouseButtonEvent event, boolean doubleClick) {
-        return closing || transition.active() || super.mouseClicked(event, doubleClick);
+    protected boolean onPress(net.minecraft.client.input.MouseButtonEvent event, boolean doubleClick) {
+        return closing || transition.active() || super.onPress(event, doubleClick);
     }
 
     @Override

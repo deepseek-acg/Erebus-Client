@@ -29,6 +29,13 @@ public abstract class MouseHandlerMixin {
         if (CursorLock.hold(window, x, y)) ci.cancel();
     }
 
+    // before anything can cancel the event: a release that is missed would leave the button held
+    @Inject(method = "onButton", at = @At("HEAD"))
+    private void erebus$followHeld(long window, net.minecraft.client.input.MouseButtonInfo button, int action,
+                                   CallbackInfo ci) {
+        dev.erebus.client.input.PlayerKeys.mouseSent(button.button(), action);
+    }
+
     @Inject(method = "onButton", at = @At("HEAD"), cancellable = true)
     private void erebus$guardSlots(long window, net.minecraft.client.input.MouseButtonInfo button, int action, CallbackInfo ci) {
         if (dev.erebus.client.input.SlotGuard.blocksButton(window, button.button(), action)) ci.cancel();

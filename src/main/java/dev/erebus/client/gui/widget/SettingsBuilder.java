@@ -1,5 +1,6 @@
 package dev.erebus.client.gui.widget;
 
+import dev.erebus.client.gui.Touch;
 import dev.erebus.client.gui.Ui;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.ColorSetting;
@@ -16,7 +17,6 @@ import java.util.function.Consumer;
 
 /** Turns a list of {@link Setting}s into labeled editing rows. */
 public final class SettingsBuilder {
-    public static final int ROW = 20;
     private static final int CONTROL_W = 96;
     /** The field a very fine number is typed in. */
     private static final int FINE_W = 46;
@@ -24,6 +24,15 @@ public final class SettingsBuilder {
     private static final int BESIDE = 170;
 
     private SettingsBuilder() {
+    }
+
+    /** The height of a plain row. */
+    public static int rowHeight() {
+        return Touch.size(20, 25);
+    }
+
+    private static int controlHeight() {
+        return Touch.size(16, 19);
     }
 
     /**
@@ -89,38 +98,38 @@ public final class SettingsBuilder {
             return y + 31;
         }
         boolean under = w < BESIDE && !(s instanceof BoolSetting);
-        int sw = w < BESIDE ? 20 : Switch.W, sh = w < BESIDE ? 11 : Switch.H;
+        int sw = w < BESIDE ? Touch.size(20, 26) : Switch.W, sh = w < BESIDE ? Touch.size(11, 14) : Switch.H;
         int beside = s instanceof BoolSetting && w < BESIDE ? sw : CONTROL_W;
         into.add(label(x, y, under ? w : w - beside - 6, s, null));
         int cw = CONTROL_W;
         if (under) {
-            y += ROW - 5;
+            y += rowHeight() - 5;
             cx = x;
             cw = w;
         }
         if (s instanceof BoolSetting b) {
-            into.add(new Switch(x + w - sw, y + (ROW - sh) / 2 - 1, sw, sh, b::get, v -> {
+            into.add(new Switch(x + w - sw, y + (rowHeight() - sh) / 2 - 1, sw, sh, b::get, v -> {
                 b.set(v);
                 relayout.run();
             }));
         } else if (s instanceof ModeSetting m) {
-            into.add(new CycleButton(cx, y + 1, cw, 16, m::get, dir -> {
+            into.add(new CycleButton(cx, y + 1, cw, controlHeight(), m::get, dir -> {
                 m.cycle(dir);
                 relayout.run();
             }));
         } else if (s instanceof ColorSetting c) {
-            into.add(new ColorButton(cx, y + 1, cw, 16, c::get, c::set, designW, designH));
+            into.add(new ColorButton(cx, y + 1, cw, controlHeight(), c::get, c::set, designW, designH));
         } else if (s instanceof TextSetting t) {
-            into.add(new TextField(cx, y + 1, cw, 16, t.get(), t.name, t.maxLength).onChange(t::set));
+            into.add(new TextField(cx, y + 1, cw, controlHeight(), t.get(), t.name, t.maxLength).onChange(t::set));
         } else if (s instanceof KeybindSetting k) {
-            into.add(new KeybindButton(cx, y + 1, cw, 16, k::get, k::set));
+            into.add(new KeybindButton(cx, y + 1, cw, controlHeight(), k, k::get, k::set));
         }
-        return y + ROW + (under ? 1 : 0);
+        return y + rowHeight() + (under ? 1 : 0);
     }
 
     private static Drawable label(int x, int y, int w, Setting<?> s, java.util.function.Supplier<String> value) {
-        return new Drawable(x, y, w, value == null ? ROW : 12, (ui, self, mx, my) -> {
-            int ty = Ui.centerY(self.y, value == null ? ROW : 10) + (value == null ? -1 : 0);
+        return new Drawable(x, y, w, value == null ? rowHeight() : 12, (ui, self, mx, my) -> {
+            int ty = Ui.centerY(self.y, value == null ? rowHeight() : 10) + (value == null ? -1 : 0);
             String shown = value == null ? null : value.get();
             int room = shown == null ? 0 : ui.width(shown) + 8; // ranges are long: keep the name clear of the value
             String name = ui.ellipsize(s.name, self.width - room);
@@ -141,23 +150,23 @@ public final class SettingsBuilder {
     public static int control(Container into, String name, int x, int y, int w, Control make) {
         boolean under = w < BESIDE;
         name(into, name, x, y, under ? w : w - CONTROL_W - 6);
-        if (under) y += ROW - 5;
-        into.add(make.at(under ? x : x + w - CONTROL_W, y + 1, under ? w : CONTROL_W, 16));
-        return y + ROW + (under ? 1 : 0);
+        if (under) y += rowHeight() - 5;
+        into.add(make.at(under ? x : x + w - CONTROL_W, y + 1, under ? w : CONTROL_W, controlHeight()));
+        return y + rowHeight() + (under ? 1 : 0);
     }
 
     /** A switch for something that isn't a {@link Setting}. */
     public static int toggle(Container into, String name, int x, int y, int w, BooleanSupplier get,
                              Consumer<Boolean> set) {
-        int sw = w < BESIDE ? 20 : Switch.W, sh = w < BESIDE ? 11 : Switch.H;
+        int sw = w < BESIDE ? Touch.size(20, 26) : Switch.W, sh = w < BESIDE ? Touch.size(11, 14) : Switch.H;
         name(into, name, x, y, w - sw - 6);
-        into.add(new Switch(x + w - sw, y + (ROW - sh) / 2 - 1, sw, sh, get, set));
-        return y + ROW;
+        into.add(new Switch(x + w - sw, y + (rowHeight() - sh) / 2 - 1, sw, sh, get, set));
+        return y + rowHeight();
     }
 
     private static void name(Container into, String name, int x, int y, int w) {
-        into.add(new Drawable(x, y, w, ROW, (ui, self, mx, my) ->
-                ui.text(ui.ellipsize(name, self.width), self.x, Ui.centerY(self.y, ROW) - 1, ui.theme.text())));
+        into.add(new Drawable(x, y, w, rowHeight(), (ui, self, mx, my) ->
+                ui.text(ui.ellipsize(name, self.width), self.x, Ui.centerY(self.y, rowHeight()) - 1, ui.theme.text())));
     }
 
     /** Uppercase, letterspaced section label with a hairline divider underneath. */
