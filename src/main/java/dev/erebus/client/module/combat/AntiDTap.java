@@ -22,6 +22,7 @@ import dev.erebus.client.setting.NumberSetting;
 import dev.erebus.client.setting.RangeSetting;
 import dev.erebus.client.setting.TextSetting;
 import dev.erebus.client.util.ExplosionDamage;
+import dev.erebus.client.util.Hovered;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
@@ -852,7 +853,7 @@ public final class AntiDTap extends Module {
 
     private void pressStock() {
         var screen = (InventoryScreen) mc.gui.screen();
-        Slot hovered = ((ContainerScreenAccess) screen).erebus$hoveredSlot();
+        Slot hovered = Hovered.slot(screen);
         // the slot has to still be the one picked, and still hold a totem: the server can move items, and pressing
         // on whatever is there now would swap the wrong item into the hotbar
         if (hovered == null || hovered.container != mc.player.getInventory() || hovered.getContainerSlot() != stockIndex

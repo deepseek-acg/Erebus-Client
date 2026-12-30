@@ -76,8 +76,8 @@ public final class BlatantConfirmScreen extends UiScreen {
         Render2D.roundRectBorder(ui.g, 0, 0, W, H, r, ui.fade(t.border()));
         // an amber line and warning sign: this is a warning, not a normal settings page
         ui.rect(0, TOP - 2, W, 2, Colors.withAlpha(Theme.WARN, 0xCC));
-        ui.icon(Icon.WARNING, 22, 18, 14, Theme.WARN);
-        ui.textBold("Turn on " + module.name + "?", 44, 22, t.text());
+        ui.icon(Icon.WARNING, 22, 8, 14, Theme.WARN);
+        ui.textBold("Turn on " + module.name + "?", 44, Ui.centerY(0, TOP - 2), t.text());
     }
 
     @Override

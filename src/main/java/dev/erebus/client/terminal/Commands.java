@@ -28,7 +28,6 @@ import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.util.Util;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
@@ -468,21 +467,26 @@ final class Commands {
         String n = Parse.compact(name);
         if (n.isEmpty()) return null;
         if (KEY_ALIASES.containsKey(n)) return KEY_ALIASES.get(n);
-        if (n.matches("kp\\d")) return InputConstants.KEY_NUMPAD0 + (n.charAt(2) - '0');
+        if (n.matches("kp\\d")) return digit(n.charAt(2), InputConstants.KEY_NUMPAD0, InputConstants.KEY_NUMPAD1);
         if (name.strip().length() == 1) { // a letter, digit or symbol: the key that types it on this layout
             char c = Character.toUpperCase(name.strip().charAt(0));
             if (c >= 'A' && c <= 'Z') return InputConstants.KEY_A + (c - 'A');
-            if (c >= '0' && c <= '9') return InputConstants.KEY_0 + (c - '0');
+            if (c >= '0' && c <= '9') return digit(c, InputConstants.KEY_0, InputConstants.KEY_1);
         }
-        for (int code = InputConstants.KEY_SPACE; code <= org.lwjgl.sdl.SDLScancode.SDL_SCANCODE_COUNT - 1; code++) {
+        for (int code = InputConstants.KEY_A; code <= org.lwjgl.sdl.SDLScancode.SDL_SCANCODE_COUNT - 1; code++) {
             String shown = KeybindSetting.keyName(code);
             if (shown != null && Parse.compact(shown).equals(n)) return code;
         }
         if (n.matches("\\d{2,3}")) { // a raw key number (SDL scancode)
             int code = Integer.parseInt(n);
-            if (code >= InputConstants.KEY_SPACE && code <= org.lwjgl.sdl.SDLScancode.SDL_SCANCODE_COUNT - 1) return code;
+            if (code >= InputConstants.KEY_A && code <= org.lwjgl.sdl.SDLScancode.SDL_SCANCODE_COUNT - 1) return code;
         }
         return null;
+    }
+
+    /** The key of a digit: scancodes run 1 to 9, with 0 after the 9. */
+    private static int digit(char c, int zero, int one) {
+        return c == '0' ? zero : one + (c - '1');
     }
 
     // ===================================================================================================== HUD

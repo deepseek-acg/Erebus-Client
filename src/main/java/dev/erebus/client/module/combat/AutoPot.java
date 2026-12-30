@@ -22,6 +22,7 @@ import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.ModeSetting;
 import dev.erebus.client.setting.NumberSetting;
 import dev.erebus.client.setting.RangeSetting;
+import dev.erebus.client.util.Hovered;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
@@ -939,7 +940,7 @@ public final class AutoPot extends Module {
             wait = 1;
             return;
         }
-        Slot hovered = ((ContainerScreenAccess) screen).erebus$hoveredSlot();
+        Slot hovered = Hovered.slot(screen);
         ItemStack there = hovered == null ? ItemStack.EMPTY : hovered.getItem();
         // still the slot picked, still a splash potion we throw: items can move while the inventory is open
         if (hovered == null || hovered.container != mc.player.getInventory() || hovered.getContainerSlot() != move[0]

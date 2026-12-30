@@ -398,7 +398,6 @@ public final class DashboardScreen extends PageScreen {
             rebuild();
         }
         super.extractRenderState(g);
-        EggShow.render(g, Erebus.theme(), minecraft.getWindow().getGuiScale());
         if (closing && (open.get() < 0.03f || !Anim.Animations.enabled())) {
             closing = false;
             leave();

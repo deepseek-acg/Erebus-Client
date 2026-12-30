@@ -12,11 +12,13 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Feeds {@link MouseSim}'s synthetic mouse counts (and the Aim Assist pull, HardLock's whole turn, Silent Aura's too) into the game's own
- * mouse handling, once per frame, sends your own movement to a held view ({@link dev.erebus.client.input.HeldView}),
- * holds the cursor still for a module that moved it in a screen ({@link CursorLock}), and keeps the player's clicks off
- * an inventory a module is working in ({@link dev.erebus.client.input.SlotGuard}). It is also where a module's
- * inventory input waiting for its sub-tick moment goes out ({@link dev.erebus.client.input.Jitter}).
+ * Feeds {@link MouseSim}'s synthetic mouse counts (and the Aim Assist pull, HardLock's whole turn, Silent Aura's too)
+ * into the game's own mouse handling, once per frame, sends your own movement to a held view
+ * ({@link dev.erebus.client.input.HeldView}), gives a camera held too long back to you
+ * ({@link dev.erebus.client.input.CameraGuard}), holds the cursor still for a module that moved it in a screen
+ * ({@link CursorLock}), and keeps the player's clicks off an inventory a module is working in
+ * ({@link dev.erebus.client.input.SlotGuard}). It is also where a module's inventory input waiting for its sub-tick
+ * moment goes out ({@link dev.erebus.client.input.Jitter}).
  */
 @Mixin(MouseHandler.class)
 public abstract class MouseHandlerMixin {
@@ -79,7 +81,8 @@ public abstract class MouseHandlerMixin {
         // module's own cursor moves), and reading them as flicks made Crystal Aura give up its spot around an inventory
         net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
         boolean inGame = mc.gui.screen() == null && mc.mouseHandler.isMouseGrabbed();
-        if (inGame) MouseSim.noteUserMovement(accumulatedDX, accumulatedDY);
+        double handX = accumulatedDX, handY = accumulatedDY;
+        if (inGame) MouseSim.noteUserMovement(handX, handY);
         boolean heldView = dev.erebus.client.input.HeldView.engaged();
         if (heldView) {
             // a module holds your view: your movement turns the view (and, during the catch-up, your player too), and
@@ -132,6 +135,7 @@ public abstract class MouseHandlerMixin {
                 return;
             }
         }
+        if (inGame) dev.erebus.client.input.CameraGuard.watch(handX, handY);
         boolean held = MouseSim.holdingCamera();
         // the player's own counts for this frame go in too: the synthetic step is measured after them so the two never
         // overshoot each other

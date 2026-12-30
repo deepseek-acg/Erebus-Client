@@ -1,6 +1,7 @@
 package dev.erebus.client.render.brand;
 
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import dev.erebus.client.render.GuiElements;
 import dev.erebus.client.render.brand.LogoGeometry.Poly;
 import dev.erebus.client.util.Colors;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -97,10 +98,10 @@ public final class LogoRaster {
         float width = Math.max(1f, (maxX - minX) * scale), height = Math.max(1f, (maxY - minY) * scale);
         ScreenRectangle box = new ScreenRectangle(Math.round(left) - 1, Math.round(top) - 1,
                 Math.round(width) + 2, Math.round(height) + 2).transformMaxBounds(g.pose());
-        ScreenRectangle scissor = dev.erebus.client.mixin.GuiGraphicsAccessor.scissor(g);
+        ScreenRectangle scissor = GuiElements.scissor(g);
         if (scissor != null) box = scissor.intersection(box);
         if (box == null) return;
-        dev.erebus.client.mixin.GuiGraphicsAccessor.addElement(g, new Mesh(new Matrix3x2f(g.pose()), batch, scissor, box));
+        GuiElements.add(g, new Mesh(new Matrix3x2f(g.pose()), batch, scissor, box));
     }
 
     /** Screen pixels per GUI unit, clamped to a sane sampling range for automatic GUI scales. */

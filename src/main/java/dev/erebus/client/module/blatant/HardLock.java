@@ -41,8 +41,6 @@ public final class HardLock extends Module {
     private TextSetting friends;
 
     private LivingEntity target;
-    /** Fractional mouse counts held over between frames, as a mouse can only report whole counts. */
-    private double carryX, carryY;
 
     public HardLock() {
         super("HardLock", "Locks your aim onto an opponent and keeps it there. Your mouse cannot pull the view away while a target is in range, and it works without moving your mouse at all.", Category.BLATANT);
@@ -67,7 +65,6 @@ public final class HardLock extends Module {
         double reach = range.get();
         if (target != null && valid(target, reach)) return; // sticky: one target until it is gone or out of range
         target = null;
-        carryX = carryY = 0;
         Iterable<? extends Entity> pool = mobs.get() ? mc.level.entitiesForRendering() : mc.level.players();
         double best = Double.MAX_VALUE;
         for (Entity e : pool) {
@@ -79,13 +76,11 @@ public final class HardLock extends Module {
                 target = le;
             }
         }
-        if (target == null) carryX = carryY = 0;
     }
 
     @Override
     public void onDisable() {
         target = null;
-        carryX = carryY = 0;
     }
 
     @Override
@@ -117,12 +112,10 @@ public final class HardLock extends Module {
         float pitch = (float) -Math.toDegrees(Math.atan2(dy, Math.hypot(dx, dz)));
         double dYaw = Mth.wrapDegrees(yaw - p.getYRot());
         double dPitch = Math.clamp((double) pitch, -90.0, 90.0) - p.getXRot();
-        // a mouse reports whole counts: keep the fraction for the next frame so the lock settles exactly on the target
+        // a mouse reports whole counts. What rounding leaves over is in the next frame's difference already: carried
+        // over as well, it was counted twice and the view shook by a count
         double perCount = MouseSim.degreesPerCount();
-        double sx = dYaw / perCount + carryX, sy = dPitch / perCount + carryY;
-        double cx = Math.rint(sx), cy = Math.rint(sy);
-        carryX = sx - cx;
-        carryY = sy - cy;
+        double cx = Math.rint(dYaw / perCount), cy = Math.rint(dPitch / perCount);
         if (mc.options.invertMouseX().get()) cx = -cx;
         if (mc.options.invertMouseY().get()) cy = -cy;
         return new double[]{cx, cy};

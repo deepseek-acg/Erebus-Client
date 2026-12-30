@@ -148,10 +148,10 @@ final class Shape2D {
         if (batch.vertices == 0) return false;
         ScreenRectangle bounds = new ScreenRectangle(Math.round(x) - 1, Math.round(y) - 1, Math.round(w) + 2,
                 Math.round(h) + 2).transformMaxBounds(pose);
-        ScreenRectangle scissor = dev.erebus.client.mixin.GuiGraphicsAccessor.scissor(g);
+        ScreenRectangle scissor = GuiElements.scissor(g);
         if (scissor != null) bounds = scissor.intersection(bounds);
         if (bounds == null) return false;
-        dev.erebus.client.mixin.GuiGraphicsAccessor.addElement(g, new Mesh(pose, batch.xy, batch.colors, batch.vertices, scissor, bounds));
+        GuiElements.add(g, new Mesh(pose, batch.xy, batch.colors, batch.vertices, scissor, bounds));
         return true;
     }
 
@@ -336,10 +336,10 @@ final class Shape2D {
             // not built from the snapped screen pixels, or a scissor would cull every shape at GUI scale > 1.
             // One unit of margin covers the snapped pixels (and a sub-pixel rect at a tiny scale).
             ScreenRectangle bounds = new ScreenRectangle(rectX - 1, rectY - 1, rectW + 2, rectH + 2).transformMaxBounds(pose);
-            ScreenRectangle scissor = dev.erebus.client.mixin.GuiGraphicsAccessor.scissor(g);
+            ScreenRectangle scissor = GuiElements.scissor(g);
             if (scissor != null) bounds = scissor.intersection(bounds);
             if (bounds == null) return;
-            dev.erebus.client.mixin.GuiGraphicsAccessor.addElement(g, new Mesh(pose, xy, colors, vertices, scissor, bounds));
+            GuiElements.add(g, new Mesh(pose, xy, colors, vertices, scissor, bounds));
         }
     }
 

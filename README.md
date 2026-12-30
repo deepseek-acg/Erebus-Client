@@ -546,10 +546,10 @@ modules are never saved as on, are kept out of module sets, and a config never t
 | Module | What it does |
 | --- | --- |
 | HardLock | Locks your aim onto an opponent and keeps it there. Your own mouse movement is ignored while a target is in range, so it also works without touching the mouse. |
-| Flight | Flies freely at the horizontal and vertical speeds you set. Hold jump to rise, sneak to go down, release both to hover. Servers with `allow-flight` off kick you after a few seconds in the air. |
+| Flight | Flies freely at the horizontal and vertical speeds you set. Hold jump to rise, sneak to go down, release both to hover. Landing never hurts, with NoFall or without. Servers with `allow-flight` off kick you after a few seconds in the air. |
 | NoFall | Stops fall damage. Your movement packets say you are on the ground while you fall, so fall crits and mace smashes do not land while it is on. |
 | Speed | Moves at the speed you set while you hold a movement key. |
-| HighJump | Jumps higher, by the jump power multiplier you set. |
+| HighJump | Jumps higher, by the jump power multiplier you set: 1.5x takes you 2.6 blocks up, 2x 4.3 and 4x 14.8. |
 
 | Module | Category | What it does |
 | --- | --- | --- |
@@ -696,6 +696,8 @@ the game then handles exactly like a player's:
   the turn goes through your sensitivity, comes in whole mouse steps and respects inverted mouse
   settings (`input/MouseSim`, `mixin/MouseHandlerMixin`). A module asks for its turn again every tick; once it stops
   asking (another module took the hands), the turn ends within 0.2 seconds, or 0.5 if it wasn't holding your mouse,
+- no module keeps your camera for long: if one holds your mouse off through 2 seconds of you moving it, the camera
+  goes back to you, modules leave it alone for 1.5 seconds, and a message and `latest.log` name the module
 - crouching is the sneak key held down,
 - every click is the use key (or, to break a crystal or take a hit, the attack key), so the game sends its own
   packet for whatever its own crosshair hits,

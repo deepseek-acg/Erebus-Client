@@ -453,11 +453,14 @@ public final class AntiWeb extends Module {
                 ClipContext.Block.OUTLINE, fluid, p));
     }
 
-    /** Whether water runs into this block ({@code FlowingFluid.canHoldAnyFluid}), as far as the shapes tell. */
+    /**
+     * Whether water runs into this block ({@code FlowingFluid.canHoldAnyFluid}), as far as the shapes tell. By the
+     * blocks themselves and not the game's tag for it, which an older server doesn't send.
+     */
     private static boolean open(int x, int y, int z) {
         BlockPos pos = new BlockPos(x, y, z);
         BlockState s = mc.level.getBlockState(pos);
-        return !s.isSolid() && s.getCollisionShape(mc.level, pos).isEmpty()
+        return (!s.isSolid() || s.is(Blocks.COBWEB)) && s.getCollisionShape(mc.level, pos).isEmpty()
                 && !(s.getBlock() instanceof LiquidBlockContainer) && !(s.getBlock() instanceof DoorBlock)
                 && !s.is(BlockTags.SIGNS) && !s.is(Blocks.LADDER) && !s.is(Blocks.SUGAR_CANE)
                 && !s.is(Blocks.NETHER_PORTAL) && !s.is(Blocks.END_PORTAL) && !s.is(Blocks.END_GATEWAY);

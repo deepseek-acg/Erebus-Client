@@ -4,7 +4,6 @@ import dev.erebus.client.LegacyMode;
 import dev.erebus.client.input.InputSim;
 import dev.erebus.client.input.MouseSim;
 import dev.erebus.client.input.Jitter;
-import dev.erebus.client.input.PlayerActs;
 import dev.erebus.client.module.combat.clicker.ClickerMath;
 import dev.erebus.client.module.combat.legacy.ClickerPlan;
 import dev.erebus.client.module.combat.legacy.LegacyHitMemory;
@@ -12,6 +11,7 @@ import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.ModeSetting;
 import dev.erebus.client.setting.NumberSetting;
 import dev.erebus.client.setting.RangeSetting;
+import net.minecraft.network.protocol.game.ServerboundPunchPacket;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -350,7 +350,9 @@ public final class LegacyClicker extends LegacyModule {
         m.keptSlot = InputSim.selectedSlot();
         if (m.lastSwing != m.ticks) {
             m.lastSwing = m.ticks;
-            mc.player.swing(InteractionHand.MAIN_HAND, net.minecraft.world.item.component.SwingAnimation.DEFAULT, false);
+            // as the game swings after a click: the arm here, and the punch that shows it to everyone else
+            mc.player.swing(InteractionHand.MAIN_HAND, mc.player.getMainHandItem().getAttackAnimation(), false);
+            mc.player.connection.send(ServerboundPunchPacket.INSTANCE);
         }
         return false;
     }

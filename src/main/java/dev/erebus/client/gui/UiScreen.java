@@ -98,6 +98,16 @@ public abstract class UiScreen extends net.minecraft.client.gui.screens.Screen {
         return null;
     }
 
+    /**
+     * Asks the game for typed text while this screen is open: 26.4 sends none otherwise, and typing searches the menus
+     * without a text field being picked first. The game stops it by itself when the screen goes.
+     */
+    @Override
+    public void added() {
+        super.added();
+        minecraft.textInputManager().startTextInput(this);
+    }
+
     @Override
     public void removed() {
         java.util.Map<String, Float> kept = keptScrolls();

@@ -7,7 +7,7 @@ import dev.erebus.client.module.Modules;
 import dev.erebus.client.module.world.MapModule;
 import dev.erebus.client.module.PreviewModules;
 import dev.erebus.client.module.WorldRender;
-import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelExtractionEvents;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -42,7 +42,9 @@ public final class ErebusClient implements ClientModInitializer {
 
         HudElementRegistry.attachElementBefore(VanillaHudElements.CHAT, Erebus.id("hud"), Erebus.hud()::extractRenderState);
 
-        LevelRenderEvents.END_EXTRACTION.register(ctx -> {
+        // Not END_EXTRACTION: by then the game has already collected this frame's gizmos, so every box, line and ring
+        // would be drawn a frame late, where its player was the frame before
+        LevelExtractionEvents.AFTER_BLOCK_OUTLINE_EXTRACTION.register((ctx, hit) -> {
             // the camera's render state is extracted just before the level's, so it already holds this frame's
             // view rotation and projection for the screen projection of world labels
             var cam = ctx.levelState().cameraRenderState;

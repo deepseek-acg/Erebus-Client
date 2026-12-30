@@ -14,6 +14,7 @@ import dev.erebus.client.setting.ModeSetting;
 import dev.erebus.client.setting.NumberSetting;
 import dev.erebus.client.setting.RangeSetting;
 import dev.erebus.client.util.ExplosionDamage;
+import dev.erebus.client.util.Hovered;
 import dev.erebus.client.util.Pops;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
@@ -426,7 +427,7 @@ public final class AutoTotem extends Module {
             finish();
             return;
         }
-        Slot hovered = ((ContainerScreenAccess) screen).erebus$hoveredSlot();
+        Slot hovered = Hovered.slot(screen);
         // the slot has to still be the one picked, and still hold a totem: shift-clicks and the server can move items,
         // and pressing on whatever is there now would put the wrong item in the offhand (or the keep slot)
         if (hovered == null || hovered.container != mc.player.getInventory() || hovered.getContainerSlot() != invIndex

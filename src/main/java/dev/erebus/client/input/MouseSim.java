@@ -155,6 +155,7 @@ public final class MouseSim {
      *              long. It says nothing about the player's own mouse, which is what {@link #handShare} is for
      */
     public static void aim(float yaw, float pitch, Profile p, boolean hold, double speed) {
+        if (CameraGuard.resting()) return; // the player was just given the camera back
         // the shape of the turn: the module's own, or the one recorded from the player's hand when that style is on.
         // The module's two speed ends are kept; only ease, bow, overshoot and the correction pace come from it.
         p = CameraStyle.shaped(p);
@@ -268,6 +269,7 @@ public final class MouseSim {
 
     /** Like {@link #returnTo(float, float, Profile, double)}, recording who asked, so only that caller can stop it. */
     public static void returnTo(float yaw, float pitch, Profile p, double delaySeconds, Object who) {
+        if (CameraGuard.resting()) return;
         overshooting = false;
         aim(yaw, pitch, new Profile(p.maxSpeed(), p.minSpeed(), p.ease(), p.curve(), 0f, 0f, 1e9f,
                 p.curvePeak(), p.correctionEase()), false);
