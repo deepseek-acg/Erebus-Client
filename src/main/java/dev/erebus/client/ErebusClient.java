@@ -82,6 +82,8 @@ public final class ErebusClient implements ClientModInitializer {
             dev.erebus.client.macro.Macros.tick();
             // auto detect's set switch goes before the modules' tick, so a module turned on runs from this tick
             dev.erebus.client.sets.ModuleSets.tick();
+            // who died where and what they dropped, for the modules that keep blasts away from it
+            dev.erebus.client.module.combat.crystal.LootWatch.tick();
             // who is moving where, for a pearl whose key may be pressed this tick
             dev.erebus.client.module.combat.AutoPearl.watch();
             Erebus.modules().preTick();

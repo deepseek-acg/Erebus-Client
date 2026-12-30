@@ -763,7 +763,7 @@ went off. Every part of it can be tuned:
 | Camera | One turn-speed range (the camera starts at the high end and eases down to the low end), easing, how much the path curves, overshoot chance and amount, aim point on a face (nearest, center or random) and edge margin, **Pull** (70%; 0–100%: how much of your own mouse movement is held back while the camera turns to a step; it does not change turn speed, and between turns all of your movement counts), looking back afterwards with its own delay and speed. |
 | Shield | Always, only when the blast would reach you (with a damage threshold), or never; shield block (glowstone, obsidian, or any full block in your hotbar); crouch-placing against the anchor; how far to search for a shield spot; retries; whether to detonate when the shield never went down. |
 | Items | Detonate with an empty slot, a safe item or a fixed slot; swap back to your slot, or to your pearl (**Switch back to pearl**), which is used once the opponent has ended up further than **Pearl back beyond** (5 blocks, measured across the ground) from where the blast found them and from you; while they're closer than that, your own slot is used instead. |
-| Safety | Anti suicide with a health margin (checked with an explosion damage estimate right before detonating); wait or cancel while you're eating or blocking; only start on the ground; warnings. An anchor or shield is never placed into anything that would stop the block going there, by the game's own rule: players and mobs (a dying one too), end crystals, boats, minecarts, primed TNT and falling blocks. With glowstone in your offhand a detonate click charges the anchor instead (the game passes the click to the offhand), so it clicks on until the anchor is full and goes off, without counting those clicks as failed detonations. |
+| Safety | Anti suicide with a health margin (checked with an explosion damage estimate right before detonating); wait or cancel while you're eating or blocking; only start on the ground; warnings. **Protect friends** and **Protect loot** (both off) work as they do in Crystal Aura, with 10 blocks around the loot instead of 12 and no check for a friend's fall into the void, and also stop a held key's spam. An anchor or shield is never placed into anything that would stop the block going there, by the game's own rule: players and mobs (a dying one too), end crystals, boats, minecarts, primed TNT and falling blocks. With glowstone in your offhand a detonate click charges the anchor instead (the game passes the click to the offhand), so it clicks on until the anchor is full and goes off, without counting those clicks as failed detonations. |
 | Render | Outline the anchor and shield spots while it runs, with their colors. |
 
 Safe Anchor adds using an anchor you're looking at, and two ways to use a held key:
@@ -1106,6 +1106,17 @@ shown its pace yet (about the first three seconds), is never called silent.
   1 half-heart smaller (never below zero), because their Thorns already hurts you when your hit opens the
   aura. A blast that could kill you is still refused. Neither limit applies to Manual mode, whose
   crystals can hurt or kill you.
+- **Protect friends** (off) never places or breaks a crystal that would do a friend or teammate more than
+  **Max friend damage** (4 half-hearts), could kill them, or could push them into the void, even when it is meant for
+  someone else. It counts their armor, the walls between, and where they're moving, and looks for another
+  spot first. Friends are everyone on a [Friends](#friends) list; teammates are recognized as set under Teams.
+- **Protect loot** (off) keeps crystals away from what a player dropped when they died nearby, you included. A
+  crystal damages every dropped item within 12 blocks, even behind a wall, and an item breaks after 5 damage, so no
+  crystal is placed or broken in that range until the items are picked up, or **Loot time** (20 s) is over. Items that
+  were there before, and small stacks of blocks the blast itself broke loose, don't count. While it holds you can't
+  crystal a second opponent standing by the loot either. It only holds back Erebus: an opponent's crystal still
+  destroys the items.
+- Both also apply to Manual mode, and the module list says which one is holding it back.
 - With Weakness it works out from the item's damage and your effects whether your hand can still
   break a crystal, and switches to one that can (**Anti weakness**); if nothing can, it says so.
 - It pauses (and gives the mouse back) while you eat or use an item, hold the use key (Manual mode
@@ -1148,9 +1159,9 @@ where your player faces, and the server sees every turn as usual: only your scre
 | Group | Settings |
 | --- | --- |
 | Activation | **Activation** (After a hit; or Always, Hold key), **Hold key**, **Hit window** (15 ticks), **Require weapon** (on), **Pause on use key** (on), **Yield to mouse** (on), **Yield above** (15°) |
-| Manual | **Manual mode** (off: hold right-click with a sword to spam crystals where your own crosshair is, with obsidian first where there is no base; no targeting, no camera movement, no damage limits), **Manual override** (off: only manual mode works; normal activation and chained hit crystals are ignored; also turns on what Manual mode does) |
+| Manual | **Manual mode** (off: hold right-click with a sword to spam crystals where your own crosshair is, with obsidian first where there is no base; no targeting, no camera movement, no damage limits other than Protect friends), **Manual override** (off: only manual mode works; normal activation and chained hit crystals are ignored; also turns on what Manual mode does) |
 | Targeting | **Target range** (8), **Priority** (Closest; or Lowest health, Most damage), **Ignore naked** (off), **Ignore names**, **Target mobs** (off), **Target creative** (off) |
-| Damage | **Min damage** (6), **Hole min damage** (2: against an opponent in a 1×1 hole or surround whom your hit has in the air, when lower than Min damage), **Max self damage** (10), **Anti suicide** (on), **Safety margin** (2) (none of these apply to Manual mode), **Lethal override** (on: a spot that kills or pops them may be under Min damage) |
+| Damage | **Min damage** (6), **Hole min damage** (2: against an opponent in a 1×1 hole or surround whom your hit has in the air, when lower than Min damage), **Max self damage** (10), **Anti suicide** (on), **Safety margin** (2) (none of these apply to Manual mode), **Lethal override** (on: a spot that kills or pops them may be under Min damage), **Protect friends** (off), **Max friend damage** (4), **Protect loot** (off), **Loot time** (20 s) |
 | Spot | **Switch if better by** (5), **Max turn** (75°: new spots needing a bigger turn are skipped), **Place obsidian** (After a hit: one block for the opponent you hit, and a block whenever no existing obsidian or bedrock gives a usable spot; Never; When needed: also when a new block would do clearly better than the existing ones), **Obsidian limit** (3 per 10 s for blocks it places on its own; the hit's block isn't counted) |
 | Breaking | **Break** (Any: also crystals already standing near them; Own), **Anti weakness** (on), **Break attempts** (3), **Crystal optimizer** (on) |
 | Timing | **Speed** (Normal): one setting for how fast it crystals, which sets the four below. Gentle (break reaction 1–2, settle 1, turn 150–1200°/s, holds for hurt time), Normal (0–1, 0, 200–1800, holds), Fast (0, 0, 300–2600, holds), Max (0, 0, 400–3000, breaks every crystal at once). Changing one of the four by hand shows Custom. **Speed up key** / **Speed down key** (unbound) step the preset without the dashboard. **Break reaction** (0–1 ticks, random each time; for a crystal our own place click made, counted from that click so it overlaps the server's answer), **Settle time** (0; 1 is gentler on strict anticheats such as NoCheatPlus), **Wait out hurt time** (on; off breaks every crystal at once: more crystals, a little less damage each), **Line up ticks** (on; at very low ping, a small shift of your game's tick when crystals keep being seen a tick late) |
@@ -2325,6 +2336,10 @@ Clicks attack for you while your crosshair is on an opponent inside a distance r
   someone just past your reach waits for the crit and for Hit Select too, so neither hold is spent by it.
 - **Flickers don't restart the reaction.** If your crosshair slips off the same opponent and comes back within 8
   ticks, the click already rolled carries on instead of a fresh reaction time.
+- **Shield check** (off) holds the click while an opponent has a shield raised at you, since it would only wear their
+  shield down. It clicks anyway when the hit can do something: from behind, with an axe in your hand, or when Shield
+  Breaker (with an axe in your hotbar), Auto Stun Slam or an Auto Mace smash can take the shield down. The module list
+  shows `shield` while it waits. Silent Aura has the same setting and the same rule.
 - **Nothing else gets hit.** A miss or an early swing at air only goes out when the game's crosshair has nothing under
   it (asked of the game itself, `LocalPlayer.raycastHitResult`), so a rolled miss can't start mining the block behind
   them or hit whoever is in front of them.
@@ -2653,6 +2668,9 @@ and on the ground; a hit in the air leaves your movement alone.
   queue a tap, and Tap chance decides whether it does, so Auto Clicker's spam clicks don't tap W every few ticks. A
   tap already on its way isn't postponed by more
   hits.
+- **Skip wasted hits** (off) leaves out the tap when the hit did nothing: their shield took it, or they were still
+  immune from the last hit. The game doesn't spend your sprint on such a hit, so a tap would only slow you down. Your
+  ping is counted, and a hit on someone who is only burning, or whom your own weak hit just tagged, still taps.
 - **S tap.** With **S tap** on, a tap also presses S while W is up: you step back for a moment instead of only
   slowing down. It resets the sprint the same way and opens a gap after your hit, so their reply has to close it
   first. **S hold** (default 70 ms) is how long S is held, **S tap chance** (default 100%) mixes S taps with W taps,

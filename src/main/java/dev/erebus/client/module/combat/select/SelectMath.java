@@ -43,6 +43,23 @@ public final class SelectMath {
         return hurtTime == 0 && since >= 0 && since <= pingTicks + slack;
     }
 
+    /**
+     * Whether a full hit sent now does nothing because their hurt window is still running when it arrives. A window
+     * your own weaker hit opened takes a full one on top, and so does one from fire or a fall; one from your own full
+     * hit, or from any other fighter ({@code byOpponent}), swallows it.
+     *
+     * @param ownTick the tick of your last hit on them that opened a window, or {@link #NO_HIT}
+     * @param ownFull whether that one was a full hit
+     */
+    public static boolean wastedInWindow(int nowTick, int hurtDuration, int hurtTime, int ownTick, boolean ownFull,
+                                         boolean byOpponent, int pingTicks, int slack) {
+        boolean own = ownTick != NO_HIT;
+        if (own && windowOnTheWay(nowTick, ownTick, hurtTime, pingTicks, slack)) return ownFull;
+        if (!stillHurt(hurtTime, pingTicks)) return false;
+        if (own && openedByHit(windowStart(nowTick, hurtDuration, hurtTime), ownTick, pingTicks, slack)) return ownFull;
+        return byOpponent;
+    }
+
     /** No earlier hit on them to compare with (for {@link #windowOf}). */
     public static final int NO_HIT = Integer.MIN_VALUE;
 

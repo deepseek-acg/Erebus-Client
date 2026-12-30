@@ -57,6 +57,7 @@ public final class TriggerBot extends Module {
 
     private final RangeSetting distance;
     private final TriggerShots.Knobs knobs = new TriggerShots.Knobs(() -> true);
+    private final BoolSetting shieldCheck;
     private final BoolSetting weaponsOnly;
     private final TargetFilter targets = new TargetFilter(false);
 
@@ -76,6 +77,8 @@ public final class TriggerBot extends Module {
     /** Degrees from the crosshair to the picked target's body this tick (0 while it goes through them). */
     private double aimOff;
     private String why;
+    /** The due click is held because their shield would take it. */
+    private boolean shielded;
 
     public TriggerBot() {
         super("Trigger Bot", "Attacks for you whenever your crosshair is on an opponent.",
@@ -90,6 +93,8 @@ public final class TriggerBot extends Module {
         add(knobs.waitForCrit);
         add(knobs.critWait);
         add(knobs.hitBackFirst);
+        shieldCheck = add(new BoolSetting("Shield check", "Don't hit a shield raised at you, unless you're holding an "
+                + "axe, or Shield Breaker or Auto Stun Slam can break it first.", false));
         group("Timing");
         add(knobs.reaction.legacy("min_reaction", "max_reaction"));
         add(knobs.missWait);
@@ -154,6 +159,7 @@ public final class TriggerBot extends Module {
         LivingEntity t = shots.target();
         if (t != null) {
             String s = String.format(Locale.ROOT, "%s %.1fm", t.getName().getString(), reachTo(t));
+            if (shielded) return s + " · shield";
             return shots.holdingCrit() || shots.waitingForCharge() ? s + " · crit" : s;
         }
         return why;
@@ -198,9 +204,12 @@ public final class TriggerBot extends Module {
         // walking into the range under the crosshair: no reaction wait; someone new: a fresh reaction and shot
         shots.engage(aim, entered && aimedAt(aim), now);
         targetTick = mc.player.tickCount;
+        shielded = false;
         // the hold only grows while it is on them, or while the crosshair goes through someone just past reach
         shots.countHold(aimedAt(aim) || aimOff <= 0);
         if (!shots.due(now)) return;
+        shielded = shieldCheck.get() && Shields.wastes(aim);
+        if (shielded) return; // the rolled click is kept for the moment it comes down
         if (shots.fire(aim, look, aimOff)) {
             click(aim);
             return;

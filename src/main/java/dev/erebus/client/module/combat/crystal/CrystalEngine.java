@@ -8,6 +8,7 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
@@ -26,6 +27,8 @@ import java.util.Map;
 public final class CrystalEngine {
     /** How far around the eye the tick's entity snapshot reaches. */
     private static final double SNAPSHOT_RADIUS = 10;
+    /** How far away a friend can still be hurt by a crystal you place: your reach and the blast's. */
+    private static final double FRIEND_RANGE = BlastMath.CRYSTAL_POWER * 2 + 8;
 
     /** Click → answer delays. */
     public final Latency latency = new Latency();
@@ -44,6 +47,7 @@ public final class CrystalEngine {
     private ClientLevel level;
     private List<Entity> snapshot;
     private Protection self;
+    private @Nullable List<Friend> friends;
     private FlightModel.Floor floor;
     private final Map<TargetTrack, Map<Integer, Body>> predictions = new IdentityHashMap<>();
     // extraBoxes per (target, click tick), for this tick and this phantom list: a search asks for the same few lists
@@ -66,6 +70,7 @@ public final class CrystalEngine {
         clearExtraCache();
         snapshot = null;
         self = null;
+        friends = null;
         floor = null;
         level = null;
         thornsMemory.clear();
@@ -79,6 +84,7 @@ public final class CrystalEngine {
         clearExtraCache();
         snapshot = null;
         self = null;
+        friends = null;
         floor = null;
         if (mc.level != level) {
             tracks.clear();
@@ -166,14 +172,19 @@ public final class CrystalEngine {
     float selfDamage(Vec3 center, double eta, @Nullable BlockPos extraSolid) {
         LocalPlayer p = mc.player;
         if (p == null || mc.level == null) return 0;
-        Protection prot = selfProtection();
+        return bystanderDamage(p, selfProtection(), p.getDeltaMovement(), center, eta, extraSolid);
+    }
+
+    /** {@link #selfDamage(Vec3, double, BlockPos)} for any player it isn't meant for, moving at {@code velocity}. */
+    private float bystanderDamage(Player p, Protection prot, Vec3 velocity, Vec3 center, double eta,
+                                  @Nullable BlockPos extraSolid) {
         if (prot.immune()) return 0;
         float hp = p.getHealth() + p.getAbsorptionAmount();
         Vec3 feet = p.position();
         AABB box = p.getBoundingBox();
         double dist = feet.distanceTo(center);
         if (dist > BlastMath.CRYSTAL_POWER * 2) return 0;
-        Vec3 off = p.getDeltaMovement().scale(Math.min(Math.max(0, eta), 4));
+        Vec3 off = velocity.scale(Math.min(Math.max(0, eta), 4));
         // cheap way out: no rays when even full exposure can't hurt and can't push far
         float bound = calc.bound(center, feet, prot, hp);
         if (off.lengthSqr() < 0.0025 && bound < 1.0f && 1 - dist / 12 <= 0.3) return bound;
@@ -193,6 +204,45 @@ public final class CrystalEngine {
             }
         }
         return taken;
+    }
+
+    /**
+     * What Protect loot and Protect friends say to a blast at {@code center} in {@code eta} ticks: LOOT when it reaches
+     * someone's dropped items, FRIEND when it would do a friend or teammate more than Max friend damage or could kill
+     * them, or NONE.
+     */
+    public Reject othersCheck(Vec3 center, double eta, @Nullable BlockPos extraSolid, Rules rules) {
+        if (spoilsLoot(center, rules)) return Reject.LOOT;
+        return hurtsFriend(center, eta, extraSolid, rules) ? Reject.FRIEND : Reject.NONE;
+    }
+
+    boolean spoilsLoot(Vec3 center, Rules rules) {
+        return rules.keepLoot() > 0 && LootWatch.inReach(center, BlastMath.CRYSTAL_POWER, rules.keepLoot());
+    }
+
+    boolean hurtsFriend(Vec3 center, double eta, @Nullable BlockPos extraSolid, Rules rules) {
+        if (rules.maxFriendDamage() < 0 || mc.level == null) return false;
+        for (Friend f : friends()) {
+            float taken = bystanderDamage(f.who(), f.protection(), f.step(), center, eta, extraSolid);
+            float hp = f.who().getHealth() + f.who().getAbsorptionAmount();
+            if (FriendBlast.tooMuch(taken, hp, rules.maxFriendDamage())) return true;
+        }
+        return false;
+    }
+
+    /** Friends and teammates in reach of any crystal you can place, read once a tick. */
+    private List<Friend> friends() {
+        if (friends == null) {
+            friends = new ArrayList<>();
+            for (Player p : FriendBlast.near(mc.player.position(), FRIEND_RANGE)) {
+                friends.add(new Friend(p, Protection.of(p, -1, false), FriendBlast.step(p)));
+            }
+        }
+        return friends;
+    }
+
+    /** One friend this tick: their armor, and how far they moved over the last one. */
+    private record Friend(Player who, Protection protection, Vec3 step) {
     }
 
     /**

@@ -169,6 +169,10 @@ public final class CrystalAura extends Module implements Debuggable {
     private final BoolSetting antiSuicide;
     private final NumberSetting safetyMargin;
     private final BoolSetting lethalOverride;
+    private final BoolSetting protectFriends;
+    private final NumberSetting maxFriendDamage;
+    private final BoolSetting protectLoot;
+    private final NumberSetting lootTime;
     // spot
     private final NumberSetting switchGain;
     private final NumberSetting maxTurn;
@@ -459,6 +463,16 @@ public final class CrystalAura extends Module implements Debuggable {
                 2, 0, 10, 0.5).visibleWhen(antiSuicide::get));
         lethalOverride = add(new BoolSetting("Lethal override", "Use a spot that would kill or pop the opponent even below Min "
                 + "damage.", true));
+        protectFriends = add(new BoolSetting("Protect friends", "Never place or break a crystal that would hurt a "
+                + "friend or teammate too much, even when it's aimed at someone else. Also applies to Manual mode.",
+                false));
+        maxFriendDamage = add(new NumberSetting("Max friend damage", "The most damage a crystal can deal to a friend, "
+                + "in half hearts. One that could kill them is never used.", 4, 0, 36, 0.5)
+                .visibleWhen(protectFriends::get));
+        protectLoot = add(new BoolSetting("Protect loot", "After a player dies nearby, don't place or break crystals "
+                + "within 12 blocks of their items until they are picked up. Also applies to Manual mode.", false));
+        lootTime = add(new NumberSetting("Loot time", "How long to protect items nobody picks up.", 20, 5, 120, 5)
+                .unit(" s").visibleWhen(protectLoot::get));
 
         group("Spot");
         switchGain = add(new NumberSetting("Switch if better by", "Minimum damage advantage needed to move to a new spot.",
@@ -779,12 +793,6 @@ public final class CrystalAura extends Module implements Debuggable {
         chainUntil = -1;
     }
 
-    /** Whether a hit with this puts a raised shield down for a while (an axe). */
-    private static boolean disablesShield(ItemStack s) {
-        net.minecraft.world.item.component.Weapon w = s.get(net.minecraft.core.component.DataComponents.WEAPON);
-        return w != null && w.disableBlockingForSeconds() > 0;
-    }
-
     // =====================================================================================================
     // Events (all on the game thread)
     // =====================================================================================================
@@ -838,7 +846,8 @@ public final class CrystalAura extends Module implements Debuggable {
         // (a weak tap right after a blast, with the charge the break used up). No knockback reaches them either way, so
         // there is no lift for a crystal to catch, only a crystal (and often obsidian) spent at someone standing there.
         // An axe on a shield still counts: it puts the shield down, and the blast then lands.
-        if (landed == TargetTrack.Landed.HURT_TIME || landed == TargetTrack.Landed.BLOCKED && !disablesShield(handItem())) {
+        if (landed == TargetTrack.Landed.HURT_TIME
+                || landed == TargetTrack.Landed.BLOCKED && !Shields.disables(handItem())) {
             dbg("hit", "target", le.getName().getString(), "f", pendingSwordF, "ignored", landed);
             pendingHit = null;
             return;
@@ -1038,7 +1047,9 @@ public final class CrystalAura extends Module implements Debuggable {
         ((dev.erebus.client.mixin.MinecraftAccess) mc).erebus$pick(1f);
         if (manualOn) {
             if (manualLook(mc.hitResult).crystalFits() && mc.hitResult instanceof BlockHitResult b
-                    && !placeUnanswered(b.getBlockPos())) { // another base may have come under the crosshair
+                    // another base may have come under the crosshair
+                    && !placeUnanswered(b.getBlockPos())
+                    && manualSpares(CrystalEngine.center(b.getBlockPos()), null)) {
                 placeManual(b.getBlockPos(), true);
             }
             return;
@@ -1324,12 +1335,16 @@ public final class CrystalAura extends Module implements Debuggable {
                 !base && !usable && obsidianFits(b), usable);
     }
 
+    /** Where a click on this block with the obsidian in {@code slot} would put it. */
+    private static BlockPlaceContext obsidianCell(BlockHitResult hit, int slot) {
+        return new BlockPlaceContext(mc.player, InteractionHand.MAIN_HAND, mc.player.getInventory().getItem(slot), hit);
+    }
+
     /** Whether obsidian from the hotbar goes into the cell a click on this block fills, by the game's own rules. */
     private boolean obsidianFits(BlockHitResult hit) {
         int slot = findSlot(Items.OBSIDIAN);
         if (slot < 0) return false;
-        BlockPlaceContext at = new BlockPlaceContext(mc.player, InteractionHand.MAIN_HAND,
-                mc.player.getInventory().getItem(slot), hit);
+        BlockPlaceContext at = obsidianCell(hit, slot);
         BlockPos cell = at.getClickedPos();
         return at.canPlace() && PlaceRules.loadedAndInside(mc.level, cell)
                 && engine.obsidianFitsNow(cell, null, ticks, false);
@@ -1343,17 +1358,37 @@ public final class CrystalAura extends Module implements Debuggable {
         int obsidian = findSlot(Items.OBSIDIAN);
         boolean rested = ManualCrystals.obsidianRested(ticks, manualClickTick, manualOnBaseTick);
         switch (ManualCrystals.decide(look, haveCrystals(), obsidian >= 0, rested)) {
-            case BREAK -> breakManual((EndCrystal) ((EntityHitResult) hit).getEntity());
+            case BREAK -> {
+                EndCrystal c = (EndCrystal) ((EntityHitResult) hit).getEntity();
+                if (manualSpares(c.position(), null)) breakManual(c);
+            }
             case CRYSTAL -> {
                 BlockPos base = ((BlockHitResult) hit).getBlockPos();
-                if (!placeUnanswered(base)) placeManual(base, false);
+                if (!placeUnanswered(base) && manualSpares(CrystalEngine.center(base), null)) placeManual(base, false);
             }
             case OBSIDIAN -> {
+                BlockPos cell = obsidianCell((BlockHitResult) hit, obsidian).getClickedPos();
+                if (!manualSpares(CrystalEngine.center(cell), cell)) return;
                 if (sendClick(mc.options.keyUse, obsidian)) manualClickTick = ticks;
             }
             case NONE -> {
             }
         }
+    }
+
+    /**
+     * Whether a manual crystal at {@code center} leaves friends and loot alone (Protect friends, Protect loot). These
+     * two are the only limits a session has: they are about someone else, not about you or a target.
+     */
+    private boolean manualSpares(Vec3 center, BlockPos extraSolid) {
+        Reject others = othersCheck(center, extraSolid, rules());
+        if (others != Reject.NONE) info = others.text;
+        return others == Reject.NONE;
+    }
+
+    /** What Protect friends and Protect loot say to a crystal at {@code center} going off by our next click. */
+    private Reject othersCheck(Vec3 center, BlockPos extraSolid, Rules rules) {
+        return engine.othersCheck(center, Math.max(1, Math.ceil(engine.latency.up())), extraSolid, rules);
     }
 
     /**
@@ -1715,8 +1750,9 @@ public final class CrystalAura extends Module implements Debuggable {
                     return;
                 } else if (r.reject() != Reject.BLOCKED && r.reject() != Reject.NONE) { // a full column is the cycle's to wait out (EMPTY) or drop (NEED_BLOCK)
                     Reject j = r.reject();
-                    boolean self = j == Reject.SELF_DAMAGE || j == Reject.COULD_KILL_YOU || j == Reject.VOID;
-                    release(j.text, self ? 40 : 0);
+                    boolean hurts = j == Reject.SELF_DAMAGE || j == Reject.COULD_KILL_YOU || j == Reject.VOID
+                            || j == Reject.FRIEND || j == Reject.LOOT;
+                    release(j.text, hurts ? 40 : 0);
                     return;
                 }
             }
@@ -2297,6 +2333,7 @@ public final class CrystalAura extends Module implements Debuggable {
         Rules rules = context().rules();
         Reject self = engine.selfCheck(engine.selfDamage(c.position()), rules,
                 engine.targetThorns(spot.target(), ticks));
+        if (self == Reject.NONE) self = othersCheck(c.position(), null, rules);
         if (self != Reject.NONE) {
             release(self.text, 40);
             return;
@@ -3048,13 +3085,20 @@ public final class CrystalAura extends Module implements Debuggable {
     // The search's inputs
     // =====================================================================================================
 
+    /** The settings a spot, or a manual click, is held against. */
+    private Rules rules() {
+        return new Rules(minDamage.floatValue(), maxSelfDamage.floatValue(), antiSuicide.get(),
+                safetyMargin.floatValue(),
+                lethalOverride.get(), switchGain.floatValue(), maxTurn.get(), breakMode.is("Any"), waitOutHurt.get(),
+                breakReaction.lowInt(), turnSpeed.high(), turnSpeed.low(), targetCreative.get(),
+                holeMinDamage.floatValue(), protectFriends.get() ? maxFriendDamage.floatValue() : -1,
+                protectLoot.get() ? lootTime.intValue() * 20 : 0);
+    }
+
     /** This tick's search context, built once. */
     private SearchContext context() {
         if (ctx != null && ctxTick == ticks) return ctx;
-        Rules rules = new Rules(minDamage.floatValue(), maxSelfDamage.floatValue(), antiSuicide.get(), safetyMargin.floatValue(),
-                lethalOverride.get(), switchGain.floatValue(), maxTurn.get(), breakMode.is("Any"), waitOutHurt.get(),
-                breakReaction.lowInt(), turnSpeed.high(), turnSpeed.low(), targetCreative.get(),
-                holeMinDamage.floatValue());
+        Rules rules = rules();
         List<TargetTrack> tracks = new ArrayList<>();
         for (LivingEntity e : targets()) tracks.add(engine.track(e));
         ctx = new SearchContext(ticks, tracks, rules,
@@ -3603,7 +3647,7 @@ public final class CrystalAura extends Module implements Debuggable {
 
     @Override
     public String suffix() {
-        if (manualOn) return "manual";
+        if (manualOn) return info == null ? "manual" : "manual: " + info;
         // while idle the status is the point: "no spot on the hit: too much self damage" is what tells a user why
         // nothing moved, and the name of the opponent it could not help would hide it
         Spot s = spot;

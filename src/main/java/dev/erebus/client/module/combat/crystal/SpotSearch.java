@@ -140,7 +140,8 @@ public final class SpotSearch {
         for (Cand c : live) {
             if (exact >= maxExact || best >= c.boundScore || engine.exposureCache().overBudget(budget)) break;
             Rating r = rateCand(c, ctx);
-            exact++;
+            // a friend rules out the best spots in a row: those don't use up the tries (their rays still count)
+            if (r.reject() != Reject.FRIEND) exact++;
             if (trace != null) trace.accept("  exact " + c.base.toShortString() + " " + (r.ok()
                     ? String.format(java.util.Locale.ROOT, "score=%.1f dealt=%.1f", r.spot().score(), r.spot().dealt()) : r.reject()));
             if (r.ok()) {
@@ -386,7 +387,7 @@ public final class SpotSearch {
         Timing tm = c.tm;
         Rules rules = ctx.rules();
         Protection p = protectionFor(c.t, rules);
-        Vec3 center = standing != null ? standing.position() : CrystalEngine.center(c.base);
+        Vec3 center = centerOf(c);
         float hp = c.t.hpTotal();
         HurtWindow w = window(c.t, rules);
         Kind k = effectiveKind(needBlock, standing);
@@ -429,6 +430,13 @@ public final class SpotSearch {
         c.needBlock = c.kind == Kind.OBSIDIAN && !PlaceRules.isBase(level.getBlockState(c.base));
         c.tm = timing(c, ctx, c.standing, c.needBlock);
         c.valid = validity(c, ctx, level, c.standing, c.needBlock, c.tm);
+        // here rather than with the ratings: it costs no rays, and no spot near the loot should use one up
+        if (c.valid == Reject.NONE && engine.spoilsLoot(centerOf(c), ctx.rules())) c.valid = Reject.LOOT;
+    }
+
+    /** Where this candidate's crystal stands, or will. */
+    private static Vec3 centerOf(Cand c) {
+        return c.standing != null ? c.standing.position() : CrystalEngine.center(c.base);
     }
 
     /** The entities a check of this candidate scans: its column's bucket, or the whole snapshot outside the grid. */
@@ -560,7 +568,7 @@ public final class SpotSearch {
         Timing tm = c.tm;
 
         Protection p = protectionFor(c.t, rules);
-        Vec3 center = standing != null ? standing.position() : CrystalEngine.center(c.base);
+        Vec3 center = centerOf(c);
         BlockPos extraSolid = needBlock ? c.base : null;
         BreakTiming bt = breakTiming(c.t, p, center, tm.earliestBreak(), rules, extraSolid);
         Blast blast = bt.blast();
@@ -580,6 +588,7 @@ public final class SpotSearch {
         float taken = engine.selfDamage(center, eta, extraSolid);
         Reject self = engine.selfCheck(taken, rules, engine.targetThorns(c.t, now));
         if (self != Reject.NONE) return new Rating(null, self);
+        if (engine.hurtsFriend(center, eta, extraSolid, rules)) return new Rating(null, Reject.FRIEND);
 
         Kind k = effectiveKind(needBlock, standing);
         double score = Scoring.score(blast.damage(), c.t.hpTotal(), blast.kills(), blast.pops(), taken, eta, c.t.liftLive(now), k, c.turn)

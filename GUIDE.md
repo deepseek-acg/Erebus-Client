@@ -76,6 +76,10 @@ These protect you and your friends, and they start off like everything else.
   recognized: **Leather color**, **Armor trims** or **Scoreboard teams**. Then turn on **Ignore teammates** in
   the modules that have it.
 - **Anti suicide** in Crystal Aura, Anchor Aura and Safe Anchor. Without it, they can kill you with their own blast.
+- **Protect friends** in Crystal Aura, Anchor Aura and Safe Anchor. Without it, a blast aimed at someone else can still
+  hurt a friend beside them.
+- **Protect loot** in the same three. After a kill, it keeps their blasts away from the dropped items until you've picked
+  them up.
 - **Weapon only** in Trigger Bot, so it doesn't hit people with a block or food in your hand.
 - **Swap back** in any module that has it, so you get your own item back afterwards.
 - **Ignore bots** in Trigger Bot, Aim Assist and Silent Aura, so they skip a server's NPCs.

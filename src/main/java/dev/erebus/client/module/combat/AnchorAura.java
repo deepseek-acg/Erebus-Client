@@ -670,6 +670,11 @@ public final class AnchorAura extends AnchorSequence {
             noSpotWhy = TOO_CLOSE;
             return null;
         }
+        String others = othersWhy(pos);
+        if (others != null) {
+            noSpotWhy = others;
+            return null;
+        }
         double score = AnchorRules.score(dealt, taken, selfWeight.get(), lethal,
                 cost(foe, drift, pos, null, ticks, raw));
         return new Spot(pos, dealt, taken, score, ticks);
@@ -882,7 +887,8 @@ public final class AnchorAura extends AnchorSequence {
     public String suffix() {
         String stage = super.suffix();
         if (stage != null) return stage;
-        return target != null ? target.getName().getString() : info; // why it's idle when there's no one
+        // why it's idle: nobody there, or no spot for the one who is
+        return info != null || target == null ? info : target.getName().getString();
     }
 
 }

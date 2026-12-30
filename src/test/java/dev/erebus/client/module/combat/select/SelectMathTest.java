@@ -76,4 +76,34 @@ class SelectMathTest {
         assertFalse(SelectMath.heldLongEnough(1_000, 1_699, 700));
         assertTrue(SelectMath.heldLongEnough(1_000, 1_700, 700));
     }
+
+    /** now 100, windows 10 ticks long, ping 2, slack 2. */
+    private static boolean wasted(int hurtTime, int ownTick, boolean ownFull, boolean byOpponent) {
+        return SelectMath.wastedInWindow(100, 10, hurtTime, ownTick, ownFull, byOpponent, 2, 2);
+    }
+
+    @Test
+    void aHitOnSomeoneNotHurtCounts() {
+        assertFalse(wasted(0, SelectMath.NO_HIT, false, false));
+        assertFalse(wasted(0, 80, true, false));
+    }
+
+    @Test
+    void aHitIntoYourOwnFullHitsWindowIsWasted() {
+        assertTrue(wasted(7, 96, true, true));
+        assertTrue(wasted(0, 98, true, false)); // the window is still on its way to you
+        assertFalse(wasted(2, 91, true, true)); // over by the time the click gets there
+    }
+
+    @Test
+    void aFullHitStillLandsOnAWeakOnesWindow() {
+        assertFalse(wasted(7, 96, false, true));
+        assertFalse(wasted(0, 98, false, false));
+    }
+
+    @Test
+    void someoneElsesHitWastesItButFireDoesNot() {
+        assertTrue(wasted(7, SelectMath.NO_HIT, false, true));
+        assertFalse(wasted(7, SelectMath.NO_HIT, false, false));
+    }
 }

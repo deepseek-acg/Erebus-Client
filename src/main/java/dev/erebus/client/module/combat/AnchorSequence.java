@@ -12,6 +12,8 @@ import dev.erebus.client.input.MouseSim;
 import dev.erebus.client.input.ViewHistory;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
+import dev.erebus.client.module.combat.crystal.FriendBlast;
+import dev.erebus.client.module.combat.crystal.LootWatch;
 import dev.erebus.client.module.WorldRender;
 import dev.erebus.client.notify.Notifications;
 import dev.erebus.client.setting.BoolSetting;
@@ -139,6 +141,10 @@ public abstract class AnchorSequence extends Module implements Debuggable {
     // safety
     protected BoolSetting antiSuicide;
     protected NumberSetting safetyMargin;
+    private BoolSetting protectFriends;
+    private NumberSetting maxFriendDamage;
+    private BoolSetting protectLoot;
+    private NumberSetting lootTime;
     protected ModeSetting usingItem;
     protected BoolSetting onlyOnGround;
     protected BoolSetting warnings;
@@ -325,6 +331,15 @@ public abstract class AnchorSequence extends Module implements Debuggable {
         antiSuicide = add(new BoolSetting("Anti suicide", "Cancel before detonating if the blast could kill you.", true));
         safetyMargin = add(new NumberSetting("Safety margin", "Health (half hearts) to keep above the estimated blast damage.", 2, 0, 10, 0.5)
                 .visibleWhen(antiSuicide::get));
+        protectFriends = add(new BoolSetting("Protect friends", "Never set off an anchor that would hurt a friend or "
+                + "teammate too much, even when it's meant for someone else.", false));
+        maxFriendDamage = add(new NumberSetting("Max friend damage", "The most damage an anchor can deal to a friend, "
+                + "in half hearts. One that could kill them is never used.", 4, 0, 36, 0.5)
+                .visibleWhen(protectFriends::get));
+        protectLoot = add(new BoolSetting("Protect loot", "After a player dies nearby, don't use anchors within 10 "
+                + "blocks of their items until they are picked up.", false));
+        lootTime = add(new NumberSetting("Loot time", "How long to protect items nobody picks up.", 20, 5, 120, 5)
+                .unit(" s").visibleWhen(protectLoot::get));
         usingItem = add(new ModeSetting("While using an item", "Wait for you to stop eating, drinking, or blocking, or cancel the sequence.",
                 "Wait", "Wait", "Cancel"));
         onlyOnGround = add(new BoolSetting("Only on ground", "Do not start while airborne.", false));
@@ -571,6 +586,17 @@ public abstract class AnchorSequence extends Module implements Debuggable {
     // Start
     // =====================================================================================================
 
+    /**
+     * Why an anchor at {@code anchor} must not go off for someone else's sake (Protect loot, Protect friends), or null.
+     * Rated without a shield, which covers you and not the friend beside you.
+     */
+    protected final String othersWhy(BlockPos anchor) {
+        if (protectLoot.get() && LootWatch.inReach(Vec3.atCenterOf(anchor), ExplosionDamage.ANCHOR_POWER,
+                lootTime.intValue() * 20)) return "it would destroy the loot";
+        return protectFriends.get() && FriendBlast.anchorHurts(anchor, maxFriendDamage.floatValue())
+                ? "a friend is too close" : null;
+    }
+
     /** Whether an anchor sequence could start now at all (dimension, ground, items). */
     protected final String cannotStart(boolean needAnchor) {
         if (mc.level.dimension() == Level.NETHER) return "anchors don't explode in the Nether";
@@ -594,6 +620,7 @@ public abstract class AnchorSequence extends Module implements Debuggable {
         boolean isAnchor = state.is(Blocks.RESPAWN_ANCHOR);
         boolean charged = isAnchor && state.getValue(BlockStateProperties.RESPAWN_ANCHOR_CHARGES) > 0;
         String why = charged ? cannotStartCharged() : cannotStart(!isAnchor);
+        if (why == null) why = othersWhy(anchor);
         if (why != null) {
             abort(why);
             return false;
@@ -635,6 +662,13 @@ public abstract class AnchorSequence extends Module implements Debuggable {
 
     private void step() {
         actedThisTick = false; // at most one pass through the stages, and at most one click per tick
+        // before every click up to the one that sets it off, and for a held spam too: someone may have walked in, or
+        // died, since it began
+        String others = stage == Stage.VERIFY ? null : othersWhy(anchorPos);
+        if (others != null) {
+            abort(others);
+            return;
+        }
         if (stage == Stage.PLACE || stage == Stage.CHARGE) review();
         for (int i = 0; i < Stage.values().length && sequenceActive() && wait == 0 && !actedThisTick; i++) {
             switch (stage) {

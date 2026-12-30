@@ -13,6 +13,11 @@ Erebus for Minecraft **26.4** (Fabric).
   - **NoFall** stops fall damage: while you fall, your own movement packets say you are on the ground, so the server resets your fall distance every tick and landing never hurts. No extra packets are sent. While you fall the server sees you standing on the ground, so fall crits and mace smashes do not land while it is on.
   - **Speed** sets your running speed to the value you pick while you hold a movement key.
   - **HighJump** multiplies your jump power by the value you set.
+- **New: Protect loot (Crystal Aura, Anchor Aura, Safe Anchor).** After a player dies nearby, crystals and anchors stay away from their items until they're picked up, or for **Loot time** (20 seconds). Off by default.
+- **New: Protect friends (Crystal Aura, Anchor Aura, Safe Anchor).** Never uses a crystal or anchor that would hurt a friend or teammate more than **Max friend damage**, or could kill them, even when it's aimed at someone else. Off by default.
+- **New: Shield check in Trigger Bot.** Doesn't hit a shield raised at you, unless you hold an axe or another module can break it. Off by default. Silent Aura's Shield check is smarter too: it now hits from behind the shield and with an axe in your hand.
+- **New: Skip wasted hits in W Tap.** Doesn't tap when the hit did nothing, because the opponent was still immune or their shield took it. Off by default.
+- **Anchor Aura says why it isn't placing.** The module list only showed your opponent's name when no spot was good enough.
 - **A module can no longer keep your camera.** If one holds your mouse off while you move it for 2 seconds, the camera is given back, modules leave it alone for a moment, and a message (and `latest.log`) says which module it was. If your camera still freezes, that line tells us where to look.
 - **The map shows the real surface.** It drew the block under the top one, so grass came out as dirt, with a dark line along every chunk.
 - **Fixes to the 26.4 version.** It crashed at the start. Typing did nothing in the menus, the search and the terminal. The terminal's `bind` picked the wrong keys. Boxes, tracers and trajectories were drawn a frame late, beside whoever they marked. Speed ran 2 blocks per second over its setting, HardLock shook by a mouse step, and Auto Clicker, hit timing and Anti Web missed changes in 26.4.
