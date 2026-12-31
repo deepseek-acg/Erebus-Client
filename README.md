@@ -2,7 +2,12 @@
 
 This branch is temporary and only holds test jars (Fabric). Pick the one for your Minecraft version:
 
-**Newest: Crystal Aura picks better spots** (has everything from the jars below, except the recorder):
+**Newest: Auto Totem doesn't interrupt anchor spam for the spare totem** (has everything from the jars below, except the recorder):
+
+- [`erebus-1.1.0-totem-mc1.21.11.jar`](erebus-1.1.0-totem-mc1.21.11.jar) for Minecraft 1.21.11
+- [`erebus-1.1.0-totem-mc26.4.jar`](erebus-1.1.0-totem-mc26.4.jar) for Minecraft 26.4
+
+Crystal Aura picks better spots:
 
 - [`erebus-1.1.0-spots-mc1.21.11.jar`](erebus-1.1.0-spots-mc1.21.11.jar) for Minecraft 1.21.11
 - [`erebus-1.1.0-spots-mc26.4.jar`](erebus-1.1.0-spots-mc26.4.jar) for Minecraft 26.4
