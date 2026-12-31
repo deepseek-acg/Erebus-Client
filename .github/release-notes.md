@@ -27,6 +27,7 @@ Erebus for Minecraft **26.4** (Fabric).
 - **Crystal Aura times crystals against moving opponents.** It places the next one just before they can be hurt again, on the best block at that moment, instead of right away where they were.
 - **Crystal Aura breaks cover.** When dirt, stone or other weak blocks shield your opponent, it counts what the next crystal will do once the first has broken them.
 - **New: Finish every anchor in Safe Anchor.** While you hold the key to spam, the blasts drop you into the crater and your crosshair slides off anchors that are already down, so charged ones were left behind. With this on, your player turns to them and sets them off while your screen stays where you look. Off by default, under Spam while held.
+- **Auto Totem doesn't interrupt anchor spam for the spare totem.** The totem in your **Keep hotbar slot** is refilled 1.5 seconds after your last anchor instead of in the middle of the run. A pop in your offhand is still refilled at once.
 - **New: Inventory opacity in Auto Totem.** Makes the inventory see-through, or invisible at 0%, when Auto Totem opens it. An inventory you open yourself looks normal.
 - **Anchor Aura says why it isn't placing.** The module list only showed your opponent's name when no spot was good enough.
 - **Auto Clicker doesn't miss attacks after a swing at the air any more.** Every click at nothing cost it the next tick, so an opponent who crossed your crosshair right then wasn't hit. It also reaches its set speed now while nobody is in reach. The 1.8 Auto Clicker had the same problem.

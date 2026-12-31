@@ -13,6 +13,7 @@ import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.ModeSetting;
 import dev.erebus.client.setting.NumberSetting;
 import dev.erebus.client.setting.RangeSetting;
+import dev.erebus.client.util.AnchorClicks;
 import dev.erebus.client.util.ExplosionDamage;
 import dev.erebus.client.util.Hovered;
 import dev.erebus.client.util.Pops;
@@ -54,7 +55,8 @@ import java.util.concurrent.ThreadLocalRandom;
  * <p>Smart mode only swaps a totem in when it's needed, and "needed" is more than low health: an end crystal, a charged
  * respawn anchor or a bed (where it explodes) close enough to take most of your health, a fall that would, or someone
  * nearby coming down at you with a mace. When it's urgent it skips the delay and takes the fastest way. It can also
- * keep a spare totem in a hotbar slot, refilled while it's safe, so the fast way is there when it matters.
+ * keep a spare totem in a hotbar slot, refilled while it's safe, so the fast way is there when it matters. That refill
+ * waits while you spam anchors; the offhand is always refilled.
  */
 public final class AutoTotem extends Module {
     private final ModeSetting mode;
@@ -389,6 +391,8 @@ public final class AutoTotem extends Module {
         if (!mc.player.getInventory().getItem(slot).isEmpty()) return;
         int inv = findTotem(9, 36);
         if (inv < 0 || lastDanger > 0 || hp <= smartHealth.floatValue()) return;
+        // the inventory would cut a run of anchors short, and this totem is only the spare: it waits
+        if (AutoSafeAnchor.holdingAnchors() || AnchorClicks.running()) return;
         // an open inventory does not make it safe: the player can be in one mid-fight, and this refill moves items
         if (refillOnlySafe.get()) {
             if (mc.player.getDeltaMovement().horizontalDistanceSqr() > 1e-4 || !mc.player.onGround()) return;

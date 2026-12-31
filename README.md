@@ -2197,7 +2197,9 @@ Keeps a totem in your offhand, as you would by hand (ported from Nyx's Smarter A
   the fastest way.
 - **Where from.** Inventory first keeps hotbar totems for emergencies; **Keep hotbar slot** keeps a spare
   in a chosen **empty** slot, refilled while it's safe (nobody within 12 blocks, standing still, even with
-  your inventory open), so the fast way is ready when it matters. A slot holding a sword or anything else
+  your inventory open), so the fast way is ready when it matters. While you spam anchors, by hand or with a
+  module, that slot waits until 1.5 seconds after the last one, so the inventory doesn't cut you off; a pop in your
+  offhand is still refilled at once. A slot holding a sword or anything else
   is left alone rather than swapped into the inventory.
 - **The cursor is held while it works.** In your inventory the cursor is locked to the spot it moved to and your
   own mouse movement is pulled back until the swap is pressed (and, if it opened the inventory itself, until it

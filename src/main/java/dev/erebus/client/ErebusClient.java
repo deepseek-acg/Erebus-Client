@@ -15,6 +15,9 @@ import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingContext;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
+import net.fabricmc.fabric.api.event.player.UseBlockCallback;
+import net.minecraft.world.InteractionResult;
+import dev.erebus.client.util.AnchorClicks;
 import net.minecraft.client.KeyMapping;
 
 public final class ErebusClient implements ClientModInitializer {
@@ -56,6 +59,11 @@ public final class ErebusClient implements ClientModInitializer {
             dev.erebus.client.render.Projection.update(cam.viewRotationMatrix, cam.projectionMatrix, ctx.camera().position());
             Erebus.modules().renderWorld(wr);
             dev.erebus.client.module.basefinding.BaseFinds.render(wr);
+        });
+
+        UseBlockCallback.EVENT.register((player, level, hand, hit) -> {
+            if (level.isClientSide()) AnchorClicks.clicked(player, level, hand, hit);
+            return InteractionResult.PASS;
         });
 
         ClientTickEvents.START_CLIENT_TICK.register(mc -> {
