@@ -1,0 +1,214 @@
+# Crystal bot: design
+
+Date: 2026-12-31. Status: **draft, not approved, nothing built.** Calls marked *my call* were not discussed.
+
+## In short
+
+A bot that fights a crystal PvP duel by itself, built mainly to win. The modules Erebus already has keep doing the
+clicking and the damage math. The bot adds the two things they lack: **where to stand** and **what to do next**. It is
+built in stages, and each stage has to win more matches than the one before it or the project stops to find out why.
+
+Recording good players comes late, and only to tune decisions the bot already makes. Baritone is not part of version 1.
+
+## Why
+
+- The crystal modules are good enough that the player's own footwork and decisions are now the biggest part left.
+- The owner wants a bot that wins, and thought of learning from good players by spectating them.
+- In crystal PvP most terrain can be blown up, so the bot needs little knowledge of the map. The opponent is the hard
+  part.
+
+## Version 1
+
+One opponent, open ground, both with full kits, on a local test server. The bot walks, fights, heals, refills and backs
+off without input until one of the two dies.
+
+**Not in version 1:** travel across the world, more than one opponent, teammates, elytra, mace, holes dug on purpose,
+looting, a learned model, recording other players.
+
+**It has failed, even if it runs, when:**
+
+- it loses to Crystal Aura with a simple "walk at them" script;
+- it kills itself with its own blasts more often than that script does;
+- it dithers: switches plan every few ticks and does none of them;
+- the player can't take the controls back at once;
+- it makes the existing modules worse for people who play by hand.
+
+## Rules it keeps
+
+- Real input only: movement keys, clicks, number keys and mouse movement. No crafted packets, vanilla reach.
+- The locked modules stay locked, and the bot never uses them.
+- Off by default, like every switch.
+- **You always win.** Pressing a movement key, clicking or moving the mouse more than a little pauses the bot at once;
+  its key starts it again. Opening a screen pauses it too. *(my call)*
+- It stops by itself on death, on changing world or server, and when no opponent is left. *(my call)*
+- It only uses what the client is really told. Unknown stays unknown (see "What it can't know").
+- No code from Meteor or from cracked clients.
+
+## Approaches
+
+1. **Rules and scores on top of the modules (recommended).** A few plans, each with a score made of numbers we can read:
+   damage, health, distance, supplies. Quick to test, and when it does something stupid the log says why. Its limit is
+   how good the scores are, which is what the matches and later the recordings improve.
+2. **Learn everything from recordings.** Needs far more data than we can collect, sees too little of what the recorded
+   player saw, and falls apart in situations the recordings don't cover. It would also throw away working modules.
+3. **Learn everything by self-play.** Could in theory find the best play, but needs a huge number of matches. Ours run
+   in real time (see "Test matches"), so this isn't practical with this client.
+4. **A modified Baritone as the base.** Plans routes over ground that stays put. Nothing in it decides a fight. Useful
+   later for getting to one.
+
+## How it fits together
+
+```
+ what the client sees
+        |
+     Picture        one snapshot per tick: me, them, ground, supplies, how sure we are
+        |
+      Brain         picks a plan a few times a second: Press, Hold, Reset, Escape
+       /  \
+   Feet    Orders   which modules may act, and with what limits
+    |        |
+ movement   Crystal Aura, anchors, Auto Totem, Anti D-Tap, Auto Pearl, eating
+   keys      (they take turns on the mouse and hotbar, as they do today)
+```
+
+### Picture (new, small)
+
+A plain record with no game objects in it, so the Brain can be tested without the game.
+
+- **Me:** health and absorption, armor wear, position, speed, on ground, totems, crystals, obsidian, anchors,
+  glowstone, food, pearls, ping, what the hands are busy with.
+- **Them:** health if the server shows it, armor, position, speed, in a hole or not, what they hold, what they are
+  using, pops counted, last time they hit, blasted or threw a pearl. From `TargetTrack` where it exists.
+- **Ground:** the blocks within about six blocks of both players, and which of them a crystal would remove.
+- **Trade:** the best blast we could do to them now, and the best they could do to us now. The first comes from
+  `CrystalEngine`. The second is new: the same search seen from their side.
+
+That last number, **their best blast on us**, is the most important new piece. Every plan depends on it.
+
+### Brain (new)
+
+Four plans. Every decision gives each a score and takes the best one.
+
+| Plan | Meaning | Rises with |
+| --- | --- | --- |
+| Press | get to a spot where we hurt them more than they hurt us, and keep crystalling | a good trade, their pops, them eating or refilling |
+| Hold | stay at this distance and keep attacking from here | already in a good spot, moving would make it worse |
+| Reset | get out of their best blasts for long enough to eat or refill | low health, empty offhand or hotbar totems, few supplies |
+| Escape | get far away, by pearl if there is one | about to die and Reset can't work in time |
+
+- A new plan must beat the current one by a margin and hold for a minimum time. Being able to die on the next blast
+  skips both. This is what stops dithering.
+- Every decision is logged with its scores through the existing `Trace`, so a lost match can be read afterwards.
+- All weights are in one place, so matches and recordings can tune them without touching the logic.
+
+### Feet (new)
+
+Picks which movement keys to hold for the next moment.
+
+1. For each of the eight directions and standing still, with and without a jump, step the player forward about 10
+   ticks. `SelfMotion` already does this the way the game does.
+2. Score where each ends up: trade for the plan in force, distance the plan wants, footing (edges, craters, lava),
+   whether it leaves cover.
+3. Hold the keys of the best one, and look again on the next tick.
+
+The hard part is that **the camera belongs to the attacks.** Walking follows the way the player faces, and Crystal
+Aura is turning the camera all the time. `HeldViewKeys` already solves this for held views: it picks the keys that walk
+closest to the wanted direction, within 22.5 degrees. The Feet use the same rule. Sprinting needs the forward key, so
+the bot is slower when moving away from what it aims at. That is a real limit of playing with real input, and the scores
+have to know it.
+
+Several modules press movement keys themselves (Block Clutch, Auto Mace, W Tap and others). `InputLock` covers the
+mouse and hotbar, not walking. So walking needs **its own small lock**: a module that takes it wins over the Feet, and
+the Feet take over again when it lets go.
+
+### Orders (new, thin)
+
+The Brain never clicks. It tells modules what they may do:
+
+- **Crystal Aura:** on or off, and how much self damage is acceptable right now. Switched on for as long as the bot
+  needs it without changing the player's saved settings, as Auto Hit Crystal already does.
+- **Anchor Aura:** same.
+- **Auto Totem, Anti D-Tap:** left alone. Their refill rule already waits for a quiet moment; Reset creates one.
+- **Auto Pearl:** a throw towards the opponent exists. A throw **away** to a chosen spot is new.
+- **Eating:** new. The modern side has no module that eats golden apples in a fight. It would be useful to people who
+  play by hand as well, so it is built as a normal module first. *(my call)*
+
+## What it can't know
+
+- Their inventory. Totems left are only a guess from pops seen.
+- Their health where the server hides it. The bot then goes by damage dealt and says it is unsure.
+- What they see, and their ping beyond an estimate.
+- Exactly where they are now. Other players' positions arrive about ten times a second and late by the ping.
+
+So the bot will lose some fights it judged correctly. "Perfect" isn't a goal.
+
+## Test matches
+
+This is built **before** the Brain, because without it nobody can say whether a change helped.
+
+- Two real clients on one local Paper server, each through a proxy that adds ping. The current rig already starts two
+  clients, but only one of them goes through the proxy; both must, or the match isn't fair.
+- Same kit, a reset arena, sides swapped every match, a time limit, and a kit with few totems to keep matches short.
+- Recorded for each: winner, time, pops on both sides, damage dealt and taken, self damage, and every plan change.
+- **How many matches:** about 200 to be fairly sure of a 60/40 difference, and about 800 for 55/45. Small improvements
+  are expensive to prove, so changes are tested in batches and aimed at clear mistakes first.
+- **Matches run in real time.** The modules time many things by the clock, not by ticks, so the game can't just be
+  sped up. How many matches fit on one machine side by side has to be measured.
+- **Opponents:** always more than one. A bot that only fights itself gets good at beating itself.
+  - A: Crystal Aura with a simple "walk at them" script. The line to beat.
+  - B: the previous version of the bot.
+  - C: versions with odd habits: only runs away, only rushes, sits in a hole, spams anchors.
+  - D: the owner, by hand. The only test that says anything about real people.
+
+## Stages
+
+Each ends with something that works and a number. If a gate isn't met, we stop and look before going on.
+
+| Stage | What | Gate |
+| --- | --- | --- |
+| 1. Arena | the match runner, opponent A, the results table | A against A comes out near 50/50 |
+| 2. Picture | the snapshot, and their best blast on us | predicted blasts match the damage really taken in matches |
+| 3. Feet | walking to a wanted distance while the auras aim | beats A at least 60/40, or we learn footwork matters less than we think |
+| 4. Eating, pearl away | two parts Reset and Escape need | each works alone, by hand |
+| 5. Brain | the four plans | beats stage 3 at least 60/40, and beats every C opponent |
+| 6. You | the owner fights it, tells us what looks stupid | the owner's verdict |
+| 7. Recording | statistics from good players, used to tune weights | the tuned bot beats the untuned one |
+| 8. Learned decisions | optional: a small model picks the plan | only kept if it beats stage 7 |
+
+Stage 3 is the cheapest place to find out whether the whole idea works, so nothing bigger is started before it.
+
+## Recording, later (stage 7)
+
+A separate design when we get there. What is already clear:
+
+- **From spectating:** distance kept, when they back off, eat, pearl or refill, which spots they blast. Good enough to
+  tune the Brain.
+- **Not from spectating:** exact aim (sent in steps of 1.4 degrees), keys, inventory, reasons.
+- **Better:** volunteers who run a recorder on the owner's own server, which sees their real input. Only people who
+  said yes, stored locally, and never put in the repository. *(my call)*
+
+## Risks
+
+| Risk | What we do |
+| --- | --- |
+| Footwork changes little because the auras decide most fights | stage 3 answers that before the big work |
+| Scores tuned to our test bots, useless against people | several opponents, then the owner |
+| Bot and modules fight over the keys | one lock for walking, one for the hands |
+| Seeing the fight from their side costs too much time per tick | reuse the search's caches, look at it less often than every tick, measure frame time |
+| Test clients render in software at a low frame rate, which slows the camera | report frame rate with every result, compare only like with like |
+| Server rules may treat an unattended bot differently from a client | check each server's rules before using it there |
+
+## Where it runs
+
+Built on `main` (Minecraft 26.4) first. A 1.21.11 version follows when stage 5 passes, as with the other test jars.
+*(my call)*
+
+## Open for the owner
+
+1. Will someone always be at the keyboard, or should it also run alone? Version 1 assumes someone is there.
+2. Is a flat 1v1 the right first fight, or is there a kit or arena you play more?
+
+## Left to the builder
+
+Class names and packages, the exact weights, how often the Brain decides, how far ahead the Feet look, and the format of
+the results table.
