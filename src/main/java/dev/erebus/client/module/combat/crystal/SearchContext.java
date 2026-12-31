@@ -10,11 +10,13 @@ package dev.erebus.client.module.combat.crystal;
  * @param obsidianAllowed whether a fresh block may be offered for this target
  * @param current         the spot being worked, or null: it is rated with the keep rule
  * @param views           view solver; null skips solving
+ * @param mayBreach       whether a crystal may go on this base just to break the opponent's cover
  */
 public record SearchContext(int now, java.util.List<TargetTrack> targets, Rules rules,
                             java.util.function.Predicate<net.minecraft.core.BlockPos> parked,
                             java.util.function.Predicate<net.minecraft.world.entity.boss.enderdragon.EndCrystal> owned,
                             java.util.function.Predicate<TargetTrack> obsidianAllowed,
                             boolean haveCrystals, boolean haveObsidian,
-                            @org.jetbrains.annotations.Nullable Spot current, ViewSolver views) {
+                            @org.jetbrains.annotations.Nullable Spot current, ViewSolver views,
+                            java.util.function.Predicate<net.minecraft.core.BlockPos> mayBreach) {
 }

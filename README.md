@@ -1048,39 +1048,54 @@ player holding one is a pop, not a kill. Opponents' effects can't be seen, so Re
 (from more absorption than a totem gives, or from seeing them eat an enchanted golden apple). In
 testing the predicted damage was within 1–4% of the damage dealt.
 
-**Choosing and keeping a spot.** Every spot is rated by one rule, both to pick it and to keep it:
-damage to them (overkill counts for nothing, a kill or a pop for more), minus half the damage to you,
-minus a cost for every tick until the blast lands (much higher while they're in the air, so the
-quickest good spot wins a knock-up), minus a little for a fresh obsidian block. The block above the
-base must be air, and nothing may stand in the crystal's column (players, items, XP orbs, arrows,
-another crystal on a neighbouring base). That column is all the server checks, so an opponent standing
-still can have a crystal on the block right beside their feet, the strongest base there is. A moving
-opponent is kept further out, by up to half a block past the column on every side (the crystal's whole
-2×2×2 box) at walking speed or faster, and by the whole box while a hit's knock-up is carrying them: where
-they'll be is only a prediction, and the extra room is what keeps the click from landing in them at real
-ping. A base that fails this is never aimed at, and a free one is worked instead. It only searches
-the floor they're on and the blocks just below it (never bases above their feet) and never further
-than the game's own reach. The spot in use is rated again every tick, kept down to two-thirds of
-**Min damage** (half while they're in the air), and swapped for another only when that one is better
-by **Switch if better by** or kills when this one doesn't. A base whose crystal space (above) the
-opponent's own body fills is held only while a click is predicted to clear it by the time the spot's
-own click comes due (their walk, or a hit's knock-up carrying them off); one who stays there is let go
-of at once, so a base that can be clicked now is worked instead. During a hit's knock-up there's one such check only: when
-the server first shows the opponent moving, before anything has been clicked for the spot. The spot was
-chosen from the hit's knockback alone, and a strafe or a W-tap can change where they go. Right after a
-hit it rates more spots in full than at other times (the hit's search is the one everything rests on),
-and it judges a view of a spot by where the opponent will be at the click, not where they stand now.
-The view solver first looks for a view clear of every predicted body in the lag and key smear and, for a click
-going out now or next tick, of the body as your game draws it, which is what your crosshair meets. Those
-bodies are a preference, not a veto: if none is clear it asks again judging the opponent where
-they will actually be at the click (or where they are now, for a click going out now or next tick), so a
-workable view of a base under or beside them is never thrown away at ping. If the chosen face of a new
-obsidian has no view, another solid face opening into the same base cell is tried, and once the block is
-down the crystal's view is solved again instead of keeping a view that was only for placing the block.
-If the opponent steps between the camera and the spot, it looks for another view of the same spot at once.
-While a place click is in flight the spot is not rated again: the crystal is already placed on the
-server, and rating it again would count a second place and its ping answer and could let the spot go
-before the crystal appears.
+**Choosing and keeping a spot.** Every spot is rated by one rule, both to pick it and to keep it: damage
+to them (overkill counts for nothing, a kill or a pop for more), minus half the damage to you, minus a
+cost for every tick until the blast lands (much higher while they're in the air, so the quickest good
+spot wins a knock-up), minus a little for a fresh obsidian block. The block above the base must be air,
+and nothing may stand in the crystal's column (players, items, XP orbs, arrows, another crystal on a
+neighbouring base). That column is all the server checks, so the block right beside an opponent's feet,
+the strongest base there is, can take a crystal. If they're on the move, such a base costs a little,
+because now and then they step into the crystal's space before the click arrives. Only while a hit's
+knock-up is carrying them is the crystal's whole 2×2×2 box kept clear. A base that fails this is never
+aimed at, and a free one is worked instead. It only searches the floor they're on and the blocks just
+below it (never bases above their feet) and never further than the game's own reach. The spot in use is
+rated again every tick, kept down to two-thirds of **Min damage** (half while they're in the air), and
+swapped for another only when that one is better by **Switch if better by** (at most 30% of what the
+spot in use does, so small blasts on good armor are compared fairly) or kills when this one doesn't. It
+looks around in the middle of a chain of crystals too, and moves on after the current one.
+
+A blast that lands later than their hurt time allows costs its share of a full hit, so a far turn or a
+wait loses to something quicker. With **Place obsidian** on After a hit, a new block is also weighed
+when the best block already there needs a turn over 45° or does little damage.
+
+**Moving opponents.** After a blast, the next one can't hurt them for half a second. A crystal placed
+right away would stand there while they walk off, so against someone on the move it goes down just in
+time for that moment, on the base that is best by then. Someone standing still gets it at once.
+
+**Cover.** Blocks between a crystal and the opponent shield them from it, but a blast breaks most blocks
+other than obsidian. A spot is therefore also rated by what the next crystal does once the first has
+opened the way. If that's what makes it good, the first crystal goes for the cover and the second for
+them. After two that didn't open anything, it leaves that base alone, and on servers where explosions
+don't break blocks it stops trying.
+
+A base whose crystal space (above) the opponent's own body fills is held only while a click is predicted
+to clear it by the time the spot's own click comes due (their walk, or a hit's knock-up carrying them
+off); one who stays there is let go of at once, so a base that can be clicked now is worked instead.
+During a hit's knock-up there's one such check only: when the server first shows the opponent moving,
+before anything has been clicked for the spot. The spot was chosen from the hit's knockback alone, and a
+strafe or a W-tap can change where they go. Right after a hit it rates more spots in full than at other
+times (the hit's search is the one everything rests on), and it judges a view of a spot by where the
+opponent will be at the click, not where they stand now. The view solver first looks for a view clear of
+every predicted body in the lag and key smear and, for a click going out now or next tick, of the body
+as your game draws it, which is what your crosshair meets. Those bodies are a preference, not a veto: if
+none is clear it asks again judging the opponent where they will actually be at the click (or where they
+are now, for a click going out now or next tick), so a workable view of a base under or beside them is
+never thrown away at ping. If the chosen face of a new obsidian has no view, another solid face opening
+into the same base cell is tried, and once the block is down the crystal's view is solved again instead
+of keeping a view that was only for placing the block. If the opponent steps between the camera and the
+spot, it looks for another view of the same spot at once. While a place click is in flight the spot is
+not rated again: the crystal is already placed on the server, and rating it again would count a second
+place and its ping answer and could let the spot go before the crystal appears.
 
 **Crystal optimizer, and ghosts.** **Crystal optimizer** (called Remove on hit before, and works like crystal
 optimizer mods) is recommended. With it on, a crystal you hit is taken out of

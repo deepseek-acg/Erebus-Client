@@ -279,6 +279,25 @@ public final class ExplosionDamage {
         return total == 0 ? 0 : (double) seen / total;
     }
 
+    /** The points of the box the game draws its lines to, as {@link #exposure} samples them. */
+    public static java.util.List<Vec3> samples(AABB box) {
+        double sx = 1.0 / ((box.maxX - box.minX) * 2 + 1);
+        double sy = 1.0 / ((box.maxY - box.minY) * 2 + 1);
+        double sz = 1.0 / ((box.maxZ - box.minZ) * 2 + 1);
+        java.util.List<Vec3> out = new java.util.ArrayList<>();
+        if (sx < 0 || sy < 0 || sz < 0) return out;
+        double ox = (1 - Math.floor(1.0 / sx) * sx) / 2, oz = (1 - Math.floor(1.0 / sz) * sz) / 2;
+        for (double x = 0; x <= 1; x += sx) {
+            for (double y = 0; y <= 1; y += sy) {
+                for (double z = 0; z <= 1; z += sz) {
+                    out.add(new Vec3(lerp(x, box.minX, box.maxX) + ox, lerp(y, box.minY, box.maxY),
+                            lerp(z, box.minZ, box.maxZ) + oz));
+                }
+            }
+        }
+        return out;
+    }
+
     private static boolean crossesAny(Vec3 a, Vec3 b, AABB[] boxes) {
         for (AABB box : boxes) if (crosses(a, b, box)) return true;
         return false;

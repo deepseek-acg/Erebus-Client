@@ -52,4 +52,33 @@ class TurnScoringTest {
         assertEquals(Scoring.score(50, 10, false, true, 0, 0, false, Kind.BASE, 0),
                 Scoring.score(90, 10, false, true, 0, 0, false, Kind.BASE, 0), 1e-9);
     }
+
+    @Test
+    void aSmallBlastIsLeftForLess() {
+        assertEquals(5, Scoring.switchGain(5, 30), 1e-9);
+        assertEquals(3, Scoring.switchGain(5, 10), 1e-9);
+        assertEquals(1, Scoring.switchGain(5, 1), 1e-9);
+        assertEquals(0.5, Scoring.switchGain(0.5, 30), 1e-9);
+    }
+
+    @Test
+    void aLateBlastCostsItsShare() {
+        assertEquals(0, Scoring.lateCost(20, 30, 0, false), 1e-9);
+        assertEquals(0, Scoring.lateCost(20, 30, -4, false), 1e-9);
+        assertEquals(4, Scoring.lateCost(20, 30, 4, false), 1e-9);
+        assertEquals(10, Scoring.lateCost(20, 30, 50, false), 1e-9);
+        // overkill isn't lost, and a knock-up has its own price
+        assertEquals(6, Scoring.lateCost(50, 10, 10, false), 1e-9);
+        assertEquals(0, Scoring.lateCost(20, 30, 4, true), 1e-9);
+    }
+
+    @Test
+    void aNewBlockCloseByBeatsAFarTurn() {
+        // the same 20 damage: a base 70 degrees away, three ticks later than a block to be placed right in front
+        double far = Scoring.score(20, 30, false, false, 0, 6, false, Kind.BASE, 70)
+                - Scoring.lateCost(20, 30, 5, false);
+        double close = Scoring.score(20, 30, false, false, 0, 4, false, Kind.OBSIDIAN, 10)
+                - Scoring.lateCost(20, 30, 2, false) - SpotSearch.OBSIDIAN_MARGIN;
+        assertTrue(close > far, close + " vs " + far);
+    }
 }

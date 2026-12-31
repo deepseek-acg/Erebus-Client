@@ -17,12 +17,14 @@ import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
 import dev.erebus.client.module.WorldRender;
 import dev.erebus.client.module.combat.crystal.AimSettle;
+import dev.erebus.client.module.combat.crystal.BreachMemory;
 import dev.erebus.client.module.combat.crystal.BreakHand;
 import dev.erebus.client.module.combat.crystal.BreakTiming;
 import dev.erebus.client.module.combat.crystal.CrystalEngine;
 import dev.erebus.client.module.combat.crystal.GhostTracker;
 import dev.erebus.client.module.combat.crystal.Kind;
 import dev.erebus.client.module.combat.crystal.KnockbackPrior;
+import dev.erebus.client.module.combat.crystal.LatePlacing;
 import dev.erebus.client.module.combat.crystal.HitBlock;
 import dev.erebus.client.module.combat.crystal.ManualCrystals;
 import dev.erebus.client.module.combat.crystal.ManualRules;
@@ -32,6 +34,7 @@ import dev.erebus.client.module.combat.crystal.PlaceRules;
 import dev.erebus.client.module.combat.crystal.Rating;
 import dev.erebus.client.module.combat.crystal.Reject;
 import dev.erebus.client.module.combat.crystal.Rules;
+import dev.erebus.client.module.combat.crystal.Scoring;
 import dev.erebus.client.module.combat.crystal.SearchContext;
 import dev.erebus.client.module.combat.crystal.SearchResult;
 import dev.erebus.client.module.combat.crystal.Spot;
@@ -221,7 +224,13 @@ public final class CrystalAura extends Module implements Debuggable {
     /** Fixed behaviour that used to be settings. */
     private static final double EDGE_MARGIN = 0.15;
     private static final double SPOT_LIFT = 0.08;
-    private static final int RECHECK_EVERY = 10;
+    private static final int RECHECK_EVERY = 5;
+    /**
+     * How long a base is left out of the search after the opponent stood in its way, or after it became too dangerous
+     * for you. Both pass within a few steps, and it is usually the best base there is: a second or two without it meant
+     * a block further away, or a new one, while it stood free right beside them.
+     */
+    private static final int BODY_PARK = 5, SELF_PARK = 8;
     private static final int RESTORE_AFTER = 10;
     /** Ticks after which a new engagement records the opponent again, instead of keeping the last hit's spot. */
     private static final int BACK_REFRESH = 60;
@@ -334,6 +343,8 @@ public final class CrystalAura extends Module implements Debuggable {
 
     // ---- memory ----
     private final Map<BlockPos, Integer> parked = new HashMap<>();
+    /** Crystals spent on breaking the opponent's cover. */
+    private final BreachMemory breaches = new BreachMemory();
     private final Deque<Integer> obsidianTicks = new ArrayDeque<>();
     private final LinkedHashSet<Integer> ownIds = new LinkedHashSet<>();
     /** Crystals we put back ourselves: one seen again on its base is not the answer to a place click. */
@@ -477,8 +488,9 @@ public final class CrystalAura extends Module implements Debuggable {
                 5, 0, 20, 0.5));
         maxTurn = add(new NumberSetting("Max turn", "Skip spots that require turning more than this many degrees.", 75, 15, 180, 5));
         obsidianMode = add(new ModeSetting("Place obsidian", "Never: only use blocks that are already there. After a "
-                + "hit: place obsidian for the opponent you hit, or if there's no other spot. When needed: also place "
-                + "it when that spot is clearly better.", "After a hit", "Never", "After a hit", "When needed"));
+                + "hit: place obsidian for the opponent you hit, or if there's no good spot close by. When "
+                + "needed: also place it when that spot is clearly better.", "After a hit",
+                "Never", "After a hit", "When needed"));
         obsidianLimit = add(new NumberSetting("Obsidian limit", "Maximum obsidian blocks placed per 10 seconds by automatic "
                 + "placement.", 3, 1, 10, 1).visibleWhen(() -> !obsidianMode.is("Never")));
 
@@ -724,6 +736,7 @@ public final class CrystalAura extends Module implements Debuggable {
         dropWhy = null;
         ownIds.clear();
         parked.clear();
+        breaches.clear();
         obsidianTicks.clear();
         cooldown = 0;
         mouseYield.clear();
@@ -752,6 +765,9 @@ public final class CrystalAura extends Module implements Debuggable {
         sentTick = -1;
         verifiedState = null;
         awaitingBlock = false;
+        moveOn = false;
+        hurtDue = -1;
+        breachUntil = -1;
         removeOnHitSuspendedUntil = -1;
         ctx = null;
         ctxTick = -1;
@@ -1055,6 +1071,7 @@ public final class CrystalAura extends Module implements Debuggable {
         if (!removeOnHitActive() || mc.player.isSpectator() || engine.clock.settling(ticks, engine.latency)) return;
         if (crystalSlot() != -1 || pending(mc.options.keyUse) || mc.gameMode.isDestroying()) return; // a swap would come a tick late
         removeLocally(c);
+        if (!manualOn && (moveOn || placeWait() > 0)) return; // the next one goes somewhere better, or later
         ((dev.erebus.client.mixin.MinecraftAccess) mc).erebus$pick(1f);
         if (manualOn) {
             if (manualLook(mc.hitResult).crystalFits() && mc.hitResult instanceof BlockHitResult b
@@ -1546,8 +1563,9 @@ public final class CrystalAura extends Module implements Debuggable {
         SearchResult r = engine.search(c);
         Spot found = r.best();
         boolean viaFallback = false;
-        if (found == null && obsidianMode.is("After a hit") && findSlot(Items.OBSIDIAN) >= 0 && underObsidianLimit()) {
-            // no existing obsidian or bedrock gives a usable spot: look again, this time offering a new block
+        if ((found == null || awkward(found)) && obsidianMode.is("After a hit") && findSlot(Items.OBSIDIAN) >= 0
+                && underObsidianLimit()) {
+            // no existing obsidian or bedrock gives a good spot: look again, this time offering a new block
             fallbackPass = true;
             try {
                 SearchResult again = engine.search(c);
@@ -1584,6 +1602,15 @@ public final class CrystalAura extends Module implements Debuggable {
         if (engageSpot(found)) fallbackSpot = viaFallback; // after engage: its block may go down even though After a hit wouldn't offer one
     }
 
+    /** An existing base worth weighing against a new block (After a hit): far to turn to, or barely worth a crystal. */
+    private boolean awkward(Spot s) {
+        double turn = s.view() == null ? 0 : Math.hypot(Mth.wrapDegrees(s.view().yaw() - mc.player.getYRot()),
+                s.view().pitch() - mc.player.getXRot());
+        return turn > AWKWARD_TURN || s.breach() || s.dealt() < AWKWARD_DAMAGE * minDamage.get() && !s.lethal();
+    }
+
+    private static final double AWKWARD_TURN = 45, AWKWARD_DAMAGE = 1.5;
+
     /**
      * Starts work on a chosen spot: claims the hands lock, remembers the player's slot and view, and engages. False
      * when another module holds the hands.
@@ -1618,6 +1645,7 @@ public final class CrystalAura extends Module implements Debuggable {
         clickedForSpot = false;
         lookedAgain = false;
         replan = false;
+        moveOn = false;
         mouseYield.newSpot();
         setSpot(s);
         dbg("spot", "base", s.base().toShortString(), "kind", s.kind(), "dealt", s.dealt(), "taken", s.taken(),
@@ -1691,7 +1719,8 @@ public final class CrystalAura extends Module implements Debuggable {
         if (s.kind() == k && s.standing() == standing) return s;
         BlockPos click = k == Kind.OBSIDIAN ? s.clickBlock() : s.base();
         return new Spot(s.base(), k, s.target(), k == Kind.STANDING ? standing : null, click, k == Kind.OBSIDIAN ? s.clickFace() : null,
-                s.view(), s.dealt(), s.taken(), s.lethal(), s.pops(), s.kills(), s.breakClickTick(), s.clickTick(), s.score());
+                s.view(), s.dealt(), s.taken(), s.lethal(), s.pops(), s.kills(), s.breakClickTick(),
+                s.clickTick(), s.score(), s.breach());
     }
 
     // =====================================================================================================
@@ -1756,7 +1785,7 @@ public final class CrystalAura extends Module implements Debuggable {
                     Spot fresh = r.spot();
                     spot = new Spot(spot.base(), spot.kind(), spot.target(), spot.standing(), spot.clickBlock(), spot.clickFace(), view,
                             fresh.dealt(), fresh.taken(), fresh.lethal(), fresh.pops(), fresh.kills(), fresh.breakClickTick(), fresh.clickTick(),
-                            fresh.score());
+                            fresh.score(), fresh.breach());
                 } else if (r.reject() == Reject.BLOCKED && blockedTicks > 0 && hitLive()) {
                     // waiting for the opponent to leave the cell or column, and their flight no longer clears it in time
                     // (a W-tap, a strafe back): let go now and look again, rather than wait out the whole hit window
@@ -1766,7 +1795,10 @@ public final class CrystalAura extends Module implements Debuggable {
                     Reject j = r.reject();
                     boolean hurts = j == Reject.SELF_DAMAGE || j == Reject.COULD_KILL_YOU || j == Reject.VOID
                             || j == Reject.FRIEND || j == Reject.LOOT;
-                    release(j.text, hurts ? 40 : 0);
+                    // your own steps move the damage to you over the limit and back all the time, and the search
+                    // checks it on every look anyway: a short rest is enough to not pick it again on the next tick
+                    boolean yours = j == Reject.SELF_DAMAGE || j == Reject.COULD_KILL_YOU;
+                    release(j.text, yours ? SELF_PARK : hurts ? 40 : 0);
                     return;
                 }
             }
@@ -1780,9 +1812,17 @@ public final class CrystalAura extends Module implements Debuggable {
         // paused: a switch under an eat/use would keep resetting the pause release, and the first look must stay
         // available for when the player can actually click again.
         if (!finishing && !paused && (cycle == Cycle.NEED_BLOCK || cycle == Cycle.EMPTY) && !awaitingBlock
-                && (replan || firstLook || (!hitLive() && ticks - lastSearch >= RECHECK_EVERY))) {
+                && (replan || firstLook
+                || (!hitLive() && ticks - lastSearch >= (placeWait() > 0 ? 2 : RECHECK_EVERY)))) {
             if (firstLook) lookedAgain = true;
             if (trySwitch()) return;
+        }
+        // with the next crystal's click going out with the break, the cycle never comes back to an empty base: without
+        // a look around here the spot was kept for as long as it still did Min damage, seconds after the opponent had
+        // walked over to a better one. The crystal in progress is broken first (see afterBreak).
+        if (!finishing && !paused && !moveOn && !hitLive() && ticks - lastSearch >= RECHECK_EVERY
+                && (cycle == Cycle.PLACE_SENT || cycle == Cycle.ARMED || cycle == Cycle.BREAK_SENT)) {
+            moveOn = betterElsewhere();
         }
         if (!finishing && !paused && offTargetSince < 0 && !awaitingBlock
                 && cycle != Cycle.BLOCK_SENT && cycle != Cycle.PLACE_SENT && cycle != Cycle.BREAK_SENT) {
@@ -2017,6 +2057,12 @@ public final class CrystalAura extends Module implements Debuggable {
     }
 
     private int lastSearch;
+    /** A better spot was seen from the middle of a chain: no crystal goes on this one with the break. */
+    private boolean moveOn;
+    /** Until when our last break is expected to have hurt them, and from when they can then be hurt in full again. */
+    private int hurtDue = -1, hurtFree;
+    /** The crystal after one for their cover goes down at once, until this tick. */
+    private int breachUntil = -1;
     /** When the spot was taken, whether a click has gone out for it, and whether its one first-look recheck was made. */
     private int spotSince;
     private boolean clickedForSpot;
@@ -2040,14 +2086,47 @@ public final class CrystalAura extends Module implements Debuggable {
             }
         } else {
             if (best == null || (best.base().equals(spot.base()) && best.target() == spot.target())) return false;
-            boolean better = best.score() >= spot.score() + switchGain.get() || (best.kills() && !spot.kills());
-            if (!better && !wasReplan) return false;
+            if (!better(best) && !wasReplan) return false;
         }
         if (best.view() == null) best = best.withView(views.solve(best.base(), best.clickBlock(), best.clickFace(),
                 best.kind() == Kind.STANDING ? best.standing() : null, best.target(), best.clickTick()));
         if (best.view() == null) return false;
         engage(best);
         return true;
+    }
+
+    /** Whether {@code other} beats the spot in use by enough to leave it, or kills when it doesn't. */
+    private boolean better(Spot other) {
+        // the crystal standing on ours is broken either way: only the ones after it are the choice
+        double ours = spot.score() - (spot.kind() == Kind.STANDING ? Scoring.STANDING_BONUS : 0);
+        double gain = Scoring.switchGain(switchGain.get(), spot.dealt());
+        // nothing is lost by moving while the next crystal has to wait anyway
+        if (cycle == Cycle.EMPTY && placeWait() > 0) gain = Math.min(gain, WAITING_GAIN);
+        return other.score() >= ours + gain
+                || (other.kills() && !spot.kills());
+    }
+
+    private static final double WAITING_GAIN = 1;
+
+    /**
+     * Ticks the next crystal is held back for because the opponent is on the move and still in their hurt time
+     * ({@link LatePlacing}). Not with Wait out hurt time off, where every crystal goes at once, and not in the knock-up
+     * of your hit, whose crystals are a race of their own.
+     */
+    private int placeWait() {
+        if (spot == null || !waitOutHurt.get() || hitWindowOpen() || ticks < breachUntil) return 0;
+        TargetTrack t = spot.target();
+        if (!LatePlacing.moving(t.serverVelocity().length())) return 0;
+        // our own blast starts their hurt time before the server's word on it is back
+        int free = Math.max(t.hurtWindow().freeClickTick(), ticks <= hurtDue ? hurtFree : Integer.MIN_VALUE);
+        return LatePlacing.wait(ticks, free, (int) Math.ceil(engine.latency.answer()), breakReaction.highInt());
+    }
+
+    /** One search from the middle of a chain: whether another base is worth moving to after this crystal. */
+    private boolean betterElsewhere() {
+        lastSearch = ticks;
+        Spot best = engine.search(context()).best();
+        return best != null && !(best.base().equals(spot.base()) && best.target() == spot.target()) && better(best);
     }
 
     /** The spot's kind follows what is really on it, so the rating looks at the right thing. */
@@ -2157,7 +2236,7 @@ public final class CrystalAura extends Module implements Debuggable {
         boolean clears = SpotSearch.clearsWithin(horizon, fitsAt);
         dbg("blocked", "n", blockedTicks + 1, "clears", clears, "horizon", horizon);
         if (!clears || ++blockedTicks > horizon) {
-            release(Reject.BLOCKED.text, 20);
+            release(Reject.BLOCKED.text, BODY_PARK);
             return false;
         }
         freezeClocks(); // a click is waiting on the body to clear; the horizon, not the no-click budget, ends it
@@ -2230,6 +2309,7 @@ public final class CrystalAura extends Module implements Debuggable {
                 }
             }
             case EMPTY -> {
+                int early = placeWait();
                 EndCrystal c = crystalOn(spot.base());
                 // a crystal here is the server's word that the base exists: check it before the block timeout
                 if (c != null) blockProven();
@@ -2255,6 +2335,14 @@ public final class CrystalAura extends Module implements Debuggable {
                 }
                 if (!PlaceRules.isBase(mc.level.getBlockState(spot.base()))) {
                     release(Reject.NO_BASE.text, 0);
+                    return;
+                }
+                if (early > 0) {
+                    // not yet: they can't be hurt before it would have stood there for a while, and they are on the
+                    // move. The search goes on meanwhile (see engaged), and the camera follows what it finds
+                    slack = early;
+                    freezeClocks();
+                    if (!paused) preAim();
                     return;
                 }
                 if (!engine.crystalFitsNow(spot.base(), track, ticks)) {
@@ -2366,6 +2454,10 @@ public final class CrystalAura extends Module implements Debuggable {
             return;
         }
         toEmpty();
+        if (moveOn) {
+            moveOn = false;
+            if (trySwitch()) return;
+        }
         step(paused, false);
     }
 
@@ -2394,9 +2486,11 @@ public final class CrystalAura extends Module implements Debuggable {
         // the double pop was lost every time. An opponent who is gone has no hurt time worth waiting for, and after a
         // flick away the player wants the hands back now.
         pendingAttackF = 0;
+        boolean freshBreak = false;
         if (!finishing || !targetGone(spot.target().entity())) {
             BreakTiming bt = engine.breakTiming(spot, context());
             pendingAttackF = bt.blast().f();
+            freshBreak = bt.blast().fresh() && bt.blast().damage() >= 1;
             if (bt.clickTick() > ticks && holdTicks < HURT_HOLD_MAX && !mouseYield.pending()) {
                 // inside their hurt time this blast would add little: hold it until the window is over
                 if (holdTicks == 0) dbg("hold", "ticks", bt.clickTick() - ticks);
@@ -2431,6 +2525,11 @@ public final class CrystalAura extends Module implements Debuggable {
         if (gate(mc.options.keyAttack, slot, paused)) {
             t0 = ticks;
             noteAttack(c);
+            if (spot.breach()) breachUntil = ticks + LatePlacing.HURT_TICKS;
+            else if (freshBreak) {
+                hurtFree = ticks + LatePlacing.HURT_TICKS;
+                hurtDue = ticks + (int) Math.ceil(engine.latency.answer()) + 2;
+            }
             breakAnswered = false;
             cycle = Cycle.BREAK_SENT;
         }
@@ -2442,6 +2541,11 @@ public final class CrystalAura extends Module implements Debuggable {
         pendingAttackTick = ticks;
         sentTick = -1;
         removedLocally = false;
+        if (manualOn || spot == null) return;
+        if (spot.breach()) {
+            breaches.note(spot.base(), ticks);
+            dbg("breach", "base", spot.base().toShortString(), "then", spot.dealt());
+        } else breaches.worked(spot.base());
     }
 
     /** {@link #breakSlot}: nothing in the hotbar breaks a crystal (Weakness). */
@@ -3212,7 +3316,8 @@ public final class CrystalAura extends Module implements Debuggable {
                 c -> ownIds.contains(c.getId()),
                 this::obsidianAllowed,
                 haveCrystals(), findSlot(Items.OBSIDIAN) >= 0,
-                mode != Mode.IDLE ? spot : null, views);
+                mode != Mode.IDLE ? spot : null, views,
+                pos -> breaches.allows(pos, ticks));
         ctxTick = ticks;
         return ctx;
     }

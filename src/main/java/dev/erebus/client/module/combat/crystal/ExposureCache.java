@@ -1,9 +1,15 @@
 package dev.erebus.client.module.combat.crystal;
 
 import dev.erebus.client.util.ExplosionDamage;
+import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.phys.shapes.VoxelShape;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.HashMap;
@@ -21,11 +27,13 @@ public final class ExposureCache {
     }
 
     private final Map<Key, Double> memo = new HashMap<>();
+    private final Map<Key, Double> opened = new HashMap<>();
     private int rays;
 
     /** Start a new tick: the world may have changed, so forget every result. */
     public void newTick() {
         memo.clear();
+        opened.clear();
         rays = 0;
     }
 
@@ -34,14 +42,49 @@ public final class ExposureCache {
      * computed. {@code extraSolid} is a block treated as solid that isn't placed yet (fresh obsidian), or null.
      */
     public double exposure(Vec3 center, AABB box, @Nullable BlockPos extraSolid) {
-        Key k = new Key(q(center.x), q(center.y), q(center.z), q(box.minX), q(box.minY), q(box.minZ),
-                q(box.maxX - box.minX), q(box.maxY - box.minY), q(box.maxZ - box.minZ),
-                extraSolid == null ? Long.MIN_VALUE : extraSolid.asLong());
+        Key k = key(center, box, extraSolid);
         Double hit = memo.get(k);
         if (hit != null) return hit;
         double v = ExplosionDamage.exposure(center, box, extraSolid, null);
         rays += gridPoints(box);
         memo.put(k, v);
+        return v;
+    }
+
+    /**
+     * {@link #exposure} of the next blast at {@code center}, once one there has broken what it reaches ({@link Cover}).
+     * Never less than now. Memoised like it, and counted as twice its rays: every blocked line is walked again.
+     */
+    public double openedExposure(Vec3 center, AABB box, @Nullable BlockPos extraSolid) {
+        Key k = key(center, box, extraSolid);
+        Double hit = opened.get(k);
+        if (hit != null) return hit;
+        Level level = Minecraft.getInstance().level;
+        if (level == null) return exposure(center, box, extraSolid);
+        Cover.Blocks blocks = new Cover.Blocks() {
+            @Override
+            public float resistance(BlockPos pos) {
+                if (pos.equals(extraSolid)) return Blocks.OBSIDIAN.getExplosionResistance();
+                BlockState s = level.getBlockState(pos);
+                if (s.isAir() && s.getFluidState().isEmpty()) return -1;
+                return Math.max(s.getBlock().getExplosionResistance(), s.getFluidState().getExplosionResistance());
+            }
+
+            @Override
+            public boolean stops(BlockPos pos, Vec3 a, Vec3 b) {
+                VoxelShape shape = pos.equals(extraSolid) ? Shapes.block()
+                        : level.getBlockState(pos).getCollisionShape(level, pos);
+                return !shape.isEmpty() && shape.clip(a, b, pos) != null;
+            }
+        };
+        int seen = 0, total = 0;
+        for (Vec3 p : ExplosionDamage.samples(box)) {
+            total++;
+            if (Cover.opens(center, p, BlastMath.CRYSTAL_POWER, blocks)) seen++;
+        }
+        double v = Math.max(exposure(center, box, extraSolid), total == 0 ? 0 : (double) seen / total);
+        rays += 2 * total;
+        opened.put(k, v);
         return v;
     }
 
@@ -78,6 +121,12 @@ public final class ExposureCache {
         for (double y = 0; y <= 1; y += sy) ny++;
         for (double z = 0; z <= 1; z += sz) nz++;
         return nx * ny * nz;
+    }
+
+    private static Key key(Vec3 center, AABB box, @Nullable BlockPos extraSolid) {
+        return new Key(q(center.x), q(center.y), q(center.z), q(box.minX), q(box.minY), q(box.minZ),
+                q(box.maxX - box.minX), q(box.maxY - box.minY), q(box.maxZ - box.minZ),
+                extraSolid == null ? Long.MIN_VALUE : extraSolid.asLong());
     }
 
     private static long q(double v) {

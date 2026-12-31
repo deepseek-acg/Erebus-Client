@@ -156,6 +156,12 @@ public final class CrystalEngine {
         TargetTrack t = spot.target();
         t.update(now, latency);
         Vec3 center = spot.standing() != null && !spot.standing().isRemoved() ? spot.standing().position() : center(spot.base());
+        if (spot.breach()) {
+            // this one is for their cover, which doesn't care about hurt time: the next one is for them
+            Body b = predict(t, now);
+            return new BreakTiming(now, calc.estimate(center, b.feet(), b.box(), spots.protectionFor(t, ctx.rules()),
+                    SpotSearch.window(t, ctx.rules()), now, t.hpTotal(), null));
+        }
         return spots.breakTiming(t, spots.protectionFor(t, ctx.rules()), center, now, ctx.rules(), null);
     }
 
@@ -173,6 +179,14 @@ public final class CrystalEngine {
         LocalPlayer p = mc.player;
         if (p == null || mc.level == null) return 0;
         return bystanderDamage(p, selfProtection(), p.getDeltaMovement(), center, eta, extraSolid);
+    }
+
+    /** {@link #selfDamage} from the blast after the next one at center: the first may break your own cover too. */
+    float openedSelfDamage(Vec3 center, @Nullable BlockPos extraSolid) {
+        LocalPlayer p = mc.player;
+        if (p == null || mc.level == null || selfProtection().immune()) return 0;
+        return calc.estimate(center, p.position(), p.getBoundingBox(), selfProtection(), HurtWindow.NONE, now,
+                p.getHealth() + p.getAbsorptionAmount(), extraSolid, true).damage();
     }
 
     /** {@link #selfDamage(Vec3, double, BlockPos)} for any player it isn't meant for, moving at {@code velocity}. */
@@ -291,12 +305,21 @@ public final class CrystalEngine {
     /**
      * Whether the opponent's own body is out of the crystal's space when a click at {@code clickTick} arrives: every box
      * it may hold either side of the arrival counts ({@link #targetBoxes}), so a spot the search picks and the cycle's
-     * click gate both judge the same bodies. The space is the block column the game checks, widened by how fast they
-     * move ({@link PlaceRules#bodyMargin}): the whole 2×2×2 box for a walk or a knock, the column itself for someone
-     * standing still, so the block beside a standing opponent's feet can take the crystal.
+     * click gate both judge the same bodies. The space is the block column the game checks, so the block beside their
+     * feet can take the crystal, and the whole 2×2×2 box while our hit's knock is carrying them. How close a moving
+     * body comes past that is the score's to weigh ({@link #crowded}), not a reason to turn the spot down.
      */
     public boolean targetClears(BlockPos base, TargetTrack t, int clickTick) {
-        return PlaceRules.crystalSpaceClear(base, targetBoxes(t, clickTick), bodyMargin(t));
+        return PlaceRules.crystalSpaceClear(base, targetBoxes(t, clickTick),
+                t.clearing(now) ? PlaceRules.MAX_BODY_MARGIN : 0);
+    }
+
+    /**
+     * Whether a moving opponent's predicted body comes within {@link #bodyMargin} of the crystal's column at that
+     * click: they may turn round and be in it when the click arrives, and the server refuses the crystal.
+     */
+    public boolean crowded(BlockPos base, TargetTrack t, int clickTick) {
+        return !PlaceRules.crystalSpaceClear(base, targetBoxes(t, clickTick), bodyMargin(t));
     }
 
     /**
