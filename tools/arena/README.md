@@ -29,7 +29,8 @@ They are listed in `Fighters.java`.
 - Netherite armor and a full crystal kit, 3 totems, Hard difficulty, 45 ms of delay each way.
 - The first death ends it. After 2 minutes it is a draw.
 - The two fighters swap clients and sides on a fixed schedule, so neither gets the better one more often.
-- If a player drops out, the match doesn't count and is played again. If they stay away for 30 seconds, the run stops.
+- If a player drops out, the match doesn't count and is played again. If they stay away for 30 seconds, or it happens
+  three times in a row, the run stops.
 
 ## Reading the result
 
@@ -43,6 +44,8 @@ long as 50% is inside it, nobody is proven better. Telling 60 to 40 from even ta
   that draws fewer frames plays worse.
 
 Every match is one line in `run/arena/SLOT/results-A-B.jsonl`. New runs add to the file.
+
+- One arena needs about three processor cores. Don't run two on four cores: every client slows down.
 
 ## Settings
 

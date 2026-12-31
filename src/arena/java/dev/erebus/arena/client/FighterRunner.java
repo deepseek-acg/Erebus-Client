@@ -69,12 +69,14 @@ final class FighterRunner {
 
     private void debug() {
         Player foe = opponent();
-        ArenaClient.LOG.info("arena: {} ticks, at {}, they are {} away", ticks, mc.player.position(),
-                foe == null ? "?" : String.format("%.1f", foe.distanceTo(mc.player)));
+        ArenaClient.LOG.info("arena: {} ticks, at {}, holding {}, crosshair on {}, they are {} away", ticks,
+                mc.player.position(), mc.player.getMainHandItem().getItem(), mc.hitResult == null ? "?"
+                        : mc.hitResult.getType(), foe == null ? "?" : String.format("%.1f", foe.distanceTo(mc.player)));
         for (Module m : Erebus.modules().enabled()) {
-            if (!(m instanceof Debuggable d)) continue;
-            StringBuilder line = new StringBuilder(m.name);
-            d.debugState((label, value) -> line.append(" | ").append(label).append(": ").append(value));
+            StringBuilder line = new StringBuilder(m.name).append(" | ").append(m.info());
+            if (m instanceof Debuggable d) {
+                d.debugState((label, value) -> line.append(" | ").append(label).append(": ").append(value));
+            }
             ArenaClient.LOG.info("arena: {}", line);
         }
     }

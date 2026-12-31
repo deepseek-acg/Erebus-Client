@@ -1,10 +1,12 @@
 package dev.erebus.arena.client;
 
 import dev.erebus.client.input.HeldViewKeys;
+import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Options;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.tags.ItemTags;
 import net.minecraft.world.entity.player.Player;
 
 /**
@@ -13,6 +15,8 @@ import net.minecraft.world.entity.player.Player;
  * full set of netherite until a hit has them in the air.
  */
 final class WalkAtThem implements Fighter {
+    private final SwordBack swordBack = new SwordBack();
+
     @Override
     public void begin(FighterRunner runner) {
         // every switch in Erebus starts off, so these are the ones the guide says to turn on
@@ -39,5 +43,8 @@ final class WalkAtThem implements Fighter {
         InputSim.setKey(o.keyRight, keys[1] < 0);
         InputSim.setKey(o.keySprint, keys[0] > 0);
         InputSim.setKey(o.keyJump, me.horizontalCollision && me.onGround());
+        boolean free = InputLock.holder() == null && !me.isUsingItem();
+        // the key itself, as a player's own press: the modules must not take it for one of theirs
+        if (swordBack.tick(free, me.getMainHandItem().is(ItemTags.SWORDS))) InputSim.click(o.keyHotbarSlots[0]);
     }
 }
