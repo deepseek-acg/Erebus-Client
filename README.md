@@ -2,7 +2,12 @@
 
 This branch is temporary and only holds test jars (Fabric). Pick the one for your Minecraft version:
 
-**Newest: Crystal Aura's camera moves in one go** (has everything from the mobile jars too):
+**Newest: Finish every anchor in Safe Anchor, Inventory opacity in Auto Totem** (has everything from the jars below, except the recorder):
+
+- [`erebus-1.1.0-anchor-mc1.21.11.jar`](erebus-1.1.0-anchor-mc1.21.11.jar) for Minecraft 1.21.11
+- [`erebus-1.1.0-anchor-mc26.4.jar`](erebus-1.1.0-anchor-mc26.4.jar) for Minecraft 26.4
+
+Crystal Aura's camera moves in one go (has everything from the mobile jars too):
 
 - [`erebus-1.1.0-camera-mc1.21.11.jar`](erebus-1.1.0-camera-mc1.21.11.jar) for Minecraft 1.21.11
 - [`erebus-1.1.0-camera-mc26.4.jar`](erebus-1.1.0-camera-mc26.4.jar) for Minecraft 26.4
