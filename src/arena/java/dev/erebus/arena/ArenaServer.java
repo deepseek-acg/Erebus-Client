@@ -102,6 +102,7 @@ public final class ArenaServer implements DedicatedServerModInitializer {
             if (!all && ++waited < REPORT_WAIT) return;
             write(server, first, second);
             ended = null;
+            if (stopped) return; // the results file can't be written
             if (++match >= matches) stop(server, "arena: finished");
             return;
         }

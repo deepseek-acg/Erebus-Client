@@ -1,6 +1,6 @@
 package dev.erebus.arena;
 
-import java.util.Random;
+import java.util.SplittableRandom;
 
 /**
  * Who plays from which client and which side in each match. One client may run a little faster than the other, and the
@@ -26,7 +26,8 @@ public final class Schedule {
     }
 
     public static Slot slot(int match, long seed) {
-        Random random = new Random(seed * 31 + match);
+        // Random begins nearly the same for neighbouring seeds, and the seeds must not run into each other's matches
+        SplittableRandom random = new SplittableRandom(seed * 1_000_003 + match);
         double x = (random.nextDouble() * 2 - 1) * MOVE;
         double z = (random.nextDouble() * 2 - 1) * MOVE;
         return new Slot(match, (match & 1) == 0, (match & 2) == 0, x, z);
