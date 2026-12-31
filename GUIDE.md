@@ -129,7 +129,7 @@ Silent Aura already aims and clicks, so use it instead of Trigger Bot and Aim As
 | Anchor Aura | The same with respawn anchors | **Anti suicide**, **Wait for your hit**, **Look back**, **Swap back**. Set **Shield** to Always |
 | Safe Anchor | One anchor per key press, shielded | **Anti suicide**, **Use existing**, **Look back**, **Swap back**. Set **Shield** to Always |
 | Anti Crystal | Blocks enemy crystals with obsidian or your shield | **Only armed opponents**, **Take over when lethal**, **Face danger**, **Swap back**, **Look back** |
-| Anti D-Tap | Switches to a hotbar totem before a crystal hits | **Keep it stocked**, **Only when safe**, **Only when they aim at it**, **Take over** |
+| Anti D-Tap | Switches to a hotbar totem before a crystal hits | **Keep it stocked**, **Only when they aim at it**, **Take over** |
 | Auto Pearl | Pearls you to your opponent, around walls. With a mace, lands on them and smashes | **Skip if in reach**, **Avoid crystals**, **Swap on the hit**, **Swap back** |
 | Auto Hit Crystal | Hits and crystals someone after you pearl to them | **Wait for charge**, **Swap back** |
 | Pearl Catch | Teleports you straight up with a pearl and a wind charge | **Swap back** |

@@ -76,6 +76,7 @@ public abstract class AttackMixin {
         dev.erebus.client.module.combat.HitFlick.attacked(player, target);
         dev.erebus.client.module.combat.SilentAura.attacked(player, target);
         dev.erebus.client.module.combat.cpvptweaks.CPvPTweaks.attacked(player, target);
+        dev.erebus.client.util.Attacks.hit(target);
         dev.erebus.client.macro.Macros.attacked(target);
     }
 
@@ -92,7 +93,10 @@ public abstract class AttackMixin {
         dev.erebus.client.module.combat.SilentAura.attacked(player, target);
         dev.erebus.client.module.combat.cpvptweaks.CPvPTweaks.attacked(player, target);
         // the attack has gone out: macros triggered by your hits run on the next tick
-        if (player == net.minecraft.client.Minecraft.getInstance().player) dev.erebus.client.macro.Macros.attacked(target);
+        if (player == net.minecraft.client.Minecraft.getInstance().player) {
+            dev.erebus.client.util.Attacks.hit(target);
+            dev.erebus.client.macro.Macros.attacked(target);
+        }
         // last, so every hook above sees the world as it was when you attacked: a held knockback hold ends here
         dev.erebus.client.module.combat.KnockbackDelay.afterAttack();
     }

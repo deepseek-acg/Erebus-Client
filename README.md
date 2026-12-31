@@ -608,7 +608,7 @@ modules are never saved as on, are kept out of module sets, and a config never t
 | Fast Place | Player | Places blocks faster while you hold right click, either with no delay at all or by clicking at a speed you set. |
 | Auto Mend | Player | Throws XP bottles to repair your gear, and can stop before it wastes any. |
 | Auto Totem | Combat | Keeps a totem in your offhand. Smart mode only swaps one in when your offhand is empty or you're in danger. |
-| Anti D-Tap | Combat | Switches to a totem in your hotbar when a crystal is about to hurt you, which helps you survive double taps. Restocks the slot when it's safe. |
+| Anti D-Tap | Combat | Switches to a totem in your hotbar when a crystal is about to hurt you, which helps you survive double taps. Restocks the slot when you aren't attacking. |
 | Auto Pot | Combat | Throws splash potions at your feet to heal you and keep your buffs up. Can also refill your hotbar from your inventory. |
 | CPvP Tweaks | Combat | Extra helpers for crystal PvP. Auto Regear drops a regear shulker when you're low on supplies, and Turtle Master throws a Turtle Master potion when you're low on totems. |
 | Safe Anchor | Combat | Places, charges, shields and blows up a respawn anchor with a single key press. Hold the key to spam anchors without a shield, but be careful, as those can kill you. |
@@ -2196,11 +2196,16 @@ Keeps a totem in your offhand, as you would by hand (ported from Nyx's Smarter A
   could, or a player within 5 blocks coming down at you with a mace. Danger skips the delay and takes
   the fastest way.
 - **Where from.** Inventory first keeps hotbar totems for emergencies; **Keep hotbar slot** keeps a spare
-  in a chosen **empty** slot, refilled while it's safe (nobody within 12 blocks, standing still, even with
-  your inventory open), so the fast way is ready when it matters. While you spam anchors, by hand or with a
-  module, that slot waits until 1.5 seconds after the last one, so the inventory doesn't cut you off; a pop in your
-  offhand is still refilled at once. A slot holding a sword or anything else
-  is left alone rather than swapped into the inventory.
+  in a chosen **empty** slot, so the fast way is ready when it matters. A slot holding a sword or anything else is left
+  alone rather than swapped into the inventory.
+- **When the spare is refilled.** Two ways:
+  - *Along with the offhand.* Once the inventory is open for your offhand's totem, the spare goes in on the same visit,
+    and so does Anti D-Tap's. That takes a few ticks more per totem and no second opening or reaction time.
+  - *On its own,* also during a fight, but only when the inventory cuts nothing short (`combat/SpareTotem`): not until
+    1.5 seconds after your last hit, missed swing at someone near, crystal or anchor (by hand or by a module), not while
+    Safe Anchor's key is held, not while Crystal Aura has a spot, and not while you have crystals in your hotbar or
+    offhand and an opponent is where one would do 6 damage or more, on obsidian or bedrock you can reach and see. It
+    also waits while you eat, are in the air, or are about to take a blast or a fall you might not survive.
 - **The cursor is held while it works.** In your inventory the cursor is locked to the spot it moved to and your
   own mouse movement is pulled back until the swap is pressed (and, if it opened the inventory itself, until it
   closes it), so a twitch can't drag the hover onto another slot and have swap-hands land on the wrong item. If it
@@ -2231,6 +2236,8 @@ keeps a second totem in a hotbar slot (**Totem slot**, 9) and picks it for that 
   yours, or after a hit that left you where one more like it would pop you (with an opponent holding a
   crystal), it holds the totem whether or not anything shows the next crystal coming. A d-tap places and
   hits the second crystal within a tick or two, too fast for a switch made when it shows up.
+- **Keep it stocked** refills the slot by the same rule as Auto Totem's spare: together with your offhand when Auto
+  Totem opens the inventory for that, and otherwise only while you aren't attacking and have no good spot to crystal.
 - **Back to your slot** a few ticks after the danger has passed (**Switch back after**). A slot you pick
   yourself is never undone. With **Take over when lethal** on, a lethal hit does not take the hands from an active
   Block Clutch (Auto Totem and Auto Pot are left alone as before).

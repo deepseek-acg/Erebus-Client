@@ -691,6 +691,12 @@ public final class CrystalAura extends Module implements Debuggable {
         return ca != null && ca.isEnabled() && ca.chainLive();
     }
 
+    /** Whether it has a spot to crystal an opponent from right now. */
+    public static boolean hasSpot() {
+        CrystalAura ca = instance;
+        return ca != null && ca.isEnabled() && ca.mode != Mode.IDLE && ca.spot != null;
+    }
+
     /** Whether Crystal Aura currently holds the shared hands lock (for a chained hit crystal or its own spot). */
     public static boolean holdsHands() {
         CrystalAura ca = instance;
