@@ -222,4 +222,36 @@ class TurnStepTest {
         }
         return t;
     }
+
+    @Test
+    void aFlowingTurnLandsNoLaterThanOneFromRest() {
+        MouseSim.Profile p = new MouseSim.Profile(1800, 200, 30, 0f, 0f, 0f, 1e9f);
+        for (double fps : RATES) {
+            for (double from : new double[]{0, 200, -200}) { // already moving its way, or the other way
+                double rest = landing(p, fps, null), flow = landing(p, fps, moving(from));
+                assertTrue(flow <= rest + (from < 0 ? 0.03 : 0.012),
+                        fps + " fps from " + from + ": " + flow + " s against " + rest);
+            }
+        }
+    }
+
+    private static HandGlide moving(double speed) {
+        HandGlide g = new HandGlide();
+        for (int i = 0; i < 100; i++) g.chase(speed, 0, 0.005);
+        return g;
+    }
+
+    /** Seconds until a 30 degree turn is within 4. */
+    private static double landing(MouseSim.Profile p, double fps, HandGlide glide) {
+        HandTurn hand = HandTurn.rest(0, 0.36f, new Random(4));
+        TurnStep step = new TurnStep();
+        double yaw = 30, dt = 1 / fps, elapsed = glide == null ? 0 : MouseSim.FLOW_START, t = 0;
+        while (Math.abs(yaw) > 4 && t < 1) {
+            elapsed += dt;
+            t += dt;
+            var turn = new TurnStep.Turn(p, hand, false, elapsed, 30, 1, glide);
+            yaw -= step.frame(turn, yaw, 0, 0, 0, 0.01, 0f, dt)[0] * 0.01;
+        }
+        return t;
+    }
 }

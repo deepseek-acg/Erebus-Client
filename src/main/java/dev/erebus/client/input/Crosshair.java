@@ -245,6 +245,15 @@ public final class Crosshair {
     }
 
     /**
+     * What a spot's point costs for being near the edge of the face, in degrees of turn for a whole block, and how far
+     * from the middle (in blocks) it may be for free. The very nearest point is always on the near edge: a turn to it
+     * brakes there, right where the crosshair first reaches the block, and the next step takes the crosshair off it
+     * again. A person's clicks sit about a third of a block from the middle.
+     */
+    private static final double INNER_COST = 25;
+    private static final double INNER_FREE = 0.25;
+
+    /**
      * A view a crystal spot is worked from, start to finish: 5×5 points on the top face of {@code pointsOn} (the base,
      * the block under a fresh block's cell, or a replaceable block's outline), lifted by {@code lift} and quantised to
      * whole mouse counts from the current view. A view is handed out only when all of these hold:
@@ -309,7 +318,9 @@ public final class Crosshair {
                 float yaw = (float) Math.toDegrees(Math.atan2(-to.x, to.z));
                 float pitch = (float) Math.toDegrees(-Math.atan2(to.y, Math.sqrt(to.x * to.x + to.z * to.z)));
                 double turn = Math.hypot(Mth.wrapDegrees(yaw - curYaw), pitch - curPitch);
-                double cost = mode == AimPoint.CENTER ? Math.hypot(u - 0.5, v - 0.5) * 100 + turn * 0.01 : turn;
+                double off = Math.hypot(u - 0.5, v - 0.5);
+                double cost = mode == AimPoint.CENTER ? off * 100 + turn * 0.01
+                        : turn + INNER_COST * Math.max(0, off - INNER_FREE);
                 if (valid == null && cost >= bestCost) continue; // the raycasts below are the expensive part
                 // the view the camera can actually reach from here: a whole number of mouse counts away
                 float qYaw = curYaw + quantize(Mth.wrapDegrees(yaw - curYaw));
@@ -422,8 +433,12 @@ public final class Crosshair {
      * player's own mouse movement with where a click would go.
      */
     public static Aim viewTo(Vec3 point) {
-        LocalPlayer p = Minecraft.getInstance().player;
-        Vec3 to = point.subtract(p.getEyePosition(1f));
+        return viewTo(Minecraft.getInstance().player.getEyePosition(1f), point);
+    }
+
+    /** The view from {@code eye} to {@code point}. */
+    public static Aim viewTo(Vec3 eye, Vec3 point) {
+        Vec3 to = point.subtract(eye);
         float yaw = (float) Math.toDegrees(Math.atan2(-to.x, to.z));
         float pitch = (float) Math.toDegrees(-Math.atan2(to.y, Math.sqrt(to.x * to.x + to.z * to.z)));
         return new Aim(yaw, pitch, point);

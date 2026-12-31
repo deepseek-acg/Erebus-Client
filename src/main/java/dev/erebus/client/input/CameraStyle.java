@@ -87,7 +87,7 @@ public final class CameraStyle {
                 p.prompt() ? 0f : (float) clamp(style.overshootChance(), 0, 1),
                 p.prompt() ? 0f : (float) clamp(style.overshootP50(), 0, MAX_OVERSHOOT_DEG),
                 (float) clamp(style.overshootMin(), 0, 360), peak, correctionEase(ease, style, true),
-                p.prompt());
+                p.prompt(), p.flow());
     }
 
     /**

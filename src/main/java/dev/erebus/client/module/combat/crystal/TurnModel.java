@@ -40,4 +40,21 @@ public final class TurnModel {
         if (a > tol) t += (a - tol) / minSpeed;
         return (int) Math.ceil(t * 20 - 1e-9);
     }
+
+    /**
+     * The ease for a turn whose click is not due for {@code slack} ticks: it lands after a little more than half of
+     * them, so it reads as one calm movement and still has time to spare. The turn's own {@code ease} when the click is
+     * due sooner than that would take, and never slower than an easy flick of a person's.
+     */
+    public static float unhurriedEase(float ease, int slack) {
+        if (slack <= 3) return ease;
+        double seconds = slack / 20.0 * UNHURRIED;
+        return (float) Math.max(Math.min(MIN_EASE, ease), Math.min(ease, LANDED / seconds));
+    }
+
+    /** Share of the time left that an unhurried turn takes, and the ease that is about 35° a quarter of a second. */
+    private static final double UNHURRIED = 0.6;
+    private static final double MIN_EASE = 10;
+    /** An ease law is down to a few percent of its turn after this many time constants. */
+    private static final double LANDED = 3.5;
 }

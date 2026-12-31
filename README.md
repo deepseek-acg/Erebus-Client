@@ -512,26 +512,26 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
   own ease (or the record's, if faster) and skips the hand layer's braking draw. **Off** puts every module back on
   its own shape (the hand layer below still shapes every turn); **Delete recording** forgets the profile, removes
   `camera.json` and switches the style off.
-- **Every turn has a hand behind it:** even with the style **Off**, each mouse-driven turn from rest eases in over
-  32 to 55 ms instead of leaving on the first frame at full speed, has a drawn peak of 95 to 100% of the module's top
+- **Every turn has a hand behind it:** even with the style **Off**, each mouse-driven turn from rest eases in over 32
+  to 55 ms instead of leaving on the first frame at full speed, has a drawn peak of 95 to 100% of the module's top
   speed (the waves, pulse and hesitation only lower the step, and the cap never lets it pass 100%), brakes with its
   ease drawn 94 to 106% of the module's own, and lets its pace vary with two slow waves (drawn 2.9 to 4.5% at 1.4 to
   3.6 Hz, and 1.5 to 2.5% at 4.5 to 9.0 Hz), a brief mid-turn hesitation (4 to 9% deep, spanning 12 to 30 ms either
   side of a center 45 to 220 ms into the turn), and a short per-frame pulse (5% of the pace, clipped at 10% of the
   pace, with its own time constant drawn from 14 to 28 ms). The speed layer stays light so the hand does not slow
   crystalling: at 60 fps a hand-shaped Crystal Aura or Anchor Sequence turn of 30° or more takes on average at most a
-  quarter longer than the plain profile law. Sideways, the bow is 65 to 150% of the module's curve,
-  comes back across the straight line with a late counter-bend of 30 to 58% of the bow peaking at 66 to 82% of the
-  turn, wavers with a 15 to 30% sway at 2.0 to 4.8 Hz plus a faster second harmonic of 30 to 55% of that sway at 1.5
-  to 2.3 times its frequency, and carries a short per-frame tremor (12% of the bow, clipped at 24% of the bow, with
-  its own time constant drawn from 14 to 28 ms), so the path is an uneven S rather than one clean arc. A per-turn
-  yaw/pitch asymmetry leans the two axes opposite ways by up to 8% each, then renormalises so the step length is
-  unchanged. The sideways slope is clamped at 0.85 (about 40° off the line to the target); a zero curve stays
-  exactly straight. No frame exceeds the module's top speed, and once stopped on target the camera
-  holds still. A turn's pace can dip under the module's floor for a moment, so a turn takes a frame or two longer
-  when fast. In the unit tests a hand-shaped Crystal Aura or Anchor Sequence turn reaches 4° within two ticks of the
-  plain profile law over 30 to 240 fps, and noisy Crystal Aura and Anti Fireball profile turns stay within two
-  ticks at 30, 60, 144 and 240 fps.
+  quarter longer than the plain profile law. Sideways, the bow is 65 to 150% of the module's curve, comes back across
+  the straight line with a late counter-bend of 30 to 58% of the bow peaking at 66 to 82% of the turn, wavers with a
+  15 to 30% sway at 2.0 to 4.8 Hz plus a faster second harmonic of 30 to 55% of that sway at 1.5 to 2.3 times its
+  frequency, and carries a short per-frame tremor (12% of the bow, clipped at 24% of the bow, with its own time
+  constant drawn from 14 to 28 ms), so the path is an uneven S rather than one clean arc. A per-turn yaw/pitch
+  asymmetry leans the two axes opposite ways by up to 8% each, then renormalises so the step length is unchanged. The
+  sideways slope is clamped at 0.85 (about 40° off the line to the target); a zero curve stays exactly straight. No
+  frame exceeds the module's top speed, and once stopped on target the camera holds still (Crystal Aura's keeps moving
+  a little, see its own section). A turn's pace can dip under the module's floor for a moment, so a turn takes a frame
+  or two longer when fast. In the unit tests a hand-shaped Crystal Aura or Anchor Sequence turn reaches 4° within two
+  ticks of the plain profile law over 30 to 240 fps, and noisy Crystal Aura and Anti Fireball profile turns stay
+  within two ticks at 30, 60, 144 and 240 fps.
 - **Turns with a deadline keep their pace:** Block Clutch, Auto MLG, Anti Void, Anti Fireball and Hit Flick turn
   at the plain profile law from the first frame, without the slower start, the uneven pace and the hesitation, because
   the two ticks those can cost are all the time a catch has. They still bow. With a recorded style on they take its
@@ -892,25 +892,30 @@ hotbar, synthetic mouse movement for the camera, the use key to place and the at
 Every click is made only while the game's own crosshair is on the block or crystal it is for (never on
 nothing, never on anything else), and never more than one use or attack in a tick.
 
-**One spot, any working view.** It works one spot at a time: an obsidian or bedrock base next to the
-opponent. A solved view aims a hair above the base's top face: while the base is still air the ray lands on
-the block underneath (the click places obsidian), once the block is there it lands on the block (the
-click places a crystal), and with a crystal standing there the crystal takes the ray first (the click
-breaks it). The camera is not locked to that one point: any view whose crosshair makes the next click
-works — any point on the face the obsidian goes on, any face of a replaceable base cell, or another solid
-face that opens into the same base cell; any face of the base for a crystal; or anywhere on the crystal to
-break it. Any working view clicks at once, including when your own mouse brought it there or a turn is
-still on its way: the click is never held back for the camera. Once the crosshair can act, the aura adopts
-that view and counts it for the settle time instead of pulling back to the solved point. A turn still on
-its way only stops on a view that also makes the next click of the spot's cycle (a base's top face for a
-crystal, or the crystal with the base behind it for a break): from any other working view the click goes
-out, and the turn keeps moving to the solved cycle view while the crystal answer is in flight, so repeated
-crystals do not turn between the crystal box and the base every time. So place → break → place can go on from one view
-with no turning, or from wherever the camera already works. Turns use the same
-hand-shaped mouse motion as every other module: slower out of rest, bowed and over-corrected, with a
-slight sway and a per-frame tremor. A crystal on the spot is never walked away from: if the spot has
-to be given up while one of ours stands there (or a place or break is still on its way), that crystal
-is broken first.
+**One spot, any working view.** It works one spot at a time: an obsidian or bedrock base next to the opponent. A
+solved view aims a hair above the base's top face: while the base is still air the ray lands on the block underneath
+(the click places obsidian), once the block is there it lands on the block (the click places a crystal), and with a
+crystal standing there the crystal takes the ray first (the click breaks it). The camera is not locked to that one
+point: any view whose crosshair makes the next click works — any point on the face the obsidian goes on, any face of a
+replaceable base cell, or another solid face that opens into the same base cell; any face of the base for a crystal;
+or anywhere on the crystal to break it. Any working view clicks at once, including when your own mouse brought it
+there or a turn is still on its way: the click is never held back for the camera. Once the crosshair can act, the aura
+adopts that view and counts it for the settle time instead of pulling back to the solved point. A turn still on its
+way only stops on a view that also makes the next click of the spot's cycle (a base's top face for a crystal, or the
+crystal with the base behind it for a break): from any other working view the click goes out, and the turn keeps
+moving to the solved cycle view while the crystal answer is in flight, so repeated crystals do not turn between the
+crystal box and the base every time. So place → break → place can go on from one view with no turning, or from
+wherever the camera already works. A crystal on the spot is never walked away from: if the spot has to be given up
+while one of ours stands there (or a place or break is still on its way), that crystal is broken first.
+
+**One movement, not steps.** The camera doesn't turn, stop, click and start again. It keeps the speed it has from one
+turn to the next, so a turn bends out of the last one instead of starting from rest, and it clicks while it's still
+moving. On a spot it never quite stops: it drifts a few degrees inside the area that makes the next click, goes along
+as the block moves past you, and leaves your own mouse alone while you move it. It turns to a point a bit inside the
+block instead of its nearest edge. Obsidian goes down as the crosshair passes over it, on the way to where the
+crystal goes. While a crystal waits for the end of their hurt time, the turn to it takes its time too, and when a
+spot ends the next one is looked for in the same tick. The movement is modeled on a recording of a player
+crystalling by hand (`input/HandGlide`).
 
 **Hit-crystalling (After a hit).** For a moment after you hit someone with a weapon
 (**Hit window**, 15 ticks) it works on that opponent only. Only a hit that reaches them counts: one their
@@ -1192,7 +1197,7 @@ where your player faces, and the server sees every turn as usual: only your scre
 | Spot | **Switch if better by** (5), **Max turn** (75°: new spots needing a bigger turn are skipped), **Place obsidian** (After a hit: one block for the opponent you hit, and a block whenever no existing obsidian or bedrock gives a usable spot; Never; When needed: also when a new block would do clearly better than the existing ones), **Obsidian limit** (3 per 10 s for blocks it places on its own; the hit's block isn't counted) |
 | Breaking | **Break** (Any: also crystals already standing near them; Own), **Anti weakness** (on), **Break attempts** (3), **Crystal optimizer** (on) |
 | Timing | **Speed** (Normal): one setting for how fast it crystals, which sets the four below. Gentle (break reaction 1–2, settle 1, turn 150–1200°/s, holds for hurt time), Normal (0–1, 0, 200–1800, holds), Fast (0, 0, 300–2600, holds), Max (0, 0, 400–3000, breaks every crystal at once). Changing one of the four by hand shows Custom. **Speed up key** / **Speed down key** (unbound) step the preset without the dashboard. **Break reaction** (0–1 ticks, random each time; for a crystal our own place click made, counted from that click so it overlaps the server's answer), **Settle time** (0; 1 is gentler on strict anticheats such as NoCheatPlus), **Wait out hurt time** (on; off breaks every crystal at once: more crystals, a little less damage each), **Line up ticks** (on; at very low ping, a small shift of your game's tick when crystals keep being seen a tick late) |
-| Camera | **Turn speed** (200–1800°/s, starting fast and easing in), **Aim point** (Nearest; or Center, Random), **Pull** (70%), **Keep view** (off), **Look back** (off) |
+| Camera | **Turn speed** (200–1800°/s, starting fast and easing in; slower while a crystal has to wait anyway), **Aim point** (Nearest: the nearest point that isn't right at the edge; or Center, Random), **Pull** (70%), **Keep view** (off), **Look back** (off) |
 | Items | **Prefer offhand** (on), **Swap back** (on), **Switch back to pearl** (off), **Pearl back beyond** (5 blocks; 0 always goes to the pearl) |
 | Render | **Show target** (on), **Crystal color**, **Obsidian color**, **Better visuals**, **Tag size** |
 

@@ -104,6 +104,8 @@ public abstract class MouseHandlerMixin {
                 if (s != null) {
                     accumulatedDX += s[0];
                     accumulatedDY += s[1];
+                } else {
+                    erebus$glide(0, 0); // the held view took the player's own movement
                 }
                 return;
             }
@@ -129,6 +131,8 @@ public abstract class MouseHandlerMixin {
             if (a != null) {
                 accumulatedDX += a[0];
                 accumulatedDY += a[1];
+            } else {
+                erebus$glide(accumulatedDX, accumulatedDY);
             }
             return;
         }
@@ -158,5 +162,15 @@ public abstract class MouseHandlerMixin {
         }
         accumulatedDX += d[0];
         accumulatedDY += d[1];
+    }
+
+    /** What the hand does between two turns of a module that is still working ({@link MouseSim#glide}). */
+    @org.spongepowered.asm.mixin.Unique
+    private void erebus$glide(double handX, double handY) {
+        double[] g = MouseSim.glideDelta(handX, handY);
+        if (g != null) {
+            accumulatedDX += g[0];
+            accumulatedDY += g[1];
+        }
     }
 }

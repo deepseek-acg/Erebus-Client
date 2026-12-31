@@ -21,9 +21,14 @@ final class TurnStep {
      * @param elapsed    seconds since it left rest
      * @param start      its angular distance when it began, degrees
      * @param speed      plain scale of the step, 0..1
+     * @param glide      the hand's own speed, for a turn that carries it on, or null for one that starts from rest
      */
     record Turn(MouseSim.Profile profile, HandTurn hand, boolean correcting, double elapsed, double start,
-                double speed) {
+                double speed, HandGlide glide) {
+        Turn(MouseSim.Profile profile, HandTurn hand, boolean correcting, double elapsed, double start,
+             double speed) {
+            this(profile, hand, correcting, elapsed, start, speed, null);
+        }
     }
 
     private double carryX;
@@ -88,8 +93,14 @@ final class TurnStep {
         double vl = Math.hypot(vx, vy);
         // the per-turn yaw/pitch asymmetry tilts a bowed path; it keeps the step's length
         double[] way = t.hand().warp(vx / vl, vy / vl);
+        double stepYaw = way[0] * move, stepPitch = way[1] * move;
+        if (t.glide() != null && dt > 0) {
+            double[] bent = t.glide().chase(stepYaw / dt, stepPitch / dt, dt);
+            stepYaw = bent[0];
+            stepPitch = bent[1];
+        }
         // a mouse reports whole counts: the fraction is kept for the next frame (see MouseCounts)
-        MouseCounts.Step whole = MouseCounts.step(way[0] * move / perCount + carryX, way[1] * move / perCount + carryY,
+        MouseCounts.Step whole = MouseCounts.step(stepYaw / perCount + carryX, stepPitch / perCount + carryY,
                 afterYaw, afterPitch, perCount, yaw);
         carryX = whole.carryX();
         carryY = whole.carryY();
