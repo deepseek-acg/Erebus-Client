@@ -1,0 +1,60 @@
+# The arena
+
+Two Erebus clients play Crystal PvP against each other on a server on this computer, match after match, and the results
+say who is better. It exists to build the crystal bot: a change to it only counts when it wins more matches than the
+version before.
+
+It is a separate mod (`erebus-arena`, in `src/arena`) and is never part of the Erebus jar.
+
+```bash
+tools/arena/run.sh walk still 20
+```
+
+plays 20 matches of the fighter `walk` against the fighter `still`. Without a number it plays 200. It needs Linux,
+Java 25, Python 3 and Xvfb, and about 5 GB of memory. The server is Minecraft's own; running this means you accept the
+[Minecraft EULA](https://aka.ms/MinecraftEULA), which the script agrees to on the server's behalf.
+
+## Fighters
+
+| Name | What it does |
+| --- | --- |
+| `still` | Nothing. A target |
+| `walk` | Walks straight at the opponent with Silent Aura, Crystal Aura, Auto Totem and Anti D-Tap on. The one to beat |
+
+They are listed in `Fighters.java`.
+
+## What a match is
+
+- Flat ground, 49 by 49 blocks, put back completely before each match.
+- Netherite armor and a full crystal kit, 3 totems, Hard difficulty, 45 ms of delay each way.
+- The first death ends it. After 2 minutes it is a draw.
+- The two fighters swap clients and sides on a fixed schedule, so neither gets the better one more often.
+- If a player drops out, the match doesn't count and is played again. If they stay away for 30 seconds, the run stops.
+
+## Reading the result
+
+The share comes with a range, such as `58.0% (51.0% to 64.7%)`. The true share is in that range 95 times out of 100. As
+long as 50% is inside it, nobody is proven better. Telling 60 to 40 from even takes about 200 matches, 55 to 45 about
+800.
+
+- **First client's share** and **West side's share** should always have 50% in their range when both fighters are the
+  same. If they don't, the arena is unfair and the result means nothing.
+- Only compare runs with the same settings and a similar frame rate: the modules also work between ticks, so a client
+  that draws fewer frames plays worse.
+
+Every match is one line in `run/arena/SLOT/results-A-B.jsonl`. New runs add to the file.
+
+## Settings
+
+Set them in front of the command, for example `DELAY=20 TOTEMS=1 tools/arena/run.sh walk walk`.
+
+| Name | Default | What it is |
+| --- | --- | --- |
+| `DELAY`, `JITTER` | 45, 5 | Delay each way and how much it varies, in milliseconds |
+| `SEED` | 1 | The order of clients and sides |
+| `LIMIT` | 120 | Seconds until a draw |
+| `TOTEMS` | 3 | Totems each |
+| `DIFFICULTY` | hard | The server's difficulty. Explosions hurt more on hard |
+| `SLOT` | 0 | Another number runs a second arena at the same time |
+| `NOBUILD` | | Set to 1 to skip compiling first |
+| `DEBUG` | false | Set to true to log every hit and what the modules are doing |

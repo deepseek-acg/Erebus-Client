@@ -216,7 +216,12 @@ public final class ArenaServer implements DedicatedServerModInitializer {
     private void record(ServerPlayer victim, DamageSource source, float lost) {
         int who = who(victim);
         if (who == Ledger.NOBODY || lost <= 0) return;
-        ledger.hurt(who, source.is(DamageTypes.BAD_RESPAWN_POINT) ? anchorUser : who(source.getEntity()), lost);
+        int by = source.is(DamageTypes.BAD_RESPAWN_POINT) ? anchorUser : who(source.getEntity());
+        ledger.hurt(who, by, lost);
+        if (Boolean.getBoolean("arena.debug")) {
+            LOG.info("arena: {} lost {} to {} by {}, {} left", NAMES[who], lost, source.getMsgId(),
+                    by == Ledger.NOBODY ? "nobody" : NAMES[by], victim.getHealth() + victim.getAbsorptionAmount());
+        }
     }
 
     /** 0 or 1 for the two fighters, else {@link Ledger#NOBODY}. */
