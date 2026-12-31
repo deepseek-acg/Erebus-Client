@@ -1,0 +1,142 @@
+package dev.erebus.arena.client;
+
+import dev.erebus.arena.Payloads;
+import dev.erebus.client.Erebus;
+import dev.erebus.client.debug.Debuggable;
+import dev.erebus.client.input.InputSim;
+import dev.erebus.client.module.Module;
+import dev.erebus.client.setting.Setting;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.Options;
+import net.minecraft.world.entity.player.Player;
+
+/**
+ * Plays the fighter the server asks for and tidies up around it: every match begins with all modules off, every setting
+ * at its default and no key down. A fighter only gets modules anybody can see; the locked ones aren't there for it.
+ */
+final class FighterRunner {
+    /** Ticks before the frame rate counts: the game's own number is that of the second before. */
+    private static final int FPS_FROM = 30;
+    /** With -Darena.debug=true every module that is on writes what it is doing to the client's log once a second. */
+    private static final boolean DEBUG = Boolean.getBoolean("arena.debug");
+
+    private final Minecraft mc;
+    private Fighter fighter;
+    private int match, ticks, fpsTicks, minFps;
+    private long fpsSum;
+    private String foe;
+
+    FighterRunner(Minecraft mc) {
+        this.mc = mc;
+    }
+
+    void start(Payloads.MatchStart m) {
+        clean();
+        match = m.match();
+        foe = m.foe();
+        ticks = fpsTicks = 0;
+        fpsSum = 0;
+        minFps = Integer.MAX_VALUE;
+        fighter = Fighters.byName(m.fighter());
+        fighter.begin(this);
+        ArenaClient.LOG.info("arena: match {}, playing {}", match, m.fighter());
+    }
+
+    /** Before the game's own tick. */
+    void tick() {
+        if (mc.player == null || mc.level == null) {
+            if (fighter != null) end();
+            return;
+        }
+        // nobody clicks into this window, and the modules only turn a camera that has the mouse
+        if (mc.gui.screen() == null && !mc.mouseHandler.isMouseGrabbed()) mc.mouseHandler.grabMouse();
+        if (fighter == null) return;
+        if (++ticks > FPS_FROM) {
+            int fps = mc.getFps();
+            fpsSum += fps;
+            fpsTicks++;
+            minFps = Math.min(minFps, fps);
+        }
+        if (mc.player.isDeadOrDying()) {
+            letGo(); // the server's word that it is over is still on its way
+            return;
+        }
+        fighter.tick(mc.player, opponent());
+        if (DEBUG && ticks % 20 == 0) debug();
+    }
+
+    private void debug() {
+        Player foe = opponent();
+        ArenaClient.LOG.info("arena: {} ticks, at {}, they are {} away", ticks, mc.player.position(),
+                foe == null ? "?" : String.format("%.1f", foe.distanceTo(mc.player)));
+        for (Module m : Erebus.modules().enabled()) {
+            if (!(m instanceof Debuggable d)) continue;
+            StringBuilder line = new StringBuilder(m.name);
+            d.debugState((label, value) -> line.append(" | ").append(label).append(": ").append(value));
+            ArenaClient.LOG.info("arena: {}", line);
+        }
+    }
+
+    void stop(Payloads.MatchStop m) {
+        if (fighter == null) return;
+        end();
+        ClientPlayNetworking.send(new Payloads.Report(m.match(), fpsTicks == 0 ? 0 : (int) (fpsSum / fpsTicks),
+                fpsTicks == 0 ? 0 : minFps));
+    }
+
+    private void end() {
+        fighter = null;
+        clean();
+    }
+
+    private Player opponent() {
+        for (Player p : mc.level.players()) if (p.getGameProfile().name().equals(foe)) return p;
+        return null;
+    }
+
+    private void clean() {
+        for (Module m : Erebus.modules().all()) {
+            if (m.isEnabled()) m.setEnabled(false, false);
+            m.settings().forEach(Setting::reset);
+        }
+        if (mc.gui.screen() != null && mc.player != null) mc.player.closeContainer();
+        letGo();
+    }
+
+    private void letGo() {
+        Options o = mc.options;
+        for (KeyMapping key : new KeyMapping[]{o.keyUp, o.keyDown, o.keyLeft, o.keyRight, o.keySprint, o.keyJump}) {
+            InputSim.handBack(key);
+        }
+    }
+
+    /** A module by its name in the menu; a locked or misspelled one is a mistake in the fighter. */
+    Module module(String name) {
+        for (Module m : Erebus.modules().all()) if (m.name.equals(name)) return m;
+        throw new IllegalArgumentException("no module called " + name);
+    }
+
+    /** Switches a module on, with these of its switches. */
+    void on(String module, String... switches) {
+        for (String each : switches) set(module, each, true);
+        module(module).setEnabled(true, false);
+        if (!module(module).isEnabled()) throw new IllegalStateException(module + " didn't switch on");
+    }
+
+    /** Sets a module's setting and makes sure the module will really use it. */
+    @SuppressWarnings("unchecked")
+    void set(String module, String setting, Object value) {
+        for (Setting<?> s : module(module).settings()) {
+            if (!s.name.equals(setting)) continue;
+            ((Setting<Object>) s).set(value);
+            // a value that isn't one of the choices is dropped, and a minor setting is ignored outside Advanced mode
+            if (!value.equals(s.get())) {
+                throw new IllegalArgumentException(module + ": " + setting + " is " + s.get() + ", not " + value);
+            }
+            return;
+        }
+        throw new IllegalArgumentException(module + " has no setting called " + setting);
+    }
+}
