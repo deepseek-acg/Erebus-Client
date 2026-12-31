@@ -38,6 +38,8 @@ looting, a learned model, recording other players.
 - Real input only: movement keys, clicks, number keys and mouse movement. No crafted packets, vanilla reach.
 - The locked modules stay locked, and the bot never uses them.
 - Off by default, like every switch.
+- **Someone is always at the keyboard** (the owner's decision, 2026-12-31). It fights the duel you start it for. It
+  doesn't look for fights, queue, reconnect or respawn by itself. Test matches on the local server are the exception.
 - **You always win.** Pressing a movement key, clicking or moving the mouse more than a little pauses the bot at once;
   its key starts it again. Opening a screen pauses it too. *(my call)*
 - It stops by itself on death, on changing world or server, and when no opponent is left. *(my call)*
@@ -196,7 +198,7 @@ A separate design when we get there. What is already clear:
 | Bot and modules fight over the keys | one lock for walking, one for the hands |
 | Seeing the fight from their side costs too much time per tick | reuse the search's caches, look at it less often than every tick, measure frame time |
 | Test clients render in software at a low frame rate, which slows the camera | report frame rate with every result, compare only like with like |
-| Server rules may treat an unattended bot differently from a client | check each server's rules before using it there |
+| Server rules may treat a bot differently from a client, even with you there | check each server's rules first |
 
 ## Where it runs
 
@@ -205,8 +207,7 @@ Built on `main` (Minecraft 26.4) first. A 1.21.11 version follows when stage 5 p
 
 ## Open for the owner
 
-1. Will someone always be at the keyboard, or should it also run alone? Version 1 assumes someone is there.
-2. Is a flat 1v1 the right first fight, or is there a kit or arena you play more?
+Is a flat 1v1 the right first fight, or is there a kit or arena you play more?
 
 ## Left to the builder
 
