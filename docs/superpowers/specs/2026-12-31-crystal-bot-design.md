@@ -1,6 +1,7 @@
 # Crystal bot: design
 
-Date: 2026-12-31. Status: **draft, not approved, nothing built.** Calls marked *my call* were not discussed.
+Date: 2026-12-31. Status: **approved by the owner on 2026-12-31, nothing built.** Calls marked *my call*
+were not discussed. Plan for stage 1: `docs/superpowers/plans/2026-12-31-crystal-bot-arena.md`.
 
 ## In short
 
@@ -152,9 +153,11 @@ So the bot will lose some fights it judged correctly. "Perfect" isn't a goal.
 
 This is built **before** the Brain, because without it nobody can say whether a change helped.
 
-- Two real clients on one local Paper server, each through a proxy that adds ping. The current rig already starts two
-  clients, but only one of them goes through the proxy; both must, or the match isn't fair.
-- Same kit, a flat arena of blocks that crystals can break, reset for every match, sides swapped every match, a time limit, and a kit with few totems to keep matches short.
+- Two real clients on one local server, each through a proxy that adds ping. It is Minecraft's own 26.4 server with a
+  small test-only mod, not Paper: an anticheat isn't needed to compare two bots. Both clients go through a proxy, or the
+  match isn't fair.
+- Same kit, a flat arena of blocks that crystals can break, reset for every match, sides swapped evenly, a time limit,
+  and a kit with few totems to keep matches short.
 - Recorded for each: winner, time, pops on both sides, damage dealt and taken, self damage, and every plan change.
 - **How many matches:** about 200 to be fairly sure of a 60/40 difference, and about 800 for 55/45. Small improvements
   are expensive to prove, so changes are tested in batches and aimed at clear mistakes first.
