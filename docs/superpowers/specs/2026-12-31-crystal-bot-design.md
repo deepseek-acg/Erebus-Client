@@ -22,6 +22,10 @@ Recording good players comes late, and only to tune decisions the bot already ma
 One opponent, open ground, both with full kits, on a local test server. The bot walks, fights, heals, refills and backs
 off without input until one of the two dies.
 
+**Flat ground is a simplification** (the owner's decision, 2026-12-31). Real terrain is mostly up to chance, so every
+match starts flat. It doesn't stay flat: the first blasts leave craters, so the Feet and the damage math always read
+the real blocks and never assume a flat floor. Random terrain is a check after stage 5, not something to build for.
+
 **Not in version 1:** travel across the world, more than one opponent, teammates, elytra, mace, holes dug on purpose,
 looting, a learned model, recording other players.
 
@@ -150,7 +154,7 @@ This is built **before** the Brain, because without it nobody can say whether a 
 
 - Two real clients on one local Paper server, each through a proxy that adds ping. The current rig already starts two
   clients, but only one of them goes through the proxy; both must, or the match isn't fair.
-- Same kit, a reset arena, sides swapped every match, a time limit, and a kit with few totems to keep matches short.
+- Same kit, a flat arena of blocks that crystals can break, reset for every match, sides swapped every match, a time limit, and a kit with few totems to keep matches short.
 - Recorded for each: winner, time, pops on both sides, damage dealt and taken, self damage, and every plan change.
 - **How many matches:** about 200 to be fairly sure of a 60/40 difference, and about 800 for 55/45. Small improvements
   are expensive to prove, so changes are tested in batches and aimed at clear mistakes first.
@@ -173,6 +177,7 @@ Each ends with something that works and a number. If a gate isn't met, we stop a
 | 3. Feet | walking to a wanted distance while the auras aim | beats A at least 60/40, or we learn footwork matters less than we think |
 | 4. Eating, pearl away | two parts Reset and Escape need | each works alone, by hand |
 | 5. Brain | the four plans | beats stage 3 at least 60/40, and beats every C opponent |
+| 5b. Rough ground | the same matches on random natural terrain, nothing new built | still beats A; if not, we see what flat ground hid |
 | 6. You | the owner fights it, tells us what looks stupid | the owner's verdict |
 | 7. Recording | statistics from good players, used to tune weights | the tuned bot beats the untuned one |
 | 8. Learned decisions | optional: a small model picks the plan | only kept if it beats stage 7 |
@@ -204,10 +209,6 @@ A separate design when we get there. What is already clear:
 
 Built on `main` (Minecraft 26.4) first. A 1.21.11 version follows when stage 5 passes, as with the other test jars.
 *(my call)*
-
-## Open for the owner
-
-Is a flat 1v1 the right first fight, or is there a kit or arena you play more?
 
 ## Left to the builder
 
