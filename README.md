@@ -2,6 +2,13 @@
 
 This branch is temporary and only holds test jars (Fabric). Pick the one for your Minecraft version:
 
+**Newest: Crystal Aura's camera moves in one go** (has everything from the mobile jars too):
+
+- [`erebus-1.1.0-camera-mc1.21.11.jar`](erebus-1.1.0-camera-mc1.21.11.jar) for Minecraft 1.21.11
+- [`erebus-1.1.0-camera-mc26.4.jar`](erebus-1.1.0-camera-mc26.4.jar) for Minecraft 26.4
+
+Older, with the phone changes but the old camera:
+
 - [`erebus-1.1.0-mobile-mc1.21.11.jar`](erebus-1.1.0-mobile-mc1.21.11.jar) for Minecraft 1.21.11
 - [`erebus-1.1.0-mobile-mc26.4.jar`](erebus-1.1.0-mobile-mc26.4.jar) for Minecraft 26.4
 
