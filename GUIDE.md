@@ -138,7 +138,8 @@ Silent Aura already aims and clicks, so use it instead of Trigger Bot and Aim As
 - **Safe Anchor, Auto Pearl and Pearl Catch** do one thing each time you turn them on, so give them a key.
 - **Crystal Aura's Speed** has presets from Gentle to Max. Normal is a good start.
 - **Spam while held** in Safe Anchor keeps placing anchors while you hold its key. Those have no shield and ignore Anti
-  suicide, so they can kill you.
+  suicide, so they can kill you. **Finish every anchor** sets off the ones your crosshair slips off as you fall into the
+  crater.
 - Respawn anchors don't explode in the Nether.
 
 ### Mace

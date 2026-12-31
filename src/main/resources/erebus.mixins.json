@@ -54,6 +54,8 @@
     "LogoRendererMixin",
     "SplashRendererMixin",
     "GreyscaleMixin",
+    "ScreenFadeMixin",
+    "ScreenOpacityMixin",
     "TitleScreenMixin"
   ],
   "injectors": {

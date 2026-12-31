@@ -229,13 +229,12 @@ public abstract class AnchorSequence extends Module implements Debuggable {
      * later.
      */
     static final int CHASE_LIMIT = 10;
-    /** Ticks a click was due in a held spam with the crosshair off the anchor. */
+    /** Ticks a click was due in a held spam with the crosshair off the anchor and no turn to it. */
     private int offTicks;
-    /**
-     * How many ticks a held spam waits for the player's crosshair to come back to its anchor (their aim jumped, a hit
-     * knocked them) before it leaves that anchor and goes on where they look.
-     */
-    static final int OFF_LIMIT = 3;
+    /** Ticks this anchor has taken in hidden turns. */
+    private int turnedTicks;
+    /** The last client tick the player was turned away from their view for an anchor, or on the way back to it. */
+    private long hiddenTurnAt = -100;
     /** Why no anchor starts with the crosshair on nothing. */
     protected static final String NOT_LOOKING = "you are not looking at a block";
 
@@ -427,11 +426,20 @@ public abstract class AnchorSequence extends Module implements Debuggable {
 
     /**
      * What the player's press is. A {@link KeyPress.Kind#HOLD} runs with no shield and no Anti suicide check, and
-     * clicks only what the player's own crosshair is on: the camera is never turned. While it is still
+     * clicks only what the player's own crosshair is on: the camera is never turned. The one exception is
+     * {@link #finishesAnchors}, which turns the player but not the camera. While it is still
      * {@link KeyPress.Kind#UNDECIDED} the camera isn't turned either, and the shield decision waits.
      */
     protected KeyPress.Kind press() {
         return KeyPress.Kind.TAP;
+    }
+
+    /**
+     * Whether a held spam turns the player to an anchor that is down but no longer under their crosshair (the blast
+     * before it dug the floor away), with the camera left where they look ({@link HeldView}).
+     */
+    protected boolean finishesAnchors() {
+        return false;
     }
 
     /** An anchor spot, and the block and face looked at to place it. */
@@ -498,6 +506,8 @@ public abstract class AnchorSequence extends Module implements Debuggable {
         aim = null;
         chaseTicks = 0;
         offTicks = 0;
+        turnedTicks = 0;
+        HeldView.release(this);
     }
 
     /**
@@ -567,8 +577,13 @@ public abstract class AnchorSequence extends Module implements Debuggable {
         // a dead player or an open screen can't click: hold the sequence rather than spend it (ViewHistory breaks its
         // run of views there too, so the first click after the screen can't ride on views from before it)
         if (mc.player.isDeadOrDying() || mc.gui.screen() != null) return;
-        // Keep view: the player's body is still turning back onto their view, and a click now would go where it faces
-        if (handsOff() && HeldView.syncing()) return;
+        if (HeldView.owner() == this) {
+            hiddenTurnAt = Trace.now();
+            if (!HeldView.syncing()) HeldView.hold(this, profile()); // renewed until the anchor has had its last click
+        }
+        // Keep view: the player's body is still turning back onto their view, and a click now would go where it faces.
+        // Whether the anchor went off can be seen meanwhile
+        if (handsOff() && HeldView.syncing() && stage != Stage.VERIFY) return;
         if (wait > 0) {
             wait--;
             return;
@@ -851,6 +866,7 @@ public abstract class AnchorSequence extends Module implements Debuggable {
                             if (!fillsInstead) {
                                 detonateAttempts++;
                                 detonateClicked();
+                                HeldView.release(this); // the last click it needs, so back to where the player looks
                             }
                             detonateCharges = before.getValue(BlockStateProperties.RESPAWN_ANCHOR_CHARGES);
                             rememberBack(visualTarget()); // the blast is going out: this is where the move starts
@@ -983,7 +999,7 @@ public abstract class AnchorSequence extends Module implements Debuggable {
             return Action.AIMING; // the game ignores clicks while eating or blocking
         }
         boolean onIt = Crosshair.hits(Crosshair.current(), block, face);
-        if (handsOff() && !onIt) return offTarget();
+        if (handsOff() && !onIt && !turnUnseen(block)) return offTarget();
         offTicks = 0;
         if (InputSim.selectedSlot() != slot) {
             InputSim.selectSlot(slot);
@@ -1023,8 +1039,10 @@ public abstract class AnchorSequence extends Module implements Debuggable {
         if (MouseSim.active() && !MouseSim.returning()) MouseSim.stop();
         // each wait below is rolled once (Jitter.Held) per target, swap, crouch or stand, then held while it lasts
         long aimKey = aimKey(block, face, stage.ordinal());
-        // a held spam has no turn to settle: the view is the player's own, and the click goes out as theirs would
-        if (!spamming() && !ViewHistory.settled(block, face, settleRoll.ticks(settleTicks.intValue(), aimKey))) {
+        // a held spam has no turn to settle: the view is the player's own, and the click goes out as theirs would.
+        // After a hidden turn it isn't, so the server has to have seen it first like any other
+        boolean ownView = spamming() && Trace.now() - hiddenTurnAt > 1;
+        if (!ownView && !ViewHistory.settled(block, face, settleRoll.ticks(settleTicks.intValue(), aimKey))) {
             return Action.AIMING;
         }
         if (swapDelay.intValue() > 0 && (InputSim.selectedSlot() != slot
@@ -1058,18 +1076,34 @@ public abstract class AnchorSequence extends Module implements Debuggable {
     /**
      * A click is due and the player's crosshair isn't on its target, in a sequence that may not turn the camera. While
      * placing, the next candidate face is tried. With the anchor down, a press that isn't decided yet waits (if it turns
-     * out a tap, the camera is turned after all), and a held spam waits {@link #OFF_LIMIT} ticks for the crosshair to
-     * come back, then leaves the anchor.
+     * out a tap, the camera is turned after all), and a held spam waits {@link AnchorRules#OFF_LIMIT} ticks for the
+     * crosshair to come back, then leaves the anchor.
      */
     private Action offTarget() {
         if (stage == Stage.PLACE) return Action.REFUSED;
         if (!spamming()) return Action.AIMING;
-        if (++offTicks > OFF_LIMIT) {
+        if (AnchorRules.off(false, ++offTicks, turnedTicks) == AnchorRules.Off.LEAVE) {
             trace.add("left the anchor: your crosshair is off it (at " + stage.name().toLowerCase(Locale.ROOT)
                     + ", tick " + ticksRunning + ")");
             endSequence(false);
         }
         return Action.AIMING;
+    }
+
+    /**
+     * Whether a held spam turns the player to {@code block}, its anchor, with the camera left where they look. Not for
+     * placing (the next anchor goes where they look) and not when no view hits it. Riding and gliding steer by the
+     * player's rotation, so there the view can't be held ({@link HeldView#hold}) and nothing is turned.
+     */
+    private boolean turnUnseen(BlockPos block) {
+        if (!spamming() || !finishesAnchors() || stage == Stage.PLACE || !block.equals(anchorPos)) return false;
+        boolean inView = Crosshair.solve(block, null, aimMode(), edgeMargin.get()) != null;
+        if (AnchorRules.off(inView, offTicks, turnedTicks) != AnchorRules.Off.TURN) return false;
+        HeldView.hold(this, profile());
+        if (HeldView.owner() != this) return false;
+        if (turnedTicks++ == 0) trace.add("turning to the anchor, camera kept (tick " + ticksRunning + ")");
+        hiddenTurnAt = Trace.now();
+        return true;
     }
 
     /**
@@ -1520,6 +1554,7 @@ public abstract class AnchorSequence extends Module implements Debuggable {
     private void dropSequence() {
         MouseSim.handShareOff(this);
         MouseSim.stop(); // an aim left running would keep holding the camera with nobody driving it
+        HeldView.release(this);
         releaseSneak();
         forcedStand = false;
         pendingShield = null;
@@ -1535,6 +1570,7 @@ public abstract class AnchorSequence extends Module implements Debuggable {
             return;
         }
         InputLock.release(this);
+        HeldView.release(this);
         releaseSneak();
         if (forcedStand && mc.player != null && InputSim.sneakHeldPhysically()) InputSim.sneak(true);
         forcedStand = false;
@@ -1567,6 +1603,7 @@ public abstract class AnchorSequence extends Module implements Debuggable {
         Object holder = InputLock.holder();
         boolean ours = holder == this || holder == null;
         InputLock.release(this);
+        HeldView.release(this);
         if (ours) {
             MouseSim.stop();
             releaseSneak();

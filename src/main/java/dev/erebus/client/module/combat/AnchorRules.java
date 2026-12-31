@@ -19,6 +19,26 @@ final class AnchorRules {
 
     enum Fire { NOW, HOLD, LEAVE }
 
+    /** A held spam's anchor is down and the player's crosshair is off it: turn to it, wait for them, or leave it. */
+    enum Off { TURN, WAIT, LEAVE }
+
+    /** Ticks the spam waits for a crosshair to come back, or for a covered anchor to come into view again. */
+    static final int OFF_LIMIT = 3;
+    /** Ticks an anchor may take to reach with a hidden turn, all its clicks together. */
+    static final int TURN_LIMIT = 20;
+
+    /**
+     * What a held spam does about an anchor the crosshair is off.
+     *
+     * @param inView whether it may turn to the anchor, and there is a view that hits it
+     * @param off    ticks in a row there was none, this one included
+     * @param turned ticks spent on hidden turns for this anchor so far
+     */
+    static Off off(boolean inView, int off, int turned) {
+        if (inView && turned < TURN_LIMIT) return Off.TURN;
+        return off > OFF_LIMIT || inView ? Off.LEAVE : Off.WAIT;
+    }
+
     /**
      * Ticks from now to the click that sets the anchor off: the turn to the spot with its settle, then one for each
      * click before it. A shield takes two, as most are placed crouched.

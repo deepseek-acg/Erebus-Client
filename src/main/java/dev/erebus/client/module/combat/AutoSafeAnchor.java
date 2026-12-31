@@ -21,7 +21,8 @@ import java.util.Set;
 /**
  * One press, one anchor: place a respawn anchor where you look, charge it, shield the blast, detonate, then turn
  * off. Held down (with Spam while held), anchors go back to back with no shield, no Anti suicide check and no camera
- * movement until the key is let go, wherever the player's own crosshair is.
+ * movement until the key is let go, wherever the player's own crosshair is. With Finish every anchor, one that slips
+ * out from under the crosshair as the blasts dig down is still charged and set off, by a turn only the server sees.
  *
  * <p>A tap and the start of a hold look the same at first, so the first anchor of a press is placed and charged and
  * then waits, camera untouched, until the key is let go (a tap: shield it) or has been down for Held after (a hold:
@@ -35,6 +36,7 @@ public final class AutoSafeAnchor extends AnchorSequence {
     private static AutoSafeAnchor instance;
     private final BoolSetting useExisting;
     private final BoolSetting spamWhileHeld;
+    private final BoolSetting finishEvery;
     private final NumberSetting heldAfter;
     private final BoolSetting repeatWhileHeld;
     private final NumberSetting repeatDelay;
@@ -54,6 +56,9 @@ public final class AutoSafeAnchor extends AnchorSequence {
         spamWhileHeld = add(new BoolSetting("Spam while held", "Hold the key to spam anchors wherever you look. This "
                 + "places no shield, ignores Anti suicide and never moves your camera, so the blasts can kill you. "
                 + "Tapping the key still places one safe anchor.", true));
+        finishEvery = add(new BoolSetting("Finish every anchor", "When the blasts drop you and your crosshair slips "
+                + "off an anchor, turn your player to it to set it off instead of leaving it behind. Your screen "
+                + "doesn't move.", false).visibleWhen(spamWhileHeld::get));
         heldAfter = add(new NumberSetting("Held after", "How long you have to hold the key before it starts to spam.",
                 200, 100, 500, 10).unit(" ms").visibleWhen(spamWhileHeld::get));
         repeatWhileHeld = add(new BoolSetting("Repeat while held", "Keep placing safe, shielded anchors for as long "
@@ -77,7 +82,8 @@ public final class AutoSafeAnchor extends AnchorSequence {
     public static boolean holdingAnchors() {
         AutoSafeAnchor a = instance;
         if (a == null) return false;
-        if (MouseSim.returningFor(a)) return true; // the held streak's look back is still the camera's
+        // the held streak's look back is still the camera's, or the player is still turning back onto their view
+        if (MouseSim.returningFor(a) || HeldView.owner() == a) return true;
         if (!a.isEnabled()) return false;
         if (a.press.kind() == KeyPress.Kind.HOLD) return true;
         return a.keyHeld() && (a.spamWhileHeld.get() || a.repeatWhileHeld.get());
@@ -90,7 +96,9 @@ public final class AutoSafeAnchor extends AnchorSequence {
      */
     public static boolean spammingAnchors() {
         AutoSafeAnchor a = instance;
-        if (a == null || !a.isEnabled()) return false;
+        if (a == null) return false;
+        if (HeldView.owner() == a) return true;
+        if (!a.isEnabled()) return false;
         return a.press.kind() == KeyPress.Kind.HOLD || a.mayBeSpam() && !a.sequenceActive();
     }
 
@@ -135,6 +143,11 @@ public final class AutoSafeAnchor extends AnchorSequence {
     /** Whether holding the key runs more sequences (spam, or the safe repeat). */
     private boolean repeating() {
         return spamWhileHeld.get() || repeatWhileHeld.get();
+    }
+
+    @Override
+    protected boolean finishesAnchors() {
+        return finishEvery.get();
     }
 
     @Override

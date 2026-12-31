@@ -741,7 +741,8 @@ key combinations that walks your player closest to the way you mean (`input/Held
 anticheat that replays your movement (Grim and the like) sees ordinary keys that match it. The walk is within 22.5°
 of the way you mean, exact at multiples of 45°; a translation without a forward key walks instead of sprinting. When the module lets go, your player turns back onto your view at a base
 pace picked at random for each hold, plus your own mouse movement, so it keeps up with your hand and cannot pass
-your view (`input/HeldViewSync`). With **Keep view** off, nothing holds your screen. Silent Aura uses the same held
+your view (`input/HeldViewSync`). With **Keep view** off, nothing holds your screen. Safe Anchor's **Finish every
+anchor** (off by default) uses the same held view for the anchors a held key would leave behind. Silent Aura uses the same held
 view for its silent aim: your camera stays on your own view while the simulated turn is sent to the server, and a Hit
 Flick that starts while the view is held stays hidden too.
 
@@ -804,10 +805,19 @@ Safe Anchor adds using an anchor you're looking at, and two ways to use a held k
   Shield, Anti Crystal or Silent Aura, may still turn the camera if it is on.
   A crystal Crystal Aura still had in progress is broken first if your crosshair is on it. One it can't
   break (Weakness), or anyone else's, is in the way until it's gone or you look elsewhere. Look away from an anchor before it has gone
-  off and it is left standing after 3 ticks; look back at it and it is used (**Use existing**).
+  off and it is left standing after 3 ticks, unless **Finish every anchor** is on; look back at it and it is used
+  (**Use existing**).
   An anchor that's already down when you let go is still detonated if your crosshair is on it. A
   failure (looking at the sky, knocked into the air) is retried, and its warning is shown once per
   press. Running out of anchors or glowstone ends the spam.
+- **Finish every anchor** (off): the blasts dig the floor away under you, and as you drop your crosshair slides off the
+  anchor you just placed, so it was left behind, often already charged. With this on, your player turns to that anchor,
+  charges it if it still needs it, sets it off and turns back, while your screen stays where you look (the same held view
+  as **Keep view**, so others still see the turn). It only turns for an anchor that is already down, in reach and in
+  view, for 20 ticks at most, and waits until the server has seen the view before it clicks. The next anchor still goes
+  where you look. Riding or gliding, it leaves the anchor as before. In a test on dirt with the player running about
+  and moving the mouse, 18 presses of 5 seconds left 12 charged and 19 empty anchors behind without it and none with
+  it, and set off 221 anchors instead of 189. Grim (2.3.75) didn't flag it on a local server.
 - **Held after** (200 ms): how long the key must be down to count as held. A tap and a hold look the same
   at first, so the first anchor is placed and charged at once and then waits, with your camera left
   alone, until you let go (a tap: it gets its shield) or the time is up (a hold: it goes off). Lower
@@ -2184,6 +2194,9 @@ Keeps a totem in your offhand, as you would by hand (ported from Nyx's Smarter A
   moment it opens the inventory until it's done, your number keys, swap-hands, drop, pick and mouse clicks are kept
   off it (Escape and the inventory key still close it), and a number key you pressed is picked as soon as the
   inventory closes: press 3 and you're holding the sword in slot 3 when it's over.
+- **Inventory opacity** (100%) sets how visible the inventory is when Auto Totem opened it, so you still see the fight
+  behind it: the background, slots, items, your player and tooltips all fade together, and 0% hides it. It only changes
+  how it looks: the inventory is open all the same, so your mouse doesn't turn you until it closes. An inventory you opened yourself always looks normal (`gui/ScreenFade`, `mixin/ScreenFadeMixin`).
 - **Pop alerts** say how many totems are left.
 
 ## Anti D-Tap

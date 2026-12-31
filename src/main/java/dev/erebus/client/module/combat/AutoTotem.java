@@ -17,6 +17,7 @@ import dev.erebus.client.util.ExplosionDamage;
 import dev.erebus.client.util.Hovered;
 import dev.erebus.client.util.Pops;
 import net.minecraft.client.KeyMapping;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.core.BlockPos;
@@ -71,6 +72,7 @@ public final class AutoTotem extends Module {
     private final RangeSetting openPause;
     private final NumberSetting cursorTime;
     private final RangeSetting closePause;
+    private final NumberSetting opacity;
     private final BoolSetting notify;
 
     private enum Phase { IDLE, HOTBAR_SWAP, HOTBAR_BACK, OPENING, MOVING, PRESS, CLOSING, SETTLE }
@@ -94,6 +96,9 @@ public final class AutoTotem extends Module {
     private float lastDanger;
     private int dangerTicks;
     private String why;
+
+    /** The one Auto Totem, for the screen it opened to ask how visible it should be. */
+    private static AutoTotem instance;
 
     public AutoTotem() {
         super("Auto Totem", "Keeps a totem in your offhand. Smart mode only swaps one in when your offhand is empty "
@@ -134,9 +139,18 @@ public final class AutoTotem extends Module {
                 80, 0, 400, 10).unit(" ms"));
         closePause = add(new RangeSetting("Close pause", "Delay before closing the inventory after the swap, in milliseconds.",
                 40, 110, 0, 500, 5).unit(" ms").legacy("close_pause_min", "close_pause_max"));
+        opacity = add(new NumberSetting("Inventory opacity", "How visible the inventory is when Auto Totem opens it. "
+                + "0% hides it. An inventory you opened yourself always looks normal.", 100, 0, 100, 5).unit("%"));
         notify = add(new BoolSetting("Pop alerts", "Show a notification when a totem pops, with the number left.", true));
         advanced("Danger margin", "Refill only when safe", "After a pop", "Ping compensation", "Instant below",
                 "Open pause", "Cursor time", "Close pause");
+        instance = this;
+    }
+
+    /** How visible {@code screen} should be, 0 to 1: Inventory opacity for the inventory this opened, 1 for others. */
+    public static float opacityOf(Screen screen) {
+        AutoTotem t = instance;
+        return t != null && t.openedByUs && screen instanceof InventoryScreen ? t.opacity.floatValue() / 100 : 1;
     }
 
     @Override
