@@ -8,7 +8,6 @@ import dev.erebus.client.util.ExplosionDamage;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
@@ -17,15 +16,11 @@ import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.CampfireBlock;
-import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
-import net.minecraft.world.phys.shapes.Shapes;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -80,8 +75,6 @@ public final class PearlPlanner {
     private static final double MOST_WASTED = 0.4;
     /** How much worse than the best so far a throw may look and still be worth a closer look. */
     private static final double SLACK = 5;
-    /** How far below the landing the floor may be before it is a fall we refuse. */
-    private static final double MAX_DROP = 6;
     /** How much nearer a throw has to bring you. */
     private static final double GAIN = 2;
     /** A walk nobody can make counts as this many blocks more. */
@@ -571,59 +564,18 @@ public final class PearlPlanner {
     private final Map<Vec3, Spot> spots = new HashMap<>();
 
     private Spot spot(Vec3 tele) {
-        if (!level.hasChunkAt(BlockPos.containing(tele))) return new Spot(tele, 0, 0, "unloaded chunk");
-        float w = player.getBbWidth() / 2, h = player.getBbHeight();
-        AABB body = new AABB(tele.x - w, tele.y, tele.z - w, tele.x + w, tele.y + h, tele.z + w);
-        AABB free = null;
-        // the teleport puts you there anyway: the client pushes you sideways out of a wall, and a head in a ceiling
-        // falls out of it; nothing lifts you, so only those shifts count
-        outer:
-        for (double dy : new double[]{0, -0.5, -1.0}) {
-            for (double[] d : new double[][]{{0, 0}, {0.32, 0}, {-0.32, 0}, {0, 0.32}, {0, -0.32}, {0.32, 0.32},
-                    {0.32, -0.32}, {-0.32, 0.32}, {-0.32, -0.32}}) {
-                AABB b = body.move(d[0], dy, d[1]);
-                if (level.noBlockCollision(player, b)) {
-                    free = b;
-                    break outer;
-                }
-            }
-        }
-        if (free == null) return new Spot(tele, 0, 0, "inside blocks");
-        double drop = Shapes.collide(Direction.Axis.Y, free,
-                level.getBlockCollisions(null, free.expandTowards(0, -MAX_DROP, 0)), -MAX_DROP);
-        Vec3 at = new Vec3((free.minX + free.maxX) / 2, free.minY, (free.minZ + free.maxZ) / 2);
-        if (drop <= -MAX_DROP + 1e-4) return new Spot(at, 0, 0, "no floor under the landing");
-        double floor = free.minY + drop;
-        String hazard = hazard(new Vec3(at.x, floor, at.z), w, h);
+        LandingSpot s = LandingSpot.of(player, tele);
         float threat = 0;
-        if (hazard == null && opt.avoidCrystals()) {
-            Vec3 off = new Vec3(at.x, floor, at.z).subtract(player.position());
+        if (s.why() == null && opt.avoidCrystals()) {
+            Vec3 at = s.at();
+            Vec3 off = new Vec3(at.x, s.floor(), at.z).subtract(player.position());
             for (EndCrystal c : crystals) {
                 if (c.position().distanceToSqr(at) > 13 * 13) continue;
                 threat = Math.max(threat, ExplosionDamage.damage(player, off, c.position(),
                         ExplosionDamage.CRYSTAL_POWER, null, null, selfRed));
             }
         }
-        return new Spot(at, floor, threat, hazard);
-    }
-
-    /** Something at the landing you wouldn't want to stand in or on, or null. */
-    private String hazard(Vec3 feet, float w, float h) {
-        AABB box = new AABB(feet.x - w, feet.y, feet.z - w, feet.x + w, feet.y + h, feet.z + w).inflate(0.05);
-        for (BlockPos p : BlockPos.betweenClosed(BlockPos.containing(box.minX, box.minY - 0.5, box.minZ),
-                BlockPos.containing(box.maxX, box.maxY, box.maxZ))) {
-            BlockState s = level.getBlockState(p);
-            if (s.getFluidState().is(FluidTags.LAVA)) return "lava";
-            if (s.is(Blocks.FIRE) || s.is(Blocks.SOUL_FIRE)
-                    || (s.getBlock() instanceof CampfireBlock && CampfireBlock.isLitCampfire(s))) return "fire";
-            if (s.is(Blocks.COBWEB)) return "a cobweb";
-            if (s.is(Blocks.POWDER_SNOW)) return "powder snow";
-            if (s.is(Blocks.CACTUS) || s.is(Blocks.SWEET_BERRY_BUSH) || s.is(Blocks.WITHER_ROSE)) {
-                return "a block that hurts";
-            }
-            if (p.getY() < feet.y - 0.01 && s.is(Blocks.MAGMA_BLOCK)) return "magma";
-        }
-        return null;
+        return new Spot(s.at(), s.floor(), threat, s.why());
     }
 
     // =====================================================================================================
