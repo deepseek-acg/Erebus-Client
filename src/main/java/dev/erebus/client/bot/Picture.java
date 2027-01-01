@@ -1,6 +1,5 @@
 package dev.erebus.client.bot;
 
-import dev.erebus.client.module.combat.crystal.Threats;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
@@ -13,7 +12,7 @@ import org.jetbrains.annotations.Nullable;
  * @param onMe   what they could do to us
  * @param onThem what we could do to them, counted by the same rules, so the two can be compared
  */
-public record Picture(int tick, Me me, @Nullable Them them, Threats onMe, Threats onThem) {
+public record Picture(int tick, Me me, @Nullable Them them, Danger onMe, Danger onThem) {
     /**
      * @param armorLeft  how much is left of the most worn armor piece, 0 to 1; 0 when one is missing
      * @param velocity   blocks a tick

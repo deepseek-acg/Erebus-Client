@@ -2,7 +2,10 @@ package dev.erebus.client.bot;
 
 import dev.erebus.client.input.InputLock;
 import dev.erebus.client.module.combat.crystal.ExposureCache;
+import dev.erebus.client.module.combat.crystal.FlightModel;
 import dev.erebus.client.module.combat.crystal.Latency;
+import dev.erebus.client.module.combat.crystal.Lift;
+import dev.erebus.client.module.combat.crystal.PlaceRules;
 import dev.erebus.client.module.combat.crystal.Protection;
 import dev.erebus.client.module.combat.crystal.TargetTrack;
 import dev.erebus.client.module.combat.crystal.ThreatSearch;
@@ -39,7 +42,7 @@ public final class PictureTaker {
     private final Latency latency = new Latency();
     private int tick;
     private @Nullable TargetTrack track;
-    private Threats onMe = Threats.NONE, onThem = Threats.NONE;
+    private Danger onMe = Danger.NONE, onThem = Danger.NONE;
 
     /** Forgets the opponent and everything about them: another fight starts. */
     public void reset() {
@@ -50,7 +53,7 @@ public final class PictureTaker {
 
     private void lose() {
         track = null;
-        onMe = onThem = Threats.NONE;
+        onMe = onThem = Danger.NONE;
     }
 
     /**
@@ -71,16 +74,34 @@ public final class PictureTaker {
         if (met) track = new TargetTrack(foe);
         track.update(tick, latency);
         // someone who just came into sight is looked at from both sides at once
-        if (met || tick % 2 == 0) onMe = search(foe, track.serverFeet(), p, p.position(), Protection.of(p, -1, false));
-        if (met || tick % 2 != 0) onThem = search(p, p.position(), foe, track.serverFeet(), track.protection());
+        if (met || tick % 2 == 0) {
+            onMe = search(foe, track.serverFeet(), p, p.position(), p.getDeltaMovement(), p.onGround(),
+                    Protection.of(p, -1, false));
+        }
+        if (met || tick % 2 != 0) {
+            onThem = search(p, p.position(), foe, track.serverFeet(), nextMove(track), track.onGround(),
+                    track.protection());
+        }
         return new Picture(tick, me(p, ping), them(foe), onMe, onThem);
     }
 
-    private Threats search(Player by, Vec3 from, Player on, Vec3 feet, Protection protection) {
+    /** What moves them next tick: the track has their last move, which drag and gravity still change in the air. */
+    private static Vec3 nextMove(TargetTrack t) {
+        Vec3 v = t.serverVelocity();
+        return t.onGround() ? v : new Vec3(v.x * FlightModel.AIR_DRAG_H, (v.y - FlightModel.GRAVITY)
+                * FlightModel.AIR_DRAG_Y, v.z * FlightModel.AIR_DRAG_H);
+    }
+
+    private Danger search(Player by, Vec3 from, Player on, Vec3 feet, Vec3 velocity, boolean onGround, Protection p) {
         Vec3 eye = from.add(0, by.getEyeHeight(), 0);
         AABB box = on.getBoundingBox().move(feet.subtract(on.position()));
         world.begin(by.level(), eye, on);
-        return ThreatSearch.search(world, eye, feet, box, protection, ExposureCache.RAY_BUDGET);
+        Threats asIs = ThreatSearch.search(world, eye, feet, box, p, ExposureCache.RAY_BUDGET);
+        Vec3 up = p.immune() ? null : Lift.soon(eye, box, feet, velocity, onGround, p.knockbackResistance(),
+                PlaceRules.floor(by.level()));
+        if (up == null) return new Danger(asIs, Threats.NONE);
+        return new Danger(asIs, ThreatSearch.search(world, eye, up, box.move(up.subtract(feet)), p,
+                ExposureCache.RAY_BUDGET));
     }
 
     private Picture.Me me(LocalPlayer p, int ping) {
