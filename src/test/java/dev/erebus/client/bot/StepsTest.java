@@ -53,7 +53,7 @@ class StepsTest {
     }
 
     private List<Step> all() {
-        return Steps.all(now, body, this::move);
+        return Steps.all(now, body, this::move, true);
     }
 
     private Step step(int forward, int left, boolean jump) {
@@ -75,6 +75,13 @@ class StepsTest {
             assertEquals(Steps.TICKS, s.path().size());
             assertEquals(s.forward() == 1, s.sprint());
         }
+    }
+
+    @Test
+    void withNothingInTheWayNoneOfThemJumps() {
+        List<Step> steps = Steps.all(now, body, this::move, false);
+        assertEquals(9, steps.size());
+        assertTrue(steps.stream().noneMatch(Step::jump));
     }
 
     @Test

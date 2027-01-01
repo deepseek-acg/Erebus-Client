@@ -86,8 +86,9 @@ public final class Feet {
         BadPlace.Blocks blocks = new WorldBlocks(p.level());
         Footwork.Scene scene = new Footwork.Scene(foeFeet, them.velocity(), picture.me().charge(), them.charge(),
                 distance, ready(p, foe, foeFeet, body), place -> BadPlace.at(body.move(place), blocks));
-        last = Footwork.choose(Steps.all(state(p), body(p), SelfBlocks.of(p)), last == null ? null : last.step(),
-                scene, weights);
+        boolean blocked = p.horizontalCollision && p.onGround();
+        last = Footwork.choose(Steps.all(state(p), body(p), SelfBlocks.of(p), blocked),
+                last == null ? null : last.step(), scene, weights);
         hold(p, last.step());
     }
 

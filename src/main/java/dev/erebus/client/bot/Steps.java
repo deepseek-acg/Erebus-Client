@@ -9,8 +9,8 @@ import java.util.List;
 /**
  * Where each way to hold the walking keys would take you, so footwork can be chosen by where it leads.
  *
- * <p>Every way is walked with {@link SelfMotion} over the real blocks, its keys held all the way. There are 18: the
- * eight directions and standing still, each with and without a jump.
+ * <p>Every way is walked with {@link SelfMotion} over the real blocks, its keys held all the way. There are 9: the
+ * eight directions and standing still. With something in the way there are 18, each with and without a jump.
  */
 public final class Steps {
     /** How far ahead each way is walked. */
@@ -33,13 +33,20 @@ public final class Steps {
                        boolean canSprint) {
     }
 
-    /** All 18 ways, walked from {@code now}. */
-    public static List<Step> all(SelfMotion.State now, Body body, SelfMotion.Collide blocks) {
+    /**
+     * All the ways, walked from {@code now}.
+     *
+     * <p>Jumps have to be for something. Crystals do next to nothing to someone standing on flat ground and a third of
+     * their health to someone in the air, so a jump to gain a little speed costs far more than it wins.
+     *
+     * @param blocked whether a block is in the way, which is what a jump is for
+     */
+    public static List<Step> all(SelfMotion.State now, Body body, SelfMotion.Collide blocks, boolean blocked) {
         List<Step> all = new ArrayList<>();
         for (int forward = -1; forward <= 1; forward++) {
             for (int left = -1; left <= 1; left++) {
                 all.add(walk(now, body, blocks, forward, left, false));
-                all.add(walk(now, body, blocks, forward, left, true));
+                if (blocked) all.add(walk(now, body, blocks, forward, left, true));
             }
         }
         return all;
