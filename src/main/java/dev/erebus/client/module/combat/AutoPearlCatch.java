@@ -11,6 +11,7 @@ import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
 import dev.erebus.client.module.WorldRender;
 import dev.erebus.client.module.combat.pearl.PearlCatchMath;
+import dev.erebus.client.module.combat.pearl.SelfBlocks;
 import dev.erebus.client.module.combat.pearl.SelfMotion;
 import dev.erebus.client.module.movement.BridgeMath;
 import dev.erebus.client.module.render.Freecam;
@@ -712,7 +713,7 @@ public final class AutoPearlCatch extends Module {
         SelfMotion.State s = new SelfMotion.State(p.getX(), p.getY(), p.getZ(), v.x, v.y, v.z, p.onGround(),
                 p.getX() - p.xo, p.getY() - p.yo, p.getZ() - p.zo);
         SelfMotion.Input in = selfInput();
-        SelfMotion.Collide blocks = in == null ? null : selfBlocks();
+        SelfMotion.Collide blocks = in == null ? null : SelfBlocks.of(mc.player);
         PearlCatchMath.Thrower[] out = new PearlCatchMath.Thrower[ticks + 1];
         out[0] = self(s, eye);
         for (int k = 1; k <= ticks; k++) {
@@ -771,18 +772,6 @@ public final class AutoPearlCatch extends Module {
         // the keys turn by the player's own yaw, even while Keep view holds the screen: the server moves you by that one
         return new SelfMotion.Input(forward, strafe, scale, p.getYRot(), speed,
                 sprinting ? 0.026 : 0.02, friction, o.keyJump.isDown(), sprinting, jumpPower, gravity);
-    }
-
-    /** The blocks around you, as the game collides your box with them. */
-    private static SelfMotion.Collide selfBlocks() {
-        var p = mc.player;
-        AABB box = p.getBoundingBox();
-        double px = p.getX(), py = p.getY(), pz = p.getZ();
-        return (x, y, z, dx, dy, dz) -> {
-            Vec3 m = Entity.collideBoundingBox(p, new Vec3(dx, dy, dz), box.move(x - px, y - py, z - pz), mc.level,
-                    List.of());
-            return new double[]{m.x, m.y, m.z};
-        };
     }
 
     // =====================================================================================================
