@@ -183,7 +183,7 @@ public final class Toss {
     }
 
     private void aim(Throw t) {
-        MouseSim.aim(t.yaw(), t.pitch(), TURN, true);
+        MouseSim.aim(TossTurn.yaw(t.yaw(), t.pitch(), mc.player.getYRot()), t.pitch(), TURN, true);
         asked = MouseSim.asked();
     }
 

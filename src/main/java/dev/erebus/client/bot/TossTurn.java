@@ -29,6 +29,14 @@ final class TossTurn {
         this.clock = clock;
     }
 
+    /**
+     * The yaw to turn to for a throw: where we look already when it goes straight down, as turning round for that only
+     * costs ticks.
+     */
+    static float yaw(float yaw, float pitch, float view) {
+        return pitch > DOWN ? view : yaw;
+    }
+
     /** Whether it gave up just now, so that no new throw may begin. */
     boolean resting() {
         int since = clock.getAsInt() - gaveUpAt;
@@ -66,7 +74,6 @@ final class TossTurn {
     }
 
     private static boolean onIt(double yawOff, double pitchOff, float pitch) {
-        if (pitch > DOWN && pitch - pitchOff > DOWN) return true;
-        return Math.abs(yawOff) < YAW_OFF && Math.abs(pitchOff) < PITCH_OFF;
+        return Math.abs(pitchOff) < PITCH_OFF && (pitch > DOWN || Math.abs(yawOff) < YAW_OFF);
     }
 }

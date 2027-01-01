@@ -54,12 +54,19 @@ class TossTurnTest {
     }
 
     @Test
-    void straightDownSteepIsEnough() {
+    void straightDownThePitchStillCounts() {
         turn.begin();
-        assertEquals(Act.THROW, steep(90, 79));
-        assertEquals(Act.THROW, steep(79, 90));
-        assertEquals(Act.WAIT, steep(90, 78));
+        assertEquals(Act.THROW, steep(90, 86.1f));
+        assertEquals(Act.THROW, steep(79, 75.1f));
+        assertEquals(Act.WAIT, steep(90, 86));
+        assertEquals(Act.WAIT, steep(79, 83));
         assertEquals(Act.WAIT, steep(30, 85), "looking down says nothing about a throw that isn't");
+    }
+
+    @Test
+    void straightDownKeepsTheYaw() {
+        assertEquals(-60, TossTurn.yaw(120, 79, -60));
+        assertEquals(120, TossTurn.yaw(120, 78, -60));
     }
 
     @Test
