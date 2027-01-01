@@ -2,8 +2,9 @@
 
 Date: 2026-12-31. Status: **approved by the owner on 2026-12-31. Stages 1 to 3 are built, and stage 3
 missed its gate. The rest isn't built.** Calls marked *my call* were not discussed. Plans, in `docs/superpowers/plans/`:
-`2026-12-31-crystal-bot-arena.md` for stage 1, `2027-01-01-crystal-bot-picture.md` for stage 2, and
-`2027-01-01-crystal-bot-feet.md` for stage 3.
+`2026-12-31-crystal-bot-arena.md` for stage 1, `2027-01-01-crystal-bot-picture.md` for stage 2,
+`2027-01-01-crystal-bot-feet.md` for stage 3, and `2027-01-01-crystal-bot-pearls.md` for stage 4, which isn't approved
+yet.
 
 ## In short
 
