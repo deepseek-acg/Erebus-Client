@@ -19,7 +19,7 @@ Java 25, Python 3 and Xvfb, and about 5 GB of memory. The server is Minecraft's 
 | Name | What it does |
 | --- | --- |
 | `still` | Nothing. A target |
-| `walk` | Walks straight at the opponent with Silent Aura, Crystal Aura, Auto Totem and Anti D-Tap on. The one to beat |
+| `walk` | Walks straight at the opponent with Aim Assist, Trigger Bot, Crystal Aura, Auto Totem and Anti D-Tap on. The one to beat |
 
 They are listed in `Fighters.java`.
 

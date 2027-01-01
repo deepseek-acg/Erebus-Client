@@ -164,7 +164,8 @@ This is built **before** the Brain, because without it nobody can say whether a 
 - **Matches run in real time.** The modules time many things by the clock, not by ticks, so the game can't just be
   sped up. How many matches fit on one machine side by side has to be measured.
 - **Opponents:** always more than one. A bot that only fights itself gets good at beating itself.
-  - A: a simple "walk at them" script with Silent Aura, Crystal Aura, Auto Totem and Anti D-Tap. The line to beat.
+  - A: a simple "walk at them" script with Aim Assist, Trigger Bot, Crystal Aura, Auto Totem and Anti D-Tap. The line
+    to beat. Neither it nor the bot uses Silent Aura, which is mostly a 1.8 module (the owner's call).
     Crystal Aura alone did no damage in 40 seconds: on flat ground a crystal barely hurts somebody in netherite who
     stands on the floor, so the sword has to lift them first.
   - B: the previous version of the bot.
@@ -215,6 +216,9 @@ A separate design when we get there. What is already clear:
 - **From spectating:** distance kept, when they back off, eat, pearl or refill, which spots they blast. Good enough to
   tune the Brain.
 - **Not from spectating:** exact aim (sent in steps of 1.4 degrees), keys, inventory, reasons.
+- **Uncut first-person footage** of top players, such as k1irbe (the owner's idea): also shows hotbar, totems and
+  health, so it says more about *why* they push, back off, pearl or eat. For choices, not for mechanics. Useful from
+  stage 5 on.
 - **Better:** volunteers who run a recorder on the owner's own server, which sees their real input. Only people who
   said yes, stored locally, and never put in the repository. *(my call)*
 

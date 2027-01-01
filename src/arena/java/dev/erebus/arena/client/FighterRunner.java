@@ -73,7 +73,8 @@ final class FighterRunner {
                 mc.player.position(), mc.player.getMainHandItem().getItem(), mc.hitResult == null ? "?"
                         : mc.hitResult.getType(), foe == null ? "?" : String.format("%.1f", foe.distanceTo(mc.player)));
         for (Module m : Erebus.modules().enabled()) {
-            StringBuilder line = new StringBuilder(m.name).append(" | ").append(m.info());
+            StringBuilder line = new StringBuilder(m.name).append(" | ").append(m.info())
+                    .append(" | ").append(m.suffix());
             if (m instanceof Debuggable d) {
                 d.debugState((label, value) -> line.append(" | ").append(label).append(": ").append(value));
             }
