@@ -49,6 +49,7 @@
     "TickPhaseMixin",
     "FireworkRocketAccess",
     "KeyMappingAccess",
+    "KeyMappingMixin",
     "LocalPlayerAccess",
     "LivingEntityAccess",
     "SwingStateAccess",
