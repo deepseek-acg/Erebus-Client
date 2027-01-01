@@ -20,6 +20,7 @@ Java 25, Python 3 and Xvfb, and about 5 GB of memory. The server is Minecraft's 
 | --- | --- |
 | `still` | Nothing. A target |
 | `walk` | Walks straight at the opponent with Aim Assist, Trigger Bot, Crystal Aura, Auto Totem and Anti D-Tap on. The one to beat |
+| `anchor` | Opens with Anchor Aura, pearls after an opponent the blast threw away, then fights like `walk`. Weaker, but the only one that uses anchors |
 
 They are listed in `Fighters.java`.
 

@@ -30,14 +30,26 @@ final class WalkAtThem implements Fighter {
     public void tick(LocalPlayer me, Player foe) {
         // a hand in the inventory is off the movement keys
         if (Minecraft.getInstance().gui.screen() != null) return;
-        int[] keys = foe == null ? new int[2]
-                : WalkKeys.towards(foe.getX() - me.getX(), foe.getZ() - me.getZ(), me.getYRot());
+        if (foe == null) {
+            stand();
+            return;
+        }
+        hold(WalkKeys.towards(foe.getX() - me.getX(), foe.getZ() - me.getZ(), me.getYRot()),
+                me.horizontalCollision && me.onGround());
+    }
+
+    /** Lets go of the keys that walk. */
+    void stand() {
+        hold(new int[2], false);
+    }
+
+    private static void hold(int[] keys, boolean jump) {
         Options o = Minecraft.getInstance().options;
         InputSim.setKey(o.keyUp, keys[0] > 0);
         InputSim.setKey(o.keyDown, keys[0] < 0);
         InputSim.setKey(o.keyLeft, keys[1] > 0);
         InputSim.setKey(o.keyRight, keys[1] < 0);
         InputSim.setKey(o.keySprint, keys[0] > 0);
-        InputSim.setKey(o.keyJump, me.horizontalCollision && me.onGround());
+        InputSim.setKey(o.keyJump, jump);
     }
 }

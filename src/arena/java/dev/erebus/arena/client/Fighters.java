@@ -9,6 +9,7 @@ final class Fighters {
         return switch (name) {
             case "still" -> new StandStill();
             case "walk" -> new WalkAtThem();
+            case "anchor" -> new AnchorFirst();
             default -> throw new IllegalArgumentException("no fighter called " + name);
         };
     }
