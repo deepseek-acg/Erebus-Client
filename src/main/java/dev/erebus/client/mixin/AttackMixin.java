@@ -50,7 +50,6 @@ public abstract class AttackMixin {
         }
         AnchorAura.playerAttacked(player, target);
         dev.erebus.client.module.player.AutoTool.attacked(player);
-        dev.erebus.client.module.combat.cpvptweaks.CPvPTweaks.attacking(player, target); // may have the aura listen
         CrystalEvents.attackStart(player, target);
     }
 

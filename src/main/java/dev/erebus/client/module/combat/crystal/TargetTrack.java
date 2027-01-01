@@ -277,7 +277,7 @@ public final class TargetTrack {
     }
 
     /** Whether they are in the air now and still will be in {@code ticks}, going on as they were last seen. */
-    public boolean airborneIn(int now, int ticks) {
+    private boolean airborneIn(int now, int ticks) {
         if (onGround) return false;
         int age = Math.max(0, now - serverFeetTick);
         var ground = e.level().clip(new ClipContext(serverFeet, serverFeet.add(0, -GROUND_SEARCH, 0),

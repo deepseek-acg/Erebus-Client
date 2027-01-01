@@ -2395,13 +2395,6 @@ input; on the 1.8 side the module is not listed, since 1.8 has no shulker boxes 
   draws inside their ranges with the client's timing jitter.
 - **With Auto Mace.** While CPvP Tweaks is on, [Auto Mace](#auto-mace) leaves your chestplate on after an elytra dive
   that landed, unless the mace has Wind Burst.
-- **Hit crystal after a smash.** A mace often doesn't throw someone in netherite high enough for a crystal. When an
-  elytra dive lands and they stay too low, this hits them once more with your sword or axe as soon as they can be hurt
-  again and are back on the ground, sprinting so they fly higher, and Crystal Aura crystals them in the air. If a crystal
-  already follows the smash, it does nothing extra. It works with Crystal Aura and [Auto Hit Crystal](#auto-hit-crystal)
-  off, and uses the settings of both (weapon, turn speed, reach wait, who counts). It needs a sword or axe in your hotbar,
-  plus obsidian and crystals. Maces with Wind Burst are left out, and it stops if you glide off, eat, open a menu or
-  switch items yourself.
 - **Sharing the hands.** CPvP Tweaks waits for other modules using the controls, and its own inventory work
   keeps your keys and cursor off the slots it is using. A number key you press meanwhile is picked once the
   inventory closes. If the hands go to another module during a Turtle Master revert, it waits and finishes

@@ -156,9 +156,9 @@ Silent Aura already aims and clicks, so use it instead of Trigger Bot and Aim As
 | Attribute Swap | Uses another hotbar item for one hit, such as a Lunge spear | Set **Only while holding** to a key |
 
 To smash and then crystal, turn on Auto Mace, Crystal Aura and CPvP Tweaks, and use a mace without Wind Burst. Auto Mace
-throws them up with the hit, keeps your chestplate on, and Crystal Aura takes over. If an elytra dive doesn't throw them
-high enough, CPvP Tweaks hits them again with your sword first. If it doesn't all fit in your hotbar, save a mace layout
-with your elytra on and a crystal layout with your chestplate in Inventory Manager, and switch with a key.
+throws them up with the hit, keeps your chestplate on, and Crystal Aura takes over. If it doesn't all fit in your
+hotbar, save a mace layout with your elytra on and a crystal layout with your chestplate in Inventory Manager, and
+switch with a key.
 
 ### Healing and traps
 
