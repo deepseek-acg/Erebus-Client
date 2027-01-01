@@ -1,6 +1,7 @@
 package dev.erebus.arena.client;
 
 import dev.erebus.client.bot.Footwork;
+import dev.erebus.client.bot.PearlMoves;
 
 /** The fighters by the names {@code tools/arena/run.sh} takes. */
 final class Fighters {
@@ -15,6 +16,10 @@ final class Fighters {
             case "feet" -> new OwnFeet(name, Footwork.Weights.ALL);
             case "feet-timing" -> new OwnFeet(name, Footwork.Weights.TIMING);
             case "feet-dodge" -> new OwnFeet(name, Footwork.Weights.DODGE);
+            case "pearl" -> new PearlFighter(name, new PearlMoves.Weights(true, true, true));
+            case "pearl-down" -> new PearlFighter(name, new PearlMoves.Weights(true, false, false));
+            case "pearl-shield" -> new PearlFighter(name, new PearlMoves.Weights(false, true, false));
+            case "pearl-close" -> new PearlFighter(name, new PearlMoves.Weights(false, false, true));
             default -> throw new IllegalArgumentException("no fighter called " + name);
         };
     }

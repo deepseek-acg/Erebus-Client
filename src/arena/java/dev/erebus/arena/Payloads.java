@@ -86,6 +86,22 @@ public final class Payloads {
         }
     }
 
+    /**
+     * To the server, on the tick a pearl is clicked: what for, and where it is to land. Only the server knows for sure
+     * whether it left and where it came down.
+     */
+    public record Pearl(int match, String why, Vec3 spot) implements CustomPacketPayload {
+        public static final Type<Pearl> TYPE = named("pearl");
+        static final StreamCodec<RegistryFriendlyByteBuf, Pearl> CODEC = StreamCodec.composite(
+                ByteBufCodecs.VAR_INT, Pearl::match, ByteBufCodecs.STRING_UTF8, Pearl::why,
+                Vec3.STREAM_CODEC, Pearl::spot, Pearl::new);
+
+        @Override
+        public Type<Pearl> type() {
+            return TYPE;
+        }
+    }
+
     private static <T extends CustomPacketPayload> CustomPacketPayload.Type<T> named(String name) {
         return new CustomPacketPayload.Type<>(Identifier.fromNamespaceAndPath("erebus-arena", name));
     }
@@ -95,5 +111,6 @@ public final class Payloads {
         PayloadTypeRegistry.clientboundPlay().register(MatchStop.TYPE, MatchStop.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(Blast.TYPE, Blast.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(Report.TYPE, Report.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(Pearl.TYPE, Pearl.CODEC);
     }
 }

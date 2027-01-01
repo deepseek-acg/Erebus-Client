@@ -40,7 +40,7 @@ public final class Feet {
     /** What a sprint multiplies the speed by. */
     private static final double SPRINT = 1.3;
     /** Lines drawn through the world for each place that is asked what stands ready there. */
-    private static final int READY_LINES = 100;
+    static final int READY_LINES = 100;
 
     /** The Feet that are told of the keys, or null while none are at work, as it is for every player. */
     private static @Nullable Feet working;

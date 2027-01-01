@@ -24,13 +24,17 @@ Java 25, Python 3 and Xvfb, and about 5 GB of memory. The server is Minecraft's 
 | `feet` | Everything `walk` has on, but the bot's own feet choose where to walk: be in reach when its sword is charged and theirs isn't, leave what stands ready to blow up, stay about 2.5 blocks away |
 | `feet-timing` | `feet` without the blasts: only the swords and the distance |
 | `feet-dodge` | `feet` without the swords: only the blasts and the distance |
+| `pearl` | Everything `walk` does, and ender pearls for three reasons: to come down when a hit knocked it up, to be in hurt time when the next hit lands, and to get close to an opponent out of reach. Never with a charged sword |
+| `pearl-down` | `pearl` with only the first reason |
+| `pearl-shield` | `pearl` with only the second |
+| `pearl-close` | `pearl` with only the third |
 
 They are listed in `Fighters.java`.
 
-Aim Assist only takes up an opponent less than 90 degrees to the side. `walk` and the three `feet` fighters therefore
-turn the camera back with the simulated mouse once the opponent is more than 60 degrees off the crosshair and no module
-needs the camera (`dev.erebus.client.bot.Look`). `walk` has done so since 2027-01-01. Its win shares from before, and
-those of every fighter against it, can't be compared with newer ones.
+Aim Assist only takes up an opponent less than 90 degrees to the side. `walk`, the three `feet` fighters and the four
+`pearl` ones therefore turn the camera back with the simulated mouse once the opponent is more than 60 degrees off the
+crosshair and no module needs the camera (`dev.erebus.client.bot.Look`). `walk` has done so since 2027-01-01. Its win
+shares from before, and those of every fighter against it, can't be compared with newer ones.
 
 ## What a match is
 
@@ -115,6 +119,47 @@ that broke off has a line too; the last line with its number is the one that cou
 | `worstms` | The slowest tick |
 
 With `DEBUG=true` they also write their choice and every part of its score once a second.
+
+## What the pearls did
+
+When a `pearl` fighter threw any, the report ends with what they were worth, for each side apart:
+
+```
+Pearls of A, pearl:
+close: 1.5 a match, cost 3.4, then dealt 3.0 and took 1.2, 1 never landed
+down: 2.0 a match, cost 2.1, then dealt 2.5 and took 4.0
+shield: 8.2 a match, cost 2.9, then dealt 4.1 and took 2.2
+Landed within 1 block of the plan: 44 of 46, the furthest off by 1.9
+```
+
+- **A match:** all pearls that left, over all matches played, also those without one.
+- **Cost:** what the landing itself took, in half hearts. It is nothing within the hurt time of a harder hit.
+- **Dealt** and **took:** what the opponent lost to the thrower, and the thrower to anything but pearls, in the 20 ticks
+  after the landing or until the match ended. It is health really lost, as in the results: what a totem gives back
+  doesn't count.
+- **Never landed:** still in the air when the match ended, or swallowed by the world. The other numbers leave them out.
+
+The server sees every pearl leave and land. The client only tells it what the pearl was for and where it should land.
+Each is a line in `run/arena/SLOT/pearls.jsonl`, which starts empty with every run; `ticks` is how long it flew and
+`missed` how many blocks it came out beside the plan. Pearls of Auto Pearl, which `anchor` uses, are not in it.
+
+Each `pearl` fighter also writes a line to its client's log at the end of a match, as the `feet` ones do:
+
+```
+arena: pearls match=3 fighter=pearl ticks=412 asked=21.4% begun=9 thrown=8 avgms=0.112 askedms=0.498 worstms=3.870
+```
+
+| Name | What it is |
+| --- | --- |
+| `ticks` | Ticks of the fight it was alive for |
+| `asked` | Share of them in which a throw had to be worked out. In the rest it was clear beforehand that there would be none |
+| `begun` | Throws for which it took the hands |
+| `thrown` | Throws it clicked. The others were no longer good, took too long, or lost the hands to another module |
+| `avgms` | What choosing took by the clock, in milliseconds, over all ticks |
+| `askedms` | The same over the ticks in `asked` |
+| `worstms` | The slowest tick |
+
+With `DEBUG=true` every throw that begins, is dropped or is clicked has a line too.
 
 ## Settings
 

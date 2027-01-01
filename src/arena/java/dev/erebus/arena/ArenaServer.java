@@ -2,6 +2,7 @@ package dev.erebus.arena;
 
 import dev.erebus.arena.MatchFlow.Event;
 import net.fabricmc.api.DedicatedServerModInitializer;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
@@ -14,6 +15,7 @@ import net.minecraft.world.InteractionResult;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownEnderpearl;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
@@ -25,6 +27,8 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 
@@ -33,8 +37,8 @@ import java.util.function.BooleanSupplier;
  * what to whom, and writes a line for every finished match. It runs by itself and stops the server when it is done.
  *
  * <p>Set up by system properties: {@code arena.a} and {@code arena.b} (fighters), {@code arena.matches},
- * {@code arena.seed}, {@code arena.limit} (seconds), {@code arena.difficulty}, {@code arena.totems} and
- * {@code arena.out} (the results file, added to).
+ * {@code arena.seed}, {@code arena.limit} (seconds), {@code arena.difficulty}, {@code arena.totems},
+ * {@code arena.out} (the results file, added to) and {@code arena.pearls} (a line for every pearl, added to).
  */
 public final class ArenaServer implements DedicatedServerModInitializer {
     static final Logger LOG = LoggerFactory.getLogger("arena");
@@ -52,8 +56,10 @@ public final class ArenaServer implements DedicatedServerModInitializer {
     private final long seed = Long.getLong("arena.seed", 1);
     private final int totems = Integer.getInteger("arena.totems", 3);
     private final Path out = Path.of(System.getProperty("arena.out", "results.jsonl"));
+    private final Path pearlsOut = Path.of(System.getProperty("arena.pearls", "pearls.jsonl"));
     private final MatchFlow flow = new MatchFlow(Integer.getInteger("arena.limit", 120) * 20);
     private final Ledger ledger = new Ledger();
+    private final PearlWatch pearls = new PearlWatch();
     private final int[] popsBefore = new int[2];
     private final Payloads.Report[] reports = new Payloads.Report[2];
 
@@ -74,6 +80,17 @@ public final class ArenaServer implements DedicatedServerModInitializer {
         ServerPlayNetworking.registerGlobalReceiver(Payloads.Report.TYPE, (report, context) -> {
             int who = who(context.player());
             if (who != Ledger.NOBODY && report.match() == match) reports[who] = report;
+        });
+        ServerPlayNetworking.registerGlobalReceiver(Payloads.Pearl.TYPE, (pearl, context) -> {
+            int who = who(context.player());
+            if (who != Ledger.NOBODY && fighting && pearl.match() == match) {
+                pearls.announced(who, pearl.why(), pearl.spot());
+            }
+        });
+        ServerEntityEvents.ENTITY_LOAD.register((entity, level) -> {
+            if (!fighting || !(entity instanceof ThrownEnderpearl pearl)) return;
+            int who = who(pearl.getOwner());
+            if (who != Ledger.NOBODY) pearls.thrown(who, pearl.getId());
         });
         ServerLifecycleEvents.SERVER_STARTED.register(this::started);
         ServerTickEvents.END_SERVER_TICK.register(this::tick);
@@ -98,6 +115,7 @@ public final class ArenaServer implements DedicatedServerModInitializer {
 
     private void tick(MinecraftServer server) {
         anchorUser = Ledger.NOBODY;
+        pearls.tick();
         if (stopped) return;
         ServerPlayer first = player(server, 0), second = player(server, 1);
         if (ended != null) {
@@ -162,6 +180,7 @@ public final class ArenaServer implements DedicatedServerModInitializer {
 
     private void start(ServerPlayer first, ServerPlayer second) {
         ledger.clear();
+        pearls.clear();
         reports[0] = reports[1] = null;
         popsBefore[0] = pops(first);
         popsBefore[1] = pops(second);
@@ -192,11 +211,19 @@ public final class ArenaServer implements DedicatedServerModInitializer {
         try {
             // opened and closed for every line, so a run that is stopped keeps what it has
             Files.writeString(out, r.toJson() + "\n", StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+            // only for a match that counts, so the two files always tell of the same ones
+            Files.write(pearlsOut, pearlLines(slot.aOnFirst()), StandardOpenOption.CREATE, StandardOpenOption.APPEND);
         } catch (IOException e) {
-            LOG.error("arena: could not write {}", out, e);
+            LOG.error("arena: could not write {} or {}", out, pearlsOut, e);
             stop(server, "arena: gave up");
         }
         LOG.info("arena: match {} of {}: {} by {} after {} ticks", match + 1, matches, winner, end, r.ticks());
+    }
+
+    private List<String> pearlLines(boolean aOnFirst) {
+        List<PearlSummary.Line> lines = new ArrayList<>(pearls.lines(match, aOnFirst ? 0 : 1, "a", a));
+        lines.addAll(pearls.lines(match, aOnFirst ? 1 : 0, "b", b));
+        return lines.stream().map(PearlSummary.Line::toJson).toList();
     }
 
     private MatchResult.Side side(int who, ServerPlayer p) {
@@ -223,9 +250,21 @@ public final class ArenaServer implements DedicatedServerModInitializer {
         lostNow += lost;
         int by = by(source);
         ledger.hurt(who, by, lost);
+        if (source.is(DamageTypes.ENDER_PEARL)) pearls.landingCost(who, lost);
+        else pearls.hurt(who, by, lost);
         if (Boolean.getBoolean("arena.debug")) {
             LOG.info("arena: {} lost {} to {} by {}, {} left", NAMES[who], lost, source.getMsgId(),
                     by == Ledger.NOBODY ? "nobody" : NAMES[by], victim.getHealth() + victim.getAbsorptionAmount());
+        }
+    }
+
+    /** A pearl has just put {@code p} where they are now, and hurts them next. */
+    public static void landed(ServerPlayer p, ThrownEnderpearl pearl) {
+        if (instance == null || !instance.fighting) return;
+        instance.pearls.landed(pearl.getId(), pearl.tickCount, p.position());
+        if (Boolean.getBoolean("arena.debug")) {
+            LOG.info("arena: {} came out of a pearl at {} after {} ticks", p.getGameProfile().name(), p.position(),
+                    pearl.tickCount);
         }
     }
 

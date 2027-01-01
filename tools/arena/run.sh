@@ -33,7 +33,7 @@ COMMON=(--sun-misc-unsafe-memory-access=allow --enable-native-access=ALL-UNNAMED
 MAIN=net.fabricmc.devlaunchinjector.Main KNOT=net.fabricmc.loader.impl.launch.knot
 
 # the lock (9) must not outlive this script in a child, hence 9>&- everywhere
-rm -rf "$RUN/server"; mkdir -p "$RUN/server"; cd "$RUN/server" || exit 2
+rm -rf "$RUN/server" "$RUN/pearls.jsonl"; mkdir -p "$RUN/server"; cd "$RUN/server" || exit 2
 echo "eula=true" > eula.txt
 printf '%s\n' server-ip=127.0.0.1 server-port=$PORT online-mode=false level-type=minecraft:flat spawn-protection=0 \
     white-list=false enforce-whitelist=false max-tick-time=-1 \
@@ -41,6 +41,7 @@ printf '%s\n' server-ip=127.0.0.1 server-port=$PORT online-mode=false level-type
 "$JAVA" -Xmx1500M "${COMMON[@]}" -Dfabric.dli.env=server -Dfabric.dli.main=$KNOT.KnotServer \
     -Darena.a="$A" -Darena.b="$B" -Darena.matches="$MATCHES" -Darena.seed="$SEED" -Darena.limit="$LIMIT" \
     -Darena.totems="$TOTEMS" -Darena.difficulty="$DIFFICULTY" -Darena.out="$OUT" \
+    -Darena.pearls="$RUN/pearls.jsonl" \
     $MAIN nogui > "$RUN/server.log" 2>&1 < /dev/null 9>&- &
 SERVER=$!; PIDS+=($SERVER)
 for _ in $(seq 60); do
@@ -82,4 +83,7 @@ tail -n +$((BEFORE + 1)) "$OUT" > "$RUN/last.jsonl"
 "$JAVA" "${COMMON[@]}" dev.erebus.arena.Summary "$RUN/last.jsonl" 2>/dev/null
 cat "$RUN"/{First,Second}/foresight.jsonl > "$RUN/foresight.jsonl" 2>/dev/null
 "$JAVA" "${COMMON[@]}" dev.erebus.arena.ForesightSummary "$RUN/foresight.jsonl" 2>/dev/null
+if [ -s "$RUN/pearls.jsonl" ]; then
+    "$JAVA" "${COMMON[@]}" dev.erebus.arena.PearlSummary "$RUN/pearls.jsonl" "$RUN/last.jsonl" 2>/dev/null
+fi
 exit ${DONE:-0}

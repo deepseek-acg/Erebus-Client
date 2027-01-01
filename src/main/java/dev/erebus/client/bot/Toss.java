@@ -60,19 +60,24 @@ public final class Toss {
      * @return false when it can't be thrown now, and then nothing was touched
      */
     public boolean start(Throw t) {
-        LocalPlayer p = mc.player;
-        if (busy() || p == null || !p.isAlive() || mc.gui.screen() != null || p.isUsingItem() || !handsFree(p)) {
-            return false;
-        }
-        int slot = pearlSlot();
-        if (slot < 0 || p.getCooldowns().isOnCooldown(p.getInventory().getItem(slot)) || !turn.begin()) return false;
+        if (!canStart() || !turn.begin()) return false;
         picked = -1;
         before = InputSim.slotToGiveBack(InputLock.heldByOther(this));
         InputLock.take(this);
         stage = Stage.AIM;
         aim(t);
-        pick(slot);
+        pick(pearlSlot());
         return true;
+    }
+
+    /** Whether a throw could begin now, to know before working one out. */
+    public boolean canStart() {
+        LocalPlayer p = mc.player;
+        if (busy() || p == null || !p.isAlive() || mc.gui.screen() != null || p.isUsingItem() || !handsFree(p)) {
+            return false;
+        }
+        int slot = pearlSlot();
+        return slot >= 0 && !p.getCooldowns().isOnCooldown(p.getInventory().getItem(slot)) && !turn.resting();
     }
 
     /**

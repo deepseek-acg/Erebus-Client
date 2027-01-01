@@ -2,6 +2,7 @@ package dev.erebus.arena.client;
 
 import dev.erebus.arena.Payloads;
 import dev.erebus.client.Erebus;
+import dev.erebus.client.bot.PearlMoves;
 import dev.erebus.client.bot.Picture;
 import dev.erebus.client.debug.Debuggable;
 import dev.erebus.client.input.InputSim;
@@ -12,6 +13,8 @@ import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Options;
 import net.minecraft.world.entity.player.Player;
+
+import java.util.Locale;
 
 /**
  * Plays the fighter the server asks for and tidies up around it: every match begins with all modules off, every setting
@@ -78,6 +81,12 @@ final class FighterRunner {
     /** This tick's picture of the fight, for a fighter that wants to know more than where they are. */
     Picture picture() {
         return picture;
+    }
+
+    /** Tells the server of a pearl that is being thrown this tick, which knows best what becomes of it. */
+    void pearl(PearlMoves.Move move) {
+        ClientPlayNetworking.send(new Payloads.Pearl(match, move.why().name().toLowerCase(Locale.ROOT),
+                move.toss().lands()));
     }
 
     private void debug() {

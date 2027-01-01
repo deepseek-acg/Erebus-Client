@@ -29,10 +29,15 @@ final class TossTurn {
         this.clock = clock;
     }
 
+    /** Whether it gave up just now, so that no new throw may begin. */
+    boolean resting() {
+        int since = clock.getAsInt() - gaveUpAt;
+        return gaveUp && since >= 0 && since <= REST;
+    }
+
     /** A new throw is wanted: whether it may begin, which it may not while resting. */
     boolean begin() {
-        int since = clock.getAsInt() - gaveUpAt;
-        if (gaveUp && since >= 0 && since <= REST) return false;
+        if (resting()) return false;
         gaveUp = false;
         waited = 0;
         return true;
