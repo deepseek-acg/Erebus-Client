@@ -2627,6 +2627,7 @@ rotation.
   clicks while the game still thinks you are gliding: that hit would be a plain one and would waste the dive. Once the
   wings are off it turns onto them in the tick or two the server takes to end the glide, aiming at where they will be
   from where you will be on the first tick of the hit, since at rocket speed you pass over them in two or three ticks.
+  That turn is quicker than the one for an ordinary fall, whatever **Turn speed** says.
   In a test of rocket dives at about 1.7 blocks a tick, it smashed 16 of 16 (the previous version 1 of 6). **Auto unequip** (on) does the swap; off, it leaves the wings on
   and aims the smash once you end the glide yourself. With **Re-equip** (on) the elytra goes back on after the hit, so
   a Wind Burst bounce can be caught instead of falling without wings, and **Re-glide** (on) then presses jump for you

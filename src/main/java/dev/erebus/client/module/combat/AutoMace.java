@@ -147,6 +147,13 @@ public final class AutoMace extends Module implements Debuggable {
     private static final double START_SPEED = 0.4;
     /** With the wings off but still gliding, a hit this many ticks away at most is aimed for already. */
     private static final int GLIDE_AIM = 2;
+    /**
+     * The turn at the end of a dive. Straight over them at rocket speed they are in reach for a tick or two, and the
+     * view to them swings as far in one: the ordinary turn leaves a third of the way for the next tick, which is the
+     * edge of their head missed by a few degrees.
+     */
+    private static final MouseSim.Profile DIVE_TURN = new MouseSim.Profile(1800, 600, 55, 0.04f, 0, 0, 1e9f)
+            .promptly();
 
     private final NumberSetting minFall;
     private final NumberSetting range;
@@ -1348,13 +1355,13 @@ public final class AutoMace extends Module implements Debuggable {
                 Math.max(MaceMath.MIN_FALL + 0.01, minFall.get()), ground() + eyeHeight, 20, 0, null, targetFloor(t),
                 Vec3.ZERO, resets(eyeHeight));
         if (mc.player.isFallFlying() && (hit == null || hit.ticks() > GLIDE_AIM)) {
-            return steer(t, 0, nextEye(), nextBox(t), true);
+            return steer(t, 0, nextEye(), nextBox(t), true, DIVE_TURN);
         }
         if (hit == null || hit.ticks() <= 1) {
             Vec3 next = mc.player.position().add(mc.player.getDeltaMovement()).add(0, eyeHeight, 0);
-            return steer(t, prediction.get(), next, nextBox(t), true);
+            return steer(t, prediction.get(), next, nextBox(t), true, DIVE_TURN);
         }
-        return steer(t, prediction.get(), hit.eye(), hit.box(), true);
+        return steer(t, prediction.get(), hit.eye(), hit.box(), true, DIVE_TURN);
     }
 
     /** Whether a smash that lands leaves the chestplate on: CPvP Tweaks is on, and no Wind Burst throws you up. */
@@ -1979,17 +1986,17 @@ public final class AutoMace extends Module implements Debuggable {
             // Turn to where they will be when the hit is due instead, so the half turn is done by then
             urgent |= travelTo(t, ahead) / turnPace() > ahead.ticks() - 1;
             if (MaceAim.crosses(mc.player.getEyePosition(1f), t.getBoundingBox(), ahead.eye(), ahead.box())) {
-                return steer(t, 0, ahead.eye(), ahead.box(), urgent);
+                return steer(t, 0, ahead.eye(), ahead.box(), urgent, profile());
             }
         }
-        return steer(t, lead, nextEye(), nextBox(t), urgent);
+        return steer(t, lead, nextEye(), nextBox(t), urgent, profile());
     }
 
     /**
      * Like {@link #steer(LivingEntity, double)}, lining the view up from {@code eye} to {@code box} instead of from the
      * next tick's eye to their next box. {@code urgent} skips the smooth start: the dive's last ticks are all there is.
      */
-    private boolean steer(LivingEntity t, double lead, Vec3 eye, AABB box, boolean urgent) {
+    private boolean steer(LivingEntity t, double lead, Vec3 eye, AABB box, boolean urgent, MouseSim.Profile turn) {
         if (!aim.get() || !mayAim() || (rising() && spearInHand())) {
             // landed, flew away, or still rising with a spear (its Lunge follows the aim): the camera goes back at once,
             // not on a stale timeout. If the crosshair is already on any part of them, the click goes out; nothing is turned here.
@@ -2044,7 +2051,7 @@ public final class AutoMace extends Module implements Debuggable {
         // the camera is held only while the turn is still getting there; once it is on them the player's own mouse is
         // added again and this keeps correcting, which is what tracking looks like, rather than a frozen view
         boolean arriving = off > 0.75;
-        MouseSim.aim(lastYaw, lastPitch, profile(), arriving, arriving && !urgent ? turnSpeedShare(aimTicks) : 1);
+        MouseSim.aim(lastYaw, lastPitch, turn, arriving, arriving && !urgent ? turnSpeedShare(aimTicks) : 1);
         aimTicks++;
         turning = true;
         // the game's own pick is the gate: with the crosshair on them the click is an attack on them, whatever the
