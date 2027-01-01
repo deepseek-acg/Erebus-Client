@@ -2,7 +2,12 @@
 
 This branch is temporary and only holds test jars (Fabric). Pick the one for your Minecraft version:
 
-**Newest: spare totems wait until you stop attacking, in Auto Totem and Anti D-Tap** (has everything from the jars below, except the recorder):
+**Newest: your sword comes back after Anti D-Tap, Anti Crystal, Auto Totem or Auto Pot takes over from Crystal Aura** (has everything from the jars below, except the recorder):
+
+- [`erebus-1.1.0-sword-mc1.21.11.jar`](erebus-1.1.0-sword-mc1.21.11.jar) for Minecraft 1.21.11
+- [`erebus-1.1.0-sword-mc26.4.jar`](erebus-1.1.0-sword-mc26.4.jar) for Minecraft 26.4
+
+Spare totems wait until you stop attacking, in Auto Totem and Anti D-Tap:
 
 - [`erebus-1.1.0-spare-mc1.21.11.jar`](erebus-1.1.0-spare-mc1.21.11.jar) for Minecraft 1.21.11
 - [`erebus-1.1.0-spare-mc26.4.jar`](erebus-1.1.0-spare-mc26.4.jar) for Minecraft 26.4
