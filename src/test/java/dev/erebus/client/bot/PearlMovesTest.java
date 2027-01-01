@@ -93,11 +93,19 @@ class PearlMovesTest {
 
     @Test
     void aChargedSwordKeepsItInHand() {
+        for (Fight f : List.of(up(), close())) {
+            f.myCharge = 0.34f;
+            assertEquals(f.onGround ? PearlMoves.Why.SHIELD : PearlMoves.Why.DOWN, why(f));
+            f.myCharge = 0.35f;
+            assertNull(choose(f));
+        }
+    }
+
+    @Test
+    void outOfReachAChargedSwordHasNothingToHit() {
         Fight f = far();
-        f.myCharge = 0.34f;
+        f.myCharge = 1;
         assertEquals(PearlMoves.Why.CLOSE, why(f));
-        f.myCharge = 0.35f;
-        assertNull(choose(f));
     }
 
     @Test
@@ -194,6 +202,24 @@ class PearlMovesTest {
         assertEquals(spot.x, lands.x, 1e-9);
         assertEquals(0, lands.y);
         assertEquals(spot.z, lands.z, 1e-9);
+    }
+
+    @Test
+    void somebodyRunningAtUsIsntMetByAPearlToWhereWeStand() {
+        // 5 ticks to the landing, so at 0.9 a tick they are 4.5 blocks nearer by then and the spot is 2 off
+        Fight f = far();
+        f.foeVelocity = new Vec3(0, 0, -0.89);
+        assertEquals(2.05, choose(f).toss().lands().z, 1e-6);
+        f.foeVelocity = new Vec3(0, 0, -0.91);
+        assertNull(choose(f));
+    }
+
+    @Test
+    void twoBlocksAreCountedFlat() {
+        Fight f = far();
+        f.me = new Vec3(0, 3, 0);
+        f.foeVelocity = new Vec3(0, 0, -0.91);
+        assertNull(choose(f));
     }
 
     @Test

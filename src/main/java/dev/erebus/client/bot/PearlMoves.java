@@ -14,7 +14,10 @@ import java.util.List;
  * <p>Ticks count from now. A landing comes after the lead and the flight.
  */
 public final class PearlMoves {
-    /** A throw and back is a full recharge, so one is only worth it while the sword has little to lose. */
+    /**
+     * A throw and back is a full recharge, so in reach of them one is only worth it while the sword has little to lose.
+     * Out of reach there is nothing to hit.
+     */
     private static final float SPENT = 0.35f;
     /** Half hearts a landing takes in the usual kit; nothing while hurt time from a harder hit still runs. */
     private static final double COST = 3.4;
@@ -45,6 +48,8 @@ public final class PearlMoves {
     private static final double NEAR = 4.5, FAR = 40;
     /** How far in front of them to come out: in reach after a step. */
     private static final double SHORT = 2.5;
+    /** How far off our feet, counted flat, a pearl to them has to bring us: somebody running at us gets here alone. */
+    private static final double GAIN = 2;
 
     private PearlMoves() {
     }
@@ -95,10 +100,11 @@ public final class PearlMoves {
 
     /** The throw that beats staying, or null to stay. */
     public static @Nullable Move choose(Scene s, Ask ask, Weights w) {
-        if (s.cooldown() > 0 || s.myCharge() >= SPENT) return null;
+        if (s.cooldown() > 0) return null;
+        boolean spent = s.myCharge() < SPENT;
         Places places = new Places(s.me(), ask);
-        Move move = w.down() ? down(s, ask, places) : null;
-        if (move == null && w.shield()) move = shield(s, ask, places);
+        Move move = w.down() && spent ? down(s, ask, places) : null;
+        if (move == null && w.shield() && spent) move = shield(s, ask, places);
         if (move == null && w.close()) move = close(s, ask, places);
         return move;
     }
@@ -140,20 +146,24 @@ public final class PearlMoves {
     }
 
     private static @Nullable Move close(Scene s, Ask ask, Places places) {
-        double distance = Math.hypot(s.foe().x - s.me().x, s.foe().z - s.me().z);
+        double distance = flat(s.foe(), s.me());
         if (distance < NEAR || distance > FAR) return null;
         // aimed at where they are, to learn how long it takes, then once more at where they will be by then
         Throw first = ask.to(inFront(s.foe(), s.me()));
         if (first == null) return null;
         Vec3 there = s.foe().add(s.foeVelocity().multiply(1, 0, 1).scale(landing(s, first)));
         Throw toss = ask.to(inFront(there, s.me()));
-        if (toss == null || !healthAllows(s, toss)) return null;
+        if (toss == null || flat(toss.lands(), s.me()) < GAIN || !healthAllows(s, toss)) return null;
         return places.tooBad(places.ready(toss.lands())) ? null : new Move(Why.CLOSE, toss);
     }
 
     /** The spot short of them on the line to us, at their height. */
     private static Vec3 inFront(Vec3 foe, Vec3 me) {
         return foe.add(me.subtract(foe).multiply(1, 0, 1).normalize().scale(SHORT));
+    }
+
+    private static double flat(Vec3 a, Vec3 b) {
+        return Math.hypot(a.x - b.x, a.z - b.z);
     }
 
     private static int landing(Scene s, Throw toss) {
