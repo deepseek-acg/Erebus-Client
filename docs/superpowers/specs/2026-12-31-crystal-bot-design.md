@@ -1,6 +1,6 @@
 # Crystal bot: design
 
-Date: 2026-12-31. Status: **approved by the owner on 2026-12-31, nothing built.** Calls marked *my call*
+Date: 2026-12-31. Status: **approved by the owner on 2026-12-31. Stage 1 is built, the rest isn't.** Calls marked *my call*
 were not discussed. Plan for stage 1: `docs/superpowers/plans/2026-12-31-crystal-bot-arena.md`.
 
 ## In short
@@ -164,7 +164,9 @@ This is built **before** the Brain, because without it nobody can say whether a 
 - **Matches run in real time.** The modules time many things by the clock, not by ticks, so the game can't just be
   sped up. How many matches fit on one machine side by side has to be measured.
 - **Opponents:** always more than one. A bot that only fights itself gets good at beating itself.
-  - A: Crystal Aura with a simple "walk at them" script. The line to beat.
+  - A: a simple "walk at them" script with Silent Aura, Crystal Aura, Auto Totem and Anti D-Tap. The line to beat.
+    Crystal Aura alone did no damage in 40 seconds: on flat ground a crystal barely hurts somebody in netherite who
+    stands on the floor, so the sword has to lift them first.
   - B: the previous version of the bot.
   - C: versions with odd habits: only runs away, only rushes, sits in a hole, spams anchors.
   - D: the owner, by hand. The only test that says anything about real people.
@@ -186,6 +188,25 @@ Each ends with something that works and a number. If a gate isn't met, we stop a
 | 8. Learned decisions | optional: a small model picks the plan | only kept if it beats stage 7 |
 
 Stage 3 is the cheapest place to find out whether the whole idea works, so nothing bigger is started before it.
+
+### Stage 1, measured on 2027-01-01
+
+Opponent A against itself, 200 matches. The gate is met: 50% is inside all three ranges.
+
+| | Share | 95% range |
+| --- | --- | --- |
+| A against B | 49.0% | 42.2% to 55.9% |
+| First client | 50.0% | 43.1% to 56.9% |
+| West side | 45.0% | 38.3% to 51.9% |
+
+- No draws. Half of the matches were over within 21 seconds.
+- Both clients drew 60 frames a second and had 90 ms of ping.
+- The west side came out lowest, and 200 matches can't rule out a small difference between the sides. The fighters swap
+  sides evenly, so it wouldn't favor either of them. The next long runs will show whether it is real.
+- The 200 matches took 85 minutes on four cores, which is enough for one arena at a time. A 55/45 difference, 800
+  matches, would take between five and six hours there.
+
+How to run it: `tools/arena/README.md`.
 
 ## Recording, later (stage 7)
 

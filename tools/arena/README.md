@@ -45,7 +45,11 @@ long as 50% is inside it, nobody is proven better. Telling 60 to 40 from even ta
 
 Every match is one line in `run/arena/SLOT/results-A-B.jsonl`. New runs add to the file.
 
-- One arena needs about three processor cores. Don't run two on four cores: every client slows down.
+`walk` against itself came out at 49.0% (42.2% to 55.9%) over 200 matches, with no draws and half of them over within
+21 seconds.
+
+One arena needs about three processor cores. Don't run two on four cores: every client slows down. On four cores, 200
+matches of `walk` against `walk` take about 85 minutes.
 
 ## Settings
 
