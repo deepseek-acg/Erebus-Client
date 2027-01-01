@@ -1,7 +1,8 @@
 # Crystal bot: design
 
-Date: 2026-12-31. Status: **approved by the owner on 2026-12-31. Stage 1 is built, the rest isn't.** Calls marked *my call*
-were not discussed. Plan for stage 1: `docs/superpowers/plans/2026-12-31-crystal-bot-arena.md`.
+Date: 2026-12-31. Status: **approved by the owner on 2026-12-31. Stages 1 and 2 are built, the rest isn't.** Calls marked
+*my call* were not discussed. Plans: `docs/superpowers/plans/2026-12-31-crystal-bot-arena.md` for stage 1 and
+`docs/superpowers/plans/2027-01-01-crystal-bot-picture.md` for stage 2.
 
 ## In short
 
@@ -211,6 +212,34 @@ both sides alike, doesn't depend on that. How long a match takes does, so the ne
   matches, would take between five and six hours there.
 
 How to run it: `tools/arena/README.md`.
+
+### Stage 2, measured on 2027-01-01
+
+60 matches of `walk` against itself and 70 of `anchor` against `walk`. Counted for the forecast: the opponent's blasts on
+us worth 4 half hearts or more, 732 from crystals and 41 from anchors. Four of the five gates are met. The fifth, the
+slowest tick, is missed.
+
+| Question | Gate | Result |
+| --- | --- | --- |
+| Same blast, same moment: do we get the server's number? | 95% within 1 half heart | 100% of 3,332 checks, both clients counted |
+| Did we expect at least this much 5 ticks earlier? | 90%, by 1 half heart | 99.2% (98.3% to 99.6%), anchors 41 of 41 |
+| Do we cry wolf? Expected against real, in the middle | at most 1.5 times | 1.29 times |
+| Cost on average | 1 ms a tick | 0.53 ms |
+| Cost at worst, in processor time | 5 ms | **missed:** 16.9 ms, over 5 ms in 6 of 145,294 ticks |
+
+- **The slow ticks.** Four of the six are one in each client's first match after the game starts, 8 to 17 ms, most likely
+  because the code runs for the first time. The other two, 6.2 and 6.7 ms, came later and their cause isn't known. By the
+  clock, which also counts the other programs on a full machine, the worst was 25.5 ms. Both clients still drew 59 frames
+  a second.
+- **The misses.** Six blasts did more than expected 5 ticks earlier, by 1 to 4 half hearts. Each time the forecast was
+  already 14 half hearts or more.
+- **Further ahead.** 97.7% are still foreseen 10 ticks earlier.
+- **Armor** was checked on its own against the health really lost: 100% of 1,624 within 1 half heart.
+- **What it doesn't show.** Both fighters are ours, on flat ground, with 88 ms of ping. Players who place differently, and
+  rough ground, are not tested.
+- `walk` against itself: 40.0% (28.6% to 52.6%), so 50% is still inside the range. `anchor` won 18.5% (10.9% to 29.6%)
+  against `walk`. It exists to set off anchors, not to win.
+- The west side, lowest in stage 1, had 50.0% and 52.3% here, so nothing points to a real difference.
 
 ## Recording, later (stage 7)
 

@@ -47,7 +47,9 @@ long as 50% is inside it, nobody is proven better. Telling 60 to 40 from even ta
 Every match is one line in `run/arena/SLOT/results-A-B.jsonl`. New runs add to the file.
 
 `walk` against itself came out at 49.0% (42.2% to 55.9%) over 200 matches, with no draws and half of them over within
-21 seconds. That was with Silent Aura, before `walk` changed to Aim Assist and Trigger Bot.
+21 seconds. That was with Silent Aura, before `walk` changed to Aim Assist and Trigger Bot. With those it came out at
+40.0% (28.6% to 52.6%) over 60 matches, half of them over within 23 seconds. `anchor` won 18.5% (10.9% to 29.6%) against
+`walk` over 70 matches.
 
 One arena needs about three processor cores. Don't run two on four cores: every client slows down. On four cores, 200
 matches of `walk` against `walk` take about 85 minutes.
@@ -69,6 +71,9 @@ says how often the picture was right:
 
 Every blast is valued as a whole hit, even when the victim was still hurt from the hit before and lost less. Each one is
 a line in `run/arena/SLOT/foresight.jsonl`, which starts empty with every run.
+
+Over those 130 matches, 99.2% of 773 blasts were no worse than expected 5 ticks before, and the picture expected 1.29
+times the real damage.
 
 ## Settings
 
