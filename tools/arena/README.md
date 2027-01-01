@@ -50,8 +50,9 @@ long as 50% is inside it, nobody is proven better. Telling 60 to 40 from even ta
 
 - **First client's share** and **West side's share** should always have 50% in their range when both fighters are the
   same. If they don't, the arena is unfair and the result means nothing.
-- **Dealt minus taken, A** is how much more damage A dealt than it took, in half hearts: the average match and its 95%
-  range. With 0 inside the range, nobody is proven to do more damage.
+- **Lost by B minus lost by A** is how much more health B lost than A, in half hearts: the average match and its 95%
+  range. What each did to itself counts too, so equal fighters come out at 0. With 0 inside the range, nobody is proven
+  better. Until 2027-01-01 this line was `Dealt minus taken, A`, which put equal fighters about 7 below 0.
 - Only compare runs with the same settings and a similar frame rate: the modules also work between ticks, so a client
   that draws fewer frames plays worse.
 
@@ -60,7 +61,10 @@ Every match is one line in `run/arena/SLOT/results-A-B.jsonl`. New runs add to t
 `walk` against itself came out at 49.0% (42.2% to 55.9%) over 200 matches, with no draws and half of them over within
 21 seconds. That was with Silent Aura, before `walk` changed to Aim Assist and Trigger Bot. With those it came out at
 40.0% (28.6% to 52.6%) over 60 matches, half of them over within 23 seconds. `anchor` won 18.5% (10.9% to 29.6%) against
-`walk` over 70 matches. All of this was before `walk` turned round.
+`walk` `walk` over 70 matches. All of this was before `walk` turned round.
+
+`feet-timing` won 52.0% (45.1% to 58.8%) against `walk` over 200 matches, so it is no better than walking, and 81.7%
+(70.1% to 89.4%) against `anchor` over 60. The design has the rest, under "Stage 3".
 
 One arena needs about three processor cores. Don't run two on four cores: every client slows down. On four cores, 200
 matches of `walk` against `walk` take about 85 minutes.

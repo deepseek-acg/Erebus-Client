@@ -68,18 +68,21 @@ public final class Summary {
     private static void difference(StringBuilder out, List<MatchResult> all) {
         double mean = mean(all, Summary::more);
         if (all.size() == 1) {
-            line(out, "Dealt minus taken, A: %+.1f a match (one match has no range)", mean);
+            line(out, "Lost by B minus lost by A: %+.1f a match (one match has no range)", mean);
             return;
         }
         double squares = all.stream().mapToDouble(r -> (more(r) - mean) * (more(r) - mean)).sum();
         double error = Math.sqrt(squares / (all.size() - 1) / all.size());
-        line(out, "Dealt minus taken, A: %+.1f a match (%+.1f to %+.1f)", mean, mean - Tally.Z * error,
+        line(out, "Lost by B minus lost by A: %+.1f a match (%+.1f to %+.1f)", mean, mean - Tally.Z * error,
                 mean + Tally.Z * error);
     }
 
-    /** How much more A dealt than it took. */
+    /**
+     * How much more health B lost than A. What each did to itself is in both, so equal fighters come out at 0. Dealt
+     * minus taken doesn't: it holds A's own blasts against it and leaves out B's.
+     */
     private static double more(MatchResult r) {
-        return r.sideA().dealt() - r.sideA().taken();
+        return r.sideB().taken() - r.sideA().taken();
     }
 
     private static void side(StringBuilder out, String name, List<MatchResult> all,

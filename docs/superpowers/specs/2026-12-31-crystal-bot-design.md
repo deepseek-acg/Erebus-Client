@@ -1,9 +1,9 @@
 # Crystal bot: design
 
-Date: 2026-12-31. Status: **approved by the owner on 2026-12-31. Stages 1 and 2 are built, the rest isn't.** Calls
-marked *my call* were not discussed. Plans, in `docs/superpowers/plans/`: `2026-12-31-crystal-bot-arena.md` for stage 1,
-`2027-01-01-crystal-bot-picture.md` for stage 2, and `2027-01-01-crystal-bot-feet.md` for stage 3, which waits for the
-owner's approval.
+Date: 2026-12-31. Status: **approved by the owner on 2026-12-31. Stages 1 to 3 are built, and stage 3
+missed its gate. The rest isn't built.** Calls marked *my call* were not discussed. Plans, in `docs/superpowers/plans/`:
+`2026-12-31-crystal-bot-arena.md` for stage 1, `2027-01-01-crystal-bot-picture.md` for stage 2, and
+`2027-01-01-crystal-bot-feet.md` for stage 3.
 
 ## In short
 
@@ -135,15 +135,16 @@ The damage that still gets through is no reason against a pearl, but one about w
 do a lot to us in the first 10 ticks after landing isn't a landing spot at all. The picture already rates any place a
 player could stand for that.
 
-So Press and Reset both ask for a pearl first when one is ready and the landing spot is better than staying, and the Feet
-do what is left: the pearl's cooldown, the last block or two, getting out of a corner.
+So Press and Reset both ask for a pearl first when one is ready and the landing spot is better than staying, and the
+Feet do what is left: the pearl's cooldown, the last block or two, getting out of a corner.
 
 ### Feet (new)
 
 Picks which movement keys to hold for the next moment.
 
-1. For each of the eight directions and standing still, with and without a jump, step the player forward about 10
-   ticks. `SelfMotion` already does this the way the game does.
+1. For each of the eight directions and standing still, step the player forward about 10 ticks. `SelfMotion` already
+   does this the way the game does. The same nine with a jump are only tried when a block is in the way: somebody in the
+   air loses a third of their health to a crystal that hardly hurts them on the floor.
 2. Score where each ends up: trade for the plan in force, distance the plan wants, footing (edges, craters, lava),
    whether it leaves cover.
 3. Hold the keys of the best one, and look again on the next tick.
@@ -187,8 +188,8 @@ This is built **before** the Brain, because without it nobody can say whether a 
   small test-only mod, not Paper: an anticheat isn't needed to compare two bots. Both clients go through a proxy, or the
   match isn't fair.
 - Same kit, with two pieces of Blast Protection IV as usual in crystal PvP (one until 2027-01-01) and few totems to
-  keep matches short, a flat arena of blocks that crystals can break, reset for every match, sides swapped evenly, a time
-  limit.
+  keep matches short, a flat arena of blocks that crystals can break, reset for every match, sides swapped evenly, a
+  time limit.
 - Recorded for each: winner, time, pops on both sides, damage dealt and taken, self damage, and every plan change.
 - **How many matches:** about 200 to be fairly sure of a 60/40 difference, and about 800 for 55/45. Small improvements
   are expensive to prove, so changes are tested in batches and aimed at clear mistakes first.
@@ -270,6 +271,46 @@ the slowest tick, is missed.
 - `walk` against itself: 40.0% (28.6% to 52.6%), so 50% is still inside the range. `anchor` won 18.5% (10.9% to 29.6%)
   against `walk`. It exists to set off anchors, not to win.
 - The west side, lowest in stage 1, had 50.0% and 52.3% here, so nothing points to a real difference.
+
+### Stage 3, measured on 2027-01-01
+
+**The gate is missed.** The Feet are as good as walking straight at the opponent, not better.
+
+Three versions first played 40 matches each against `walk`, to pick one. All three lost. They jumped 12 to 18 times a
+match without a reason and were in the air half of the time, which is when crystals hurt. After one round of fixes (jump
+only when a block is in the way, keep a direction for longer, get out of a crater again) they played 40 more each:
+
+| Version | Won before | Won after | Health lost by `walk` minus by the Feet, after |
+| --- | --- | --- | --- |
+| `feet-timing`, only the swords | 2 of 40 | 23 of 40 | +4.1 half hearts a match (-3.3 to +11.5) |
+| `feet`, everything | 16 of 40 | 23 of 40 | +1.7 (-4.8 to +8.3) |
+| `feet-dodge`, only the blasts | 14 of 40 | 21 of 40 | -0.4 (-6.7 to +5.8) |
+
+`feet-timing` did best and played 200 new matches against `walk`:
+
+| Question | Gate | Result |
+| --- | --- | --- |
+| Does it beat walking? | at least 60%, 50% outside the range | **missed:** 104 to 96, 52.0% (45.1% to 58.8%) |
+| Does it blow itself up more? | at most 10% above `walk` | 6.8 half hearts a match, the same as `walk` |
+| Does it dither? | fewer than 4 changes of direction a second | 2.6, at most 3.9 in one match |
+| What does it cost? | at most 1 ms a tick on average | 0.34 ms, at most 0.58 in one match |
+
+- **Damage was even too:** `walk` lost 0.4 half hearts a match less than the Feet (3.2 less to 2.4 more).
+- **60% is ruled out.** It is above the range, so more matches with this version wouldn't pass the gate. An advantage
+  of a few percent is still possible.
+- **Leaving what is about to blow up did not help** in the 40 matches it had. The version that only did that was the
+  weakest of the three.
+- **Against `anchor`,** 60 matches for the record: 49 to 11, 81.7% (70.1% to 89.4%). `walk` won 81.5% of 70, but before
+  it turned round and with one piece of Blast Protection, so the two can't be compared closely.
+- **The slowest tick** of choosing a step took 23 ms in those 200 matches and 28 ms in the 120 before, by the clock. The
+  two versions that also watch the blasts cost more: 3 of their 80 matches averaged just over 1 ms.
+- **A mistake in the measuring.** The arena's damage line held a fighter's own blasts against it and left out those of
+  the other side, so even equal fighters came out behind. It is fixed, and the numbers above are worked out again from
+  the matches. Picking by the old line would have picked the same version.
+- **What it means.** On flat ground, with the auras doing the fighting, choosing keys adds nothing that can be seen.
+  That fits what the owner said about close range: walking is rarely the right move there, a pearl is.
+- **What it doesn't show.** Both fighters are ours, on flat ground, with about 90 ms of ping. The Feet can also walk to
+  a wanted distance or away, which `walk` can't. Whether that is worth anything needs a plan that asks for it.
 
 ## Recording, later (stage 7)
 
