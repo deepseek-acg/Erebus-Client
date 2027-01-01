@@ -1,0 +1,124 @@
+package dev.erebus.client.bot;
+
+import dev.erebus.client.input.InputLock;
+import dev.erebus.client.module.combat.crystal.ExposureCache;
+import dev.erebus.client.module.combat.crystal.Latency;
+import dev.erebus.client.module.combat.crystal.Protection;
+import dev.erebus.client.module.combat.crystal.TargetTrack;
+import dev.erebus.client.module.combat.crystal.ThreatSearch;
+import dev.erebus.client.module.combat.crystal.ThreatWorld;
+import dev.erebus.client.module.combat.crystal.Threats;
+import dev.erebus.client.util.Pops;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.PlayerInfo;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Takes a {@link Picture} each client tick. It only looks: no keys, no camera, no modules.
+ *
+ * <p>The two blast searches take turns, one a tick, so their cost is spread out and each number is at most a tick old.
+ */
+public final class PictureTaker {
+    private static final EquipmentSlot[] ARMOR =
+            {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
+
+    private final Minecraft mc = Minecraft.getInstance();
+    private final ThreatWorld world = new ThreatWorld();
+    private final Latency latency = new Latency();
+    private int tick;
+    private @Nullable TargetTrack track;
+    private Threats onMe = Threats.NONE, onThem = Threats.NONE;
+
+    /** Forgets the opponent and everything about them: another fight starts. */
+    public void reset() {
+        tick = 0;
+        latency.reset();
+        lose();
+    }
+
+    private void lose() {
+        track = null;
+        onMe = onThem = Threats.NONE;
+    }
+
+    /**
+     * Once a tick, in a world.
+     *
+     * @param foe the opponent, or null while out of sight
+     */
+    public Picture take(@Nullable Player foe) {
+        LocalPlayer p = mc.player;
+        tick++;
+        int ping = ping(p);
+        latency.seedPing(ping);
+        if (foe == null || foe.isRemoved() || !foe.isAlive() || !p.isAlive()) {
+            lose();
+            return new Picture(tick, me(p, ping), null, onMe, onThem);
+        }
+        boolean met = track == null || track.entity() != foe;
+        if (met) track = new TargetTrack(foe);
+        track.update(tick, latency);
+        // someone who just came into sight is looked at from both sides at once
+        if (met || tick % 2 == 0) onMe = search(foe, track.serverFeet(), p, p.position(), Protection.of(p, -1, false));
+        if (met || tick % 2 != 0) onThem = search(p, p.position(), foe, track.serverFeet(), track.protection());
+        return new Picture(tick, me(p, ping), them(foe), onMe, onThem);
+    }
+
+    private Threats search(Player by, Vec3 from, Player on, Vec3 feet, Protection protection) {
+        Vec3 eye = from.add(0, by.getEyeHeight(), 0);
+        AABB box = on.getBoundingBox().move(feet.subtract(on.position()));
+        world.begin(by.level(), eye, on);
+        return ThreatSearch.search(world, eye, feet, box, protection, ExposureCache.RAY_BUDGET);
+    }
+
+    private Picture.Me me(LocalPlayer p, int ping) {
+        return new Picture.Me(p.getHealth(), p.getAbsorptionAmount(), armorLeft(p), p.position(), p.getDeltaMovement(),
+                p.onGround(), supplies(p), ping, InputLock.holderName(), mc.gui.screen() != null);
+    }
+
+    private Picture.Them them(Player foe) {
+        return new Picture.Them(foe.getHealth(), foe.getAbsorptionAmount(), armorLeft(foe), track.serverFeet(),
+                track.serverVelocity(), track.onGround(), track.inHole(), track.protection().totem(), foe.isUsingItem(),
+                Pops.count(foe));
+    }
+
+    private int ping(LocalPlayer p) {
+        PlayerInfo info = mc.getConnection() == null ? null : mc.getConnection().getPlayerInfo(p.getUUID());
+        return info == null ? 0 : info.getLatency();
+    }
+
+    private static float armorLeft(LivingEntity e) {
+        float least = 1;
+        for (EquipmentSlot slot : ARMOR) {
+            ItemStack s = e.getItemBySlot(slot);
+            if (s.isEmpty()) return 0;
+            if (s.isDamageableItem()) least = Math.min(least, 1 - s.getDamageValue() / (float) s.getMaxDamage());
+        }
+        return least;
+    }
+
+    private static Supplies supplies(Player p) {
+        Inventory inv = p.getInventory();
+        List<Supplies.Stack> hotbar = new ArrayList<>(), rest = new ArrayList<>();
+        for (int i = 0; i < Inventory.INVENTORY_SIZE; i++) {
+            (i < Inventory.getSelectionSize() ? hotbar : rest).add(stack(inv.getItem(i)));
+        }
+        return Supplies.of(hotbar, rest, stack(p.getOffhandItem()));
+    }
+
+    private static Supplies.Stack stack(ItemStack s) {
+        return new Supplies.Stack(BuiltInRegistries.ITEM.getKey(s.getItem()).toString(), s.getCount());
+    }
+}
