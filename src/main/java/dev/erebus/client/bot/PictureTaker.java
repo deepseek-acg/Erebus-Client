@@ -79,7 +79,7 @@ public final class PictureTaker {
             track = new TargetTrack(foe);
         }
         track.update(tick, latency);
-        swings.tick(tick, foe.isSwinging(), dev.erebus.client.util.Swings.ticks(foe));
+        swings.tick(tick, foe.isSwinging(), dev.erebus.client.util.Swings.ticks(foe), foe.getMainHandItem().getItem());
         // someone who just came into sight is looked at from both sides at once
         if (met || tick % 2 == 0) {
             onMe = search(foe, track.serverFeet(), p, p.position(), p.getDeltaMovement(), p.onGround(),

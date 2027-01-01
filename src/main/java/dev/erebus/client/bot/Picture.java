@@ -32,7 +32,7 @@ public record Picture(int tick, Me me, @Nullable Them them, Danger onMe, Danger 
      * @param totemInHand in either hand
      * @param usingItem   eating, drinking, blocking or drawing a bow
      * @param pops        totems seen used this life; how many are left can't be known
-     * @param charge      of their attack, 0 to 1, as far as their swings tell; 1 when none was seen
+     * @param charge      of their attack, 0 to 1, as far as their swings and the item in hand tell; 1 when nothing was seen
      */
     public record Them(float health, float absorption, float armorLeft, Vec3 feet, Vec3 velocity, boolean onGround,
                        boolean inHole, boolean totemInHand, boolean usingItem, int pops, float charge) {

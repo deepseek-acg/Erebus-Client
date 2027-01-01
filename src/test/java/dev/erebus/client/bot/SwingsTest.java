@@ -13,12 +13,12 @@ class SwingsTest {
 
     /** Ticks {@code from} to {@code to} of one animation that started on {@code from}. */
     private void animation(int from, int to) {
-        for (int t = from; t <= to; t++) swings.tick(t, true, t - from);
+        for (int t = from; t <= to; t++) swings.tick(t, true, t - from, "sword");
     }
 
     @Test
     void neverSeenIsFull() {
-        swings.tick(1, false, Integer.MAX_VALUE);
+        swings.tick(1, false, Integer.MAX_VALUE, "sword");
         assertEquals(1, swings.charge(1, SWORD));
     }
 
@@ -37,7 +37,7 @@ class SwingsTest {
     @Test
     void fullAfterThirteen() {
         animation(10, 16);
-        for (int t = 17; t <= 23; t++) swings.tick(t, false, Integer.MAX_VALUE);
+        for (int t = 17; t <= 23; t++) swings.tick(t, false, Integer.MAX_VALUE, "sword");
         assertEquals(1, swings.charge(23, SWORD));
     }
 
@@ -46,5 +46,23 @@ class SwingsTest {
         animation(10, 14);
         animation(15, 15); // still swinging, but the count fell back
         assertEquals(0, swings.charge(15, SWORD));
+    }
+
+    @Test
+    void takingAnotherItemInHandEmptiesIt() {
+        swings.tick(1, false, Integer.MAX_VALUE, "sword");
+        swings.tick(2, false, Integer.MAX_VALUE, "crystal");
+        assertEquals(0, swings.charge(2, 4));
+        swings.tick(3, false, Integer.MAX_VALUE, "crystal");
+        assertEquals(0.2f, swings.charge(3, 4), 0.001f);
+        // what the crystal had is gone with it
+        swings.tick(4, false, Integer.MAX_VALUE, "sword");
+        assertEquals(0, swings.charge(4, SWORD));
+    }
+
+    @Test
+    void whatTheyHoldWhenFirstSeenIsNoChange() {
+        swings.tick(1, false, Integer.MAX_VALUE, "crystal");
+        assertEquals(1, swings.charge(1, 4));
     }
 }
