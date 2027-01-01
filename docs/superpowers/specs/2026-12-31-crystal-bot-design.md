@@ -186,8 +186,9 @@ This is built **before** the Brain, because without it nobody can say whether a 
 - Two real clients on one local server, each through a proxy that adds ping. It is Minecraft's own 26.4 server with a
   small test-only mod, not Paper: an anticheat isn't needed to compare two bots. Both clients go through a proxy, or the
   match isn't fair.
-- Same kit, with two pieces of Blast Protection IV as usual in crystal PvP (one until 2027-01-01), a flat arena of blocks that crystals can break, reset for every match, sides swapped evenly, a time limit,
-  and a kit with few totems to keep matches short.
+- Same kit, with two pieces of Blast Protection IV as usual in crystal PvP (one until 2027-01-01) and few totems to
+  keep matches short, a flat arena of blocks that crystals can break, reset for every match, sides swapped evenly, a time
+  limit.
 - Recorded for each: winner, time, pops on both sides, damage dealt and taken, self damage, and every plan change.
 - **How many matches:** about 200 to be fairly sure of a 60/40 difference, and about 800 for 55/45. Small improvements
   are expensive to prove, so changes are tested in batches and aimed at clear mistakes first.
