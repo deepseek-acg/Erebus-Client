@@ -275,8 +275,9 @@ your back and fireworks in your hotbar.
 
 - **Theme** has four presets and lets you change every color. Animations, blur, shadows, the menu backdrop and Erebus's own
   font are switches there.
-- **Menu colors**, on the Client page, can give the menu your theme's colors. **Menu style** next to it changes the menu
-  to one big window with a sidebar.
+- **Change menu**, on the Client page and in every menu, shows five menus to choose from. They all have the same
+  modules and settings.
+- **Menu colors**, on the Client page, can give the menu your theme's colors.
 - **Advanced mode**, on the Client page, shows about 340 more settings for fine-tuning. You don't need them. While it is
   off they use tested values. When you turn it on, the switches among them start off too, so go through the modules you
   use.

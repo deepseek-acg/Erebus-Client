@@ -3,12 +3,16 @@ package dev.erebus.client.setting;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonPrimitive;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 public final class ModeSetting extends Setting<String> {
     private final List<String> modes;
     private int defaultChangedIn;
     private String formerDefault;
+    /** What modes used to be called, for configs and shares saved under the old names. */
+    private final Map<String, String> renamed = new HashMap<>();
 
     /**
      * @param working the mode the module is built around. It is also the default, unless one of {@code modes} turns the
@@ -37,6 +41,12 @@ public final class ModeSetting extends Setting<String> {
     public ModeSetting formerDefault(int changedIn, String old) {
         this.defaultChangedIn = changedIn;
         this.formerDefault = old;
+        return this;
+    }
+
+    /** For a mode that was called {@code was}: a config or share that still has the old name gets the mode. */
+    public ModeSetting renamed(String was, String now) {
+        renamed.put(was, now);
         return this;
     }
 
@@ -77,6 +87,8 @@ public final class ModeSetting extends Setting<String> {
 
     @Override
     public void fromJson(JsonElement json) {
-        if (json != null && json.isJsonPrimitive()) set(json.getAsString());
+        if (json == null || !json.isJsonPrimitive()) return;
+        String saved = json.getAsString();
+        set(modes.contains(saved) ? saved : renamed.getOrDefault(saved, saved));
     }
 }

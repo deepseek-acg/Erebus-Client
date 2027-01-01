@@ -56,12 +56,34 @@ see what. In the key list, a dot marks every key that is taken.
 
 ### Menu
 
-The menu comes in two styles, picked with **Menu style** on the Client page: the dropdown menu and the window.
+There are five menus. They all have the same modules and settings, but each looks and works in its own way. The first
+time you start the game with Erebus, a screen shows a picture of each and asks which one you want. Click one to pick
+it, or **Look closer** to try it first. **Decide later** keeps the one you have and asks again at the next start.
+
+| Menu | What it's like |
+|---|---|
+| **Classic** | Every category side by side. A right-click opens a module's settings in the middle |
+| **Vape** | A small list of categories that open as panels beside it (the default) |
+| **Window** | One window with a sidebar, modules on the left and settings on the right |
+| **Slop** | Gradients, glass, glow and a hero banner |
+| **Console** | A text screen for the keyboard |
+
+- **Change menu** brings the pictures back. Every menu has it, and so does the Client page. **Menu style** on the
+  Client page switches without them.
+- **Left click** turns a module on or off, **right click** opens its settings and **middle click** makes it a favorite,
+  in every menu with a list of modules.
+- **Type anywhere** to search. Escape goes back a step, then closes the menu.
+- **Menu colors** on the Client page is Own by default, so each menu has the colors it was made with. Theme uses your
+  theme instead. Window always uses your theme.
+- **Keyboard**, in Console: up and down move, Enter turns a module on or off, left and right open it and change its
+  settings, and Tab goes to the next category.
+- **Moving things**, in Classic: drag a category by its title, and right-click the title to fold it. **Tidy** puts them
+  back.
 
 #### Dropdown menu
 
-The menu you get by default: one panel with the categories, over the game. Each category opens as a panel of its own
-beside it.
+Called **Vape** in the list, and the menu you get by default: one panel with the categories, over the game. Each
+category opens as a panel of its own beside it.
 
 - **Left click** turns a module on or off. **Right click**, or the three dots, opens its settings under it. **Middle
   click** makes it a favorite. A module that is on is filled green.
@@ -71,18 +93,18 @@ beside it.
 - **Friends** lists every player no module attacks. Type a name and press Enter to add it, click one to remove it.
 - **Module Sets** switches sets, and **Macros** turns macros on and off. The last row of each opens its page.
 - **The gear** has everything else: messages, HUD, theme, client settings, sharing, the terminal, the map, Legacy mode
-  and the window menu. The star at the bottom opens your favorites, and the button beside it the HUD.
+  and **Change menu**. The star at the bottom opens your favorites, and the button beside it the HUD.
 - **HUD, Theme and Client settings** are panels too. HUD elements work like modules: click to turn one on, right click
   for its settings. The Theme and Client settings panels have a row for each group of settings, which opens under it.
   Where this README says the HUD, Theme or Client page, these are the panels it means.
 - **Messages, Share settings, Terminal** and the set and macro editors need more room, so they open as one wide panel
   in place of the others. Its cross, Escape or any row of the main panel brings the others back.
-- **Menu colors** under Client settings, Interface is Classic (dark gray and green) by default. Theme uses your own
+- **Menu colors** under Client settings, Interface is Own (dark gray and green) by default. Theme uses your own
   theme instead; **Use in this menu** at the top of the Theme panel is the same switch.
 
 #### Window menu
 
-One window with a sidebar. Set **Menu style** to Window on the Client page, or pick **Window menu** under the gear.
+One window with a sidebar. Pick **Window** with **Change menu**.
 
 - **Module categories** (Combat, Movement, Render, Player, World, Basefinding, Other, Blatant) list modules on the left
   and the selected module's settings on the right. Settings render automatically from the module's
@@ -4390,6 +4412,7 @@ src/main/java/dev/erebus/client/
     widget/              widget toolkit (buttons, switches, sliders, text field, color picker, ...)
     dashboard/           dashboard screen and pages
     dropdown/            dropdown menu: draggable category panels
+    style/               the other menus, and the screen that asks which one you want
     hud/                 HUD editor screen
     macro/               full-screen macro editor, the ELI5 block canvas
   hud/                   HUD element base, manager and built-in elements

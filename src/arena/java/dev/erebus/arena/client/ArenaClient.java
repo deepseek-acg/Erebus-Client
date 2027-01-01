@@ -1,6 +1,7 @@
 package dev.erebus.arena.client;
 
 import dev.erebus.arena.Payloads;
+import dev.erebus.client.gui.style.StylePrompt;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
@@ -15,6 +16,7 @@ public final class ArenaClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         Payloads.register();
+        StylePrompt.later(); // nobody is here to pick a menu
         FighterRunner runner = new FighterRunner(Minecraft.getInstance());
         ClientPlayNetworking.registerGlobalReceiver(Payloads.MatchStart.TYPE, (m, context) -> runner.start(m));
         ClientPlayNetworking.registerGlobalReceiver(Payloads.MatchStop.TYPE, (m, context) -> runner.stop(m));

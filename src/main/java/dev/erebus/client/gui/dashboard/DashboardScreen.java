@@ -8,6 +8,7 @@ import dev.erebus.client.LegacyMode;
 import dev.erebus.client.gui.MenuBackdropRenderer;
 import dev.erebus.client.gui.Menus;
 import dev.erebus.client.gui.Ui;
+import dev.erebus.client.gui.style.StylePickerScreen;
 import dev.erebus.client.gui.widget.Button;
 import dev.erebus.client.gui.widget.Container;
 import dev.erebus.client.gui.widget.Drawable;
@@ -210,8 +211,8 @@ public final class DashboardScreen extends PageScreen {
         }
         root.add(new Button(W - 84, 6, 22, 22, "", Button.Style.GHOST, this::openMap)
                 .icon(Icon.MAP).tooltip("Open map"));
-        root.add(new Button(W - 110, 6, 22, 22, "", Button.Style.GHOST, () -> Menus.use("Dropdown"))
-                .icon(Icon.PANELS).tooltip("Switch to the dropdown menu"));
+        root.add(new Button(W - 110, 6, 22, 22, "", Button.Style.GHOST, () -> minecraft.gui.setScreen(
+                new StylePickerScreen(this, false))).icon(Icon.PANELS).tooltip("Change menu"));
 
         // pages are listed as plain text, stepping a little closer together when they would not all fit; the side
         // switch keeps its own strip at the bottom, under Client

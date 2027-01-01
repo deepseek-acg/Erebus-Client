@@ -17,6 +17,8 @@ import dev.erebus.client.gui.dashboard.ModuleSetsPage;
 import dev.erebus.client.gui.dashboard.Page;
 import dev.erebus.client.gui.dashboard.PageScreen;
 import dev.erebus.client.gui.dashboard.ThemePage;
+import dev.erebus.client.gui.style.SettingRows;
+import dev.erebus.client.gui.style.StylePickerScreen;
 import dev.erebus.client.gui.widget.Button;
 import dev.erebus.client.gui.widget.Container;
 import dev.erebus.client.gui.widget.Drawable;
@@ -35,6 +37,7 @@ import dev.erebus.client.module.ModuleGroup;
 import dev.erebus.client.module.combat.Friends;
 import dev.erebus.client.module.world.MapModule;
 import dev.erebus.client.render.font.Icon;
+import dev.erebus.client.render.font.Text;
 import dev.erebus.client.sets.ModuleSet;
 import dev.erebus.client.sets.ModuleSets;
 import dev.erebus.client.setting.ModeSetting;
@@ -130,13 +133,13 @@ public final class DropdownScreen extends PageScreen {
     /** The menu's own colors, or null for the player's theme. */
     @Override
     protected Theme screenTheme() {
-        if (Erebus.client().menuColors.is("Classic")) return MenuTheme.get();
+        if (Erebus.client().menuColors.is("Own")) return MenuTheme.get();
         return LegacyMode.active() ? LegacyTheme.get() : null;
     }
 
     @Override
-    protected boolean smoothFont() {
-        return Erebus.client().menuColors.is("Classic");
+    protected Text.Face face() {
+        return Erebus.client().menuColors.is("Own") ? Text.Face.SANS : Text.Face.THEME;
     }
 
     @Override
@@ -325,7 +328,8 @@ public final class DropdownScreen extends PageScreen {
 
     /** A module's settings, on a darker strip under its row. Returns the y below them. */
     private int settings(Container body, Module m, int top) {
-        return strip(body, top, (into, x, y, w) -> moduleRows(into, m, x, y, w));
+        // a finger has no middle button to star it with
+        return strip(body, top, (into, x, y, w) -> SettingRows.build(this, into, m, x, y, w, Touch.on()));
     }
 
     /** Rows on a darker strip, under the row that opened them. Returns the y below. */
@@ -335,28 +339,6 @@ public final class DropdownScreen extends PageScreen {
         int bottom = rows.build(body, 8, top + 5, DragPanel.WIDTH - 16) + 3;
         strip.height = bottom - top;
         return bottom;
-    }
-
-    private int moduleRows(Container body, Module m, int x, int y, int w) {
-        if (m.shownWarning() != null) {
-            TextBlock note = body.add(new TextBlock(x, y, w, m.shownWarning(), TextBlock.Tone.DIM));
-            y = note.bottom() + 6;
-        }
-        for (Module.Action a : m.actions()) {
-            body.add(new Button(x, y, w, 16, a.label(), Button.Style.SECONDARY, () -> {
-                onClose();
-                a.run().run();
-            }));
-            y += 20;
-        }
-        if (Touch.on()) { // a finger has no middle button to star it with
-            y = SettingsBuilder.toggle(body, "Favorite", x, y, w, () -> MenuState.favorite(m.name), on -> {
-                MenuState.toggleFavorite(m.name);
-                rebuild();
-            });
-        }
-        y = SettingsBuilder.build(body, m.settings(), x, y, w, areaW, areaH, this::rebuild);
-        return SettingsBuilder.row(body, m.keybind, x, y, w, areaW, areaH, this::rebuild);
     }
 
     private DropPanel friendsPanel() {
@@ -436,7 +418,7 @@ public final class DropdownScreen extends PageScreen {
         Theme theme = Erebus.theme();
         ModeSetting colors = Erebus.client().menuColors;
         int y = panel.body.add(new DropItem(DragPanel.HEAD, "Use in this menu", () -> {
-            colors.set(colors.is("Theme") ? "Classic" : "Theme");
+            colors.set(colors.is("Theme") ? "Own" : "Theme");
             rebuild();
         }).filled(() -> colors.is("Theme")).tip("Give this menu the colors, corners and font of the theme. "
                 + "Off: it keeps its own dark gray and green.")).bottom();
@@ -504,9 +486,9 @@ public final class DropdownScreen extends PageScreen {
             LegacyMode.set(!legacy, true);
             rebuild();
         }).filled(LegacyMode::active).tip("The 1.8 side: only combat modules that work in 1.8.")).bottom();
-        y = panel.body.add(new DropItem(y, "Window menu", () -> Menus.use("Window")).end(Icon.CHEVRON_RIGHT)
-                .tip("Use the menu as one window instead. Menu style on the Client page brings this one back."))
-                .bottom();
+        y = panel.body.add(new DropItem(y, "Change menu", () -> minecraft.gui.setScreen(
+                new StylePickerScreen(this, false))).end(Icon.CHEVRON_RIGHT)
+                .tip("Pick another menu. Nothing but the looks changes.")).bottom();
         if (MenuState.moved()) {
             panel.body.add(new DropItem(y, "Tidy panels", () -> {
                 MenuState.tidy();

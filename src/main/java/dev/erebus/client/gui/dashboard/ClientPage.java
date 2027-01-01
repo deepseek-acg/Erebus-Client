@@ -3,6 +3,7 @@ package dev.erebus.client.gui.dashboard;
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.erebus.client.ClientSettings;
 import dev.erebus.client.Erebus;
+import dev.erebus.client.gui.style.StylePickerScreen;
 import dev.erebus.client.gui.widget.Button;
 import dev.erebus.client.gui.widget.Container;
 import dev.erebus.client.gui.widget.Drawable;
@@ -24,6 +25,7 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.SharedConstants;
 import net.minecraft.util.Util;
 import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
 
 import java.util.List;
 import java.util.Optional;
@@ -109,7 +111,7 @@ public final class ClientPage extends Page {
         ClientSettings c = Erebus.client();
         return List.of(
                 new Section("Interface", "Menu style and Menu scale apply the next time you open the menu.",
-                        rows(c.interfaceSettings())),
+                        this::look),
                 new Section("Phone and touch", "For playing on a phone. The quick panel has a big button for each of "
                         + "your favorite modules: give it one key, or open it from the pause screen. Input test shows "
                         + "over the game whether your presses arrive.", this::touch),
@@ -144,6 +146,13 @@ public final class ClientPage extends Page {
                 SettingsBuilder.build(into, settings, x, y, w, screen.roomW(), screen.roomH(), screen::rebuild);
     }
 
+    private int look(Container into, int x, int y, int w) {
+        into.add(new Button(x, y, w, SettingsBuilder.rowHeight() - 2, "Change menu", Button.Style.SECONDARY,
+                () -> Minecraft.getInstance().gui.setScreen(new StylePickerScreen(screen, false)))
+                .tooltip("Shows what every menu looks like."));
+        return rows(Erebus.client().interfaceSettings()).build(into, x, y + SettingsBuilder.rowHeight() + 2, w);
+    }
+
     private int keybinds(Container into, int x, int y, int w) {
         y = keybind(into, "Open menu", Erebus.menuKey(), x, y, w);
         y = keybind(into, "Open map", Erebus.mapKey(), x, y, w);
@@ -157,7 +166,7 @@ public final class ClientPage extends Page {
         y = SettingsBuilder.toggle(into, "Input test", x, y, w, test::isEnabled,
                 on -> Erebus.hud().setEnabled(test, on));
         into.add(new Button(x, y + 2, w, SettingsBuilder.rowHeight() - 2, "Open quick panel", Button.Style.SECONDARY,
-                () -> net.minecraft.client.Minecraft.getInstance().gui.setScreen(
+                () -> Minecraft.getInstance().gui.setScreen(
                         new dev.erebus.client.gui.QuickPanelScreen())));
         return y + SettingsBuilder.rowHeight() + 4;
     }

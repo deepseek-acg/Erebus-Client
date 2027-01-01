@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 
 import dev.erebus.client.gui.widget.Container;
 import dev.erebus.client.gui.widget.Widget;
+import dev.erebus.client.render.font.Text;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
@@ -66,13 +67,27 @@ public abstract class UiScreen extends net.minecraft.client.gui.screens.Screen {
         return null;
     }
 
-    /** Whether this screen is drawn in Erebus Sans even when the theme's font option is off. */
-    protected boolean smoothFont() {
-        return false;
+    /** The font this screen is drawn in, whatever the theme's font option says. */
+    protected Text.Face face() {
+        return Text.Face.THEME;
+    }
+
+    private boolean preview;
+
+    /**
+     * Makes this screen a picture of itself, drawn inside another screen with {@link #extractRenderState} at the size
+     * it was initialized with: it never sees the mouse.
+     */
+    public void asPreview() {
+        preview = true;
+    }
+
+    public boolean isPreview() {
+        return preview;
     }
 
     private boolean inFont(java.util.function.BooleanSupplier run) {
-        return dev.erebus.client.render.font.Text.smooth(smoothFont(), run::getAsBoolean);
+        return Text.in(face(), run::getAsBoolean);
     }
 
     /** True for screens whose design space is the whole window at GUI scale (no fitting). */
@@ -189,8 +204,7 @@ public abstract class UiScreen extends net.minecraft.client.gui.screens.Screen {
 
     private void draw(GuiGraphicsExtractor g) {
         longPress();
-        int mouseX = g.mouseX(), mouseY = g.mouseY();
-        float delta = g.partialTicks();
+        int mouseX = preview ? -10000 : g.mouseX(), mouseY = preview ? -10000 : g.mouseY();
         ui.begin(g);
         dev.erebus.client.theme.Theme own = screenTheme();
         if (own != null) ui.theme = own;

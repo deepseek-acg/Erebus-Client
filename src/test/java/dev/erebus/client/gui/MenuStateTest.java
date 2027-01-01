@@ -55,6 +55,31 @@ class MenuStateTest {
         assertFalse(MenuState.favorite("Jump Reset"));
     }
 
+    /** Each menu tidies its own windows: one menu's are not where another's should go. */
+    @Test
+    void everyMenuTidiesItsOwnPanels() {
+        MenuState.spot("combat", 40, 60);
+        MenuState.spot("classic:combat", 5, 5);
+        assertTrue(MenuState.moved("classic"));
+        assertFalse(MenuState.moved("desktop"));
+        MenuState.tidy();
+        assertFalse(MenuState.moved());
+        assertTrue(MenuState.moved("classic"));
+        MenuState.tidy("classic");
+        assertNull(MenuState.spot("classic:combat"));
+    }
+
+    @Test
+    void havingPickedAMenuIsRemembered() {
+        assertFalse(MenuState.picked());
+        MenuState.pick();
+        JsonObject saved = MenuState.save();
+        MenuState.load(new JsonObject(), n -> n);
+        assertFalse(MenuState.picked());
+        MenuState.load(saved, n -> n);
+        assertTrue(MenuState.picked());
+    }
+
     @Test
     void openPanelsAreKeptInTheirOrder() {
         MenuState.load(new JsonObject(), n -> n);

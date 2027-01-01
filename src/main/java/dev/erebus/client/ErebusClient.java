@@ -2,6 +2,7 @@ package dev.erebus.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.erebus.client.gui.Menus;
+import dev.erebus.client.gui.style.StylePrompt;
 import dev.erebus.client.input.InputSim;
 import dev.erebus.client.module.Modules;
 import dev.erebus.client.module.world.MapModule;
@@ -107,6 +108,7 @@ public final class ErebusClient implements ClientModInitializer {
             dev.erebus.client.input.InboundGate.tickEnded();
             Erebus.hud().tick(mc);
             Erebus.modules().tick();
+            StylePrompt.tick(mc);
             while (menu.consumeClick()) {
                 if (mc.gui.screen() == null) Menus.open();
             }
