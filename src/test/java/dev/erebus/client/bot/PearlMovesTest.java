@@ -150,6 +150,16 @@ class PearlMovesTest {
     }
 
     @Test
+    void noShieldWhenHurtTimeEndsOnTheLanding() {
+        // the landing is 5 ticks off, and a tick early it would do nothing
+        Fight f = close();
+        f.hurtLeft = 5;
+        assertNull(choose(f));
+        f.hurtLeft = 4;
+        assertEquals(PearlMoves.Why.SHIELD, why(f));
+    }
+
+    @Test
     void theirHitBeforeTheLandingIsTooLate() {
         Fight f = close();
         // charged after 4 ticks, the landing takes 5

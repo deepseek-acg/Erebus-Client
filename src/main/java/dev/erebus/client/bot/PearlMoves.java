@@ -116,7 +116,10 @@ public final class PearlMoves {
         return places.tooBad(places.ready(toss.lands())) ? null : new Move(Why.DOWN, toss);
     }
 
-    /** Their charged hit is due just after we could have landed: land, and it does no knockback. */
+    /**
+     * Their charged hit is due just after we could have landed: land, and it does no knockback. Our hurt time has to be
+     * over a tick before that, as a landing within it starts none of its own.
+     */
     private static @Nullable Move shield(Scene s, Ask ask, Places places) {
         if (s.me().distanceTo(s.foe()) > SHIELD_RANGE) return null;
         // the first tick their charge counts; the allowance keeps float charges from rounding up a tick
@@ -133,7 +136,7 @@ public final class PearlMoves {
             Throw toss = ask.to(spot);
             if (toss == null) continue;
             int landing = landing(s, toss);
-            if (s.hurtLeft() > landing || due <= landing || due - landing > SHIELDED || !healthAllows(s, toss)) {
+            if (s.hurtLeft() >= landing || due <= landing || due - landing > SHIELDED || !healthAllows(s, toss)) {
                 continue;
             }
             float ready = places.ready(toss.lands());
