@@ -15,10 +15,14 @@ import net.minecraft.world.InteractionResult;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownEnderpearl;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.EntityHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -223,6 +227,9 @@ public final class ArenaServer implements DedicatedServerModInitializer {
     private List<String> pearlLines(boolean aOnFirst) {
         List<PearlSummary.Line> lines = new ArrayList<>(pearls.lines(match, aOnFirst ? 0 : 1, "a", a));
         lines.addAll(pearls.lines(match, aOnFirst ? 1 : 0, "b", b));
+        for (PearlSummary.Line l : lines) {
+            if (l.pearl().why() == null) LOG.warn("arena: {} threw a pearl without announcing it", l.fighter());
+        }
         return lines.stream().map(PearlSummary.Line::toJson).toList();
     }
 
@@ -259,13 +266,20 @@ public final class ArenaServer implements DedicatedServerModInitializer {
     }
 
     /** A pearl has just put {@code p} where they are now, and hurts them next. */
-    public static void landed(ServerPlayer p, ThrownEnderpearl pearl) {
+    public static void landed(ServerPlayer p, ThrownEnderpearl pearl, HitResult hit) {
         if (instance == null || !instance.fighting) return;
-        instance.pearls.landed(pearl.getId(), pearl.tickCount, p.position());
+        instance.pearls.landed(pearl.getId(), pearl.tickCount, p.position(), name(hit));
         if (Boolean.getBoolean("arena.debug")) {
-            LOG.info("arena: {} came out of a pearl at {} after {} ticks", p.getGameProfile().name(), p.position(),
-                    pearl.tickCount);
+            LOG.info("arena: {} came out of a pearl at {} after {} ticks: it hit {} at {}", p.getGameProfile().name(),
+                    p.position(), pearl.tickCount, name(hit), hit.getLocation());
         }
+    }
+
+    /** What ended a pearl's flight, as its row has it. A player can only be the opponent: nobody else is here. */
+    private static String name(HitResult hit) {
+        if (!(hit instanceof EntityHitResult e)) return "block";
+        if (e.getEntity() instanceof Player) return "opponent";
+        return e.getEntity() instanceof EndCrystal ? "crystal" : e.getEntity().getType().toShortString();
     }
 
     /** A blast is about to hit {@code victim} for {@code raw} damage; {@code hit} deals it. Tells both clients. */

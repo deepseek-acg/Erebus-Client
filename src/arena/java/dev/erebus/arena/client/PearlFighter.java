@@ -107,8 +107,8 @@ final class PearlFighter implements Fighter {
     private void debug(LocalPlayer me, String what, PearlMoves.Move move) {
         if (!FighterRunner.DEBUG) return;
         ArenaClient.LOG.info(String.format(Locale.ROOT, "arena: pearl for %s %s: from %s at %.1f/%.1f to %s in %d "
-                        + "ticks at %.1f/%.1f, slot %d, %s", move.why(), what, me.position(), me.getYRot(), me.getXRot(),
-                move.toss().lands(), move.toss().ticks(), move.toss().yaw(), move.toss().pitch(),
+                        + "ticks at %.1f/%.1f, slot %d, %s", move.why(), what, me.position(), me.getYRot(),
+                me.getXRot(), move.toss().lands(), move.toss().ticks(), move.toss().yaw(), move.toss().pitch(),
                 InputSim.selectedSlot(), scene));
     }
 

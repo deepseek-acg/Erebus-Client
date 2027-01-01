@@ -127,9 +127,11 @@ When a `pearl` fighter threw any, the report ends with what they were worth, for
 ```
 Pearls of A, pearl:
 close: 1.5 a match, cost 3.4, then dealt 3.0 and took 1.2, 1 never landed
+  within 1 block of the plan: 2 of 5, the others up to 1.8 off and stopped by: block 3
 down: 2.0 a match, cost 2.1, then dealt 2.5 and took 4.0
+  within 1 block of the plan: 7 of 8, the others up to 2.5 off and stopped by: opponent 1
 shield: 8.2 a match, cost 2.9, then dealt 4.1 and took 2.2
-Landed within 1 block of the plan: 44 of 46, the furthest off by 1.9
+  within 1 block of the plan: 33 of 33
 ```
 
 - **A match:** all pearls that left, over all matches played, also those without one.
@@ -138,10 +140,14 @@ Landed within 1 block of the plan: 44 of 46, the furthest off by 1.9
   after the landing or until the match ended. It is health really lost, as in the results: what a totem gives back
   doesn't count.
 - **Never landed:** still in the air when the match ended, or swallowed by the world. The other numbers leave them out.
+- **Within 1 block of the plan:** the others didn't do what they were thrown for, and are in the means all the same.
+- **Never announced** (only if there were any): the server saw a pearl its thrower's client didn't tell it of. No other
+  number has it.
 
 The server sees every pearl leave and land. The client only tells it what the pearl was for and where it should land.
 Each is a line in `run/arena/SLOT/pearls.jsonl`, which starts empty with every run; `ticks` is how long it flew and
-`missed` how many blocks it came out beside the plan. Pearls of Auto Pearl, which `anchor` uses, are not in it.
+`missed` how many blocks it came out beside the plan. `hit` is what stopped it: `block`,
+`opponent`, `crystal`. Pearls of Auto Pearl, which `anchor` uses, are not in it.
 
 Each `pearl` fighter also writes a line to its client's log at the end of a match, as the `feet` ones do:
 

@@ -8,6 +8,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Pure: which pearl was thrown for what, and what is put down to it. Player 0 throws, 1 is the opponent. */
@@ -32,7 +33,7 @@ class PearlWatchTest {
     private void land() {
         watch.announced(0, "shield", SPOT);
         watch.thrown(0, 9);
-        watch.landed(9, 2, SPOT);
+        watch.landed(9, 2, SPOT, "block");
     }
 
     @Test
@@ -40,8 +41,8 @@ class PearlWatchTest {
         watch.announced(0, "shield", SPOT);
         watch.thrown(0, 9);
         ticks(2);
-        watch.landed(9, 2, SPOT.add(0, 0, 0.5));
-        assertEquals(new Line(5, "a", "pearl", true, new PearlSummary.Row("shield", 2, 0.5, 0, 0, 0)),
+        watch.landed(9, 2, SPOT.add(0, 0, 0.5), "opponent");
+        assertEquals(new Line(5, "a", "pearl", true, new PearlSummary.Row("shield", 2, 0.5, "opponent", 0, 0, 0)),
                 lines().getFirst());
     }
 
@@ -78,6 +79,33 @@ class PearlWatchTest {
         watch.hurt(0, 1, 5);
         assertEquals(3.4f, only().cost());
         assertEquals(5, only().taken());
+    }
+
+    @Test
+    void aLandingsCostIsThatOfThePearlThatJustLanded() {
+        watch.announced(0, "close", SPOT);
+        watch.thrown(0, 9);
+        ticks(20);
+        watch.announced(0, "down", SPOT);
+        watch.thrown(0, 10);
+        watch.landed(10, 1, SPOT, "block");
+        watch.landingCost(0, 1);
+        ticks(5);
+        watch.landed(9, 25, SPOT, "block");
+        watch.landingCost(0, 3.4f);
+        assertEquals(3.4f, lines().getFirst().pearl().cost());
+        assertEquals(1, lines().getLast().pearl().cost());
+    }
+
+    @Test
+    void aPearlFightersPearlWithoutAnAnnouncementIsNotLost() {
+        watch.thrown(0, 9);
+        watch.landed(9, 2, SPOT, "block");
+        assertNull(only().why());
+        assertEquals(0, only().missed());
+        assertNull(watch.lines(5, 0, "a", "pearl-down").getFirst().pearl().why());
+        // these throw with Auto Pearl, which announces nothing
+        assertTrue(watch.lines(5, 0, "a", "anchor").isEmpty());
     }
 
     @Test

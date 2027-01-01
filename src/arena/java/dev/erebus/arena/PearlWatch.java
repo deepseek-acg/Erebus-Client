@@ -11,8 +11,9 @@ import java.util.List;
  * after. Players are 0 and 1, as in {@link Ledger}.
  *
  * <p>What a pearl is for and where it should land only the thrower's client knows, so that announces it as it clicks.
- * An announcement without a pearl was a click that threw nothing. A pearl without one, such as Auto Pearl's, is
- * followed but gets no line: there is no plan to compare it with.
+ * An announcement without a pearl was a click that threw nothing. A pearl without one is Auto Pearl's: it has no plan
+ * to be compared with and gets no line. Should a {@code pearl} fighter ever throw one unannounced, its line has no
+ * reason in it.
  */
 public final class PearlWatch {
     /** Ticks after a landing that are put down to it. */
@@ -31,6 +32,7 @@ public final class PearlWatch {
         private @Nullable Plan plan;
         private @Nullable Vec3 landed;
         private int landedAt, ticks;
+        private String hit = "";
         private float cost, taken, dealt;
 
         private Pearl(int who, int id, int thrownAt) {
@@ -40,20 +42,23 @@ public final class PearlWatch {
         }
 
         private PearlSummary.Row row() {
-            return new PearlSummary.Row(plan.why(), ticks, landed == null ? 0 : landed.distanceTo(plan.spot()), cost,
-                    taken, dealt);
+            double missed = landed == null || plan == null ? 0 : landed.distanceTo(plan.spot());
+            return new PearlSummary.Row(plan == null ? null : plan.why(), ticks, missed, hit, cost, taken, dealt);
         }
     }
 
     private final List<Pearl> pearls = new ArrayList<>();
     /** Each player's newest announcement that no pearl has come for. */
     private final Plan[] waiting = new Plan[2];
+    /** Each player's pearl that landed last. It need not be the one thrown last. */
+    private final Pearl[] last = new Pearl[2];
     private int now;
 
     /** A match starts. */
     public void clear() {
         pearls.clear();
         waiting[0] = waiting[1] = null;
+        last[0] = last[1] = null;
         now = 0;
     }
 
@@ -83,23 +88,21 @@ public final class PearlWatch {
         pearls.add(p);
     }
 
-    /** A pearl has just put its thrower at {@code at}, after so many ticks of flight. */
-    public void landed(int id, int ticks, Vec3 at) {
+    /** A pearl has just hit something and put its thrower at {@code at}, after so many ticks of flight. */
+    public void landed(int id, int ticks, Vec3 at, String hit) {
         for (Pearl p : pearls) {
             if (p.id != id) continue;
             p.landed = at;
             p.landedAt = now;
             p.ticks = ticks;
+            p.hit = hit;
+            last[p.who] = p;
         }
     }
 
     /** The landing that just was took this much off {@code who}. */
     public void landingCost(int who, float lost) {
-        for (Pearl p : pearls.reversed()) {
-            if (p.who != who || p.landed == null) continue;
-            p.cost += lost;
-            return;
-        }
+        if (last[who] != null) last[who].cost += lost;
     }
 
     /** Any other loss of health, as {@link Ledger#hurt} gets it. */
@@ -111,9 +114,10 @@ public final class PearlWatch {
         }
     }
 
-    /** A line for each announced pearl of {@code who} in this match so far, in the order they were thrown. */
+    /** A line for each pearl of {@code who} in this match so far that has a plan or should have one, in order. */
     public List<PearlSummary.Line> lines(int match, int who, String side, String fighter) {
-        return pearls.stream().filter(p -> p.who == who && p.plan != null)
+        boolean announces = fighter.startsWith("pearl");
+        return pearls.stream().filter(p -> p.who == who && (announces || p.plan != null))
                 .map(p -> new PearlSummary.Line(match, side, fighter, p.landed != null, p.row())).toList();
     }
 }

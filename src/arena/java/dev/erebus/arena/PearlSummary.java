@@ -1,6 +1,7 @@
 package dev.erebus.arena;
 
 import com.google.gson.Gson;
+import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -25,14 +26,16 @@ public final class PearlSummary {
     /**
      * One pearl. Health is in half hearts and what was really lost, so a totem's new health counts for nothing.
      *
-     * @param why    what it was thrown for
+     * @param why    what it was thrown for; null when its thrower never announced it
      * @param ticks  ticks it flew
      * @param missed blocks between the planned and the real landing
+     * @param hit    what ended its flight: {@code block}, {@code opponent}, {@code crystal} or another entity
      * @param cost   what the landing itself took off the thrower
      * @param taken  what the thrower lost in the 20 ticks after it, to anything else
      * @param dealt  what the opponent lost to the thrower in those ticks
      */
-    public record Row(String why, int ticks, double missed, float cost, float taken, float dealt) {
+    public record Row(@Nullable String why, int ticks, double missed, String hit, float cost, float taken,
+                      float dealt) {
     }
 
     /**
@@ -51,7 +54,7 @@ public final class PearlSummary {
         /** Reads a line back; throws a {@link RuntimeException} if it isn't a whole one. */
         public static Line fromJson(String line) {
             Line l = GSON.fromJson(line, Line.class);
-            if (l == null || l.side == null || l.fighter == null || l.pearl == null || l.pearl.why == null) {
+            if (l == null || l.side == null || l.fighter == null || l.pearl == null) {
                 throw new IllegalArgumentException("not a pearl: " + line);
             }
             return l;
@@ -88,12 +91,10 @@ public final class PearlSummary {
 
     private static void side(StringBuilder out, String side, List<Line> pearls, int matches) {
         line(out, "Pearls of %s, %s:", side.toUpperCase(Locale.ROOT), pearls.getFirst().fighter());
-        by(pearls, l -> l.pearl().why()).forEach((why, thrown) -> reason(out, why, thrown, matches));
-        List<Row> landed = landed(pearls);
-        if (landed.isEmpty()) return;
-        line(out, "Landed within %.0f block of the plan: %d of %d, the furthest off by %.1f", CLOSE,
-                landed.stream().filter(r -> r.missed() <= CLOSE).count(), landed.size(),
-                landed.stream().mapToDouble(Row::missed).max().orElse(0));
+        List<Line> announced = pearls.stream().filter(l -> l.pearl().why() != null).toList();
+        by(announced, l -> l.pearl().why()).forEach((why, thrown) -> reason(out, why, thrown, matches));
+        int silent = pearls.size() - announced.size();
+        if (silent > 0) line(out, "never announced, so for no known reason: %d", silent);
     }
 
     private static void reason(StringBuilder out, String why, List<Line> thrown, int matches) {
@@ -105,6 +106,22 @@ public final class PearlSummary {
         }
         int lost = thrown.size() - landed.size();
         if (lost > 0) out.append(", ").append(lost).append(" never landed");
+        out.append('\n');
+        if (!landed.isEmpty()) onPlan(out, landed);
+    }
+
+    /** How many came out where they should, and what stopped those that didn't: the means above can't tell. */
+    private static void onPlan(StringBuilder out, List<Row> landed) {
+        List<Row> off = landed.stream().filter(r -> r.missed() > CLOSE).toList();
+        out.append(String.format(Locale.ROOT, "  within %.0f block of the plan: %d of %d", CLOSE,
+                landed.size() - off.size(), landed.size()));
+        if (!off.isEmpty()) {
+            out.append(String.format(Locale.ROOT, ", the others up to %.1f off and stopped by: %s",
+                    off.stream().mapToDouble(Row::missed).max().orElse(0),
+                    off.stream().collect(Collectors.groupingBy(Row::hit, TreeMap::new, Collectors.counting()))
+                            .entrySet().stream().map(e -> e.getKey() + " " + e.getValue())
+                            .collect(Collectors.joining(", "))));
+        }
         out.append('\n');
     }
 
