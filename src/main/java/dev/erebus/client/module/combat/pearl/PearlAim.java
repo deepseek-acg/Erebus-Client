@@ -5,8 +5,13 @@ import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * The view that brings a pearl's thrower out at a wanted spot: {@link PearlPhysics} flown over and over for the aimed
- * throw (no spread), with no game state.
+ * The view that brings a pearl's thrower out at a wanted spot: {@link PearlPhysics} flown over and over, with no
+ * game state.
+ *
+ * <p>You come out where the last tick of the flight began, so a throw that only just clears the floor for one tick more
+ * comes out a whole tick's drop higher once the game's spread has pushed it a little. Every throw that could win is
+ * therefore flown with typical deviations too ({@link #SPREAD}). One that comes out right with all of them is sure, and
+ * goes before any that isn't.
  */
 public final class PearlAim {
     /**
@@ -17,6 +22,14 @@ public final class PearlAim {
     /** How far over the spot's height a throw may come out. */
     private static final double ABOVE = 0.3;
     private static final int DOWN_TICKS = 4;
+    /**
+     * Deviations tried, along the axes of the world as the game spreads a throw, in units of
+     * {@link PearlPhysics#SPREAD}. They are fixed, so that the same question gets the same answer. The game's stay
+     * within 0.7 on an axis nine times in ten. The two directions {@link PearlPhysics#launch} spreads in lie across the
+     * throw, so they wouldn't show that one straight down gets faster or slower.
+     */
+    private static final double[][] SPREAD =
+            {{0, -0.7, 0}, {0, 0.7, 0}, {-0.7, 0, 0}, {0.7, 0, 0}, {0, 0, -0.7}, {0, 0, 0.7}};
 
     /** Pitches tried: from straight down to a lob, in whole degrees first. */
     private static final int STEEPEST = 90;
@@ -44,16 +57,16 @@ public final class PearlAim {
     }
 
     /**
-     * The quickest throw that comes out within {@link #MISS} flat blocks of the spot and not much above it, and of
-     * those the nearest; null for none.
+     * The throw that comes out within {@link #MISS} flat blocks of the spot and not much above it: the surest, of those
+     * the quickest, and then the nearest. Null for none.
      */
     public static @Nullable Throw to(Thrower from, Vec3 spot, PearlPhysics.World world, int maxTicks) {
         return new Search(from, spot, MISS, null, world, maxTicks).run();
     }
 
     /**
-     * The way out of the air: the throw that lands soonest on the floor at height {@code floor}, and of those the one
-     * that comes out nearest to under the thrower; null when none gets there in a few ticks.
+     * The way out of the air: the surest throw to the floor at height {@code floor}, of those the one that lands
+     * soonest, and then the one that comes out nearest to under the thrower; null when none gets there in a few ticks.
      *
      * @param yaw where the thrower looks now; it is kept, as turning would cost the ticks this throw is meant to save
      */
@@ -70,9 +83,12 @@ public final class PearlAim {
         /** The one yaw to throw with; null to aim at the spot. */
         private final @Nullable Float heldYaw;
         private final PearlPhysics.World world;
-        /** Shrinks to the best throw's flight time: a slower one can't win, so none is flown further. */
+        private final int longest;
+        /** Shrinks to the flight time of the best throw once that is sure: a slower one can't win any more. */
         private int maxTicks;
         private @Nullable Throw best;
+        /** How many of the deviations the best throw holds for. */
+        private int bestHolds;
         private double bestMiss = Double.POSITIVE_INFINITY;
         /** The pitch to look around in the fine pass: the best throw's, or else that of the closest try. */
         private float nearPitch = STEEPEST;
@@ -84,6 +100,7 @@ public final class PearlAim {
             this.reach = reach;
             this.heldYaw = heldYaw;
             this.world = world;
+            this.longest = maxTicks;
             this.maxTicks = maxTicks;
         }
 
@@ -110,30 +127,58 @@ public final class PearlAim {
                 float yaw = heldYaw != null ? heldYaw
                         : (float) (Mth.atan2(eye.x - aimX, aimZ - eye.z) * Mth.RAD_TO_DEG);
                 double[] v = PearlPhysics.launch(yaw, pitch, 0, 0, known.x, known.y, known.z, from.onGround());
-                double y = eye.y - PearlPhysics.EYE_DROP;
-                PearlPhysics.Flight f = PearlPhysics.fly(eye.x, y, eye.z, v, maxTicks, world, false);
+                PearlPhysics.Flight f = fly(v, maxTicks);
                 if (!f.landed()) return;
-                consider(yaw, pitch, f);
+                consider(yaw, pitch, v, f);
                 aimX += spot.x - f.landX();
                 aimZ += spot.z - f.landZ();
             }
         }
 
-        private void consider(float yaw, float pitch, PearlPhysics.Flight f) {
+        private PearlPhysics.Flight fly(double[] v, int ticks) {
+            Vec3 eye = from.eye();
+            return PearlPhysics.fly(eye.x, eye.y - PearlPhysics.EYE_DROP, eye.z, v, ticks, world, false);
+        }
+
+        private double miss(PearlPhysics.Flight f) {
             double dx = f.landX() - spot.x, dz = f.landZ() - spot.z;
-            double miss = Math.sqrt(dx * dx + dz * dz);
-            double over = f.landY() - spot.y - ABOVE;
+            return Math.sqrt(dx * dx + dz * dz);
+        }
+
+        private double over(PearlPhysics.Flight f) {
+            return f.landY() - spot.y - ABOVE;
+        }
+
+        private void consider(float yaw, float pitch, double[] v, PearlPhysics.Flight f) {
+            double miss = miss(f), over = over(f);
             if (over <= 0 && miss <= reach) {
-                if (best == null || f.ticks() < best.ticks() || f.ticks() == best.ticks() && miss < bestMiss) {
-                    best = new Throw(yaw, pitch, new Vec3(f.landX(), f.landY(), f.landZ()), f.ticks());
-                    bestMiss = miss;
-                    maxTicks = f.ticks();
-                    nearPitch = pitch;
-                }
+                boolean better = best == null || f.ticks() < best.ticks()
+                        || f.ticks() == best.ticks() && miss < bestMiss;
+                int least = best == null ? 0 : better ? bestHolds : bestHolds + 1;
+                int holds = holds(v, least);
+                if (holds < least) return;
+                best = new Throw(yaw, pitch, new Vec3(f.landX(), f.landY(), f.landZ()), f.ticks());
+                bestMiss = miss;
+                bestHolds = holds;
+                if (holds == SPREAD.length) maxTicks = f.ticks();
+                nearPitch = pitch;
             } else if (best == null && miss + Math.max(0, over) < nearMiss) {
                 nearMiss = miss + Math.max(0, over);
                 nearPitch = pitch;
             }
+        }
+
+        /** For how many deviations this launch still comes out right; the count ends once it is under {@code least}. */
+        private int holds(double[] v, int least) {
+            int holds = SPREAD.length;
+            double scale = PearlPhysics.SPREAD * PearlPhysics.SPEED;
+            for (int i = 0; i < SPREAD.length && holds >= least; i++) {
+                double[] off = SPREAD[i];
+                PearlPhysics.Flight f = fly(new double[]{v[0] + off[0] * scale, v[1] + off[1] * scale,
+                        v[2] + off[2] * scale}, longest);
+                if (!f.landed() || over(f) > 0 || miss(f) > reach) holds--;
+            }
+            return holds;
         }
     }
 }
