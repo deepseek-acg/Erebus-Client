@@ -2392,6 +2392,8 @@ input; on the 1.8 side the module is not listed, since 1.8 has no shulker boxes 
 - **Camera and inventory.** Both submodules share **Look down** (89°), **Turn speed** (150–800 °/s, varied
   each go and eased in and out), **Open pause**, **Cursor time** and **Close pause**. Delays are Gaussian
   draws inside their ranges with the client's timing jitter.
+- **With Auto Mace.** While CPvP Tweaks is on, [Auto Mace](#auto-mace) leaves your chestplate on after an elytra dive
+  that landed, unless the mace has Wind Burst.
 - **Sharing the hands.** CPvP Tweaks waits for other modules using the controls, and its own inventory work
   keeps your keys and cursor off the slots it is using. A number key you press meanwhile is picked once the
   inventory closes. If the hands go to another module during a Turtle Master revert, it waits and finishes
@@ -2629,6 +2631,15 @@ rotation.
   target for a second smash, and gives up after three presses, two seconds, or landing. It needs a chestplate or an empty hotbar slot to
   put the wings in (with **Re-equip** on, any other slot will do, and it is handed back); without one it waits rather
   than taking them off. It stands down while Elytra Fly has the hands.
+- **Chestplate after the smash.** With [CPvP Tweaks](#cpvp-tweaks) on, a dive that lands leaves the chestplate on, so
+  you're ready to crystal them. After a miss, or with a Wind Burst mace, **Re-equip** still puts the elytra back.
+- **Crystals after the smash.** When Crystal Aura is on and has crystals, and the mace has no Wind Burst, it sprints into
+  the hit instead of letting go of the sprint. A crystal can't hurt them for 10 ticks after a smash, and a plain hit has
+  them back on the ground by then; the sprint's extra knockback keeps them in the air just long enough. You still get the
+  crit when it's the crit that pops them. In a test at 95 ms ping, dropping 14 blocks onto a player in full netherite who
+  stood still, a crystal followed 19 of 24 smashes, nearly always hard enough to pop a second totem (none followed
+  before).
+  A second crystal rarely lands, as they're on the ground again by then: hit them with your sword to go on.
 - **Without a chestplate in your hotbar** the wings can only come off with an inventory click (the hotbar slot swapped
   onto the chest slot). Grim flags that as MultiActionsC while you sprint, sneak or hold a movement key, as you nearly
   always do in a dive, and cancels it: the wings stay on, you glide past and the hit misses. Keep a chestplate in the

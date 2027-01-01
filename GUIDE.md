@@ -154,6 +154,9 @@ Silent Aura already aims and clicks, so use it instead of Trigger Bot and Aim As
 | Auto Pearl | Pearls onto your opponent and smashes them on the way down | **Swap on the hit**, **Swap back**. Give it a key |
 | Attribute Swap | Uses another hotbar item for one hit, such as a Lunge spear | Set **Only while holding** to a key |
 
+To smash and then crystal, turn on Auto Mace, Crystal Aura and CPvP Tweaks, and use a mace without Wind Burst. Auto Mace
+throws them up with the hit, keeps your chestplate on, and Crystal Aura takes over.
+
 ### Healing and traps
 
 | Module | What it does | Turn on |

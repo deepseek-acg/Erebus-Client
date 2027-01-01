@@ -59,6 +59,11 @@ final class ChestSwap {
         return anyFiller ? any : -1;
     }
 
+    /** Whether this is a real chestplate, not a filler that only took the elytra's place. */
+    static boolean chestplate(ItemStack stack) {
+        return CHESTPLATES.contains(stack.getItem());
+    }
+
     /**
      * Whether a right-click from the hotbar puts this on your chest: a chestplate, or the elytra. A chestplate with
      * Curse of Binding worn would refuse, but then no swap of any kind gets it off.

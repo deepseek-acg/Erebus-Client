@@ -2,6 +2,7 @@ package dev.erebus.client.module.combat;
 
 import com.mojang.blaze3d.platform.InputConstants;
 
+import dev.erebus.client.Erebus;
 import dev.erebus.client.debug.Debuggable;
 import dev.erebus.client.debug.Trace;
 import dev.erebus.client.input.Crosshair;
@@ -13,12 +14,14 @@ import dev.erebus.client.mixin.FireworkRocketAccess;
 import dev.erebus.client.mixin.KeyMappingAccess;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
+import dev.erebus.client.module.combat.cpvptweaks.CPvPTweaks;
 import dev.erebus.client.module.combat.crystal.WeaponMath;
 import dev.erebus.client.module.movement.BlockClutch;
 import dev.erebus.client.module.render.Freecam;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.NumberSetting;
 import dev.erebus.client.setting.RangeSetting;
+import dev.erebus.client.util.ExplosionDamage;
 import dev.erebus.client.util.Life;
 import net.minecraft.core.Holder;
 import net.minecraft.core.component.DataComponents;
@@ -109,7 +112,10 @@ import java.util.concurrent.ThreadLocalRandom;
  *
  * <p>A critical hit needs a charged item and no sprint on the server's side. With Drop sprint on, the forward key is
  * let go for the one tick before a hit lines up, so the game's own sprint check ends the sprint and tells the server
- * before the attack goes out; the key comes back on the tick of the hit.
+ * before the attack goes out; the key comes back on the tick of the hit. When Crystal Aura is ready to follow and the
+ * mace has no Wind Burst, it does the opposite and sprints into the hit: the extra knockback keeps them in the air
+ * until their hurt time is over, which is when the first crystal can hurt them. The crit is kept when only it takes all
+ * their health ({@link SmashPlan}).
  *
  * <p>The game's own miss cooldown only stops the click. The target pick and the turn keep running through it, so the
  * next click goes out as soon as the game takes one, instead of the module looking idle for the ten ticks after a miss.
@@ -128,7 +134,8 @@ import java.util.concurrent.ThreadLocalRandom;
  * burning under you is part of the projection: it keeps pushing along your look until the server ends the glide, and
  * when waiting one more tick would carry the dive past them, the wings come off now. {@code Re-equip} puts the elytra
  * back after the hit, and {@code Re-glide} presses jump so you are gliding again, unless the fall is about to carry you
- * back onto them for another smash.
+ * back onto them for another smash. With CPvP Tweaks on, a smash that landed without Wind Burst leaves the chestplate
+ * on: the crystals come next. A miss still gets the elytra back.
  */
 public final class AutoMace extends Module implements Debuggable {
     /** What the smash is doing at a time: RELEASE waits for the game to agree the glide has ended. */
@@ -222,6 +229,8 @@ public final class AutoMace extends Module implements Debuggable {
     private int smashWait;
     /** The hotbar slot the elytra was swapped into, while it is off; -1 when it is on. */
     private int elytraSlot = -1;
+    /** A smash has landed since the wings came off. */
+    private boolean smashLanded;
     /**
      * After the chestplate went on by a right-click the hand holds the elytra: the slot to pick on the next tick
      * instead (the mace, or with Swap on the hit the one held before), or -1.
@@ -239,6 +248,8 @@ public final class AutoMace extends Module implements Debuggable {
     private boolean forwardDropped;
     /** Whether forward was the player's own key when it was let go, rather than held by a macro or another module. */
     private boolean forwardPhysical;
+    /** Forward and sprint are held for a smash that should throw them up. */
+    private boolean sprintPressed;
     /** Sprint drops this fall: a hit that doesn't line up after two of them is left to the player's sprint. */
     private int sprintDrops;
     /** Ticks the current drop has kept forward let go of. */
@@ -247,6 +258,10 @@ public final class AutoMace extends Module implements Debuggable {
     private boolean holdingDrop;
     /** The most ticks one drop keeps forward let go of while the hit is still a tick away. */
     private static final int DROP_TICKS = 4;
+    /** Ticks before a hit that its sprint starts: one is enough, the rest is for a fall that isn't as foreseen. */
+    private static final int SPRINT_TICKS = 5;
+    private static final EquipmentSlot[] ARMOR = {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS,
+            EquipmentSlot.FEET};
     /** The game's pick for this tick, worked out once and reused while the view has not moved. */
     private HitResult pick;
     /** The pick with Spear Swap's spear, kept like {@link #pick} for the tick, the view and the spear slot. */
@@ -352,7 +367,8 @@ public final class AutoMace extends Module implements Debuggable {
         minCharge = add(new NumberSetting("Min charge", "How charged your attack has to be. 0 hits right away, and "
                 + "above 90% also crits if you're not sprinting.", 0, 0, 100, 5).unit("%"));
         dropSprint = add(new BoolSetting("Drop sprint",
-                "Let go of forward right before the hit, so the smash crits.", true));
+                "Let go of forward right before the hit, so the smash crits. When Crystal Aura can follow up, it "
+                        + "sprints into the hit instead, for more knockback.", true));
 
         group("Aim");
         aim = add(new BoolSetting("Aim", "Turn to your target when a smash is about to land. Turning this off only "
@@ -396,7 +412,8 @@ public final class AutoMace extends Module implements Debuggable {
                 "aim range.", 40, 8, 128, 2).unit(" blocks").visibleWhen(elytra::get));
         releaseEarly = add(new NumberSetting("Release early", "Ticks to remove the elytra earlier than ping suggests, for " +
                 "servers with higher real lag.", 1, 0, 8, 1).unit(" ticks").visibleWhen(() -> elytra.get() && autoUnequip.get()));
-        reEquip = add(new BoolSetting("Re-equip", "Put the elytra back on after the hit to catch a Wind Burst bounce.", true)
+        reEquip = add(new BoolSetting("Re-equip", "Put the elytra back on after the hit to catch a Wind Burst bounce. "
+                + "With CPvP Tweaks on, a hit without Wind Burst leaves the chestplate on.", true)
                 .visibleWhen(elytra::get));
         reGlide = add(new BoolSetting("Re-glide", "Press jump after re-equipping so you glide again. Lets go of a held " +
                 "jump first.", true).visibleWhen(() -> elytra.get() && reEquip.get()));
@@ -511,6 +528,8 @@ public final class AutoMace extends Module implements Debuggable {
     @Override
     protected void onDisable() {
         if (forwardDropped) giveForwardBack();
+        if (sprintPressed) giveSprintBack();
+        sprintPressed = false;
         if (jumpStage != 0) giveJumpBack();
         if (jumpOwed) {
             jumpOwed = false;
@@ -584,12 +603,15 @@ public final class AutoMace extends Module implements Debuggable {
         // the game reads the movement keys, unless the hit is still a tick away and the drop is held for one more
         boolean dropped = forwardDropped;
         forwardDropped = false;
+        boolean ran = sprintPressed;
+        sprintPressed = false;
         try {
             tickBody(dropped);
             reGlide(); // after the smash's own decisions, so it knows whether another smash is coming
             traceChanges();
         } finally {
             if (dropped && !forwardDropped) giveForwardBack();
+            if (ran && !sprintPressed) giveSprintBack();
         }
     }
 
@@ -615,7 +637,9 @@ public final class AutoMace extends Module implements Debuggable {
             if (mc.player.getDeltaMovement().y > 0) serverFall = 0; // a rise spends the fall; the server resets it too
             smashedThisFall = false;
             gaveUp = null; // a new fall: a flick away in the last one doesn't carry over
-            swungAt = null; // and its own swings, so a miss last time can't be counted against this one
+            // and its own swings, so a miss last time can't be counted against this one. With the wings still off, the
+            // answer decides whether they go back on, and you often land before it is here
+            if (elytraSlot < 0) swungAt = null;
             swingTries = 0;
             sprintDrops = 0;
             committed = false; // a new fall earns its own turn
@@ -688,7 +712,7 @@ public final class AutoMace extends Module implements Debuggable {
         boolean ready = smashReady();
         if (!(ready && on && canReach(t))) {
             // not this tick: if it lines up on the next one, end the sprint now so that hit is a crit
-            if (dropSprint.get()) dropSprintBefore(t, holdingDrop);
+            readySprint(t);
             if (ready && on) why = "out of reach"; // the aim can be on them before they are close enough to hit
             return;
         }
@@ -713,7 +737,7 @@ public final class AutoMace extends Module implements Debuggable {
         if (spearFor(t, mace) >= 0 && plainLater(t)) {
             // only the spear's pick has them now, but the fall brings them into the plain reach in a tick or two: the
             // smash waits for it, with more fall behind it and nothing riding on the spear's extra reach
-            if (dropSprint.get()) dropSprintBefore(t, holdingDrop);
+            readySprint(t);
             why = "closing in";
             return;
         }
@@ -923,6 +947,7 @@ public final class AutoMace extends Module implements Debuggable {
             swungAt = null;
         } else if (answered || swingTicks > grace) {
             if (answered) {
+                smashLanded = true;
                 serverFall = 0; // the smash reset the server's fall: a continued drop starts a new one
                 statLanded++;
                 double lost = Math.max(0, swungHealth - swungAt.getHealth());
@@ -936,8 +961,17 @@ public final class AutoMace extends Module implements Debuggable {
         }
     }
 
+    /** Whether crystals follow the smash that just went out: no Wind Burst, and Crystal Aura is ready for them. */
+    private boolean handsToCrystals() {
+        if (maceSlot < 0 || !CrystalAura.followsHits()) return false;
+        return enchantmentLevel(Enchantments.WIND_BURST, mc.player.getInventory().getItem(maceSlot)) <= 0;
+    }
+
     /** The ticks this run waits before the old slot goes back: a new draw every hit, so it isn't the same tick each time. */
     private int swapBackTicks() {
+        // the crystals after a smash race the time the opponent is in the air: their block has to be down before the
+        // throw carries the opponent in front of it, so the hands are free on the very next tick
+        if (handsToCrystals()) return 1;
         return Jitter.ticks(MaceTiming.swapBack(backDelay.lowInt(), backDelay.highInt(), ThreadLocalRandom.current().nextDouble()));
     }
 
@@ -1188,6 +1222,7 @@ public final class AutoMace extends Module implements Debuggable {
         }
         maceSlot = mace;
         elytraSlot = slot;
+        smashLanded = false;
         releaseWait = 20;
         smashWait = 15;
         why = "dropping in";
@@ -1257,7 +1292,10 @@ public final class AutoMace extends Module implements Debuggable {
                 finish();
                 return;
             }
-            if (target != null) steerDive(target);
+            if (target != null) {
+                steerDive(target);
+                readySprint(target);
+            }
             return; // released a little early: the fall still has to build
         }
         if (target == null || !allowed(target)) {
@@ -1265,7 +1303,9 @@ public final class AutoMace extends Module implements Debuggable {
             finish();
             return;
         }
-        if (!steerDive(target)) return;
+        boolean on = steerDive(target);
+        readySprint(target);
+        if (!on) return;
         if (!canReach(target)) {
             why = String.format(Locale.ROOT, "closing %.1f", reachTo(target));
             return; // the fall is still carrying us in: the release was timed a few ticks early on purpose
@@ -1316,6 +1356,14 @@ public final class AutoMace extends Module implements Debuggable {
         return steer(t, prediction.get(), hit.eye(), hit.box(), true);
     }
 
+    /** Whether a smash that lands leaves the chestplate on: CPvP Tweaks is on, and no Wind Burst throws you up. */
+    private boolean keepsChestplate(ItemStack chest) {
+        CPvPTweaks tweaks = Erebus.modules().get(CPvPTweaks.class);
+        int slot = maceSlot >= 0 ? maceSlot : findMace();
+        int burst = slot < 0 ? 0 : enchantmentLevel(Enchantments.WIND_BURST, mc.player.getInventory().getItem(slot));
+        return SmashPlan.keepsChestplate(tweaks != null && tweaks.isEnabled(), ChestSwap.chestplate(chest), burst);
+    }
+
     /** Puts the elytra back on when this module took it off and the player is airborne without it. */
     private void reEquip() {
         reEquip(false);
@@ -1331,8 +1379,15 @@ public final class AutoMace extends Module implements Debuggable {
             elytraSlot = -1; // the setting was turned off mid-run: leave their chest alone
             return;
         }
-        if (InputLock.heldByOther(this)) return;
         ItemStack chest = mc.player.getItemBySlot(EquipmentSlot.CHEST);
+        if (!leaving && keepsChestplate(chest)) {
+            if (swungAt != null) return; // the smash isn't answered yet: a miss still wants the wings
+            if (smashLanded) {
+                elytraSlot = -1; // the crystals come next, and the chestplate is armor for them
+                return;
+            }
+        }
+        if (InputLock.heldByOther(this)) return;
         if (chest.is(Items.ELYTRA)) {
             elytraSlot = -1; // already on
             return;
@@ -2044,6 +2099,57 @@ public final class AutoMace extends Module implements Debuggable {
      */
     private boolean canReach(LivingEntity t) {
         return reachTo(t) <= reach();
+    }
+
+    /** Before a hit: a sprint for the lift when crystals follow ({@link SmashPlan}), otherwise none, for a crit. */
+    private void readySprint(LivingEntity t) {
+        // where the fall meets them: it still grows until then, and with it what the smash does
+        boolean here = smashReady() && canReach(t);
+        DiveMath.Hit meets = here || mc.player.isFallFlying() ? null : contact(t, SPRINT_TICKS);
+        double fall = meets != null ? meets.fall() : here ? Math.max(0, serverFall) : 0;
+        if (fall > 0 && smashForLift(t, fall)) sprintBefore();
+        else if (dropSprint.get() && !mc.player.isFallFlying() && stage == Stage.IDLE) dropSprintBefore(t, holdingDrop);
+    }
+
+    /** Whether this smash should throw them up for the crystals after it instead of critting. */
+    private boolean smashForLift(LivingEntity t, double fall) {
+        if (!CrystalAura.followsHits()) return false;
+        int found = maceSlot >= 0 ? maceSlot : findMace();
+        int slot = isMace(mc.player.getMainHandItem()) ? InputSim.selectedSlot() : found;
+        ItemStack mace = slot >= 0 ? mc.player.getInventory().getItem(slot) : ItemStack.EMPTY;
+        if (!isMace(mace) || enchantmentLevel(Enchantments.WIND_BURST, mace) > 0) return false;
+        int protection = 0;
+        for (EquipmentSlot s : ARMOR) protection += enchantmentLevel(Enchantments.PROTECTION, t.getItemBySlot(s));
+        ExplosionDamage.Reduction r = ExplosionDamage.reduction(t);
+        // a server that hides enchantments: the blast's own guess, as far as plain Protection could explain it
+        if (protection == 0) protection = Math.min(16, r.protection());
+        int density = density(mace);
+        return SmashPlan.keepsSprint(true, MaceMath.hit(fall, density, false), MaceMath.hit(fall, density, true),
+                r.armor(), r.toughness(), protection, enchantmentLevel(Enchantments.BREACH, mace),
+                t.getHealth() + t.getAbsorptionAmount());
+    }
+
+    /**
+     * Sprints for the last ticks before the hit, so it throws them up. The sprint has to be on a tick ahead of the
+     * attack for the server to know, and it ends without forward, so both keys are held until the hit is out. A glide
+     * can't sprint and you fall out of it standing, which is why holding the sprint key yourself isn't always enough.
+     */
+    private void sprintBefore() {
+        Player p = mc.player;
+        if (smashedThisFall || p.isFallFlying()) return;
+        if (BlockClutch.holdsMovementKeys() || InputLock.heldByOther(this)) return;
+        if (mc.gui.screen() != null || mc.options.keyDown.isDown()) return; // walking back is the player's choice
+        if (p.getDeltaMovement().y >= 0) return;
+        mc.options.keyUp.setDown(true);
+        mc.options.keySprint.setDown(true);
+        sprintPressed = true;
+    }
+
+    /** Gives forward and sprint back after {@link #sprintBefore}. */
+    private void giveSprintBack() {
+        if (mc.gui.screen() != null || BlockClutch.holdsMovementKeys()) return;
+        InputSim.handBack(mc.options.keyUp);
+        InputSim.handBack(mc.options.keySprint);
     }
 
     /**

@@ -77,6 +77,7 @@ public final class TargetTrack {
     private double inputX, inputZ;
     private Vec3 priorVelocity;
     private int hitVictimRtt;
+    private int liftGrace;
     /** Our round trip (ticks) at the hit, for when its lift can first be expected back. */
     private int hitOurRtt;
     private boolean liftObserved;
@@ -185,8 +186,10 @@ public final class TargetTrack {
      * when the hit lifts ({@link KnockbackPrior#applies}: a fresh unblocked hit; for a mob also one inside the window that
      * beats lastHurt), the lift prior. A hit a raised shield takes whole still starts a window, with lastHurt 0
      * (f is 0 after the block, MC LivingEntity.java:1182-1184, 1207-1209).
+     *
+     * @param smash a mace smash ({@link Smash#liftGrace})
      */
-    public Landed ourHit(int tick, KnockbackPrior.Hit hit, float swordF, Latency lat) {
+    public Landed ourHit(int tick, KnockbackPrior.Hit hit, float swordF, boolean smash, Latency lat) {
         Protection p = protection != null ? protection : Protection.of(e, resistanceGuess, false);
         boolean fresh = window.freshAt(tick);
         boolean beats = !Float.isNaN(window.lastHurt()) && swordF > window.lastHurt();
@@ -199,6 +202,7 @@ public final class TargetTrack {
         boolean newLift = hitTick == NEVER || landed || onGround;
         hitTick = tick;
         hitVictimRtt = victimRtt;
+        liftGrace = Smash.liftGrace(smash);
         hitOurRtt = Math.max(0, (int) Math.round(lat.rtt()));
         knockFrom(onGround);
         if (kb.any()) {
@@ -300,14 +304,14 @@ public final class TargetTrack {
      * Whether waiting for the target's own body to leave a cell or a crystal's column can pay at all: a lift is carrying
      * it off. {@link #liftLive} stays true for the whole hit window even when the hit never lifted them (netherite's
      * knockback resistance, a shielded hit), so once the knock has had time to reach the server and the lift's first
-     * position update to reach us (our ping, theirs, and the server's update interval: two ticks' grace) a target still
+     * position update to reach us (our ping, theirs, and the server's update interval: the hit's grace) a target still
      * on the ground and never seen rising is standing there, not clearing.
      */
     public boolean clearing(int now) {
         if (!liftLive(now)) return false;
         if (liftObserved || !onGround) return true;
         if (hitTick == NEVER || priorVelocity == null) return false;
-        return now - hitTick <= hitVictimRtt + hitOurRtt + 2;
+        return now - hitTick <= hitVictimRtt + hitOurRtt + liftGrace;
     }
 
     /** Client tick of our last hit on this target, {@link #NEVER} if none. */

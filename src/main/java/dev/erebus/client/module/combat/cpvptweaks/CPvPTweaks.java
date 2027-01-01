@@ -27,6 +27,8 @@ import java.util.concurrent.ThreadLocalRandom;
  * with a use click. Afterwards the original item goes back into the slot, your selection and view return, and the
  * potion stack that was not used goes back where it came from. A potion already in the hotbar is used in place.
  *
+ * <p>While it is on, Auto Mace leaves your chestplate on after an elytra dive that landed without Wind Burst.
+ *
  * <p>Which hotbar slot counts as least used comes from your own slot picks by hand ({@link
  * dev.erebus.client.input.PlayerActs}); module slot picks never count. Ties go to the last hotbar slot.
  */
@@ -44,7 +46,8 @@ public final class CPvPTweaks extends Module {
 
     public CPvPTweaks() {
         super("CPvP Tweaks", "Extra helpers for crystal PvP. Auto Regear drops a regear shulker when you're low on "
-                + "supplies, and Turtle Master throws a Turtle Master potion when you're low on totems.",
+                + "supplies, and Turtle Master throws a Turtle Master potion when you're low on totems. Auto Mace also "
+                + "keeps your chestplate on after a dive.",
                 Category.COMBAT);
         group("Auto Regear");
         autoRegear = new AutoRegear(this);

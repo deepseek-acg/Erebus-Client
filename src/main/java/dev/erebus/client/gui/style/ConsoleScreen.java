@@ -520,7 +520,8 @@ final class ConsoleScreen extends StyleScreen {
             case InputConstants.KEY_TAB -> {
                 List<Section> all = new ArrayList<>(sections());
                 all.add(more());
-                int now = all.indexOf(all.stream().filter(s -> s.id().equals(picked(all).id())).findFirst().orElseThrow());
+                String id = picked(all).id();
+                int now = all.indexOf(all.stream().filter(s -> s.id().equals(id)).findFirst().orElseThrow());
                 pick(all.get(step(now, shift ? -1 : 1, all.size())).id());
             }
             default -> {

@@ -37,6 +37,7 @@ import dev.erebus.client.module.combat.crystal.Rules;
 import dev.erebus.client.module.combat.crystal.Scoring;
 import dev.erebus.client.module.combat.crystal.SearchContext;
 import dev.erebus.client.module.combat.crystal.SearchResult;
+import dev.erebus.client.module.combat.crystal.Smash;
 import dev.erebus.client.module.combat.crystal.Spot;
 import dev.erebus.client.module.combat.crystal.SpotSearch;
 import dev.erebus.client.module.combat.crystal.StandDownRules;
@@ -64,6 +65,7 @@ import net.minecraft.gizmos.Gizmos;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.LivingEntity;
@@ -72,6 +74,7 @@ import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.MaceItem;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -313,6 +316,10 @@ public final class CrystalAura extends Module implements Debuggable {
     // ---- the last weapon hit ----
     private LivingEntity hitTarget;
     private int hitTick = -10_000;
+    private boolean hitSmash; // that hit was a mace smash
+    private boolean pendingSmash;
+    private double serverFall; // the fall the server has for you, which decides whether a mace hit is a smash
+    private final ServerFall fallTrack = new ServerFall();
     private boolean hitBreakSent;
     private boolean freeBlockUsed;
     // captured at the attack's HEAD, committed at its TAIL once the packet has really gone out
@@ -685,6 +692,13 @@ public final class CrystalAura extends Module implements Debuggable {
         return null;
     }
 
+    /** Whether crystals would follow a hit of yours on someone right now: Auto Mace smashes for the lift then. */
+    static boolean followsHits() {
+        CrystalAura ca = instance;
+        if (ca == null || !ca.isEnabled() || mc.player == null || ca.manualOverride.get()) return false;
+        return ca.haveCrystals() && (!ca.act("Hold key") || ca.holdKeyDown());
+    }
+
     /** Whether a chained hit crystal is running (or waiting for its hit). */
     public static boolean chaining() {
         CrystalAura ca = instance;
@@ -764,6 +778,7 @@ public final class CrystalAura extends Module implements Debuggable {
         crosshairHit = null;
         hitTarget = null;
         hitTick = -10_000;
+        hitSmash = false;
         hitBreakSent = false;
         freeBlockUsed = false;
         pendingHit = null;
@@ -834,7 +849,16 @@ public final class CrystalAura extends Module implements Debuggable {
         boolean sprintCharged = mc.player.isSprinting() && mc.player.getAttackStrengthScale(0.5f) > 0.9f;
         pendingHit = new KnockbackPrior.Hit(mc.player.getX(), mc.player.getZ(), ((dev.erebus.client.mixin.LocalPlayerAccess) mc.player).erebus$yRotLast(), sprintCharged,
                 WeaponMath.knockbackLevel(mc.player.getMainHandItem(), mc.player));
-        pendingSwordF = WeaponMath.hitF(mc.player, WeaponMath.crit(mc.player));
+        ItemStack main = mc.player.getMainHandItem();
+        pendingSmash = main.getItem() instanceof MaceItem
+                && MaceMath.smash(mc.player.onGround(), mc.player.isFallFlying(),
+                mc.player.hasEffect(MobEffects.SLOW_FALLING), mc.player.getAbilities().flying, serverFall);
+        if (!Smash.chains(pendingSmash, WeaponMath.windBurst(main, mc.player))) {
+            dbg("hit", "target", le.getName().getString(), "ignored", "wind burst");
+            pendingHit = null;
+            return;
+        }
+        pendingSwordF = WeaponMath.hitF(mc.player, WeaponMath.crit(mc.player), pendingSmash ? serverFall : 0);
         pendingHitTarget = le;
         pendingHitTick = ticks;
     }
@@ -862,7 +886,8 @@ public final class CrystalAura extends Module implements Debuggable {
         }
         if (pendingHit == null || target != pendingHitTarget || pendingHitTick != ticks) return;
         LivingEntity le = pendingHitTarget;
-        TargetTrack.Landed landed = engine.track(le).ourHit(ticks, pendingHit, pendingSwordF, engine.latency);
+        TargetTrack.Landed landed = engine.track(le).ourHit(ticks, pendingHit, pendingSwordF, pendingSmash,
+                engine.latency);
         // A hit that left them as they were starts nothing: their shield took it whole, or it fell in their hurt time
         // (a weak tap right after a blast, with the charge the break used up). No knockback reaches them either way, so
         // there is no lift for a crystal to catch, only a crystal (and often obsidian) spent at someone standing there.
@@ -874,11 +899,12 @@ public final class CrystalAura extends Module implements Debuggable {
             return;
         }
         // another hit on the same lift is the same knock-up: it keeps the one free block it already had
-        boolean sameLift = le == hitTarget && ticks - hitTick <= hitWindow.intValue() && !le.onGround();
+        boolean sameLift = le == hitTarget && ticks - hitTick <= hitTicks() && !le.onGround();
         if (!sameLift) freeBlockUsed = false;
         if (mode != Mode.IDLE && spot != null && spot.target().entity() != le) replan = true; // another one: their spot
         hitTarget = le;
         hitTick = ticks;
+        hitSmash = pendingSmash;
         hitBreakSent = false;
         rememberOpponent(le); // where the knock-up puts them down is what the pearl back is measured from
         standDownUntil = -1; // your weapon hit: the crystal after it is the aura's again
@@ -947,6 +973,7 @@ public final class CrystalAura extends Module implements Debuggable {
         pollSpeedKeys();
         long start = DEBUG ? System.nanoTime() : 0;
         engine.beginTick(++ticks);
+        serverFall = fallTrack.update(mc.player, serverFall, AutoMace.keyPush());
         observeSettle();
         if (DEBUG && hitTarget != null && ticks - hitTick <= 15 && engine.existingTrack(hitTarget) != null) {
             Vec3 f = engine.existingTrack(hitTarget).serverFeet();
@@ -1840,7 +1867,7 @@ public final class CrystalAura extends Module implements Debuggable {
             // no click has gone out for a long while: the spot can't be worked, so drop it instead of turning at it
             // forever. While the camera is still turning to it that clock doesn't run: a wide turn can take longer
             // than the hit window at a low turn speed, and dropping the spot mid-turn is exactly the unresponsive case.
-            int budget = hitLive() ? hitWindow.intValue() : Math.max(40, 6 * engine.latency.timeout());
+            int budget = hitLive() ? hitTicks() : Math.max(40, 6 * engine.latency.timeout());
             if (ticks - lastClickTick > budget) {
                 release("nothing to click", 20);
                 return;
@@ -2602,11 +2629,15 @@ public final class CrystalAura extends Module implements Debuggable {
         HitResult now = currentHit(); // the same raycast as this tick's pick, which runs right after us
         if (!canActWith(now)) {
             double off = view == null ? 0 : Math.hypot(Mth.wrapDegrees(view.yaw() - mc.player.getYRot()), view.pitch() - mc.player.getXRot());
-            if ((DEBUG || trace.on()) && view != null) dbg("aimwait", "off", String.format(Locale.ROOT, "%.1f", off), "over", MouseSim.overshooting());
+            if ((DEBUG || trace.on()) && view != null) {
+                dbg("aimwait", "off", String.format(Locale.ROOT, "%.1f", off), "over", MouseSim.overshooting(),
+                        "on", now.getType());
+            }
             if (view != null && off <= 1 && !MouseSim.overshooting()) {
                 // on the view, yet something else takes the click (the opponent landing in front of it, another
-                // crystal): another view of the spot from here, at once, instead of waiting out the turn budget
-                Crosshair.Aim fresh = solveView();
+                // crystal): another view of the spot from here, at once, instead of waiting out the turn budget. The
+                // click is due now, whatever tick the spot planned it for: past their body as it is drawn now
+                Crosshair.Aim fresh = solveView(ticks);
                 if (fresh != null) takeView(fresh);
             }
             aim();
@@ -2866,6 +2897,11 @@ public final class CrystalAura extends Module implements Debuggable {
      * (Crystal optimizer, or someone else broke it) leaves the empty base. Null when no view works; the caller decides.
      */
     private Crosshair.Aim solveView() {
+        return solveView(Math.max(ticks, spot.clickTick()));
+    }
+
+    /** {@link #solveView()} for a click at {@code clickTick}. */
+    private Crosshair.Aim solveView(int clickTick) {
         Spot s = spot;
         // the block shows in our world the tick it is clicked: from then on the crystal's view is the one to turn to,
         // without waiting for the server's word on the block
@@ -2878,7 +2914,7 @@ public final class CrystalAura extends Module implements Debuggable {
         BlockPos click = block ? s.clickBlock() : s.base();
         net.minecraft.core.Direction face = block ? s.clickFace() : null;
         // the opponent where they'll be at this spot's next click (they may still stand on it now)
-        Crosshair.Aim a = views.solve(s.base(), click, face, standing, s.target(), Math.max(ticks, s.clickTick()));
+        Crosshair.Aim a = views.solve(s.base(), click, face, standing, s.target(), clickTick);
         if (a != null) {
             spot = s.withView(a);
             // only a success settles it: a failed solve is tried again next tick from wherever the eye is then
@@ -3104,15 +3140,18 @@ public final class CrystalAura extends Module implements Debuggable {
         if (engine.clock.settling(ticks, engine.latency)) return "setback";
         if (idle) {
             if (manualOverride.get()) return "manual: hold right-click with a sword";
-            if (act("After a hit") && !(hitTarget != null && ticks - hitTick <= hitWindow.intValue())) return "waiting for a hit";
+            if (act("After a hit") && !(hitTarget != null && ticks - hitTick <= hitTicks())) return "waiting for a hit";
             if (act("Hold key") && !holdKeyDown()) return "waiting for key";
         }
+        // your dive comes first: a spot worked on the way down takes the camera and the hands the smash needs
+        boolean diving = idle ? AutoMace.smashPossible() : AutoMace.smashComing();
+        if (!manual && !hitWindowOpen() && diving) return "smash coming";
         return null;
     }
 
     private boolean activationOver() {
         if (manualOverride.get()) return true; // switched on while a spot is worked: only manual mode runs now
-        if (act("After a hit")) return hitTarget == null || ticks - hitTick > hitWindow.intValue();
+        if (act("After a hit")) return hitTarget == null || ticks - hitTick > hitTicks();
         if (act("Hold key")) return !holdKeyDown();
         return false;
     }
@@ -3122,9 +3161,14 @@ public final class CrystalAura extends Module implements Debuggable {
         return key >= 0 && PlayerKeys.holding(key);
     }
 
+    /** How long the last hit keeps the aura going. */
+    private int hitTicks() {
+        return Smash.window(hitWindow.intValue(), hitSmash);
+    }
+
     /** The hit opponent is still inside the hit window, whatever the first crystal is doing. */
     private boolean hitWindowOpen() {
-        return hitTarget != null && hitTarget.isAlive() && !hitTarget.isRemoved() && ticks - hitTick <= hitWindow.intValue();
+        return hitTarget != null && hitTarget.isAlive() && !hitTarget.isRemoved() && ticks - hitTick <= hitTicks();
     }
 
     /** The hit opponent's crystal hasn't gone out yet: until then the player's aim is following the knock-up. */
@@ -3306,7 +3350,8 @@ public final class CrystalAura extends Module implements Debuggable {
     private Rules rules() {
         return new Rules(minDamage.floatValue(), maxSelfDamage.floatValue(), antiSuicide.get(),
                 safetyMargin.floatValue(),
-                lethalOverride.get(), switchGain.floatValue(), maxTurn.get(), breakMode.is("Any"), waitOutHurt.get(),
+                lethalOverride.get(), switchGain.floatValue(),
+                Smash.maxTurn(maxTurn.get(), hitSmash && hitWindowOpen()), breakMode.is("Any"), waitOutHurt.get(),
                 breakReaction.lowInt(), turnSpeed.high(), turnSpeed.low(), targetCreative.get(),
                 holeMinDamage.floatValue(), protectFriends.get() ? maxFriendDamage.floatValue() : -1,
                 protectLoot.get() ? lootTime.intValue() * 20 : 0);
@@ -3360,7 +3405,7 @@ public final class CrystalAura extends Module implements Debuggable {
         } else {
             found.sort(byDistance);
         }
-        boolean inWindow = hitTarget != null && ticks - hitTick <= hitWindow.intValue();
+        boolean inWindow = hitTarget != null && ticks - hitTick <= hitTicks();
         if (act("After a hit")) {
             List<LivingEntity> only = new ArrayList<>();
             if (inWindow && found.contains(hitTarget)) only.add(hitTarget);
