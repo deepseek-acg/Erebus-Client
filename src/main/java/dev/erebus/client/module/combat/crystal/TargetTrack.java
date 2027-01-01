@@ -8,6 +8,8 @@ import net.minecraft.world.entity.InterpolationHandler;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayDeque;
@@ -29,6 +31,8 @@ public final class TargetTrack {
     private static final int GAPPLE_EAT_TICKS = 30;
     /** A totem gives Absorption II = 8; only an enchanted golden apple gives more (Absorption IV = 16). */
     private static final float TOTEM_ABSORPTION = 8.01f;
+    /** How far below them the ground is looked for. */
+    private static final double GROUND_SEARCH = 6;
 
     private final LivingEntity e;
     private int updatedAt = NEVER;
@@ -84,6 +88,8 @@ public final class TargetTrack {
     private int liftSeenAt = NEVER;
     private boolean seenAirborne;
     private boolean landed;
+    /** Still coming down from before our hit, which finds them on the ground: that landing isn't the hit's. */
+    private boolean comingDown;
 
     public TargetTrack(LivingEntity e) {
         this.e = e;
@@ -99,9 +105,9 @@ public final class TargetTrack {
 
     /**
      * Once per pre-tick (CrystalEngine calls it lazily; a second call in the same tick does nothing): the server
-     * sample, a fresh hurt ({@code invulnerableTime} jumped up, normally to 20: the client sets it on each damage event,
-     * MC LivingEntity.java:1947-1951, and counts it down in baseTick, :464-465), hands, the Resistance guess, landing
-     * and the victim's ping.
+     * sample, a fresh hurt ({@code damageCooldownTime} jumped up, normally to 20: the client sets it on each damage
+     * event, MC LivingEntity.java:2071-2075, and counts it down in baseTick, :472-473), hands, the Resistance guess,
+     * landing and the victim's ping.
      */
     public void update(int now, Latency lat) {
         if (updatedAt == now) return;
@@ -128,7 +134,7 @@ public final class TargetTrack {
 
         // fresh hurt: the window ends 10 server ticks after the event, which is as of about now − down; a click at C
         // arrives at C + up, so it is fresh from now + 10 − rtt
-        int inv = e.getInvulnerableTime();
+        int inv = e.damageCooldownTime;
         boolean freshHurt = first ? inv == 20 : inv > lastInvulnerable;
         lastInvulnerable = inv;
         while (!actions.isEmpty() && now - actions.peekFirst().clickTick() > 40) actions.removeFirst();
@@ -151,7 +157,8 @@ public final class TargetTrack {
                 liftObserved = true;
                 liftSeenAt = now;
             }
-            if (!onGround) seenAirborne = true;
+            if (onGround || liftObserved) comingDown = false;
+            if (!onGround) seenAirborne |= !comingDown;
             else if (seenAirborne) landed = true;
         }
     }
@@ -199,7 +206,9 @@ public final class TargetTrack {
         boolean blocked = p.shieldBlocks(new Vec3(hit.attackerX(), serverFeet.y, hit.attackerZ()), serverFeet);
         KnockbackPrior.Applies kb = KnockbackPrior.applies(e instanceof Player, fresh, beats, blocked);
         provisional(tick, blocked ? 0f : swordF);
-        boolean newLift = hitTick == NEVER || landed || onGround;
+        // the game lifts who is on the ground when the hit gets there: someone about to land is, by then
+        boolean grounded = !airborneIn(tick, (int) Math.ceil(lat.rtt()));
+        boolean newLift = hitTick == NEVER || landed || grounded;
         hitTick = tick;
         hitVictimRtt = victimRtt;
         liftGrace = Smash.liftGrace(smash);
@@ -207,15 +216,17 @@ public final class TargetTrack {
         knockFrom(onGround);
         if (kb.any()) {
             preHitFeet = serverFeet;
-            Vec3 v0 = onGround ? Vec3.ZERO : serverVel;
-            priorVelocity = KnockbackPrior.velocity(serverFeet, v0, onGround, hit, p.knockbackResistance(), kb.hurt(), kb.extra());
+            Vec3 v0 = grounded ? Vec3.ZERO : serverVel;
+            priorVelocity = KnockbackPrior.velocity(serverFeet, v0, grounded, hit, p.knockbackResistance(), kb.hurt(),
+                    kb.extra());
         } else {
             priorVelocity = null;
             if (preHitFeet == null) preHitFeet = serverFeet;
         }
         if (newLift) {
             liftObserved = false;
-            seenAirborne = !onGround;
+            seenAirborne = !grounded;
+            comingDown = grounded && !onGround;
             landed = false;
         }
         return blocked ? Landed.BLOCKED : surelyInside ? Landed.HURT_TIME : Landed.YES;
@@ -263,6 +274,17 @@ public final class TargetTrack {
     /** The ground flag from the last move packet. */
     public boolean onGround() {
         return onGround;
+    }
+
+    /** Whether they are in the air now and still will be in {@code ticks}, going on as they were last seen. */
+    public boolean airborneIn(int now, int ticks) {
+        if (onGround) return false;
+        int age = Math.max(0, now - serverFeetTick);
+        var ground = e.level().clip(new ClipContext(serverFeet, serverFeet.add(0, -GROUND_SEARCH, 0),
+                ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, e));
+        double height = ground.getType() == HitResult.Type.MISS ? GROUND_SEARCH
+                : serverFeet.y - ground.getLocation().y;
+        return FlightModel.staysUp(height, serverVel.y, ticks + age);
     }
 
     /** Whether the server position stands in a 1×1 hole ({@link PlaceRules#inHole}), as of this tick. */

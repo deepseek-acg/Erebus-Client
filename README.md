@@ -2395,6 +2395,13 @@ input; on the 1.8 side the module is not listed, since 1.8 has no shulker boxes 
   draws inside their ranges with the client's timing jitter.
 - **With Auto Mace.** While CPvP Tweaks is on, [Auto Mace](#auto-mace) leaves your chestplate on after an elytra dive
   that landed, unless the mace has Wind Burst.
+- **Hit crystal after a smash.** A mace often doesn't throw someone in netherite high enough for a crystal. When an
+  elytra dive lands and they stay too low, this hits them once more with your sword or axe as soon as they can be hurt
+  again and are back on the ground, sprinting so they fly higher, and Crystal Aura crystals them in the air. If a crystal
+  already follows the smash, it does nothing extra. It works with Crystal Aura and [Auto Hit Crystal](#auto-hit-crystal)
+  off, and uses the settings of both (weapon, turn speed, reach wait, who counts). It needs a sword or axe in your hotbar,
+  plus obsidian and crystals. Maces with Wind Burst are left out, and it stops if you glide off, eat, open a menu or
+  switch items yourself.
 - **Sharing the hands.** CPvP Tweaks waits for other modules using the controls, and its own inventory work
   keeps your keys and cursor off the slots it is using. A number key you press meanwhile is picked once the
   inventory closes. If the hands go to another module during a Turtle Master revert, it waits and finishes
@@ -3889,12 +3896,15 @@ replaces a layout with what you have now, and **Clear** empties it.
   then the same item with other enchantments, then one that does the same job (a diamond sword for a netherite one, or
   another color of wool). Potions, tipped arrows and enchanted books only match the same kind.
 - **Missing items are skipped**, and a message says which of the hotbar's it didn't find. Whatever was in a place goes
-  where the new item came from. Nothing is thrown out, and armor is left alone.
+  where the new item came from. Nothing is thrown out.
+- **Armor is part of it.** A layout remembers what you wear, so one can have your elytra on and the other your chestplate.
+  Armor goes on first. A piece with Curse of Binding stays where it is. Layouts saved before this was added leave your
+  armor alone until you save over them.
 - **How it moves things.** It opens your inventory with its key, moves the cursor over a slot and presses a hotbar key,
-  or the swap hands key for the offhand. The hotbar and offhand come first, so you can close the inventory as soon as
+  or the swap hands key for the offhand. Armor, the hotbar and the offhand come first, so you can close the inventory as soon as
   you have what you need, or press the layout's key again to stop. With your inventory already open it arranges that and
   leaves it open. You can't walk or fight while it's open, like any time you open it.
-- **Arrange** picks between **Everything** and **Hotbar and offhand**, which is faster.
+- **Arrange** picks between **Everything** and **Hotbar and offhand**, which is faster. Your armor is arranged either way.
 - **Move time** (70 to 120 ms) is how long the cursor takes to each slot. Changing half a hotbar takes about a second,
   and sorting a completely mixed up inventory about three. Lower is faster, but below 70 ms NoCheatPlus sometimes
   noticed a long one in tests.

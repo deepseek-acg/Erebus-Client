@@ -99,7 +99,7 @@ public final class CrystalEngine {
         latency.tpsFactor(20.0 / clock.tps());
         thornsMemory.expire(now);
         tracks.values().removeIf(t -> t.entity().isRemoved() || t.entity().level() != level || !t.entity().isAlive());
-        // every tracked target every tick: a fresh hurt shows as invulnerableTime == 20 for one tick only
+        // every tracked target every tick: a fresh hurt shows as damageCooldownTime == 20 for one tick only
         for (TargetTrack t : tracks.values()) t.update(now, latency);
     }
 

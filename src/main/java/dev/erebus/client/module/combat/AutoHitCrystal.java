@@ -7,6 +7,7 @@ import dev.erebus.client.input.InputSim;
 import dev.erebus.client.input.MouseSim;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
+import dev.erebus.client.module.movement.BlockClutch;
 import dev.erebus.client.module.render.Freecam;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.ModeSetting;
@@ -35,12 +36,17 @@ import java.util.Set;
  * later, and the weapon comes out while the pearl is still flying so it has charged by the time you land: the click
  * can go out on the first tick after the landing, instead of two or three.
  *
+ * <p>CPvP Tweaks has it do the same after an elytra mace smash that doesn't throw them high enough for a crystal: one
+ * sprinting hit when their hurt time ends, even while this module is off ({@link #afterSmash}).
+ *
  * <p>Only pearls this module saw appear are followed: one already in the air when it is switched on, one Auto Pearl
  * Catch owns, or one thrown while another module has the hands (an Auto Pearl mace drop) is never taken over. Real
  * input only: the hotbar key, the attack key and the game's own attack step.
  */
 public final class AutoHitCrystal extends Module {
-    private enum Stage { IDLE, FLYING, ENGAGE }
+    private enum Stage { IDLE, FLYING, SMASHED, ENGAGE }
+
+    private static AutoHitCrystal instance;
 
     /** A full hit, and the game's own crit gate. */
     private static final float CHARGED = 0.9f;
@@ -48,6 +54,12 @@ public final class AutoHitCrystal extends Module {
     private static final int FLIGHT_TIMEOUT = 120;
     /** Extra ticks after the reach wait to line the click up. */
     private static final int ENGAGE_SLACK = 20;
+    /** Ticks after a smash before the camera turns to them for the next hit: Auto Mace is done by then. */
+    private static final int AIM_AFTER = 3;
+    /** Ticks before the hit after a smash that the sprint for it starts. */
+    private static final int SPRINT_EARLY = 1;
+    /** Longest that hit waits for a sprint. */
+    private static final int SPRINT_WAIT = 6;
 
     private final NumberSetting range;
     private final BoolSetting targetMobs;
@@ -71,6 +83,12 @@ public final class AutoHitCrystal extends Module {
     private boolean hitSent;
     /** The player picked a slot themselves while a pearl flew: the hand is theirs, no more early weapon. */
     private boolean handBack;
+    /** Who a dive just smashed, while this hit is for them. */
+    private SmashWatch smash;
+    /** When forward and sprint went down for the hit after a smash, or -1 while they aren't held. */
+    private int sprintFrom = -1;
+    /** On only for the hit after a smash, not by the player. */
+    private boolean borrowed;
     private Vec3 lastPos;
     private Vec3 lastPearlPos;
     private Object level;
@@ -81,6 +99,7 @@ public final class AutoHitCrystal extends Module {
         super("Auto Hit Crystal", "Hits your opponent after you pearl to them, then follows up with a hit crystal. "
                 + "Works even with Crystal Aura off.",
                 Category.COMBAT);
+        instance = this;
         group("Trigger");
         range = add(new NumberSetting("Range", "How close an opponent must be when your pearl lands, in blocks.",
                 5, 1, 16, 0.5).unit(" blocks"));
@@ -106,6 +125,11 @@ public final class AutoHitCrystal extends Module {
     @Override
     public String modernOnly() {
         return "1.8 servers have no end crystals.";
+    }
+
+    @Override
+    protected boolean lent() {
+        return borrowed;
     }
 
     @Override
@@ -135,16 +159,22 @@ public final class AutoHitCrystal extends Module {
         if (!InputLock.heldByOther(this)) {
             if (stage == Stage.ENGAGE && MouseSim.active() && !MouseSim.returning()) MouseSim.stop();
             if (!hitSent) {
-                if (stage == Stage.FLYING) undoPreSwap();
+                if (stage == Stage.FLYING || stage == Stage.SMASHED) undoPreSwap();
                 else restoreSlot();
             }
         }
         InputLock.release(this);
         resetIdle();
+        borrowed = false;
     }
 
     @Override
     public void onPreTick() {
+        run();
+        if (borrowed && stage == Stage.IDLE) setEnabled(false, false);
+    }
+
+    private void run() {
         if (mc.player == null || mc.level == null) {
             InputLock.release(this);
             resetIdle();
@@ -185,7 +215,14 @@ public final class AutoHitCrystal extends Module {
                 // the landing tick is the race: start the hit in it rather than spending the next one getting ready
                 if (stage == Stage.ENGAGE) engage();
             }
-            case ENGAGE -> engage();
+            case SMASHED -> {
+                smashed();
+                if (stage == Stage.ENGAGE) engage();
+            }
+            case ENGAGE -> {
+                if (smash != null) smash.tick();
+                engage();
+            }
         }
     }
 
@@ -197,6 +234,7 @@ public final class AutoHitCrystal extends Module {
         if (MouseSim.active() && !MouseSim.returning() && !InputLock.heldByOther(this)) MouseSim.stop();
         InputLock.release(this);
         resetIdle(); // stay on, listening for the next pearl
+        if (borrowed) setEnabled(false, false);
     }
 
     // =====================================================================================================
@@ -281,9 +319,10 @@ public final class AutoHitCrystal extends Module {
     private void preSwap() {
         // Crystal Aura's chained hit only blocks the early weapon while the aura actually holds the hands (below); with
         // its hands free the next pearl can still charge its weapon during the flight.
-        if (!weaponEarly.get() || handBack || InputLock.heldByOther(this)) return;
+        if (!weaponEarly.get() && stage == Stage.FLYING || handBack || InputLock.heldByOther(this)) return;
         // a few ticks in, not at once: holding use keeps throwing, and a second tap on its own delay still goes out
-        if (ticks - stageTick < 4) return;
+        // (after a smash: once Auto Mace has put its mace away)
+        if (ticks - stageTick < (stage == Stage.FLYING ? 4 : 3)) return;
         if (mc.gui.screen() != null || !mc.mouseHandler.isMouseGrabbed() || mc.player.isUsingItem() || mc.player.isHandsBusy()) return;
         // a held use key is another pearl; a held attack key is mining or fighting, and neither is ours to take
         if (mc.options.keyUse.isDown() || mc.options.keyAttack.isDown()) return;
@@ -333,12 +372,16 @@ public final class AutoHitCrystal extends Module {
             resetIdle(); // landed, but nobody close enough: nothing to do and nothing to say
             return;
         }
+        if (!begin()) {
+            undoPreSwap();
+            resetIdle();
+        }
+    }
+
+    /** Takes the hands for a hit on {@link #target}. False while another module needs them. */
+    private boolean begin() {
         if (!InputLock.tryClaim(this)) {
-            if (!CrystalAura.holdsHands()) {
-                undoPreSwap();
-                resetIdle();
-                return;
-            }
+            if (!CrystalAura.holdsHands()) return false;
             InputLock.take(this); // the next hit takes the hands back from Crystal Aura's chained hit
         }
         // a weapon put in hand during the flight already recorded the slot you had: keep that record
@@ -351,6 +394,73 @@ public final class AutoHitCrystal extends Module {
         if (!weaponOk(mc.player.getMainHandItem()) && weaponSlot() < 0) {
             fail(weapon.is("Keep") ? "no weapon in hand" : "no " + weaponName() + " in your hotbar");
         }
+        return true;
+    }
+
+    // =====================================================================================================
+    // After a smash
+    // =====================================================================================================
+
+    /** Whether someone you smash is someone this would hit. */
+    static boolean wouldHit(LivingEntity le) {
+        return le instanceof Player p ? !TriggerBot.spared(p) : instance != null && instance.targetMobs.get();
+    }
+
+    /**
+     * A dive's smash went out (CPvP Tweaks): hits them again once they can be hurt, unless the smash throws them high
+     * enough for a crystal or something hurts them first. Works while this is off, for that one hit.
+     */
+    static void afterSmash(SmashWatch smash) {
+        AutoHitCrystal m = instance;
+        if (m == null || m.stage != Stage.IDLE) return;
+        if (!m.isEnabled()) {
+            m.setEnabled(true, false);
+            if (!m.isEnabled()) return;
+            m.borrowed = true;
+        }
+        m.smash = smash;
+        m.target = smash.target();
+        m.stage = Stage.SMASHED;
+        m.stageTick = m.ticks;
+    }
+
+    private void smashed() {
+        smash.tick();
+        // gliding off, eating, in a menu or on another item: what comes next is the player's
+        boolean theirs = mc.player.isFallFlying() || mc.player.isUsingItem() || handBack || mc.gui.screen() != null
+                || !mc.mouseHandler.isMouseGrabbed() || Freecam.active() != null;
+        SmashPlan.After next = theirs || !targetValid() ? SmashPlan.After.LEAVE : smash.next(CrystalAura.holdsHands());
+        switch (next) {
+            case LEAVE -> {
+                if (!InputLock.heldByOther(this) && MouseSim.active() && !MouseSim.returning()) MouseSim.stop();
+                undoPreSwap();
+                resetIdle();
+            }
+            case WAIT -> {
+                preSwap();
+                // the turn takes longer than they are down for: start it now, unless Crystal Aura is aiming
+                if (ticks - stageTick >= AIM_AFTER && !InputLock.heldByOther(this)) aimAtTarget();
+            }
+            case HIT -> {
+                if (begin()) landedTick = ticks + Math.max(0, smash.hurtTicksLeft()); // the waits count from then
+            }
+        }
+    }
+
+    /** Sprints into the hit after a smash: a sprinting hit throws them up, a standing one hardly does. */
+    private void sprintIn() {
+        if (sprintFrom < 0 && !smash.liftable(SPRINT_EARLY) || BlockClutch.holdsMovementKeys()) return;
+        InputSim.setKey(mc.options.keyUp, true);
+        InputSim.setKey(mc.options.keySprint, true);
+        if (sprintFrom < 0) sprintFrom = ticks;
+    }
+
+    private void letGoOfSprint() {
+        if (sprintFrom < 0) return;
+        sprintFrom = -1;
+        if (mc.gui.screen() != null || BlockClutch.holdsMovementKeys()) return;
+        InputSim.handBack(mc.options.keyUp);
+        InputSim.handBack(mc.options.keySprint);
     }
 
     // =====================================================================================================
@@ -378,6 +488,7 @@ public final class AutoHitCrystal extends Module {
             info = "switching weapon";
             return; // the game puts it in hand this tick
         }
+        if (smash != null) sprintIn();
         double reach = reachTo(target);
         if (reach > mc.player.entityInteractionRange()) {
             info = "waiting for reach";
@@ -385,16 +496,25 @@ public final class AutoHitCrystal extends Module {
             if (ticks - landedTick > reachWait.intValue()) fail(target.getName().getString() + " stayed out of reach");
             return;
         }
-        Crosshair.Aim aim = Crosshair.solve(target, Crosshair.AimPoint.NEAREST);
-        if (aim != null) MouseSim.aim(aim.yaw(), aim.pitch(), profile(), true);
-        else MouseSim.aim(viewYaw(target), viewPitch(target), profile(), false);
+        aimAtTarget();
         if (ticks - landedTick > reachWait.intValue() + ENGAGE_SLACK) {
             fail("couldn't get a clean hit on " + target.getName().getString());
             return;
         }
-        if (waitCharge.get() && LegacyMode.charge(mc.player) <= CHARGED) {
+        // after a smash it always waits: only a charged hit gets the sprint's extra knockback
+        if ((waitCharge.get() || smash != null) && LegacyMode.charge(mc.player) <= CHARGED) {
             info = "charging";
             return;
+        }
+        if (smash != null) {
+            if (!smash.liftable(0)) {
+                info = smash.hurtTicksLeft() > 0 ? "waiting out their hurt time" : "waiting for them to land";
+                return;
+            }
+            if (!mc.player.isSprinting() && sprintFrom >= 0 && ticks - sprintFrom < SPRINT_EARLY + SPRINT_WAIT) {
+                info = "starting a sprint";
+                return;
+            }
         }
         if (!handsReady()) return;
         if (!Crosshair.hits(Crosshair.current(), target)) {
@@ -407,7 +527,8 @@ public final class AutoHitCrystal extends Module {
         }
         // The chain may still be live from the previous hit: chain() retargets it for this hit and extends the window,
         // and the aura pauses its old spot while this module holds the hands.
-        String why = CrystalAura.chain(target); // before the click: it has to be listening when the attack goes out
+        // before the click: it has to be listening when the attack goes out
+        String why = smash != null ? CrystalAura.chainAfterSmash(target) : CrystalAura.chain(target);
         if (why != null) chat("hit without the crystal: " + why);
         if (!InputSim.click(mc.options.keyAttack)) {
             fail("the attack key has no bind");
@@ -417,9 +538,15 @@ public final class AutoHitCrystal extends Module {
         info = null;
     }
 
+    private void aimAtTarget() {
+        Crosshair.Aim aim = Crosshair.solve(target, Crosshair.AimPoint.NEAREST);
+        if (aim != null) MouseSim.aim(aim.yaw(), aim.pitch(), profile(), true);
+        else MouseSim.aim(viewYaw(target), viewPitch(target), profile(), false);
+    }
+
     /** Ends the attempt before the hit: say why, put the hands back and wait for the next pearl. */
     private void fail(String why) {
-        chat(why);
+        if (smash == null) chat(why); // after a smash it is a bonus: nobody asked for this one
         if (!InputLock.heldByOther(this)) {
             if (MouseSim.active() && !MouseSim.returning()) MouseSim.stop();
             restoreSlot();
@@ -451,6 +578,8 @@ public final class AutoHitCrystal extends Module {
         goneTick = -1;
         lastPearlPos = null;
         target = null;
+        smash = null;
+        letGoOfSprint();
         hitSent = false;
         handBack = false;
         originalSlot = -1;
@@ -558,6 +687,7 @@ public final class AutoHitCrystal extends Module {
         if (info != null) return info;
         return switch (stage) {
             case FLYING -> "pearl in flight";
+            case SMASHED -> "smash";
             case ENGAGE -> target == null ? "hit" : target.getName().getString();
             case IDLE -> null;
         };

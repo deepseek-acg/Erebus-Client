@@ -1,5 +1,7 @@
 package dev.erebus.client.module.combat;
 
+import dev.erebus.client.module.combat.crystal.FlightModel;
+
 /** What a smash is for when crystals come after it, as plain rules. */
 final class SmashPlan {
     private SmashPlan() {
@@ -38,5 +40,30 @@ final class SmashPlan {
      */
     static boolean keepsChestplate(boolean cpvp, boolean chestplate, int windBurst) {
         return cpvp && chestplate && windBurst <= 0;
+    }
+
+    /** What comes after a dive's smash: see what it does to them, hit them up, or leave them be. */
+    enum After { WAIT, HIT, LEAVE }
+
+    /** Ticks after a smash in which the next hit still belongs to it. */
+    static final int FOLLOW_TICKS = 40;
+
+    /**
+     * What to do about someone a dive smashed, {@code since} ticks ago. A crystal does little to someone on the
+     * ground, so one who isn't in the air when they can be hurt again needs a hit that lifts them first.
+     *
+     * @param answer    ticks within which the server shows that the smash landed
+     * @param hurt      it did
+     * @param hurtAgain something has hurt them since: the crystal came after all
+     * @param lifting   the smash is carrying them up, or may still turn out to
+     * @param staysUp   it keeps them up long enough for a crystal ({@link FlightModel#staysUp}), as far as is known
+     * @param due       a crystal is on its way to them
+     */
+    static After after(int since, int answer, boolean hurt, boolean hurtAgain, boolean lifting, boolean staysUp,
+                       boolean due) {
+        if (hurtAgain || since > FOLLOW_TICKS) return After.LEAVE;
+        if (!hurt) return since > answer ? After.LEAVE : After.WAIT;
+        if (lifting ? staysUp : due) return After.WAIT;
+        return After.HIT;
     }
 }

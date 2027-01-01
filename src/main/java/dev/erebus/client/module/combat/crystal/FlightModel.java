@@ -35,6 +35,16 @@ public final class FlightModel {
     private FlightModel() {
     }
 
+    /** Whether someone {@code height} blocks up and moving up at {@code speed} is in the air after {@code ticks}. */
+    public static boolean staysUp(double height, double speed, int ticks) {
+        for (int i = 0; i < ticks; i++) {
+            height += speed;
+            speed = (speed - GRAVITY) * AIR_DRAG_Y;
+            if (height <= 0) return false;
+        }
+        return true;
+    }
+
     /** Where a body can stand. */
     public interface Floor {
         /**

@@ -252,6 +252,8 @@ public final class CrystalAura extends Module implements Debuggable {
     /** Who a chained hit crystal is for, and until which tick it runs as "After a hit" whatever Activation says. */
     private LivingEntity chainTarget;
     private int chainUntil = -1;
+    /** The chained hit's crystal waits out their hurt time even with that setting off. */
+    private boolean chainWaits;
     /** Switched on only for a chained hit crystal: it turns itself off again when that is over, and isn't saved as on. */
     private boolean borrowed;
 
@@ -671,6 +673,15 @@ public final class CrystalAura extends Module implements Debuggable {
      * @return null when the aura will take the hit, otherwise why it can't (shown to the player)
      */
     public static String chain(LivingEntity target) {
+        return chain(target, false, false);
+    }
+
+    /** {@link #chain} for a hit that follows a smash: its crystal waits until they can be hurt, set to or not. */
+    static String chainAfterSmash(LivingEntity target) {
+        return chain(target, false, true);
+    }
+
+    private static String chain(LivingEntity target, boolean smash, boolean waits) {
         CrystalAura ca = instance;
         if (ca == null) return "Crystal Aura isn't loaded";
         if (mc.player == null || target == null) return "no opponent";
@@ -683,13 +694,26 @@ public final class CrystalAura extends Module implements Debuggable {
             ca.borrowed = true;
         }
         ca.chainTarget = target;
-        ca.chainUntil = ca.ticks + 1 + ca.hitWindow.intValue();
+        ca.chainUntil = ca.ticks + 1 + Smash.window(ca.hitWindow.intValue(), smash);
+        ca.chainWaits = waits;
         // the hit is the player's (made through the chaining module): nothing that waits for a calmer moment waits now
         ca.standDownUntil = -1;
         ca.cooldown = 0;
         ca.mouseYield.clear();
         ca.searchWait = 0;
         return null;
+    }
+
+    /** {@link #chain} for a smash about to go out after a fall of {@code fall}, which it wasn't on to count itself. */
+    static void chainSmash(LivingEntity target, double fall) {
+        if (chain(target, true, true) == null) instance.serverFall = fall;
+    }
+
+    /** Whether {@link #chain} has what it needs. */
+    static boolean canChain() {
+        CrystalAura ca = instance;
+        return ca != null && mc.player != null && ManualRules.chainAllowed(ca.manualOverride.get())
+                && ca.haveCrystals();
     }
 
     /** Whether crystals would follow a hit of yours on someone right now: Auto Mace smashes for the lift then. */
@@ -715,6 +739,11 @@ public final class CrystalAura extends Module implements Debuggable {
     public static boolean holdsHands() {
         CrystalAura ca = instance;
         return ca != null && InputLock.holder() == ca;
+    }
+
+    /** A smash does so much damage that no crystal counts before their hurt time is over, so then it always waits. */
+    private boolean waitsOutHurt() {
+        return waitOutHurt.get() || chainWaits && chainLive() || hitSmash && hitWindowOpen();
     }
 
     private boolean chainLive() {
@@ -2152,7 +2181,7 @@ public final class CrystalAura extends Module implements Debuggable {
      * of your hit, whose crystals are a race of their own.
      */
     private int placeWait() {
-        if (spot == null || !waitOutHurt.get() || hitWindowOpen() || ticks < breachUntil) return 0;
+        if (spot == null || !waitsOutHurt() || hitWindowOpen() || ticks < breachUntil) return 0;
         TargetTrack t = spot.target();
         if (!LatePlacing.moving(t.serverVelocity().length())) return 0;
         // our own blast starts their hurt time before the server's word on it is back
@@ -3351,7 +3380,7 @@ public final class CrystalAura extends Module implements Debuggable {
         return new Rules(minDamage.floatValue(), maxSelfDamage.floatValue(), antiSuicide.get(),
                 safetyMargin.floatValue(),
                 lethalOverride.get(), switchGain.floatValue(),
-                Smash.maxTurn(maxTurn.get(), hitSmash && hitWindowOpen()), breakMode.is("Any"), waitOutHurt.get(),
+                Smash.maxTurn(maxTurn.get(), hitSmash && hitWindowOpen()), breakMode.is("Any"), waitsOutHurt(),
                 breakReaction.lowInt(), turnSpeed.high(), turnSpeed.low(), targetCreative.get(),
                 holeMinDamage.floatValue(), protectFriends.get() ? maxFriendDamage.floatValue() : -1,
                 protectLoot.get() ? lootTime.intValue() * 20 : 0);

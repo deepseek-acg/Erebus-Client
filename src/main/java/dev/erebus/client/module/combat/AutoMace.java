@@ -961,9 +961,14 @@ public final class AutoMace extends Module implements Debuggable {
         }
     }
 
+    /** Whether crystals follow a hit: Crystal Aura's own, or after a dive the ones CPvP Tweaks has follow. */
+    private static boolean crystalsFollow() {
+        return CrystalAura.followsHits() || CPvPTweaks.followsDive();
+    }
+
     /** Whether crystals follow the smash that just went out: no Wind Burst, and Crystal Aura is ready for them. */
     private boolean handsToCrystals() {
-        if (maceSlot < 0 || !CrystalAura.followsHits()) return false;
+        if (maceSlot < 0 || !crystalsFollow()) return false;
         return enchantmentLevel(Enchantments.WIND_BURST, mc.player.getInventory().getItem(maceSlot)) <= 0;
     }
 
@@ -2113,7 +2118,7 @@ public final class AutoMace extends Module implements Debuggable {
 
     /** Whether this smash should throw them up for the crystals after it instead of critting. */
     private boolean smashForLift(LivingEntity t, double fall) {
-        if (!CrystalAura.followsHits()) return false;
+        if (!crystalsFollow()) return false;
         int found = maceSlot >= 0 ? maceSlot : findMace();
         int slot = isMace(mc.player.getMainHandItem()) ? InputSim.selectedSlot() : found;
         ItemStack mace = slot >= 0 ? mc.player.getInventory().getItem(slot) : ItemStack.EMPTY;
