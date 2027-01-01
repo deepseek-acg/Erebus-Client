@@ -14,6 +14,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.tags.FluidTags;
+import net.minecraft.util.Mth;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
@@ -130,17 +131,23 @@ public final class PearlSight implements PearlMoves.Ask {
     @Override
     public @Nullable Throw to(Vec3 spot) {
         asked = true;
-        return safe(PearlAim.to(thrower, spot, air, MAX_FLIGHT));
+        return PearlAim.to(thrower, spot, me.getYRot(), away(), air, MAX_FLIGHT, this::safe);
     }
 
     @Override
     public @Nullable Throw down() {
         asked = true;
-        return safe(PearlAim.down(thrower, me.getYRot(), scene.floor(), air));
+        return PearlAim.down(thrower, me.getYRot(), away(), scene.floor(), air, this::safe);
     }
 
-    private @Nullable Throw safe(@Nullable Throw t) {
-        return t == null || LandingSpot.of(me, t.lands()).why() != null ? null : t;
+    private boolean safe(Throw t) {
+        return LandingSpot.of(me, t.lands()).why() == null;
+    }
+
+    /** The yaw with them straight behind us. */
+    private float away() {
+        Vec3 off = scene.me().subtract(scene.foe());
+        return (float) (Mth.atan2(-off.x, off.z) * Mth.RAD_TO_DEG);
     }
 
     /** As the {@link Feet} ask for it. Standing crystals are in it. */

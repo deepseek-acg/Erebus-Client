@@ -14,8 +14,6 @@ final class TossTurn {
     static final int REST = 5;
     /** How near the view has to be to the throw's, in degrees. */
     private static final double YAW_OFF = 5, PITCH_OFF = 4;
-    /** Steeper than this a pearl comes down next to us whichever way we face. */
-    private static final float DOWN = 78;
 
     enum Act {WAIT, THROW, GIVE_UP}
 
@@ -27,14 +25,6 @@ final class TossTurn {
     /** @param clock counts ticks; the rest is over early when it starts again from a lower number */
     TossTurn(IntSupplier clock) {
         this.clock = clock;
-    }
-
-    /**
-     * The yaw to turn to for a throw: where we look already when it goes straight down, as turning round for that only
-     * costs ticks.
-     */
-    static float yaw(float yaw, float pitch, float view) {
-        return pitch > DOWN ? view : yaw;
     }
 
     /** Whether it gave up just now, so that no new throw may begin. */
@@ -57,12 +47,11 @@ final class TossTurn {
      * @param pearlInHand a pearl is in hand and a click would throw it
      * @param yawOff      degrees from the view to the throw
      * @param pitchOff    likewise: the throw's pitch minus the view's
-     * @param pitch       the throw's
      * @param mine        the hands are still ours
      */
-    Act next(boolean pearlInHand, double yawOff, double pitchOff, float pitch, boolean mine, boolean screenOpen) {
+    Act next(boolean pearlInHand, double yawOff, double pitchOff, boolean mine, boolean screenOpen) {
         if (!mine || screenOpen) return giveUp();
-        if (pearlInHand && onIt(yawOff, pitchOff, pitch)) return Act.THROW;
+        if (pearlInHand && onIt(yawOff, pitchOff)) return Act.THROW;
         return ++waited < PATIENCE ? Act.WAIT : giveUp();
     }
 
@@ -73,7 +62,7 @@ final class TossTurn {
         return Act.GIVE_UP;
     }
 
-    private static boolean onIt(double yawOff, double pitchOff, float pitch) {
-        return Math.abs(pitchOff) < PITCH_OFF && (pitch > DOWN || Math.abs(yawOff) < YAW_OFF);
+    private static boolean onIt(double yawOff, double pitchOff) {
+        return Math.abs(yawOff) < YAW_OFF && Math.abs(pitchOff) < PITCH_OFF;
     }
 }

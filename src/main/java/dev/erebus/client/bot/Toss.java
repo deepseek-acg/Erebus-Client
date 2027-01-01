@@ -99,7 +99,7 @@ public final class Toss {
             return false;
         }
         TossTurn.Act act = turn.next(ready(p), Mth.wrapDegrees(latest.yaw() - p.getYRot()),
-                latest.pitch() - p.getXRot(), latest.pitch(), !InputLock.lost(this), mc.gui.screen() != null);
+                latest.pitch() - p.getXRot(), !InputLock.lost(this), mc.gui.screen() != null);
         if (act == TossTurn.Act.THROW) {
             if (InputSim.use()) {
                 stage = Stage.THROWN;
@@ -183,7 +183,7 @@ public final class Toss {
     }
 
     private void aim(Throw t) {
-        MouseSim.aim(TossTurn.yaw(t.yaw(), t.pitch(), mc.player.getYRot()), t.pitch(), TURN, true);
+        MouseSim.aim(t.yaw(), t.pitch(), TURN, true);
         asked = MouseSim.asked();
     }
 

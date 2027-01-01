@@ -4,6 +4,8 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.function.Predicate;
+
 /**
  * The view that brings a pearl's thrower out at a wanted spot: {@link PearlPhysics} flown over and over, with no
  * game state.
@@ -59,20 +61,50 @@ public final class PearlAim {
     /**
      * The throw that comes out within {@link #MISS} flat blocks of the spot and not much above it: the surest, of those
      * the quickest, and then the nearest. Null for none.
+     *
+     * <p>To where the thrower stands any yaw does, unless somebody is in its way. There the one they look at is tried
+     * first, as turning round for nothing costs ticks, and a turn is only taken for a surer throw.
+     *
+     * @param view where the thrower looks now
+     * @param away the yaw that leads away from the opponent
+     * @param safe whether a throw's landing will do; a throw it refuses is as good as none
      */
-    public static @Nullable Throw to(Thrower from, Vec3 spot, PearlPhysics.World world, int maxTicks) {
-        return new Search(from, spot, MISS, null, world, maxTicks).run();
+    public static @Nullable Throw to(Thrower from, Vec3 spot, float view, float away, PearlPhysics.World world,
+                                     int maxTicks, Predicate<Throw> safe) {
+        Search free = new Search(from, spot, MISS, null, world, maxTicks);
+        if (Math.hypot(spot.x - from.eye().x, spot.z - from.eye().z) > MISS) return surest(safe, free);
+        return surest(safe, new Search(from, spot, MISS, view, world, maxTicks),
+                new Search(from, spot, MISS, away, world, maxTicks), free);
     }
 
     /**
      * The way out of the air: the surest throw to the floor at height {@code floor}, of those the one that lands
      * soonest, and then the one that comes out nearest to under the thrower; null when none gets there in a few ticks.
      *
-     * @param yaw where the thrower looks now; it is kept, as turning would cost the ticks this throw is meant to save
+     * @param view where the thrower looks now; it is kept if it can be, as turning costs the ticks this throw is meant
+     *             to save
+     * @param away the yaw that leads away from the opponent, for when somebody is in the way of that one
+     * @param safe as in {@link #to}
      */
-    public static @Nullable Throw down(Thrower from, float yaw, double floor, PearlPhysics.World world) {
+    public static @Nullable Throw down(Thrower from, float view, float away, double floor, PearlPhysics.World world,
+                                       Predicate<Throw> safe) {
         Vec3 under = new Vec3(from.eye().x, floor, from.eye().z);
-        return new Search(from, under, Double.POSITIVE_INFINITY, yaw, world, DOWN_TICKS).run();
+        return surest(safe, new Search(from, under, Double.POSITIVE_INFINITY, view, world, DOWN_TICKS),
+                new Search(from, under, Double.POSITIVE_INFINITY, away, world, DOWN_TICKS));
+    }
+
+    /** The safe throw that holds for the most deviations, and of equals the first; the search ends at a sure one. */
+    private static @Nullable Throw surest(Predicate<Throw> safe, Search... searches) {
+        Throw best = null;
+        int holds = -1;
+        for (Search s : searches) {
+            Throw t = s.run();
+            if (t == null || s.bestHolds <= holds || !safe.test(t)) continue;
+            best = t;
+            holds = s.bestHolds;
+            if (holds == SPREAD.length) break;
+        }
+        return best;
     }
 
     /** One search over the pitches, remembering the best flight seen. */
