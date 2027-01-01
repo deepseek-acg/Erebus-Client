@@ -2,7 +2,12 @@
 
 This branch is temporary and only holds test jars (Fabric). Pick the one for your Minecraft version:
 
-**Newest: five menus, Inventory Manager, and crystals after a mace smash** (has everything from the jars below, except the recorder):
+**Newest: armor in Inventory Manager's layouts, and CPvP Tweaks hits again after an elytra mace smash, then crystals** (has everything from the jars below, except the recorder):
+
+- [`erebus-1.1.0-smash-mc1.21.11.jar`](erebus-1.1.0-smash-mc1.21.11.jar) for Minecraft 1.21.11
+- [`erebus-1.1.0-smash-mc26.4.jar`](erebus-1.1.0-smash-mc26.4.jar) for Minecraft 26.4
+
+Five menus, Inventory Manager, and crystals after a mace smash:
 
 - [`erebus-1.1.0-layouts-mc1.21.11.jar`](erebus-1.1.0-layouts-mc1.21.11.jar) for Minecraft 1.21.11
 - [`erebus-1.1.0-layouts-mc26.4.jar`](erebus-1.1.0-layouts-mc26.4.jar) for Minecraft 26.4
