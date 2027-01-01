@@ -23,6 +23,7 @@ final class FighterRunner {
     private static final boolean DEBUG = Boolean.getBoolean("arena.debug");
 
     private final Minecraft mc;
+    private final Foresight foresight;
     private Fighter fighter;
     private int match, ticks, fpsTicks, minFps;
     private long fpsSum;
@@ -30,6 +31,7 @@ final class FighterRunner {
 
     FighterRunner(Minecraft mc) {
         this.mc = mc;
+        foresight = new Foresight(mc);
     }
 
     void start(Payloads.MatchStart m) {
@@ -39,6 +41,7 @@ final class FighterRunner {
         ticks = fpsTicks = 0;
         fpsSum = 0;
         minFps = Integer.MAX_VALUE;
+        foresight.start();
         fighter = Fighters.byName(m.fighter());
         fighter.begin(this);
         ArenaClient.LOG.info("arena: match {}, playing {}", match, m.fighter());
@@ -63,6 +66,7 @@ final class FighterRunner {
             letGo(); // the server's word that it is over is still on its way
             return;
         }
+        foresight.tick(opponent());
         fighter.tick(mc.player, opponent());
         if (DEBUG && ticks % 20 == 0) debug();
     }
@@ -86,11 +90,13 @@ final class FighterRunner {
     void blast(Payloads.Blast b) {
         if (fighter == null || b.match() != match) return;
         if (DEBUG) ArenaClient.LOG.info("arena: {}", b);
+        foresight.blast(b, opponent());
     }
 
     void stop(Payloads.MatchStop m) {
         if (fighter == null) return;
         end();
+        foresight.stop(m.match());
         ClientPlayNetworking.send(new Payloads.Report(m.match(), fpsTicks == 0 ? 0 : (int) (fpsSum / fpsTicks),
                 fpsTicks == 0 ? 0 : minFps));
     }

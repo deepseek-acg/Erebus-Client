@@ -48,6 +48,23 @@ Every match is one line in `run/arena/SLOT/results-A-B.jsonl`. New runs add to t
 `walk` against itself came out at 49.0% (42.2% to 55.9%) over 200 matches, with no draws and half of them over within
 21 seconds. That was with Silent Aura, before `walk` changed to Aim Assist and Trigger Bot.
 
+## What the bot sees
+
+Both clients also take the bot's picture of the fight every tick: the worst blast each player could do to the other
+(`dev.erebus.client.bot`). The server tells them about every blast that really hits someone, and the report at the end
+says how often the picture was right:
+
+- **Same moment:** the client works out the same damage for that blast as the server, before armor.
+- **After armor:** what the armor math leaves of it is what the health bar lost.
+- **No worse than expected N ticks before:** how often the opponent's blast on us did no more than the picture of that
+  moment thought possible, with 1 half heart to spare. Only blasts that would take 4 half hearts or more count.
+- **Expected against real:** how much it cries wolf. At 1.5 the picture expected one and a half times the real damage.
+- **Cost:** what the picture takes by the clock, and **Work**, the processor time alone. The clock also counts the times
+  the computer was busy with something else.
+
+Every blast is valued as a whole hit, even when the victim was still hurt from the hit before and lost less. Each one is
+a line in `run/arena/SLOT/foresight.jsonl`, which starts empty with every run.
+
 One arena needs about three processor cores. Don't run two on four cores: every client slows down. On four cores, 200
 matches of `walk` against `walk` take about 85 minutes.
 

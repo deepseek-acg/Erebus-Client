@@ -80,4 +80,6 @@ grep -q "arena: finished" "$RUN/server.log" || { DONE=1; echo "the run broke off
 stop
 tail -n +$((BEFORE + 1)) "$OUT" > "$RUN/last.jsonl"
 "$JAVA" "${COMMON[@]}" dev.erebus.arena.Summary "$RUN/last.jsonl" 2>/dev/null
+cat "$RUN"/{First,Second}/foresight.jsonl > "$RUN/foresight.jsonl" 2>/dev/null
+"$JAVA" "${COMMON[@]}" dev.erebus.arena.ForesightSummary "$RUN/foresight.jsonl" 2>/dev/null
 exit ${DONE:-0}
