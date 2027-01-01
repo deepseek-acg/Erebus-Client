@@ -690,19 +690,41 @@ public final class SpotSearch {
     }
 
     /**
-     * Design §2.5: the blast of a break clicked at {@code earliestClick}, or, when Wait out hurt time is on and the click
-     * would land inside the opponent's hurt window (ending within 12 ticks) for less than 0.8 of what a fresh hit would
-     * do and isn't lethal, the blast clicked at the window's end instead.
+     * Design §2.5: the blast a spot is chosen for. That of a break clicked at {@code earliestClick}, or, when Wait out
+     * hurt time is on and the click would land inside the opponent's hurt window (ending within 12 ticks) for less than
+     * 0.8 of what a fresh hit would do and isn't lethal, the blast clicked at the window's end instead.
      */
     BreakTiming breakTiming(TargetTrack t, Protection p, Vec3 center, int earliestClick, Rules rules, @Nullable BlockPos extraSolid) {
         HurtWindow w = window(t, rules);
-        float hp = t.hpTotal();
-        Body b = engine.predict(t, earliestClick);
-        Blast now = engine.calc().estimate(center, b.feet(), b.box(), p, w, earliestClick, hp, extraSolid);
+        Blast now = blastAt(t, p, center, w, earliestClick, extraSolid);
         if (!rules.waitOutHurt() || now.fresh() || w.freeClickTick() - earliestClick > MAX_HOLD) return new BreakTiming(earliestClick, now);
-        Body bl = engine.predict(t, w.freeClickTick());
-        Blast later = engine.calc().estimate(center, bl.feet(), bl.box(), p, w, w.freeClickTick(), hp, extraSolid);
+        Blast later = blastAt(t, p, center, w, w.freeClickTick(), extraSolid);
         if (now.lethal() || now.damage() >= 0.8f * later.damage()) return new BreakTiming(earliestClick, now);
         return new BreakTiming(w.freeClickTick(), later);
+    }
+
+    /**
+     * The blast of breaking inside the opponent's hurt time at {@code click} and not holding for its end, when that is
+     * worth it ({@link BreakTiming#early}); null when it is better held, or has nothing to be held for.
+     */
+    @Nullable Blast early(TargetTrack t, Protection p, Vec3 center, int click, Rules rules,
+                          @Nullable BlockPos extraSolid) {
+        HurtWindow w = window(t, rules);
+        int free = w.freeClickTick();
+        if (!rules.waitOutHurt() || w.freshAt(click) || free - click > MAX_HOLD) return null;
+        Blast now = blastAt(t, p, center, w, click, extraSolid);
+        if (now.damage() < BreakTiming.WORTH) return null;
+        int answer = (int) Math.ceil(engine.latency.answer());
+        int late = BreakTiming.late(click, free, answer, Math.max(0, rules.reactLow()));
+        float held = blastAt(t, p, center, w, free, extraSolid).damage();
+        float next = late == 0 ? held : blastAt(t, p, center, w, free + late, extraSolid).damage();
+        float self = engine.selfDamage(center, click + engine.latency.up() - engine.now(), extraSolid);
+        return BreakTiming.early(now.damage(), held, next, late, self) ? now : null;
+    }
+
+    private Blast blastAt(TargetTrack t, Protection p, Vec3 center, HurtWindow w, int click,
+                          @Nullable BlockPos extraSolid) {
+        Body b = engine.predict(t, click);
+        return engine.calc().estimate(center, b.feet(), b.box(), p, w, click, t.hpTotal(), extraSolid);
     }
 }

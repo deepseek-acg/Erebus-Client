@@ -125,17 +125,18 @@ import java.util.concurrent.ThreadLocalRandom;
  * hand across those bounces and the slot only comes back once you stand on the ground for a moment.
  *
  * <p><b>Elytra.</b> Gliding blocks the smash, so an elytra mace is a dive, the elytra off at the right moment, and the
- * hit before the ground. You fly the dive: while the wings are on, the module never moves the camera. It works out from
- * your own fall (and from the ticks still spent gliding while the server answers) how soon the fall could bring the
- * target into reach, and takes the elytra off (one inventory click, a chestplate from your hotbar) when that is just
- * past your ping, so the server has you falling by the time the click goes out. It never clicks while the game still
- * thinks you are gliding. Once the wings are off it turns onto them in the tick or two the server takes to end the
- * glide (at rocket speed those ticks are most of the time there is), then hits like any other smash. A firework still
- * burning under you is part of the projection: it keeps pushing along your look until the server ends the glide, and
- * when waiting one more tick would carry the dive past them, the wings come off now. {@code Re-equip} puts the elytra
- * back after the hit, and {@code Re-glide} presses jump so you are gliding again, unless the fall is about to carry you
- * back onto them for another smash. With CPvP Tweaks on, a smash that landed without Wind Burst leaves the chestplate
- * on: the crystals come next. A miss still gets the elytra back.
+ * hit before the ground. You fly the dive: while the wings are on, the module never moves the camera. It works out
+ * from your own fall (and from the ticks still spent gliding while the server answers) how soon the fall could bring
+ * the target into reach, and takes the elytra off (one inventory click, a chestplate from your hotbar) when that is
+ * just past your ping, so the server has you falling by the time the click goes out. It never clicks while the game
+ * still thinks you are gliding. Once the wings are off it turns onto them in the tick or two the server takes to end
+ * the glide (at rocket speed those ticks are most of the time there is), then hits like any other smash. A firework
+ * still burning under you is part of the projection: it keeps pushing along your look until the server ends the glide.
+ * A glide goes where you look, so the wings stay on for as long as turning down onto them later still gets there, and
+ * only come off ahead of time when it wouldn't ({@link Glide}). {@code Re-equip} puts the elytra back after the hit,
+ * and {@code Re-glide} presses jump so you are gliding again, unless the fall is about to carry you back onto them for
+ * another smash. With CPvP Tweaks on, a smash that landed without Wind Burst leaves the chestplate on: the crystals
+ * come next. A miss still gets the elytra back.
  */
 public final class AutoMace extends Module implements Debuggable {
     /** What the smash is doing at a time: RELEASE waits for the game to agree the glide has ended. */
@@ -144,6 +145,8 @@ public final class AutoMace extends Module implements Debuggable {
     /** Ticks the turn takes to reach full speed, and the fraction of it the first tick uses. */
     private static final int RAMP_TICKS = 4;
     private static final double START_SPEED = 0.4;
+    /** With the wings off but still gliding, a hit this many ticks away at most is aimed for already. */
+    private static final int GLIDE_AIM = 2;
 
     private final NumberSetting minFall;
     private final NumberSetting range;
@@ -1055,21 +1058,16 @@ public final class AutoMace extends Module implements Debuggable {
     // =====================================================================================================
 
     /**
-     * From the eye, with this velocity and banked fall, when a smash could land if the wings came off after
-     * {@code extraGlide} more ticks of gliding, or null. The first ticks are still gliding whatever happens: the chest
-     * swap only ends the glide when the server answers, a ping and a tick later, and Release early more for a server
-     * whose lag is worse than that. A rocket still burning under the player pushes during them. The eye is where it
+     * The glide towards someone from here on ({@link Glide}), for when the wings have to come off. The eye is where it
      * will be once the glide is over: standing height above the feet, not the glide's 0.4, since every tick that can
      * be the hit comes after the glide and the hit looks from there.
      */
-    private DiveMath.Hit diveHit(LivingEntity t, int extraGlide) {
+    private Glide glideAt(LivingEntity t) {
         double eyeHeight = mc.player.getDimensions(Pose.STANDING).eyeHeight();
-        Vec3 eye = mc.player.position().add(0, eyeHeight, 0);
-        Vec3 v = mc.player.getDeltaMovement();
-        AABB box = MaceAim.lead(t.getBoundingBox(), velocity(t), prediction.get());
-        return DiveMath.solve(eye, v, serverFall, box, velocity(t), reach(),
-                Math.max(MaceMath.MIN_FALL + 0.01, minFall.get()), ground() + eyeHeight, 60, glideTicks() + extraGlide,
-                rocketBoost(), targetFloor(t), Vec3.ZERO, resets(eyeHeight));
+        return new Glide(mc.player.position().add(0, eyeHeight, 0), mc.player.getDeltaMovement(), serverFall,
+                mc.player.getLookAngle(), rocketBurning(), aim.get(), eyeHeight,
+                MaceAim.lead(t.getBoundingBox(), velocity(t), prediction.get()), velocity(t), targetFloor(t), reach(),
+                Math.max(MaceMath.MIN_FALL + 0.01, minFall.get()), ground() + eyeHeight, resets(eyeHeight));
     }
 
     /** Glides seen so far, and whether the last tick was one: the key Release early's jitter is held by. */
@@ -1128,20 +1126,20 @@ public final class AutoMace extends Module implements Debuggable {
     }
 
     /**
-     * The look direction a firework rocket is pushing the player along, when one is burning under them, else null.
-     * The game fixes a used rocket to the glider and moves it with them, so the one that is fixed to this player (or
-     * fixed and not yet resolved, right beside them) is theirs. It only pushes while gliding.
+     * Whether a firework rocket is pushing the player along their view. The game fixes a used rocket to the glider and
+     * moves it with them, so the one that is fixed to this player (or fixed and not yet resolved, right beside them)
+     * is theirs. It only pushes while gliding.
      */
-    private Vec3 rocketBoost() {
+    private boolean rocketBurning() {
         Player p = mc.player;
-        if (!p.isFallFlying()) return null;
+        if (!p.isFallFlying()) return false;
         for (FireworkRocketEntity r : mc.level.getEntitiesOfClass(FireworkRocketEntity.class, p.getBoundingBox().inflate(3))) {
             FireworkRocketAccess rocket = (FireworkRocketAccess) r;
             if (!rocket.erebus$attached()) continue;
             LivingEntity on = rocket.erebus$attachedTo();
-            if (on == null || on == p) return p.getLookAngle();
+            if (on == null || on == p) return true;
         }
-        return null;
+        return false;
     }
 
     /** While gliding: takes the elytra off once the fall after it lands the hit in time. Never turns the camera. */
@@ -1154,7 +1152,10 @@ public final class AutoMace extends Module implements Debuggable {
             why = "glide won't end"; // swapping again every tick would just burn the fall
             return;
         }
-        DiveMath.Hit hit = diveHit(t, 0);
+        // the wing swap takes a round trip to reach the server, and until then you go on gliding
+        int budget = glideTicks();
+        Glide glide = glideAt(t);
+        DiveMath.Hit hit = glide.hit(budget);
         if (hit == null) {
             why = "no way in";
             return;
@@ -1165,14 +1166,7 @@ public final class AutoMace extends Module implements Debuggable {
             why = autoSwitch.get() ? "no mace in hotbar" : "hold a mace";
             return;
         }
-        // the wing swap takes a round trip to reach the server, so the fall has to have at least that long left: the
-        // hit tick is where the fall brings them into reach, and the swap has to be answered before it
-        int budget = glideTicks();
-        // ticks still gliding are never the hit (DiveMath skips them), so there is no "too close" left to wait out:
-        // whatever it returns lands after the server has us falling
-        if (hit.ticks() > budget + 2 && !(hit.ticks() <= budget + 8 && diveHit(t, 1) == null)) {
-            // a fast dive can go from a few ticks out to past them in one tick, above all on a rocket: when waiting one
-            // more tick would lose the hit, the wings come off now, a little early, rather than not at all
+        if (!glide.release(budget)) {
             why = String.format(Locale.ROOT, "dive %dt", hit.ticks());
             return;
         }
@@ -1341,6 +1335,10 @@ public final class AutoMace extends Module implements Debuggable {
      * earliest one is the one to be ready for. With no hit projected, or the hit on the next tick, it is the ordinary
      * turn for the next tick's pick. Both look from the standing eye: the glide's eye is 1.2 blocks lower, and the
      * only pick that can send the smash is the first one after the glide.
+     *
+     * <p>As long as that hit is more than {@link #GLIDE_AIM} ticks off, the last of the glide is still to be flown,
+     * and it goes where the view goes: straight at them. Turned to a hit nearly above them instead, the view swings
+     * round to any side, and a rocket's last pushes carry you off to it.
      */
     private boolean steerDive(LivingEntity t) {
         double eyeHeight = mc.player.getDimensions(Pose.STANDING).eyeHeight();
@@ -1349,6 +1347,9 @@ public final class AutoMace extends Module implements Debuggable {
                 mc.player.fallDistance, box, velocity(t), reach(),
                 Math.max(MaceMath.MIN_FALL + 0.01, minFall.get()), ground() + eyeHeight, 20, 0, null, targetFloor(t),
                 Vec3.ZERO, resets(eyeHeight));
+        if (mc.player.isFallFlying() && (hit == null || hit.ticks() > GLIDE_AIM)) {
+            return steer(t, 0, nextEye(), nextBox(t), true);
+        }
         if (hit == null || hit.ticks() <= 1) {
             Vec3 next = mc.player.position().add(mc.player.getDeltaMovement()).add(0, eyeHeight, 0);
             return steer(t, prediction.get(), next, nextBox(t), true);

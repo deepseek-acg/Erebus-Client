@@ -149,8 +149,8 @@ public final class CrystalEngine {
 
     /**
      * Design §2.5 for a crystal that may be broken from now on ({@code earliestClick = now}): break now unless waiting
-     * for the hurt window to end (at most 12 ticks) does clearly more. The centre is the standing crystal's position when
-     * it is still there, otherwise the base's.
+     * for the hurt window to end (at most 12 ticks) does clearly more than this crystal now and the next one then. The
+     * centre is the standing crystal's position when it is still there, otherwise the base's.
      */
     public BreakTiming breakTiming(Spot spot, SearchContext ctx) {
         TargetTrack t = spot.target();
@@ -162,7 +162,9 @@ public final class CrystalEngine {
             return new BreakTiming(now, calc.estimate(center, b.feet(), b.box(), spots.protectionFor(t, ctx.rules()),
                     SpotSearch.window(t, ctx.rules()), now, t.hpTotal(), null));
         }
-        return spots.breakTiming(t, spots.protectionFor(t, ctx.rules()), center, now, ctx.rules(), null);
+        Protection p = spots.protectionFor(t, ctx.rules());
+        Blast early = spots.early(t, p, center, now, ctx.rules(), null);
+        return early != null ? new BreakTiming(now, early) : spots.breakTiming(t, p, center, now, ctx.rules(), null);
     }
 
     /** Self damage now from a blast at center (§2.6): +Infinity when it could push us into the void. */

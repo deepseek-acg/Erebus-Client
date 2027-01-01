@@ -1030,7 +1030,9 @@ while it is working a spot, that is the one it goes back to.
 **Hurt time (double pops).** A crystal that lands while the opponent is still in the hurt time your
 sword hit started adds only the difference, so the first crystal goes at once (it nearly all lands),
 and the next one is placed straight away but its break is held until that hurt time is over, so it
-lands in full (**Wait out hurt time**). The label shows "in Nt" while a break is held. A crystal still
+lands in full (**Wait out hurt time**). It isn't held when breaking it now does more in total: a blast inside the hurt
+time doesn't start it over, so if this crystal already hurts them and the next one can still be there as the hurt time
+ends, it breaks this one right away and you get both. The label shows "in Nt" while a break is held. A crystal still
 standing when the hit window closes is held the same way before it is broken, so the follow-up is never
 wasted inside the first crystal's hurt time. The end of the hurt time is reckoned a tick late on purpose:
 a packet can reach the server anywhere in a tick, and a break a tick early only adds the difference.
@@ -2620,7 +2622,8 @@ rotation.
   and a right-click in the same tick, then the mace back out on the next. **Release
   early** (1 tick) leans that moment earlier for a server whose real lag is worse than the tab list says. A firework
   burning under you is part of that projection: it keeps pulling you along your look until the server ends the glide.
-  When waiting one more tick would carry a fast dive past them, the wings come off now rather than not at all. It never
+  Coming in flat works too: a glide goes wherever you look, so the plan counts on the view coming down onto them while
+  the glide ends. Too high for that, the wings stay on until you point down at them yourself. It never
   clicks while the game still thinks you are gliding: that hit would be a plain one and would waste the dive. Once the
   wings are off it turns onto them in the tick or two the server takes to end the glide, aiming at where they will be
   from where you will be on the first tick of the hit, since at rocket speed you pass over them in two or three ticks.

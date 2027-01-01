@@ -148,10 +148,36 @@ public final class DiveMath {
     public static Hit solve(Vec3 eye, Vec3 velocity, double fall, AABB box, Vec3 targetVelocity,
                             double reach, double minFall, double floorY, int maxTicks, int glideTicks, Vec3 boost,
                             double targetFloor, Vec3 push, Resets resets) {
+        if (boost != null && !finite(boost)) return null;
+        return solveGlide(eye, velocity, fall, box, targetVelocity, reach, minFall, floorY, maxTicks, glideTicks,
+                boost == null ? Gliding.STRAIGHT : (tick, at, v, target) -> rocket(v, boost), targetFloor, push,
+                resets);
+    }
+
+    /** How a tick of the glide moves you. */
+    @FunctionalInterface
+    public interface Gliding {
+        Gliding STRAIGHT = (tick, at, v, target) -> v;
+
+        /** The speed of the move, from the eye, the speed and their hitbox before it. */
+        Vec3 next(int tick, Vec3 at, Vec3 v, AABB target);
+
+        /** The speed it leaves you with, from the eye and the speed of the move: what pushes you after moving. */
+        default Vec3 after(int tick, Vec3 at, Vec3 v, AABB target) {
+            return v;
+        }
+    }
+
+    /**
+     * Like {@link #solve(Vec3, Vec3, double, AABB, Vec3, double, double, double, int, int, Vec3, double, Vec3,
+     * Resets)}, with the glide's own movement in its ticks.
+     */
+    public static Hit solveGlide(Vec3 eye, Vec3 velocity, double fall, AABB box, Vec3 targetVelocity,
+                            double reach, double minFall, double floorY, int maxTicks, int glideTicks, Gliding glide,
+                            double targetFloor, Vec3 push, Resets resets) {
         if (maxTicks <= 0 || glideTicks < 0 || !finite(eye) || !finite(velocity) || !Double.isFinite(fall) || !finite(box)
                 || (targetVelocity != null && !finite(targetVelocity)) || !Double.isFinite(reach)
-                || !Double.isFinite(minFall) || !Double.isFinite(floorY) || (boost != null && !finite(boost))
-                || !finite(push)) {
+                || !Double.isFinite(minFall) || !Double.isFinite(floorY) || !finite(push)) {
             return null;
         }
         Vec3 v = velocity;
@@ -164,8 +190,8 @@ public final class DiveMath {
             boolean gliding = tick <= glideTicks;
             if (!gliding) {
                 v = step(v).add(push);
-            } else if (boost != null) {
-                v = rocket(v, boost);
+            } else {
+                v = glide.next(tick, at, v, target);
             }
             at = at.add(v);
             banked = fallAfter(banked, v);
@@ -182,6 +208,7 @@ public final class DiveMath {
             if (at.y < floorY) return null;
             // the fall is reset from here
             if (!gliding && resets != null && resets.at(at, step(v).add(push))) return null;
+            if (gliding) v = glide.after(tick, at, v, target);
             if (gliding || banked <= minFall) continue;
             double distance = Math.sqrt(target.distanceToSqr(at));
             if (distance <= reach) return new Hit(tick, banked, distance, at, target);
