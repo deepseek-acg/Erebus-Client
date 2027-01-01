@@ -47,8 +47,8 @@ video shows")
 - Crystal Aura and Anchor Aura on together lost 0 to 6 and set off no anchor at all: they keep taking the hands from
   each other. The fighter has to use them in turns.
 - In turns it works: 3 anchors in 5 matches, for 3 to 12 half hearts. But each took nearly as much from the one who
-  set it off, and the fighter still lost 0 to 4 with one draw. So `anchor` is **a different opponent, not a better one**. What
-  strong players add is the glowstone in front of them and the pearl afterwards.
+  set it off, and the fighter still lost 0 to 4 with one draw. So `anchor` is **a different opponent, not a better
+  one**. What strong players add is the glowstone in front of them and the pearl afterwards.
 - A pearl into our own crater needs a throw at a chosen spot. That is stage 4. Here the fighter only pearls after an
   opponent who was thrown out of reach.
 
@@ -226,9 +226,9 @@ Expected against real, middle: 1.3 times
 Cost: 0.6 ms a tick, worst 3.1 ms, budget used up in 2% of ticks
 ```
 - [ ] **Step 4: `Foresight`.** Keeps the last 20 pictures of a match. For each report it works out the same blast
-  itself, from the reported center and feet with the blocks the client has at that moment, then looks up the older pictures. It
-  also times `take` with `System.nanoTime`. `FighterRunner` takes a picture every tick for every fighter and resets it
-  at the start of a match.
+  itself, from the reported center and feet with the blocks the client has at that moment, then looks up the older
+  pictures. It also times `take` with `System.nanoTime`. `FighterRunner` takes a picture every tick for every fighter
+  and resets it at the start of a match.
 - [ ] **Step 5: Check in game** with `walk` against `walk`, 4 matches. Expected: the report prints, both clients
   contribute, no exception in either log across deaths and respawns, and fps within 5% of a run from before this task.
 - [ ] **Step 6: Commit** `Arena: compare what the picture expected with what happened`
