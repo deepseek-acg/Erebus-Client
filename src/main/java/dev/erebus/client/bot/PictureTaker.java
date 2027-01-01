@@ -98,7 +98,7 @@ public final class PictureTaker {
         world.begin(by.level(), eye, on);
         Threats asIs = ThreatSearch.search(world, eye, feet, box, p, ExposureCache.RAY_BUDGET);
         Vec3 up = p.immune() ? null : Lift.soon(eye, box, feet, velocity, onGround, p.knockbackResistance(),
-                PlaceRules.floor(by.level()));
+                PlaceRules.floor(by.level()), point -> world.sees(eye, point, null));
         if (up == null) return new Danger(asIs, Threats.NONE);
         return new Danger(asIs, ThreatSearch.search(world, eye, up, box.move(up.subtract(feet)), p,
                 ExposureCache.RAY_BUDGET));

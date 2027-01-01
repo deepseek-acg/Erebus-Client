@@ -8,6 +8,7 @@ import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.RespawnAnchorBlock;
+import net.minecraft.world.level.block.SnowLayerBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
@@ -20,7 +21,7 @@ import java.util.List;
 
 /** The client's world for {@link ThreatSearch}. Good for one search; {@link #begin} starts the next. */
 public final class ThreatWorld implements ThreatSearch.World {
-    /** How far from the attacker's eye anything can still be in the way of a block or a crystal: reach and a crystal. */
+    /** How far from the attacker's eye anything can be in the way of a block or a crystal: reach and a crystal. */
     private static final double NEAR = 8;
 
     private final Minecraft mc = Minecraft.getInstance();
@@ -62,7 +63,15 @@ public final class ThreatWorld implements ThreatSearch.World {
 
     @Override
     public boolean canHoldBlock(BlockPos pos) {
-        return level.getBlockState(pos).canBeReplaced() && PlaceRules.loadedAndInside(level, pos);
+        BlockState s = level.getBlockState(pos);
+        // the state alone calls any snow replaceable, but a block only replaces a single layer of it
+        boolean snow = s.getBlock() instanceof SnowLayerBlock && s.getValue(SnowLayerBlock.LAYERS) != 1;
+        return s.canBeReplaced() && !snow && PlaceRules.loadedAndInside(level, pos);
+    }
+
+    @Override
+    public boolean replaces(BlockPos pos) {
+        return !level.getBlockState(pos).getShape(level, pos).isEmpty() && canHoldBlock(pos);
     }
 
     @Override

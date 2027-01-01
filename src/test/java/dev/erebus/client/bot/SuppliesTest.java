@@ -11,7 +11,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Pure: what somebody carries, counted for the bot. */
 class SuppliesTest {
-    private static final Stack TOTEM = new Stack("minecraft:totem_of_undying", 1), NOTHING = new Stack("minecraft:air", 0);
+    private static final Stack TOTEM = new Stack("minecraft:totem_of_undying", 1);
+    private static final Stack NOTHING = new Stack("minecraft:air", 0);
 
     private static Stack of(String item, int count) {
         return new Stack("minecraft:" + item, count);

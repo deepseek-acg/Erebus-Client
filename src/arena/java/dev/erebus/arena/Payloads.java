@@ -74,8 +74,9 @@ public final class Payloads {
                         float lost, boolean fresh, boolean deadly) implements CustomPacketPayload {
         public static final Type<Blast> TYPE = named("blast");
         static final StreamCodec<RegistryFriendlyByteBuf, Blast> CODEC = StreamCodec.composite(
-                ByteBufCodecs.VAR_INT, Blast::match, ByteBufCodecs.BOOL, Blast::anchor, Vec3.STREAM_CODEC, Blast::center,
-                ByteBufCodecs.STRING_UTF8, Blast::victim, ByteBufCodecs.BOOL, Blast::own, Vec3.STREAM_CODEC, Blast::feet,
+                ByteBufCodecs.VAR_INT, Blast::match, ByteBufCodecs.BOOL, Blast::anchor,
+                Vec3.STREAM_CODEC, Blast::center, ByteBufCodecs.STRING_UTF8, Blast::victim,
+                ByteBufCodecs.BOOL, Blast::own, Vec3.STREAM_CODEC, Blast::feet,
                 ByteBufCodecs.FLOAT, Blast::raw, ByteBufCodecs.FLOAT, Blast::lost, ByteBufCodecs.BOOL, Blast::fresh,
                 ByteBufCodecs.BOOL, Blast::deadly, Blast::new);
 

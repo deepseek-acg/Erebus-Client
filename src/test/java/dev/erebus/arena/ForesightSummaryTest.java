@@ -51,6 +51,18 @@ class ForesightSummaryTest {
     }
 
     @Test
+    void aBlastThatOnlyScratchesProvesNothing() {
+        BlastCheck shaded = shaded(1);
+        assertEquals(new ForesightSummary.Share(0, 1), of(shaded, ourRaw(20)).sameMoment(false));
+        BlastCheck weThoughtItWasOpen = shaded(40);
+        assertEquals(new ForesightSummary.Share(0, 1), of(weThoughtItWasOpen).sameMoment(false));
+    }
+
+    private static BlastCheck shaded(float ourRaw) {
+        return new BlastCheck(1, false, true, false, true, false, 1, ourRaw, 0.06f, 0.06f, 12, 12, 12, 12, "", 9, 0);
+    }
+
+    @Test
     void armorIsOnlyCheckedOnWholeHitsThatLeftThemAlive() {
         ForesightSummary s = of(took(true, false, 10.5f), took(true, false, 7), took(false, false, 2),
                 took(true, true, 2));

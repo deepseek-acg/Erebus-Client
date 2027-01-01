@@ -14,8 +14,8 @@ import java.util.PriorityQueue;
 
 /**
  * The worst crystal or anchor blast one player could do to another right now, seen from the attacker's eyes. Unlike
- * {@link SpotSearch} it knows no settings and no turning: it asks what is possible, not what a module would pick, and it
- * works for either player and for any place the victim might stand. The attacker is taken to carry everything, since
+ * {@link SpotSearch} it knows no settings and no turning: it asks what is possible, not what a module would pick, and
+ * it works for either player and for any place the victim might stand. The attacker is taken to carry everything, since
  * nobody can see their inventory. A worst case, so every hit counts as fresh and unshielded.
  *
  * <p>Pure: it asks for blocks and bodies through {@link World}.
@@ -49,7 +49,10 @@ public final class ThreatSearch {
         /** A solid block that a block can be placed against. */
         boolean support(BlockPos pos);
 
-        /** Whether somebody other than the victim is in {@code space}; {@code onlyBlocking}: only what stops a block. */
+        /** Something in the cell that a click lands on and a placed block takes the place of: fire, grass. */
+        boolean replaces(BlockPos pos);
+
+        /** Whether somebody other than the victim is in {@code space}; {@code onlyBlocking}: only what blocks. */
         boolean bodyIn(AABB space, boolean onlyBlocking);
 
         /** Where crystals stand. */
@@ -180,7 +183,8 @@ public final class ThreatSearch {
         int charge = world.anchorCharge(pos);
         if (charge >= 0) {
             if (world.anchorsExplode()) {
-                add(out, charge > 0 ? Threat.Kind.CHARGED : Threat.Kind.EMPTY_ANCHOR, pos, Vec3.atCenterOf(pos), feet, p);
+                add(out, charge > 0 ? Threat.Kind.CHARGED : Threat.Kind.EMPTY_ANCHOR, pos, Vec3.atCenterOf(pos), feet,
+                        p);
             }
             return;
         }
@@ -250,8 +254,11 @@ public final class ThreatSearch {
         return false;
     }
 
-    /** The face of any block beside {@code cell} that a block placed on it would fill {@code cell} from. */
+    /** What is in the cell itself, or the face of a block beside it that a block placed there would fill it from. */
     private static boolean canFill(World world, Vec3 eye, BlockPos cell) {
+        // fire covers the whole floor of its cell, so a click there lands on the fire and never on the block under it
+        if (world.replaces(cell) && near(eye, Vec3.atBottomCenterOf(cell))
+                && world.sees(eye, Vec3.atBottomCenterOf(cell), cell)) return true;
         for (Direction d : FACES) {
             BlockPos beside = cell.relative(d);
             if (world.support(beside) && canClickFace(world, eye, beside, d.getOpposite())) return true;
@@ -264,7 +271,10 @@ public final class ThreatSearch {
         Vec3 middle = Vec3.atCenterOf(block).add(out.scale(0.5));
         Vec3 line = eye.subtract(middle);
         if (line.dot(out) <= 0) return false; // it faces away
-        double reach = PLACE_REACH + SLACK;
-        return line.lengthSqr() <= reach * reach && world.sees(eye, middle, block);
+        return near(eye, middle) && world.sees(eye, middle, block);
+    }
+
+    private static boolean near(Vec3 eye, Vec3 point) {
+        return eye.distanceToSqr(point) <= (PLACE_REACH + SLACK) * (PLACE_REACH + SLACK);
     }
 }

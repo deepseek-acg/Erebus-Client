@@ -9,6 +9,7 @@ import dev.erebus.client.bot.PictureTaker;
 import dev.erebus.client.module.combat.crystal.BlastMath;
 import dev.erebus.client.module.combat.crystal.Protection;
 import dev.erebus.client.module.combat.crystal.ThreatSearch;
+import dev.erebus.client.module.combat.crystal.Threats;
 import dev.erebus.client.util.ExplosionDamage;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
@@ -73,7 +74,11 @@ final class Foresight {
     }
 
     private static boolean cutShort(Danger d) {
-        return d.atMost() > best(d);
+        return cutShort(d.asIs()) || cutShort(d.soon());
+    }
+
+    private static boolean cutShort(Threats t) {
+        return t.atMost() > (t.best() == null ? 0 : t.best().damage());
     }
 
     void blast(Payloads.Blast b, @Nullable Player foe) {

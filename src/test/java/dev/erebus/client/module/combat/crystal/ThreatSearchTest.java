@@ -66,6 +66,11 @@ class ThreatSearchTest {
         }
 
         @Override
+        public boolean replaces(BlockPos p) {
+            return fire.contains(p);
+        }
+
+        @Override
         public boolean support(BlockPos p) {
             return obsidian.contains(p) || dirt.contains(p);
         }
@@ -89,7 +94,9 @@ class ThreatSearchTest {
         @Override
         public boolean sees(Vec3 from, Vec3 point, BlockPos target) {
             rays++;
-            return !blind && !hidden.contains(target);
+            // a click that should land on the block under a fire lands on the fire
+            boolean burning = fire.contains(BlockPos.containing(point.x, point.y + 0.01, point.z));
+            return !blind && !hidden.contains(target) && (!burning || fire.contains(target));
         }
 
         @Override

@@ -14,6 +14,8 @@ public record ForesightSummary(List<BlastCheck> rows) {
     private static final float CLOSE = 1;
     /** Blasts that do less than this decide nothing. */
     private static final float SMALL = 4;
+    /** Before armor: under this a blast only scratches, and two near zeros always agree. */
+    private static final float SMALL_RAW = 10;
 
     /** So many of so many. */
     public record Share(int right, int of) {
@@ -44,7 +46,8 @@ public record ForesightSummary(List<BlastCheck> rows) {
 
     /** The client works out the same blast the server did, before armor. */
     public Share sameMoment(boolean anchor) {
-        return share(r -> r.anchor() == anchor, r -> Math.abs(r.raw() - r.ourRaw()) <= CLOSE);
+        return share(r -> r.anchor() == anchor && Math.max(r.raw(), r.ourRaw()) >= SMALL_RAW,
+                r -> Math.abs(r.raw() - r.ourRaw()) <= CLOSE);
     }
 
     /** What armor leaves of it: only whole hits that didn't pop or kill show that on the health bar. */
