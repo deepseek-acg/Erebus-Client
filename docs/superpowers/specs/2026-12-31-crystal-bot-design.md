@@ -110,6 +110,28 @@ Four plans. Every decision gives each a score and takes the best one.
 - Every decision is logged with its scores through the existing `Trace`, so a lost match can be read afterwards.
 - All weights are in one place, so matches and recordings can tune them without touching the logic.
 
+**What a pop means depends on who is on top** *(the owner, 2027-01-01)*:
+
+- **Neutral**, both looking for the upper hand: a pop on us means Reset. Someone good pops again faster than we can get
+  through the inventory, so staying turns one pop into several.
+- **Attacking**, or already comboing them: take the pop and keep going. Several pops or the kill are worth more than one
+  totem.
+
+So the Brain keeps track of whose turn it is: who was hurt and popped last, who is in the air, who is in the inventory.
+"We just popped" alone never picks a plan. How much the last totems should count against pressing on is for the matches
+to say.
+
+**Close up, pearls are the way to move** *(the owner, 2027-01-01)*. Walking leaves us open the whole way. A pearl is
+there at once, and landing gives hurt time. By the game's code (ThrownEnderpearl, LivingEntity.hurtServer) a landing
+does 5 before armor, and for the next 10 ticks:
+
+- a hit does no knockback, so it can't lift us for a crystal;
+- a hit or blast only does what it has over those 5. It takes the edge off a full crystal, it doesn't stop it;
+- blasts still push.
+
+So Press and Reset both ask for a pearl first when one is ready and the landing spot is better than staying, and the Feet
+do what is left: the pearl's cooldown, the last block or two, getting out of a corner.
+
 ### Feet (new)
 
 Picks which movement keys to hold for the next moment.
@@ -138,7 +160,7 @@ The Brain never clicks. It tells modules what they may do:
   needs it without changing the player's saved settings, as Auto Hit Crystal already does.
 - **Anchor Aura:** same.
 - **Auto Totem, Anti D-Tap:** left alone. Their refill rule already waits for a quiet moment; Reset creates one.
-- **Auto Pearl:** a throw towards the opponent exists. A throw **away** to a chosen spot is new.
+- **Auto Pearl:** a throw towards the opponent exists. A throw to a **chosen spot**, close by or away, is new.
 - **Eating:** new. The modern side has no module that eats golden apples in a fight. It would be useful to people who
   play by hand as well, so it is built as a normal module first. *(my call)*
 
@@ -183,7 +205,7 @@ Each ends with something that works and a number. If a gate isn't met, we stop a
 | 1. Arena | the match runner, opponent A, the results table | A against A comes out near 50/50 |
 | 2. Picture | the snapshot, and their best blast on us | predicted blasts match the damage really taken in matches |
 | 3. Feet | walking to a wanted distance while the auras aim | beats A at least 60/40, or we learn footwork matters less than we think |
-| 4. Eating, pearl away | two parts Reset and Escape need | each works alone, by hand |
+| 4. Eating, pearling to a spot | close moves for Press, and what Reset and Escape need | each works alone, by hand |
 | 5. Brain | the four plans | beats stage 3 at least 60/40, and beats every C opponent |
 | 5b. Rough ground | the same matches on random natural terrain, nothing new built | still beats A; if not, we see what flat ground hid |
 | 6. You | the owner fights it, tells us what looks stupid | the owner's verdict |
