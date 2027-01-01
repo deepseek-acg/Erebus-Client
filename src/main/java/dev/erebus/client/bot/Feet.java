@@ -32,7 +32,8 @@ import java.util.function.ToDoubleFunction;
  * the camera, the clicks and the hotbar stay with whoever has them.
  *
  * <p>Modules and the player always come first. {@code KeyMappingMixin} tells of every walking key that is set, and when
- * it wasn't the Feet they let go at once and keep off for a moment ({@link WalkTurn}).
+ * it wasn't the Feet they let go at once and keep off for a moment ({@link WalkTurn}), or for as long as the player's
+ * finger stays on a key.
  */
 public final class Feet {
     private static final double TICK_MS = 50;
@@ -70,10 +71,12 @@ public final class Feet {
     public void tick(Picture picture, @Nullable Player foe) {
         working = this;
         tick++;
+        boolean screenOpen = mc.gui.screen() != null;
+        grip.finger(tick, fingerResting(), screenOpen);
         LocalPlayer p = mc.player;
         Picture.Them them = picture.them();
         if (p == null || !p.isAlive() || them == null || foe == null || foe.isRemoved() || !foe.isAlive()
-                || mc.gui.screen() != null || !grip.ourTurn(tick) || !modelled(p)) {
+                || screenOpen || !grip.ourTurn(tick) || !modelled(p)) {
             letGo();
             return;
         }
@@ -102,6 +105,11 @@ public final class Feet {
     /** Whether a module or the player has the walking keys right now. */
     public boolean keptOff() {
         return !grip.ourTurn(tick);
+    }
+
+    private boolean fingerResting() {
+        for (KeyMapping key : walking) if (InputSim.heldPhysically(key)) return true;
+        return false;
     }
 
     private void letGo() {
@@ -133,9 +141,12 @@ public final class Feet {
         grip.hold(key, () -> InputSim.setKey(key, down));
     }
 
-    // ---------------------------------------------------------------- told by KeyMappingMixin
+    // ---------------------------------------------------------------- told by KeyMappingMixin and InputSim
 
-    /** A key is about to be put down or up, by whomever. */
+    /**
+     * A key is about to be put down or up, by whomever. {@link InputSim#setKey} tells as well, since it leaves a key
+     * alone that already is as a module wants it, and the mixin never hears of that.
+     */
     public static void keySet(KeyMapping key, boolean down) {
         Feet feet = working;
         if (feet == null || !feet.walking.contains(key)) return;

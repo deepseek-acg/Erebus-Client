@@ -1,6 +1,7 @@
 package dev.erebus.client.input;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import dev.erebus.client.bot.Feet;
 import dev.erebus.client.mixin.KeyMappingAccess;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.minecraft.client.KeyMapping;
@@ -204,7 +205,7 @@ public final class InputSim {
         return mc().player == null ? -1 : mc().player.getInventory().getSelectedSlot();
     }
 
-    private static final KeyHold HOLD = new KeyHold();
+    private static final KeyHold HOLD = new KeyHold(Feet::keySet);
     private static final SlotReturn SLOT_RETURN = new SlotReturn();
 
     /** Holds a key or lets go of it for a module, with the game's toggle options on or off (see {@link KeyHold}). */

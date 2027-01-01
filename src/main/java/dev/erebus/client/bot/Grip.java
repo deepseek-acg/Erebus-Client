@@ -36,14 +36,22 @@ final class Grip<K> {
         }
     }
 
+    /**
+     * Once a tick: whether a finger of the player's rests on a walking key. It only sets the key once, but the player
+     * wants to walk for as long as it stays there.
+     */
+    void finger(int tick, boolean resting, boolean screenOpen) {
+        if (resting) turn.pressed(tick, false, screenOpen);
+    }
+
     /** The game begins or ends setting every key at once, as it does when a screen opens or closes. */
     void gameSets(boolean now) {
         gameSets = now;
     }
 
     /**
-     * A walking key is about to be set. When somebody else does it the key is theirs: giving it back would undo what
-     * they just did, so the Feet forget it.
+     * A walking key is about to be set, perhaps to what it already is; being told twice of the same does no harm. When
+     * somebody else does it the key is theirs: giving it back would undo what they just did, so the Feet forget it.
      *
      * @return the keys the Feet have to give back now
      */

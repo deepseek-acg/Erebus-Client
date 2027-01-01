@@ -58,6 +58,37 @@ class GripTest {
         assertFalse(grip.ourTurn(10));
     }
 
+    /** Told once by who sets the key, and once more when the key really changes. */
+    @Test
+    void beingToldTwiceOfOnePressIsTheSameAsOnce() {
+        walk();
+        assertEquals(List.of("A"), grip.set(10, "W", false, false));
+        for (String key : List.of("A")) grip.mine(() -> assertEquals(NONE, grip.set(10, key, false, false)));
+        assertEquals(NONE, grip.set(10, "W", false, false));
+        assertFalse(grip.ourTurn(15));
+        assertTrue(grip.ourTurn(16));
+    }
+
+    @Test
+    void aRestingFingerKeepsUsOffUntilSixTicksAfterItIsGone() {
+        for (int tick = 10; tick <= 40; tick++) {
+            grip.finger(tick, true, false);
+            assertFalse(grip.ourTurn(tick), "tick " + tick);
+        }
+        for (int tick = 41; tick <= 45; tick++) {
+            grip.finger(tick, false, false);
+            assertFalse(grip.ourTurn(tick), "tick " + tick);
+        }
+        grip.finger(46, false, false);
+        assertTrue(grip.ourTurn(46));
+    }
+
+    @Test
+    void aFingerWhileAScreenIsOpenIsNotWalking() {
+        grip.finger(10, true, true);
+        assertTrue(grip.ourTurn(10));
+    }
+
     @Test
     void givingBackIsNotSomebodyElse() {
         walk();
