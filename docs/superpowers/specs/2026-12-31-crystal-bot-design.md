@@ -225,6 +225,50 @@ A separate design when we get there. What is already clear:
 - **Better:** volunteers who run a recorder on the owner's own server, which sees their real input. Only people who
   said yes, stored locally, and never put in the repository. *(my call)*
 
+### What the first video shows (2027-01-01)
+
+A High Tier 1 rank test, K1RBE against Crey6712, then clips against other players: 4:40 in all, sent by the owner. The
+hotbar, item counts, health and armor are on screen, so switches and placements were read from every frame (60 a second)
+rather than guessed.
+
+**How far to trust it.** One player, a cut video, and a kit with few totems, which makes both play more carefully than
+the owner's usual fights. Times are good to about a frame or two. Ping is only shown in one of the later clips (5 ms).
+Keys and mouse can't be seen.
+
+| What | Measured |
+| --- | --- |
+| Anchor placed to charged | 0.10 s (70 anchors) |
+| Anchor placed to the item that sets it off in hand | 0.13 s, always slot 6, with a totem in it 53 of 73 times |
+| One anchor to the next, in a series | 0.45 s |
+| A second glowstone as cover from the own blast | 15 of 69 anchors, all in close fights |
+| Crystal to crystal | 0.15 s, fastest 0.08 s |
+| Obsidian with a crystal on it within 0.6 s | 36 of 94. The other 58 were mostly cover |
+| Pearls within 0.6 s of charging an anchor | 23 of 50 |
+| Hotbar totem used to inventory open | about 0.3 s |
+| Inventory open | 0.2 s |
+
+What they do with it:
+
+1. **Anchors make the ground.** On flat ground they start with an anchor, which digs a crater, and pearl into it about a
+   quarter of a second later. They land with the sword or the shield out, then place obsidian and a crystal. The flat
+   ground is gone after the first second, and standing low is the point of it.
+2. **Obsidian is armor first.** When low they put up two to four blocks between them, then eat or refill behind them.
+3. **A pop has a fixed answer:** cover, hotbar totem in hand, inventory for 0.2 s, attack again.
+4. **Low health alone doesn't stop them.** About a third of their anchors and crystals were placed at five hearts or
+   less (54 of 170), most of them with a totem in the offhand and another in the hotbar.
+5. **They eat when there is room, not when they are low.** In 15 of 19 golden apples the opponent was far off or out of
+   sight, and about half were eaten at nearly full hearts. Close up they sometimes drop the apple and place cover instead.
+6. **Pearls are for both directions:** in after an anchor, out after a bad trade, and out again when followed.
+
+What it would change here *(proposals for the stage 2 plan, not decided)*:
+
+- The bot needs **anchors in its basic attack** and a pearl into its own crater. Opponent A has neither, so beating A
+  says little about a player like this. A second opponent that opens this way belongs in the arena early.
+- **Cover** is a part of its own, next to Feet: which blocks stop their best blast on us. Reset mostly means "cover",
+  not "walk away".
+- The Brain should weigh **totems in the offhand and hotbar more than health**.
+- Speed isn't what is missing. Crystal Aura already places faster than this. What they do better is choosing.
+
 ## Risks
 
 | Risk | What we do |
