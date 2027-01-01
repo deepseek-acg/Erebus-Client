@@ -529,7 +529,7 @@ public final class AutoPearl extends Module {
      * Whether what is under the crosshair would take the use click for itself: a chest, a door, a villager, a boat. A
      * player or a monster passes it on to the pearl.
      */
-    private static boolean clickTaken() {
+    public static boolean clickTaken() {
         HitResult look = Crosshair.current();
         if (look instanceof EntityHitResult e) {
             return !(e.getEntity() instanceof Player)
