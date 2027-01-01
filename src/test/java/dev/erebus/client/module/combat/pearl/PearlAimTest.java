@@ -56,10 +56,19 @@ class PearlAimTest {
 
     @Test
     void knockedUpStraightDownIsNoWayDown() {
-        PearlAim.Throw t = PearlAim.down(standing(1.15), 0, FLAT);
+        PearlAim.Throw t = PearlAim.down(standing(1.15), 0, 0, FLAT);
         assertNotNull(t);
         assertTrue(t.lands().y <= 0.3, "came out " + t.lands().y + " up"); // straight down: 1.16
         assertEquals(3, t.ticks());
+    }
+
+    @Test
+    void theWayDownKeepsTheView() {
+        PearlAim.Thrower from = new PearlAim.Thrower(EYE.add(0, 1.15, 0), new Vec3(0.28, 0, 0.1), false);
+        PearlAim.Throw t = PearlAim.down(from, 137.5f, 0, FLAT);
+        assertNotNull(t);
+        assertEquals(137.5f, t.yaw());
+        assertTrue(t.lands().y <= 0.3, "came out " + t.lands().y + " up");
     }
 
     @Test
@@ -100,6 +109,6 @@ class PearlAimTest {
     @Test
     void tooFewTicksIsNoThrow() {
         assertNull(PearlAim.to(standing(0), new Vec3(0, 0, 20), FLAT, 5));
-        assertNull(PearlAim.down(standing(8), 0, FLAT), "8 up is more than 4 ticks from the floor");
+        assertNull(PearlAim.down(standing(8), 0, 0, FLAT), "8 up is more than 4 ticks from the floor");
     }
 }

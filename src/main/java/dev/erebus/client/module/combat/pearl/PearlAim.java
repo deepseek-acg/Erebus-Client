@@ -9,8 +9,11 @@ import org.jetbrains.annotations.Nullable;
  * throw (no spread), with no game state.
  */
 public final class PearlAim {
-    /** How far to the side of the spot a throw may come out. A flight covers up to 1.5 blocks a tick. */
-    public static final double MISS = 0.8;
+    /**
+     * How far from the spot, counted flat, a throw may come out: half of what a flight covers in a tick, as you come
+     * out where a tick began. A sprinting thrower adds 0.28 to the pearl's 1.5, so no closer fit can be asked for.
+     */
+    public static final double MISS = 0.9;
     /** How far over the spot's height a throw may come out. */
     private static final double ABOVE = 0.3;
     private static final int DOWN_TICKS = 4;
@@ -45,16 +48,18 @@ public final class PearlAim {
      * those the nearest; null for none.
      */
     public static @Nullable Throw to(Thrower from, Vec3 spot, PearlPhysics.World world, int maxTicks) {
-        return new Search(from, spot, MISS, world, maxTicks).run();
+        return new Search(from, spot, MISS, null, world, maxTicks).run();
     }
 
     /**
      * The way out of the air: the throw that lands soonest on the floor at height {@code floor}, and of those the one
      * that comes out nearest to under the thrower; null when none gets there in a few ticks.
+     *
+     * @param yaw where the thrower looks now; it is kept, as turning would cost the ticks this throw is meant to save
      */
-    public static @Nullable Throw down(Thrower from, double floor, PearlPhysics.World world) {
+    public static @Nullable Throw down(Thrower from, float yaw, double floor, PearlPhysics.World world) {
         Vec3 under = new Vec3(from.eye().x, floor, from.eye().z);
-        return new Search(from, under, Double.POSITIVE_INFINITY, world, DOWN_TICKS).run();
+        return new Search(from, under, Double.POSITIVE_INFINITY, yaw, world, DOWN_TICKS).run();
     }
 
     /** One search over the pitches, remembering the best flight seen. */
@@ -62,6 +67,8 @@ public final class PearlAim {
         private final Thrower from;
         private final Vec3 spot;
         private final double reach;
+        /** The one yaw to throw with; null to aim at the spot. */
+        private final @Nullable Float heldYaw;
         private final PearlPhysics.World world;
         /** Shrinks to the best throw's flight time: a slower one can't win, so none is flown further. */
         private int maxTicks;
@@ -71,10 +78,11 @@ public final class PearlAim {
         private float nearPitch = STEEPEST;
         private double nearMiss = Double.POSITIVE_INFINITY;
 
-        Search(Thrower from, Vec3 spot, double reach, PearlPhysics.World world, int maxTicks) {
+        Search(Thrower from, Vec3 spot, double reach, @Nullable Float heldYaw, PearlPhysics.World world, int maxTicks) {
             this.from = from;
             this.spot = spot;
             this.reach = reach;
+            this.heldYaw = heldYaw;
             this.world = world;
             this.maxTicks = maxTicks;
         }
@@ -91,13 +99,16 @@ public final class PearlAim {
             return best;
         }
 
-        /** Flies one pitch, turning the yaw against the thrower's own movement: aim, fly, add the miss to the aim. */
+        /**
+         * Flies one pitch. A free yaw is turned against the thrower's own movement: aim, fly, add the miss to the aim.
+         */
         private void attempt(float pitch) {
             Vec3 eye = from.eye(), known = from.known();
             double aimX = spot.x, aimZ = spot.z;
-            int corrections = known.x == 0 && known.z == 0 ? 0 : 2;
+            int corrections = heldYaw != null || known.x == 0 && known.z == 0 ? 0 : 2;
             for (int i = 0; i <= corrections; i++) {
-                float yaw = (float) (Mth.atan2(eye.x - aimX, aimZ - eye.z) * Mth.RAD_TO_DEG);
+                float yaw = heldYaw != null ? heldYaw
+                        : (float) (Mth.atan2(eye.x - aimX, aimZ - eye.z) * Mth.RAD_TO_DEG);
                 double[] v = PearlPhysics.launch(yaw, pitch, 0, 0, known.x, known.y, known.z, from.onGround());
                 double y = eye.y - PearlPhysics.EYE_DROP;
                 PearlPhysics.Flight f = PearlPhysics.fly(eye.x, y, eye.z, v, maxTicks, world, false);
