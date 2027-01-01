@@ -3901,9 +3901,9 @@ replaces a layout with what you have now, and **Clear** empties it.
   Armor goes on first. A piece with Curse of Binding stays where it is. Layouts saved before this was added leave your
   armor alone until you save over them.
 - **How it moves things.** It opens your inventory with its key, moves the cursor over a slot and presses a hotbar key,
-  or the swap hands key for the offhand. Armor, the hotbar and the offhand come first, so you can close the inventory as soon as
-  you have what you need, or press the layout's key again to stop. With your inventory already open it arranges that and
-  leaves it open. You can't walk or fight while it's open, like any time you open it.
+  or the swap hands key for the offhand. Armor, the hotbar and the offhand come first, so you can close the inventory as
+  soon as you have what you need, or press the layout's key again to stop. With your inventory already open it arranges
+  that and leaves it open. You can't walk or fight while it's open, like any time you open it.
 - **Arrange** picks between **Everything** and **Hotbar and offhand**, which is faster. Your armor is arranged either way.
 - **Move time** (70 to 120 ms) is how long the cursor takes to each slot. Changing half a hotbar takes about a second,
   and sorting a completely mixed up inventory about three. Lower is faster, but below 70 ms NoCheatPlus sometimes
