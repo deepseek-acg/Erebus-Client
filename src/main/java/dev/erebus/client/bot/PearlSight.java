@@ -1,6 +1,8 @@
 package dev.erebus.client.bot;
 
 import dev.erebus.client.module.combat.Targets;
+import dev.erebus.client.module.combat.crystal.KnockbackPrior;
+import dev.erebus.client.module.combat.crystal.PlaceRules;
 import dev.erebus.client.module.combat.crystal.Protection;
 import dev.erebus.client.module.combat.crystal.ThreatSearch;
 import dev.erebus.client.module.combat.crystal.ThreatWorld;
@@ -9,6 +11,7 @@ import dev.erebus.client.module.combat.pearl.PearlAim;
 import dev.erebus.client.module.combat.pearl.PearlAim.Throw;
 import dev.erebus.client.module.combat.pearl.PearlPhysics;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -63,6 +66,7 @@ public final class PearlSight implements PearlMoves.Ask {
     private PearlMoves.Scene scene;
     /** In ticks, there and back. */
     private double ping;
+    private final KnockWatch knock = new KnockWatch();
     private PearlAim.Thrower thrower;
     private @Nullable Protection armor;
     private Vec3 foeEye;
@@ -122,6 +126,12 @@ public final class PearlSight implements PearlMoves.Ask {
                 p.level().getBlockCollisions(null, body.expandTowards(0, -DEEP, 0)), -DEEP);
     }
 
+    /** Theirs in milliseconds, as the tab list has it. */
+    private int ping(Player p) {
+        PlayerInfo info = mc.getConnection() == null ? null : mc.getConnection().getPlayerInfo(p.getUUID());
+        return info == null ? 0 : info.getLatency();
+    }
+
     private static int cooldown(LocalPlayer p) {
         ItemStack pearl = Items.ENDER_PEARL.getDefaultInstance();
         UseCooldown whole = pearl.get(DataComponents.USE_COOLDOWN);
@@ -131,12 +141,15 @@ public final class PearlSight implements PearlMoves.Ask {
     @Override
     public @Nullable Throw to(Vec3 spot) {
         asked = true;
+        air.path.otherwise(false);
         return PearlAim.to(thrower, spot, me.getYRot(), away(), air, MAX_FLIGHT, this::safe);
     }
 
     @Override
     public @Nullable Throw down() {
         asked = true;
+        // it passes somebody close, and there most of the pearls that ran into them did because they turned or stopped
+        air.path.otherwise(true);
         return PearlAim.down(thrower, me.getYRot(), away(), scene.floor(), air, this::safe);
     }
 
@@ -164,18 +177,30 @@ public final class PearlSight implements PearlMoves.Ask {
     }
 
     /**
-     * What a pearl flies through: the blocks, water, and whoever is in the way, with the opponent going on as they
-     * move now.
+     * What a pearl flies through: the blocks, water, and whoever is in the way, the opponent as {@link FoePath} has
+     * them.
      */
     private final class Air implements PearlPhysics.World {
         private final List<Entity> others = new ArrayList<>();
-        private boolean listed, crystal;
+        private boolean listed;
+        /** The flight ended without a landing: at a crystal, or where the opponent may be and may not. */
+        private boolean spoiled;
         private FoePath path;
 
         private void begin(Picture.Them them) {
             listed = false;
             path = new FoePath(foe.getBoundingBox().move(them.feet().subtract(foe.position())), them.velocity(),
                     scene.lead(), me.getBoundingBox());
+            OurHit hit = OurHit.last(foe);
+            if (hit == null) return;
+            int pings = (int) Math.round(ping + ping(foe) / TICK_MS);
+            if (!knock.unseen(hit.tick(), me.tickCount, them.onGround(), pings)) return;
+            Vec3 before = them.onGround() ? Vec3.ZERO : them.velocity();
+            float resistance = Protection.of(foe, -1, false).knockbackResistance();
+            Vec3 knocked = KnockbackPrior.velocity(them.feet(), before, them.onGround(), hit.knock(), resistance, true,
+                    true);
+            path.knocked(knocked, them.onGround(), KnockWatch.firstMove(hit.tick(), me.tickCount, pings),
+                    PlaceRules.floor(me.level()));
         }
 
         private List<Entity> others() {
@@ -191,7 +216,7 @@ public final class PearlSight implements PearlMoves.Ask {
 
         @Override
         public double hit(double fx, double fy, double fz, double tx, double ty, double tz, int tick) {
-            crystal = false;
+            spoiled = false;
             Vec3 from = new Vec3(fx, fy, fz), to = new Vec3(tx, ty, tz);
             double length = from.distanceTo(to);
             if (length < 1e-9) return -1;
@@ -200,17 +225,20 @@ public final class PearlSight implements PearlMoves.Ask {
             double first = block.getType() == HitResult.Type.MISS ? 2 : block.getLocation().distanceTo(from) / length;
             double margin = PearlPhysics.entityMargin(tick);
             double met = path.met(from, to, tick, margin);
-            if (met >= 0) first = Math.min(first, met);
+            if (met >= 0 && met < first) {
+                first = met;
+                spoiled = path.inDoubt();
+            }
             for (Entity e : others()) {
                 AABB box = e.getBoundingBox().inflate(margin);
                 // a crystal we start in counts as hit, to be on the safe side; the game would let the pearl out
                 met = e instanceof EndCrystal ? FoePath.touches(from, to, box) : FoePath.enters(from, to, box);
                 if (met < 0 || met >= first) continue;
                 first = met;
-                crystal = e instanceof EndCrystal;
+                spoiled = e instanceof EndCrystal;
             }
-            // a pearl sets a crystal off, so that is no landing: pointless() ends the flight
-            return first > 1 || crystal ? -1 : first;
+            // a pearl sets a crystal off, so that is no landing either: pointless() ends the flight
+            return first > 1 || spoiled ? -1 : first;
         }
 
         @Override
@@ -220,7 +248,7 @@ public final class PearlSight implements PearlMoves.Ask {
 
         @Override
         public boolean pointless(double x, double y, double z, double vx, double vy, double vz) {
-            return crystal;
+            return spoiled;
         }
     }
 }
