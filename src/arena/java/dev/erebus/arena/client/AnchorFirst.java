@@ -42,6 +42,6 @@ final class AnchorFirst implements Fighter {
             for (String each : PRESS) runner.module(each).setEnabled(next == AnchorTurns.Phase.PRESS, false);
         }
         if (phase == AnchorTurns.Phase.PEARL) walk.stand();
-        else walk.tick(me, foe);
+        else walk.walk(me, foe);
     }
 }

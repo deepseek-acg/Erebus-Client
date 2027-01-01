@@ -12,27 +12,26 @@ import net.minecraft.world.entity.player.Player;
  * next to nothing to a full set of netherite until a hit has them in the air.
  */
 final class WalkAtThem implements Fighter {
+    private final Arms arms = new Arms();
+
     @Override
     public void begin(FighterRunner runner) {
-        modules(runner);
-    }
-
-    /** Everything but the feet: what aims, hits and keeps it alive. */
-    static void modules(FighterRunner runner) {
-        // every switch in Erebus starts off, so these are the ones the guide says to turn on
-        runner.on("Aim Assist", "Weapons only", "Sticky target", "Pause while eating", "Ignore bots");
-        runner.set("Aim Assist", "FOV", 180.0); // nobody else turns this fighter round when they end up behind it
-        runner.on("Trigger Bot", "Weapon only", "Ignore bots");
-        runner.on("Crystal Aura", "Anti suicide", "Require weapon", "Wait for your hit", "Anti weakness",
-                "Crystal optimizer", "Wait out hurt time", "Swap back");
-        runner.on("Auto Totem", "Swap back");
-        runner.on("Anti D-Tap", "Keep it stocked", "Only when they aim at it", "Take over");
-        runner.set("Crystal Aura", "Activation", "Always");
-        runner.set("Crystal Aura", "Place obsidian", "When needed");
+        Arms.modules(runner);
     }
 
     @Override
     public void tick(LocalPlayer me, Player foe) {
+        arms.tick(foe);
+        walk(me, foe);
+    }
+
+    @Override
+    public void letGo() {
+        arms.letGo();
+    }
+
+    /** Only the feet. */
+    void walk(LocalPlayer me, Player foe) {
         // a hand in the inventory is off the movement keys
         if (Minecraft.getInstance().gui.screen() != null) return;
         if (foe == null) {

@@ -19,13 +19,18 @@ Java 25, Python 3 and Xvfb, and about 5 GB of memory. The server is Minecraft's 
 | Name | What it does |
 | --- | --- |
 | `still` | Nothing. A target |
-| `walk` | Walks straight at the opponent with Aim Assist, Trigger Bot, Crystal Aura, Auto Totem and Anti D-Tap on. The one to beat |
-| `anchor` | Opens with Anchor Aura, pearls after an opponent the blast threw away, then fights like `walk`. Weaker, but the only one that uses anchors |
+| `walk` | Walks straight at the opponent with Aim Assist, Trigger Bot, Crystal Aura, Auto Totem and Anti D-Tap on, and turns round when the opponent gets behind it. The one to beat |
+| `anchor` | Opens with Anchor Aura, pearls after an opponent the blast threw away, then fights like `walk`, but without turning round. Weaker, but the only one that uses anchors |
 | `feet` | Everything `walk` has on, but the bot's own feet choose where to walk: be in reach when its sword is charged and theirs isn't, leave what stands ready to blow up, stay about 2.5 blocks away |
 | `feet-timing` | `feet` without the blasts: only the swords and the distance |
 | `feet-dodge` | `feet` without the swords: only the blasts and the distance |
 
 They are listed in `Fighters.java`.
+
+Aim Assist only takes up an opponent less than 90 degrees to the side. `walk` and the three `feet` fighters therefore
+turn the camera back with the simulated mouse once the opponent is more than 60 degrees off the crosshair and no module
+needs the camera (`dev.erebus.client.bot.Look`). `walk` has done so since 2027-01-01. Its win shares from before, and
+those of every fighter against it, can't be compared with newer ones.
 
 ## What a match is
 
@@ -54,7 +59,7 @@ Every match is one line in `run/arena/SLOT/results-A-B.jsonl`. New runs add to t
 `walk` against itself came out at 49.0% (42.2% to 55.9%) over 200 matches, with no draws and half of them over within
 21 seconds. That was with Silent Aura, before `walk` changed to Aim Assist and Trigger Bot. With those it came out at
 40.0% (28.6% to 52.6%) over 60 matches, half of them over within 23 seconds. `anchor` won 18.5% (10.9% to 29.6%) against
-`walk` over 70 matches.
+`walk` over 70 matches. All of this was before `walk` turned round.
 
 One arena needs about three processor cores. Don't run two on four cores: every client slows down. On four cores, 200
 matches of `walk` against `walk` take about 85 minutes.
@@ -96,7 +101,7 @@ that broke off has a line too; the last line with its number is the one that cou
 | --- | --- |
 | `match` | The match's number in the run, from 0 |
 | `ticks` | Ticks of the fight it was alive for. The shares below are shares of these |
-| `chosen` | With a step chosen. The rest: an open inventory, nobody in sight, or kept off |
+| `chosen` | With a step chosen. The rest: an open inventory; an opponent out of sight, dead or gone; kept off; or moving in a way the steps don't cover: in liquid, climbing, flying, gliding or riding |
 | `forward` | With the forward key in the step chosen |
 | `reach` | With the opponent near enough to hit us with a sword |
 | `keptoff` | While a module or a finger had the walking keys, and the tick of our own death |

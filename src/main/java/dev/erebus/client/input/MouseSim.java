@@ -107,6 +107,8 @@ public final class MouseSim {
     private static long lastFrame;
     /** When a turn was last asked for, so one nobody asks for any more lets the camera go ({@link #abandoned}). */
     private static long lastAimAt;
+    /** How many turns have been asked for so far. */
+    private static int asked;
     /** The frame-by-frame step, with the count fractions it banks. */
     private static final TurnStep step = new TurnStep();
 
@@ -181,6 +183,7 @@ public final class MouseSim {
      */
     public static void aim(float yaw, float pitch, Profile p, boolean hold, double speed) {
         if (CameraGuard.resting()) return; // the player was just given the camera back
+        asked++;
         // the shape of the turn: the module's own, or the one recorded from the player's hand when that style is on.
         // The module's two speed ends are kept; only ease, bow, overshoot and the correction pace come from it.
         p = CameraStyle.shaped(p);
@@ -498,6 +501,14 @@ public final class MouseSim {
         double tl = Math.hypot(ty, tp);
         if (tl < 1e-3) return true; // already there: any big move is leaving it
         return (n[0] * ty + n[1] * tp) / (len * tl) < 0.5; // not mostly towards it
+    }
+
+    /**
+     * The number of the latest call that asked for a turn. A caller that notes it right after its own call can tell
+     * its turn from another module's, even from one to exactly the same view.
+     */
+    public static int asked() {
+        return asked;
     }
 
     public static boolean overshooting() {

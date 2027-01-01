@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The turn's bookkeeping, and how much of the player's own movement counts. */
@@ -32,6 +33,15 @@ class MouseSimTest {
             MouseSim.aim(yaw, yaw / 2, BOWED, false);
             assertTrue(MouseSim.turningTo(yaw, yaw / 2), "lost at " + yaw);
         }
+    }
+
+    @Test
+    void twoTurnsToTheSameViewCanBeToldApart() {
+        MouseSim.aim(10, 0, BOWED, false);
+        int first = MouseSim.asked();
+        assertEquals(first, MouseSim.asked());
+        MouseSim.aim(10, 0, BOWED, false);
+        assertNotEquals(first, MouseSim.asked());
     }
 
     @Test

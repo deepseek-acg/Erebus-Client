@@ -19,6 +19,7 @@ final class OwnFeet implements Fighter {
     private static final double DISTANCE = 2.5;
     private static final double REACH = 3;
 
+    private final Arms arms = new Arms();
     private final String name;
     private final Feet feet;
     private final FeetCount count = new FeetCount();
@@ -33,11 +34,12 @@ final class OwnFeet implements Fighter {
     @Override
     public void begin(FighterRunner runner) {
         this.runner = runner;
-        WalkAtThem.modules(runner);
+        Arms.modules(runner);
     }
 
     @Override
     public void tick(LocalPlayer me, Player foe) {
+        arms.tick(foe);
         Picture picture = runner.picture();
         long from = System.nanoTime();
         feet.tick(picture, foe);
@@ -70,6 +72,7 @@ final class OwnFeet implements Fighter {
     @Override
     public void letGo() {
         feet.release();
+        arms.letGo();
     }
 
     @Override
