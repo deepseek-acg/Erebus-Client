@@ -125,9 +125,14 @@ to say.
 there at once, and landing gives hurt time. By the game's code (ThrownEnderpearl, LivingEntity.hurtServer) a landing
 does 5 before armor, and for the next 10 ticks:
 
-- a hit does no knockback, so it can't lift us for a crystal;
-- a hit or blast only does what it has over those 5. It takes the edge off a full crystal, it doesn't stop it;
+- a hit does no knockback, so it can't lift us for a crystal. Half a second without hit crystals is worth a pearl on its
+  own;
+- a hit or blast only does what it has over those 5, so a full crystal still does most of its damage;
 - blasts still push.
+
+The damage that still gets through is no reason against a pearl, but one about where it goes: a spot where they could
+do a lot to us in the first 10 ticks after landing isn't a landing spot at all. The picture already rates any place a
+player could stand for that.
 
 So Press and Reset both ask for a pearl first when one is ready and the landing spot is better than staying, and the Feet
 do what is left: the pearl's cooldown, the last block or two, getting out of a corner.
