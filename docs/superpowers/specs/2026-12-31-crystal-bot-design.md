@@ -260,14 +260,16 @@ What they do with it:
    sight, and about half were eaten at nearly full hearts. Close up they sometimes drop the apple and place cover instead.
 6. **Pearls are for both directions:** in after an anchor, out after a bad trade, and out again when followed.
 
-What it would change here *(proposals for the stage 2 plan, not decided)*:
+What it changed here *(decided with the stage 2 plan, my calls)*:
 
-- The bot needs **anchors in its basic attack** and a pearl into its own crater. Opponent A has neither, so beating A
-  says little about a player like this. A second opponent that opens this way belongs in the arena early.
-- **Cover** is a part of its own, next to Feet: which blocks stop their best blast on us. Reset mostly means "cover",
-  not "walk away".
-- The Brain should weigh **totems in the offhand and hotbar more than health**.
-- Speed isn't what is missing. Crystal Aura already places faster than this. What they do better is choosing.
+- **Anchors in the basic attack:** taken as far as seeing goes. The picture counts anchors as threats, and the arena has
+  a second opponent, `anchor`, that opens with them. The bot using them itself, with a pearl into its own crater, moves
+  to the Brain (stage 5).
+- **Cover** as a part of its own: moved to after the Feet. The picture already rates any place a player could stand, which
+  is what cover will ask for.
+- **Totems in the offhand and hotbar over health:** taken. The picture counts them apart. How much they weigh is for the
+  Brain.
+- **Faster placing:** dropped. Crystal Aura already places faster than this. What they do better is choosing.
 
 ## Risks
 
