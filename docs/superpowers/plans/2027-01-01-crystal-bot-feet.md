@@ -100,19 +100,19 @@ Five simple ideas were tried against `walk`, 24 matches each, then deleted (2027
 ```java
 @Test void outOfBudgetStillNamesWhatStandsReady() {
     crystals.add(new Vec3(2.5, 1, 0.5));
-    Threats t = ThreatSearch.search(world, EYE, FEET, BOX, FULL, 0);
+    Threats t = ThreatSearch.search(world, eye, FEET, BOX, FULL, 0);
     assertEquals(Kind.STANDING, t.now().kind());
     assertTrue(t.now().damage() >= 16.42f);
 }
 @Test void readyLeavesOutWhatStillHasToBePlaced() {
     obsidian.add(new BlockPos(2, 0, 0));
-    assertEquals(0, ThreatSearch.ready(world, EYE, FEET, BOX, FULL, 900));
+    assertEquals(0, ThreatSearch.ready(world, eye, FEET, BOX, FULL, 900));
     crystals.add(new Vec3(2.5, 1, 0.5));
-    assertEquals(16.42f, ThreatSearch.ready(world, EYE, FEET, BOX, FULL, 900), 0.01f);
+    assertEquals(16.42f, ThreatSearch.ready(world, eye, FEET, BOX, FULL, 900), 0.01f);
 }
 ```
 
-  `world`, `crystals`, `obsidian`, `FEET` and `FULL` are there already. `EYE` and `BOX` are what the class passes to
+  `world`, `eye`, `crystals`, `obsidian`, `FEET` and `FULL` are there already. `BOX` is the box the class passes to
   `search` today, given a name. In `SwingsTest`, with an attack speed of 1.6 (12.5 ticks):
   `aSwingEmptiesIt` (0 on its tick), `halfwayAfterSixTicks` (0.48), `fullAfterThirteen` (1), `neverSeenIsFull`,
   `aSecondSwingDuringTheFirstAnimationCounts` (`swingTime` falls back while `swinging` stays true).
@@ -135,8 +135,8 @@ Five simple ideas were tried against `walk`, 24 matches each, then deleted (2027
 - Produces: `SelfBlocks.of(LocalPlayer) → SelfMotion.Collide`, moved out of `AutoPearlCatch.selfBlocks()` unchanged.
 - Produces: `record Step(int forward, int left, boolean jump, boolean sprint, List<Vec3> path)`: the feet after each of
   the next `Steps.TICKS = 10` ticks. `sprint` is true exactly when `forward` is 1.
-- Produces: `Steps.all(SelfMotion.State now, Steps.Body body, SelfMotion.Collide blocks) → List<Step>`, always 18:
-  eight directions and standing still, each with and without a jump.
+- Produces: `Steps.all(SelfMotion.State now, Steps.Body body, SelfMotion.Collide blocks) → List<Step>`, always
+  18: eight directions and standing still, each with and without a jump.
 - Produces: `record Steps.Body(float yaw, double walkSpeed, double friction, double jumpPower, double gravity,
   boolean canSprint)`. `walkSpeed` is without the sprint's 1.3.
 
