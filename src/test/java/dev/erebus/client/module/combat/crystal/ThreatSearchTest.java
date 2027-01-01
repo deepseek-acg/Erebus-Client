@@ -33,7 +33,9 @@ class ThreatSearchTest {
     private final Map<BlockPos, Integer> anchors = new HashMap<>();
     private final List<Vec3> crystals = new ArrayList<>();
     private final List<AABB> items = new ArrayList<>(), bodies = new ArrayList<>();
-    private double exposure = 1, shaded = 1;
+    private final Set<BlockPos> dark = new HashSet<>();
+    /** Everything of the victim under this height is behind something. */
+    private double hiddenBelow = -9, hiddenBelowFresh = -9;
     private boolean blind, nether;
     private int rays;
     private Vec3 eye = new Vec3(4.5, 2.62, 0.5);
@@ -91,11 +93,12 @@ class ThreatSearchTest {
         }
 
         @Override
-        public double exposure(Vec3 center, AABB box, BlockPos extraSolid, BlockPos ignoredSolid) {
-            rays += 45;
+        public boolean open(Vec3 point, Vec3 center, BlockPos extraSolid, BlockPos ignoredSolid) {
+            rays++;
             BlockPos at = BlockPos.containing(center);
-            if (anchors.containsKey(at) && !at.equals(ignoredSolid)) return 0; // the anchor itself is in the way
-            return extraSolid == null ? exposure : shaded;
+            if (anchors.containsKey(at) && !at.equals(ignoredSolid)) return false; // the anchor itself is in the way
+            if (dark.contains(at)) return false;
+            return point.y > (extraSolid == null ? hiddenBelow : hiddenBelowFresh);
         }
 
         @Override
@@ -136,8 +139,8 @@ class ThreatSearchTest {
     @Test
     void halfHiddenHurtsLess() {
         crystals.add(new Vec3(2.5, 1, 0.5));
-        exposure = 0.5;
-        assertEquals(3.94f, search().now().damage(), 0.01f);
+        hiddenBelow = 2; // the three lower of five rows: 40% is left
+        assertEquals(2.57f, search().now().damage(), 0.01f);
     }
 
     @Test
@@ -163,7 +166,7 @@ class ThreatSearchTest {
     @Test
     void freshObsidianShadesItsOwnCrystal() {
         dirt.add(at(2, 0, 0));
-        shaded = 0.3; // what an anchor there does is not shaded, so that is the worse one now
+        hiddenBelowFresh = 2.3; // what an anchor there does is not shaded, so that is the worse one now
         assertEquals(Threat.Kind.ANCHOR, search().best().kind());
     }
 
@@ -270,6 +273,28 @@ class ThreatSearchTest {
         Threats t = search(FULL, 0);
         assertNull(t.best());
         assertEquals(16.42f, t.atMost(), 0.01f);
+    }
+
+    @Test
+    void shadedSpotsDontUseUpTheBudget() {
+        for (int i = 0; i < 40; i++) {
+            Vec3 close = new Vec3(1.6 + i * 0.01, 1, 0.5); // looks worst of all, but nothing of it gets through
+            crystals.add(close);
+            dark.add(BlockPos.containing(close));
+        }
+        crystals.add(new Vec3(3.5, 1, 0.5));
+        Threats t = search(FULL, 900);
+        assertEquals(new Vec3(3.5, 1, 0.5), t.best().center());
+        assertEquals(14.14f, t.best().damage(), 0.01f);
+        assertEquals(t.best().damage(), t.atMost());
+    }
+
+    @Test
+    void behindAWallABlastOnlyScratches() {
+        Vec3 behindAWall = new Vec3(2.5, 1, 0.5);
+        crystals.add(behindAWall);
+        dark.add(BlockPos.containing(behindAWall));
+        assertEquals(0.06f, search().best().damage(), 0.01f); // the game's formula ends in "+ 1" before armor
     }
 
     @Test

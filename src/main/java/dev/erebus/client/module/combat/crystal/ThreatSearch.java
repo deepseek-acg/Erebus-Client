@@ -10,6 +10,7 @@ import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.PriorityQueue;
 
 /**
  * The worst crystal or anchor blast one player could do to another right now, seen from the attacker's eyes. Unlike
@@ -21,9 +22,11 @@ import java.util.List;
  */
 public final class ThreatSearch {
     /** Vanilla reach for blocks and for entities. */
-    private static final double PLACE_REACH = 4.5, BREAK_REACH = 3.0;
+    static final double PLACE_REACH = 4.5, BREAK_REACH = 3.0;
     /** Added to both: where they are reaches us late, and they can step closer before they click. */
-    private static final double SLACK = 0.5;
+    static final double SLACK = 0.5;
+    /** Lines drawn for a spot before the search asks again which spot could be the worst. */
+    private static final int BATCH = 5;
     private static final Direction[] FACES = Direction.values();
 
     private ThreatSearch() {
@@ -58,18 +61,58 @@ public final class ThreatSearch {
         /** Whether nothing but {@code target} itself is in the way from {@code eye} to {@code point}. */
         boolean sees(Vec3 eye, Vec3 point, @Nullable BlockPos target);
 
-        /** {@link ExplosionDamage#exposure(Vec3, AABB, BlockPos, BlockPos)}. */
-        double exposure(Vec3 center, AABB box, @Nullable BlockPos extraSolid, @Nullable BlockPos ignoredSolid);
+        /** {@link ExplosionDamage#open(Vec3, Vec3, BlockPos, BlockPos)}: one line from the body to the blast. */
+        boolean open(Vec3 point, Vec3 center, @Nullable BlockPos extraSolid, @Nullable BlockPos ignoredSolid);
 
         /** Lines drawn through the world so far, which is what a search costs. */
         int rays();
     }
 
-    /** A blast that can be set up, and the most it could do if nothing were in its way. */
-    private record Candidate(Threat.Kind kind, BlockPos block, Vec3 center, float bound) {
+    /**
+     * A blast that can be set up. How much of the body it reaches is found line by line: {@link #most} starts at the
+     * full blast and drops with every line that is blocked, until all are drawn and it is the real damage.
+     */
+    private static final class Spot {
+        private final Threat.Kind kind;
+        private final BlockPos block;
+        private final Vec3 center;
+        private final double distance;
+        private float most;
+        private boolean clickable, out;
+        private int drawn, blocked;
+
+        private Spot(Threat.Kind kind, BlockPos block, Vec3 center, Vec3 feet, Protection p) {
+            this.kind = kind;
+            this.block = block;
+            this.center = center;
+            this.distance = feet.distanceTo(center);
+            this.most = damage(1, p);
+        }
+
+        private float damage(double exposure, Protection p) {
+            return whole(BlastMath.raw(distance, exposure, power(kind)), p);
+        }
+
+        /** Draws the next few lines. */
+        private void look(World world, List<Vec3> body, Protection p) {
+            BlockPos fresh = kind == Threat.Kind.OBSIDIAN ? block : null;
+            // an anchor is gone by the time it goes off
+            BlockPos gone = kind == Threat.Kind.CHARGED || kind == Threat.Kind.EMPTY_ANCHOR ? block : null;
+            for (int i = 0; i < BATCH && drawn < body.size(); i++) {
+                if (!world.open(body.get(drawn++), center, fresh, gone)) blocked++;
+            }
+            most = damage((double) (body.size() - blocked) / body.size(), p);
+        }
+
+        private Threat threat() {
+            return new Threat(kind, block, center, most);
+        }
     }
 
     /**
+     * Always goes on with the spot that could still be the worst, so a shaded one is dropped after a few lines and the
+     * first one to be finished at the top is the answer.
+     *
      * @param eye       the attacker's eye
      * @param feet      the victim's feet
      * @param box       the victim's body there
@@ -78,7 +121,7 @@ public final class ThreatSearch {
      */
     public static Threats search(World world, Vec3 eye, Vec3 feet, AABB box, Protection p, int rayBudget) {
         if (p.immune()) return Threats.NONE;
-        List<Candidate> found = new ArrayList<>();
+        List<Spot> found = new ArrayList<>();
         for (Vec3 crystal : world.crystals()) {
             add(found, Threat.Kind.STANDING, BlockPos.containing(crystal).below(), crystal, feet, p);
         }
@@ -88,33 +131,52 @@ public final class ThreatSearch {
             if (pos.distToCenterSqr(eye) > (reach + 1) * (reach + 1)) continue;
             collect(world, pos, box, feet, p, found);
         }
-        // the most promising first, so most of the rest never needs its lines drawn
-        found.sort(Comparator.comparingDouble(Candidate::bound).reversed());
-
-        int start = world.rays();
-        Threat best = null, now = null;
-        float left = 0;
-        for (Candidate c : found) {
-            boolean oneClick = c.kind.clicks() == 1;
-            if (c.bound <= damage(best) && !(oneClick && c.bound > damage(now))) continue;
-            if (world.rays() - start >= rayBudget) {
-                left = Math.max(left, c.bound);
-                continue;
-            }
-            if (!canClick(world, eye, c)) continue;
-            Threat t = new Threat(c.kind, c.block, c.center, rate(world, c, feet, box, p));
-            if (t.damage() > damage(best)) best = t;
-            if (oneClick && t.damage() > damage(now)) now = t;
-        }
-        return best == null && left == 0 ? Threats.NONE : new Threats(best, now, Math.max(left, damage(best)));
+        List<Vec3> body = spread(ExplosionDamage.samples(box));
+        int end = world.rays() + rayBudget;
+        List<Spot> ready = found.stream().filter(s -> s.kind.clicks() == 1).toList();
+        Spot now = worst(world, eye, ready, body, p, end);
+        Spot best = worst(world, eye, found, body, p, end);
+        if (best == null) return Threats.NONE;
+        // the budget ran out: the best of what was finished, and how bad the rest could still be
+        Threat done = best.drawn == body.size() ? best.threat() : finished(found, body);
+        return new Threats(done, now == null || now.drawn < body.size() ? null : now.threat(), best.most);
     }
 
-    private static float damage(@Nullable Threat t) {
-        return t == null ? 0 : t.damage();
+    /** The worst of {@code spots}, or, once the budget is used up, the one that could still be; null for none. */
+    private static @Nullable Spot worst(World world, Vec3 eye, List<Spot> spots, List<Vec3> body,
+                                       Protection p, int end) {
+        PriorityQueue<Spot> queue = new PriorityQueue<>(Comparator.comparingDouble((Spot s) -> s.most).reversed());
+        for (Spot s : spots) if (!s.out) queue.add(s);
+        while (!queue.isEmpty()) {
+            Spot s = queue.peek();
+            if (s.drawn == body.size() || world.rays() >= end) return s;
+            queue.poll();
+            if (!s.clickable && !canClick(world, eye, s)) {
+                s.out = true;
+                continue;
+            }
+            s.clickable = true;
+            s.look(world, body, p);
+            queue.add(s);
+        }
+        return null;
+    }
+
+    private static @Nullable Threat finished(List<Spot> found, List<Vec3> body) {
+        return found.stream().filter(s -> !s.out && s.drawn == body.size())
+                .max(Comparator.comparingDouble(s -> s.most)).map(Spot::threat).orElse(null);
+    }
+
+    /** The same points with neighbors far apart, so the first few already say something about the whole body. */
+    private static List<Vec3> spread(List<Vec3> points) {
+        int n = points.size(), step = n % 17 == 0 ? 1 : 17;
+        List<Vec3> out = new ArrayList<>(n);
+        for (int i = 0; i < n; i++) out.add(points.get(i * step % n));
+        return out;
     }
 
     /** What could be set up in or on the block at {@code pos}, as far as blocks and bodies go. */
-    private static void collect(World world, BlockPos pos, AABB victim, Vec3 feet, Protection p, List<Candidate> out) {
+    private static void collect(World world, BlockPos pos, AABB victim, Vec3 feet, Protection p, List<Spot> out) {
         int charge = world.anchorCharge(pos);
         if (charge >= 0) {
             if (world.anchorsExplode()) {
@@ -137,9 +199,9 @@ public final class ThreatSearch {
         }
     }
 
-    private static void add(List<Candidate> out, Threat.Kind kind, BlockPos block, Vec3 center, Vec3 feet, Protection p) {
-        float bound = damage(center, feet, 1, power(kind), p);
-        if (bound > 0) out.add(new Candidate(kind, block.immutable(), center, bound));
+    private static void add(List<Spot> out, Threat.Kind kind, BlockPos block, Vec3 center, Vec3 feet, Protection p) {
+        Spot s = new Spot(kind, block.immutable(), center, feet, p);
+        if (s.most > 0) out.add(s);
     }
 
     private static boolean crystalFits(World world, BlockPos base, AABB victim) {
@@ -152,13 +214,6 @@ public final class ThreatSearch {
         return false;
     }
 
-    private static float rate(World world, Candidate c, Vec3 feet, AABB box, Protection p) {
-        boolean stands = c.kind == Threat.Kind.CHARGED || c.kind == Threat.Kind.EMPTY_ANCHOR;
-        double seen = world.exposure(c.center, box, c.kind == Threat.Kind.OBSIDIAN ? c.block : null,
-                stands ? c.block : null); // an anchor is gone by the time it goes off
-        return damage(c.center, feet, seen, power(c.kind), p);
-    }
-
     private static float power(Threat.Kind kind) {
         return switch (kind) {
             case STANDING, CRYSTAL, OBSIDIAN -> BlastMath.CRYSTAL_POWER;
@@ -166,14 +221,13 @@ public final class ThreatSearch {
         };
     }
 
-    /** A fresh, unshielded hit, after difficulty and armor. */
-    private static float damage(Vec3 center, Vec3 feet, double exposure, float power, Protection p) {
-        float raw = BlastMath.raw(feet.distanceTo(center), exposure, power);
+    /** What a fresh, unshielded hit of {@code raw} takes from somebody, after difficulty and armor. */
+    public static float whole(float raw, Protection p) {
         return DamageCalc.reduce(BlastMath.difficulty(raw, p.difficulty()), p);
     }
 
     /** Whether every click it takes can be made from {@code eye}. */
-    private static boolean canClick(World world, Vec3 eye, Candidate c) {
+    private static boolean canClick(World world, Vec3 eye, Spot c) {
         return switch (c.kind) {
             case STANDING -> canHit(world, eye, c.center);
             case CRYSTAL -> canClickBlock(world, eye, c.block) && canHit(world, eye, c.center);
