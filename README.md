@@ -627,6 +627,7 @@ modules are never saved as on, are kept out of module sets, and a config never t
 | Auto Drain | Player | Scoops up lava and water that appears near you, like a bucket someone empties on you, with an empty bucket from your hotbar. |
 | Anti Fire | Player | Puts you out with a water bucket when you are on fire, and turns your opponent's lava near you to obsidian. Scoops the water back before it can flow. |
 | Auto Tool | Player | Switches to the best tool in your hotbar when you start mining a block, after a random delay you set. |
+| Inventory Manager | Player | Saves layouts of your inventory and arranges it like one when you press its key. |
 | Fast Place | Player | Places blocks faster while you hold right click, either with no delay at all or by clicking at a speed you set. |
 | Auto Mend | Player | Throws XP bottles to repair your gear, and can stop before it wastes any. |
 | Auto Totem | Combat | Keeps a totem in your offhand. Smart mode only swaps one in when your offhand is empty or you're in danger. |
@@ -706,7 +707,7 @@ standard deviation. The noise is cut off at 2.5 standard deviations, so a time n
   same-tick actions such as Crystal Aura's double pop intact, and a delay of one tick or more never drops to 0.
 - **Millisecond times** (reaction ranges, pauses, Auto Clicker and Auto Mend gaps, W Tap's tap): the noise is added
   to the time drawn, under each module's own jitter where it has one.
-- **Inventory input** (Auto Totem, Anti D-Tap, Auto Pot and CPvP Tweaks): a key press or cursor move in an open
+- **Inventory input** (Auto Totem, Anti D-Tap, Auto Pot, CPvP Tweaks and Inventory Manager): a key press or cursor move in an open
   inventory reaches the server the moment it happens rather than at a tick. Here it is held back by a small Gaussian
   amount, at most 40 ms, and sent from the next frame that reaches that moment, so it lands between ticks. A tick's
   input always goes out in order and before the next tick. Closing the inventory first sends whatever is still waiting.
@@ -3873,6 +3874,34 @@ A switch starts the block over, so it stays on what you hold when that would fin
 that break at once. Pick a slot yourself while mining and it keeps your pick until you let go. For a second after you hit
 someone (a spear stab counts too) it leaves your weapon in hand, so a click that slips onto a block doesn't cost you
 your sword. It waits while another module uses your hands and does nothing in creative.
+
+## Inventory Manager
+
+Saves how your inventory is laid out, and puts it back that way at the press of a key. Save one layout with your mace,
+elytra and wind charges in the hotbar and one with crystals, obsidian and your sword, and go from one to the other in
+the middle of a fight.
+
+To set it up, arrange your inventory by hand, open the menu and press **Save** under **Layout 1**. Then pick a key in
+**Key 1** and turn the module on. The next layout shows once the one before it is saved, up to six. **Save over**
+replaces a layout with what you have now, and **Clear** empties it.
+
+- **It doesn't have to be the same inventory.** Amounts, damage and enchantments can differ. The exact item comes first,
+  then the same item with other enchantments, then one that does the same job (a diamond sword for a netherite one, or
+  another color of wool). Potions, tipped arrows and enchanted books only match the same kind.
+- **Missing items are skipped**, and a message says which of the hotbar's it didn't find. Whatever was in a place goes
+  where the new item came from. Nothing is thrown out, and armor is left alone.
+- **How it moves things.** It opens your inventory with its key, moves the cursor over a slot and presses a hotbar key,
+  or the swap hands key for the offhand. The hotbar and offhand come first, so you can close the inventory as soon as
+  you have what you need, or press the layout's key again to stop. With your inventory already open it arranges that and
+  leaves it open. You can't walk or fight while it's open, like any time you open it.
+- **Arrange** picks between **Everything** and **Hotbar and offhand**, which is faster.
+- **Move time** (70 to 120 ms) is how long the cursor takes to each slot. Changing half a hotbar takes about a second,
+  and sorting a completely mixed up inventory about three. Lower is faster, but below 70 ms NoCheatPlus sometimes
+  noticed a long one in tests.
+- **Auto Totem goes first.** If it needs your offhand on the way, this waits, leaves that totem alone and goes on.
+
+It does nothing in creative. Layouts are left out of shared settings unless you include personal ones, and resetting the
+module from the terminal keeps them.
 
 ## Auto Burrow
 

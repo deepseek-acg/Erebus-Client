@@ -5,6 +5,7 @@ import dev.erebus.client.gui.Ui;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.ColorSetting;
 import dev.erebus.client.setting.KeybindSetting;
+import dev.erebus.client.setting.LayoutSetting;
 import dev.erebus.client.setting.ModeSetting;
 import dev.erebus.client.setting.NumberSetting;
 import dev.erebus.client.setting.RangeSetting;
@@ -97,6 +98,7 @@ public final class SettingsBuilder {
                     r::setLowFraction, r::setHighFraction));
             return y + 31;
         }
+        if (s instanceof LayoutSetting l) return layout(into, l, x, y, w, relayout);
         boolean under = w < BESIDE && !(s instanceof BoolSetting);
         int sw = w < BESIDE ? Touch.size(20, 26) : Switch.W, sh = w < BESIDE ? Touch.size(11, 14) : Switch.H;
         int beside = s instanceof BoolSetting && w < BESIDE ? sw : CONTROL_W;
@@ -125,6 +127,28 @@ public final class SettingsBuilder {
             into.add(new KeybindButton(cx, y + 1, cw, controlHeight(), k, k::get, k::set));
         }
         return y + rowHeight() + (under ? 1 : 0);
+    }
+
+    /** A saved inventory: the items where they go, with the buttons to fill and empty it underneath. */
+    private static int layout(Container into, LayoutSetting l, int x, int y, int w, Runnable relayout) {
+        into.add(label(x, y + 3, w, l, () -> l.get().isEmpty() ? "empty" : ""));
+        LayoutGrid grid = new LayoutGrid(x, y + 16, w, l);
+        into.add(grid);
+        y = grid.bottom() + 4;
+        boolean empty = l.chosen().isEmpty();
+        int bw = Math.min(CONTROL_W, (w - 4) / 2);
+        String label = empty ? "Save" : "Save over";
+        Button save = new Button(x, y, bw, controlHeight(), label, Button.Style.SECONDARY, () -> {
+            if (l.capture()) relayout.run();
+        });
+        into.add(save.tooltip("Saves the inventory you have now. You need to be in a world."));
+        if (!empty) {
+            into.add(new Button(x + bw + 4, y, bw, controlHeight(), "Clear", Button.Style.GHOST, () -> {
+                l.reset();
+                relayout.run();
+            }));
+        }
+        return y + controlHeight() + 6;
     }
 
     private static Drawable label(int x, int y, int w, Setting<?> s, java.util.function.Supplier<String> value) {

@@ -19,6 +19,7 @@ import dev.erebus.client.module.combat.Blink;
 import dev.erebus.client.notify.Notifications;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.KeybindSetting;
+import dev.erebus.client.setting.LayoutSetting;
 import dev.erebus.client.setting.ModeSetting;
 import dev.erebus.client.setting.Setting;
 import dev.erebus.client.util.Pops;
@@ -152,7 +153,10 @@ final class Commands {
                 "The keybind and on/off state are kept.", (a, o) -> {
                     Module m = a.module();
                     if (a.empty()) {
-                        for (Setting<?> s : m.settings()) if (!(s instanceof KeybindSetting)) s.reset();
+                        for (Setting<?> s : m.settings()) {
+                            // a saved inventory is no default gone astray: it only goes when it is named
+                            if (!(s instanceof KeybindSetting || s instanceof LayoutSetting)) s.reset();
+                        }
                         o.ok(m.name + ": every setting back to default.");
                         return;
                     }

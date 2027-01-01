@@ -28,6 +28,17 @@ public abstract class KeyboardHandlerMixin {
         if (dev.erebus.client.input.SlotGuard.blocksKey(window, action, event)) ci.cancel();
     }
 
+    // a layout can be picked with the inventory open too, where no other Erebus key does anything. The press ends here:
+    // it may close the inventory, and would then count once more as one made while playing
+    @Inject(method = "keyPress", at = @At("HEAD"), cancellable = true)
+    private void erebus$layoutKey(long window, int action, KeyEvent event, CallbackInfo ci) {
+        Minecraft mc = Minecraft.getInstance();
+        if (action != InputConstants.PRESS || window != mc.getWindow().handle()) return;
+        if (!(mc.gui.screen() instanceof net.minecraft.client.gui.screens.inventory.InventoryScreen)) return;
+        if (dev.erebus.client.input.InputSim.simulating()) return;
+        if (dev.erebus.client.module.player.InventoryManager.onKey(event.key())) ci.cancel();
+    }
+
     @Inject(method = "keyPress", at = @At("HEAD"))
     private void erebus$onKeyPress(long window, int action, KeyEvent event, CallbackInfo ci) {
         Minecraft mc = Minecraft.getInstance();
@@ -43,6 +54,7 @@ public abstract class KeyboardHandlerMixin {
             Erebus.modules().onKey(event.key());
             dev.erebus.client.input.PlayerKeys.tapped(event.key()); // a hold key, with Tap to hold on
             dev.erebus.client.macro.Macros.onKey(event.key()); // the player's own macros, on their own keys
+            dev.erebus.client.module.player.InventoryManager.onKey(event.key()); // a saved layout's key
             dev.erebus.client.sets.ModuleSets.onKey(event.key()); // the module sets' cycle key and each set's own key
             // a press that is being dropped (InputFreeze) switches and hits nothing
             if (mc.player != null && !dev.erebus.client.input.InputFreeze.active()) {

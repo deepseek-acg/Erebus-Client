@@ -91,6 +91,7 @@ public final class ModuleCatalog {
         put("Fast Place", Icon.PLACE);
         put("Auto Mend", Icon.ANVIL);
         put("Auto Tool", Icon.PICKAXE);
+        put("Inventory Manager", Icon.GRID);
         put("Auto Burrow", Icon.BURROW);
         put("Auto Drain", Icon.DROP);
         put("Anti Fire", Icon.FIRE_OUT);

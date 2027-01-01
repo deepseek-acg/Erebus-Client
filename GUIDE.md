@@ -99,6 +99,7 @@ You don't need all of these. Start with one or two, get used to them, then add m
 | Fullbright | Lights up caves and nights | Works as it is |
 | Player ESP | Shows players through walls | **Box** on Box or Corners, **Name tags**, **Health**, **Distance** |
 | Auto Tool | Switches to the best tool as you mine | **Swap back**, **Save tools** |
+| Inventory Manager | Puts your inventory back in a saved order at the press of a key | Press **Save** under a layout in the menu, then give it a key |
 | Auto Mend | Repairs your gear with XP bottles while you hold right click | **Only looking down**, **Look down**, **Switch to bottles**, **Stop when repaired** |
 | Freecam | Flies your camera while you stay put | **Freeze player**, **Disable on damage**, **Hide hand** |
 | Trajectories | Shows where your arrow or pearl will land | **Impact marker**, **Entity hits**, **Through walls** |
@@ -155,7 +156,8 @@ Silent Aura already aims and clicks, so use it instead of Trigger Bot and Aim As
 | Attribute Swap | Uses another hotbar item for one hit, such as a Lunge spear | Set **Only while holding** to a key |
 
 To smash and then crystal, turn on Auto Mace, Crystal Aura and CPvP Tweaks, and use a mace without Wind Burst. Auto Mace
-throws them up with the hit, keeps your chestplate on, and Crystal Aura takes over.
+throws them up with the hit, keeps your chestplate on, and Crystal Aura takes over. If it doesn't all fit in your
+hotbar, save a mace layout and a crystal layout in Inventory Manager and switch with a key.
 
 ### Healing and traps
 

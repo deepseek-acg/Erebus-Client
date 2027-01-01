@@ -315,7 +315,8 @@ public final class InputSim {
     /** Depth of {@link #pressInScreen}}'s presses being handled right now. */
     private static int simulating;
 
-    static boolean simulating() {
+    /** Whether the key being handled right now is a module's press rather than the player's. */
+    public static boolean simulating() {
         return simulating > 0;
     }
 
