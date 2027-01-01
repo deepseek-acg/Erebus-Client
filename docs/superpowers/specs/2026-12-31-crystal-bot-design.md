@@ -128,7 +128,8 @@ does 5 before armor, and for the next 10 ticks:
 - a hit does no knockback, so it can't lift us for a crystal. Half a second without hit crystals is worth a pearl on its
   own;
 - a hit or blast only does what it has over those 5, so a full crystal still does most of its damage;
-- blasts still push.
+- blasts don't push anyone in the usual kit anyway: each piece with Blast Protection IV takes 60% off a blast's push, so
+  the two everyone wears take all of it. With those, nothing moves us for that half second.
 
 The damage that still gets through is no reason against a pearl, but one about where it goes: a spot where they could
 do a lot to us in the first 10 ticks after landing isn't a landing spot at all. The picture already rates any place a
@@ -185,7 +186,7 @@ This is built **before** the Brain, because without it nobody can say whether a 
 - Two real clients on one local server, each through a proxy that adds ping. It is Minecraft's own 26.4 server with a
   small test-only mod, not Paper: an anticheat isn't needed to compare two bots. Both clients go through a proxy, or the
   match isn't fair.
-- Same kit, a flat arena of blocks that crystals can break, reset for every match, sides swapped evenly, a time limit,
+- Same kit, with two pieces of Blast Protection IV as usual in crystal PvP (one until 2027-01-01), a flat arena of blocks that crystals can break, reset for every match, sides swapped evenly, a time limit,
   and a kit with few totems to keep matches short.
 - Recorded for each: winner, time, pops on both sides, damage dealt and taken, self damage, and every plan change.
 - **How many matches:** about 200 to be fairly sure of a 60/40 difference, and about 800 for 55/45. Small improvements

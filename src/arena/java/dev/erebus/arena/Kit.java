@@ -24,8 +24,9 @@ final class Kit {
         inv.clearContent();
         armor(p, EquipmentSlot.HEAD, Items.NETHERITE_HELMET, Enchantments.PROTECTION);
         armor(p, EquipmentSlot.CHEST, Items.NETHERITE_CHESTPLATE, Enchantments.PROTECTION);
+        // two pieces of Blast Protection IV, the usual kit: each takes 60% off a blast's push, two take all of it
         armor(p, EquipmentSlot.LEGS, Items.NETHERITE_LEGGINGS, Enchantments.BLAST_PROTECTION);
-        armor(p, EquipmentSlot.FEET, Items.NETHERITE_BOOTS, Enchantments.PROTECTION);
+        armor(p, EquipmentSlot.FEET, Items.NETHERITE_BOOTS, Enchantments.BLAST_PROTECTION);
         ItemStack sword = new ItemStack(Items.NETHERITE_SWORD);
         enchant(p, sword, Enchantments.SHARPNESS, 5);
         enchant(p, sword, Enchantments.KNOCKBACK, 1);
