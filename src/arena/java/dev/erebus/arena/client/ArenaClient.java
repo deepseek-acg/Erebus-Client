@@ -5,7 +5,9 @@ import dev.erebus.client.gui.style.StylePrompt;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.fabricmc.fabric.api.event.Event;
 import net.minecraft.client.Minecraft;
+import net.minecraft.resources.Identifier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -21,7 +23,11 @@ public final class ArenaClient implements ClientModInitializer {
         ClientPlayNetworking.registerGlobalReceiver(Payloads.MatchStart.TYPE, (m, context) -> runner.start(m));
         ClientPlayNetworking.registerGlobalReceiver(Payloads.MatchStop.TYPE, (m, context) -> runner.stop(m));
         ClientPlayNetworking.registerGlobalReceiver(Payloads.Blast.TYPE, (b, context) -> runner.blast(b));
-        ClientTickEvents.START_CLIENT_TICK.register(mc -> runner.tick());
+        // after Erebus' own listener, where the modules tick: a slot key a fighter pressed before them would make them
+        // take that slot for the player's. Without a phase the order changes from launch to launch in development.
+        Identifier afterModules = Identifier.fromNamespaceAndPath("erebus-arena", "after_modules");
+        ClientTickEvents.START_CLIENT_TICK.addPhaseOrdering(Event.DEFAULT_PHASE, afterModules);
+        ClientTickEvents.START_CLIENT_TICK.register(afterModules, mc -> runner.tick());
         LOG.info("arena: client ready");
     }
 }

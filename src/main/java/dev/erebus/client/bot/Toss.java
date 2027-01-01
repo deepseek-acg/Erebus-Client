@@ -1,5 +1,6 @@
 package dev.erebus.client.bot;
 
+import dev.erebus.client.input.Crosshair;
 import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
 import dev.erebus.client.input.MouseSim;
@@ -12,8 +13,10 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.phys.EntityHitResult;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.function.Predicate;
@@ -22,8 +25,12 @@ import java.util.function.Predicate;
  * Throws one pearl: takes the hands, turns to the throw, clicks, and gives the sword back a tick later. All of it is
  * simulated real input. {@link TossTurn} decides when the click goes out and when to give up.
  *
- * <p>It works whether the modules tick before or after it. A module that takes the hands meanwhile keeps them and the
- * hotbar: the throw is over then, and the slot is that module's to give back.
+ * <p>It has to tick after the modules. {@link InputSim#beginTick} tells a module's pick from the player's by what is in
+ * hand when the modules' tick begins, and a slot key pressed before that isn't read yet: the pearl would count as the
+ * player's own slot, and Auto Totem and Anti D-Tap would go back to it.
+ *
+ * <p>A module that takes the hands meanwhile keeps them and the hotbar, and the throw is over. If it lets go with the
+ * pearl still in hand, the sword comes back then ({@link SlotDebt}).
  */
 public final class Toss {
     /** Quick, as every tick of turning is one in which both move on, and with hardly any bow. */
@@ -34,7 +41,9 @@ public final class Toss {
         /** Turning, with the pearl on its way into the hand. */
         AIM,
         /** Clicked. The slot waits for the next tick: the game reads slot keys first and would use the sword. */
-        THROWN
+        THROWN,
+        /** Over, but another module had the hands: the sword is still to come back. */
+        OWES
     }
 
     private final Minecraft mc = Minecraft.getInstance();
@@ -67,19 +76,21 @@ public final class Toss {
     }
 
     /**
-     * Once a client tick, before the game's own.
+     * Once a client tick, after the modules' and before the game's own.
      *
-     * @param latest the throw worked out again from where both are now; null when it is no longer a good one
+     * @param latest the throw worked out again from where both are now; null when it is no longer a good one. Once it
+     *               is thrown or given up this doesn't matter any more
      * @return true on the tick it throws
      */
     public boolean tick(@Nullable Throw latest) {
-        if (stage == Stage.THROWN) drop();
-        if (stage == Stage.IDLE) return false;
+        if (stage == Stage.OWES) settle();
+        else if (stage == Stage.THROWN) end();
+        if (stage != Stage.AIM) return false;
         LocalPlayer p = mc.player;
         int slot = pearlSlot();
         if (p == null || latest == null || slot < 0) {
             turn.giveUp();
-            drop();
+            end();
             return false;
         }
         TossTurn.Act act = turn.next(ready(p), Mth.wrapDegrees(latest.yaw() - p.getYRot()),
@@ -93,7 +104,7 @@ public final class Toss {
             act = turn.giveUp(); // the use key has no bind
         }
         if (act == TossTurn.Act.GIVE_UP) {
-            drop();
+            end();
             return false;
         }
         aim(latest);
@@ -101,20 +112,41 @@ public final class Toss {
         return false;
     }
 
-    /** Whether a throw is under way, until the slot is given back on the tick after the click. */
+    /** Whether a throw is under way or the sword is still to come back, a tick after the click at the earliest. */
     public boolean busy() {
         return stage != Stage.IDLE;
     }
 
-    /** Ends it at once and gives everything back. A click the game hasn't read yet is taken back too. */
+    /**
+     * Ends it at once and gives back what it may: a slot another module has the hands on stays as it is. A click the
+     * game hasn't read yet is taken back too.
+     */
     public void drop() {
         if (!busy()) return;
-        if (!InputLock.lost(this)) {
+        if (stage == Stage.OWES) settle();
+        else end();
+        stage = Stage.IDLE;
+    }
+
+    /** The throw is over, one way or another. */
+    private void end() {
+        boolean lost = InputLock.lost(this);
+        if (!lost) {
             if (stage == Stage.THROWN) unpress(mc.options.keyUse);
             giveSlotBack();
         }
         stopTurn();
         InputLock.release(this);
+        stage = lost ? Stage.OWES : Stage.IDLE;
+        if (lost) settle(); // it may have let go already
+    }
+
+    /** Brings the sword back once whoever took the hands is done with them, or forgets it. */
+    private void settle() {
+        SlotDebt.Act act = SlotDebt.next(InputSim.selectedSlot(), picked, InputLock.holder() == null,
+                mc.gui.screen() != null, InputSim.clickOrSlotQueued());
+        if (act == SlotDebt.Act.WAIT) return;
+        if (act == SlotDebt.Act.PAY) InputSim.returnSlot(swordSlot());
         stage = Stage.IDLE;
     }
 
@@ -133,7 +165,16 @@ public final class Toss {
         ItemStack hand = p.getMainHandItem();
         return hand.is(Items.ENDER_PEARL) && !p.getCooldowns().isOnCooldown(hand) && !p.isUsingItem()
                 && !p.isHandsBusy() && !mc.gameMode.isDestroying() && !InputSim.clickOrSlotQueued()
-                && !AutoPearl.clickTaken();
+                && !clickTaken();
+    }
+
+    /**
+     * Whether what is under the crosshair takes the click for itself. A crystal doesn't, and in a crystal fight there
+     * often is one.
+     */
+    private static boolean clickTaken() {
+        boolean crystal = Crosshair.current() instanceof EntityHitResult e && e.getEntity() instanceof EndCrystal;
+        return !crystal && AutoPearl.clickTaken();
     }
 
     private void aim(Throw t) {
