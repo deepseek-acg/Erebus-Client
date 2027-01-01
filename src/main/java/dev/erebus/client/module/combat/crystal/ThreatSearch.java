@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.PriorityQueue;
+import java.util.function.Predicate;
 
 /**
  * The worst crystal or anchor blast one player could do to another right now, seen from the attacker's eyes. Unlike
@@ -124,16 +125,7 @@ public final class ThreatSearch {
      */
     public static Threats search(World world, Vec3 eye, Vec3 feet, AABB box, Protection p, int rayBudget) {
         if (p.immune()) return Threats.NONE;
-        List<Spot> found = new ArrayList<>();
-        for (Vec3 crystal : world.crystals()) {
-            add(found, Threat.Kind.STANDING, BlockPos.containing(crystal).below(), crystal, feet, p);
-        }
-        double reach = PLACE_REACH + SLACK;
-        for (BlockPos pos : BlockPos.betweenClosed(BlockPos.containing(eye.x - reach, eye.y - reach, eye.z - reach),
-                BlockPos.containing(eye.x + reach, eye.y + reach, eye.z + reach))) {
-            if (pos.distToCenterSqr(eye) > (reach + 1) * (reach + 1)) continue;
-            collect(world, pos, box, feet, p, found);
-        }
+        List<Spot> found = find(world, eye, feet, box, p, pos -> true);
         List<Vec3> body = spread(ExplosionDamage.samples(box));
         int end = world.rays() + rayBudget;
         List<Spot> ready = found.stream().filter(s -> s.kind.clicks() == 1).toList();
@@ -142,7 +134,35 @@ public final class ThreatSearch {
         if (best == null) return Threats.NONE;
         // the budget ran out: the best of what was finished, and how bad the rest could still be
         Threat done = best.drawn == body.size() ? best.threat() : finished(found, body);
-        return new Threats(done, now == null || now.drawn < body.size() ? null : now.threat(), best.most);
+        return new Threats(done, now == null ? null : now.threat(), best.most);
+    }
+
+    /**
+     * The most a single click could do there, 0 for nothing. Only standing crystals and charged anchors are looked
+     * at, so it is cheap enough to ask for several places. When the budget runs out it is the worst it could still be.
+     * The parameters are those of {@link #search}.
+     */
+    public static float ready(World world, Vec3 eye, Vec3 feet, AABB box, Protection p, int rayBudget) {
+        if (p.immune()) return 0;
+        List<Spot> found = find(world, eye, feet, box, p, pos -> world.anchorCharge(pos) > 0);
+        Spot most = worst(world, eye, found, spread(ExplosionDamage.samples(box)), p, world.rays() + rayBudget);
+        return most == null ? 0 : most.most;
+    }
+
+    /** The standing crystals, and what could be set up at every block in reach that is {@code worth} a look. */
+    private static List<Spot> find(World world, Vec3 eye, Vec3 feet, AABB box, Protection p,
+                                   Predicate<BlockPos> worth) {
+        List<Spot> found = new ArrayList<>();
+        for (Vec3 crystal : world.crystals()) {
+            add(found, Threat.Kind.STANDING, BlockPos.containing(crystal).below(), crystal, feet, p);
+        }
+        double reach = PLACE_REACH + SLACK;
+        for (BlockPos pos : BlockPos.betweenClosed(BlockPos.containing(eye.x - reach, eye.y - reach, eye.z - reach),
+                BlockPos.containing(eye.x + reach, eye.y + reach, eye.z + reach))) {
+            if (pos.distToCenterSqr(eye) > (reach + 1) * (reach + 1) || !worth.test(pos)) continue;
+            collect(world, pos, box, feet, p, found);
+        }
+        return found;
     }
 
     /** The worst of {@code spots}, or, once the budget is used up, the one that could still be; null for none. */

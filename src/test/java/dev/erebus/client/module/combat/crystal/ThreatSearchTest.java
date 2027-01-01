@@ -26,6 +26,7 @@ class ThreatSearchTest {
     private static final Protection GOD =
             new Protection(20, 12, 20, -1, Difficulty.HARD, true, false, 0.4f, false, 0, false);
     private static final Vec3 FEET = new Vec3(0.5, 1, 0.5);
+    private static final AABB BOX = new AABB(0.2, 1, 0.2, 0.8, 2.8, 0.8);
     private static final int PLENTY = 100_000;
 
     private final Set<BlockPos> obsidian = new HashSet<>(), dirt = new HashSet<>(), fire = new HashSet<>();
@@ -119,11 +120,15 @@ class ThreatSearchTest {
     }
 
     private Threats search(Protection p, int budget) {
-        return ThreatSearch.search(world, eye, FEET, new AABB(0.2, 1, 0.2, 0.8, 2.8, 0.8), p, budget);
+        return ThreatSearch.search(world, eye, FEET, BOX, p, budget);
     }
 
     private Threats search() {
         return search(FULL, PLENTY);
+    }
+
+    private float ready(Protection p, int budget) {
+        return ThreatSearch.ready(world, eye, FEET, BOX, p, budget);
     }
 
     @Test
@@ -280,6 +285,48 @@ class ThreatSearchTest {
         Threats t = search(FULL, 0);
         assertNull(t.best());
         assertEquals(16.42f, t.atMost(), 0.01f);
+    }
+
+    @Test
+    void outOfBudgetStillNamesWhatStandsReady() {
+        crystals.add(new Vec3(2.5, 1, 0.5));
+        Threats t = search(FULL, 0);
+        assertEquals(Threat.Kind.STANDING, t.now().kind());
+        assertTrue(t.now().damage() >= 16.42f);
+    }
+
+    @Test
+    void readyLeavesOutWhatStillHasToBePlaced() {
+        obsidian.add(at(2, 0, 0));
+        assertEquals(0, ready(FULL, 900));
+        crystals.add(new Vec3(2.5, 1, 0.5));
+        assertEquals(16.42f, ready(FULL, 900), 0.01f);
+    }
+
+    @Test
+    void readyCountsAChargedAnchorButNotAnEmptyOne() {
+        anchors.put(at(2, 1, 0), 0);
+        assertEquals(0, ready(FULL, PLENTY));
+        anchors.put(at(2, 1, 0), 1);
+        assertEquals(12.36f, ready(FULL, PLENTY), 0.02f);
+        nether = true;
+        assertEquals(0, ready(FULL, PLENTY));
+    }
+
+    @Test
+    void readyOutOfBudgetSaysHowBadItCouldBe() {
+        crystals.add(new Vec3(2.5, 1, 0.5));
+        hiddenBelow = 2;
+        assertEquals(16.42f, ready(FULL, 0), 0.01f);
+        assertEquals(2.57f, ready(FULL, PLENTY), 0.01f);
+    }
+
+    @Test
+    void readyNeedsSomebodyToReachItAndSomebodyToHurt() {
+        crystals.add(new Vec3(2.5, 1, 0.5));
+        assertEquals(0, ready(GOD, PLENTY));
+        blind = true;
+        assertEquals(0, ready(FULL, PLENTY));
     }
 
     @Test

@@ -18,6 +18,7 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
@@ -42,6 +43,7 @@ public final class PictureTaker {
     private final Latency latency = new Latency();
     private int tick;
     private @Nullable TargetTrack track;
+    private Swings swings = new Swings();
     private Danger onMe = Danger.NONE, onThem = Danger.NONE;
 
     /** Forgets the opponent and everything about them: another fight starts. */
@@ -53,6 +55,7 @@ public final class PictureTaker {
 
     private void lose() {
         track = null;
+        swings = new Swings();
         onMe = onThem = Danger.NONE;
     }
 
@@ -71,8 +74,12 @@ public final class PictureTaker {
             return new Picture(tick, me(p, ping), null, onMe, onThem);
         }
         boolean met = track == null || track.entity() != foe;
-        if (met) track = new TargetTrack(foe);
+        if (met) {
+            lose(); // what was seen of somebody else says nothing about them
+            track = new TargetTrack(foe);
+        }
         track.update(tick, latency);
+        swings.tick(tick, foe.isSwinging(), dev.erebus.client.util.Swings.ticks(foe));
         // someone who just came into sight is looked at from both sides at once
         if (met || tick % 2 == 0) {
             onMe = search(foe, track.serverFeet(), p, p.position(), p.getDeltaMovement(), p.onGround(),
@@ -106,13 +113,14 @@ public final class PictureTaker {
 
     private Picture.Me me(LocalPlayer p, int ping) {
         return new Picture.Me(p.getHealth(), p.getAbsorptionAmount(), armorLeft(p), p.position(), p.getDeltaMovement(),
-                p.onGround(), supplies(p), ping, InputLock.holderName(), mc.gui.screen() != null);
+                p.onGround(), supplies(p), ping, InputLock.holderName(), mc.gui.screen() != null,
+                p.getAttackStrengthScale(0));
     }
 
     private Picture.Them them(Player foe) {
         return new Picture.Them(foe.getHealth(), foe.getAbsorptionAmount(), armorLeft(foe), track.serverFeet(),
                 track.serverVelocity(), track.onGround(), track.inHole(), track.protection().totem(), foe.isUsingItem(),
-                Pops.count(foe));
+                Pops.count(foe), swings.charge(tick, foe.getAttributeValue(Attributes.ATTACK_SPEED)));
     }
 
     private int ping(LocalPlayer p) {

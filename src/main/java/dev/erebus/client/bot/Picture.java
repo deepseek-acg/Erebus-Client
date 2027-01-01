@@ -19,9 +19,10 @@ public record Picture(int tick, Me me, @Nullable Them them, Danger onMe, Danger 
      * @param ping       milliseconds, as the tab list has it
      * @param hands      the module that has the mouse and the hotbar, or null
      * @param screenOpen an inventory or menu is open, so nothing can be done in the world
+     * @param charge     of our attack, 0 to 1
      */
     public record Me(float health, float absorption, float armorLeft, Vec3 feet, Vec3 velocity, boolean onGround,
-                     Supplies supplies, int ping, @Nullable String hands, boolean screenOpen) {
+                     Supplies supplies, int ping, @Nullable String hands, boolean screenOpen, float charge) {
     }
 
     /**
@@ -31,8 +32,9 @@ public record Picture(int tick, Me me, @Nullable Them them, Danger onMe, Danger 
      * @param totemInHand in either hand
      * @param usingItem   eating, drinking, blocking or drawing a bow
      * @param pops        totems seen used this life; how many are left can't be known
+     * @param charge      of their attack, 0 to 1, as far as their swings tell; 1 when none was seen
      */
     public record Them(float health, float absorption, float armorLeft, Vec3 feet, Vec3 velocity, boolean onGround,
-                       boolean inHole, boolean totemInHand, boolean usingItem, int pops) {
+                       boolean inHole, boolean totemInHand, boolean usingItem, int pops, float charge) {
     }
 }
