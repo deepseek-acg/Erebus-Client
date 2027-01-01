@@ -194,6 +194,9 @@ Stage 3 is the cheapest place to find out whether the whole idea works, so nothi
 
 Opponent A against itself, 200 matches. The gate is met: 50% is inside all three ranges.
 
+These numbers are from the first version of opponent A, which hit with Silent Aura. What they test, whether the arena treats
+both sides alike, doesn't depend on that. How long a match takes does, so the next long run replaces them.
+
 | | Share | 95% range |
 | --- | --- | --- |
 | A against B | 49.0% | 42.2% to 55.9% |
