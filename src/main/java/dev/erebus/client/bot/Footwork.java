@@ -59,9 +59,9 @@ public final class Footwork {
      * @param stay      keeping the keys held last, so two nearly equal steps don't take turns
      */
     public record Weights(double sprintHit, double plainHit, double ready, double distance, double stay) {
-        public static final Weights ALL = new Weights(8, 4, 1, 1, 0.5);
-        public static final Weights TIMING = new Weights(8, 4, 0, 1, 0.5);
-        public static final Weights DODGE = new Weights(0, 0, 1, 1, 0.5);
+        public static final Weights ALL = new Weights(8, 4, 1, 1, 1.5);
+        public static final Weights TIMING = new Weights(8, 4, 0, 1, 1.5);
+        public static final Weights DODGE = new Weights(0, 0, 1, 1, 1.5);
     }
 
     /**
