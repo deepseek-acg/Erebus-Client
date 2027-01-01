@@ -24,7 +24,7 @@ Java 25, Python 3 and Xvfb, and about 5 GB of memory. The server is Minecraft's 
 | `feet` | Everything `walk` has on, but the bot's own feet choose where to walk: be in reach when its sword is charged and theirs isn't, leave what stands ready to blow up, stay about 2.5 blocks away |
 | `feet-timing` | `feet` without the blasts: only the swords and the distance |
 | `feet-dodge` | `feet` without the swords: only the blasts and the distance |
-| `pearl` | Everything `walk` does, and ender pearls for three reasons: to come down when a hit knocked it up, to be in hurt time when the next hit lands, and to get close to an opponent out of reach. The first two never with a charged sword |
+| `pearl` | Everything `walk` does, and ender pearls for three reasons: to come down when a hit knocked it up, to be in hurt time when the next hit of an opponent with a weapon in hand lands, and to get close to an opponent out of reach. The first two never with a charged sword |
 | `pearl-down` | `pearl` with only the first reason |
 | `pearl-shield` | `pearl` with only the second |
 | `pearl-close` | `pearl` with only the third |

@@ -19,12 +19,12 @@ class PearlMovesTest {
     private static final class Fight {
         float myCharge = 0, foeCharge = 0, health = 20;
         Vec3 me = Vec3.ZERO, velocity = Vec3.ZERO, foe = Vec3.ZERO, foeVelocity = Vec3.ZERO;
-        boolean onGround = true;
+        boolean onGround = true, foeArmed = true;
         int lead = 3, hurtLeft = 0, cooldown = 0;
 
         PearlMoves.Scene scene() {
-            return new PearlMoves.Scene(myCharge, foeCharge, me, velocity, onGround, 0, health, foe, foeVelocity,
-                    lead, hurtLeft, cooldown);
+            return new PearlMoves.Scene(myCharge, foeCharge, foeArmed, me, velocity, onGround, 0, health, foe,
+                    foeVelocity, lead, hurtLeft, cooldown);
         }
     }
 
@@ -140,6 +140,22 @@ class PearlMovesTest {
     @Test
     void theirHitLandsIntoHurtTime() {
         assertEquals(PearlMoves.Why.SHIELD, why(close()));
+    }
+
+    @Test
+    void withoutAWeaponTheyHaveNoHitToShield() {
+        Fight f = close();
+        f.foeArmed = false;
+        assertNull(choose(f));
+    }
+
+    @Test
+    void theOtherReasonsDontAskWhatTheyHold() {
+        for (Fight f : List.of(up(), far())) {
+            PearlMoves.Why armed = why(f);
+            f.foeArmed = false;
+            assertEquals(armed, why(f));
+        }
     }
 
     @Test

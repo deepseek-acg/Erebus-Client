@@ -28,7 +28,7 @@ import java.util.stream.Collectors;
  * opponent), plus the small pieces Aim Assist, Trigger Bot and the auras all need: name lists, line of sight and the
  * angle from the crosshair.
  */
-final class Targets {
+public final class Targets {
     private Targets() {
     }
 
@@ -82,7 +82,7 @@ final class Targets {
     }
 
     /** Whether this is a melee weapon: sword, axe, spear, mace or trident. */
-    static boolean weapon(ItemStack s) {
+    public static boolean weapon(ItemStack s) {
         return s.is(ItemTags.SWORDS) || s.is(ItemTags.AXES) || s.is(ItemTags.SPEARS) || s.is(Items.MACE) || s.is(Items.TRIDENT);
     }
 

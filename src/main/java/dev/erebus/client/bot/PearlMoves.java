@@ -63,7 +63,8 @@ public final class PearlMoves {
      * The fight right now.
      *
      * @param myCharge    our sword's charge, 0 to 1
-     * @param foeCharge   theirs
+     * @param foeCharge   theirs, with whatever they hold
+     * @param foeArmed    they hold something whose hit counts
      * @param me          our feet
      * @param velocity    how far we move a tick
      * @param floor       the height of the ground under us
@@ -74,8 +75,9 @@ public final class PearlMoves {
      * @param hurtLeft    ticks left of our hurt time
      * @param cooldown    ticks before a pearl can be thrown again
      */
-    public record Scene(float myCharge, float foeCharge, Vec3 me, Vec3 velocity, boolean onGround, double floor,
-                        float health, Vec3 foe, Vec3 foeVelocity, int lead, int hurtLeft, int cooldown) {
+    public record Scene(float myCharge, float foeCharge, boolean foeArmed, Vec3 me, Vec3 velocity, boolean onGround,
+                        double floor, float health, Vec3 foe, Vec3 foeVelocity, int lead, int hurtLeft,
+                        int cooldown) {
     }
 
     /** What only the world can tell. */
@@ -118,10 +120,11 @@ public final class PearlMoves {
 
     /**
      * Their charged hit is due just after we could have landed: land, and it does no knockback. Our hurt time has to be
-     * over a tick before that, as a landing within it starts none of its own.
+     * over a tick before that, as a landing within it starts none of its own. Without a weapon in hand they have no
+     * such hit coming: their charge then is the other item's, and it empties when the weapon comes back.
      */
     private static @Nullable Move shield(Scene s, Ask ask, Places places) {
-        if (s.me().distanceTo(s.foe()) > SHIELD_RANGE) return null;
+        if (!s.foeArmed() || s.me().distanceTo(s.foe()) > SHIELD_RANGE) return null;
         // the first tick their charge counts; the allowance keeps float charges from rounding up a tick
         int due = (int) Math.max(0, Math.ceil((CHARGED - s.foeCharge()) * CHARGE_TICKS - 1e-4));
         if (due <= s.lead()) return null;

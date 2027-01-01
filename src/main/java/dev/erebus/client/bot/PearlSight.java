@@ -1,5 +1,6 @@
 package dev.erebus.client.bot;
 
+import dev.erebus.client.module.combat.Targets;
 import dev.erebus.client.module.combat.crystal.Protection;
 import dev.erebus.client.module.combat.crystal.ThreatSearch;
 import dev.erebus.client.module.combat.crystal.ThreatWorld;
@@ -88,8 +89,9 @@ public final class PearlSight implements PearlMoves.Ask {
         armor = null;
         ping = us.ping() / TICK_MS;
         // with a throw under way the pearl is in hand, and its charge says nothing about the sword
-        scene = new PearlMoves.Scene(gone > 0 ? 0 : us.charge(), them.charge(), us.feet(), us.velocity(),
-                us.onGround(), floor(p), us.health() + us.absorption(), them.feet(), them.velocity(),
+        scene = new PearlMoves.Scene(gone > 0 ? 0 : us.charge(), them.charge(),
+                Targets.weapon(foe.getMainHandItem()), us.feet(), us.velocity(), us.onGround(), floor(p),
+                us.health() + us.absorption(), them.feet(), them.velocity(),
                 Math.max(0, TURN - gone) + (int) Math.round(ping), hurtLeft, cooldown(p));
         air.begin(them);
         return scene;
