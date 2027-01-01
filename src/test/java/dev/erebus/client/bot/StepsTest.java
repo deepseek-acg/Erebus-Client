@@ -22,6 +22,8 @@ class StepsTest {
     private final List<Box> solid = new ArrayList<>(List.of(floorUpTo(FAR)));
     private SelfMotion.State now = new SelfMotion.State(0, 1, 0, 0, -0.0784, 0, true, 0, 0, 0);
     private Steps.Body body = BODY;
+    /** How far along z the last move of {@link #walked} would have gone without a wall. */
+    private double wanted;
 
     private static Box floorUpTo(double z) {
         return new Box(new double[]{-FAR, 0, -FAR}, new double[]{FAR, 1, z});
@@ -102,6 +104,43 @@ class StepsTest {
         wallAt(1.0); // one block high, from z 1 on
         assertTrue(end(1, 0, false).z < 0.71);
         assertTrue(end(1, 0, true).z > 1.0 && end(1, 0, true).y >= 2);
+    }
+
+    @Test
+    void outOfACraterWhenPushingAgainstItsWall() {
+        assertTrue(walked(0.7, new Step(1, 0, false, true, List.of())) > 1.0);
+    }
+
+    @Test
+    void outOfACraterFromStandingStill() {
+        assertTrue(walked(1.0, new Step(0, 0, false, false, List.of())) > 1.0);
+    }
+
+    /**
+     * How far along z the feet get in three seconds, choosing anew every tick. They start at 0 on the floor, the wall
+     * of the crater is a block high and begins at {@code wall}, and somebody stands still on top of it, 5 blocks away.
+     */
+    private double walked(double wall, Step last) {
+        wallAt(wall);
+        Vec3 foe = new Vec3(0, 2, 5);
+        boolean touching = false;
+        for (int tick = 0; tick < 60; tick++) {
+            List<Step> steps = Steps.all(now, body, this::move, touching && now.onGround());
+            last = Footwork.choose(steps, last, new Footwork.Scene(foe, Vec3.ZERO, 1, 1, 2.5, p -> 0, p -> false),
+                    Footwork.Weights.ALL).step();
+            // the keys of a step, held for a tick
+            boolean sprint = last.sprint();
+            SelfMotion.Input keys = new SelfMotion.Input(last.forward(), last.left(), 1, 0, sprint ? 0.13 : 0.1,
+                    sprint ? 0.026 : 0.02, 0.6, last.jump(), sprint, 0.42, 0.08);
+            double ahead = now.z();
+            now = SelfMotion.step(now, keys, (x, y, z, dx, dy, dz) -> {
+                double[] moved = move(x, y, z, dx, dy, dz);
+                wanted = dz;
+                return moved;
+            });
+            touching = Math.abs(now.z() - ahead - wanted) > 1e-7;
+        }
+        return now.z();
     }
 
     @Test

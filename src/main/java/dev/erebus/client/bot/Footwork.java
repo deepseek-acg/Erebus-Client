@@ -56,7 +56,7 @@ public final class Footwork {
      * @param plainHit  a hit without
      * @param ready     each half heart waiting at a place
      * @param distance  each block away from the wanted distance
-     * @param stay      keeping the keys held last, so two nearly equal steps don't take turns
+     * @param stay      going on the same way, so two nearly equal steps don't take turns
      */
     public record Weights(double sprintHit, double plainHit, double ready, double distance, double stay) {
         public static final Weights ALL = new Weights(8, 4, 1, 1, 1.5);
@@ -105,8 +105,10 @@ public final class Footwork {
             if (scene.bad().test(me)) cost = BAD;
         }
         double off = Math.abs(Math.hypot(foe.x - me.x, foe.z - me.z) - scene.distance()) * w.distance();
-        boolean held = last != null && step.forward() == last.forward() && step.left() == last.left()
-                && step.jump() == last.jump();
+        // standing still is no way to keep, and a jump doesn't turn: with a bonus against either, it would never leave
+        // a crater, since a wall gains a jump only half a block in the time looked at
+        boolean moves = step.forward() != 0 || step.left() != 0;
+        boolean held = moves && last != null && step.forward() == last.forward() && step.left() == last.left();
         double score = ours - theirs - off + (held ? w.stay() : 0) - cost;
         return new Choice(step, score, ours, theirs, 0, off);
     }

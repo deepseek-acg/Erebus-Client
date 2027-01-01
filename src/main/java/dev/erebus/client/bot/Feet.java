@@ -183,7 +183,7 @@ public final class Feet {
                 p.getX() - p.xo, p.getY() - p.yo, p.getZ() - p.zo);
     }
 
-    /** The same numbers Pearl Catch predicts the player with. */
+    /** The same numbers Pearl Catch predicts with. Sneaking and eating, which slow the keys, are left out. */
     private static Steps.Body body(LocalPlayer p) {
         double speed = p.getAttributeValue(Attributes.MOVEMENT_SPEED);
         if (p.isSprinting()) speed /= SPRINT;
@@ -200,7 +200,7 @@ public final class Feet {
     }
 
     /**
-     * What one click of theirs could do to us at a place. The world is read once for all places.
+     * What one click of theirs could do to us at a place. Their crystals are looked up once for all places.
      *
      * @param body our body with its feet at zero
      */

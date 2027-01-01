@@ -53,6 +53,18 @@ class FootworkTest {
     }
 
     @Test
+    void halfChargedASwordLandsFromTheFifthTick() {
+        // a sword takes 12.5 ticks to fill up and counts as charged at 0.9
+        Footwork.Choice choice = Footwork.choose(List.of(STILL), null,
+                scene(3, 0.5f, 0, 3, NOTHING, FINE), Footwork.Weights.ALL);
+        assertEquals(4 * (1 - 5 / 20.0), choice.ours(), 1e-9);
+        assertEquals(0, choice.theirs());
+        choice = Footwork.choose(List.of(STILL), null, scene(3, 0, 0.5f, 3, NOTHING, FINE), Footwork.Weights.ALL);
+        assertEquals(8 * (1 - 5 / 20.0), choice.theirs(), 1e-9);
+        assertEquals(0, choice.ours());
+    }
+
+    @Test
     void theirHitCountsAsASprintingOne() {
         Footwork.Choice choice = Footwork.choose(List.of(STILL), null,
                 scene(3, 0, 1, 3, NOTHING, FINE), Footwork.Weights.ALL);
@@ -135,6 +147,22 @@ class FootworkTest {
     @Test
     void nearlyEqualKeepsGoing() {
         assertEquals(1, keptOrSwitched(0.3).step().left());
+    }
+
+    @Test
+    void aJumpIsTheSameWay() {
+        Step jump = new Step(0, 1, true, false, step(0, 1, 0).path());
+        Step walk = step(0, 1, -0.01);
+        // the jump ends 0.1 nearer, and both go on the same way, so nothing holds it back
+        assertEquals(jump, Footwork.choose(List.of(walk, jump), walk, scene(6, 0, 0, 6, NOTHING, FINE),
+                Footwork.Weights.ALL).step());
+    }
+
+    @Test
+    void standingStillIsNoWayToKeep() {
+        Step better = step(1, 0, 0.01);
+        assertEquals(better, Footwork.choose(List.of(STILL, better), STILL, scene(6, 0, 0, 5.8, NOTHING, FINE),
+                Footwork.Weights.ALL).step());
     }
 
     @Test
