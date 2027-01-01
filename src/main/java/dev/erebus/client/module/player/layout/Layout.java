@@ -15,7 +15,7 @@ public record Layout(Map<Integer, SavedStack> stacks) {
         return stacks.isEmpty();
     }
 
-    /** Only the hotbar and the offhand of it. */
+    /** Only the hotbar, the offhand and the armor of it. */
     public Layout hands() {
         return new Layout(stacks.entrySet().stream().filter(e -> !LayoutPlan.isBack(e.getKey()))
                 .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue)));

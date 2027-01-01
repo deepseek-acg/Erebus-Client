@@ -9,6 +9,8 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.alchemy.PotionContents;
 import net.minecraft.world.item.enchantment.Enchantment;
+import net.minecraft.world.item.enchantment.EnchantmentEffectComponents;
+import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.item.enchantment.ItemEnchantments;
 
 import java.util.ArrayList;
@@ -49,16 +51,21 @@ public final class LayoutItems {
         return of.unwrapKey().map(key -> key.identifier().toString()).orElse("?");
     }
 
-    /** Everything in the hotbar, the inventory and the offhand, by place. */
+    /** Everything in the hotbar, the inventory and the offhand, and what you wear, by place. */
     public static Map<Integer, Have> have(Inventory inventory) {
         Map<Integer, Have> out = new HashMap<>();
         for (int i = 0; i <= LayoutPlan.OFFHAND; i++) {
-            if (!LayoutPlan.isPlace(i)) continue; // the armor is between the inventory and the offhand
             ItemStack stack = inventory.getItem(i);
             SavedStack saved = saved(stack);
             if (saved != null) out.put(i, new Have(saved, worth(stack)));
         }
         return out;
+    }
+
+    /** Whether what you wear in this place is cursed to stay on. */
+    public static boolean stuck(Inventory inventory, int place) {
+        return LayoutPlan.isArmor(place)
+                && EnchantmentHelper.has(inventory.getItem(place), EnchantmentEffectComponents.PREVENT_ARMOR_CHANGE);
     }
 
     /** More of it is better, and of two pieces of gear the sturdier and better enchanted one. */

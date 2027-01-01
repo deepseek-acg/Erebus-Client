@@ -46,7 +46,8 @@ import java.util.concurrent.ThreadLocalRandom;
  * <p>What goes where, and the fewest presses for it, is worked out by {@link LayoutPlan}. The moves themselves are
  * the ones a player makes: the inventory opens with its key, the cursor goes over a slot, and a hotbar key or the
  * swap-hands key swaps it. The hotbar and the offhand are done first, so closing the inventory early leaves the part
- * that matters. Nothing is thrown away, and armor is left alone.
+ * that matters. What you wear is part of a layout too, so a key can trade an elytra for the chestplate. Nothing is
+ * thrown away.
  *
  * <p>Each press is checked against what the last ones should have left behind. When something else changed meanwhile (a
  * totem popped, something was picked up) the rest is worked out again from what is really there. Auto Totem may take
@@ -107,7 +108,8 @@ public final class InventoryManager extends Module {
         }
         group("Arranging");
         arrange = add(new ModeSetting("Arrange", "Everything also puts the rest of your inventory in order. Hotbar "
-                + "and offhand is faster.", "Everything", "Everything", "Hotbar and offhand"));
+                + "and offhand is faster. Your armor is arranged either way.",
+                "Everything", "Everything", "Hotbar and offhand"));
         openPause = add(new RangeSetting("Open pause", "How long the inventory is open before the first move.",
                 50, 110, 0, 500, 10).unit(" ms"));
         // NoCheatPlus counts inventory clicks: at 50 to 100 ms it flagged a long rearrangement every so often
@@ -341,6 +343,9 @@ public final class InventoryManager extends Module {
     private Layout wanted() {
         Layout layout = layouts.get(chosen).get();
         if (offhandTaken) layout = layout.without(LayoutPlan.OFFHAND);
+        for (int place : layout.stacks().keySet()) {
+            if (LayoutItems.stuck(mc.player.getInventory(), place)) layout = layout.without(place);
+        }
         return arrange.is("Hotbar and offhand") ? layout.hands() : layout;
     }
 

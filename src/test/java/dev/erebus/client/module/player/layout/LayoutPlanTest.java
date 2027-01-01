@@ -178,6 +178,96 @@ class LayoutPlanTest {
         }
     }
 
+    private static final int FEET = 36, CHEST = 38, HEAD = 39;
+    private static final String[] WORN = {"boots", "leggings", "chestplate", "helmet"};
+
+    /** What the game lets into an armor place. */
+    private static boolean fits(SavedStack stack, int place) {
+        return stack.item().endsWith(WORN[place - FEET]) || place == CHEST && stack.equals(of("elytra"));
+    }
+
+    /** {@link #run}, with the game's refusal to put something in an armor place that isn't worn there. */
+    private static int wear(Map<Integer, SavedStack> want, Map<Integer, Have> have, Set<Integer> keys) {
+        Map<Integer, Have> at = new HashMap<>(have);
+        for (Press p : LayoutPlan.plan(want, have, keys)) {
+            at = LayoutPlan.after(at, p);
+            for (int place = FEET; place <= HEAD; place++) {
+                Have on = at.get(place);
+                assertTrue(on == null || fits(on.stack(), place), on + " can't be worn: " + p);
+            }
+        }
+        return run(want, have, keys);
+    }
+
+    @Test
+    void theElytraAndTheChestplateTradePlacesInOnePress() {
+        Map<Integer, Have> have = inventory(CHEST, "netherite_chestplate", 6, "elytra");
+        assertEquals(1, wear(Map.of(CHEST, of("elytra"), 6, of("netherite_chestplate")), have, ALL_KEYS));
+        assertEquals(inventory(CHEST, "elytra", 6, "netherite_chestplate"), have);
+    }
+
+    @Test
+    void armorFromTheBackGoesOnByWayOfAHotbarSlotThatEndsUpAsItWas() {
+        Map<Integer, Have> have = inventory(CHEST, "netherite_chestplate", 20, "elytra", 8, "dirt");
+        for (int i = 0; i < 8; i++) have.put(i, have("stone"));
+        assertEquals(3, wear(Map.of(CHEST, of("elytra")), have, ALL_KEYS));
+        assertEquals(have("elytra"), have.get(CHEST));
+        assertEquals(have("netherite_chestplate"), have.get(20));
+        assertEquals(have("dirt"), have.get(8));
+    }
+
+    @Test
+    void whatComesOffGoesStraightToItsHotbarSlot() {
+        Map<Integer, Have> have = inventory(CHEST, "netherite_chestplate", 20, "elytra", 6, "mace", 0, "dirt");
+        Map<Integer, SavedStack> want = Map.of(CHEST, of("elytra"), 6, of("netherite_chestplate"), 0, of("mace"));
+        assertEquals(3, wear(want, have, ALL_KEYS)); // four places in one circle
+        assertEquals(inventory(CHEST, "elytra", 6, "netherite_chestplate", 0, "mace", 20, "dirt"), have);
+    }
+
+    @Test
+    void armorTheLayoutSaysNothingAboutStaysOn() {
+        Map<Integer, Have> have = inventory(CHEST, "netherite_chestplate", 0, "mace");
+        assertEquals(0, wear(Map.of(0, of("netherite_chestplate")), have, ALL_KEYS));
+    }
+
+    @Test
+    void armorStaysOnWhenWhatShouldReplaceItIsGone() {
+        Map<Integer, Have> have = inventory(CHEST, "netherite_chestplate", 0, "mace");
+        assertEquals(0, wear(Map.of(CHEST, of("elytra"), 0, of("netherite_chestplate")), have, ALL_KEYS));
+    }
+
+    @Test
+    void armorGoesOnWhereThereIsNone() {
+        Map<Integer, Have> have = inventory(3, "diamond_helmet");
+        assertEquals(1, wear(Map.of(HEAD, of("netherite_helmet")), have, ALL_KEYS));
+        assertEquals(inventory(HEAD, "diamond_helmet"), have);
+    }
+
+    @Test
+    void onlyWhatIsWornThereEverGoesInAnArmorPlace() {
+        Random r = new Random(11);
+        String[] items = {"mace", "elytra", "netherite_chestplate", "diamond_chestplate", "netherite_helmet",
+                "diamond_helmet", "netherite_boots", "netherite_leggings", "totem_of_undying", "end_crystal"};
+        for (int round = 0; round < 600; round++) {
+            Map<Integer, SavedStack> want = new HashMap<>();
+            Map<Integer, Have> have = new HashMap<>();
+            for (int s = 0; s <= LayoutPlan.OFFHAND; s++) {
+                SavedStack wanted = of(items[r.nextInt(items.length)]), there = of(items[r.nextInt(items.length)]);
+                boolean worn = s >= FEET && s <= HEAD;
+                if (r.nextInt(3) > 0 && (!worn || fits(wanted, s))) want.put(s, wanted);
+                if (r.nextInt(3) > 0 && (!worn || fits(there, s))) have.put(s, new Have(there, 1));
+            }
+            Set<Integer> keys = new HashSet<>(ALL_KEYS);
+            if (r.nextInt(3) == 0) keys.removeIf(k -> r.nextInt(3) > 0);
+            if (keys.isEmpty()) keys.add(4);
+            Map<Have, Integer> before = count(have);
+            int filled = LayoutPlan.sources(want, have).size();
+            wear(want, have, keys);
+            assertEquals(before, count(have));
+            assertEquals(filled, LayoutPlan.sources(want, have).size(), "as many places filled as foreseen");
+        }
+    }
+
     private static Map<Have, Integer> count(Map<Integer, Have> have) {
         Map<Have, Integer> out = new HashMap<>();
         for (Have h : new HashSet<>(have.values())) {

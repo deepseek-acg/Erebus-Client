@@ -11,11 +11,18 @@ import net.minecraft.world.item.ItemStack;
 import java.util.HashMap;
 import java.util.Map;
 
-/** A saved inventory the way the game lays it out: three rows, the hotbar under them, and the offhand beside that. */
+/**
+ * A saved inventory about the way the game lays it out: what you wear down the left, three rows, the hotbar under them,
+ * and the offhand beside that.
+ */
 public final class LayoutGrid extends Widget {
-    private static final int HOTBAR_GAP = 3;
+    /** Between the inventory and what is around it: the armor, the hotbar and the offhand. */
+    private static final int GAP = 3;
+    private static final int COLUMNS = 11; // the armor, the nine of the inventory and the offhand
     /** The widest a place gets: the game's own size, an item with a pixel around it. */
     private static final int MAX_CELL = 18;
+
+    private static final int HEAD = 39; // the chest, the legs and the feet are the three before it
 
     private final LayoutSetting setting;
     private final int cell;
@@ -24,8 +31,8 @@ public final class LayoutGrid extends Widget {
 
     public LayoutGrid(int x, int y, int w, LayoutSetting setting) {
         this.setting = setting;
-        this.cell = Math.min(MAX_CELL, (w - HOTBAR_GAP) / 10); // the tenth column is the offhand's
-        bounds(x, y, cell * 10 + HOTBAR_GAP, cell * 4 + HOTBAR_GAP);
+        this.cell = Math.min(MAX_CELL, (w - 2 * GAP) / COLUMNS);
+        bounds(x, y, cell * COLUMNS + 2 * GAP, cell * 4 + GAP);
     }
 
     @Override
@@ -36,11 +43,16 @@ public final class LayoutGrid extends Widget {
             icons.clear();
             layout.stacks().forEach((place, stack) -> icons.put(place, LayoutItems.icon(stack)));
         }
+        int left = x + cell + GAP;
         for (int place = 0; place < 36; place++) {
-            int row = place < 9 ? 3 : place / 9 - 1;
-            place(ui, place, x + place % 9 * cell, y + row * cell + (row == 3 ? HOTBAR_GAP : 0), mx, my);
+            place(ui, place, left + place % 9 * cell, rowY(place < 9 ? 3 : place / 9 - 1), mx, my);
         }
-        place(ui, LayoutPlan.OFFHAND, x + 9 * cell + HOTBAR_GAP, y + 3 * cell + HOTBAR_GAP, mx, my);
+        for (int row = 0; row < 4; row++) place(ui, HEAD - row, x, rowY(row), mx, my);
+        place(ui, LayoutPlan.OFFHAND, left + 9 * cell + GAP, rowY(3), mx, my);
+    }
+
+    private int rowY(int row) {
+        return y + row * cell + (row == 3 ? GAP : 0);
     }
 
     private void place(Ui ui, int place, int px, int py, int mx, int my) {
