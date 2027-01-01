@@ -169,17 +169,13 @@ public final class PearlSight implements PearlMoves.Ask {
      */
     private final class Air implements PearlPhysics.World {
         private final List<Entity> others = new ArrayList<>();
-        /** Where the opponent will be on each tick of a flight, as far as it was asked for. */
-        private final List<AABB> foeBoxes = new ArrayList<>();
         private boolean listed, crystal;
-        private AABB foeNow;
-        private Vec3 foeMove;
+        private FoePath path;
 
         private void begin(Picture.Them them) {
             listed = false;
-            foeBoxes.clear();
-            foeNow = foe.getBoundingBox().move(them.feet().subtract(foe.position()));
-            foeMove = them.velocity().multiply(1, 0, 1);
+            path = new FoePath(foe.getBoundingBox().move(them.feet().subtract(foe.position())), them.velocity(),
+                    scene.lead(), me.getBoundingBox());
         }
 
         private List<Entity> others() {
@@ -193,25 +189,6 @@ public final class PearlSight implements PearlMoves.Ask {
             return others;
         }
 
-        /** They were seen where the server had them, and it has the pearl only after the lead. */
-        private AABB foeAt(int tick) {
-            while (foeBoxes.size() <= tick) {
-                AABB box = foeBoxes.isEmpty() ? foeNow : foeBoxes.getLast();
-                for (int i = foeBoxes.isEmpty() ? scene.lead() : 1; i > 0; i--) box = step(box);
-                foeBoxes.add(box);
-            }
-            return foeBoxes.get(tick);
-        }
-
-        /** A tick further. Who walks at us stops at us, and doesn't come out on the other side. */
-        private AABB step(AABB box) {
-            AABB next = box.move(foeMove);
-            AABB body = me.getBoundingBox();
-            boolean nearer = next.getCenter().distanceToSqr(body.getCenter())
-                    < box.getCenter().distanceToSqr(body.getCenter());
-            return nearer && next.intersects(body) ? box : next;
-        }
-
         @Override
         public double hit(double fx, double fy, double fz, double tx, double ty, double tz, int tick) {
             crystal = false;
@@ -222,21 +199,18 @@ public final class PearlSight implements PearlMoves.Ask {
                     ClipContext.Fluid.NONE, CollisionContext.empty()));
             double first = block.getType() == HitResult.Type.MISS ? 2 : block.getLocation().distanceTo(from) / length;
             double margin = PearlPhysics.entityMargin(tick);
-            double met = enters(from, to, foeAt(tick).inflate(margin));
+            double met = path.met(from, to, tick, margin);
             if (met >= 0) first = Math.min(first, met);
             for (Entity e : others()) {
-                met = enters(from, to, e.getBoundingBox().inflate(margin));
+                AABB box = e.getBoundingBox().inflate(margin);
+                // a crystal we start in counts as hit, to be on the safe side; the game would let the pearl out
+                met = e instanceof EndCrystal ? FoePath.touches(from, to, box) : FoePath.enters(from, to, box);
                 if (met < 0 || met >= first) continue;
                 first = met;
                 crystal = e instanceof EndCrystal;
             }
             // a pearl sets a crystal off, so that is no landing: pointless() ends the flight
             return first > 1 || crystal ? -1 : first;
-        }
-
-        private static double enters(Vec3 from, Vec3 to, AABB box) {
-            return PearlPhysics.segmentBox(from.x, from.y, from.z, to.x - from.x, to.y - from.y, to.z - from.z,
-                    box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ);
         }
 
         @Override
