@@ -165,6 +165,8 @@ public final class AutoPot extends Module {
     private final List<int[]> moves = new ArrayList<>();
     private int[] move;
     private int originalSlot = -1;
+    /** The hands were taken from another module for this go, so the slot in them was that module's. */
+    private boolean handsTaken;
     /** The hotbar slot this module picked last, so a swap back never undoes the player's own pick. */
     private int ourSlot = -1;
     private boolean turned;
@@ -534,6 +536,7 @@ public final class AutoPot extends Module {
         }
         interruptUse = !stock && (interrupt.get() || urgent); // also for the deferred start a tick later
         // the hands: a free set is claimed; at low health they're taken from anyone but Auto Totem or a block clutch
+        handsTaken = InputLock.heldByOther(this);
         if (InputLock.tryClaim(this)) {
             if (clickQueued()) {
                 // a press queued earlier this tick (a swap back, or the player's click): let it be handled first
@@ -644,7 +647,8 @@ public final class AutoPot extends Module {
 
     /** The slot to come back to after this go; none picked by us yet. */
     private void noteSlots() {
-        originalSlot = InputSim.selectedSlot();
+        originalSlot = InputSim.slotToGiveBack(handsTaken);
+        handsTaken = false;
         ourSlot = -1;
         pickOwed = false;
     }

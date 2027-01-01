@@ -1000,7 +1000,9 @@ placed is left where it stands.
 **Sharing the hands.** When another module takes the controls for a moment mid-fight (Auto Totem
 swapping a totem in, Anti D-Tap picking one, Auto Pot healing), it keeps its spot and its timing and
 carries on when they let go, instead of starting the search over. Only a module that holds on for three
-seconds makes it give the spot up.
+seconds makes it give the spot up. It remembers your own slot all the while, so your sword comes back at the
+end and not the crystal that was in your hand when the other module stepped in. If you pick a slot yourself
+while it is working a spot, that is the one it goes back to.
 
 **Hurt time (double pops).** A crystal that lands while the opponent is still in the hurt time your
 sword hit started adds only the difference, so the first crystal goes at once (it nearly all lands),
@@ -2238,7 +2240,8 @@ keeps a second totem in a hotbar slot (**Totem slot**, 9) and picks it for that 
   hits the second crystal within a tick or two, too fast for a switch made when it shows up.
 - **Keep it stocked** refills the slot by the same rule as Auto Totem's spare: together with your offhand when Auto
   Totem opens the inventory for that, and otherwise only while you aren't attacking and have no good spot to crystal.
-- **Back to your slot** a few ticks after the danger has passed (**Switch back after**). A slot you pick
+- **Back to your slot** a few ticks after the danger has passed (**Switch back after**). If it took the hands
+  from another module, that is the slot you had before that module picked its own. A slot you pick
   yourself is never undone. With **Take over when lethal** on, a lethal hit does not take the hands from an active
   Block Clutch (Auto Totem and Auto Pot are left alone as before).
 

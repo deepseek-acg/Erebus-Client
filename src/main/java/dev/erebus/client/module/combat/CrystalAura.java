@@ -959,11 +959,12 @@ public final class CrystalAura extends Module implements Debuggable {
         obsidianUpkeep();
         blastLog();
         watchLanding();
-        if (ourSlot >= 0 && InputSim.selectedSlot() != ourSlot && !manualSlotLent()) {
+        if (ourSlot >= 0 && InputSim.selectedSlot() != ourSlot && !slotLent()) {
             // the player picked another slot: the hand is theirs again, and what they had before the aura took it no
-            // longer matters (Swap back would only undo their pick, Require weapon would judge the wrong item)
+            // longer matters (Swap back would only undo their pick, Require weapon would judge the wrong item). With a
+            // spot still in progress the next click takes the hand again, so their pick is what it has to give back.
             ourSlot = -1;
-            originalSlot = -1;
+            originalSlot = mode == Mode.IDLE || manualOn || manualSlotDue ? -1 : InputSim.selectedSlot();
         }
         boolean anchors = AutoSafeAnchor.spammingAnchors();
         if (anchors && yieldToSafeAnchor()) return;
@@ -1307,12 +1308,14 @@ public final class CrystalAura extends Module implements Debuggable {
     }
 
     /**
-     * Whether the slot in hand differs from the session's own because another module has the hands, or its key back to
-     * our slot is still to be handled, and not because the player picked one.
+     * Whether the slot in hand differs from the aura's own because of another module (Anti D-Tap's totem, say), and
+     * not because the player picked one: the player's slot is still the one remembered here.
      */
-    private boolean manualSlotLent() {
-        return (manualOn || manualSlotDue)
-                && (InputLock.heldByOther(this) || pending(mc.options.keyHotbarSlots[ourSlot]));
+    private boolean slotLent() {
+        // a manual session goes by what is in hand once the hands are free: it would wait for its own slot forever
+        // where the other module left a different one
+        if (manualOn || manualSlotDue) return InputLock.heldByOther(this) || hotbarPending();
+        return InputSim.slotLent(this, ourSlot);
     }
 
     /** Asked after a slot the player picked was forgotten: the session's own slot isn't back in hand yet. */
@@ -1510,7 +1513,9 @@ public final class CrystalAura extends Module implements Debuggable {
             return;
         }
         if (!InputLock.heldByOther(this)) {
-            if (originalSlot >= 0 && idleTicks >= RESTORE_AFTER && !manualSlotDue) {
+            // while another module's item is still in hand, the swap back waits for it to go
+            boolean waits = slotLent() && InputSim.selectedSlot() != originalSlot;
+            if (originalSlot >= 0 && idleTicks >= RESTORE_AFTER && !manualSlotDue && !waits) {
                 boolean queued = false;
                 int back = restoreTarget();
                 if (back >= 0 && InputLock.tryClaim(this)) {
@@ -3060,8 +3065,7 @@ public final class CrystalAura extends Module implements Debuggable {
         armed = null;
         view = null;
         awaitingBlock = false;
-        originalSlot = -1;
-        ourSlot = -1;
+        // the slots stay remembered: the other module's item in hand is not the player's pick (see slotLent)
         lookPending = false;
         aimSettle.reset();
         idleTicks = 0;

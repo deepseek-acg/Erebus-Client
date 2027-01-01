@@ -75,7 +75,12 @@ public final class InputSim {
         var o = mc().options;
         if (((KeyMappingAccess) o.keyUse).erebus$clickCount() != 0
                 || ((KeyMappingAccess) o.keyAttack).erebus$clickCount() != 0) return true;
-        for (KeyMapping k : o.keyHotbarSlots) {
+        return slotKeyQueued();
+    }
+
+    /** Whether a hotbar-slot press is queued for this tick and not handled yet. */
+    public static boolean slotKeyQueued() {
+        for (KeyMapping k : mc().options.keyHotbarSlots) {
             if (((KeyMappingAccess) k).erebus$clickCount() != 0) return true;
         }
         return false;
@@ -108,6 +113,24 @@ public final class InputSim {
         notePlayerSlot();
         int sel = selectedSlot();
         return playerSlot >= 0 ? playerSlot : sel;
+    }
+
+    /**
+     * Whether another module, and not the player, is why the slot in hand isn't the one {@code who} picked
+     * ({@code ours}): it has the hands now, is giving them back this tick, or left its own pick in them. What
+     * {@code who} remembers of the player's slot still holds then.
+     */
+    public static boolean slotLent(Object who, int ours) {
+        int sel = selectedSlot();
+        return LentHand.lent(sel, ours, InputLock.heldByOther(who), slotKeyQueued(), pickInHand && sel == pickedSlot);
+    }
+
+    /**
+     * The slot a module that is about to pick its own should give back afterwards. {@code taken} says whether it took
+     * the hands from another module: then that one's item is in them, and it is the player's own slot that counts.
+     */
+    public static int slotToGiveBack(boolean taken) {
+        return LentHand.giveBack(taken, selectedSlot(), playerSlot());
     }
 
     /**

@@ -303,6 +303,8 @@ public final class AutoTotem extends Module {
         if (deferred) {
             deferred = false;
             InputLock.release(this);
+        } else {
+            handsTaken = false;
         }
         why = null;
         if (sparePause > 0) sparePause--;
@@ -345,6 +347,7 @@ public final class AutoTotem extends Module {
         // the module that had the hands runs its tick before this one and may already have queued a use, attack or slot
         // press: a slot or hand change now is handled first and would change what that press uses. Take the hands now,
         // so the module sees them lost on its next tick, and act one tick later.
+        handsTaken |= InputLock.heldByOther(this);
         if (clickQueued()) {
             InputLock.take(this);
             deferred = true;
@@ -356,7 +359,7 @@ public final class AutoTotem extends Module {
         InputLock.take(this); // the hands are ours for a moment: staying alive comes first
         boolean fast = hot >= 0 && !invOpen && (urgent || inv < 0 || source.is("Hotbar first"));
         if (fast) {
-            originalSlot = InputSim.selectedSlot();
+            originalSlot = InputSim.slotToGiveBack(handsTaken);
             hotbarUsed = hot;
             if (InputSim.selectedSlot() == hot) { // already holding it: swap straight away
                 if (!InputSim.click(mc.options.keySwapOffhand)) {
@@ -377,6 +380,8 @@ public final class AutoTotem extends Module {
 
     /** The hands were taken a tick ahead of acting (see {@link #clickQueued()}). */
     private boolean deferred;
+    /** The hands were taken from another module, this tick or the one before: the slot in them was that module's. */
+    private boolean handsTaken;
 
     /** Whether a use, attack or hotbar-slot press is queued for this tick and not handled yet. */
     private static boolean clickQueued() {

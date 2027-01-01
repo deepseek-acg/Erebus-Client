@@ -612,7 +612,8 @@ public final class AntiDTap extends Module {
 
         // the hands: a free set is claimed; one that could kill you may be taken from another module
         boolean lethal = threat.damage() >= hp;
-        if (InputLock.heldByOther(this)) {
+        boolean taken = InputLock.heldByOther(this);
+        if (taken) {
             Object holder = InputLock.holder();
             // Auto Totem's swap, Auto Pot's heal, Block Clutch's catch and Anti Void's throw are survival too, and
             // finish quickly: never take from them
@@ -636,9 +637,11 @@ public final class AntiDTap extends Module {
         // The hotbar key is only queued here: in survival the game changes the slot later in this tick. Record the
         // hold now and let holdTick confirm it next tick; checking selectedSlot() here would always fail. The original
         // slot is read first because selectSlot's fallback (an unbound key) changes it at once.
-        int selected = InputSim.selectedSlot();
+        // Taken from another module, the slot in hand is the one it borrowed (Crystal Aura's crystal, say): going back
+        // to that would leave you without the sword you had.
+        int original = InputSim.slotToGiveBack(taken);
         InputSim.selectSlot(slot);
-        hold.queueSwitch(selected, slot);
+        hold.queueSwitch(original, slot);
         holdTicks = Math.max(0, Jitter.ticks(PotMath.gaussianIn(holdAfter.low(), holdAfter.high(), gauss())));
         reacting = false;
         yielded = false;
