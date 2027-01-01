@@ -1,8 +1,9 @@
 # Crystal bot: design
 
 Date: 2026-12-31. Status: **approved by the owner on 2026-12-31. Stages 1 and 2 are built, the rest isn't.** Calls
-marked *my call* were not discussed. Plans: `docs/superpowers/plans/2026-12-31-crystal-bot-arena.md` for stage 1 and
-`docs/superpowers/plans/2027-01-01-crystal-bot-picture.md` for stage 2.
+marked *my call* were not discussed. Plans, in `docs/superpowers/plans/`: `2026-12-31-crystal-bot-arena.md` for stage 1,
+`2027-01-01-crystal-bot-picture.md` for stage 2, and `2027-01-01-crystal-bot-feet.md` for stage 3, which waits for the
+owner's approval.
 
 ## In short
 
