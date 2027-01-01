@@ -21,6 +21,9 @@ Java 25, Python 3 and Xvfb, and about 5 GB of memory. The server is Minecraft's 
 | `still` | Nothing. A target |
 | `walk` | Walks straight at the opponent with Aim Assist, Trigger Bot, Crystal Aura, Auto Totem and Anti D-Tap on. The one to beat |
 | `anchor` | Opens with Anchor Aura, pearls after an opponent the blast threw away, then fights like `walk`. Weaker, but the only one that uses anchors |
+| `feet` | Everything `walk` has on, but the bot's own feet choose where to walk: be in reach when its sword is charged and theirs isn't, leave what stands ready to blow up, stay about 2.5 blocks away |
+| `feet-timing` | `feet` without the blasts: only the swords and the distance |
+| `feet-dodge` | `feet` without the swords: only the blasts and the distance |
 
 They are listed in `Fighters.java`.
 
@@ -41,6 +44,8 @@ long as 50% is inside it, nobody is proven better. Telling 60 to 40 from even ta
 
 - **First client's share** and **West side's share** should always have 50% in their range when both fighters are the
   same. If they don't, the arena is unfair and the result means nothing.
+- **Dealt minus taken, A** is how much more damage A dealt than it took, in half hearts: the average match and its 95%
+  range. With 0 inside the range, nobody is proven to do more damage.
 - Only compare runs with the same settings and a similar frame rate: the modules also work between ticks, so a client
   that draws fewer frames plays worse.
 
@@ -74,6 +79,32 @@ a line in `run/arena/SLOT/foresight.jsonl`, which starts empty with every run.
 
 Over those 130 matches, 99.2% of 773 blasts were no worse than expected 5 ticks before, and the picture expected 1.29
 times the real damage.
+
+## What the feet did
+
+At the end of every match each fighter with feet of its own writes one line to its client's log, `First.log` or
+`Second.log` in `run/arena/SLOT`, also without `DEBUG`:
+
+```
+arena: feet match=3 fighter=feet ticks=412 chosen=97.1% forward=61.9% reach=48.3% keptoff=0.0% turns=2.15 avgms=0.412 worstms=3.870
+```
+
+`grep -h "arena: feet match=" run/arena/0/{First,Second}.log` finds them all. Every run starts both logs anew. A match
+that broke off has a line too; the last line with its number is the one that counts.
+
+| Name | What it is |
+| --- | --- |
+| `match` | The match's number in the run, from 0 |
+| `ticks` | Ticks of the fight it was alive for. The shares below are shares of these |
+| `chosen` | With a step chosen. The rest: an open inventory, nobody in sight, or kept off |
+| `forward` | With the forward key in the step chosen |
+| `reach` | With the opponent near enough to hit us with a sword |
+| `keptoff` | While a module or a finger had the walking keys, and the tick of our own death |
+| `turns` | How often forward or left changed from one tick to the next, for each second with a step chosen |
+| `avgms` | What choosing a step took by the clock, in milliseconds: the average of the ticks with one chosen |
+| `worstms` | The slowest tick |
+
+With `DEBUG=true` they also write their choice and every part of its score once a second.
 
 ## Settings
 

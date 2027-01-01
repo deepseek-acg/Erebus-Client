@@ -2,6 +2,7 @@ package dev.erebus.arena.client;
 
 import dev.erebus.arena.Payloads;
 import dev.erebus.client.Erebus;
+import dev.erebus.client.bot.Picture;
 import dev.erebus.client.debug.Debuggable;
 import dev.erebus.client.input.InputSim;
 import dev.erebus.client.module.Module;
@@ -20,11 +21,12 @@ final class FighterRunner {
     /** Ticks before the frame rate counts: the game's own number is that of the second before. */
     private static final int FPS_FROM = 30;
     /** With -Darena.debug=true every module that is on writes what it is doing to the client's log once a second. */
-    private static final boolean DEBUG = Boolean.getBoolean("arena.debug");
+    static final boolean DEBUG = Boolean.getBoolean("arena.debug");
 
     private final Minecraft mc;
     private final Foresight foresight;
     private Fighter fighter;
+    private Picture picture;
     private int match, ticks, fpsTicks, minFps;
     private long fpsSum;
     private String foe;
@@ -35,7 +37,8 @@ final class FighterRunner {
     }
 
     void start(Payloads.MatchStart m) {
-        clean();
+        if (fighter != null) end();
+        else clean();
         match = m.match();
         foe = m.foe();
         ticks = fpsTicks = 0;
@@ -63,12 +66,18 @@ final class FighterRunner {
             minFps = Math.min(minFps, fps);
         }
         if (mc.player.isDeadOrDying()) {
+            fighter.letGo();
             letGo(); // the server's word that it is over is still on its way
             return;
         }
-        foresight.tick(opponent());
+        picture = foresight.tick(opponent());
         fighter.tick(mc.player, opponent());
         if (DEBUG && ticks % 20 == 0) debug();
+    }
+
+    /** This tick's picture of the fight, for a fighter that wants to know more than where they are. */
+    Picture picture() {
+        return picture;
     }
 
     private void debug() {
@@ -102,6 +111,8 @@ final class FighterRunner {
     }
 
     private void end() {
+        fighter.letGo();
+        fighter.end(match);
         fighter = null;
         clean();
     }

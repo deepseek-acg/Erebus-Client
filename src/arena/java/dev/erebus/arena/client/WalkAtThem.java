@@ -14,6 +14,11 @@ import net.minecraft.world.entity.player.Player;
 final class WalkAtThem implements Fighter {
     @Override
     public void begin(FighterRunner runner) {
+        modules(runner);
+    }
+
+    /** Everything but the feet: what aims, hits and keeps it alive. */
+    static void modules(FighterRunner runner) {
         // every switch in Erebus starts off, so these are the ones the guide says to turn on
         runner.on("Aim Assist", "Weapons only", "Sticky target", "Pause while eating", "Ignore bots");
         runner.set("Aim Assist", "FOV", 180.0); // nobody else turns this fighter round when they end up behind it

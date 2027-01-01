@@ -10,4 +10,15 @@ interface Fighter {
 
     /** Every client tick of the fight, before the game moves the player. {@code foe} is null while out of sight. */
     void tick(LocalPlayer me, Player foe);
+
+    /**
+     * Every walking key is about to be given back, because the match is over or we are dead; while dead, on every tick.
+     * Whoever watches the keys has to stop first.
+     */
+    default void letGo() {
+    }
+
+    /** The match is over, after {@link #letGo}. */
+    default void end(int match) {
+    }
 }

@@ -8,7 +8,7 @@ import java.util.List;
  */
 public record Tally(int aWins, int bWins, int draws, int firstWins, int westWins, int medianTicks) {
     /** The width of a 95% interval, in standard deviations. */
-    private static final double Z = 1.96;
+    static final double Z = 1.96;
 
     public static Tally of(List<MatchResult> matches) {
         int a = 0, b = 0, draws = 0, first = 0, west = 0;

@@ -52,6 +52,7 @@ public final class Summary {
                 mean(all, MatchResult::tickMs));
         side(out, "A", all, MatchResult::sideA);
         side(out, "B", all, MatchResult::sideB);
+        difference(out, all);
         // the clients, whoever played on them: a slow one would show here and nowhere else
         side(out, "First client", all, r -> r.aOnFirst() ? r.sideA() : r.sideB());
         side(out, "Second client", all, r -> r.aOnFirst() ? r.sideB() : r.sideA());
@@ -61,6 +62,24 @@ public final class Summary {
         double[] range = Tally.wilson(wins, games);
         line(out, "%s: %.1f%% (%.1f%% to %.1f%%)", what, games == 0 ? 0 : 100.0 * wins / games, 100 * range[0],
                 100 * range[1]);
+    }
+
+    /** Damage says more with few matches than wins do: every match adds a number and not only a yes or a no. */
+    private static void difference(StringBuilder out, List<MatchResult> all) {
+        double mean = mean(all, Summary::more);
+        if (all.size() == 1) {
+            line(out, "Dealt minus taken, A: %+.1f a match (one match has no range)", mean);
+            return;
+        }
+        double squares = all.stream().mapToDouble(r -> (more(r) - mean) * (more(r) - mean)).sum();
+        double error = Math.sqrt(squares / (all.size() - 1) / all.size());
+        line(out, "Dealt minus taken, A: %+.1f a match (%+.1f to %+.1f)", mean, mean - Tally.Z * error,
+                mean + Tally.Z * error);
+    }
+
+    /** How much more A dealt than it took. */
+    private static double more(MatchResult r) {
+        return r.sideA().dealt() - r.sideA().taken();
     }
 
     private static void side(StringBuilder out, String name, List<MatchResult> all,

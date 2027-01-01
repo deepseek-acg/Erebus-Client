@@ -58,7 +58,8 @@ final class Foresight {
         nanos = worst = worstWork = 0;
     }
 
-    void tick(@Nullable Player foe) {
+    /** Takes this tick's picture and hands it out, so a fighter needs none of its own. */
+    Picture tick(@Nullable Player foe) {
         long from = System.nanoTime(), workFrom = threads.getCurrentThreadCpuTime();
         Picture p = taker.take(foe);
         long took = System.nanoTime() - from;
@@ -71,6 +72,7 @@ final class Foresight {
         if (cutShort(p.onMe()) || cutShort(p.onThem())) shortTicks++;
         pictures.addLast(p);
         if (pictures.size() > KEPT) pictures.removeFirst();
+        return p;
     }
 
     private static boolean cutShort(Danger d) {
