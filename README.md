@@ -2,7 +2,12 @@
 
 This branch is temporary and only holds test jars (Fabric). Pick the one for your Minecraft version:
 
-**Newest: your sword comes back after Anti D-Tap, Anti Crystal, Auto Totem or Auto Pot takes over from Crystal Aura** (has everything from the jars below, except the recorder):
+**Newest: five menus, Inventory Manager, and crystals after a mace smash** (has everything from the jars below, except the recorder):
+
+- [`erebus-1.1.0-layouts-mc1.21.11.jar`](erebus-1.1.0-layouts-mc1.21.11.jar) for Minecraft 1.21.11
+- [`erebus-1.1.0-layouts-mc26.4.jar`](erebus-1.1.0-layouts-mc26.4.jar) for Minecraft 26.4
+
+Your sword comes back after Anti D-Tap, Anti Crystal, Auto Totem or Auto Pot takes over from Crystal Aura:
 
 - [`erebus-1.1.0-sword-mc1.21.11.jar`](erebus-1.1.0-sword-mc1.21.11.jar) for Minecraft 1.21.11
 - [`erebus-1.1.0-sword-mc26.4.jar`](erebus-1.1.0-sword-mc26.4.jar) for Minecraft 26.4
