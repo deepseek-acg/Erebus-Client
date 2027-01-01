@@ -18,6 +18,7 @@ public final class ArenaClient implements ClientModInitializer {
         FighterRunner runner = new FighterRunner(Minecraft.getInstance());
         ClientPlayNetworking.registerGlobalReceiver(Payloads.MatchStart.TYPE, (m, context) -> runner.start(m));
         ClientPlayNetworking.registerGlobalReceiver(Payloads.MatchStop.TYPE, (m, context) -> runner.stop(m));
+        ClientPlayNetworking.registerGlobalReceiver(Payloads.Blast.TYPE, (b, context) -> runner.blast(b));
         ClientTickEvents.START_CLIENT_TICK.register(mc -> runner.tick());
         LOG.info("arena: client ready");
     }

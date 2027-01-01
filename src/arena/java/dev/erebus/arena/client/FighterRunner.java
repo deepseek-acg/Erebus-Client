@@ -82,6 +82,12 @@ final class FighterRunner {
         }
     }
 
+    /** The server says a blast hit one of the two. */
+    void blast(Payloads.Blast b) {
+        if (fighter == null || b.match() != match) return;
+        if (DEBUG) ArenaClient.LOG.info("arena: {}", b);
+    }
+
     void stop(Payloads.MatchStop m) {
         if (fighter == null) return;
         end();

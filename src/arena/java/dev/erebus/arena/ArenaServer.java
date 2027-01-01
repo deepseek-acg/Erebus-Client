@@ -26,6 +26,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 
 /**
  * The server's half of the test arena: puts the ground and the players in place, says when to fight, watches who does
@@ -63,6 +64,8 @@ public final class ArenaServer implements DedicatedServerModInitializer {
     private int waited;
     /** Who is clicking an anchor right now: its blast names nobody, but goes off while the click is handled. */
     private int anchorUser = Ledger.NOBODY;
+    /** What the hit being dealt right now has taken so far. */
+    private float lostNow;
 
     @Override
     public void onInitializeServer() {
@@ -217,12 +220,39 @@ public final class ArenaServer implements DedicatedServerModInitializer {
     private void record(ServerPlayer victim, DamageSource source, float lost) {
         int who = who(victim);
         if (who == Ledger.NOBODY || lost <= 0) return;
-        int by = source.is(DamageTypes.BAD_RESPAWN_POINT) ? anchorUser : who(source.getEntity());
+        lostNow += lost;
+        int by = by(source);
         ledger.hurt(who, by, lost);
         if (Boolean.getBoolean("arena.debug")) {
             LOG.info("arena: {} lost {} to {} by {}, {} left", NAMES[who], lost, source.getMsgId(),
                     by == Ledger.NOBODY ? "nobody" : NAMES[by], victim.getHealth() + victim.getAbsorptionAmount());
         }
+    }
+
+    /** A blast is about to hit {@code victim} for {@code raw} damage; {@code hit} deals it. Tells both clients. */
+    public static boolean blast(ServerPlayer victim, DamageSource source, Vec3 center, float raw, BooleanSupplier hit) {
+        if (instance == null || !instance.fighting || who(victim) == Ledger.NOBODY) return hit.getAsBoolean();
+        return instance.report(victim, source, center, raw, hit);
+    }
+
+    private boolean report(ServerPlayer victim, DamageSource source, Vec3 center, float raw, BooleanSupplier hit) {
+        Vec3 feet = victim.position();
+        boolean fresh = victim.damageCooldownTime <= 10; // the game's own line between a whole hit and the excess
+        int popped = pops(victim);
+        lostNow = 0;
+        boolean hurt = hit.getAsBoolean();
+        Payloads.Blast blast = new Payloads.Blast(match, source.is(DamageTypes.BAD_RESPAWN_POINT), center,
+                victim.getGameProfile().name(), by(source) == who(victim), feet, raw, lostNow, fresh,
+                pops(victim) > popped || victim.isDeadOrDying());
+        for (int who = 0; who < 2; who++) {
+            ServerPlayer p = player(victim.level().getServer(), who);
+            if (p != null) ServerPlayNetworking.send(p, blast);
+        }
+        return hurt;
+    }
+
+    private int by(DamageSource source) {
+        return source.is(DamageTypes.BAD_RESPAWN_POINT) ? anchorUser : who(source.getEntity());
     }
 
     /** 0 or 1 for the two fighters, else {@link Ledger#NOBODY}. */
