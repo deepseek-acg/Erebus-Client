@@ -472,6 +472,11 @@ public final class AutoMace extends Module implements Debuggable {
                 Math.max(m.serverFall, nextFall));
     }
 
+    /** Whether Auto Mace is on and may hit this one. */
+    public static boolean goesFor(LivingEntity e) {
+        return instance != null && instance.isEnabled() && instance.allowed(e);
+    }
+
     /** How far ahead {@link #smashPossible} plays the fall: three seconds is past the ground from any height you see. */
     private static final int SMASH_HORIZON = 60;
     /** Degrees past the aim cone {@link #smashPossible} still counts someone in: you turn onto them as you come down. */
@@ -1650,7 +1655,7 @@ public final class AutoMace extends Module implements Debuggable {
     }
 
     /** What your movement keys add to your speed each tick of the fall. */
-    static Vec3 keyPush() {
+    public static Vec3 keyPush() {
         var o = mc.options;
         return DiveMath.airPush((o.keyUp.isDown() ? 1 : 0) - (o.keyDown.isDown() ? 1 : 0),
                 (o.keyLeft.isDown() ? 1 : 0) - (o.keyRight.isDown() ? 1 : 0), mc.player.getYRot(),

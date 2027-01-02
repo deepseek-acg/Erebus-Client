@@ -38,8 +38,6 @@ public final class ClutchMath {
     public static final double DRAG = 0.98;
     /** Flat air drag per tick. */
     public static final double AIR_DRAG = 0.91;
-    /** The flat speed a player holding a movement key keeps in the air (sprinting: 0.026 / (1 - 0.91)). */
-    public static final double AIR_CRUISE = 0.29;
     public static final double STAND_EYE = 1.62;
     public static final double CROUCH_EYE = 1.27;
     public static final double PEARL_SPEED = 1.5;
@@ -51,6 +49,11 @@ public final class ClutchMath {
     public static final double WIND_SPEED = 1.5;
     /** How far from a wind charge's burst the feet may be and still be caught by it. */
     public static final double WIND_REACH = 2.4;
+    /**
+     * How far from the burst the feet may be for it to be {@link Burst#solid}: 0.8 inside its reach, more than a hit's
+     * push moves you in the couple of ticks the charge is in the air.
+     */
+    public static final double WIND_SOLID = 1.6;
     /** A wind charge bursts this far out from the face of the block it hits. */
     public static final double WIND_LIFT = 0.25;
     /** Half a wind charge's 0.3125 width. */
@@ -158,14 +161,16 @@ public final class ClutchMath {
      * Follows a fall tick by tick until it lands.
      *
      * @param fallSoFar the fall distance already counted
-     * @param steering  whether a movement key is held, so the flat motion holds at the air cruise speed rather than dying
-     *                  away
+     * @param pushX     what the movement keys add to the speed each tick in the air
      * @return the landing, or null if nothing is reached within {@code maxTicks}
      */
     public static Landing land(double x, double y, double z, double vx, double vy, double vz, double gravity,
-                               double halfWidth, double fallSoFar, boolean steering, Floor floor, int maxTicks) {
+                               double halfWidth, double fallSoFar, double pushX, double pushZ, Floor floor, int maxTicks) {
         double[][] path = new double[maxTicks + 1][];
         path[0] = new double[]{x, y, z};
+        // the keys push before the move, the drag comes after it (LivingEntity.travelInAir)
+        vx += pushX;
+        vz += pushZ;
         double fall = fallSoFar;
         for (int i = 1; i <= maxTicks; i++) {
             double nx = x + vx, ny = y + vy, nz = z + vz;
@@ -186,17 +191,8 @@ public final class ClutchMath {
             z = nz;
             path[i] = new double[]{x, y, z};
             vy = (vy - gravity) * DRAG;
-            if (steering) {
-                double h = Math.sqrt(vx * vx + vz * vz);
-                if (h > AIR_CRUISE) {
-                    double f = Math.max(AIR_CRUISE, h * AIR_DRAG) / h;
-                    vx *= f;
-                    vz *= f;
-                }
-            } else {
-                vx *= AIR_DRAG;
-                vz *= AIR_DRAG;
-            }
+            vx = vx * AIR_DRAG + pushX;
+            vz = vz * AIR_DRAG + pushZ;
         }
         return null;
     }
@@ -337,6 +333,16 @@ public final class ClutchMath {
         /** Whether it catches you whichever way a tick of the server's timing goes. */
         public boolean sure() {
             return ahead && behind;
+        }
+
+        /** Whether it goes off close enough that a small knock or a hair of error still leaves the feet inside it. */
+        public boolean solid() {
+            return distance <= WIND_SOLID;
+        }
+
+        /** How good a throw this is, lower is better: close under the feet first, then forgiving of a tick either way. */
+        public double score() {
+            return (solid() ? 0 : 1000) + Math.round(distance * 10) + (sure() ? 0 : ahead ? 5 : behind ? 10 : 15);
         }
     }
 

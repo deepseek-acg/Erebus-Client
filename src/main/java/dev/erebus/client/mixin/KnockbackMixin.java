@@ -95,7 +95,6 @@ public abstract class KnockbackMixin {
         if (mc.level == null || mc.player == null || packet.entityId() != mc.player.getId()) return;
         var source = packet.getSource(mc.level);
         dev.erebus.client.module.movement.BlockClutch.hurt(source);
-        dev.erebus.client.module.movement.AutoClutch.hurt(source);
         Velocity.hurt(source);
         CrystalEvents.damaged(source);
     }

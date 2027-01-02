@@ -3222,19 +3222,16 @@ take some off). If the fall is worth saving, it picks a resource and the tick to
 
 - **When.** **Min damage** (2 hearts) is the smallest fall it acts on. **Always save lethal falls** (on) also takes any
   fall that would kill you, whatever Min damage says, and takes the hands from another module for it (never from Auto
-  Totem). **Leave mace dives** (on) holds off while a smash is still possible, even if the fall would hurt: a mace in
-  hand over another player, or, with Auto Mace on, a mace in your hand or hotbar and a fall that brings someone into
-  its reach and aim (a smash already earned that lands this tick counts too). The smash resets your fall, and turning
-  the camera down would throw the dive away. If the chance goes (they move off, the hit misses) the clutch still comes
-  while there is time for one. **Leave attacks** (on) holds off while you keep going for a hit: a mace or a spear aimed
-  at someone within 10 blocks (further on a fast fall with it in your hand), your attack key held on them, or any
-  attack click, yours or a module's, with someone under the crosshair (that one holds 15 ticks). A swing that hits
-  nothing is a miss, and the fall is the clutch's from that tick, so a missed dive still gets saved; a mace or spear
-  aimed with no click holds it for 20 ticks. If you keep attacking to the ground, the fall is yours. With a mace or a
-  spear in your hotbar and an opponent below that you could still steer onto, a save also waits until the last moment
-  that works, wherever you look and whatever you hold: after a smash, a Wind Burst bounce or a pearl catch you're about
-  to dive again. The turn for a bucket then starts about 9 ticks before the click, and a pearl goes about 15 ticks
-  before you land. It also waits while **Block Clutch** is catching you at a bridge's height, and plans the fall as
+  Totem). **Leave mace dives** (on) leaves a fall to you when it's a mace smash you're making: you have a mace in the
+  hotbar, someone is within reach of where your fall can still take you, and you're going for them (mace or spear in
+  hand, looking within 45 degrees of them and not steering away, or Auto Mace is on and lining it up). It works out how
+  much of your remaining steering getting there takes. Up to half of it and the fall is all yours: no camera, no pearl,
+  no water. More than that, or someone you could reach but aren't going for, and a save waits until the last moment that
+  still works. Someone you can't reach any more (too far off, in a cave under the floor, or you're flying away from
+  them) doesn't count, whatever you hold or click, so that fall is saved like any other. A click on someone that can be
+  a smash holds it for your ping and 3 ticks more, until the server has answered. At that last
+  moment, the turn for a bucket starts about 9 ticks before the click, and a pearl goes about 15 ticks before you
+  land. It also waits while **Block Clutch** is catching you at a bridge's height, and plans the fall as
   usual if that can't.
 - **Resources, in this order.** **Water bucket** (not where water boils away, like the Nether), **Powder snow**,
   **Slime block** (not while you hold sneak, which takes the bounce away) and **Hay and honey** (80% off, only when that
@@ -3251,11 +3248,14 @@ take some off). If the fall is worth saving, it picks a resource and the tick to
   0.25 over the ground, so it has to go off while your feet are at most about 2.65 up and still in the air; the throw's
   tick and pitch (40 to 90 degrees down, the four ways round) pick which tick that is, thrown in the last 8 ticks so the
   flight stays short. The forecast follows the charge with the movement it takes from you, keeps it clear of your
-  hitbox (it would burst on you, up in the air), and leaves room for the game's scatter. It is often on a single tick:
-  if the server gets one of your moves a tick early or late (lag, a slow frame), it misses. Falls of up to about 11
-  blocks have a throw that catches you a tick either way; past that there is usually only one tick, and from full speed
-  (3.9 blocks a tick) on about a third of heights none at all. So on a fall that would kill you, a wind charge goes
-  first only when it is sure; otherwise the pearl does, and the wind charge is the last resort. A fall you would live
+  hitbox (it would burst on you, up in the air), and leaves room for the game's scatter. It aims for a burst close
+  under you, within 1.6 blocks of your feet, so a knock or a small error still leaves you inside it. A burst at the edge
+  of its reach is the last resort, after water, blocks and a pearl. Your movement keys are let go of until the throw is
+  out, since turning the camera would turn the way you drift with it. It is often on a single tick: if the server gets
+  one of your moves a tick early or late (lag, a slow frame), it misses. Falls of up to about 11 blocks have a throw that
+  catches you a tick either way; past that there is usually only one tick, and from full speed (3.9 blocks a tick) on
+  about a third of heights none at all. So on a fall that would kill you, a wind charge goes first only when it is sure;
+  otherwise the pearl does. A fall you would live
   through gets any wind charge that can work, before the pearl.
 - **Ender pearl** (on). When no tick will do, a pearl thrown up to 2 seconds before you land gets to the ground first
   and teleports you there, for 5 damage (2.5 hearts, less with Feather Falling) and a few blocks to the side. It's only

@@ -7,87 +7,76 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class DiveHoldTest {
-    /** Ticks of a hold left, running {@code ticks} ticks of a quiet aim with no click. */
-    private static DiveHold.Hold quiet(DiveHold.Hold h, int ticks) {
-        for (int i = 0; i < ticks; i++) h = DiveHold.next(h, true, true, false, false, true);
-        return h;
+    private static final double EYE = 1.62;
+
+    /** The effort for a fall from rest at height {@code up} over flat ground at 0, with someone standing at {@code x}. */
+    private static double effort(double up, double vx, double x, double standsAt, double runs, DiveHold.Sight sight) {
+        return DiveHold.effort(new DiveHold.Fall(0, up + EYE, 0, vx, 0, 0, 0.08, 0, EYE, 0, 0),
+                new DiveHold.Mark(x, standsAt, 0, 0.3, 1.8, runs, 0), 3, sight);
+    }
+
+    private static double effort(double up, double x) {
+        return effort(up, 0, x, 0, 0, (ex, ey, ez) -> true);
     }
 
     @Test
-    void clickOnSomeoneHoldsForItsMemory() {
-        DiveHold.Hold h = DiveHold.next(DiveHold.Hold.NONE, true, true, true, true, true);
-        assertTrue(DiveHold.attacking(h, false, true));
-        // no weapon and no aim from here on, so only the click's own memory can hold the clutch off
-        for (int i = 0; i < DiveHold.HIT_MEMORY - 1; i++) h = DiveHold.next(h, true, false, false, false, false);
-        assertTrue(DiveHold.attacking(h, false, true), "still held one tick before the memory runs out");
-        h = DiveHold.next(h, true, false, false, false, false);
-        assertEquals(0, h.hit());
-        assertFalse(DiveHold.attacking(h, false, true));
+    void someoneRightUnderTheFallTakesNoSteering() {
+        assertEquals(0, effort(25, 1));
+        assertEquals(0, effort(10, 2));
     }
 
     @Test
-    void aClickInTheAimKeepsALongDiveThePlayers() {
-        DiveHold.Hold h = DiveHold.next(DiveHold.Hold.NONE, true, true, false, false, true);
-        h = quiet(h, 10);
-        assertEquals(DiveHold.ATTEMPT_MEMORY - 10, h.attempt());
-        // a click on them, still aimed: another whole stretch, so a dive longer than the memory stays the player's
-        h = DiveHold.next(h, true, true, true, true, true);
-        assertEquals(DiveHold.ATTEMPT_MEMORY, h.attempt());
-        h = quiet(h, DiveHold.ATTEMPT_MEMORY - 1);
-        assertTrue(DiveHold.attacking(h, false, true));
+    void theFurtherToTheSideTheMoreSteering() {
+        double near = effort(25, 4), far = effort(25, 6);
+        assertTrue(near > 0 && near < far, near + " " + far);
+        assertTrue(near <= DiveHold.EASY, "four to the side from 25 up is easy: " + near);
+        assertTrue(effort(25, 15) > 1, "fifteen to the side is out of the question");
+        assertTrue(effort(50, 6) <= DiveHold.EASY, "a longer fall leaves more time to steer");
     }
 
     @Test
-    void aMissGivesTheFallBackAtOnce() {
-        DiveHold.Hold h = DiveHold.next(DiveHold.Hold.NONE, true, true, true, true, true);
-        assertTrue(DiveHold.attacking(h, false, true));
-        // the next swing has nothing under the crosshair: the dive is over, and the clutch may come even mid-aim
-        h = DiveHold.next(h, true, true, true, false, true);
-        assertTrue(h.missed());
-        assertFalse(DiveHold.attacking(h, false, true));
+    void aFallGoingAwayFromThemCannotBeTurnedRound() {
+        assertTrue(effort(6, 2) <= 1);
+        assertTrue(effort(6, -0.6, 4, 0, 0, (ex, ey, ez) -> true) > 1);
     }
 
     @Test
-    void theKeyHeldOnSomeoneIsANewAttemptAfterAMiss() {
-        DiveHold.Hold h = DiveHold.next(DiveHold.Hold.NONE, true, true, true, false, true);
-        assertTrue(h.missed());
-        assertFalse(DiveHold.attacking(h, false, true));
-        // no click, but the key is down and someone is in the aim: that is the player attacking again
-        assertTrue(DiveHold.attacking(h, true, true));
-        // looking off them (the clutch's own turn, say) is not an attempt
-        assertFalse(DiveHold.attacking(h, true, false));
+    void someoneRunningOffIsOutOfReachWhenTheFallIsNotQuickEnough() {
+        assertTrue(effort(25, 0, 5, 0, 0, (ex, ey, ez) -> true) <= 1);
+        assertTrue(effort(25, 0, 5, 0, 0.28, (ex, ey, ez) -> true) > 1);
     }
 
     @Test
-    void aWeaponHeldOnSomeoneHoldsForATimeThenLetsGo() {
-        DiveHold.Hold h = DiveHold.next(DiveHold.Hold.NONE, true, true, false, false, true);
-        assertTrue(DiveHold.attacking(h, false, true));
-        h = quiet(h, DiveHold.ATTEMPT_MEMORY - 1);
-        assertTrue(DiveHold.attacking(h, false, true));
-        h = quiet(h, 1);
-        assertFalse(DiveHold.attacking(h, false, true), "an aim with no click is not an attack for ever");
-        // looking off them and back is a fresh attempt, with the whole time again
-        h = DiveHold.next(h, true, false, false, false, true);
-        h = DiveHold.next(h, true, true, false, false, true);
-        assertEquals(DiveHold.ATTEMPT_MEMORY, h.attempt());
+    void someoneUnderTheFloorCannotBeHit() {
+        assertEquals(Double.POSITIVE_INFINITY, effort(50, 0, 2, -9, 0, (ex, ey, ez) -> true));
+        // within three blocks of the eye, but with the floor in between
+        assertEquals(Double.POSITIVE_INFINITY, effort(50, 0, 0, -2.5, 0, (ex, ey, ez) -> false));
     }
 
     @Test
-    void aWeaponWithNobodyInTheAimHoldsNothing() {
-        DiveHold.Hold h = DiveHold.next(DiveHold.Hold.NONE, true, false, false, false, true);
-        assertEquals(-1, h.attempt());
-        assertFalse(DiveHold.attacking(h, false, false));
-        // a sword (or nothing) in hand is no dive whatever is in the aim
-        h = DiveHold.next(DiveHold.Hold.NONE, true, true, false, false, false);
-        assertFalse(DiveHold.attacking(h, false, true));
+    void aFallTooShortForASmashIsNoChance() {
+        assertEquals(Double.POSITIVE_INFINITY, effort(1.2, 0));
     }
 
     @Test
-    void theGroundClearsEverything() {
-        DiveHold.Hold h = DiveHold.next(DiveHold.Hold.NONE, true, true, true, false, true);
-        assertTrue(h.missed());
-        h = DiveHold.next(h, false, true, false, false, true);
-        assertEquals(DiveHold.Hold.NONE, h);
+    void theKeysHeldNowChangeWhatIsLeftToSteer() {
+        DiveHold.Mark o = new DiveHold.Mark(6, 0, 0, 0.3, 1.8, 0, 0);
+        double[] e = new double[3];
+        for (int i = 0; i < 3; i++) {
+            e[i] = DiveHold.effort(new DiveHold.Fall(0, 25 + EYE, 0, 0, 0, 0, 0.08, 0, EYE, 0.026 * (i - 1), 0), o, 3,
+                    (ex, ey, ez) -> true);
+        }
+        assertTrue(e[0] > 1, "holding the key away from them");
+        assertTrue(e[1] > 0 && e[1] <= 1, "no key");
+        assertEquals(0, e[2], "holding the key at them gets there");
+    }
+
+    @Test
+    void steeringTowardsThemCounts() {
+        assertTrue(DiveHold.towards(0.02, 0, 5, 1));
+        assertFalse(DiveHold.towards(-0.02, 0, 5, 1), "backing away");
+        assertFalse(DiveHold.towards(0, 0.02, 5, 1), "going past them");
+        assertFalse(DiveHold.towards(0, 0, 5, 1), "no key held");
     }
 
     @Test
@@ -105,12 +94,5 @@ class DiveHoldTest {
         assertEquals(5, DiveHold.spare(12, 4));
         assertEquals(0, DiveHold.spare(4 + DiveHold.CLICK_SPARE, 4), "the last tick there is");
         assertEquals(0, DiveHold.spare(2, 4), "late already: now");
-    }
-
-    @Test
-    void aFastDiveWithTheWeaponOutIsSeenFromFurtherUp() {
-        assertEquals(10, DiveHold.look(3, false));
-        assertEquals(10, DiveHold.look(0.3, true));
-        assertTrue(DiveHold.look(3, true) >= 40);
     }
 }
