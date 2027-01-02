@@ -44,4 +44,22 @@ public final class TurnPace {
         }
         return high;
     }
+
+    /** The turn that goes at just the speed a module is set to, degrees. */
+    public static final double USUAL = 45;
+    /** The fastest a wide turn is sped up to, degrees a second; a module set faster than this keeps its own speed. */
+    public static final double FASTEST = 1200;
+    /** How a hand's top speed grows with the width of its turn: speed = width to this power. */
+    private static final double GROWTH = 0.7;
+
+    /**
+     * The top speed for a turn of {@code degrees}, for a module set to {@code low}..{@code high}. A person's hand goes
+     * faster the further it has to go: over 1,700 turns of someone crystalling by hand, the peak was about 400 degrees
+     * a second for 30 degrees, 600 for 75 and 900 past 90, so a turn four times as wide took only twice as long. At
+     * one speed for all, a wide turn crawls next to a small one.
+     */
+    public static double sized(double degrees, double low, double high) {
+        double speed = high * Math.pow(Math.max(0, degrees) / USUAL, GROWTH);
+        return Math.clamp(speed, Math.min(low, high), Math.max(high, FASTEST));
+    }
 }

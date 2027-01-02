@@ -1,6 +1,7 @@
 package dev.erebus.client.module.combat.crystal;
 
 import dev.erebus.client.input.Crosshair;
+import dev.erebus.client.input.TurnPace;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
@@ -323,7 +324,8 @@ public final class SpotSearch {
     private Timing timing(Cand c, SearchContext ctx, @Nullable EndCrystal standing, boolean needBlock) {
         Rules rules = ctx.rules();
         int now = ctx.now();
-        int turnT = TurnModel.ticks(c.turn, TURN_TOLERANCE, rules.turnMaxSpeed(), rules.turnMinSpeed(), TURN_EASE);
+        double speed = TurnPace.sized(c.turn, rules.turnMinSpeed(), rules.turnMaxSpeed());
+        int turnT = TurnModel.ticks(c.turn, TURN_TOLERANCE, speed, rules.turnMinSpeed(), TURN_EASE);
         int answer = (int) Math.ceil(engine.latency.answer());
         int react = Math.max(0, rules.reactLow());
         int ready = now + turnT;

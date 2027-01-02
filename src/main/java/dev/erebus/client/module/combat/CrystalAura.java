@@ -9,6 +9,7 @@ import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
 import dev.erebus.client.input.Jitter;
 import dev.erebus.client.input.MouseSim;
+import dev.erebus.client.input.TurnPace;
 import dev.erebus.client.input.PlayerKeys;
 import dev.erebus.client.input.TickPhase;
 import dev.erebus.client.mixin.KeyMappingAccess;
@@ -528,7 +529,8 @@ public final class CrystalAura extends Module implements Debuggable {
                 + "ping, so you don't lose crystals to bad timing. Undone if it doesn't help.", true));
 
         group("Camera");
-        turnSpeed = add(new RangeSetting("Turn speed", "Camera turn speed in degrees per second, from low to high end.",
+        turnSpeed = add(new RangeSetting("Turn speed", "Camera turn speed in degrees per second, from low to high end. "
+                + "Wide turns go faster than this and small ones slower, like a hand.",
                 200, 1800, 5, 3000, 5)
                 .unit("°/s").logScale().legacy("min_speed", "max_speed")).onChange(v -> speedEdited());
         aimPoint = add(new ModeSetting("Aim point", "Where to aim on the block or crystal: nearest point, center, or random.", "Nearest", "Nearest", "Center", "Random"));
@@ -2781,7 +2783,7 @@ public final class CrystalAura extends Module implements Debuggable {
         if (turn > 1 || MouseSim.overshooting()) aimSettle.reset();
         if (offTargetSince < 0) {
             offTargetSince = ticks;
-            turnBudget = TurnModel.ticks(turn, 4, turnSpeed.high(), turnSpeed.low(), 30) + 6;
+            turnBudget = turnTicks(turn) + 6;
         } else if (spendBudget && ticks - offTargetSince > turnBudget) {
             Crosshair.Aim fresh = resolvedOnce ? null : solveView();
             resolvedOnce = true;
@@ -2794,7 +2796,7 @@ public final class CrystalAura extends Module implements Debuggable {
             takeView(fresh); // a view solved after a long turn is a new settle, unless it is the same view
             offTargetSince = ticks;
             turn = Math.hypot(Mth.wrapDegrees(view.yaw() - mc.player.getYRot()), view.pitch() - mc.player.getXRot());
-            turnBudget = TurnModel.ticks(turn, 4, turnSpeed.high(), turnSpeed.low(), 30) + 6;
+            turnBudget = turnTicks(turn) + 6;
         }
         // the player's own movement adds to the turn, as much of it as Pull lets through (holdHand)
         MouseSim.aim(view.yaw(), view.pitch(), profile(), false);
@@ -2967,6 +2969,11 @@ public final class CrystalAura extends Module implements Debuggable {
     /** Whether the turn now running is the one to the spot's view, also while it overshoots on its way there. */
     private boolean ownTurn() {
         return view != null && !MouseSim.returning() && MouseSim.turningTo(view.yaw(), view.pitch());
+    }
+
+    /** Ticks a turn this wide takes until it is within 4 degrees. */
+    private int turnTicks(double turn) {
+        return TurnModel.ticks(turn, 4, TurnPace.sized(turn, turnSpeed.low(), turnSpeed.high()), turnSpeed.low(), 30);
     }
 
     /** Degrees between the camera and the spot's solved view (a wide angle when there is none). */

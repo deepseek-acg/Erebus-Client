@@ -40,7 +40,8 @@ public final class MouseSim {
      * @param prompt          whether the turn has a deadline: it then follows the plain ease law from its first frame
      *                        ({@code BridgeMath.turnTicks} models it), without the hand's slower start and uneven pace
      * @param flow            whether the turn is one movement with what came before it: it starts from the speed the
-     *                        hand already has ({@link HandGlide}) instead of from rest
+     *                        hand already has ({@link HandGlide}) instead of from rest, and its top speed goes with
+     *                        how wide it is ({@link TurnPace#sized})
      */
     public record Profile(float maxSpeed, float minSpeed, float ease, float curve, float overshootChance,
                           float overshootDeg, float overshootMin, float curvePeak, float correctionEase,

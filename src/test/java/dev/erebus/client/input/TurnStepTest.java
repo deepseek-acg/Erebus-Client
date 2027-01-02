@@ -262,6 +262,16 @@ class TurnStepTest {
     }
 
     @Test
+    void aFlowingTurnGoesAsFastAsItIsWide() {
+        var p = new MouseSim.Profile(610, 320, 30, 0, 0, 0, 1e9f).flowing();
+        double small = speeds(p, 25, 1000, new HandGlide()).stream().mapToDouble(v -> v).max().orElse(0);
+        double wide = speeds(p, 90, 1000, new HandGlide()).stream().mapToDouble(v -> v).max().orElse(0);
+        assertTrue(wide > 1.8 * small, "90 degrees at " + wide + ", 25 degrees at " + small);
+        var other = new MouseSim.Profile(610, 320, 30, 0, 0, 0, 1e9f); // other modules keep the speed they were set to
+        assertTrue(speeds(other, 90, 1000, null).stream().mapToDouble(v -> v).max().orElse(0) < 800);
+    }
+
+    @Test
     void aSmallFlowingTurnIsNotHeldBack() {
         MouseSim.Profile p = new MouseSim.Profile(1800, 200, 30, 0f, 0f, 0f, 1e9f).flowing();
         List<Double> shape = speeds(p, 6, 240, new HandGlide());

@@ -110,7 +110,12 @@ final class TurnStep {
     /** The fastest this turn gets on its profile's ease law, degrees per second. */
     private static double top(Turn t) {
         MouseSim.Profile p = t.profile();
-        return Math.min(Math.max(p.ease() * t.start(), p.minSpeed()), p.maxSpeed()) * t.speed();
+        return Math.min(Math.max(p.ease() * t.start(), p.minSpeed()), most(p, t.start())) * t.speed();
+    }
+
+    /** The profile's top speed; a flowing turn's goes with how wide it is, as a hand's does. */
+    private static double most(MouseSim.Profile p, double start) {
+        return p.flow() ? TurnPace.sized(start, p.minSpeed(), p.maxSpeed()) : p.maxSpeed();
     }
 
     /**
@@ -123,6 +128,6 @@ final class TurnStep {
         double ease = t.correcting() || p.prompt() ? p.ease() : t.hand().ease(p.ease());
         double pace = p.prompt() ? 1 : t.hand().speed(t.elapsed(), noiseScale);
         double move = Math.max(dist * (1 - Math.exp(-ease * dt)), p.minSpeed() * dt);
-        return Math.min(Math.min(move, p.maxSpeed() * dt), dist) * t.speed() * pace;
+        return Math.min(Math.min(move, most(p, t.start()) * dt), dist) * t.speed() * pace;
     }
 }
