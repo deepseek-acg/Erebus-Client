@@ -8,7 +8,13 @@ This branch is temporary and only holds test jars (Fabric). Pick the one for you
 
 Turn on Crystal Aura with Manual override and fight by hand: it records by itself when another player is within 10 blocks, and says `REC` at the top of the screen. Press **B** to mark a moment (Options > Controls changes the key). Turn Crystal Aura off to save the file, in `erebus-recordings` in your game folder. It holds your camera, keys, clicks and hotbar, the crystals and blocks around you, how players near you move, what they hold and wear, pops and pearls, and Crystal Aura's settings. No names, chat, server or real coordinates. Nothing is sent anywhere.
 
-**Newest: Crystal Aura's camera turns more like a hand** (has everything from the jars below, except the recorder and the smash jars' hit):
+**Newest: Auto MLG leaves the mace dives you can make, and your sword comes back** (has everything from the jars below, except the recorder and the smash jars' hit):
+
+- [`erebus-1.1.0-mlg-mc1.21.11.jar`](erebus-1.1.0-mlg-mc1.21.11.jar) for Minecraft 1.21.11
+
+Auto MLG stays out of a fall that can still smash someone you're going for, and saves every fall that can't. Its wind charge goes off close under you. Modules that take over from each other give your own slot back.
+
+**Crystal Aura's camera turns more like a hand** (has everything from the jars below, except the recorder and the smash jars' hit):
 
 - [`erebus-1.1.0-softturn-mc1.21.11.jar`](erebus-1.1.0-softturn-mc1.21.11.jar) for Minecraft 1.21.11
 
