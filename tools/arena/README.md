@@ -71,6 +71,10 @@ Every match is one line in `run/arena/SLOT/results-A-B.jsonl`. New runs add to t
 `feet-timing` won 52.0% (45.1% to 58.8%) against `walk` over 200 matches, so it is no better than walking, and 81.7%
 (70.1% to 89.4%) against `anchor` over 60. The design has the rest, under "Stage 3".
 
+`pearl-close` won 59.0% (52.1% to 65.6%) against `walk` over 200 matches, with Feather Falling on both sides: better than
+walking, a little short of the 60% asked. Nearly every pearl was the one that opens the match. Against `anchor` it won
+93.3% (84.1% to 97.4%) over 60. Of the other three none won more than 52.5% of 40. More under "Stage 4" in the design.
+
 One arena needs about three processor cores. Don't run two on four cores: every client slows down. On four cores, 200
 matches of `walk` against `walk` take about 85 minutes.
 

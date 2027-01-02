@@ -1,10 +1,9 @@
 # Crystal bot: design
 
 Date: 2026-12-31. Status: **approved by the owner on 2026-12-31. Stages 1 to 3 are built, and stage 3
-missed its gate. The rest isn't built.** Calls marked *my call* were not discussed. Plans, in `docs/superpowers/plans/`:
-`2026-12-31-crystal-bot-arena.md` for stage 1, `2027-01-01-crystal-bot-picture.md` for stage 2,
-`2027-01-01-crystal-bot-feet.md` for stage 3, and `2027-01-01-crystal-bot-pearls.md` for stage 4, which isn't approved
-yet.
+missed its gate. Of stage 4 the pearls up close are built, and missed theirs narrowly. The rest isn't built.** Calls
+marked *my call* were not discussed. Plans, in `docs/superpowers/plans/`: `2026-12-31-crystal-bot-arena.md` for stage 1, `2027-01-01-crystal-bot-picture.md` for stage 2,
+`2027-01-01-crystal-bot-feet.md` for stage 3, and `2027-01-01-crystal-bot-pearls.md` for stage 4.
 
 ## In short
 
@@ -313,6 +312,50 @@ only when a block is in the way, keep a direction for longer, get out of a crate
   That fits what the owner said about close range: walking is rarely the right move there, a pearl is.
 - **What it doesn't show.** Both fighters are ours, on flat ground, with about 90 ms of ping. The Feet can also walk to
   a wanted distance or away, which `walk` can't. Whether that is worth anything needs a plan that asks for it.
+
+### Stage 4, pearls up close, measured on 2027-01-02
+
+**The gate is missed, narrowly.** A pearl to get close beats walking, but not by the 60% that was asked. The other two
+reasons for a pearl showed no gain. The rest of the stage, a pearl away and eating, waits for the owner.
+
+Four versions of `walk` with pearls first played 40 matches each against `walk` without, to pick one. In the first round
+every landing took 3.4 half hearts, because the arena's boots had no Feather Falling. That was a mistake in the kit: with
+Feather Falling IV a landing takes 1. Both players got it, the bot now counts what its own armor lets through, and all
+four played 40 more each:
+
+| Version | What the pearl is for | Won before | Won after | Health lost by `walk` minus by it, after |
+| --- | --- | --- | --- | --- |
+| `pearl-close` | getting to an opponent out of reach | 17 of 40 | 23 of 40 | +0.9 half hearts a match (-4.3 to +6.1) |
+| `pearl-down` | coming down after being knocked up | 19 of 40 | 21 of 40 | -1.5 |
+| `pearl-shield` | being in hurt time when their hit lands | 15 of 40 | 18 of 40 | -0.1 |
+| `pearl` | all three | 14 of 40 | 16 of 40 | -6.6 |
+
+`pearl-close` did best and played 200 new matches against `walk`:
+
+| Question | Gate | Result |
+| --- | --- | --- |
+| Does it beat walking? | at least 60%, 50% outside the range | **missed:** 118 to 82, 59.0% (52.1% to 65.6%). 50% is outside |
+| Does it blow itself up more? | at most 10% above `walk` | **missed:** 6.1 half hearts a match against 5.5, 11% more |
+| Does it land where it wanted? | 9 of 10 within 1 block | **missed:** 50 of 209 |
+| Does it land in lava, fire or a cobweb? | never | not tested, the arena has none of them |
+| What does it cost? | at most 1 ms a tick on average | 0.57 ms |
+
+- **It is the first version that is better than walking** beyond what chance explains. `walk` also lost 1.8 half hearts
+  a match more (0.6 less to 4.2 more). Whether the real advantage is above or below 60% these matches can't say.
+- **It is the opening that wins.** Every match began with one pearl across the arena, and only 9 more were thrown in all
+  200. In the second after a landing it dealt 5.5 half hearts and took 2.5, plus 1 for the landing.
+- **So this says little about pearls as the usual way to move up close.** Once the two are together they stay within
+  reach of each other, and the rule for this pearl hardly ever applies.
+- **The landing gate asked for something a long throw can't do.** A pearl puts its thrower where it was a tick before it
+  hit, and a fast one covers about 1.5 blocks in a tick. The opponent's body also stopped 84 of the 209. All of them
+  landed, at most 3.3 blocks off. The short throws of `pearl-shield` came out within 1 block 115 times of 126.
+- **Hurt time alone didn't pay.** `pearl-shield` threw 3.2 pearls a match. After each it dealt about as much as it took
+  (2.1 to 2.5 against 2.0 to 2.4) and paid 1 for the landing. What half a second without knockback is worth may need a
+  bot that knows what to do with it.
+- **`pearl-down` says nothing:** it found a reason for only 2 pearls in 40 matches.
+- **Against `anchor`,** 60 matches for the record: 56 to 4, 93.3% (84.1% to 97.4%). `feet-timing` won 81.7%, but without
+  Feather Falling on either side.
+- **What it doesn't show.** The same as stage 3: both fighters are ours, on flat ground, with about 90 ms of ping.
 
 ## Recording, later (stage 7)
 
