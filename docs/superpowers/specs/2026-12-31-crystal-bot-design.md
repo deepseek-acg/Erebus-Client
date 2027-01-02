@@ -1,8 +1,9 @@
 # Crystal bot: design
 
-Date: 2026-12-31. Status: **approved by the owner on 2026-12-31. Stages 1 to 3 are built, and stage 3
-missed its gate. Of stage 4 the pearls up close are built, and missed theirs narrowly. The rest isn't built.** Calls
-marked *my call* were not discussed. Plans, in `docs/superpowers/plans/`: `2026-12-31-crystal-bot-arena.md` for stage 1, `2027-01-01-crystal-bot-picture.md` for stage 2,
+Date: 2026-12-31. Status: **approved by the owner on 2026-12-31. Stages 1 to 4 are built. Stage 3 missed its gate, and
+the pearls up close of stage 4 missed theirs narrowly. The Brain (stage 5) and everything after it isn't built, and
+players can't use the bot yet.** Calls marked *my call* were not discussed. Plans, in `docs/superpowers/plans/`:
+`2026-12-31-crystal-bot-arena.md` for stage 1, `2027-01-01-crystal-bot-picture.md` for stage 2,
 `2027-01-01-crystal-bot-feet.md` for stage 3, and `2027-01-01-crystal-bot-pearls.md` for stage 4.
 
 ## In short
@@ -356,6 +357,62 @@ four played 40 more each:
 - **Against `anchor`,** 60 matches for the record: 56 to 4, 93.3% (84.1% to 97.4%). `feet-timing` won 81.7%, but without
   Feather Falling on either side.
 - **What it doesn't show.** The same as stage 3: both fighters are ours, on flat ground, with about 90 ms of ping.
+
+### Stage 4, everything together, measured on 2027-01-02
+
+A pearl away and a golden apple each work alone. Together with the pearl to get close they won 30 of 40 matches against
+`walk`. That was for the record and no gate. It is a good sign and not a proof, as `walk` makes leaving easy.
+
+**A pearl away.** It looks at up to 36 spots 12, 18 and 24 blocks off and takes the best that is far from the opponent
+and not long in the air. Against `still`, which only stands there, all 64 pearls landed, and none nearer to the opponent
+than 21 blocks.
+
+- Out of craters 1 and 2 blocks deep it works: 19 throws. From 3 deep on there is usually no throw, because the near
+  wall is in the way. The bot then stays and fights.
+- Nothing in the arena is dangerous to land on, so that it stays out of lava and fire is not tested.
+
+**Eating.** The bot takes a golden apple at 14 half hearts or less, when the opponent is 6 blocks away or more, and
+stops when they come close, somebody else needs the hands, or the player does something. It was made to begin 126 meals,
+most of them with something put in the way on purpose:
+
+- 39 were finished, and the sword was away for 33 to 35 ticks.
+- 87 were broken off: 68 because Auto Totem needed the hands, which it got every time, 10 because the opponent was put
+  next to it, and 9 because it died or the match or the connection ended.
+- In 16 normal matches against `walk` it never ate. `walk` is always too near by the time we are hurt, so the room has
+  to come from somewhere.
+
+**Together.** The fighter `reset` is `pearl-close`, and below 10 half hearts of health and absorption, with the opponent
+within 6 blocks, it throws a pearl away and then eats. While that pearl flies and while it eats it stands still. 40
+matches against `walk`, both with full health:
+
+| Question | Result |
+| --- | --- |
+| Matches won | 30 to 10, 75.0% (59.8% to 85.8%) |
+| Health lost by `walk` minus by it | -4.5 half hearts a match (-13.0 to +4.0) |
+| Damage by its own blasts | 6.9 half hearts a match, `walk` 5.8 |
+| Pearls away | 114, 2.9 a match. 109 landed, for 5 the match ended first. In the second after a landing it dealt and took next to nothing |
+| Where those landed | 104 of 109 left it 17 blocks or more from the opponent. 2 hit the opponent right after the throw, 3 took longer than expected. Half were more than 2.2 blocks off the plan |
+| Pearls to get close | 127, 3.2 a match. All landed, 69 within 1 block of the plan. In the second after, it dealt 5.6 and took 2.5, plus 1 for the landing |
+| Meals | 90 begun, 88 finished, 2 broken off because the opponent was there |
+| Leaving wanted | 169 times: 114 ended in a throw, 50 times the wish passed before one got away, 5 times the match was over |
+| Cost | 0.16 ms a tick, the slowest tick 21.7 ms |
+
+- **It won although it lost no less health than `walk`.** That line doesn't count healing, and it ate 2.2 apples a
+  match. Most likely those made the difference, but these matches don't take pearls and apples apart.
+- **It isn't proven better than `pearl-close`.** That one won 59.0% of 200, and its range overlaps with this one.
+- **`walk` is an easy opponent to leave.** It walks back in a straight line, never throws a pearl after us and never
+  eats. A good player follows with a pearl, and then there is no time for an apple. So this says that the parts work
+  together, not that leaving below 10 is right. When to leave stays the Brain's question.
+- **Earlier trials of the same idea lost clearly,** 3 and 6 of 24. Among other things they walked back at the opponent
+  during the flight, and a landing took 3.4 half hearts instead of 1. Which of the changes turned it around isn't known.
+- **The first try hardly ate,** once in three matches, and threw pearls in circles. The rule for eating waits while we
+  regenerate, and after a totem that is 45 seconds. `reset` now only waits for that of its own last apple. This was
+  fixed before the 40 matches, with other seeds.
+- **Leaving often has to wait.** In 6% of all ticks it wanted to leave and couldn't: nearly half of that because Anti
+  D-Tap had the hands, the rest mostly a totem in hand or a short rest after a throw that came to nothing, the pearl's
+  cooldown, and too little health to survive the landing. A spot was hardly ever missing.
+- **What it doesn't show.** The same as before: both fighters are ours, on flat ground, with about 90 ms of ping, and 40
+  matches leave a wide range.
 
 ## Recording, later (stage 7)
 

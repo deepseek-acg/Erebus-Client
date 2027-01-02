@@ -78,6 +78,9 @@ Every match is one line in `run/arena/SLOT/results-A-B.jsonl`. New runs add to t
 walking, a little short of the 60% asked. Nearly every pearl was the one that opens the match. Against `anchor` it won
 93.3% (84.1% to 97.4%) over 60. Of the other three none won more than 52.5% of 40. More under "Stage 4" in the design.
 
+`reset` won 75.0% (59.8% to 85.8%) against `walk` over 40 matches, seed 1001. `walk` comes back in a straight line and
+never pearls after anybody, so it is an easy opponent to leave.
+
 One arena needs about three processor cores. Don't run two on four cores: every client slows down. On four cores, 200
 matches of `walk` against `walk` take about 85 minutes.
 
