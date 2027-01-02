@@ -22,6 +22,7 @@ final class Fighters {
             case "pearl-close" -> new PearlFighter(name, new PearlMoves.Weights(false, false, true));
             case "pearl-away" -> new PearlFighter(name, new PearlMoves.Weights(false, false, false),
                     s -> s.me().distanceTo(s.foe()) <= 4);
+            case "reset" -> new ResetFighter(name);
             case "eat" -> new EatFighter();
             default -> throw new IllegalArgumentException("no fighter called " + name);
         };

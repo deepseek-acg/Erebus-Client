@@ -16,8 +16,9 @@ import org.spongepowered.asm.mixin.injection.At;
  */
 @Mixin(LivingEntity.class)
 abstract class HurtMixin {
-    @WrapOperation(method = "hurtServer", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/LivingEntity;"
-            + "actuallyHurt(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/damagesource/DamageSource;F)V"))
+    @WrapOperation(method = "hurtServer", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/world/entity/LivingEntity;actuallyHurt(Lnet/minecraft/server/level/ServerLevel;"
+                    + "Lnet/minecraft/world/damagesource/DamageSource;F)V"))
     private void arena$measure(LivingEntity self, ServerLevel level, DamageSource source, float damage,
                                Operation<Void> original) {
         float before = self.getHealth() + self.getAbsorptionAmount();

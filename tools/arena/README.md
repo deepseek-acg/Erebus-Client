@@ -30,13 +30,14 @@ Java 25, Python 3 and Xvfb, and about 5 GB of memory. The server is Minecraft's 
 | `pearl-close` | `pearl` with only the third |
 | `pearl-away` | Everything `walk` does, and a pearl away whenever the opponent is within 4 blocks, also with a charged sword: 10 blocks from them or more. It shows that the throw works, not that leaving pays |
 | `eat` | Everything `walk` does, and a golden apple whenever it has 14 half hearts or less, no regeneration, and the opponent is 6 blocks away or more. With `DEBUG` every meal has a line when it begins and one when it is over |
+| `reset` | Everything `pearl-close` does, and below 10 half hearts of health and absorption with the opponent within 6 blocks a pearl away, then a golden apple, by the rule `eat` has. Only a totem's regeneration doesn't keep it from eating. It stands still while that pearl flies and while it eats. When it can't leave it fights on |
 
 They are listed in `Fighters.java`.
 
 Aim Assist only takes up an opponent less than 90 degrees to the side. `walk`, the three `feet` fighters, the five
-`pearl` ones and `eat` therefore turn the camera back with the simulated mouse once the opponent is more than 60 degrees
-off the crosshair and no module needs the camera (`dev.erebus.client.bot.Look`). `walk` has done so since 2027-01-01.
-Its win shares from before, and those of every fighter against it, can't be compared with newer ones.
+`pearl` ones, `eat` and `reset` therefore turn the camera back with the simulated mouse once the opponent is more than
+60 degrees off the crosshair and no module needs the camera (`dev.erebus.client.bot.Look`). `walk` has done so since
+2027-01-01. Its win shares from before, and those of every fighter against it, can't be compared with newer ones.
 
 ## What a match is
 
@@ -129,7 +130,7 @@ With `DEBUG=true` they also write their choice and every part of its score once 
 
 ## What the pearls did
 
-When a `pearl` fighter threw any, the report ends with what they were worth, for each side apart:
+When a `pearl` fighter or `reset` threw any, the report ends with what they were worth, for each side apart:
 
 ```
 Pearls of A, pearl:
@@ -154,10 +155,10 @@ shield: 8.2 a match, cost 2.9, then dealt 4.1 and took 2.2
 The server sees every pearl leave and land. The client only tells it what the pearl was for and where it should land.
 Each is a line in `run/arena/SLOT/pearls.jsonl`, which starts empty with every run; `ticks` is how long it flew and
 `missed` how many blocks it came out beside the plan. `hit` is what stopped it: `block`,
-`opponent`, `crystal`. Pearls of Auto Pearl, which `anchor` uses, are not in it. The reason of a pearl of `pearl-away`
-is `away`.
+`opponent`, `crystal`. Pearls of Auto Pearl, which `anchor` uses, are not in it. The reason of a pearl away,
+by `pearl-away` or `reset`, is `away`.
 
-Each `pearl` fighter also writes a line to its client's log at the end of a match, as the `feet` ones do:
+Each `pearl` fighter and `reset` also writes a line to its client's log at the end of a match, as the `feet` ones do:
 
 ```
 arena: pearls match=3 fighter=pearl ticks=412 asked=21.4% begun=9 thrown=8 avgms=0.112 askedms=0.498 worstms=3.870
@@ -175,7 +176,8 @@ arena: pearls match=3 fighter=pearl ticks=412 asked=21.4% begun=9 thrown=8 avgms
 
 The tick a throw away begins in takes longest, around 10 ms: it is the best of up to 36 throws.
 
-With `DEBUG=true` every throw that begins, is dropped or is clicked has a line too.
+With `DEBUG=true` every throw that begins, is dropped or is clicked has a line too, and a pearl away has one when it
+should have landed: where that left the fighter. `reset` also writes when it wants to leave but can't, and why.
 
 ## Settings
 
