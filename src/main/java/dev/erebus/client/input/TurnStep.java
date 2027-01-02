@@ -95,7 +95,7 @@ final class TurnStep {
         double[] way = t.hand().warp(vx / vl, vy / vl);
         double stepYaw = way[0] * move, stepPitch = way[1] * move;
         if (t.glide() != null && dt > 0) {
-            double[] bent = t.glide().chase(stepYaw / dt, stepPitch / dt, dt);
+            double[] bent = t.glide().chase(stepYaw / dt, stepPitch / dt, dt, HandGlide.gain(top(t), t.start()));
             stepYaw = bent[0];
             stepPitch = bent[1];
         }
@@ -105,6 +105,12 @@ final class TurnStep {
         carryX = whole.carryX();
         carryY = whole.carryY();
         return new int[]{whole.x(), whole.y()};
+    }
+
+    /** The fastest this turn gets on its profile's ease law, degrees per second. */
+    private static double top(Turn t) {
+        MouseSim.Profile p = t.profile();
+        return Math.min(Math.max(p.ease() * t.start(), p.minSpeed()), p.maxSpeed()) * t.speed();
     }
 
     /**

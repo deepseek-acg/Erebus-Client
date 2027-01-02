@@ -5,6 +5,9 @@ import dev.erebus.client.module.movement.BridgeMath;
 import net.minecraft.util.Mth;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -233,6 +236,52 @@ class TurnStepTest {
                         fps + " fps from " + from + ": " + flow + " s against " + rest);
             }
         }
+    }
+
+    @Test
+    void aFlowingTurnSpeedsUpEvenlyInsteadOfAtOnce() {
+        double[][] speeds = {{1800, 200}, {610, 320}};
+        for (double[] v : speeds) {
+            MouseSim.Profile p = new MouseSim.Profile((float) v[0], (float) v[1], 30, 0f, 0f, 0f, 1e9f).flowing();
+            for (double fps : new double[]{144, 240}) {
+                List<Double> shape = speeds(p, 45, fps, new HandGlide());
+                double peak = Collections.max(shape);
+                double early = shape.get((int) (shape.size() * 0.2)) / peak;
+                double at = shape.indexOf(peak) / (double) shape.size();
+                assertTrue(early < 0.65, v[0] + " at " + fps + " fps: a fifth in at " + early + " of its top speed");
+                assertTrue(at > 0.25 && at < 0.65, v[0] + " at " + fps + " fps: fastest at " + at + " of the turn");
+            }
+        }
+    }
+
+    @Test
+    void aTurnTheHandIsAlreadyMakingDoesNotSpeedUpFromRestAgain() {
+        MouseSim.Profile p = new MouseSim.Profile(610, 320, 30, 0f, 0f, 0f, 1e9f).flowing();
+        List<Double> shape = speeds(p, 45, 240, moving(550));
+        assertTrue(shape.get(1) > 500, "it keeps its speed: " + shape.get(1));
+    }
+
+    @Test
+    void aSmallFlowingTurnIsNotHeldBack() {
+        MouseSim.Profile p = new MouseSim.Profile(1800, 200, 30, 0f, 0f, 0f, 1e9f).flowing();
+        List<Double> shape = speeds(p, 6, 240, new HandGlide());
+        assertTrue(shape.size() / 240.0 < 0.07, "six degrees took " + shape.size() / 240.0 + " s");
+    }
+
+    /** The speed of every frame of a turn of {@code angle} degrees until less than one is left, degrees a second. */
+    private static List<Double> speeds(MouseSim.Profile p, double angle, double fps, HandGlide glide) {
+        HandTurn hand = HandTurn.rest(0, 0.36f, new Random(4));
+        TurnStep step = new TurnStep();
+        double left = angle, dt = 1 / fps, elapsed = MouseSim.FLOW_START;
+        List<Double> out = new ArrayList<>();
+        while (Math.abs(left) > 1 && out.size() < fps) {
+            elapsed += dt;
+            var turn = new TurnStep.Turn(p, hand, false, elapsed, angle, 1, glide);
+            double moved = step.frame(turn, left, 0, 0, 0, 0.01, 0f, dt)[0] * 0.01;
+            left -= moved;
+            out.add(moved / dt);
+        }
+        return out;
     }
 
     private static HandGlide moving(double speed) {

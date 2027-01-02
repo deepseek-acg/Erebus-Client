@@ -18,6 +18,10 @@ import java.util.random.RandomGenerator;
 public final class HandGlide {
     /** How long a turn takes to bend to the speed it wants, seconds. */
     static final double LAG = 0.015;
+    /** How long a big turn from rest takes to reach its top speed, seconds; a smaller one is there sooner. */
+    static final double RISE = 0.06;
+    /** The same per degree of the turn, up to {@link #RISE}. */
+    static final double RISE_PER_DEGREE = 0.0014;
     /** How long the speed left over from a turn takes to die away into the sway, seconds. */
     static final double SETTLE = 0.055;
     /** The hand brakes this hard towards the edge of its room: a degree of room left allows this many degrees a second. */
@@ -76,10 +80,32 @@ public final class HandGlide {
      * @return the degrees to move this frame, {yaw, pitch}
      */
     double[] chase(double wantX, double wantY, double dt) {
-        double a = 1 - Math.exp(-dt / LAG);
+        return chase(wantX, wantY, dt, Double.POSITIVE_INFINITY);
+    }
+
+    /**
+     * The same, gaining speed no faster than {@code gain} degrees a second per second. Only gaining is held to it:
+     * slowing down and bending at the speed it has are as quick as ever, so a turn lands a hundredth or two later.
+     */
+    double[] chase(double wantX, double wantY, double dt, double gain) {
+        double a = 1 - Math.exp(-dt / LAG), had = speed();
         vx += (wantX - vx) * a;
         vy += (wantY - vy) * a;
+        double has = speed(), most = had + gain * dt;
+        if (has > most) {
+            vx *= most / has;
+            vy *= most / has;
+        }
         return new double[]{vx * dt, vy * dt};
+    }
+
+    /**
+     * How fast a hand gains speed in a turn of {@code degrees} whose fastest is {@code top}, degrees a second per
+     * second. A person speeds up evenly and is fastest near the middle of the turn; the bigger the turn, the longer
+     * that takes, and a turn of a few degrees is not slowed by it.
+     */
+    static double gain(double top, double degrees) {
+        return top / Math.max(1e-3, Math.min(RISE, RISE_PER_DEGREE * degrees));
     }
 
     /**

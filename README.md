@@ -519,7 +519,7 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
 - **Record:** press **Start recording**, close the dashboard and turn the camera the way you normally do for a few
   seconds, then open the dashboard and press **Stop and build**. Three or more turns with at least two flicks are
   enough; a turn too small or too slow is left out, and looking through a spyglass is ignored.
-- **What it learns:** how quickly a flick gets going, how far its path bows, how strongly it bends and where the bend
+- **What it learns:** how quickly a flick gets going, how far its path bows and where it
   turns hardest, how often and how far you overshoot, how long the correction takes, and how long you pause between
   turns. A profile is a handful of distributions, not a recording. The pause, pitch/yaw ratio, duration vs turn size
   and tracking noise are still measured but not applied: they would change a module's pacing, how straight its aim
@@ -554,6 +554,11 @@ that turns the camera with the mouse (Aim Assist adds its pull in the game's own
   or two longer when fast. In the unit tests a hand-shaped Crystal Aura or Anchor Sequence turn reaches 4° within two
   ticks of the plain profile law over 30 to 240 fps, and noisy Crystal Aura and Anti Fireball profile turns stay
   within two ticks at 30, 60, 144 and 240 fps.
+- **Bend strength comes from the width of your arc.** It used to come from the single most sideways frame of each
+  turn. That is mostly the hand shaking, so nearly every recording bent its turns at the cap and they wobbled. Styles
+  you already recorded get this too; there is no need to record again.
+- **Crystal Aura keeps its own ease** unless your hand is quicker. Its turns already start the way a hand does (see
+  its section), and a slower ease on top made them crawl along at one flat speed.
 - **Turns with a deadline keep their pace:** Block Clutch, Auto MLG, Anti Void, Anti Fireball and Hit Flick turn
   at the plain profile law from the first frame, without the slower start, the uneven pace and the hesitation, because
   the two ticks those can cost are all the time a catch has. They still bow. With a recorded style on they take its
@@ -946,7 +951,8 @@ turn to the next, so a turn bends out of the last one instead of starting from r
 moving. On a spot it never quite stops: it drifts a few degrees inside the area that makes the next click, goes along
 as the block moves past you, and leaves your own mouse alone while you move it. It turns to a point a bit inside the
 block instead of its nearest edge. Obsidian goes down as the crosshair passes over it, on the way to where the
-crystal goes. While a crystal waits for the end of their hurt time, the turn to it takes its time too, and when a
+crystal goes. A turn from rest speeds up evenly and is fastest near its middle, like a hand, instead of leaving at
+nearly full speed; a turn of a few degrees isn't slowed by it. While a crystal waits for the end of their hurt time, the turn to it takes its time too, and when a
 spot ends the next one is looked for in the same tick. The movement is modeled on a recording of a player
 crystalling by hand (`input/HandGlide`).
 
