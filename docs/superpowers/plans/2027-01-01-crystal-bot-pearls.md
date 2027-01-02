@@ -64,7 +64,9 @@ My honest guess: even with `walk` is likely, 60% is not.
 ## Decided here (my calls)
 
 - **Close pearls first, with the gate right after.** If they miss it, nothing after Task 6 starts without the owner.
-- **Never with a charged sword.** Every throw waits until our charge is below 0.35, whatever it is for.
+- **Never with a charged sword.** Every throw waits until our charge is below 0.35, whatever it is for. *Changed while
+  building: a pearl to get close and one away may go with a charged sword, as out of reach there is nothing to hit and
+  leaving doesn't wait for the sword.*
 - **Three reasons to throw, each can be switched off:** *down* (they knocked us up), *shield* (their charged hit would
   land within our hurt time) and *close* (they are out of reach). Four fighters use them in different mixes.
 - **A landing spot is rated by what stands ready there**, as the owner asked: what one click could do in the 10 ticks
@@ -174,8 +176,8 @@ My honest guess: even with `walk` is likely, 60% is not.
 
 The rules, in this order:
 
-1. Never when `cooldown > 0`, when `myCharge >= 0.35`, or when health after the landing (`COST = 3.4`, or 0 when it
-   lands within `hurtLeft`) would be 6 or less.
+1. Never when `cooldown > 0`, when `myCharge >= 0.35` (changed since: not for `CLOSE` and `AWAY`, see "Decided here"),
+   or when health after the landing (`COST = 3.4`, or 0 when it lands within `hurtLeft`) would be 6 or less.
 2. `DOWN`: in the air, more than 0.5 above the floor, and the throw lands at least 3 ticks before the fall would.
 3. `SHIELD`: they are within 3.6 blocks, no hurt time is left when it lands, and their charge reaches 0.9 (12.5 ticks
    for all of it) after the landing and within 8 ticks of it. The spot is our own feet, or one of four spots 1.5 blocks

@@ -338,7 +338,7 @@ four played 40 more each:
 | Does it beat walking? | at least 60%, 50% outside the range | **missed:** 118 to 82, 59.0% (52.1% to 65.6%). 50% is outside |
 | Does it blow itself up more? | at most 10% above `walk` | **missed:** 6.1 half hearts a match against 5.5, 11% more |
 | Does it land where it wanted? | 9 of 10 within 1 block | **missed:** 50 of 209 |
-| Does it land in lava, fire or a cobweb? | never | not tested, the arena has none of them |
+| Does it land in lava, fire or a cobweb? | never | not measured, the arena has none of them. Only the planned landing was checked for them then, see "After the measuring" |
 | What does it cost? | at most 1 ms a tick on average | 0.57 ms |
 
 - **It is the first version that is better than walking** beyond what chance explains. `walk` also lost 1.8 half hearts
@@ -348,8 +348,10 @@ four played 40 more each:
 - **So this says little about pearls as the usual way to move up close.** Once the two are together they stay within
   reach of each other, and the rule for this pearl hardly ever applies.
 - **The landing gate asked for something a long throw can't do.** A pearl puts its thrower where it was a tick before it
-  hit, and a fast one covers about 1.5 blocks in a tick. The opponent's body also stopped 84 of the 209. All of them
-  landed, at most 3.3 blocks off. The short throws of `pearl-shield` came out within 1 block 115 times of 126.
+  hit, and a fast one covers about 1.5 blocks in a tick. The opponent's body also stopped 84 of the 209. And the click
+  went out with the view up to 5 degrees of yaw and 4 of pitch beside the plan, which a long throw turns into blocks.
+  All of them landed, at most 3.3 blocks off. The short throws of `pearl-shield` came out within 1 block 115 times of
+  126.
 - **Hurt time alone didn't pay.** `pearl-shield` threw 3.2 pearls a match. After each it dealt about as much as it took
   (2.1 to 2.5 against 2.0 to 2.4) and paid 1 for the landing. What half a second without knockback is worth may need a
   bot that knows what to do with it.
@@ -369,7 +371,9 @@ than 21 blocks.
 
 - Out of craters 1 and 2 blocks deep it works: 19 throws. From 3 deep on there is usually no throw, because the near
   wall is in the way. The bot then stays and fights.
-- Nothing in the arena is dangerous to land on, so that it stays out of lava and fire is not tested.
+- Nothing in the arena is dangerous to land on. That it stays out of lava is only tested without the game, and only
+  since the change under "After the measuring": before, such a throw could come down many blocks beside the landing that
+  was checked.
 
 **Eating.** The bot takes a golden apple at 14 half hearts or less, when the opponent is 6 blocks away or more, and
 stops when they come close, somebody else needs the hands, or the player does something. It was made to begin 126 meals,
@@ -391,7 +395,7 @@ matches against `walk`, both with full health:
 | Health lost by `walk` minus by it | -4.5 half hearts a match (-13.0 to +4.0) |
 | Damage by its own blasts | 6.9 half hearts a match, `walk` 5.8 |
 | Pearls away | 114, 2.9 a match. 109 landed, for 5 the match ended first. In the second after a landing it dealt and took next to nothing |
-| Where those landed | 104 of 109 left it 17 blocks or more from the opponent. 2 hit the opponent right after the throw, 3 took longer than expected. Half were more than 2.2 blocks off the plan |
+| Where those landed | 104 of 109 left it 17 blocks or more from the opponent. 2 hit the opponent right after the throw, 3 flew longer than expected: two of them were clicked 3.0 and 3.8 degrees beside the plan, the third only 0.4, and that one is unexplained. Half were more than 2.2 blocks off the plan |
 | Pearls to get close | 127, 3.2 a match. All landed, 69 within 1 block of the plan. In the second after, it dealt 5.6 and took 2.5, plus 1 for the landing |
 | Meals | 90 begun, 88 finished, 2 broken off because the opponent was there |
 | Leaving wanted | 169 times: 114 ended in a throw, 50 times the wish passed before one got away, 5 times the match was over |
@@ -408,11 +412,48 @@ matches against `walk`, both with full health:
 - **The first try hardly ate,** once in three matches, and threw pearls in circles. The rule for eating waits while we
   regenerate, and after a totem that is 45 seconds. `reset` now only waits for that of its own last apple. This was
   fixed before the 40 matches, with other seeds.
+- **Sometimes it leaves and comes straight back without eating,** after 17 of the 114 pearls away: it is still low, but
+  its last apple is at work, so the next thing it does is throw a pearl to get close.
 - **Leaving often has to wait.** In 6% of all ticks it wanted to leave and couldn't: nearly half of that because Anti
   D-Tap had the hands, the rest mostly a totem in hand or a short rest after a throw that came to nothing, the pearl's
   cooldown, and too little health to survive the landing. A spot was hardly ever missing.
 - **What it doesn't show.** The same as before: both fighters are ours, on flat ground, with about 90 ms of ping, and 40
   matches leave a wide range.
+
+### After the measuring: which throw is checked (2027-01-02)
+
+**All numbers of stage 4 above are from before this change.** The 200 matches were not played again.
+
+- **Before,** a pearl was clicked as soon as the view was within 5 degrees of yaw and 4 of pitch of the planned throw,
+  and only the planned landing was checked for lava, fire and a deep drop. On flat ground a throw planned for 18 blocks
+  comes down between 14 and 24 with a pitch 3.9 degrees off.
+- **Now** the view it really has is flown before the click. It only goes out when that landing is safe, also with the
+  game's spread, and at most 1.8 blocks from the planned one. That is a whole tick of flight: the least change of the
+  view can move a landing that far, so less would turn down good throws. Otherwise it waits a tick, within the 9 it has.
+- **In the air a quarter of the way is allowed,** up to 6 blocks for 24. Each tick of falling turns the plan by about
+  three degrees and the view follows a tick later, so waiting doesn't help. With 1.8 blocks there too, 8 of 76 throws
+  away were given up, nearly all after a hit had knocked us up.
+- **The plan is checked with the spread too,** or the bot would aim beside lava again and again and never throw.
+- **A pearl to get close** must not end more than 1.25 blocks, a jump, below the ground the opponent stands on. Before,
+  it was thrown at the foot of their hill, and into the wall of our own crater.
+
+**A short check,** to see that throws still go out and land. Before is the 40 matches of `reset` above, after is 14 more
+(seed 1103), both against `walk`:
+
+| `reset` | Before | After |
+| --- | --- | --- |
+| Begun throws that took too long and were given up | 0 of 364 | 0 of 148 |
+| Begun throws that were clicked | away 114 of 163, close 127 of 201 | away 48 of 66, close 46 of 82 |
+| Pearls away, off the plan | half more than 2.2 blocks, 43 of 109 within 1.8 | half more than 1.7 blocks, 25 of 46 within 1.8 |
+| The same from the ground and stopped by a block, as far as they could be matched with the log | at most 11.1 blocks | at most 2.6 blocks |
+| Pearls to get close, off the plan | half more than 0.6 blocks, 119 of 127 within 1.8 | half more than 0.3 blocks, 44 of 46 within 1.8 |
+
+- **From the air a few still come down far off,** 10 and 15 blocks in two cases, mostly short of the plan. Why isn't
+  known.
+- **`pearl-close`** played 20 matches (seed 1104). Of 22 begun throws 19 were clicked and landed, 16 within 1.8 blocks,
+  and one was given up. That was in the first second of the run, probably because the game stuttered.
+- **Who won says little with so few matches:** `reset` 10 of 14, `pearl-close` 11 of 20. With the version that allowed
+  1.8 blocks in the air too, `reset` won 11 of 14 and `pearl-close` 5 of 14.
 
 ## Recording, later (stage 7)
 
