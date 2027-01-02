@@ -27,6 +27,11 @@ public final class PearlAim {
      * began, so less would turn down throws as good as the plan.
      */
     private static final double NEAR = 2 * MISS;
+    /**
+     * The same in the air, as a share of the way: each tick of falling turns the plan by about three degrees, and the
+     * view only follows a tick later. Waiting doesn't help there, and on 24 blocks that is up to 6.
+     */
+    private static final double NEAR_IN_AIR = 0.25;
     /** How far over the spot's height a throw may come out. */
     private static final double ABOVE = 0.3;
     private static final int DOWN_TICKS = 4;
@@ -110,8 +115,10 @@ public final class PearlAim {
         PearlPhysics.Flight f = fly(from, launch(from, yaw, pitch), world, maxTicks);
         if (!f.landed()) return null;
         Throw real = thrown(yaw, pitch, f);
-        boolean near = real.lands().distanceTo(planned.lands()) <= NEAR;
-        return near && safe(from, real, world, maxTicks, safe) ? real : null;
+        double way = Math.hypot(planned.lands().x - from.eye().x, planned.lands().z - from.eye().z);
+        double near = from.onGround() ? NEAR : Math.max(NEAR, NEAR_IN_AIR * way);
+        if (real.lands().distanceTo(planned.lands()) > near) return null;
+        return safe(from, real, world, maxTicks, safe) ? real : null;
     }
 
     /** Whether a throw lands safely, also with every deviation. One that then never lands is no danger. */

@@ -278,6 +278,26 @@ class PearlAimTest {
         assertFalse(willDo(far, -3.9f, t -> true));
     }
 
+    /** Who falls gets another plan every tick, and the view is always one behind: waiting wouldn't help. */
+    @Test
+    void inTheAirTheViewMayBeATickBehind() {
+        for (int away : new int[]{12, 18, 24}) {
+            Vec3 spot = new Vec3(0, 0, away);
+            Vec3 falling = new Vec3(0.1, -0.1, 0), next = new Vec3(0.1, (-0.1 - 0.08) * 0.98, 0);
+            PearlAim.Thrower before = new PearlAim.Thrower(EYE.add(0, 1.2, 0), falling, false);
+            PearlAim.Thrower now = new PearlAim.Thrower(before.eye().add(next), next, false);
+            PearlAim.Throw view = to(before, spot, FLAT, 80), planned = to(now, spot, FLAT, 80);
+            PearlAim.Throw real = PearlAim.real(now, view.yaw(), view.pitch(), planned, FLAT, 80, t -> true);
+            assertNotNull(real, away + " blocks");
+            // it is still looked at where that one lands
+            assertNull(PearlAim.real(now, view.yaw(), view.pitch(), planned, FLAT, 80, t -> !near(t, real)));
+        }
+    }
+
+    private static boolean near(PearlAim.Throw a, PearlAim.Throw b) {
+        return a.lands().distanceTo(b.lands()) < 0.1;
+    }
+
     @Test
     void aViewIntoNothingWontDo() {
         PearlAim.Throw planned = to(standing(0), TWELVE, FLAT, 80);
