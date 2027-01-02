@@ -2,13 +2,19 @@
 
 This branch is temporary and only holds test jars (Fabric). Pick the one for your Minecraft version:
 
-**Recorder 3 (only for recording crystal fights, Minecraft 1.21.11):** the newest jar below plus a recorder.
+**Recorder 3 (only for recording crystal fights, Minecraft 1.21.11):** the elytra mace jar below plus a recorder.
 
 - [`erebus-1.1.0-recorder3-mc1.21.11.jar`](erebus-1.1.0-recorder3-mc1.21.11.jar) for Minecraft 1.21.11
 
 Turn on Crystal Aura with Manual override and fight by hand: it records by itself when another player is within 10 blocks, and says `REC` at the top of the screen. Press **B** to mark a moment (Options > Controls changes the key). Turn Crystal Aura off to save the file, in `erebus-recordings` in your game folder. It holds your camera, keys, clicks and hotbar, the crystals and blocks around you, how players near you move, what they hold and wear, pops and pearls, and Crystal Aura's settings. No names, chat, server or real coordinates. Nothing is sent anywhere.
 
-**Newest: elytra maces from a flat angle, and Crystal Aura no longer waits for one perfect crystal** (has everything from the jars below, except the recorder and the smash jars' hit):
+**Newest: Crystal Aura's camera turns more like a hand** (has everything from the jars below, except the recorder and the smash jars' hit):
+
+- [`erebus-1.1.0-camera-mc1.21.11.jar`](erebus-1.1.0-camera-mc1.21.11.jar) for Minecraft 1.21.11
+
+Turns speed up evenly instead of starting near full speed. With Camera style on Recorded they wobble less and Crystal Aura no longer slows down; you don't have to record again.
+
+**Elytra maces from a flat angle, and Crystal Aura no longer waits for one perfect crystal** (has everything from the jars below, except the recorder and the smash jars' hit):
 
 - [`erebus-1.1.0-dive-mc1.21.11.jar`](erebus-1.1.0-dive-mc1.21.11.jar) for Minecraft 1.21.11
 - [`erebus-1.1.0-dive-mc26.4.jar`](erebus-1.1.0-dive-mc26.4.jar) for Minecraft 26.4
