@@ -168,8 +168,8 @@ The Brain never clicks. It tells modules what they may do:
 - **Anchor Aura:** same.
 - **Auto Totem, Anti D-Tap:** left alone. Their refill rule already waits for a quiet moment; Reset creates one.
 - **Auto Pearl:** a throw towards the opponent exists. A throw to a **chosen spot**, close by or away, is new.
-- **Eating:** new. The modern side has no module that eats golden apples in a fight. It would be useful to people who
-  play by hand as well, so it is built as a normal module first. *(my call)*
+- **Eating:** new, and a part of the bot, not a module (the owner, 2027-01-02: a module for it would mostly be clutter).
+  Auto Heal eats golden apples too, but only on the 1.8 side.
 
 ## What it can't know
 
@@ -316,7 +316,7 @@ only when a block is in the way, keep a direction for longer, get out of a crate
 ### Stage 4, pearls up close, measured on 2027-01-02
 
 **The gate is missed, narrowly.** A pearl to get close beats walking, but not by the 60% that was asked. The other two
-reasons for a pearl showed no gain. The rest of the stage, a pearl away and eating, waits for the owner.
+reasons for a pearl showed no gain. The owner had the rest built all the same: a pearl away, and eating.
 
 Four versions of `walk` with pearls first played 40 matches each against `walk` without, to pick one. In the first round
 every landing took 3.4 half hearts, because the arena's boots had no Feather Falling. That was a mistake in the kit: with

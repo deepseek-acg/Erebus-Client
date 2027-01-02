@@ -4,7 +4,7 @@
 > superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** a fighter that throws pearls to spots it chose, close up, and 200 matches that say whether that beats
-walking. Only then a pearl away and a module that eats golden apples.
+walking. Then a pearl away, and golden apples eaten by the bot itself.
 
 **Architecture:** `PearlAim` finds the view that lands a pearl on a wanted spot. `PearlMoves` lists the throws worth
 thinking about, and decides if one beats staying. `Toss` throws it with real input. The first two are pure and tested
@@ -17,7 +17,7 @@ without the game; the arena decides whether they are any good.
 
 ## Global Constraints
 
-- Only the arena uses the pearl parts in this stage. Players get one new thing, the eating module, and it starts off.
+- Only the arena uses what this stage builds. Players get nothing new: no module, no setting, no release note.
 - Real input only: camera, hotbar keys, use key. No crafted packets, no silent rotations.
 - No existing module behaves differently.
 - The terrain is always read, never assumed flat.
@@ -51,7 +51,8 @@ Simple pearl ideas on top of `walk`, 24 matches each against `walk`, seed 601 (2
   So that idea hasn't really been tried.
 - **Landing stops the fall on 26.4** but keeps your speed on 1.21.11. A later version for 1.21.11 has to be measured
   again, and Auto Pearl still counts on the old behaviour (see "Not in this plan").
-- **Landing costs about 3.4 half hearts** in the usual kit, or nothing when a hit of 5 or more before armor landed in
+- **Landing costs about 3.4 half hearts** without Feather Falling (1 with Feather Falling IV, as measured later), or
+  nothing when a hit of 5 or more before armor landed in
   the last 10 ticks. In that case it doesn't start new hurt time either.
 - **From decision to landing** takes about 3 ticks of turning, the ping, and a flight of 2 ticks (feet), 3 (3 blocks),
   4 (4 blocks) or 7 (8 blocks).
@@ -72,7 +73,8 @@ My honest guess: even with `walk` is likely, 60% is not.
 - **The gate is the one of stage 3:** at least 60% of 200 against `walk`, and 50% outside the 95% range.
 - **One line per pearl in the log:** why, what it cost, what we took and dealt in the 20 ticks after. Win rates alone
   don't say which reason was bad.
-- **Eating is a module for players too**, "Auto Gapple", and works without any pearl.
+- **Eating belongs to the bot and is no module.** The owner decided that on 2027-01-02, after the gate was missed, and
+  asked for the rest to be built: a module that eats golden apples would mostly be clutter.
 
 ## Review Focus
 
@@ -268,13 +270,17 @@ The rules, in this order:
 
 **Files:**
 - Create: `src/main/java/dev/erebus/client/bot/AwaySpots.java` (pure)
-- Modify: `PearlFighter.java`, `Fighters.java` (`pearl-away`: throws away whenever they are within 4 blocks)
+- Modify: `PearlMoves.java` (`Why.AWAY`, which `choose` never returns), `PearlFighter.java`, `Fighters.java`
+  (`pearl-away`: throws away whenever they are within 4 blocks), `tools/arena/README.md`, and whatever reads or writes a
+  pearl's reason
 - Test: `src/test/java/dev/erebus/client/bot/AwaySpotsTest.java`
 
 **Interfaces:**
 - Consumes: `PearlMoves.Ask`.
 - Produces: `static @Nullable Throw AwaySpots.best(Vec3 me, Vec3 foe, PearlMoves.Ask ask)`: of 12 directions at 12, 18
   and 24 blocks, the landing with the most `distance to them - 0.3 * ticks`. At least 10 blocks from them, or null.
+- Once a throw has begun, only the same spot is asked for again each tick. Another spot every tick would have the camera
+  chasing them.
 
 - [ ] **Step 1: Write the failing tests:** `goesAwayFromThem`, `aWallBehindUsMeansTheSide` (`to` is null behind us),
   `nothingFarEnoughIsNoThrow`, `standingInsideThemStillFindsAWay` (same feet).
@@ -283,37 +289,41 @@ The rules, in this order:
   land 10 blocks or more away and none on something that hurts.
 - [ ] **Step 5: Commit** `The bot's pearls: away from them`
 
-### Task 8: Auto Gapple
+### Task 8: The bot eats
+
+No module. `Meal` is for eating what `Toss` is for throwing.
 
 **Files:**
-- Create: `src/main/java/dev/erebus/client/module/combat/AutoGapple.java`,
-  `src/main/java/dev/erebus/client/module/combat/GapplePlan.java` (pure)
-- Modify: where the modules are registered, `README.md`, `GUIDE.md`, `.github/release-notes.md`
-- Test: `src/test/java/dev/erebus/client/module/combat/GapplePlanTest.java`, `EverythingOffTest` (covers it by itself)
+- Create: `src/main/java/dev/erebus/client/bot/MealPlan.java` (pure), `src/main/java/dev/erebus/client/bot/Meal.java`
+- Modify: `SlotDebt.java` only if its words say pearl where an apple is meant too, `Fighters.java`,
+  `tools/arena/README.md`
+- Create: an arena fighter `eat`, which is `walk` and eats whenever `MealPlan.eat` says so
+- Test: `src/test/java/dev/erebus/client/bot/MealPlanTest.java`
 
 **Interfaces:**
-- Consumes: `SlotLoan`, `PlayerActs.Watch`, `InputLock`, as `LegacyHeal` does.
-- Produces: `static boolean GapplePlan.eat(double health, double absorption, double at, double emergency, double
-  nearest, double room, boolean regenerating)`; `static boolean GapplePlan.stop(boolean picked, boolean attacked,
-  boolean handsLost, boolean screenOpen, int ticks)`, true after 50 ticks at the latest.
-- Settings: `Health` 14, `Emergency` 0 (never without room), `Room to eat` 6 blocks, `Enchanted apples`, `Only when
-  asked` (on: only while its key is held). All switches off.
+- Produces: `static boolean MealPlan.eat(double health, double at, double nearest, double room, boolean regenerating)`:
+  health at or below `at`, the opponent at least `room` blocks off, not regenerating. `static boolean MealPlan.stop(int
+  ticks, double nearest, boolean handsLost, boolean screenOpen)`: hands lost, a screen open, past tick 50, or the
+  opponent within 3.5 blocks with more than 10 of the 32 ticks of an apple still to go.
+- Produces: `Meal` with `boolean canStart()`, `boolean start()`, `void tick(double nearest)`, `boolean busy()` and `void
+  drop()`, in the meaning these have in `Toss`.
 
-- [ ] **Step 1: Write the failing tests:** `hurtWithRoomEats`, `hurtWithoutRoomWaits`, `anEmergencyDoesntWait`,
-  `fullHealthDoesnt`, `stillRegeneratingWaits`, `yourSlotOrAttackStopsIt`, `aMealThatNeverEndsStops` (tick 51).
+- [ ] **Step 1: Write the failing tests:** `hurtWithRoomEats`, `hurtWithoutRoomWaits`, `fullHealthDoesnt`,
+  `stillRegeneratingWaits`, `somebodyClosingInStopsIt`, `nearlyDoneIsFinished`, `lostHandsStopIt`,
+  `aMealThatNeverEndsStops` (tick 51).
 - [ ] **Step 2: Run them.** Expected: does not compile. **Step 3: Implement the plan.** Expected: pass.
-- [ ] **Step 4: Implement the module** after `LegacyHeal`: your slot pick stands, an attack press that the meal
-  swallowed is given back, Auto Totem and Anti D-Tap come first. Modern side only.
-- [ ] **Step 5: Check in game** on the local server: it eats at 12 health with nobody near, goes back to the sword,
-  stops for a slot pick and for an attack, and a totem refill in the middle wins. Crystal Aura goes on by itself
-  afterwards.
-- [ ] **Step 6: Docs and release notes. Commit** `Auto Gapple: eats when there's room`
+- [ ] **Step 4: Implement `Meal`** after `Toss`, with the use key held as `LegacyHeal` holds it: takes free hands or
+  Crystal Aura's, puts an apple in hand, holds the use key until it is eaten, gives the key and the sword back. A module
+  that takes the hands keeps them. Auto Totem and Anti D-Tap come first. A plain golden apple before an enchanted one.
+- [ ] **Step 5: Check in game:** `eat` against `still`, started hurt: it eats with room, is back on the sword after it,
+  Crystal Aura goes on by itself, and a totem refill in the middle wins. The use key is never left held.
+- [ ] **Step 6: Commit** `The bot eats when there's room`
 
 ### Task 9: Everything together
 
-- [ ] **Step 1: 40 matches** of the best pearl fighter with `pearl-away` and Auto Gapple below 10 health, against
-  `walk`, seed 1001, for the record. In the trials this lost clearly. Choosing when to leave is the Brain's job in
-  stage 5, so this is no gate.
+- [ ] **Step 1: A fighter `reset`:** `pearl-close`, and below 10 health a pearl away and then an apple. **40 matches**
+  against `walk`, seed 1001, for the record. In the trials this lost clearly. Choosing when to leave is the Brain's
+  job in stage 5, so this is no gate.
 - [ ] **Step 2: All tests, the jar has no arena files, lines within 120.** Expected: `BUILD SUCCESSFUL`, `0`, nothing
   listed.
 - [ ] **Step 3: Write the results into the design and commit** `Crystal bot: stage 4, measured`
