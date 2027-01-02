@@ -8,7 +8,13 @@ This branch is temporary and only holds test jars (Fabric). Pick the one for you
 
 Turn on Crystal Aura with Manual override and fight by hand: it records by itself when another player is within 10 blocks, and says `REC` at the top of the screen. Press **B** to mark a moment (Options > Controls changes the key). Turn Crystal Aura off to save the file, in `erebus-recordings` in your game folder. It holds your camera, keys, clicks and hotbar, the crystals and blocks around you, how players near you move, what they hold and wear, pops and pearls, and Crystal Aura's settings. No names, chat, server or real coordinates. Nothing is sent anywhere.
 
-**Newest: Auto MLG leaves the mace dives you can make, and your sword comes back** (has everything from the jars below, except the recorder and the smash jars' hit):
+**Newest: Pearl Catch throws the moment you press it, and Crystal Aura turns faster the further it has to go** (has everything from the jars below, except the recorder and the smash jars' hit):
+
+- [`erebus-1.1.0-catch-mc1.21.11.jar`](erebus-1.1.0-catch-mc1.21.11.jar) for Minecraft 1.21.11
+
+Pearl Catch no longer waits for a perfect throw, works while eating or blocking, and copes with crystals going off and with a second catch right after the first. Crystal Aura's Turn speed stays as you set it for turns of about 45 degrees; wider ones are faster and narrower ones slower.
+
+**Auto MLG leaves the mace dives you can make, and your sword comes back** (has everything from the jars below, except the recorder and the smash jars' hit):
 
 - [`erebus-1.1.0-mlg-mc1.21.11.jar`](erebus-1.1.0-mlg-mc1.21.11.jar) for Minecraft 1.21.11
 
