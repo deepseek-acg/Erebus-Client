@@ -455,6 +455,55 @@ matches against `walk`, both with full health:
 - **Who won says little with so few matches:** `reset` 10 of 14, `pearl-close` 11 of 20. With the version that allowed
   1.8 blocks in the air too, `reset` won 11 of 14 and `pearl-close` 5 of 14.
 
+### Decisions and leftovers of stage 4 (2027-01-02)
+
+Calls made while building it that the plan left open, with what they cost if wrong:
+
+- **Aiming.** A landing may be 0.9 blocks off plan, not 0.8. Pearls downwards keep the direction you face. Throws that
+  hold under the game's random spread come before quicker ones, and a steep one needs its pitch within 4 degrees. The
+  camera turns to the exact direction that was checked. *Cost: a tick or so more per throw.*
+- **Lava** is told by its block, not by the tag data packs can change. *Cost: another fluid in that tag is missed.*
+- **Pearls up close.** May be thrown with a charged sword, and land at least 2 blocks from where you stand. Their
+  falling speed isn't counted in. *Cost: a sword charge per throw, and a landing at the wrong height if they fall.*
+- **Pearls against a hit.** Only when the hit's immunity outlasts the landing by more than a tick, and not while they
+  hold nothing that counts as a hit. *Cost: a hit right after they switch back isn't shielded.*
+- **Pearls downwards** must get past the opponent both standing still and moving on, and after our own hit both with and
+  without its knock. *Cost: they are rare now, about one in 16 matches.*
+- **A begun throw** is checked again every tick and dropped when it is no longer good; one going away keeps its spot and
+  no second one follows while it flies. *Cost: some throws are dropped that would have been fine.*
+- **Hands.** The throw remembers that it owes the sword when Auto Totem takes the hands. Anti D-Tap interrupts a meal
+  only when the blast could kill. *Cost: one slot change too many at worst.*
+- **Eating** is part of the bot and not a module. It stops when they come within 3.5 blocks with more than half a second
+  to go. *Cost: an apple begun for nothing.*
+- **Resetting** starts with the opponent within 6 blocks and less than 10 health, absorption counted; it doesn't walk
+  back while it eats. In a crater 3 or more deep it stays and eats. *Cost: it can die in a deep crater it should leave.*
+- **Measuring.** Both fighters got Feather Falling IV, as real kits have: a pearl costs 1.0 health with it, not 3.4. The
+  arena now ticks after the game's own modules in a fixed order, and a sword's charge empties on an item change as in
+  the game. Numbers of stage 3 are from before both. The 200 matches weren't repeated after the last fixes, which only
+  refuse bad throws. *Cost: the 59.0% may be a few points off.*
+
+Known and not fixed:
+
+- **Open questions.** In the air the check before a throw is weaker: two landed 10 and 15 blocks off plan, cause
+  unknown, so lava is still a risk there. Two throws past an anchor came out 20 and 23 blocks off, and 3 of 114 pearls
+  away flew longer than expected. `reset` drops about 4 in 10 throws up close as no longer good.
+- **Before players get the bot.** Looking for a spot away takes 7 to 10 ms in one tick, a visible hitch. A slot you pick
+  during a throw is taken back for up to 9 ticks, and a hit in the same tick as a slot key is lost while eating. The
+  lead is a tick short until the server knows the ping, and up to two ticks long after a quick click. Above about 900 ms
+  every meal is given up.
+- **Before stage 5.** `reset` can pearl away and straight back without eating; hold pearls up close back while healing.
+  The fall after a landing isn't counted as health, standing crystals aren't rechecked for a throw in the air, and a
+  spread that isn't safe ends the search instead of trying the next angle. A downward throw can be planned and then
+  always refused. Two charge times are written down twice.
+- **Small.** Hits on crystals and quick second hits hide the one before; their own jump can look like our knock. Ground
+  exactly 6 blocks down isn't seen. The slot and the lock go back in the same tick. Enchanted apples aren't counted in
+  the report, which lists unannounced pearls only for fighters called pearl. `PearlMoves` looks for a downward throw
+  before the cheaper fall check, and hits are noted for every player though only the bot reads them. A meal or throw
+  timer kept over several matches may rest a little too long.
+- **Not tested.** Anti D-Tap in the middle of a meal, enchanted apples, Use Item on Toggle and no use key in the game.
+  Without a unit test: which of two equal landings is nearer, fire, campfires and powder snow as landings, exact
+  limits in `PearlMoves`, `PearlFighter`'s fixed spot, `PearlSight.ground`, and a meal's timers.
+
 ## Recording, later (stage 7)
 
 A separate design when we get there. What is already clear:
@@ -513,6 +562,23 @@ What it changed here *(decided with the stage 2 plan, my calls)*:
 - **Totems in the offhand and hotbar over health:** taken. The picture counts them apart. How much they weigh is for the
   Brain.
 - **Faster placing:** dropped. Crystal Aura already places faster than this. What they do better is choosing.
+
+### What a recorded fight by hand shows (2027-01-02)
+
+Five minutes against a practice bot with no ping, so it shows one player's timing and routes, not how to beat someone
+who fights back. The bot also took nearly full damage inside its hurt time, which a vanilla player doesn't.
+
+- **Timing:** from the sword hit to the obsidian 0.16 s, to the first crystal 0.25 s, then a crystal every 0.1 s.
+  3.5 crystals and 1.8 pops a chain. Every hit landed on an opponent on the ground.
+- **Obsidian:** about 2.4 blocks from the opponent, between the two. Crystal Aura's own choice was better: replayed
+  with the recorded path of 88 chains it does 3677 damage, theirs 2561, and the best with hindsight 3783. So the Brain
+  leaves the spot to Crystal Aura.
+- **Pearls:** 62 of 63 went towards the opponent, about 0.75 s after the last blast, from 17 blocks to 5. A sword hit
+  followed within 2 s in 57 of them. None went away, so there is nothing here about resets.
+- **Feet:** 5 blocks apart in the middle. Moving in 56% of the time, standing 31%, sideways 11%, backing off 2%.
+
+For the Brain: after a chain sent them flying, a pearl after them about 0.75 s later and a hit within 2 s is the pace to
+match. Resets need footage of an opponent who fights back.
 
 ## Risks
 
