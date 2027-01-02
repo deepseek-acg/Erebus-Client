@@ -13,6 +13,7 @@ import dev.erebus.client.module.WorldRender;
 import dev.erebus.client.module.combat.pearl.PearlCatchMath;
 import dev.erebus.client.module.combat.pearl.SelfBlocks;
 import dev.erebus.client.module.combat.pearl.SelfMotion;
+import dev.erebus.client.module.combat.pearl.SkippedMove;
 import dev.erebus.client.module.movement.BridgeMath;
 import dev.erebus.client.module.render.Freecam;
 import dev.erebus.client.setting.BoolSetting;
@@ -152,6 +153,8 @@ public final class AutoPearlCatch extends Module {
     private int chargeRoll;
     /** The ticks after the pearl this throw's charge is planned for: Charge delay, or sooner when that is surer. */
     private int chargeAfter;
+    /** The soonest this throw's charge may go out, in ticks after the pearl ({@link #moveSkipped}). */
+    private int chargeFirst;
     /** How sure a charge on Charge delay is asked to be: below this, a sooner one is used when it is surer. */
     private double chargeWanted;
     private final RangeSetting turnSpeed;
@@ -446,11 +449,19 @@ public final class AutoPearlCatch extends Module {
         // still go straight up and the camera needn't turn (a turned yaw would turn your run with it); knocked away,
         // it leans whichever way you are being carried. Where you will be when the charge goes out comes from your
         // keys and speed, not your speed alone: a sprint still picking up, a stop or a jump moves the charge's start
+        if (moveSkipped()) chargeRoll = Math.max(chargeRoll, PearlCatchMath.AFTER_SKIP);
         PearlCatchMath.Thrower[] self = predictSelf(chargeRoll);
         List<Entity> around = nearbyBlockers();
         PearlCatchMath.World world = (fx, fy, fz, tx, ty, tz) -> clipHit(fx, fy, fz, tx, ty, tz, around);
-        PearlCatchMath.Throw best = PearlCatchMath.throwAtOnce(self, pearlYaw, chargeRoll,
+        // right after a teleport the server may drop the move behind this click, and a charge one or two ticks later
+        // would leave with the wrong speed: it waits for the third, unless only a sooner one catches at all
+        int first = moveSkipped() ? PearlCatchMath.AFTER_SKIP : PearlCatchMath.FIRST_CHARGE;
+        PearlCatchMath.Throw best = PearlCatchMath.throwAtOnce(self, pearlYaw, first, chargeRoll,
                 chargeWanted, !steered(), world);
+        if (first > PearlCatchMath.FIRST_CHARGE && (best == null || best.chance() < PearlCatchMath.FAIR)) {
+            first = PearlCatchMath.FIRST_CHARGE;
+            best = PearlCatchMath.throwAtOnce(self, pearlYaw, chargeRoll, chargeWanted, !steered(), world);
+        }
         if (best == null) aimAt(pearlYaw, UP_PITCH);
         else aimAt(best.yaw(), best.pitch());
         if (best == null && blockedAbove(world)) {
@@ -470,8 +481,9 @@ public final class AutoPearlCatch extends Module {
         // on its way up the view has to do with a charge straight up: one that must be tilted back at a pearl thrown to
         // the side is a second turn, later and less sure than the rest of this one
         float yaw = mc.player.getYRot(), pitch = mc.player.getXRot();
-        PearlCatchMath.Throw view = up ? PearlCatchMath.viewAtOnce(self, yaw, pitch, chargeRoll, chargeWanted, world)
-                : PearlCatchMath.throwNow(self, yaw, pitch, chargeRoll, chargeWanted, world);
+        PearlCatchMath.Throw view = up
+                ? PearlCatchMath.viewAtOnce(self, yaw, pitch, first, chargeRoll, chargeWanted, world)
+                : PearlCatchMath.throwNow(self, yaw, pitch, first, chargeRoll, chargeWanted, world);
         if (!up && (best == null || view == null
                 || !PearlCatchMath.goodEnough(view.chance(), best.chance(), PearlCatchMath.FAIR))) {
             info = "aiming up";
@@ -485,6 +497,7 @@ public final class AutoPearlCatch extends Module {
         }
         // the exact state the use packet will carry: the view, the eyes, and the movement the server will add
         chargeAfter = view != null ? view.delay() : chargeRoll;
+        chargeFirst = first;
         throwEye = new Vec3(mc.player.getX(), mc.player.getEyeY(), mc.player.getZ());
         pearlYaw = mc.player.getYRot();
         pearlPitch = mc.player.getXRot();
@@ -603,10 +616,14 @@ public final class AutoPearlCatch extends Module {
                 mc.player.getYRot(), mc.player.getXRot(), spread, world);
         // pushed since the pearl went out, or with the pearl's own spread now known, the tick the charge was planned
         // for may have lost the catch this one still has: then it goes out early
-        boolean fading = now != null && target.chance() < chargeWanted
+        boolean fading = now != null && elapsed >= chargeFirst && target.chance() < chargeWanted
                 && now.chance() >= target.chance() + PearlCatchMath.VIEW_SLACK;
         if (elapsed < delay && !fading) return;
         int late = elapsed - delay;
+        if (late >= 0 && nothingBetter(now, pearl, spread, world)) {
+            sendCharge(now);
+            return;
+        }
         double least = holding ? Math.min(PearlCatchMath.FAIR, PearlCatchMath.floor(late)) : PearlCatchMath.floor(late);
         if (aim == null && now != null) {
             // nothing catches on the next tick (falling, the catches are single ticks with gaps between them): this is
@@ -629,6 +646,26 @@ public final class AutoPearlCatch extends Module {
             info = "waiting a tick for a surer catch";
             return;
         }
+        sendCharge(now);
+    }
+
+    /** Whether the next ticks hold no surer throw than this one, of those the camera could be on by then. */
+    private boolean nothingBetter(PearlCatchMath.Plan now, PearlCatchMath.Pearl pearl, double spread,
+                                  PearlCatchMath.World world) {
+        if (now == null || now.chance() < PearlCatchMath.LAST_CHANCE) return false;
+        PearlCatchMath.Thrower[] self = predictSelf(WAIT_TICKS);
+        PearlCatchMath.Plan[] later = new PearlCatchMath.Plan[WAIT_TICKS];
+        for (int i = 1; i <= WAIT_TICKS; i++) {
+            pearl = pearl.step();
+            PearlCatchMath.Thrower then = self[i];
+            PearlCatchMath.Plan p = PearlCatchMath.solve(pearl, then.x(), then.eyeY(), then.z(), then.mx(), then.my(),
+                    then.mz(), then.onGround(), mc.player.getYRot(), spread, world);
+            if (p != null && turnTicks(p) <= i) later[i - 1] = p;
+        }
+        return PearlCatchMath.nothingBetter(now, later);
+    }
+
+    private void sendCharge(PearlCatchMath.Plan now) {
         plan = now;
         if (!InputSim.use()) {
             fail("the use key has no bind");
@@ -834,6 +871,16 @@ public final class AutoPearlCatch extends Module {
      * ({@link SelfMotion}). Where the game moves you in a way that isn't modelled (flying, gliding, swimming, climbing,
      * riding), your current movement is kept.
      */
+    /**
+     * Whether the server would drop your move after a throw now ({@link SkippedMove}) and that matters: standing still,
+     * a dropped move and a doubled one are both no movement. Your own world runs the vanilla server, which keeps it.
+     */
+    private static boolean moveSkipped() {
+        if (mc.hasSingleplayerServer() || !SkippedMove.OWN.due()) return false;
+        var p = mc.player;
+        return !p.onGround() || Math.hypot(p.getX() - p.xo, p.getZ() - p.zo) > 0.03;
+    }
+
     private static PearlCatchMath.Thrower[] predictSelf(int ticks) {
         var p = mc.player;
         double eye = p.getEyeY() - p.getY();

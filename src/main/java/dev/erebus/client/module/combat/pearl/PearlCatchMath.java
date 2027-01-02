@@ -303,6 +303,11 @@ public final class PearlCatchMath {
      * so the charge can come into the hand and go out in the tick after the pearl.
      */
     public static final int FIRST_CHARGE = 1;
+    /**
+     * The soonest the charge can follow when the server drops the move after the pearl ({@link SkippedMove}): on the
+     * tick after it the server has you standing still, on the second moving twice as fast, and on the third as you are.
+     */
+    public static final int AFTER_SKIP = 3;
     /** About how many ticks a charge needs to come up to the pearl, to tell which way the pearl will fall behind. */
     private static final int MEET_TICKS = 12;
 
@@ -345,8 +350,13 @@ public final class PearlCatchMath {
      * @param world  the blocks the throws can hit
      */
     public static Throw planThrow(Thrower[] self, float yaw, int delay, double wanted, boolean turn, World world) {
+        return planThrow(self, yaw, FIRST_CHARGE, delay, wanted, turn, world);
+    }
+
+    private static Throw planThrow(Thrower[] self, float yaw, int first, int delay, double wanted, boolean turn,
+                                   World world) {
         Throw best = null;
-        for (int d = Math.min(delay, self.length - 1); d >= FIRST_CHARGE; d--) {
+        for (int d = Math.min(delay, self.length - 1); d >= first; d--) {
             Throw t = bestLean(self, d, yaw, world);
             if (turn && (t == null || t.chance() < wanted)) {
                 Throw turned = bestLean(self, d, lagYaw(self, d, yaw), world);
@@ -361,8 +371,14 @@ public final class PearlCatchMath {
 
     /** The throw a pearl with exactly this view makes, on the delay {@link #planThrow} would choose for it. */
     public static Throw throwNow(Thrower[] self, float yaw, float pitch, int delay, double wanted, World world) {
+        return throwNow(self, yaw, pitch, FIRST_CHARGE, delay, wanted, world);
+    }
+
+    /** {@link #throwNow} with the charge no sooner than {@code first} ticks after the pearl. */
+    public static Throw throwNow(Thrower[] self, float yaw, float pitch, int first, int delay, double wanted,
+                                 World world) {
         Throw best = null;
-        for (int d = Math.min(delay, self.length - 1); d >= FIRST_CHARGE; d--) {
+        for (int d = Math.min(delay, self.length - 1); d >= first; d--) {
             Plan p = score(self[0], self[d], d, yaw, pitch, world);
             if (p == null || best != null && p.chance() <= best.chance() + TIE) continue;
             best = new Throw(yaw, pitch, d, p.chance(), p.offset());
@@ -379,19 +395,32 @@ public final class PearlCatchMath {
      * roof for one.
      */
     public static Throw throwAtOnce(Thrower[] self, float yaw, int delay, double wanted, boolean turn, World world) {
-        return orTilted(planThrow(self, yaw, delay, wanted, turn, world), self, yaw, -90f, delay, world);
+        return throwAtOnce(self, yaw, FIRST_CHARGE, delay, wanted, turn, world);
+    }
+
+    /** {@link #throwAtOnce} with the charge no sooner than {@code first} ticks after the pearl. */
+    public static Throw throwAtOnce(Thrower[] self, float yaw, int first, int delay, double wanted, boolean turn,
+                                    World world) {
+        return orTilted(planThrow(self, yaw, first, delay, wanted, turn, world), self, yaw, -90f, first, delay, world);
     }
 
     /** The throw a pearl with exactly this view makes, its charge tilted when that is what it takes. */
     public static Throw viewAtOnce(Thrower[] self, float yaw, float pitch, int delay, double wanted, World world) {
-        return orTilted(throwNow(self, yaw, pitch, delay, wanted, world), self, yaw, pitch, delay, world);
+        return viewAtOnce(self, yaw, pitch, FIRST_CHARGE, delay, wanted, world);
     }
 
-    private static Throw orTilted(Throw straight, Thrower[] self, float yaw, float pitch, int delay, World world) {
+    /** {@link #viewAtOnce} with the charge no sooner than {@code first} ticks after the pearl. */
+    public static Throw viewAtOnce(Thrower[] self, float yaw, float pitch, int first, int delay, double wanted,
+                                   World world) {
+        return orTilted(throwNow(self, yaw, pitch, first, delay, wanted, world), self, yaw, pitch, first, delay, world);
+    }
+
+    private static Throw orTilted(Throw straight, Thrower[] self, float yaw, float pitch, int first, int delay,
+                                  World world) {
         if (straight != null && straight.chance() >= MIN_CHANCE) return straight;
         Throw best = null;
         // the tilt needs a tick or two of turning after the pearl, so never on the tick right behind it
-        for (int d = Math.min(delay, self.length - 1); d > FIRST_CHARGE; d--) {
+        for (int d = Math.min(delay, self.length - 1); d >= Math.max(first, FIRST_CHARGE + 1); d--) {
             Thrower now = self[0], then = self[d];
             Pearl p = Pearl.launch(now.x(), now.eyeY(), now.z(), yaw, pitch, now.mx(), now.my(), now.mz(),
                     now.onGround());
@@ -483,6 +512,16 @@ public final class PearlCatchMath {
      */
     public static boolean goodEnough(double now, double best, double floor) {
         return now >= Math.max(floor, Math.min(SURE, best - VIEW_SLACK));
+    }
+
+    /**
+     * Whether a charge that is due has nothing surer to wait for: no throw of the next ticks ({@code later}, null where
+     * there is none) beats the one in hand. Holding a 67% catch back for a 70% one that never came ended at 53%.
+     */
+    public static boolean nothingBetter(Plan now, Plan... later) {
+        if (now == null || now.chance() < LAST_CHANCE) return false;
+        for (Plan p : later) if (p != null && p.chance() > now.chance() + TIE) return false;
+        return true;
     }
 
     /**

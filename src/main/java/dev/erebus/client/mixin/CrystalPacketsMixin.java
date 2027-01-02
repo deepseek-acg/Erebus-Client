@@ -91,6 +91,10 @@ public abstract class CrystalPacketsMixin {
     @Inject(method = "handleMovePlayer", at = @At(value = "INVOKE", ordinal = 0,
             target = "Lnet/minecraft/network/Connection;send(Lnet/minecraft/network/protocol/Packet;)V"))
     private void erebus$beforeTeleportReply(ClientboundPlayerPositionPacket packet, CallbackInfo ci) {
+        // before the reply, whose own position packet the server already compares with the new place
+        var p = net.minecraft.client.Minecraft.getInstance().player;
+        if (p != null) dev.erebus.client.module.combat.pearl.SkippedMove.OWN.teleported(p.getX(), p.getY(), p.getZ(),
+                p.getYRot(), p.getXRot());
         // what is held belongs before the teleport: it goes out ahead of the acceptance and the position that confirms
         // it, as it would on a slow connection, and the server ignores the old movement until that acceptance
         dev.erebus.client.input.PacketGate.resetSending();

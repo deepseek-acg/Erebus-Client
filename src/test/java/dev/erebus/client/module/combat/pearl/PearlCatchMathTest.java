@@ -224,6 +224,28 @@ class PearlCatchMathTest {
     }
 
     @Test
+    void aChargeThatMustWaitForTheServerIsNeverPlannedSooner() {
+        for (double vy = 0.4; vy > -1; vy -= 0.1) {
+            SelfMotion.State s = new SelfMotion.State(0, 64, 0, 0, vy, 0.28, false, 0, vy, 0.28);
+            PearlCatchMath.Throw t = PearlCatchMath.throwAtOnce(ahead(s, SPRINT, 3), 0f, PearlCatchMath.AFTER_SKIP, 3,
+                    PearlCatchMath.wanted(3), true, AIR);
+            if (t != null) assertEquals(3, t.delay(), "at " + vy);
+        }
+    }
+
+    @Test
+    void aFairCatchGoesOutWhenTheNextTicksAreWorse() {
+        assertTrue(PearlCatchMath.nothingBetter(chance(0.67), chance(0.54), null, chance(0.53)));
+        assertFalse(PearlCatchMath.nothingBetter(chance(0.67), chance(0.54), chance(0.9)));
+        assertFalse(PearlCatchMath.nothingBetter(chance(0.1), null, null), "hopeless is no catch to hurry for");
+        assertFalse(PearlCatchMath.nothingBetter(null, chance(0.5)));
+    }
+
+    private static PearlCatchMath.Plan chance(double chance) {
+        return new PearlCatchMath.Plan(0f, -90f, 12, 0, 0, 0, chance, 0);
+    }
+
+    @Test
     void aStraightThrowThatIsLikelyIsNotTilted() {
         PearlCatchMath.Thrower[] self = ahead(running(), SPRINT, 3);
         assertEquals(plan(self, 3), PearlCatchMath.throwAtOnce(self, 0f, 3, PearlCatchMath.wanted(3), true, AIR));

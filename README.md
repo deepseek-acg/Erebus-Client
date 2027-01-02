@@ -1355,6 +1355,9 @@ catches the charge in mid-air and you are teleported to where the pearl was.
   goes out, the charge is aimed at where it's going now. If it happens after that, the catch misses.
 - **Other modules.** Auto Totem can still take your hands for a swap, and the catch goes on right after it. Anti D-Tap,
   Anti Crystal, Auto Pot and Auto P-Crit wait until the charge is out.
+- **Right after a teleport.** Paper servers drop one of your movement packets after every teleport, your last catch's
+  included, and the next throw then leaves with the wrong speed. While you're moving, the charge of that one catch goes
+  out on the third tick after the pearl, where the speed is right again. The pearl isn't held back.
 
 - **The proven line.** The pearl is thrown straight up, the same way Nyx does its pearl-up. It falls and slows, the
   wind charge has no gravity and keeps its speed, and both leave on almost one vertical line, so the rising charge runs
@@ -1365,7 +1368,8 @@ catches the charge in mid-air and you are teleported to where the pearl was.
   it, so the charge can pass it between two ticks and miss on a dead-straight line, and the throws' random spread
   decides it near that edge. A later charge catches higher (about 20 blocks at 5, Nyx's timing) but meets a slower
   pearl, and from 4 up a share of throws miss however well they are aimed. Each throw is scored by its chance to catch
-  over that spread; when the next tick is much surer, the charge waits for it. Both throws are real use clicks.
+  over that spread; when the next tick is much surer, the charge waits for it. When none of the next three is,
+  it goes out now. Both throws are real use clicks.
 - **Your movement.** Both throws pick up your movement, but the pearl's drag slows it while you keep going. Running
   forward, the pearl is thrown leaning a degree or so along your view to make up for that, so the charge can still go
   straight up with the camera where it is. Knocked away, you slow down faster than the pearl does, so it leans whichever
