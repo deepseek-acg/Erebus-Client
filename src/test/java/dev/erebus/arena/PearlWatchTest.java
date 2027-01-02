@@ -104,6 +104,7 @@ class PearlWatchTest {
         assertNull(only().why());
         assertEquals(0, only().missed());
         assertNull(watch.lines(5, 0, "a", "pearl-down").getFirst().pearl().why());
+        assertNull(watch.lines(5, 0, "a", "reset").getFirst().pearl().why());
         // these throw with Auto Pearl, which announces nothing
         assertTrue(watch.lines(5, 0, "a", "anchor").isEmpty());
     }

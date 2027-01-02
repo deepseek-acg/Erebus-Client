@@ -4,8 +4,10 @@ import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 
 import java.util.Random;
+import java.util.function.Predicate;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -225,5 +227,60 @@ class PearlAimTest {
     void tooFewTicksIsNoThrow() {
         assertNull(to(standing(0), new Vec3(0, 0, 20), FLAT, 5));
         assertNull(down(standing(8), 0, 0, FLAT), "8 up is more than 4 ticks from the floor");
+    }
+
+    private static final Vec3 TWELVE = new Vec3(0, 0, 12);
+
+    /** Whether a click will do with the view so many degrees higher than planned, over the flat floor. */
+    private static boolean willDo(PearlAim.Throw planned, float higher, Predicate<PearlAim.Throw> safe) {
+        return PearlAim.real(standing(0), planned.yaw(), planned.pitch() - higher, planned, FLAT, 80, safe) != null;
+    }
+
+    /** Lava from so far on. */
+    private static Predicate<PearlAim.Throw> lavaFrom(double z) {
+        return t -> t.lands().z < z;
+    }
+
+    @Test
+    void aViewThatLandsInLavaWontDoThoughThePlanIsFine() {
+        PearlAim.Throw any = to(standing(0), TWELVE, FLAT, 80);
+        Predicate<PearlAim.Throw> safe = lavaFrom(any.lands().z + 2);
+        PearlAim.Throw planned = PearlAim.to(standing(0), TWELVE, 0, 180, FLAT, 80, safe);
+        assertNotNull(planned);
+        assertTrue(willDo(planned, 0, safe));
+        // near enough to the plan, so without the lava it is as good
+        assertTrue(willDo(planned, 1, t -> true));
+        assertFalse(willDo(planned, 1, safe));
+    }
+
+    @Test
+    void lavaOnlyTheSpreadReachesIsTooNear() {
+        PearlAim.Throw planned = to(standing(0), TWELVE, FLAT, 80);
+        Predicate<PearlAim.Throw> justBehind = lavaFrom(planned.lands().z + 0.1);
+        assertTrue(justBehind.test(planned));
+        assertFalse(willDo(planned, 0, justBehind));
+        // nor is it planned, or it would be aimed at again and again and never thrown
+        PearlAim.Throw other = PearlAim.to(standing(0), TWELVE, 0, 180, FLAT, 80, justBehind);
+        assertTrue(other == null || willDo(other, 0, justBehind));
+    }
+
+    @Test
+    void aFewDegreesMatterOnALongWayOnly() {
+        for (Vec3 near : new Vec3[]{Vec3.ZERO, new Vec3(0, 0, 3)}) {
+            PearlAim.Throw planned = to(standing(0), near, FLAT, 80);
+            for (float off : new float[]{-3.9f, -2, 2, 3.9f}) {
+                if (planned.pitch() - off <= 90) assertTrue(willDo(planned, off, t -> true), near + ", " + off);
+            }
+        }
+        PearlAim.Throw far = to(standing(0), new Vec3(0, 0, 18), FLAT, 80);
+        assertTrue(willDo(far, 0, t -> true));
+        assertFalse(willDo(far, 3.9f, t -> true));
+        assertFalse(willDo(far, -3.9f, t -> true));
+    }
+
+    @Test
+    void aViewIntoNothingWontDo() {
+        PearlAim.Throw planned = to(standing(0), TWELVE, FLAT, 80);
+        assertNull(PearlAim.real(standing(0), planned.yaw(), planned.pitch(), planned, FLAT, 3, t -> true));
     }
 }

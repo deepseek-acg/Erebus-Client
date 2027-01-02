@@ -1,15 +1,20 @@
 package dev.erebus.client.bot;
 
+import dev.erebus.client.module.combat.pearl.PearlAim;
 import dev.erebus.client.module.combat.pearl.PearlAim.Throw;
 import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.DoubleBinaryOperator;
 import java.util.function.ToDoubleFunction;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** A flat floor at 0, us over the origin and them along +z. Every throw comes out where it was meant to. */
 class PearlMovesTest {
@@ -21,11 +26,11 @@ class PearlMovesTest {
         Vec3 me = Vec3.ZERO, velocity = Vec3.ZERO, foe = Vec3.ZERO, foeVelocity = Vec3.ZERO;
         boolean onGround = true, foeArmed = true;
         int lead = 3, hurtLeft = 0, cooldown = 0;
-        double cost = 3.4;
+        double cost = 3.4, floor = 0, foeFloor = 0;
 
         PearlMoves.Scene scene() {
-            return new PearlMoves.Scene(myCharge, foeCharge, foeArmed, me, velocity, onGround, 0, health, cost,
-                    foe, foeVelocity, lead, hurtLeft, cooldown);
+            return new PearlMoves.Scene(myCharge, foeCharge, foeArmed, me, velocity, onGround, floor, health, cost,
+                    foe, foeVelocity, foeFloor, lead, hurtLeft, cooldown);
         }
     }
 
@@ -60,6 +65,7 @@ class PearlMovesTest {
         final List<Vec3> spots = new ArrayList<>();
         final List<Vec3> readies = new ArrayList<>();
         Vec3 under = Vec3.ZERO;
+        double floor = 0;
 
         Fake(ToDoubleFunction<Vec3> ready) {
             this.ready = ready;
@@ -79,6 +85,11 @@ class PearlMovesTest {
         @Override
         public double ground(double x, double z) {
             throw new AssertionError("only a throw away needs to know");
+        }
+
+        @Override
+        public double floor(Vec3 lands) {
+            return floor;
         }
 
         @Override
@@ -338,5 +349,92 @@ class PearlMovesTest {
         ask.under = new Vec3(1.5, 0, 0);
         assertEquals(PearlMoves.Why.CLOSE, PearlMoves.choose(f.scene(), ask, ALL).why());
         assertEquals(1, ask.readies.stream().filter(f.me::equals).count());
+    }
+
+    /** The real aim over ground that is so high at x, z; we stand on it. */
+    private static final class Aimed implements PearlMoves.Ask {
+        final DoubleBinaryOperator height;
+        final PearlAim.Thrower from;
+
+        Aimed(DoubleBinaryOperator height) {
+            this.height = height;
+            from = new PearlAim.Thrower(new Vec3(0, height.applyAsDouble(0, 0) + 1.62, 0), Vec3.ZERO, true);
+        }
+
+        @Override
+        public Throw to(Vec3 spot) {
+            return PearlAim.to(from, spot, 0, 180, AwaySpotsTest.ground(height), 40, t -> true);
+        }
+
+        @Override
+        public Throw down() {
+            throw new AssertionError("we stand");
+        }
+
+        @Override
+        public double ground(double x, double z) {
+            throw new AssertionError("only a throw away needs to know");
+        }
+
+        @Override
+        public double floor(Vec3 lands) {
+            return height.applyAsDouble(lands.x, lands.z);
+        }
+
+        @Override
+        public float ready(Vec3 feet) {
+            return 0;
+        }
+    }
+
+    /** What is thrown over that ground at somebody {@code away} along +z whose feet are {@code up} over theirs. */
+    private static PearlMoves.Move over(DoubleBinaryOperator height, double away, double up) {
+        Fight f = new Fight();
+        f.floor = height.applyAsDouble(0, 0);
+        f.me = new Vec3(0, f.floor, 0);
+        f.foeFloor = height.applyAsDouble(0, away);
+        f.foe = new Vec3(0, f.foeFloor + up, away);
+        return PearlMoves.choose(f.scene(), new Aimed(height), new PearlMoves.Weights(false, false, true));
+    }
+
+    @Test
+    void noPearlIntoTheFootOfTheirHill() {
+        for (int high = 2; high <= 10; high++) {
+            int top = high;
+            assertNull(over((x, z) -> z > 7.5 ? top : 0, 10, 0), high + " high");
+        }
+        // a step up is no hill
+        assertNotNull(over((x, z) -> z > 7.5 ? 1 : 0, 10, 0));
+    }
+
+    @Test
+    void noPearlIntoTheWallOfOurOwnCrater() {
+        DoubleBinaryOperator crater = (x, z) -> Math.hypot(x, z) < 3 ? -2 : 0;
+        for (double away = 4.75; away <= 6.25; away += 0.25) {
+            PearlMoves.Move move = over(crater, away, 0);
+            assertTrue(move == null || crater.applyAsDouble(move.toss().lands().x, move.toss().lands().z) == 0,
+                    away + " away: " + move);
+        }
+        assertNull(over(crater, 5, 0));
+    }
+
+    @Test
+    void somebodyInTheAirCountsByTheGroundUnderThem() {
+        assertNotNull(over((x, z) -> 0, 10, 1.3));
+        assertNull(over((x, z) -> z > 7.5 ? 3 : 0, 10, 0.5));
+    }
+
+    @Test
+    void aFloorAJumpBelowTheirsIsStillClose() {
+        Fight f = far();
+        Fake ask = new Fake(p -> 0);
+        ask.floor = -1.25;
+        assertEquals(PearlMoves.Why.CLOSE, PearlMoves.choose(f.scene(), ask, ALL).why());
+        ask.floor = -1.5;
+        assertNull(PearlMoves.choose(f.scene(), ask, ALL));
+        assertFalse(PearlMoves.highEnough(f.scene(), -1.5));
+        f.foeFloor = -0.5; // they are in the air, and come down lower too
+        assertEquals(PearlMoves.Why.CLOSE, PearlMoves.choose(f.scene(), ask, ALL).why());
+        assertTrue(PearlMoves.highEnough(f.scene(), -1.5));
     }
 }

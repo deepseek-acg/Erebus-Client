@@ -21,6 +21,12 @@ public final class PearlAim {
      * out where a tick began. A sprinting thrower adds 0.28 to the pearl's 1.5, so no closer fit can be asked for.
      */
     public static final double MISS = 0.9;
+    /**
+     * How far from the planned landing the view we really have may come out: a whole tick of flight, up to 1.78 blocks
+     * for a sprinting thrower. The least change of the view can move a landing by that, as you come out where a tick
+     * began, so less would turn down throws as good as the plan.
+     */
+    private static final double NEAR = 2 * MISS;
     /** How far over the spot's height a throw may come out. */
     private static final double ABOVE = 0.3;
     private static final int DOWN_TICKS = 4;
@@ -67,7 +73,8 @@ public final class PearlAim {
      *
      * @param view where the thrower looks now
      * @param away the yaw that leads away from the opponent
-     * @param safe whether a throw's landing will do; a throw it refuses is as good as none
+     * @param safe whether a throw's landing will do; a throw it refuses is as good as none, and so is one that the
+     *             game's spread may take to such a landing
      */
     public static @Nullable Throw to(Thrower from, Vec3 spot, float view, float away, PearlPhysics.World world,
                                      int maxTicks, Predicate<Throw> safe) {
@@ -93,13 +100,58 @@ public final class PearlAim {
                 new Search(from, under, Double.POSITIVE_INFINITY, away, world, DOWN_TICKS));
     }
 
+    /**
+     * What a click with this very view throws instead of the planned throw, or null when that won't do: it has to land
+     * near the plan, and safely by the same rules. A view a few degrees beside the plan is many blocks off on a long
+     * way. This is hardly any work next to a search.
+     */
+    public static @Nullable Throw real(Thrower from, float yaw, float pitch, Throw planned, PearlPhysics.World world,
+                                       int maxTicks, Predicate<Throw> safe) {
+        PearlPhysics.Flight f = fly(from, launch(from, yaw, pitch), world, maxTicks);
+        if (!f.landed()) return null;
+        Throw real = thrown(yaw, pitch, f);
+        boolean near = real.lands().distanceTo(planned.lands()) <= NEAR;
+        return near && safe(from, real, world, maxTicks, safe) ? real : null;
+    }
+
+    /** Whether a throw lands safely, also with every deviation. One that then never lands is no danger. */
+    private static boolean safe(Thrower from, Throw t, PearlPhysics.World world, int maxTicks, Predicate<Throw> safe) {
+        if (!safe.test(t)) return false;
+        double[] v = launch(from, t.yaw(), t.pitch());
+        for (double[] off : SPREAD) {
+            PearlPhysics.Flight f = fly(from, spread(v, off), world, maxTicks);
+            if (f.landed() && !safe.test(thrown(t.yaw(), t.pitch(), f))) return false;
+        }
+        return true;
+    }
+
+    private static double[] launch(Thrower from, float yaw, float pitch) {
+        Vec3 known = from.known();
+        return PearlPhysics.launch(yaw, pitch, 0, 0, known.x, known.y, known.z, from.onGround());
+    }
+
+    /** A launch with one of the deviations. */
+    private static double[] spread(double[] v, double[] off) {
+        double scale = PearlPhysics.SPREAD * PearlPhysics.SPEED;
+        return new double[]{v[0] + off[0] * scale, v[1] + off[1] * scale, v[2] + off[2] * scale};
+    }
+
+    private static PearlPhysics.Flight fly(Thrower from, double[] v, PearlPhysics.World world, int ticks) {
+        Vec3 eye = from.eye();
+        return PearlPhysics.fly(eye.x, eye.y - PearlPhysics.EYE_DROP, eye.z, v, ticks, world, false);
+    }
+
+    private static Throw thrown(float yaw, float pitch, PearlPhysics.Flight landed) {
+        return new Throw(yaw, pitch, new Vec3(landed.landX(), landed.landY(), landed.landZ()), landed.ticks());
+    }
+
     /** The safe throw that holds for the most deviations, and of equals the first; the search ends at a sure one. */
     private static @Nullable Throw surest(Predicate<Throw> safe, Search... searches) {
         Throw best = null;
         int holds = -1;
         for (Search s : searches) {
             Throw t = s.run();
-            if (t == null || s.bestHolds <= holds || !safe.test(t)) continue;
+            if (t == null || s.bestHolds <= holds || !safe(s.from, t, s.world, s.longest, safe)) continue;
             best = t;
             holds = s.bestHolds;
             if (holds == SPREAD.length) break;
@@ -158,18 +210,13 @@ public final class PearlAim {
             for (int i = 0; i <= corrections; i++) {
                 float yaw = heldYaw != null ? heldYaw
                         : (float) (Mth.atan2(eye.x - aimX, aimZ - eye.z) * Mth.RAD_TO_DEG);
-                double[] v = PearlPhysics.launch(yaw, pitch, 0, 0, known.x, known.y, known.z, from.onGround());
-                PearlPhysics.Flight f = fly(v, maxTicks);
+                double[] v = launch(from, yaw, pitch);
+                PearlPhysics.Flight f = fly(from, v, world, maxTicks);
                 if (!f.landed()) return;
                 consider(yaw, pitch, v, f);
                 aimX += spot.x - f.landX();
                 aimZ += spot.z - f.landZ();
             }
-        }
-
-        private PearlPhysics.Flight fly(double[] v, int ticks) {
-            Vec3 eye = from.eye();
-            return PearlPhysics.fly(eye.x, eye.y - PearlPhysics.EYE_DROP, eye.z, v, ticks, world, false);
         }
 
         private double miss(PearlPhysics.Flight f) {
@@ -189,7 +236,7 @@ public final class PearlAim {
                 int least = best == null ? 0 : better ? bestHolds : bestHolds + 1;
                 int holds = holds(v, least);
                 if (holds < least) return;
-                best = new Throw(yaw, pitch, new Vec3(f.landX(), f.landY(), f.landZ()), f.ticks());
+                best = thrown(yaw, pitch, f);
                 bestMiss = miss;
                 bestHolds = holds;
                 if (holds == SPREAD.length) maxTicks = f.ticks();
@@ -203,11 +250,8 @@ public final class PearlAim {
         /** For how many deviations this launch still comes out right; the count ends once it is under {@code least}. */
         private int holds(double[] v, int least) {
             int holds = SPREAD.length;
-            double scale = PearlPhysics.SPREAD * PearlPhysics.SPEED;
             for (int i = 0; i < SPREAD.length && holds >= least; i++) {
-                double[] off = SPREAD[i];
-                PearlPhysics.Flight f = fly(new double[]{v[0] + off[0] * scale, v[1] + off[1] * scale,
-                        v[2] + off[2] * scale}, longest);
+                PearlPhysics.Flight f = fly(from, spread(v, SPREAD[i]), world, longest);
                 if (!f.landed() || over(f) > 0 || miss(f) > reach) holds--;
             }
             return holds;

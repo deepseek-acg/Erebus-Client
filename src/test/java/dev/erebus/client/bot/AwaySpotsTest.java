@@ -59,6 +59,11 @@ class AwaySpotsTest {
         }
 
         @Override
+        public double floor(Vec3 lands) {
+            throw new AssertionError("how low it lands doesn't matter here");
+        }
+
+        @Override
         public float ready(Vec3 feet) {
             throw new AssertionError("what waits there is no reason to stay");
         }
@@ -132,7 +137,7 @@ class AwaySpotsTest {
     }
 
     /** Nothing but ground of this height at x, z. */
-    private static PearlPhysics.World ground(DoubleBinaryOperator height) {
+    static PearlPhysics.World ground(DoubleBinaryOperator height) {
         return new PearlPhysics.World() {
             @Override
             public double hit(double fx, double fy, double fz, double tx, double ty, double tz, int tick) {

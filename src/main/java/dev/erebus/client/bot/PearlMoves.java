@@ -49,6 +49,8 @@ public final class PearlMoves {
     private static final double SHORT = 2.5;
     /** How far off our feet, counted flat, a pearl to them has to bring us: somebody running at us gets here alone. */
     private static final double GAIN = 2;
+    /** How far under their ground the floor of a pearl to them may be: a jump gets that high. */
+    private static final double LOWER = 1.25;
 
     private PearlMoves() {
     }
@@ -73,13 +75,14 @@ public final class PearlMoves {
      * @param cost        half hearts a landing takes off us now, outside hurt time
      * @param foe         their feet
      * @param foeVelocity how far they move a tick
+     * @param foeFloor    the height of the ground under them, also while they are in the air
      * @param lead        ticks of turning and ping before a pearl leaves
      * @param hurtLeft    ticks left of our hurt time
      * @param cooldown    ticks before a pearl can be thrown again
      */
     public record Scene(float myCharge, float foeCharge, boolean foeArmed, Vec3 me, Vec3 velocity, boolean onGround,
-                        double floor, float health, double cost, Vec3 foe, Vec3 foeVelocity, int lead,
-                        int hurtLeft, int cooldown) {
+                        double floor, float health, double cost, Vec3 foe, Vec3 foeVelocity,
+                        double foeFloor, int lead, int hurtLeft, int cooldown) {
     }
 
     /** What only the world can tell. */
@@ -98,6 +101,9 @@ public final class PearlMoves {
          * highest if there is more than one, and NaN for none.
          */
         double ground(double x, double z);
+
+        /** The height of the floor we stand on in the end when a throw lands there. */
+        double floor(Vec3 lands);
 
         /** The damage waiting at a place. Dear. */
         float ready(Vec3 feet);
@@ -171,7 +177,13 @@ public final class PearlMoves {
         Vec3 there = s.foe().add(s.foeVelocity().multiply(1, 0, 1).scale(landing(s, first)));
         Throw toss = ask.to(inFront(there, s.me()));
         if (toss == null || flat(toss.lands(), s.me()) < GAIN || !healthAllows(s, toss)) return null;
+        if (!highEnough(s, ask.floor(toss.lands()))) return null;
         return places.tooBad(places.ready(toss.lands())) ? null : new Move(Why.CLOSE, toss);
+    }
+
+    /** Whether a pearl to them may end on a floor that high, and not at the foot of their hill or in our own crater. */
+    static boolean highEnough(Scene s, double floor) {
+        return floor >= s.foeFloor() - LOWER;
     }
 
     /** The spot short of them on the line to us, at their height. */

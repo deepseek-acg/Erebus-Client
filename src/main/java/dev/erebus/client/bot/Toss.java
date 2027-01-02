@@ -26,6 +26,12 @@ public final class Toss {
     /** Quick, as every tick of turning is one in which both move on, and with hardly any bow. */
     private static final MouseSim.Profile TURN = new MouseSim.Profile(3000, 800, 30, 0.04f, 0, 0, 1e9f);
 
+    /** Knows where a view throws to. */
+    public interface Check {
+        /** Whether the landing will do when the pearl is clicked with this view now, and not with the planned one. */
+        boolean willDo(Throw planned, float yaw, float pitch);
+    }
+
     private enum Stage {
         IDLE,
         /** Turning, with the pearl on its way into the hand. */
@@ -39,9 +45,15 @@ public final class Toss {
     private final Minecraft mc = Minecraft.getInstance();
     private final TossTurn turn = new TossTurn(() -> mc.player == null ? 0 : mc.player.tickCount);
     private final HandLoan hands = new HandLoan(this);
+    private final Check check;
     private Stage stage = Stage.IDLE;
     /** The number of the turn asked for last ({@link MouseSim#asked}). */
     private int asked;
+
+    /** @param check asked before a click, as the view is hardly ever exactly the planned one */
+    public Toss(Check check) {
+        this.check = check;
+    }
 
     /**
      * Begins a throw: from the next tick on {@link #tick} has to be called every tick while {@link #busy}.
@@ -86,7 +98,8 @@ public final class Toss {
             return false;
         }
         TossTurn.Act act = turn.next(ready(p), Mth.wrapDegrees(latest.yaw() - p.getYRot()),
-                latest.pitch() - p.getXRot(), !InputLock.lost(this), mc.gui.screen() != null);
+                latest.pitch() - p.getXRot(), () -> check.willDo(latest, p.getYRot(), p.getXRot()),
+                !InputLock.lost(this), mc.gui.screen() != null);
         if (act == TossTurn.Act.THROW) {
             if (InputSim.use()) {
                 stage = Stage.THROWN;

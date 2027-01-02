@@ -1,5 +1,6 @@
 package dev.erebus.client.bot;
 
+import java.util.function.BooleanSupplier;
 import java.util.function.IntSupplier;
 
 /**
@@ -12,7 +13,7 @@ final class TossTurn {
     static final int PATIENCE = 9;
     /** Ticks without a new throw after giving up, the one it gave up on not included. */
     static final int REST = 5;
-    /** How near the view has to be to the throw's, in degrees. */
+    /** How near the view has to be to the throw's, in degrees. On a long way that alone is not near enough. */
     private static final double YAW_OFF = 5, PITCH_OFF = 4;
 
     enum Act {WAIT, THROW, GIVE_UP}
@@ -47,11 +48,13 @@ final class TossTurn {
      * @param pearlInHand a pearl is in hand and a click would throw it
      * @param yawOff      degrees from the view to the throw
      * @param pitchOff    likewise: the throw's pitch minus the view's
+     * @param landsRight  whether the landing will do with the view as it is; only asked when a click could go out
      * @param mine        the hands are still ours
      */
-    Act next(boolean pearlInHand, double yawOff, double pitchOff, boolean mine, boolean screenOpen) {
+    Act next(boolean pearlInHand, double yawOff, double pitchOff, BooleanSupplier landsRight, boolean mine,
+             boolean screenOpen) {
         if (!mine || screenOpen) return giveUp();
-        if (pearlInHand && onIt(yawOff, pitchOff)) return Act.THROW;
+        if (pearlInHand && onIt(yawOff, pitchOff) && landsRight.getAsBoolean()) return Act.THROW;
         return ++waited < PATIENCE ? Act.WAIT : giveUp();
     }
 

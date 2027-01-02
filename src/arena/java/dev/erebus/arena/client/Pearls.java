@@ -31,7 +31,7 @@ final class Pearls {
     private final PearlMoves.Weights weights;
     private final Predicate<PearlMoves.Scene> leave;
     private final PearlSight sight = new PearlSight();
-    private final Toss toss = new Toss();
+    private final Toss toss = new Toss(this::willDo);
     private final PearlCount count = new PearlCount();
     private final AwaySpots away;
     private FighterRunner runner;
@@ -143,6 +143,10 @@ final class Pearls {
         } else if (why != null && !toss.busy()) {
             end(move == null ? "no longer good" : "never got there");
         }
+    }
+
+    private boolean willDo(Throw planned, float yaw, float pitch) {
+        return sight.willDo(why, planned, yaw, pitch);
     }
 
     private void end(String how) {

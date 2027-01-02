@@ -12,8 +12,8 @@ import java.util.List;
  *
  * <p>What a pearl is for and where it should land only the thrower's client knows, so that announces it as it clicks.
  * An announcement without a pearl was a click that threw nothing. A pearl without one is Auto Pearl's: it has no plan
- * to be compared with and gets no line. Should a {@code pearl} fighter ever throw one unannounced, its line has no
- * reason in it.
+ * to be compared with and gets no line. Should a {@code pearl} fighter or {@code reset} ever throw one unannounced, its
+ * line has no reason in it.
  */
 public final class PearlWatch {
     /** Ticks after a landing that are put down to it. */
@@ -116,7 +116,7 @@ public final class PearlWatch {
 
     /** A line for each pearl of {@code who} in this match so far that has a plan or should have one, in order. */
     public List<PearlSummary.Line> lines(int match, int who, String side, String fighter) {
-        boolean announces = fighter.startsWith("pearl");
+        boolean announces = fighter.startsWith("pearl") || fighter.equals("reset");
         return pearls.stream().filter(p -> p.who == who && (announces || p.plan != null))
                 .map(p -> new PearlSummary.Line(match, side, fighter, p.landed != null, p.row())).toList();
     }

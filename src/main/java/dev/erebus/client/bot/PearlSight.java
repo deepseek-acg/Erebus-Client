@@ -50,7 +50,7 @@ public final class PearlSight implements PearlMoves.Ask {
     private static final int HURT_TICKS = 10;
     /** Long enough for the furthest spot {@link PearlMoves} asks for. */
     private static final int MAX_FLIGHT = 40;
-    /** How far under us the floor is looked for: deeper, and no throw down gets there in time. */
+    /** How far under a player the floor is looked for: deeper, and no throw down gets there in time. */
     private static final double DEEP = 8;
     /** How far over and under our feet the ground of a spot is looked for, and in what steps. */
     private static final double GROUND = 6, GROUND_STEP = 0.5;
@@ -98,9 +98,11 @@ public final class PearlSight implements PearlMoves.Ask {
         ping = us.ping() / TICK_MS;
         // with a throw under way the pearl is in hand, and its charge says nothing about the sword
         scene = new PearlMoves.Scene(gone > 0 ? 0 : us.charge(), them.charge(),
-                Targets.weapon(foe.getMainHandItem()), us.feet(), us.velocity(), us.onGround(), floor(p),
-                us.health() + us.absorption(), FallHit.reduced(p, PearlPhysics.LANDING_DAMAGE), them.feet(),
-                them.velocity(), Math.max(0, TURN - gone) + (int) Math.round(ping), hurtLeft, cooldown(p));
+                Targets.weapon(foe.getMainHandItem()), us.feet(), us.velocity(), us.onGround(),
+                floor(p, p.getBoundingBox()), us.health() + us.absorption(),
+                FallHit.reduced(p, PearlPhysics.LANDING_DAMAGE), them.feet(), them.velocity(),
+                floor(foe, foe.getBoundingBox().move(them.feet().subtract(foe.position()))),
+                Math.max(0, TURN - gone) + (int) Math.round(ping), hurtLeft, cooldown(p));
         air.begin(them);
         return scene;
     }
@@ -122,9 +124,8 @@ public final class PearlSight implements PearlMoves.Ask {
         return Math.clamp(hurtAt + HURT_TICKS - p.tickCount, 0, HURT_TICKS);
     }
 
-    /** The height of the ground under us. */
-    private static double floor(LocalPlayer p) {
-        AABB body = p.getBoundingBox();
+    /** The height of the ground under a player whose body is there. */
+    private static double floor(Player p, AABB body) {
         return body.minY + Shapes.collide(Direction.Axis.Y, body,
                 p.level().getBlockCollisions(null, body.expandTowards(0, -DEEP, 0)), -DEEP);
     }
@@ -171,6 +172,23 @@ public final class PearlSight implements PearlMoves.Ask {
             return drop <= deep + 1e-4 ? Double.NaN : body.minY + drop;
         }
         return Double.NaN;
+    }
+
+    /**
+     * As {@link Toss.Check} has it. Only on a tick in which that throw was worked out again: whoever may be in the way
+     * counts as they did for that.
+     *
+     * @param why what the throw is for
+     */
+    public boolean willDo(PearlMoves.Why why, Throw planned, float yaw, float pitch) {
+        Throw real = PearlAim.real(thrower, yaw, pitch, planned, air, MAX_FLIGHT, this::safe);
+        return real != null
+                && (why != PearlMoves.Why.CLOSE || PearlMoves.highEnough(scene, floor(real.lands())));
+    }
+
+    @Override
+    public double floor(Vec3 lands) {
+        return LandingSpot.of(me, lands).floor();
     }
 
     private boolean safe(Throw t) {
