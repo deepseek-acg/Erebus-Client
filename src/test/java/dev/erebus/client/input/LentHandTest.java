@@ -40,11 +40,18 @@ class LentHandTest {
 
     @Test
     void whoTakesTheHandsGivesBackThePlayersSlotAndNotTheBorrowedOne() {
-        assertEquals(SWORD, LentHand.giveBack(true, CRYSTAL, SWORD));
+        assertEquals(SWORD, LentHand.giveBack(true, false, CRYSTAL, SWORD));
     }
 
     @Test
     void freeHandsGiveBackWhatWasInThem() {
-        assertEquals(CRYSTAL, LentHand.giveBack(false, CRYSTAL, SWORD));
+        assertEquals(CRYSTAL, LentHand.giveBack(false, false, CRYSTAL, SWORD));
+    }
+
+    @Test
+    void aSwapBackStillOnItsWayIsNotTheSlotToReturnTo() {
+        // a key pressed right after a module's throw: its item is in hand until the swap back's key is handled
+        assertEquals(0, LentHand.giveBack(false, true, 4, 0));
+        assertEquals(4, LentHand.giveBack(false, false, 4, 0));
     }
 }

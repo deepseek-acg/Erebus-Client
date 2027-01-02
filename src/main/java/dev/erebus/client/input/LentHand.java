@@ -23,9 +23,10 @@ public final class LentHand {
 
     /**
      * The slot to swap back to for a module about to pick its own: the player's when the hands were taken from another
-     * module, which had its item in them; what is in hand when they were free.
+     * module, which had its item in them, or a hotbar key is still to be handled ({@code keyQueued}), which is the swap
+     * back of one that has just let go; what is in hand when they were free.
      */
-    public static int giveBack(boolean taken, int selected, int player) {
-        return taken ? player : selected;
+    public static int giveBack(boolean taken, boolean keyQueued, int selected, int player) {
+        return taken || keyQueued ? player : selected;
     }
 }

@@ -157,6 +157,12 @@ public final class PearlCatchMath {
         public Pearl back() {
             return new Pearl(x - vx, y - vy, z - vz, vx / PEARL_DRAG, vy / PEARL_DRAG + PEARL_GRAVITY, vz / PEARL_DRAG);
         }
+
+        /** Whether an explosion at this point that pushes things up to {@code reach} blocks away pushes the pearl. */
+        public boolean reachedBy(double bx, double by, double bz, double reach) {
+            double dx = x - bx, dy = y - by, dz = z - bz;
+            return dx * dx + dy * dy + dz * dz <= reach * reach;
+        }
     }
 
     /**
@@ -293,10 +299,10 @@ public final class PearlCatchMath {
     /** The steps the pearl's lean is refined in, around the best one of the first search. */
     private static final float FINE_STEP = 0.05f;
     /**
-     * The soonest the charge can follow the pearl, in ticks: one tick for the charge to come into the hand, and the
-     * click on the next.
+     * The soonest the charge can follow the pearl, in ticks. The game handles a tick's hotbar key before its use click,
+     * so the charge can come into the hand and go out in the tick after the pearl.
      */
-    public static final int FIRST_CHARGE = 2;
+    public static final int FIRST_CHARGE = 1;
     /** About how many ticks a charge needs to come up to the pearl, to tell which way the pearl will fall behind. */
     private static final int MEET_TICKS = 12;
 
@@ -363,6 +369,51 @@ public final class PearlCatchMath {
             if (p.chance() >= wanted) return best;
         }
         return best;
+    }
+
+    /**
+     * The pearl to throw right now, whatever the movement: {@link #planThrow}'s when that is likely to catch, and
+     * otherwise one whose charge is tilted to meet it. Pushed along the ground or falling, a charge that goes straight
+     * up often has nothing to meet while one a few degrees off is all but certain, and a press that waits for the
+     * straight one to come round again is a press that does nothing. Null only when nothing at all catches, under a
+     * roof for one.
+     */
+    public static Throw throwAtOnce(Thrower[] self, float yaw, int delay, double wanted, boolean turn, World world) {
+        return orTilted(planThrow(self, yaw, delay, wanted, turn, world), self, yaw, -90f, delay, world);
+    }
+
+    /** The throw a pearl with exactly this view makes, its charge tilted when that is what it takes. */
+    public static Throw viewAtOnce(Thrower[] self, float yaw, float pitch, int delay, double wanted, World world) {
+        return orTilted(throwNow(self, yaw, pitch, delay, wanted, world), self, yaw, pitch, delay, world);
+    }
+
+    private static Throw orTilted(Throw straight, Thrower[] self, float yaw, float pitch, int delay, World world) {
+        if (straight != null && straight.chance() >= MIN_CHANCE) return straight;
+        Throw best = null;
+        // the tilt needs a tick or two of turning after the pearl, so never on the tick right behind it
+        for (int d = Math.min(delay, self.length - 1); d > FIRST_CHARGE; d--) {
+            Thrower now = self[0], then = self[d];
+            Pearl p = Pearl.launch(now.x(), now.eyeY(), now.z(), yaw, pitch, now.mx(), now.my(), now.mz(),
+                    now.onGround());
+            for (int k = 0; k < d; k++) p = p.step();
+            Plan plan = solve(p, then.x(), then.eyeY(), then.z(), then.mx(), then.my(), then.mz(), then.onGround(),
+                    yaw, spread(false), world);
+            if (plan == null || best != null && plan.chance() <= best.chance() + TIE) continue;
+            best = new Throw(yaw, pitch, d, plan.chance(), plan.offset());
+        }
+        return best != null && (straight == null || best.chance() > straight.chance() + VIEW_SLACK) ? best : straight;
+    }
+
+    /** How many ticks a pearl that is ready to go may wait for a fair catch. */
+    public static final int PATIENCE = 3;
+
+    /**
+     * The least likely catch the pearl goes out for, {@code waited} ticks after it could have. Falling at
+     * about a block a tick nothing catches, whatever is thrown, and three ticks later something does; past that the
+     * press matters more, and the charge can still be aimed at the pearl.
+     */
+    public static double pearlFloor(int waited) {
+        return waited < PATIENCE ? FAIR : 0;
     }
 
     /** The chance to ask of a delay: {@link #SURE}, or what the delay the player set has standing still. */
@@ -462,6 +513,27 @@ public final class PearlCatchMath {
      * the same size as the spread. Together they pick the tick: the spread moves a whole flight, but not its shape.
      */
     public static Pearl catchUp(Pearl seen, Pearl launched, int elapsed) {
+        return catchUp(seen, Math.max(0, behind(seen, launched, elapsed)));
+    }
+
+    /** The seen pearl flown on for the ticks it is behind. */
+    public static Pearl catchUp(Pearl seen, int behind) {
+        Pearl out = seen;
+        for (int k = 0; k < behind; k++) out = out.step();
+        return out;
+    }
+
+    /** {@link #behind}: the pearl is on no point of the path it was thrown on. */
+    public static final int PUSHED = -1;
+    /** A match worse than this, in ticks squared, is no spread: an explosion pushed the pearl. */
+    private static final double PUSHED_MATCH = 12;
+
+    /**
+     * How many ticks the seen pearl is behind the server's, {@code elapsed} ticks after the throw, or {@link #PUSHED}.
+     * Crystals and anchors push a pearl in reach like anything else, and the nearest point of the old path is then any
+     * tick at all: what it was behind before that still holds.
+     */
+    public static int behind(Pearl seen, Pearl launched, int elapsed) {
         Pearl p = launched;
         int at = 0;
         double best = match(p, seen);
@@ -473,9 +545,7 @@ public final class PearlCatchMath {
                 at = k;
             }
         }
-        Pearl out = seen;
-        for (int k = at; k < elapsed; k++) out = out.step();
-        return out;
+        return best > PUSHED_MATCH ? PUSHED : elapsed - at;
     }
 
     /**

@@ -67,6 +67,11 @@ public final class InputSim {
         return click(mc().options.keyUse);
     }
 
+    /** Forgets the presses of a key the game hasn't handled yet. */
+    public static void dropClicks(KeyMapping mapping) {
+        ((KeyMappingAccess) mapping).erebus$setClickCount(0);
+    }
+
     /** Whether a use, attack or hotbar-slot press is queued for this tick and not handled yet. */
     public static boolean clickOrSlotQueued() {
         var o = mc().options;
@@ -111,7 +116,7 @@ public final class InputSim {
      * the hands from another module: then that one's item is in them, and it is the player's own slot that counts.
      */
     public static int slotToGiveBack(boolean taken) {
-        return LentHand.giveBack(taken, selectedSlot(), playerSlot());
+        return LentHand.giveBack(taken, slotKeyQueued(), selectedSlot(), playerSlot());
     }
 
     /**
@@ -126,6 +131,10 @@ public final class InputSim {
     public static void selectSlot(int slot) {
         if (mc().player == null || mc().gui.screen() != null || mc().player.getInventory().getSelectedSlot() == slot) return;
         int inHand = selectedSlot();
+        // The last pick wins. The game takes one press of each number key a tick, from 1 to 9, so a press still waiting
+        // (the same slot picked twice, or another module's) would be handled after this one, or a tick later, and put
+        // its item back in hand.
+        for (KeyMapping k : mc().options.keyHotbarSlots) dropClicks(k);
         if (mc().player.hasInfiniteMaterials() || !click(mc().options.keyHotbarSlots[slot])) {
             mc().player.getInventory().setSelectedSlot(slot);
         }

@@ -546,7 +546,7 @@ public final class AutoPot extends Module {
         } else {
             Object holder = InputLock.holder();
             if (!urgent || holder instanceof AutoTotem || holder instanceof BlockClutch
-                    || holder instanceof AntiVoid) {
+                    || holder instanceof AntiVoid || holder instanceof AutoPearlCatch) {
                 why = "waiting for " + InputLock.holderName();
                 return;
             }

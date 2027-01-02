@@ -616,9 +616,9 @@ public final class AntiDTap extends Module {
         if (taken) {
             Object holder = InputLock.holder();
             // Auto Totem's swap, Auto Pot's heal, Block Clutch's catch and Anti Void's throw are survival too, and
-            // finish quickly: never take from them
+            // finish quickly: never take from them. So does a pearl catch, which takes you away from the crystal
             if (!lethal || !takeOver.get() || holder instanceof AutoTotem || holder instanceof AutoPot
-                    || holder instanceof BlockClutch || holder instanceof AntiVoid) {
+                    || holder instanceof BlockClutch || holder instanceof AntiVoid || holder instanceof AutoPearlCatch) {
                 why = "waiting: " + InputLock.holderName();
                 return;
             }

@@ -2682,6 +2682,11 @@ public final class CrystalAura extends Module implements Debuggable {
             return false;
         }
         if (attack) {
+            if (mc.hitResult != null && AutoPearlCatch.blastWouldPush(mc.hitResult.getLocation())) {
+                info = "pearl catch first";
+                freezeClocks(); // a few ticks, until the pearl is out of the blast's reach
+                return false;
+            }
             if (((MinecraftAccess) mc).erebus$missTime() > 0) {
                 freezeClocks(); // the break is waiting on the vanilla miss cooldown, not missing
                 return false;

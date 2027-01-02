@@ -645,7 +645,7 @@ modules are never saved as on, are kept out of module sets, and a config never t
 | Anti Fireball | Combat | Hits fireballs back at whoever threw them before they reach you. |
 | Aim Assist | Combat | Helps you aim at nearby opponents without taking over your mouse. |
 | Auto Pearl | Combat | Pearls to your opponent the fastest way there is, around walls. With a mace, it lands on them and smashes them on the way down. |
-| Pearl Catch | Combat | Throws a pearl straight up and hits it with a wind charge, so you teleport up almost instantly. Won't throw if there's no catch to make. |
+| Pearl Catch | Combat | Throws a pearl straight up and hits it with a wind charge, so you teleport up almost instantly. Won't throw under a roof. |
 | Auto Hit Crystal | Combat | Hits your opponent after you pearl to them, then follows up with a hit crystal. Works even with Crystal Aura off. |
 | Auto Web | Combat | Webs your opponent with a cobweb when it is likely to catch them: as they rush you, as you run from them low, under your mace smash. |
 | Auto Lava | Combat | Pours lava on your opponent when it is likely to land on them, like while they are stuck in a web, and scoops it back up. |
@@ -1341,13 +1341,26 @@ check is on the safe side. Not tried against real players yet.
 ### Pearl Catch
 
 Bind it to a key. One press looks straight up, throws an ender pearl, then a wind charge up into it; the pearl
-catches the charge in mid-air and you are teleported to where the pearl was. Press again to cancel.
+catches the charge in mid-air and you are teleported to where the pearl was.
+
+- **A press throws right away.** The pearl leaves as soon as the camera is up, a few ticks after the press, whatever you
+  are doing: eating, holding a shield up, mining, running, falling or being knocked around. It takes the best throw there
+  is at that moment instead of waiting for a perfect one. The only thing it waits out is a point in a fall where no
+  throw can catch, for three ticks at most, and a pearl still on cooldown. Tapping the key twice doesn't cancel it. Once
+  both are thrown, pressing again starts the next catch.
+- **Your own clicks wait.** Until the charge is out, right and left clicks don't do anything, so clicking for
+  a crystal at the same moment can't throw the pearl before the camera is up. Keys you still hold work again right after.
+- **Explosions.** Crystals push a pearl that's within 12 blocks, but not a wind charge, so the two can pass each other. Crystal
+  Aura waits the few ticks until your pearl is out of reach. If someone else's crystal pushes the pearl before the charge
+  goes out, the charge is aimed at where it's going now. If it happens after that, the catch misses.
+- **Other modules.** Auto Totem can still take your hands for a swap, and the catch goes on right after it. Anti D-Tap,
+  Anti Crystal, Auto Pot and Auto P-Crit wait until the charge is out.
 
 - **The proven line.** The pearl is thrown straight up, the same way Nyx does its pearl-up. It falls and slows, the
   wind charge has no gravity and keeps its speed, and both leave on almost one vertical line, so the rising charge runs
   into the pearl from below. No moving target has to be aimed at.
 - **Charge delay.** Three ticks after the pearl by default, which catches about 17 blocks up. When your movement would
-  make a catch on that tick unsure, the charge goes out a tick or more sooner, down to two ticks after the pearl. The game only counts the
+  make a catch on that tick unsure, the charge goes out a tick or more sooner, down to one tick after the pearl. The game only counts the
   pearl moving into the charge from outside, once a tick: a slow pearl moves less in a tick than the charge gains on
   it, so the charge can pass it between two ticks and miss on a dead-straight line, and the throws' random spread
   decides it near that edge. A later charge catches higher (about 20 blocks at 5, Nyx's timing) but meets a slower
@@ -1359,11 +1372,11 @@ catches the charge in mid-air and you are teleported to where the pearl was. Pre
   way makes up for that, unless you are running on the ground, where a turn would turn your run. In the air the charge
   also picks up your rise or fall: near the top of a jump a charge three ticks behind the pearl misses about one time
   in four and one four ticks behind always does, while one two ticks behind is all but certain, so that is when it goes
-  out. When no throw has a likely catch right now (the first tick of a sprint jump, a long fall), the pearl waits for
-  up to two seconds until one has. While you move, the camera is never turned when the straight line or a
+  out. When a charge straight up has nothing to meet (pushed along the ground, a long fall), the charge is tilted a few
+  degrees to meet the pearl. While you move, the camera is never turned when the straight line or a
   small forward lean of the charge has a fair chance, because a turned view turns your run too. Only when a stop, a
   jump or a fall has taken the pearl off the line does it point the charge at the pearl's future point with one
-  direct turn. Every plan is replayed tick for tick, and no charge is thrown when nothing catches. Where you will be
+  direct turn. Every plan is replayed tick for tick. Where you will be
   when the charge goes out is worked out from your speed and the keys you hold, the way the game will move you, so a
   sprint still picking up, letting go of the keys, a jump or a landing in the middle of the throw is planned for.
   Flying, gliding, swimming, climbing and riding keep your current movement instead. In singleplayer, 19 of 19 throws

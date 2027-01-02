@@ -504,7 +504,8 @@ public final class CrystalGuard extends Module {
                 Object holder = InputLock.holder();
                 if (takeOver.get() && deadlyCrystal(hp) && !(holder instanceof BlockClutch)
                         && !(holder instanceof AntiVoid) && !(holder instanceof AutoClutch)
-                        && !(holder instanceof AutoTotem)) { // those are saving you already
+                        && !(holder instanceof AutoTotem) && !(holder instanceof AutoPearlCatch)) { // those are saving
+                    // you already, or taking you away from it
                     InputLock.take(this);
                     taken = true;
                 } else {

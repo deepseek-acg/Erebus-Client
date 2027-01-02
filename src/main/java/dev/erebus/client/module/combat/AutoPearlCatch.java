@@ -26,6 +26,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.projectile.hurtingprojectile.windcharge.AbstractWindCharge;
 import net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownEnderpearl;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -51,6 +52,15 @@ import java.util.Set;
  * <p>The throw is the Nyx pearl-up. The pearl is thrown with the view at pitch −90 and the wind charge follows on the
  * same line. The pearl falls and slows; the wind charge has no gravity and keeps all of its speed, so it runs into the
  * pearl from below.
+ *
+ * <p>A press is thrown on at once. Waiting for a sure throw lost the fair one there was, and in a fight, where you are
+ * never still, it could wait until no catch was left. So the press takes whatever your hands are doing (an item in use
+ * is let go of, a second tap is ignored, another module's turn is waited out), the throw is the likeliest one there is
+ * on that tick, and when a charge straight up has nothing to meet, it is planned tilted
+ * ({@link PearlCatchMath#throwAtOnce}).
+ *
+ * <p>Explosions push a pearl, but not a wind charge. A pearl pushed before the charge goes out is planned for where it
+ * goes now, and Crystal Aura holds its next crystal until the pearl is out of reach ({@link #blastWouldPush}).
  *
  * <p>The catch is decided to the tick. The pearl is what hits: each tick it clips its own move against the charge's
  * box, and only a move that starts outside the box counts. A slow pearl moves less in a tick than the charge gains on it, so
@@ -111,19 +121,29 @@ public final class AutoPearlCatch extends Module {
 
     /** The whole sequence gives up after this many ticks. */
     private static final int TIMEOUT = 120;
-    /** How long the pearl throw may take to line up before it is given up. */
+    /** How long the pearl throw may take to line up before it is given up: only a cooldown takes anywhere near it. */
     private static final int AIM_WAIT = 40;
+    /** How long another module may keep the hands in the middle of a catch, as Auto Totem does for a swap. */
+    private static final int HANDS_WAIT = 20;
+    /** How many ticks before a pearl's cooldown ends the hands are taken: about what the camera needs to look up. */
+    private static final int HANDS_EARLY = 4;
+    /** How far a crystal pushes things, blocks: twice its power. */
+    private static final double BLAST_REACH = 12;
+    /** A pearl's cooldown, ticks. */
+    private static final int COOLDOWN = 20;
     /**
      * How long after the pearl the charge may still go out. Later than this the pearl is slow and high, hardly
      * anything catches it, and your hands are better given back.
      */
     private static final int CATCH_WAIT = 15;
-    /** How many ticks into the throw a likely catch is held out for before a fair one is taken. */
-    private static final int MOMENT_WAIT = 30;
     /** How many ticks past the charge delay the charge may wait for a surer tick to throw on. */
     private static final int WAIT_TICKS = 3;
     /** A turn this close to its plan, in degrees, is as good as there: the yaw hardly matters this near straight up. */
     private static final double TURN_TOLERANCE = 2;
+    /** The camera counts as up this close to the throw's view, degrees. */
+    private static final double LINED_UP = 0.35;
+    /** Less room than this over your eyes is a roof, blocks: a catch is made further up. */
+    private static final double ROOM_ABOVE = 5;
     /** The view both throws are made with: straight up. */
     private static final float UP_PITCH = -90f;
 
@@ -156,6 +176,8 @@ public final class AutoPearlCatch extends Module {
     private boolean throwOnGround;
     private int pearlId = -1;
     private boolean pearlSeen;
+    /** How many ticks the pearl this client shows runs behind the server's, or -1 while that isn't known. */
+    private int pearlBehind = -1;
     private Set<Integer> olderPearls = Set.of();
     private PearlCatchMath.Plan plan;
     private Vec3 planEye;
@@ -166,13 +188,21 @@ public final class AutoPearlCatch extends Module {
     private boolean turning;
     private float lastYaw, lastPitch;
     private int confirmTicks;
+    /** The hands have been taken for this catch ({@link #begin}). */
+    private boolean begun;
+    /** Ticks the pearl has been ready to go and kept in hand. */
+    private int held;
+    /** Ticks another module has had the hands. */
+    private int handsGone;
+    /** The use and attack keys are held up, so your own clicks don't throw the pearl before the camera is up. */
+    private boolean keysHeldUp;
     private int pearlsBefore = -1;
 
     private static AutoPearlCatch instance;
 
     public AutoPearlCatch() {
         super("Pearl Catch", "Throws a pearl straight up and hits it with a wind charge, so you teleport up almost "
-                + "instantly. Won't throw if there's no catch to make.", Category.COMBAT);
+                + "instantly. Won't throw under a roof.", Category.COMBAT);
         instance = this;
         group("Throw");
         chargeDelay = add(new NumberSetting("Charge delay", "How many ticks to wait before throwing the wind charge. "
@@ -209,6 +239,20 @@ public final class AutoPearlCatch extends Module {
     // Start and stop
     // =====================================================================================================
 
+    /**
+     * The key was pressed again. In the middle of the throws that is a second tap of the same press (it used to cancel
+     * the catch, with the pearl already in the air). Once both are out, a press asks for the next catch, as soon as
+     * the game is near letting another pearl go.
+     */
+    @Override
+    public void toggle() {
+        if (isEnabled() && stage != null) {
+            if (stage != Stage.CONFIRM || cooldownLeft() > COOLDOWN / 2) return;
+            setEnabled(false, false);
+        }
+        super.toggle();
+    }
+
     @Override
     protected void onEnable() {
         reset();
@@ -224,17 +268,10 @@ public final class AutoPearlCatch extends Module {
             setEnabled(false, false);
             return;
         }
-        // the catch overrides Auto Shield: a shield it had up comes down now, before your slot is taken note of
-        boolean taken = InputLock.heldByOther(this);
-        boolean shieldLowered = AutoShield.yieldToCatch();
-        // the hands are taken from whoever has them: back to your slot afterwards, not to the one it borrowed
-        originalSlot = InputSim.slotToGiveBack(taken);
-        if (mc.gui.screen() != null || Freecam.active() != null) {
+        // Auto Totem swapping from the inventory is done in a moment, and the catch starts then
+        boolean swapping = mc.gui.screen() != null && InputLock.holder() instanceof AutoTotem;
+        if (mc.gui.screen() != null && !swapping || Freecam.active() != null) {
             fail("close menus and freecam first");
-            return;
-        }
-        if (mc.player.isUsingItem() && !shieldLowered) { // a lowered shield is let go of this tick: the throw waits for it
-            fail("stop using your item first");
             return;
         }
         pearlSlot = hotbarSlot(Items.ENDER_PEARL);
@@ -247,18 +284,34 @@ public final class AutoPearlCatch extends Module {
             fail("no wind charges in your hotbar or offhand");
             return;
         }
-        InputLock.take(this); // the player pressed the key: the hands are ours
-        if (keepView.get()) HeldView.hold(this, profile());
         stage = Stage.PEARL;
         stageTicks = 0;
         pearlYaw = mc.player.getYRot();
         pearlPitch = UP_PITCH;
+        if (!swapping && cooldownLeft() <= HANDS_EARLY) begin();
+    }
+
+    /** Takes the hands. Not before the pearl can nearly go: with a cooldown running they are yours until then. */
+    private void begin() {
+        begun = true;
+        boolean taken = InputLock.heldByOther(this);
+        AutoShield.yieldToCatch(); // a shield it had up comes down now, before your slot is taken note of
+        // the hands are taken from whoever has them: back to your slot afterwards, not to the one it borrowed
+        originalSlot = InputSim.slotToGiveBack(taken);
+        InputLock.take(this); // the player pressed the key: the hands are ours
+        if (keepView.get()) HeldView.hold(this, profile());
+        // the camera and the slot start now rather than with the next tick
+        pearlYaw = mc.player.getYRot();
+        holdKeysUp();
+        aimAt(pearlYaw, UP_PITCH);
+        if (!pearlInHand()) pickPearl();
     }
 
     @Override
     protected void onDisable() {
         HeldView.release(this); // your player turns back onto your view
         releaseAim();
+        handKeysBack();
         if (!released) restoreSlot();
         InputLock.release(this);
         stage = null;
@@ -293,6 +346,9 @@ public final class AutoPearlCatch extends Module {
         before = null;
         turning = false;
         confirmTicks = 0;
+        begun = false;
+        held = 0;
+        handsGone = 0;
         pearlsBefore = -1;
         info = null;
     }
@@ -321,16 +377,29 @@ public final class AutoPearlCatch extends Module {
         }
         // only the two throws need the hands; the catch after them is watched without the lock
         if (stage != Stage.CONFIRM) {
-            if (InputLock.lost(this)) {
-                // another module took the hands: say which one, instead of stopping silently and looking like a miss
+            if (!begun) {
+                boolean swapping = InputLock.holder() instanceof AutoTotem && ++handsGone <= HANDS_WAIT;
+                if (swapping || cooldownLeft() > HANDS_EARLY) {
+                    info = swapping ? "waiting: Auto Totem" : "pearl on cooldown";
+                    return;
+                }
+                if (mc.gui.screen() == null) begin();
+            }
+            if (InputLock.heldByOther(this)) {
+                // it has them for a moment, such as Auto Totem's swap: the catch goes on right after it
                 String who = InputLock.holderName();
-                fail(who == null ? "another module took the hands" : who + " took the hands");
+                info = "waiting: " + who;
+                handKeysBack();
+                if (++handsGone > HANDS_WAIT) fail(who + " took the hands");
                 return;
             }
             if (mc.gui.screen() != null) {
+                if (handsGone > 0 && ++handsGone <= HANDS_WAIT) return; // that module's inventory, closing
                 fail("a menu opened");
                 return;
             }
+            InputLock.take(this);
+            holdKeysUp();
         }
         if (ticks > TIMEOUT) {
             fail("timed out");
@@ -380,22 +449,31 @@ public final class AutoPearlCatch extends Module {
         PearlCatchMath.Thrower[] self = predictSelf(chargeRoll);
         List<Entity> around = nearbyBlockers();
         PearlCatchMath.World world = (fx, fy, fz, tx, ty, tz) -> clipHit(fx, fy, fz, tx, ty, tz, around);
-        PearlCatchMath.Throw best = PearlCatchMath.planThrow(self, pearlYaw, chargeRoll,
+        PearlCatchMath.Throw best = PearlCatchMath.throwAtOnce(self, pearlYaw, chargeRoll,
                 chargeWanted, !steered(), world);
         if (best == null) aimAt(pearlYaw, UP_PITCH);
         else aimAt(best.yaw(), best.pitch());
-        // the first tick of a sprint jump or the end of a long fall can have no sure catch while the next tick, or the
-        // landing, has: that is worth waiting for, and a pearl nothing can catch isn't thrown at all
-        double floor = stageTicks <= MOMENT_WAIT ? PearlCatchMath.MIN_CHANCE : PearlCatchMath.FAIR;
-        if (best == null || best.chance() < floor) {
-            info = "no sure catch yet";
-            if (stageTicks > AIM_WAIT) fail("no catch to make from here");
+        if (best == null && blockedAbove(world)) {
+            fail("something is in the way above you");
+            return;
+        }
+        // The press is thrown on at once: a few ticks of a fall have no throw that catches, and those alone are waited
+        // out, never longer than PATIENCE. Holding out for a sure catch lost the fair one there was.
+        double floor = PearlCatchMath.pearlFloor(held);
+        boolean up = offAim(best == null ? pearlYaw : best.yaw(), best == null ? UP_PITCH : best.pitch()) <= LINED_UP;
+        if (up && floor > 0 && (best == null || best.chance() < floor)) {
+            held++;
+            info = "no catch this tick";
             return;
         }
         // the click carries the view the camera has now: throw as soon as that one is about as good as the plan
-        PearlCatchMath.Throw view = PearlCatchMath.throwNow(self, mc.player.getYRot(), mc.player.getXRot(), chargeRoll,
-                chargeWanted, world);
-        if (view == null || !PearlCatchMath.goodEnough(view.chance(), best.chance(), floor)) {
+        // on its way up the view has to do with a charge straight up: one that must be tilted back at a pearl thrown to
+        // the side is a second turn, later and less sure than the rest of this one
+        float yaw = mc.player.getYRot(), pitch = mc.player.getXRot();
+        PearlCatchMath.Throw view = up ? PearlCatchMath.viewAtOnce(self, yaw, pitch, chargeRoll, chargeWanted, world)
+                : PearlCatchMath.throwNow(self, yaw, pitch, chargeRoll, chargeWanted, world);
+        if (!up && (best == null || view == null
+                || !PearlCatchMath.goodEnough(view.chance(), best.chance(), PearlCatchMath.FAIR))) {
             info = "aiming up";
             if (stageTicks > AIM_WAIT) fail("the camera couldn't line up the throw");
             return;
@@ -406,7 +484,7 @@ public final class AutoPearlCatch extends Module {
             return;
         }
         // the exact state the use packet will carry: the view, the eyes, and the movement the server will add
-        chargeAfter = view.delay();
+        chargeAfter = view != null ? view.delay() : chargeRoll;
         throwEye = new Vec3(mc.player.getX(), mc.player.getEyeY(), mc.player.getZ());
         pearlYaw = mc.player.getYRot();
         pearlPitch = mc.player.getXRot();
@@ -417,6 +495,7 @@ public final class AutoPearlCatch extends Module {
         olderPearls = ownPearlIds();
         pearlId = -1;
         pearlSeen = false;
+        pearlBehind = -1;
         pearlsBefore = countPearls();
         if (!InputSim.use()) {
             fail("the use key has no bind");
@@ -450,10 +529,12 @@ public final class AutoPearlCatch extends Module {
             }
             pickCharge();
             if (stageTicks > AIM_WAIT) fail("couldn't get a wind charge in hand");
-            return; // the game handles the pick later this tick
+            // the game handles the pick later this tick, before a use click: a charge due right behind the pearl goes
+            // out with it, any other on a later tick
+            if (chargeAfter > elapsed || chargeSlot < 0) return;
         }
-        ItemStack charge = mc.player.getMainHandItem().is(Items.WIND_CHARGE)
-                ? mc.player.getMainHandItem() : mc.player.getOffhandItem();
+        ItemStack charge = mc.player.getMainHandItem().is(Items.WIND_CHARGE) ? mc.player.getMainHandItem()
+                : chargeSlot >= 0 ? mc.player.getInventory().getItem(chargeSlot) : mc.player.getOffhandItem();
         if (mc.player.getCooldowns().isOnCooldown(charge)) {
             info = "wind charge on cooldown";
             if (stageTicks > AIM_WAIT) fail("wind charge on cooldown");
@@ -527,7 +608,12 @@ public final class AutoPearlCatch extends Module {
         if (elapsed < delay && !fading) return;
         int late = elapsed - delay;
         double least = holding ? Math.min(PearlCatchMath.FAIR, PearlCatchMath.floor(late)) : PearlCatchMath.floor(late);
-        if (now == null || !PearlCatchMath.goodEnough(now.chance(), p.chance(), least)) {
+        if (aim == null && now != null) {
+            // nothing catches on the next tick (falling, the catches are single ticks with gaps between them): this is
+            // the throw there is, and waiting for a better one was how a fall lost it
+            least = Math.min(least, PearlCatchMath.LAST_CHANCE);
+            if (now.chance() < least) return;
+        } else if (now == null || !PearlCatchMath.goodEnough(now.chance(), p.chance(), least)) {
             // The camera is still turning onto the plan. When it gets there by the next tick, wait for it; when it
             // doesn't, a throw in hand goes now only if it is above the floor. A view kept where it is (the turn could
             // not finish in time) is thrown at a fair chance: the pearl is already in the air, a fair catch is worth
@@ -539,7 +625,7 @@ public final class AutoPearlCatch extends Module {
         // the catch is decided to the tick: when this tick's charge would likely slip past the pearl and the next
         // tick's wouldn't, wait one (only just past the delay: later charges are the less reliable ones). The next
         // tick's throw is the plan the camera is turning to now.
-        if (elapsed < delay + WAIT_TICKS && PearlCatchMath.worthWaiting(now, target)) {
+        if (elapsed < delay + WAIT_TICKS && PearlCatchMath.worthWaiting(now, aim == null ? null : target)) {
             info = "waiting a tick for a surer catch";
             return;
         }
@@ -583,6 +669,44 @@ public final class AutoPearlCatch extends Module {
     private boolean useReady() {
         return mc.gui.screen() == null && mc.mouseHandler.isMouseGrabbed()
                 && !mc.player.isUsingItem() && !mc.player.isHandsBusy();
+    }
+
+    /**
+     * Keeps your own use and attack keys out of the throws: food or a shield is let go of, and a right click meant for
+     * a crystal a moment ago doesn't throw the pearl while the camera is still on its way up (which spent the pearl
+     * and left the catch waiting out its cooldown). Mining is let go of too, as the game throws nothing while it lasts.
+     * The slot changes in the same tick and before the key is read, so a drawn bow isn't fired.
+     */
+    private void holdKeysUp() {
+        keysHeldUp = true;
+        InputSim.setKey(mc.options.keyUse, false);
+        InputSim.setKey(mc.options.keyAttack, false);
+        InputSim.dropClicks(mc.options.keyUse);
+    }
+
+    private void handKeysBack() {
+        if (!keysHeldUp || mc.options == null) return;
+        keysHeldUp = false;
+        InputSim.handBack(mc.options.keyUse);
+        InputSim.handBack(mc.options.keyAttack);
+    }
+
+    /** Ticks until the game lets another pearl go. */
+    private double cooldownLeft() {
+        ItemStack pearl = pearlSlot >= 0 ? mc.player.getInventory().getItem(pearlSlot) : mc.player.getOffhandItem();
+        return pearl.is(Items.ENDER_PEARL) ? mc.player.getCooldowns().getCooldownPercent(pearl, 0) * COOLDOWN : 0;
+    }
+
+    /** How far the camera is from a view, degrees over the sphere: straight up, the yaw hardly matters. */
+    private static double offAim(float yaw, float pitch) {
+        Vec3 want = Vec3.directionFromRotation(pitch, yaw), have = mc.player.getLookAngle();
+        return Math.toDegrees(Math.acos(Math.clamp(want.dot(have), -1.0, 1.0)));
+    }
+
+    /** Whether a block or anyone is so close over your head that no pearl gets anywhere. */
+    private static boolean blockedAbove(PearlCatchMath.World world) {
+        double x = mc.player.getX(), y = mc.player.getEyeY(), z = mc.player.getZ();
+        return world.hit(x, y, z, x, y + ROOM_ABOVE, z) >= 0;
     }
 
     private static boolean passive(ItemStack s) {
@@ -653,6 +777,7 @@ public final class AutoPearlCatch extends Module {
     private void releaseHands() {
         HeldView.release(this);
         releaseAim();
+        handKeysBack();
         restoreSlot(); // before the lock goes: another module could pick a slot in between
         InputLock.release(this);
         pickedSlot = -1;
@@ -667,7 +792,8 @@ public final class AutoPearlCatch extends Module {
     }
 
     private MouseSim.Profile profile() {
-        return new MouseSim.Profile(turnSpeed.highFloat(), turnSpeed.lowFloat(), 16f, 0.08f, 0f, 0f, 1e9f);
+        // prompt: the press waits for this turn and nothing else
+        return new MouseSim.Profile(turnSpeed.highFloat(), turnSpeed.lowFloat(), 30f, 0.08f, 0f, 0f, 1e9f).promptly();
     }
 
     private void aimAt(float yaw, float pitch) {
@@ -796,7 +922,13 @@ public final class AutoPearlCatch extends Module {
             Vec3 v = real.getDeltaMovement();
             // the pearl this client shows is a round trip behind the one the charge will meet on the server: fly it on
             PearlCatchMath.Pearl seen = new PearlCatchMath.Pearl(real.getX(), real.getY(), real.getZ(), v.x, v.y, v.z);
-            return PearlCatchMath.catchUp(seen, launched, elapsed);
+            int behind = PearlCatchMath.behind(seen, launched, elapsed);
+            if (behind == PearlCatchMath.PUSHED) {
+                // a blast pushed it off the path it is matched to: it is as far behind as it was before
+                return PearlCatchMath.catchUp(seen, pearlBehind >= 0 ? pearlBehind : Math.min(elapsed, pingTicks()));
+            }
+            pearlBehind = behind;
+            return PearlCatchMath.catchUp(seen, behind);
         }
         if (pearlSeen) return null;
         PearlCatchMath.Pearl p = launched;
@@ -860,6 +992,18 @@ public final class AutoPearlCatch extends Module {
         return m != null && m.isEnabled() && m.stage != null;
     }
 
+    /**
+     * Whether a crystal going off here would push the pearl of a catch off its line. A blast pushes a pearl within
+     * {@link #BLAST_REACH} blocks but no wind charge, so the two then pass each other: right after the charge the hands
+     * are free again, and Crystal Aura's next crystal cost the catch. The pearl is out of reach within a few ticks.
+     */
+    public static boolean blastWouldPush(Vec3 blast) {
+        AutoPearlCatch m = instance;
+        if (m == null || !m.isEnabled() || m.pearlTick < 0 || m.stage == null || m.stage == Stage.PEARL) return false;
+        PearlCatchMath.Pearl pearl = m.pearlNow();
+        return pearl != null && pearl.reachedBy(blast.x, blast.y, blast.z, BLAST_REACH);
+    }
+
     // =====================================================================================================
     // Auto Hit Crystal
     // =====================================================================================================
@@ -912,13 +1056,17 @@ public final class AutoPearlCatch extends Module {
         return best;
     }
 
-    /** Entities that can stop a throw on the way: not you, not the pearl, not spectators. */
+    /**
+     * Entities that can stop a throw on the way: not you, not a pearl, not spectators, and not a wind charge in flight,
+     * which is somewhere else by then (the last catch's own one stopped the next, as something over your head).
+     */
     private static List<Entity> nearbyBlockers() {
         AABB around = mc.player.getBoundingBox().inflate(24);
         List<Entity> list = new ArrayList<>();
         for (Entity e : mc.level.getEntities(mc.player, around,
                 candidate -> candidate != mc.player && !candidate.isSpectator()
-                        && !(candidate instanceof ThrownEnderpearl) && candidate.canBeHitByProjectile())) {
+                        && !(candidate instanceof ThrownEnderpearl) && !(candidate instanceof AbstractWindCharge)
+                        && candidate.canBeHitByProjectile())) {
             list.add(e);
         }
         return list;
