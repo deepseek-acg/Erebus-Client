@@ -4,7 +4,7 @@ set -u
 [ $# -ge 2 ] || { echo "usage: $0 A B [MATCHES]"; exit 2; }
 A=$1; B=$2; MATCHES=${3:-200}
 DELAY=${DELAY:-45}; JITTER=${JITTER:-5}; SEED=${SEED:-1}; LIMIT=${LIMIT:-120}; TOTEMS=${TOTEMS:-3}
-DIFFICULTY=${DIFFICULTY:-hard}; SLOT=${SLOT:-0}
+DIFFICULTY=${DIFFICULTY:-hard}; HEALTH=${HEALTH:-20}; SLOT=${SLOT:-0}
 HERE=$(cd "$(dirname "$0")" && pwd); ROOT=$(cd "$HERE/../.." && pwd)
 RUN=$ROOT/run/arena/$SLOT; OUT=$RUN/results-$A-$B.jsonl
 PORT=$((25600 + 10 * SLOT)); DISPLAY_BASE=$((200 + 2 * SLOT))
@@ -40,7 +40,7 @@ printf '%s\n' server-ip=127.0.0.1 server-port=$PORT online-mode=false level-type
     pause-when-empty-seconds=0 view-distance=5 simulation-distance=5 > server.properties
 "$JAVA" -Xmx1500M "${COMMON[@]}" -Dfabric.dli.env=server -Dfabric.dli.main=$KNOT.KnotServer \
     -Darena.a="$A" -Darena.b="$B" -Darena.matches="$MATCHES" -Darena.seed="$SEED" -Darena.limit="$LIMIT" \
-    -Darena.totems="$TOTEMS" -Darena.difficulty="$DIFFICULTY" -Darena.out="$OUT" \
+    -Darena.totems="$TOTEMS" -Darena.health="$HEALTH" -Darena.difficulty="$DIFFICULTY" -Darena.out="$OUT" \
     -Darena.pearls="$RUN/pearls.jsonl" \
     $MAIN nogui > "$RUN/server.log" 2>&1 < /dev/null 9>&- &
 SERVER=$!; PIDS+=($SERVER)

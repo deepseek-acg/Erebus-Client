@@ -29,13 +29,14 @@ Java 25, Python 3 and Xvfb, and about 5 GB of memory. The server is Minecraft's 
 | `pearl-shield` | `pearl` with only the second |
 | `pearl-close` | `pearl` with only the third |
 | `pearl-away` | Everything `walk` does, and a pearl away whenever the opponent is within 4 blocks, also with a charged sword: 10 blocks from them or more. It shows that the throw works, not that leaving pays |
+| `eat` | Everything `walk` does, and a golden apple whenever it has 14 half hearts or less, no regeneration, and the opponent is 6 blocks away or more. With `DEBUG` every meal has a line when it begins and one when it is over |
 
 They are listed in `Fighters.java`.
 
-Aim Assist only takes up an opponent less than 90 degrees to the side. `walk`, the three `feet` fighters and the five
-`pearl` ones therefore turn the camera back with the simulated mouse once the opponent is more than 60 degrees off the
-crosshair and no module needs the camera (`dev.erebus.client.bot.Look`). `walk` has done so since 2027-01-01. Its win
-shares from before, and those of every fighter against it, can't be compared with newer ones.
+Aim Assist only takes up an opponent less than 90 degrees to the side. `walk`, the three `feet` fighters, the five
+`pearl` ones and `eat` therefore turn the camera back with the simulated mouse once the opponent is more than 60 degrees
+off the crosshair and no module needs the camera (`dev.erebus.client.bot.Look`). `walk` has done so since 2027-01-01.
+Its win shares from before, and those of every fighter against it, can't be compared with newer ones.
 
 ## What a match is
 
@@ -186,6 +187,7 @@ Set them in front of the command, for example `DELAY=20 TOTEMS=1 tools/arena/run
 | `SEED` | 1 | The order of clients and sides |
 | `LIMIT` | 120 | Seconds until a draw |
 | `TOTEMS` | 3 | Totems each |
+| `HEALTH` | 20 | What both start with, in half hearts. Less makes `eat` begin with a meal |
 | `DIFFICULTY` | hard | The server's difficulty. Explosions hurt more on hard |
 | `SLOT` | 0 | Another number runs a second arena at the same time |
 | `NOBUILD` | | Set to 1 to skip compiling first |

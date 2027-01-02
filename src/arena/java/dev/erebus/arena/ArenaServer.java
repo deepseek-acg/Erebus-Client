@@ -42,7 +42,8 @@ import java.util.function.BooleanSupplier;
  *
  * <p>Set up by system properties: {@code arena.a} and {@code arena.b} (fighters), {@code arena.matches},
  * {@code arena.seed}, {@code arena.limit} (seconds), {@code arena.difficulty}, {@code arena.totems},
- * {@code arena.out} (the results file, added to) and {@code arena.pearls} (a line for every pearl, added to).
+ * {@code arena.health} (what both start with), {@code arena.out} (the results file, added to) and {@code arena.pearls}
+ * (a line for every pearl, added to).
  */
 public final class ArenaServer implements DedicatedServerModInitializer {
     static final Logger LOG = LoggerFactory.getLogger("arena");
@@ -59,6 +60,7 @@ public final class ArenaServer implements DedicatedServerModInitializer {
     private final int matches = Integer.getInteger("arena.matches", 200);
     private final long seed = Long.getLong("arena.seed", 1);
     private final int totems = Integer.getInteger("arena.totems", 3);
+    private final float health = Float.parseFloat(System.getProperty("arena.health", "20"));
     private final Path out = Path.of(System.getProperty("arena.out", "results.jsonl"));
     private final Path pearlsOut = Path.of(System.getProperty("arena.pearls", "pearls.jsonl"));
     private final MatchFlow flow = new MatchFlow(Integer.getInteger("arena.limit", 120) * 20);
@@ -188,6 +190,9 @@ public final class ArenaServer implements DedicatedServerModInitializer {
         reports[0] = reports[1] = null;
         popsBefore[0] = pops(first);
         popsBefore[1] = pops(second);
+        // only now: on a full stomach they would heal a little while they wait
+        first.setHealth(health);
+        second.setHealth(health);
         fighting = true;
         boolean aOnFirst = Schedule.slot(match, seed).aOnFirst();
         ServerPlayNetworking.send(first, new Payloads.MatchStart(match, aOnFirst ? a : b, NAMES[1]));
