@@ -52,6 +52,8 @@ public final class PearlSight implements PearlMoves.Ask {
     private static final int MAX_FLIGHT = 40;
     /** How far under us the floor is looked for: deeper, and no throw down gets there in time. */
     private static final double DEEP = 8;
+    /** How far over and under our feet the ground of a spot is looked for, and in what steps. */
+    private static final double GROUND = 6, GROUND_STEP = 0.5;
     /** How far off something may be and still get in a pearl's way. */
     private static final double AROUND = 48;
 
@@ -152,6 +154,23 @@ public final class PearlSight implements PearlMoves.Ask {
         // it passes somebody close, and there most of the pearls that ran into them did because they turned or stopped
         air.path.otherwise(true);
         return PearlAim.down(thrower, me.getYRot(), away(), scene.floor(), air, this::safe);
+    }
+
+    @Override
+    public double ground(double x, double z) {
+        Vec3 feet = me.position();
+        // from whole heights, as a low tunnel only has room for a body right on its floor
+        AABB there = me.getBoundingBox().move(x - feet.x, Math.floor(feet.y) - feet.y, z - feet.z);
+        // under a roof the first places are inside blocks
+        for (double up = GROUND; up >= -GROUND; up -= GROUND_STEP) {
+            AABB body = there.move(0, up, 0);
+            if (!me.level().noBlockCollision(me, body)) continue;
+            double deep = -GROUND - up;
+            double drop = Shapes.collide(Direction.Axis.Y, body,
+                    me.level().getBlockCollisions(null, body.expandTowards(0, deep, 0)), deep);
+            return drop <= deep + 1e-4 ? Double.NaN : body.minY + drop;
+        }
+        return Double.NaN;
     }
 
     private boolean safe(Throw t) {

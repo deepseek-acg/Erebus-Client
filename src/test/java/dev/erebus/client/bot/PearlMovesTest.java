@@ -77,6 +77,11 @@ class PearlMovesTest {
         }
 
         @Override
+        public double ground(double x, double z) {
+            throw new AssertionError("only a throw away needs to know");
+        }
+
+        @Override
         public float ready(Vec3 feet) {
             readies.add(feet);
             return (float) ready.applyAsDouble(feet);

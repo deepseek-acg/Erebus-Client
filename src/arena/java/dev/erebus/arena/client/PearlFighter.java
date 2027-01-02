@@ -33,6 +33,7 @@ final class PearlFighter implements Fighter {
     private final PearlSight sight = new PearlSight();
     private final Toss toss = new Toss();
     private final PearlCount count = new PearlCount();
+    private final AwaySpots away;
     private FighterRunner runner;
     /** What the throw being aimed is for; null while there is none, and once it is clicked. */
     private PearlMoves.@Nullable Why why;
@@ -54,6 +55,8 @@ final class PearlFighter implements Fighter {
         this.name = name;
         this.weights = weights;
         this.leave = leave;
+        Minecraft mc = Minecraft.getInstance();
+        away = new AwaySpots(() -> mc.player == null ? 0 : mc.player.tickCount);
     }
 
     @Override
@@ -84,15 +87,15 @@ final class PearlFighter implements Fighter {
         // a flight away outlasts the cooldown, and a second pearl would take us from where the first one puts us
         if (scene == null || why == null && (flying > 0 || !toss.canStart())) return null;
         if (why == PearlMoves.Why.AWAY || why == null && leave.test(scene)) {
-            PearlMoves.Move away = away(scene);
-            if (away != null || why != null) return away;
+            PearlMoves.Move move = away(scene);
+            if (move != null || why != null) return move;
         }
         return PearlMoves.choose(scene, sight, why == null ? weights : only(why));
     }
 
     private PearlMoves.@Nullable Move away(PearlMoves.Scene s) {
         if (!AwaySpots.affords(s.health(), s.cost())) return null;
-        Throw t = why == null ? AwaySpots.best(s.me(), s.foe(), sight) : AwaySpots.again(spot, s.foe(), sight);
+        Throw t = why == null ? away.find(s.me(), s.foe(), sight) : AwaySpots.again(spot, s.foe(), sight);
         return t == null ? null : new PearlMoves.Move(PearlMoves.Why.AWAY, t);
     }
 

@@ -1,5 +1,6 @@
 package dev.erebus.client.bot;
 
+import dev.erebus.client.module.combat.pearl.PearlAim;
 import dev.erebus.client.module.combat.pearl.PearlAim.Throw;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
@@ -83,11 +84,20 @@ public final class PearlMoves {
 
     /** What only the world can tell. */
     public interface Ask {
-        /** The throw that comes out at a spot; null when there is none or the landing is unsafe. */
+        /**
+         * The throw that comes out at a spot: at most {@link PearlAim#MISS} beside it, counted flat, and hardly above
+         * it. Null when there is none or the landing is unsafe.
+         */
         @Nullable Throw to(Vec3 spot);
 
         /** The quickest way down out of the air; null likewise. */
         @Nullable Throw down();
+
+        /**
+         * The height of the ground somebody could stand on there, from a few blocks above our feet to a few below; the
+         * highest if there is more than one, and NaN for none.
+         */
+        double ground(double x, double z);
 
         /** The damage waiting at a place. Dear. */
         float ready(Vec3 feet);

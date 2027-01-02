@@ -8,12 +8,13 @@ import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.function.IntSupplier;
 
 /**
  * The throw that gets away from the opponent: far from them, and not too long in the air. Whether leaving is right is
  * for the fighter to say. No game state, as in {@link PearlMoves}.
  *
- * <p>How to use it: if {@link #affords} allows it, {@link #best} finds the throw. That takes a while, so only ask when
+ * <p>How to use it: if {@link #affords} allows it, {@link #find} finds the throw. That takes a while, so only ask when
  * a throw can start. The place it lands at is the spot, and while the throw is being aimed {@link #again} works it out
  * anew for that same spot. The best of all would be another one every few ticks, and the camera would chase it.
  *
@@ -31,8 +32,29 @@ public final class AwaySpots {
     private static final double FASTEST = 2;
     /** A landing never leaves this little health or less. Less than for other pearls, as staying may be worse. */
     private static final double KEPT = 2;
+    /** Ticks from a search that found nothing to the next one. */
+    private static final int WAIT = 10;
 
-    private AwaySpots() {
+    private final IntSupplier clock;
+    private boolean nothing;
+    private int nothingAt;
+
+    /** @param clock counts ticks; the wait is over early when it starts again from a lower number */
+    public AwaySpots(IntSupplier clock) {
+        this.clock = clock;
+    }
+
+    /**
+     * {@link #best}, but after it found nothing it isn't asked again for {@link #WAIT} ticks: it has then looked at
+     * every spot, which takes longest of all, and a tick later hardly anything is different.
+     */
+    public @Nullable Throw find(Vec3 me, Vec3 foe, PearlMoves.Ask ask) {
+        int since = clock.getAsInt() - nothingAt;
+        if (nothing && since >= 0 && since < WAIT) return null;
+        Throw best = best(me, foe, ask);
+        nothing = best == null;
+        nothingAt = clock.getAsInt();
+        return best;
     }
 
     /**
@@ -48,12 +70,13 @@ public final class AwaySpots {
 
     /**
      * The best throw away from them, or null when none gets far enough. Every question is a search of its own, so the
-     * spots that promise most go first, and it ends when none of the others can win any more.
+     * spots that promise most go first, and it ends when none of the others can win any more. Somebody faster than on
+     * foot may get a slightly worse spot by that, as their pearls fly faster than {@link #FASTEST}.
      */
     public static @Nullable Throw best(Vec3 me, Vec3 foe, PearlMoves.Ask ask) {
         Throw best = null;
         double most = Double.NEGATIVE_INFINITY;
-        for (Spot spot : spots(me, foe)) {
+        for (Spot spot : spots(me, foe, ask)) {
             if (spot.promise() <= most) break;
             Throw toss = again(spot.at(), foe, ask);
             if (toss == null) continue;
@@ -70,15 +93,18 @@ public final class AwaySpots {
     private record Spot(Vec3 at, double promise) {
     }
 
-    /** All spots, the ones that promise most first. */
-    private static List<Spot> spots(Vec3 me, Vec3 foe) {
+    /** All spots with ground to stand on, the ones that promise most first. */
+    private static List<Spot> spots(Vec3 me, Vec3 foe, PearlMoves.Ask ask) {
         // straight away is one of the directions; when they stand right inside us, any will do
         double away = Math.atan2(me.z - foe.z, me.x - foe.x);
         List<Spot> spots = new ArrayList<>();
         for (double distance : DISTANCES) {
             for (int i = 0; i < DIRECTIONS; i++) {
                 double angle = away + i * 2 * Math.PI / DIRECTIONS;
-                Vec3 at = me.add(distance * Math.cos(angle), 0, distance * Math.sin(angle));
+                double x = me.x + distance * Math.cos(angle), z = me.z + distance * Math.sin(angle);
+                double y = ask.ground(x, z);
+                if (Double.isNaN(y)) continue;
+                Vec3 at = new Vec3(x, y, z);
                 spots.add(new Spot(at, distance(at, foe) + PearlAim.MISS - TICK * distance / FASTEST));
             }
         }
