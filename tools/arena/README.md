@@ -28,10 +28,11 @@ Java 25, Python 3 and Xvfb, and about 5 GB of memory. The server is Minecraft's 
 | `pearl-down` | `pearl` with only the first reason |
 | `pearl-shield` | `pearl` with only the second |
 | `pearl-close` | `pearl` with only the third |
+| `pearl-away` | Everything `walk` does, and a pearl away whenever the opponent is within 4 blocks, also with a charged sword: 10 blocks from them or more. It shows that the throw works, not that leaving pays |
 
 They are listed in `Fighters.java`.
 
-Aim Assist only takes up an opponent less than 90 degrees to the side. `walk`, the three `feet` fighters and the four
+Aim Assist only takes up an opponent less than 90 degrees to the side. `walk`, the three `feet` fighters and the five
 `pearl` ones therefore turn the camera back with the simulated mouse once the opponent is more than 60 degrees off the
 crosshair and no module needs the camera (`dev.erebus.client.bot.Look`). `walk` has done so since 2027-01-01. Its win
 shares from before, and those of every fighter against it, can't be compared with newer ones.
@@ -152,7 +153,8 @@ shield: 8.2 a match, cost 2.9, then dealt 4.1 and took 2.2
 The server sees every pearl leave and land. The client only tells it what the pearl was for and where it should land.
 Each is a line in `run/arena/SLOT/pearls.jsonl`, which starts empty with every run; `ticks` is how long it flew and
 `missed` how many blocks it came out beside the plan. `hit` is what stopped it: `block`,
-`opponent`, `crystal`. Pearls of Auto Pearl, which `anchor` uses, are not in it.
+`opponent`, `crystal`. Pearls of Auto Pearl, which `anchor` uses, are not in it. The reason of a pearl of `pearl-away`
+is `away`.
 
 Each `pearl` fighter also writes a line to its client's log at the end of a match, as the `feet` ones do:
 
@@ -169,6 +171,8 @@ arena: pearls match=3 fighter=pearl ticks=412 asked=21.4% begun=9 thrown=8 avgms
 | `avgms` | What choosing took by the clock, in milliseconds, over all ticks |
 | `askedms` | The same over the ticks in `asked` |
 | `worstms` | The slowest tick |
+
+The tick a throw away begins in takes longest, around 10 ms: it is the best of up to 36 throws.
 
 With `DEBUG=true` every throw that begins, is dropped or is clicked has a line too.
 

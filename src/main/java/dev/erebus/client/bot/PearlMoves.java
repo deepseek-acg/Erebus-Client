@@ -54,7 +54,9 @@ public final class PearlMoves {
 
     /** What a throw is for. */
     public enum Why {
-        DOWN, SHIELD, CLOSE
+        DOWN, SHIELD, CLOSE,
+        /** To get away from them ({@link AwaySpots}). {@link #choose} never gives this one. */
+        AWAY
     }
 
     /**

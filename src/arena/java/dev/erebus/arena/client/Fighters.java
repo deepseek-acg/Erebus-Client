@@ -20,6 +20,8 @@ final class Fighters {
             case "pearl-down" -> new PearlFighter(name, new PearlMoves.Weights(true, false, false));
             case "pearl-shield" -> new PearlFighter(name, new PearlMoves.Weights(false, true, false));
             case "pearl-close" -> new PearlFighter(name, new PearlMoves.Weights(false, false, true));
+            case "pearl-away" -> new PearlFighter(name, new PearlMoves.Weights(false, false, false),
+                    s -> s.me().distanceTo(s.foe()) <= 4);
             default -> throw new IllegalArgumentException("no fighter called " + name);
         };
     }
