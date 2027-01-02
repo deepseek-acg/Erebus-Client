@@ -119,8 +119,9 @@ public final class PearlPhysics {
     }
 
     /**
-     * Where along {@code from + t·d} (t in 0..1) the segment enters the box; 0 when it starts inside (vanilla counts
-     * a pearl already inside an entity's box as hitting it at once); −1 for a miss.
+     * Where along {@code from + t·d} (t in 0..1) the segment enters the box; 0 when it starts inside; −1 for a miss.
+     * Vanilla ({@code AABB.clip}) doesn't count a box the pearl starts in as hit at all: that is for the caller to
+     * tell.
      */
     public static double segmentBox(double fx, double fy, double fz, double dx, double dy, double dz,
                                     double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {

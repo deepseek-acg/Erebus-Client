@@ -1,11 +1,11 @@
 package dev.erebus.client.module.combat;
 
-import com.mojang.blaze3d.platform.InputConstants;
 import dev.erebus.client.input.Crosshair;
 import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
 import dev.erebus.client.input.Jitter;
 import dev.erebus.client.input.PlayerActs;
+import dev.erebus.client.input.PlayerKeys;
 import dev.erebus.client.module.combat.legacy.LegacyCombat;
 import dev.erebus.client.module.combat.legacy.LegacyHitMemory;
 import dev.erebus.client.module.combat.legacy.ThrowPath;
@@ -302,6 +302,6 @@ public final class LegacyRod extends LegacyModule {
 
     private boolean keyDown() {
         int k = key.get();
-        return k >= 0 && mc.player != null && mc.gui.screen() == null && InputConstants.isKeyDown(k);
+        return k >= 0 && mc.player != null && mc.gui.screen() == null && PlayerKeys.keyDown(k);
     }
 }

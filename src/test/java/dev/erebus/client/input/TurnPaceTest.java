@@ -52,4 +52,29 @@ class TurnPaceTest {
         assertEquals(MAX, TurnPace.topSpeed(90, TOL, 0, EASE, MIN, MAX));
         assertEquals(500, TurnPace.topSpeed(90, TOL, 1, EASE, 500, 500));
     }
+
+    @Test
+    void aWiderTurnIsFasterAndASmallerOneSlower() {
+        assertEquals(610, TurnPace.sized(45, 320, 610), 1e-6);
+        assertTrue(TurnPace.sized(90, 320, 610) > 900, "a quarter turn " + TurnPace.sized(90, 320, 610));
+        assertTrue(TurnPace.sized(25, 320, 610) < 450, "a small turn " + TurnPace.sized(25, 320, 610));
+    }
+
+    @Test
+    void turnsOfAnySizeTakeMoreAlikeTimes() {
+        double small = 30, wide = 120;
+        double before = TurnPace.seconds(wide, TOL, 30, 320, 610) / TurnPace.seconds(small, TOL, 30, 320, 610);
+        double now = TurnPace.seconds(wide, TOL, 30, 320, TurnPace.sized(wide, 320, 610))
+                / TurnPace.seconds(small, TOL, 30, 320, TurnPace.sized(small, 320, 610));
+        assertTrue(now < 0.75 * before, "four times as far took " + before + " times as long, now " + now);
+        assertTrue(now > 1.2, "but still longer, as with a hand: " + now);
+    }
+
+    @Test
+    void theSizedSpeedStaysWithinASaneRange() {
+        assertEquals(320, TurnPace.sized(2, 320, 610), 1e-6);                   // never below the low end
+        assertEquals(TurnPace.FASTEST, TurnPace.sized(180, 320, 900), 1e-6);    // no faster than a quick hand
+        assertEquals(1800, TurnPace.sized(180, 200, 1800), 1e-6);               // unless it was set faster than that
+        assertEquals(100, TurnPace.sized(10, 320, 100), 1e-6);                  // ends the wrong way round
+    }
 }

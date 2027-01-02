@@ -1,6 +1,7 @@
 package dev.erebus.client.gui.dropdown;
 
 import com.mojang.blaze3d.platform.cursor.CursorTypes;
+import dev.erebus.client.gui.Touch;
 import dev.erebus.client.gui.Ui;
 import dev.erebus.client.gui.widget.Widget;
 import dev.erebus.client.render.font.Icon;
@@ -15,7 +16,8 @@ import java.util.function.Supplier;
  * list, such as a module set, a friend or a page.
  */
 final class DropItem extends Widget {
-    static final int HEIGHT = 25;
+    /** The height that lets the whole main panel fit, in Touch mode too. */
+    static final int LOW = 25;
 
     private final String label;
     private final Runnable run;
@@ -28,8 +30,14 @@ final class DropItem extends Widget {
     private final Anim hover = new Anim(0f, 20f);
     private final Anim slide = new Anim(0f, 18f);
 
+    /** The height of a row of the menu, also a module's. */
+    static int rowHeight() {
+        return Touch.size(LOW, 30);
+    }
+
+
     DropItem(int y, String label, Runnable run) {
-        bounds(0, y, DragPanel.WIDTH, HEIGHT);
+        bounds(0, y, DragPanel.WIDTH, rowHeight());
         this.label = label;
         this.run = run;
     }
@@ -109,8 +117,8 @@ final class DropItem extends Widget {
             word = ui.ellipsize(word, 60);
             int w = Math.round(ui.width(word) * 0.8f) + 10;
             rightX -= w + 3;
-            ui.round(rightX, y + 5, w, 15, Math.min(2, ui.rowRadius()), DragPanel.lift(ui.theme));
-            MainPanel.small(ui, word, rightX + 5, y + 9, Colors.mulAlpha(ui.theme.dim(), 0.75f));
+            ui.round(rightX, y + (height - 15) / 2, w, 15, Math.min(2, ui.rowRadius()), DragPanel.lift(ui.theme));
+            MainPanel.small(ui, word, rightX + 5, y + (height - 15) / 2 + 4, Colors.mulAlpha(ui.theme.dim(), 0.75f));
         }
         ui.text(ui.ellipsize(label, rightX - left - 4), left, Ui.centerY(y, height), color);
     }

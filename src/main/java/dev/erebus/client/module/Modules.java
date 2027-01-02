@@ -84,6 +84,8 @@ public final class Modules {
         modules.register(new dev.erebus.client.module.misc.Greyscale()); // drawing only
         modules.register(new dev.erebus.client.module.player.AutoBurrow()); // after everything that defends or attacks: they take the hands first
         modules.register(new dev.erebus.client.module.player.AutoTool()); // after Auto Burrow, which gives the tool's slot back before this looks at it
+        // after everything that takes the hands: a layout can wait
+        modules.register(new dev.erebus.client.module.player.InventoryManager());
         modules.register(new dev.erebus.client.module.player.FastPlace()); // after everything that takes the hands, before Auto Mend, whose own throwing pace wins
         modules.register(new dev.erebus.client.module.player.XpOptimizer());
         modules.register(new dev.erebus.client.module.movement.AutoSprint());

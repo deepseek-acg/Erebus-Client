@@ -278,7 +278,7 @@ class BridgeMathTest {
         for (int x = -10; x <= 10; x++) for (int z = -10; z <= 10; z++) ground.add(x, 0, z);
         BridgeMath.Body air = new BridgeMath.Body(0.5, 20, 0.5, 0.2, 0.3, -0.1, G, HW, BridgeMath.HEIGHT, EYE, 0, false, 0, 0, 0);
         BridgeMath.Flight f = BridgeMath.fly(air, ground, List.of(), 200);
-        ClutchMath.Landing l = ClutchMath.land(0.5, 20, 0.5, 0.2, 0.3, -0.1, G, HW, 0, false, ground::floor, 200);
+        ClutchMath.Landing l = ClutchMath.land(0.5, 20, 0.5, 0.2, 0.3, -0.1, G, HW, 0, 0, 0, ground::floor, 200);
         assertNotNull(l);
         assertEquals(l.tick(), f.touch());
         assertEquals(l.fall(), f.fall(), 1e-6);

@@ -1,5 +1,6 @@
 package dev.erebus.client.module.combat;
 
+import dev.erebus.client.LegacyMode;
 import dev.erebus.client.input.PacketGate;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
@@ -7,11 +8,13 @@ import dev.erebus.client.module.combat.fakelag.FakeLagMath;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.ModeSetting;
 import dev.erebus.client.setting.NumberSetting;
+import dev.erebus.client.util.Ping;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.MaceItem;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.Locale;
@@ -29,7 +32,8 @@ import java.util.function.LongSupplier;
  * Teammates and Friends are skipped, and a player always wins over a closer mob. Repel scales the delay from 0 at 8
  * blocks up to the full Delay just outside reach, drops while you move away, and adds symmetric jitter of up to
  * Transmission Offset milliseconds around that delay. A new jitter target is picked every 300 ms. Latency is
- * constant. FakeLag never reads {@code Ping.ms()} because its own delay changes that measurement.
+ * constant. FakeLag never reads {@code Ping.ms()} because its own delay changes that measurement; for the hurt
+ * window it uses {@code Ping.wireLowMs()}, which leaves the delay out.
  *
  * <p>Dynamic is built for the first hit. While you close in, the opponent sees you where you were Delay ago, farther
  * away. That is only an edge if your attack does not wait in the same queue: the server checks a hit from your
@@ -37,7 +41,9 @@ import java.util.function.LongSupplier;
  * delay buys nothing. So with <b>Release on attack</b>, your attack first sends the whole queue at once, and the
  * attack follows it: the server sees you step into range and hit in the same moment, about Delay before the opponent
  * sees you arrive. Inside reach the delay is kept, not drained, until that attack; spear stabs release the same way.
- * Attacks on crystals, item frames, armor stands and teammates do not release it. <b>Release when hit</b>
+ * Attacks on crystals, item frames, armor stands and teammates do not release it, and neither does a hit their hurt
+ * window swallows: it does nothing whenever it arrives, and releasing for it would only show them where you are and
+ * leave the hit that counts without a delay to use. Such an attack stays in the queue. <b>Release when hit</b>
  * does the same as soon as the server plays your hurt animation and keeps the delay at zero through the next tick,
  * so the opponent sees your knockback at once instead of a target left standing in reach for another hit. Moving
  * away from the target, lag would leave the server with your older, closer position, so Dynamic and Repel add none
@@ -53,7 +59,7 @@ import java.util.function.LongSupplier;
  * gameplay packets. A packet another full hold does not cover (a keepalive reply during Blink, for example) still
  * leaves on its own due time. Login, configuration, teleport acceptance and client commands pass straight through.
  * The gate releases each packet at its exact due time (the client tick is only a fallback), so one tick of spacing
- * stays one tick. When a teleport or respawn resets the gate and drops the queue, the delay restarts from zero and
+ * stays one tick. When a teleport or respawn empties the gate, the delay restarts from zero and
  * ramps up again, so new movement is not held behind the old delay and no long gap opens.
  *
  * <p>FakeLag is hidden until the hidden terminal command <code>unlock</code> unlocks hidden modules for the current
@@ -78,7 +84,7 @@ public final class FakeLag extends Module {
     private double jitterRandom01 = 0.5;
     private long jitterPickedAtNanos;
     private boolean jitterPicked;
-    /** Last gate reset generation this module saw, to restart from zero after the gate drops the queue. */
+    /** Last gate reset generation this module saw, to restart from zero after the gate was emptied. */
     private long lastResetGeneration;
     /** Your hurt animation counter last tick, to notice a new hit on you. Client thread only. */
     private int lastHurtTime;
@@ -90,6 +96,9 @@ public final class FakeLag extends Module {
     private boolean justReleased;
     /** Releases since enabling, for the module list. Client thread only. */
     private int releases;
+
+    /** The hurt windows your hits land in. Client thread only. */
+    private final HitWindow hits = new HitWindow();
 
     private final LongSupplier nextDelay = () -> currentDelayNanos;
 
@@ -110,8 +119,8 @@ public final class FakeLag extends Module {
                 + "down, in milliseconds.", 20, 0, 200, 5).unit(" ms")
                 .visibleWhen(() -> mode.is("Repel")));
         releaseOnAttack = add(new BoolSetting("Release on attack", "Dynamic: send everything as you attack, so your "
-                + "hit lands before your opponent sees you coming. Turning this off gives them the same delay you "
-                + "have.", true)
+                + "hit lands before your opponent sees you coming. Hits that do nothing because they were just hit "
+                + "keep the delay. Turning this off gives them the same delay you have.", true)
                 .visibleWhen(() -> mode.is("Dynamic")));
         releaseWhenHit = add(new BoolSetting("Release when hit", "Dynamic: send everything when you take damage, so "
                 + "you don't stand still in your opponent's reach.", true)
@@ -123,8 +132,9 @@ public final class FakeLag extends Module {
      * was delaying and drops the delay to zero, so the attack goes out straight behind your latest position instead
      * of Delay later. Broken blocks and non-combat right clicks never reach this, and attacks on crystals, item
      * frames, armor stands, teammates and Friends keep the delay. Anyone else releases it, also someone the delay is
-     * never built for (an invisible player, an iron golem). A spear stab has no target argument, so the mixin passes
-     * the entity under the crosshair; a stab at nothing keeps the delay too.
+     * never built for (an invisible player, an iron golem), unless their hurt window swallows the hit. A spear stab
+     * has no target argument, so the mixin passes the entity under the crosshair; a stab at nothing keeps the delay
+     * too.
      */
     public static void beforeAttack(Player player, Entity target) {
         FakeLag m = instance;
@@ -133,7 +143,15 @@ public final class FakeLag extends Module {
         boolean living = target instanceof LivingEntity && target.isAlive();
         boolean offLimits = target instanceof Player p
                 && (p.isCreative() || p.isSpectator() || TriggerBot.spared(p));
-        if (FakeLagMath.attackReleases(living, target instanceof ArmorStand, offLimits)) m.releaseQueue();
+        if (!FakeLagMath.attackReleases(living, target instanceof ArmorStand, offLimits)) return;
+        // noted first, released or not: this hit may open the window the next one lands in
+        boolean swallowed = m.hits.note((LivingEntity) target, LegacyMode.charge(player), Ping.wireLowMs());
+        if (!swallowed || smashes(player)) m.releaseQueue();
+    }
+
+    /** Whether this hit is a mace smash, whose damage goes past what a hurt window swallows. */
+    private static boolean smashes(Player player) {
+        return player.getMainHandItem().getItem() instanceof MaceItem && MaceItem.canSmashAttack(player);
     }
 
     /**
@@ -191,7 +209,7 @@ public final class FakeLag extends Module {
         justReleased = false;
         long generation = PacketGate.resetGeneration();
         if (generation != lastResetGeneration) {
-            // The gate already dropped our delay source and queue; never register the old delay again.
+            // The gate already dropped our delay source; never register the old delay again.
             lastResetGeneration = generation;
             currentDelayMs = 0;
             currentDelayNanos = 0;
@@ -232,7 +250,7 @@ public final class FakeLag extends Module {
         }
         long generation = PacketGate.resetGeneration();
         if (generation != lastResetGeneration) {
-            // The gate dropped our delay source and queue on a teleport, respawn or large move. Ramp from zero so
+            // The gate dropped our delay source on a teleport, respawn or large move. Ramp from zero so
             // the first new packets go out at once and the delay rises smoothly again instead of opening a gap.
             lastResetGeneration = generation;
             currentDelayMs = 0;
@@ -312,7 +330,7 @@ public final class FakeLag extends Module {
     private void stepRetiring() {
         long generation = PacketGate.resetGeneration();
         if (generation != lastResetGeneration) {
-            // The gate already dropped the delay source and queue; nothing is left to retire.
+            // The gate already dropped the delay source; nothing is left to retire.
             lastResetGeneration = generation;
             currentDelayMs = 0;
             currentDelayNanos = 0;

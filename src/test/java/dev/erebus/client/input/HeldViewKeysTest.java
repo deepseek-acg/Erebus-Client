@@ -34,6 +34,19 @@ class HeldViewKeysTest {
         assertArrayEquals(new int[]{0, -1}, HeldViewKeys.translate(0, 1, -180f, 0f));
     }
 
+    /** What the bot's feet press for a walk they want while a view is held. */
+    @Test
+    void theYawsSwappedGiveTheKeysForAWalk() {
+        for (float view = -180; view <= 180; view += 11.9f) {
+            for (int f = -1; f <= 1; f++) {
+                for (int s = -1; s <= 1; s++) {
+                    int[] pressed = HeldViewKeys.translate(f, s, view, 30f);
+                    assertArrayEquals(new int[]{f, s}, HeldViewKeys.translate(pressed[0], pressed[1], 30f, view));
+                }
+            }
+        }
+    }
+
     @Test
     void noKeysStayNoKeys() {
         assertArrayEquals(new int[]{0, 0}, HeldViewKeys.translate(0, 0, 90f, -45f));

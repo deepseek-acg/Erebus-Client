@@ -39,10 +39,13 @@ public final class MouseSim {
      * @param correctionEase  ease for the return from an overshoot; never below {@code ease}
      * @param prompt          whether the turn has a deadline: it then follows the plain ease law from its first frame
      *                        ({@code BridgeMath.turnTicks} models it), without the hand's slower start and uneven pace
+     * @param flow            whether the turn is one movement with what came before it: it starts from the speed the
+     *                        hand already has ({@link HandGlide}) instead of from rest, and its top speed goes with
+     *                        how wide it is ({@link TurnPace#sized})
      */
     public record Profile(float maxSpeed, float minSpeed, float ease, float curve, float overshootChance,
                           float overshootDeg, float overshootMin, float curvePeak, float correctionEase,
-                          boolean prompt) {
+                          boolean prompt, boolean flow) {
         public static final Profile DEFAULT = new Profile(900, 25, 14, 0.15f, 0f, 1.5f, 10f);
 
         /** A profile with the default bow peak and no quicker correction, for the modules that set their own shape. */
@@ -62,19 +65,25 @@ public final class MouseSim {
         public Profile(float maxSpeed, float minSpeed, float ease, float curve, float overshootChance,
                        float overshootDeg, float overshootMin, float curvePeak, float correctionEase) {
             this(maxSpeed, minSpeed, ease, curve, overshootChance, overshootDeg, overshootMin, curvePeak,
-                    correctionEase, false);
+                    correctionEase, false, false);
+        }
+
+        /** The same turn as one movement with whatever the hand was doing before it. */
+        public Profile flowing() {
+            return flow ? this : new Profile(maxSpeed, minSpeed, ease, curve, overshootChance, overshootDeg,
+                    overshootMin, curvePeak, correctionEase, prompt, true);
         }
 
         /** The same turn with a deadline: it leaves at full speed and lands when the plain ease law says. */
         public Profile promptly() {
             return prompt ? this : new Profile(maxSpeed, minSpeed, ease, curve, overshootChance, overshootDeg,
-                    overshootMin, curvePeak, correctionEase, true);
+                    overshootMin, curvePeak, correctionEase, true, flow);
         }
 
         /** The same turn between two other speeds. */
         Profile withSpeeds(float max, float min) {
             return new Profile(max, min, ease, curve, overshootChance, overshootDeg, overshootMin, curvePeak,
-                    correctionEase, prompt);
+                    correctionEase, prompt, flow);
         }
 
         /** The same turn on its way back from an overshoot: uses the correction ease, never below {@code ease}. */
@@ -82,7 +91,7 @@ public final class MouseSim {
             float fast = Math.max(ease, correctionEase);
             if (fast == ease) return this;
             return new Profile(maxSpeed, minSpeed, fast, curve, overshootChance, overshootDeg, overshootMin, curvePeak,
-                    correctionEase, prompt);
+                    correctionEase, prompt, flow);
         }
     }
 
@@ -99,6 +108,8 @@ public final class MouseSim {
     private static long lastFrame;
     /** When a turn was last asked for, so one nobody asks for any more lets the camera go ({@link #abandoned}). */
     private static long lastAimAt;
+    /** How many turns have been asked for so far. */
+    private static int asked;
     /** The frame-by-frame step, with the count fractions it banks. */
     private static final TurnStep step = new TurnStep();
 
@@ -118,6 +129,23 @@ public final class MouseSim {
     private static final long PINNED_NANOS = 200_000_000L;
     /** The same for any other turn, and for one waiting behind a screen, nanoseconds. */
     private static final long UNASKED_NANOS = 500_000_000L;
+
+    /** The hand's own speed, kept between the turns of a flowing profile. */
+    private static final HandGlide glide = new HandGlide();
+    /** Where the hand may move about while its caller works from here, or null when it isn't doing that. */
+    private static HandGlide.Room room;
+    private static long roomAt;
+    /** Whether a glide (or what is left of one after the caller let go) still moves the camera. */
+    private static boolean gliding;
+    private static double glideCalm;
+    /** Fractions of a count the glide has left over, {x, y}. */
+    private static final double[] glideCarry = new double[2];
+    /** How long a room is good for after the call that gave it: three ticks. */
+    static final long ROOM_NANOS = 150_000_000L;
+    /** How near a flowing turn has to come to the point past its target before it turns back, degrees. */
+    static final double PAST_DEG = 0.9;
+    /** Head start on the hand's slower start for a flowing turn, which bends from the speed it has instead, seconds. */
+    static final double FLOW_START = 0.06;
 
     /** How long after a stop a turn may resume with the same hand, nanoseconds. */
     static final long CONTINUE_NANOS = 180_000_000L;
@@ -155,6 +183,8 @@ public final class MouseSim {
      *              long. It says nothing about the player's own mouse, which is what {@link #handShare} is for
      */
     public static void aim(float yaw, float pitch, Profile p, boolean hold, double speed) {
+        if (CameraGuard.resting()) return; // the player was just given the camera back
+        asked++;
         // the shape of the turn: the module's own, or the one recorded from the player's hand when that style is on.
         // The module's two speed ends are kept; only ease, bow, overshoot and the correction pace come from it.
         p = CameraStyle.shaped(p);
@@ -167,6 +197,9 @@ public final class MouseSim {
         returnCarries = false;
         returner = null; // a new turn is not a look back: the old one is gone
         boolean firstAim = !active;
+        if (!p.flow()) glide.still(); // another kind of turn: it starts from rest as always
+        boolean moving = gliding && p.flow();
+        gliding = false;
         // a turn stopped moments ago on nearly the same view keeps the hand it already had: the aura lets go of its
         // working view and picks it up again at the edge of the working area, and a fresh ease-in and random bow on
         // every one of those reads as a stutter instead of one steady hand
@@ -177,7 +210,7 @@ public final class MouseSim {
         profile = profileFor(profile, p, newTurn);
         if (newTurn) correcting = false;
         if (firstAim) {
-            lastFrame = now;
+            if (!moving) lastFrame = now; // one that goes on from a glide has no frame to wait for
             step.reset();
         }
         active = true;
@@ -212,7 +245,7 @@ public final class MouseSim {
             // the shape of a turn is chosen once, from rest
             turnStart = Math.max(dist, 1e-3);
             hand = HandTurn.rest(profile.curve(), profile.curvePeak(), ThreadLocalRandom.current());
-            turnElapsed = 0;
+            turnElapsed = profile.flow() ? FLOW_START : 0;
         } else {
             // a target that keeps moving while the same turn runs (a flight's heading drifting, an opponent
             // strafing) keeps the bow it started with: choosing a new random bow on every retarget turned each small
@@ -268,6 +301,7 @@ public final class MouseSim {
 
     /** Like {@link #returnTo(float, float, Profile, double)}, recording who asked, so only that caller can stop it. */
     public static void returnTo(float yaw, float pitch, Profile p, double delaySeconds, Object who) {
+        if (CameraGuard.resting()) return;
         overshooting = false;
         aim(yaw, pitch, new Profile(p.maxSpeed(), p.minSpeed(), p.ease(), p.curve(), 0f, 0f, 1e9f,
                 p.curvePeak(), p.correctionEase()), false);
@@ -470,6 +504,14 @@ public final class MouseSim {
         return (n[0] * ty + n[1] * tp) / (len * tl) < 0.5; // not mostly towards it
     }
 
+    /**
+     * The number of the latest call that asked for a turn. A caller that notes it right after its own call can tell
+     * its turn from another module's, even from one to exactly the same view.
+     */
+    public static int asked() {
+        return asked;
+    }
+
     public static boolean overshooting() {
         return active && overshooting;
     }
@@ -499,6 +541,90 @@ public final class MouseSim {
 
     /** Stops turning and gives the mouse back to the player. */
     public static void stop() {
+        glide.still();
+        gliding = false;
+        endTurn();
+    }
+
+    /**
+     * Ends the turn without stopping the hand: from here it moves about inside {@code within}, where any view still
+     * makes the caller's next click, until the caller turns again, lets go or stops asking. Nothing is turning any
+     * more as far as {@link #active} is concerned, and the player's own mouse counts as it does with no turn running.
+     */
+    public static void glide(HandGlide.Room within) {
+        if (CameraGuard.resting()) return; // the player was just given the camera back
+        boolean turning = active;
+        if (active) endTurn();
+        if (!gliding) {
+            if (!turning) lastFrame = System.nanoTime();
+            glideCarry[0] = glideCarry[1] = 0;
+            glideCalm = 0;
+        }
+        gliding = true;
+        room = within;
+        roomAt = System.nanoTime();
+    }
+
+    /** Lets go of the camera the way a hand does: the turn or glide ends, and its speed runs out by itself. */
+    public static void letGo() {
+        if (active && !profile.flow()) glide.still();
+        if (active) endTurn();
+        room = null;
+        gliding = glide.speed() > HandGlide.STILL;
+    }
+
+    /** Ends a glide at once, for a camera that is the player's from now on. A turn somebody has running stays. */
+    public static void stopGlide() {
+        if (active) return;
+        glide.still();
+        gliding = false;
+    }
+
+    /** Whether the hand is moving about between two turns. */
+    public static boolean gliding() {
+        return gliding;
+    }
+
+    /**
+     * Mouse counts to add this frame while nothing is turning, as {x, y}, or null when the hand is at rest. The
+     * player's own counts of the frame go in as the game will apply them: a moving mouse calms the glide, and ends one
+     * its caller has already let go of.
+     */
+    public static double[] glideDelta(double handX, double handY) {
+        if (!gliding || active) return null;
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer p = mc.player;
+        long now = System.nanoTime();
+        double dt = Math.min(0.1, (now - lastFrame) / 1e9);
+        lastFrame = now;
+        boolean asked = room != null && now - roomAt <= ROOM_NANOS;
+        if (p == null || mc.gui.screen() != null || !mc.mouseHandler.isMouseGrabbed() || CameraGuard.resting()
+                || !asked && (handX != 0 || handY != 0 || glide.speed() <= HandGlide.STILL)) {
+            glide.still();
+            gliding = false;
+            return null;
+        }
+        double perCount = degreesPerCount();
+        boolean invX = mc.options.invertMouseX().get(), invY = mc.options.invertMouseY().get();
+        glideCalm = SteerBlend.calm(glideCalm, Math.hypot(handX, handY) * perCount, perCount, dt);
+        double[] move = asked
+                ? glide.glide(room, p.getYRot() + handX * perCount * (invX ? -1 : 1),
+                        p.getXRot() + handY * perCount * (invY ? -1 : 1), glideCalm, dt, ThreadLocalRandom.current())
+                : glide.coast(dt);
+        int[] counts = wholeCounts(move, perCount);
+        return new double[]{invX ? -counts[0] : counts[0], invY ? -counts[1] : counts[1]};
+    }
+
+    /** A glide's movement in whole counts; the fraction is kept for the next frame. */
+    private static int[] wholeCounts(double[] degrees, double perCount) {
+        double x = degrees[0] / perCount + glideCarry[0], y = degrees[1] / perCount + glideCarry[1];
+        int nx = (int) Math.rint(x), ny = (int) Math.rint(y);
+        glideCarry[0] = x - nx;
+        glideCarry[1] = y - ny;
+        return new int[]{nx, ny};
+    }
+
+    private static void endTurn() {
         if (hand != null) {
             // keep the hand it stopped with: a resume on nearly the same view picks it up again (see aim)
             savedHand = hand;
@@ -639,7 +765,7 @@ public final class MouseSim {
         // the player's own movement this frame in degrees, in the same sign the game will apply it (as noteUserMovement)
         double userYaw = pendingDx * perCount * (invX ? -1 : 1);
         double userPitch = pendingDy * perCount * (invY ? -1 : 1);
-        if (arrived) {
+        if (arrived || overshooting && profile.flow() && Math.hypot(dYaw, dPitch) <= PAST_DEG) {
             if (overshooting) { // reached the overshoot point: now come back to the real target
                 overshooting = false;
                 targetYaw = finalYaw;
@@ -653,7 +779,8 @@ public final class MouseSim {
             if (returning) stop(); // any other turn rests here for as long as its caller asks for it
             return new double[]{0, 0};
         }
-        int[] counts = step.frame(new TurnStep.Turn(profile, hand, correcting, turnElapsed, turnStart, speed),
+        int[] counts = step.frame(new TurnStep.Turn(profile, hand, correcting, turnElapsed, turnStart, speed,
+                        profile.flow() ? glide : null),
                 dYaw, dPitch, userYaw, userPitch, perCount, p.getYRot(), dt);
         return new double[]{invX ? -counts[0] : counts[0], invY ? -counts[1] : counts[1]};
     }

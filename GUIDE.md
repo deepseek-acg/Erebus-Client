@@ -76,6 +76,10 @@ These protect you and your friends, and they start off like everything else.
   recognized: **Leather color**, **Armor trims** or **Scoreboard teams**. Then turn on **Ignore teammates** in
   the modules that have it.
 - **Anti suicide** in Crystal Aura, Anchor Aura and Safe Anchor. Without it, they can kill you with their own blast.
+- **Protect friends** in Crystal Aura, Anchor Aura and Safe Anchor. Without it, a blast aimed at someone else can still
+  hurt a friend beside them.
+- **Protect loot** in the same three. After a kill, it keeps their blasts away from the dropped items until you've picked
+  them up.
 - **Weapon only** in Trigger Bot, so it doesn't hit people with a block or food in your hand.
 - **Swap back** in any module that has it, so you get your own item back afterwards.
 - **Ignore bots** in Trigger Bot, Aim Assist and Silent Aura, so they skip a server's NPCs.
@@ -95,6 +99,7 @@ You don't need all of these. Start with one or two, get used to them, then add m
 | Fullbright | Lights up caves and nights | Works as it is |
 | Player ESP | Shows players through walls | **Box** on Box or Corners, **Name tags**, **Health**, **Distance** |
 | Auto Tool | Switches to the best tool as you mine | **Swap back**, **Save tools** |
+| Inventory Manager | Puts your inventory back in a saved order at the press of a key | Press **Save** under a layout in the menu, then give it a key |
 | Auto Mend | Repairs your gear with XP bottles while you hold right click | **Only looking down**, **Look down**, **Switch to bottles**, **Stop when repaired** |
 | Freecam | Flies your camera while you stay put | **Freeze player**, **Disable on damage**, **Hide hand** |
 | Trajectories | Shows where your arrow or pearl will land | **Impact marker**, **Entity hits**, **Through walls** |
@@ -125,7 +130,7 @@ Silent Aura already aims and clicks, so use it instead of Trigger Bot and Aim As
 | Anchor Aura | The same with respawn anchors | **Anti suicide**, **Wait for your hit**, **Look back**, **Swap back**. Set **Shield** to Always |
 | Safe Anchor | One anchor per key press, shielded | **Anti suicide**, **Use existing**, **Look back**, **Swap back**. Set **Shield** to Always |
 | Anti Crystal | Blocks enemy crystals with obsidian or your shield | **Only armed opponents**, **Take over when lethal**, **Face danger**, **Swap back**, **Look back** |
-| Anti D-Tap | Switches to a hotbar totem before a crystal hits | **Keep it stocked**, **Only when safe**, **Only when they aim at it**, **Take over** |
+| Anti D-Tap | Switches to a hotbar totem before a crystal hits | **Keep it stocked**, **Only when they aim at it**, **Take over** |
 | Auto Pearl | Pearls you to your opponent, around walls. With a mace, lands on them and smashes | **Skip if in reach**, **Avoid crystals**, **Swap on the hit**, **Swap back** |
 | Auto Hit Crystal | Hits and crystals someone after you pearl to them | **Wait for charge**, **Swap back** |
 | Pearl Catch | Teleports you straight up with a pearl and a wind charge | **Swap back** |
@@ -134,7 +139,8 @@ Silent Aura already aims and clicks, so use it instead of Trigger Bot and Aim As
 - **Safe Anchor, Auto Pearl and Pearl Catch** do one thing each time you turn them on, so give them a key.
 - **Crystal Aura's Speed** has presets from Gentle to Max. Normal is a good start.
 - **Spam while held** in Safe Anchor keeps placing anchors while you hold its key. Those have no shield and ignore Anti
-  suicide, so they can kill you.
+  suicide, so they can kill you. **Finish every anchor** sets off the ones your crosshair slips off as you fall into the
+  crater.
 - Respawn anchors don't explode in the Nether.
 
 ### Mace
@@ -148,6 +154,11 @@ Silent Aura already aims and clicks, so use it instead of Trigger Bot and Aim As
 | Wind Jump | Jumps with your wind charge to go higher | **Below only**, **Own charges only** |
 | Auto Pearl | Pearls onto your opponent and smashes them on the way down | **Swap on the hit**, **Swap back**. Give it a key |
 | Attribute Swap | Uses another hotbar item for one hit, such as a Lunge spear | Set **Only while holding** to a key |
+
+To smash and then crystal, turn on Auto Mace, Crystal Aura and CPvP Tweaks, and use a mace without Wind Burst. Auto Mace
+throws them up with the hit, keeps your chestplate on, and Crystal Aura takes over. If it doesn't all fit in your
+hotbar, save a mace layout with your elytra on and a crystal layout with your chestplate in Inventory Manager, and
+switch with a key.
 
 ### Healing and traps
 
@@ -270,8 +281,9 @@ your back and fireworks in your hotbar.
 
 - **Theme** has four presets and lets you change every color. Animations, blur, shadows, the menu backdrop and Erebus's own
   font are switches there.
-- **Menu colors**, on the Client page, can give the menu your theme's colors. **Menu style** next to it changes the menu
-  to one big window with a sidebar.
+- **Change menu**, on the Client page and in every menu, shows five menus to choose from. They all have the same
+  modules and settings.
+- **Menu colors**, on the Client page, can give the menu your theme's colors.
 - **Advanced mode**, on the Client page, shows about 340 more settings for fine-tuning. You don't need them. While it is
   off they use tested values. When you turn it on, the switches among them start off too, so go through the modules you
   use.
@@ -283,6 +295,22 @@ your back and fireworks in your hotbar.
 - **Terminal** lets you type instead of click. Type `help` to start.
 
 Your settings are saved in `config/erebus` in your Minecraft folder. Copy that folder to keep a backup.
+
+## Play on a phone
+
+For MJLauncher (MojoLauncher) and similar launchers.
+
+1. **Open the pause screen** and tap **Erebus** at the top left.
+2. Tap the gear, **Client settings**, **Phone and touch**, and turn on **Touch mode**. Now you can hold a finger on something
+   for a right-click and drag to scroll.
+3. **Make your fighting modules favorites**: open a module's settings and turn on **Favorite**.
+4. **Open the Quick panel** from the pause screen. It has a big button for each favorite.
+5. To open it faster, tap **Quick panel** under **Keybinds**, pick a key with no dot, and add a launcher button that presses
+   that key.
+6. If a module needs a key held down, turn on **Tap to hold**. One tap holds it, the next lets go.
+
+If a module does nothing while you hold attack, turn on **Input test** and hold the button. The attack line should say
+**held yes**.
 
 ## When something doesn't work
 

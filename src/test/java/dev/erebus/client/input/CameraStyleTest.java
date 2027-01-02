@@ -112,6 +112,25 @@ class CameraStyleTest {
     }
 
     @Test
+    void theBowIsTheRecordedArcAndNotItsMostCrookedFrame() {
+        // an arc a tenth of the turn wide, with one frame of hand noise that went almost sideways
+        CameraProfile p = new CameraProfile(5, 5, 0, 800, 1200, 60, 0, 0, 0, 0, 40, 0.1f, 0.5f, 0.9f, 0.3f, 0.4f,
+                300, 500, 0.1f, 0.15f, List.of());
+        CameraStyle.load(p.toJson());
+        assertEquals(Math.PI * 0.1, CameraStyle.shaped(MODULE, true).curve(), 1e-5);
+    }
+
+    @Test
+    void aFlowingTurnTakesItsEaseFromTheModuleWhenTheHandWasSlower() {
+        CameraStyle.load(style(120, 0.1, 0.4, 1.5, 0).toJson()); // a hand that takes its time to get going
+        MouseSim.Profile flowing = CameraStyle.shaped(MODULE.flowing(), true);
+        assertEquals(MODULE.ease(), flowing.ease(), 0f, "how it gets going is the glide's, not a slower finish");
+        assertEquals(0.4f, flowing.overshootChance(), 1e-6f);
+        CameraStyle.load(style(30, 0.1, 0, 0, 0).toJson());
+        assertTrue(CameraStyle.shaped(MODULE.flowing(), true).ease() > MODULE.ease(), "a quicker hand still counts");
+    }
+
+    @Test
     void theBendPeaksWhereTheRecordedBendDidWithinSafeBounds() {
         CameraStyle.load(styleWith(0.3, 40).toJson());
         assertEquals(0.3f, CameraStyle.shaped(MODULE, true).curvePeak(), 1e-6f);

@@ -4,6 +4,7 @@ import net.minecraft.client.KeyMapping;
 
 import java.util.IdentityHashMap;
 import java.util.Map;
+import java.util.function.BiConsumer;
 
 /**
  * Puts a key binding down or up for a module and gives it back the way the player had it. That is not the same thing
@@ -16,8 +17,16 @@ final class KeyHold {
     /** For each toggled key a module changed, whether the player had it on. */
     private final Map<KeyMapping, Boolean> before = new IdentityHashMap<>();
 
+    private final BiConsumer<KeyMapping, Boolean> asked;
+
+    /** @param asked told of every key somebody sets, before it happens and also when it changes nothing */
+    KeyHold(BiConsumer<KeyMapping, Boolean> asked) {
+        this.asked = asked;
+    }
+
     /** Puts {@code key} down or up; {@code toggles} = the game's toggle option is on for it. */
     void set(KeyMapping key, boolean toggles, boolean down) {
+        asked.accept(key, down);
         if (toggles) before.putIfAbsent(key, key.isDown());
         else before.remove(key);
         put(key, down);

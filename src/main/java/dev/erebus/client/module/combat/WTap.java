@@ -10,6 +10,7 @@ import dev.erebus.client.module.movement.BlockClutch;
 import dev.erebus.client.module.render.Freecam;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.NumberSetting;
+import dev.erebus.client.util.Ping;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -41,6 +42,7 @@ public final class WTap extends Module {
     private final NumberSetting tapDelay;
     private final NumberSetting tapHold;
     private final NumberSetting jitter;
+    private final BoolSetting skipWasted;
     private final BoolSetting sTap;
     private final NumberSetting sHold;
     private final NumberSetting sChance;
@@ -52,6 +54,8 @@ public final class WTap extends Module {
     /** The last tick a player hurt you, by your own tick count, for Only in trades. */
     private int lastHurtByPlayer = -1000;
     private int ownTicks;
+    /** The hurt windows your hits land in. */
+    private final HitWindow hits = new HitWindow();
     /** Whether the tap under way presses S (so S has to be let go when it ends). */
     private boolean sActive;
 
@@ -82,6 +86,8 @@ public final class WTap extends Module {
         tapHold = add(new NumberSetting("Tap hold", "How long W stays released, which resets sprint.", 50, 10, 200, 5).unit(" ms"));
         jitter = add(new NumberSetting("Jitter", "Random timing variation added to the delay and hold.", 15, 0, 100, 1)
                 .unit(" ms"));
+        skipWasted = add(new BoolSetting("Skip wasted hits", "Don't tap when your hit did nothing, because the "
+                + "opponent was still immune from the last one or their shield took it.", false));
         group("S tap");
         sTap = add(new BoolSetting("S tap", "Also press S during the tap to step back instead of just slowing down.", false));
         sHold = add(new NumberSetting("S hold", "How long S is held for an S tap.", 70, 20, 300, 5).unit(" ms")
@@ -102,14 +108,19 @@ public final class WTap extends Module {
      */
     public static void attacked(Player player, Entity target) {
         WTap m = instance;
-        if (m == null || !m.isEnabled() || player != mc.player || !(target instanceof LivingEntity)) return;
+        if (m == null || !m.isEnabled() || player != mc.player || !(target instanceof LivingEntity le)) return;
+        float charge = LegacyMode.charge(player);
+        // every hit is noted, also one that doesn't tap: it may be the one that opened the window the next lands in
+        boolean wasted = m.noteHit(le, charge);
         // another module has the hands or Block Clutch is steering the keys: no tap to put in its way
         if (InputLock.heldByOther(m) || BlockClutch.holdsMovementKeys()) return;
         // only a grounded sprint hit with W held (this runs before the hit, while the sprint is still on)
         if (!m.ready() || !m.canLift() || !mc.player.isSprinting()) return;
         // only a full hit's knockback is what a tap resets for: Auto Clicker's spam clicks would otherwise tap W
         // every few ticks and just slow you down (this runs before the hit resets the charge)
-        if (LegacyMode.charge(player) <= 0.9f) return;
+        if (charge <= HitWindow.FULL_CHARGE) return;
+        // a hit that did nothing neither knocked them back nor used up your sprint: there is nothing to reset
+        if (wasted && m.skipWasted.get()) return;
         // one tap at a time: a tap on its way is never postponed, and the next roll only happens once it has finished,
         // so the chance sets the real tap rate and not just how many clicks start one
         if (m.phase != Phase.IDLE) return;
@@ -119,8 +130,17 @@ public final class WTap extends Module {
         }
         m.phase = Phase.PENDING;
         m.hitDistance = Math.sqrt(target.getBoundingBox().distanceToSqr(player.getEyePosition()));
-        m.tapTarget = (LivingEntity) target;
+        m.tapTarget = le;
         m.dueAt = System.nanoTime() + m.roll(m.tapDelay.get(), 0);
+    }
+
+    /**
+     * Notes this hit and says whether it does nothing: a shield raised at you takes it, or it lands in a hurt window
+     * that swallows it.
+     */
+    private boolean noteHit(LivingEntity target, float charge) {
+        return Shields.blocksYou(target) // a blocked hit opens no window either
+                || hits.note(target, charge, Ping.lowMs());
     }
 
     @Override

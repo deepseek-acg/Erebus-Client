@@ -1,6 +1,7 @@
 package dev.erebus.client.gui.widget;
 
 import com.mojang.blaze3d.platform.cursor.CursorTypes;
+import dev.erebus.client.gui.Touch;
 import dev.erebus.client.gui.Ui;
 import dev.erebus.client.util.Anim;
 import dev.erebus.client.util.Colors;
@@ -58,7 +59,9 @@ public final class Switch extends Widget {
 
     @Override
     public boolean mouseClicked(Ui ui, double mx, double my, int button) {
-        if (button != 0 || !contains(mx, my)) return false;
+        int more = Touch.size(0, 7);
+        if (button != 0 || mx < x - more || mx >= right() + more || my < y - more
+                || my >= bottom() + more) return false;
         setter.accept(!getter.getAsBoolean());
         return true;
     }

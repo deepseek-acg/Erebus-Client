@@ -35,6 +35,8 @@ public final class Ui {
     private Widget popover;
     /** Vertical scroll offset accumulated while dispatching an event through scroll panels. */
     public double offsetY;
+    /** The size of the open screen in design space: what a popover has to stay inside. */
+    public int areaW, areaH;
 
     public void begin(GuiGraphicsExtractor g) {
         this.g = g;

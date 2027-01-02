@@ -41,10 +41,20 @@ public final class DamageCalc {
      */
     public Blast estimate(Vec3 center, Vec3 feet, AABB box, Protection p, HurtWindow w, int clickTick, float hpTotal,
                           @Nullable BlockPos extraSolid) {
+        return estimate(center, feet, box, p, w, clickTick, hpTotal, extraSolid, false);
+    }
+
+    /**
+     * {@link #estimate}; {@code opened}: with the cover gone that a blast there breaks
+     * ({@link ExposureCache#openedExposure}).
+     */
+    Blast estimate(Vec3 center, Vec3 feet, AABB box, Protection p, HurtWindow w, int clickTick, float hpTotal,
+                   @Nullable BlockPos extraSolid, boolean opened) {
         boolean fresh = w.freshAt(clickTick);
         double dist = feet.distanceTo(center);
         if (dist > BlastMath.CRYSTAL_POWER * 2) return new Blast(0, 0, fresh, false, false, false);
-        float f = BlastMath.raw(dist, cache.exposure(center, box, extraSolid), BlastMath.CRYSTAL_POWER);
+        double seen = opened ? cache.openedExposure(center, box, extraSolid) : cache.exposure(center, box, extraSolid);
+        float f = BlastMath.raw(dist, seen, BlastMath.CRYSTAL_POWER);
         f = BlastMath.difficulty(f, p.difficulty());
         if (p.shieldBlocks(center, feet)) f = 0;
         if (p.immune()) f = 0;

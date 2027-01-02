@@ -3,6 +3,7 @@ package dev.erebus.client.module.render;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
 import dev.erebus.client.module.WorldRender;
+import dev.erebus.client.module.combat.Blink;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.NumberSetting;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -87,7 +88,7 @@ public final class LogoutSpots extends Module {
 
         present.clear();
         for (Player p : level.players()) {
-            if (p == mc.player) continue;
+            if (p == mc.player || Blink.isCopy(p)) continue;
             UUID id = p.getUUID();
             present.add(id);
             Snap s = seen.get(id);

@@ -5,6 +5,10 @@ import net.minecraft.client.KeyMapping;
 import net.minecraft.client.ToggleKeyMapping;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -12,7 +16,8 @@ class KeyHoldTest {
     private boolean toggle;
     private final KeyMapping key = new ToggleKeyMapping("erebus.test.sneak", InputConstants.Type.KEYBOARD, 340,
             KeyMapping.Category.MOVEMENT, () -> toggle, true);
-    private final KeyHold hold = new KeyHold();
+    private final List<Boolean> told = new ArrayList<>();
+    private final KeyHold hold = new KeyHold((key, down) -> told.add(down));
 
     @Test
     void aHeldKeyGoesBackToTheFinger() {
@@ -23,6 +28,25 @@ class KeyHoldTest {
         hold.set(key, toggle, false);
         hold.handBack(key, toggle, true); // still pressed for real
         assertTrue(key.isDown());
+    }
+
+    /** The key's own setDown stays silent then, and the bot's feet would never know that a module wants the key. */
+    @Test
+    void settingAKeyToWhatItAlreadyIsIsStillTold() {
+        hold.set(key, toggle, true);
+        hold.set(key, toggle, true);
+        hold.set(key, toggle, false);
+        hold.set(key, toggle, false);
+        assertEquals(List.of(true, true, false, false), told);
+    }
+
+    @Test
+    void handingBackIsNotTold() {
+        hold.set(key, toggle, true);
+        told.clear();
+        hold.handBack(key, toggle, true);
+        hold.handBack(key, toggle, false);
+        assertEquals(List.of(), told);
     }
 
     @Test

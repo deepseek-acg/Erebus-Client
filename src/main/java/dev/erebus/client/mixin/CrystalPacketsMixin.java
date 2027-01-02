@@ -26,7 +26,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * out, so each runs once, on the game thread (on the network thread the handler hands the packet over by throwing
  * instead). Also clears queued play packets when the server starts a configuration switch, before the client
  * acknowledges it, so old play packets cannot go out under the new protocol state; that reset only touches the
- * synchronized packet gate, so it is safe on either thread. A teleport clears them just before the handler replies to it.
+ * synchronized packet gate, so it is safe on either thread. A teleport sends them off just before the handler replies.
  *
  * <p>Crystal spawns are the one thing read on the network thread, on the handler's way in: {@link TickPhase} needs to
  * know when the packet came in, which is up to a frame before the game thread gets to it.
@@ -91,22 +91,24 @@ public abstract class CrystalPacketsMixin {
     @Inject(method = "handleMovePlayer", at = @At(value = "INVOKE", ordinal = 0,
             target = "Lnet/minecraft/network/Connection;send(Lnet/minecraft/network/protocol/Packet;)V"))
     private void erebus$beforeTeleportReply(ClientboundPlayerPositionPacket packet, CallbackInfo ci) {
-        // held gameplay describes the place we were just moved from: drop it (keeping protocol replies) before the
-        // handler sends the teleport acceptance and the position that confirms it. Done on the way out instead, the
-        // reset would also drop that confirming position whenever a hold or delay had queued it.
-        dev.erebus.client.input.PacketGate.resetPreservingReplies();
+        // before the reply, whose own position packet the server already compares with the new place
+        var p = net.minecraft.client.Minecraft.getInstance().player;
+        if (p != null) dev.erebus.client.module.combat.pearl.SkippedMove.OWN.teleported(p.getX(), p.getY(), p.getZ(),
+                p.getYRot(), p.getXRot());
+        // what is held belongs before the teleport: it goes out ahead of the acceptance and the position that confirms
+        // it, as it would on a slow connection, and the server ignores the old movement until that acceptance
+        dev.erebus.client.input.PacketGate.resetSending();
     }
 
     @Inject(method = "handleRotatePlayer", at = @At("HEAD"))
     private void erebus$rotatePlayer(ClientboundPlayerRotationPacket packet, CallbackInfo ci) {
-        // The server just forced our view. Packets queued with the old rotation describe a state it replaced, so
-        // drop old gameplay (keeping protocol replies) before the handler sends the new rotation reply.
-        dev.erebus.client.input.PacketGate.resetPreservingReplies();
+        // the server just forced our view: packets with the old one go out before the handler's reply with the new one
+        dev.erebus.client.input.PacketGate.resetSending();
     }
 
     @Inject(method = "handleRespawn", at = @At("RETURN"))
     private void erebus$respawn(ClientboundRespawnPacket packet, CallbackInfo ci) {
-        dev.erebus.client.input.PacketGate.resetPreservingReplies();
+        dev.erebus.client.input.PacketGate.resetSending();
     }
 
     @Inject(method = "handleConfigurationStart", at = @At("HEAD"))

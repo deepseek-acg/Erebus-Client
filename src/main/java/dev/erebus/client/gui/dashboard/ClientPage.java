@@ -3,6 +3,7 @@ package dev.erebus.client.gui.dashboard;
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.erebus.client.ClientSettings;
 import dev.erebus.client.Erebus;
+import dev.erebus.client.gui.style.StylePickerScreen;
 import dev.erebus.client.gui.widget.Button;
 import dev.erebus.client.gui.widget.Container;
 import dev.erebus.client.gui.widget.Drawable;
@@ -10,6 +11,7 @@ import dev.erebus.client.gui.widget.ListRow;
 import dev.erebus.client.gui.widget.KeybindButton;
 import dev.erebus.client.gui.widget.ScrollPanel;
 import dev.erebus.client.gui.widget.SettingsBuilder;
+import dev.erebus.client.hud.elements.InputTestElement;
 import dev.erebus.client.input.CameraProfile;
 import dev.erebus.client.input.CameraRecorder;
 import dev.erebus.client.input.CameraSample;
@@ -23,6 +25,7 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.SharedConstants;
 import net.minecraft.util.Util;
 import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
 
 import java.util.List;
 import java.util.Optional;
@@ -108,7 +111,10 @@ public final class ClientPage extends Page {
         ClientSettings c = Erebus.client();
         return List.of(
                 new Section("Interface", "Menu style and Menu scale apply the next time you open the menu.",
-                        rows(c.interfaceSettings())),
+                        this::look),
+                new Section("Phone and touch", "For playing on a phone. The quick panel has a big button for each of "
+                        + "your favorite modules: give it one key, or open it from the pause screen. Input test shows "
+                        + "over the game whether your presses arrive.", this::touch),
                 new Section("Messages", "Module messages appear as notifications and stay on the Messages page, "
                         + "with buttons to copy coordinates or a seed.", rows(c.messageSettings())),
                 new Section("Friends and teams", "Who Ignore teammates skips in the combat modules, and who "
@@ -130,7 +136,9 @@ public final class ClientPage extends Page {
                         + "stays at 3 on average. A delay of 0 stays 0, and a delay of one tick or more never drops to "
                         + "0. Inventory clicks and cursor moves also fall at random points between ticks, in order and "
                         + "before the next tick.", rows(c.timingSettings())),
-                new Section("Keybinds", "Right-click a keybind to clear it.", this::keybinds));
+                new Section("Keybinds", "The arrow on a keybind lists every key. "
+                        + "Right-click a keybind to clear it. A warning sign means something else uses the key too.",
+                        this::keybinds));
     }
 
     private Rows rows(List<? extends Setting<?>> settings) {
@@ -138,14 +146,34 @@ public final class ClientPage extends Page {
                 SettingsBuilder.build(into, settings, x, y, w, screen.roomW(), screen.roomH(), screen::rebuild);
     }
 
+    private int look(Container into, int x, int y, int w) {
+        into.add(new Button(x, y, w, SettingsBuilder.rowHeight() - 2, "Change menu", Button.Style.SECONDARY,
+                () -> Minecraft.getInstance().gui.setScreen(new StylePickerScreen(screen, false)))
+                .tooltip("Shows what every menu looks like."));
+        return rows(Erebus.client().interfaceSettings()).build(into, x, y + SettingsBuilder.rowHeight() + 2, w);
+    }
+
     private int keybinds(Container into, int x, int y, int w) {
         y = keybind(into, "Open menu", Erebus.menuKey(), x, y, w);
         y = keybind(into, "Open map", Erebus.mapKey(), x, y, w);
+        y = keybind(into, "Open quick panel", Erebus.quickKey(), x, y, w);
         return keybind(into, "Open Bedwars sheet", Erebus.sheetKey(), x, y, w);
+    }
+
+    private int touch(Container into, int x, int y, int w) {
+        y = rows(Erebus.client().touchSettings()).build(into, x, y, w);
+        var test = Erebus.hud().get(InputTestElement.ID);
+        y = SettingsBuilder.toggle(into, "Input test", x, y, w, test::isEnabled,
+                on -> Erebus.hud().setEnabled(test, on));
+        into.add(new Button(x, y + 2, w, SettingsBuilder.rowHeight() - 2, "Open quick panel", Button.Style.SECONDARY,
+                () -> Minecraft.getInstance().gui.setScreen(
+                        new dev.erebus.client.gui.QuickPanelScreen())));
+        return y + SettingsBuilder.rowHeight() + 4;
     }
 
     private int keybind(Container into, String name, KeyMapping mapping, int x, int y, int w) {
         return SettingsBuilder.control(into, name, x, y, w, (cx, cy, cw, ch) -> new KeybindButton(cx, cy, cw, ch,
+                mapping,
                 () -> mapping == null ? KeybindSetting.NONE : KeyMappingHelper.getBoundKeyOf(mapping).getValue(),
                 key -> {
                     if (mapping == null) return;

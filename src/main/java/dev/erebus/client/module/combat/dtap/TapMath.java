@@ -50,7 +50,7 @@ public final class TapMath {
     /**
      * Ticks after a pop, or a hit that one more like it would pop you, during which the second crystal of a double pop
      * is still to be expected, counted from when the client sees it. That crystal lands the moment your hurt time is
-     * over (10 ticks after the hit, MC LivingEntity.java invulnerableTime 20, full damage again at 10): a d-tap places
+     * over (10 ticks after the hit, LivingEntity.damageCooldownTime 20, full damage again at 10): a d-tap places
      * and breaks it within a tick or two, too fast for a switch made when it shows up to reach the server. Six ticks
      * on top cover an opponent whose timing runs late; our own ping is left in (the window starts a one-way trip after
      * the hit, and the slot change takes another to land), which errs on holding a little longer.

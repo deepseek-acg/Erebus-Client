@@ -29,4 +29,18 @@ public final class VelocityMath {
         int since = now - hitAt;
         return hitAt >= 0 && since >= 0 && since <= HIT_WINDOW;
     }
+
+    /** How many ticks Jump reset holds the jump key for this jump: {@code low} to {@code high}, by a roll of 0 to 1. */
+    public static int holdTicks(int low, int high, double roll) {
+        return Math.max(1, low + (int) (roll * (high - low + 1)));
+    }
+
+    /**
+     * Whether the jump key comes up this tick: held for long enough, or you are on the ground again. The jump leaves
+     * the ground on the very tick of the press, so being on it later means you landed (or never left), and a key still
+     * down there could jump once more.
+     */
+    public static boolean letGo(int ticksLeft, boolean onGround) {
+        return ticksLeft <= 0 || onGround;
+    }
 }

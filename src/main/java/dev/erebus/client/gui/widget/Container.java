@@ -39,6 +39,15 @@ public class Container extends Widget {
     }
 
     @Override
+    public boolean drags(double mx, double my, boolean sideways) {
+        for (int i = children.size() - 1; i >= 0; i--) {
+            Widget w = children.get(i);
+            if (w.visible && w.drags(mx, my, sideways)) return true;
+        }
+        return false;
+    }
+
+    @Override
     public boolean mouseScrolled(Ui ui, double mx, double my, double amount) {
         for (int i = children.size() - 1; i >= 0; i--) {
             Widget w = children.get(i);

@@ -1,6 +1,7 @@
 package dev.erebus.client.module.combat.crystal;
 
 import dev.erebus.client.input.Crosshair;
+import dev.erebus.client.input.TurnPace;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
@@ -140,7 +141,8 @@ public final class SpotSearch {
         for (Cand c : live) {
             if (exact >= maxExact || best >= c.boundScore || engine.exposureCache().overBudget(budget)) break;
             Rating r = rateCand(c, ctx);
-            exact++;
+            // a friend rules out the best spots in a row: those don't use up the tries (their rays still count)
+            if (r.reject() != Reject.FRIEND) exact++;
             if (trace != null) trace.accept("  exact " + c.base.toShortString() + " " + (r.ok()
                     ? String.format(java.util.Locale.ROOT, "score=%.1f dealt=%.1f", r.spot().score(), r.spot().dealt()) : r.reject()));
             if (r.ok()) {
@@ -244,7 +246,10 @@ public final class SpotSearch {
                         } else continue;
                         if (!level.getBlockState(m.above()).isAir()) continue;
                         BlockPos base = m.immutable();
-                        if (ctx.parked() != null && ctx.parked().test(base)) continue;
+                        if (ctx.parked() != null && ctx.parked().test(base)) {
+                            if (trace != null) trace.accept(base.toShortString() + " " + kind + " parked");
+                            continue;
+                        }
                         Cand c = new Cand();
                         c.base = base;
                         c.kind = kind;
@@ -255,7 +260,13 @@ public final class SpotSearch {
                         c.current = isCurrent(ctx, base, kind, t);
                         if (c.current) c.view = ctx.current().view();
                         c.turn = turnFor(c, p);
-                        if (!c.current && c.turn > rules.maxTurn()) continue;
+                        if (!c.current && c.turn > rules.maxTurn()) {
+                            if (trace != null) {
+                                trace.accept(base.toShortString() + " " + kind + " turn=" + Math.round(c.turn)
+                                        + " too far");
+                            }
+                            continue;
+                        }
                         out.add(c);
                     }
                 }
@@ -313,7 +324,8 @@ public final class SpotSearch {
     private Timing timing(Cand c, SearchContext ctx, @Nullable EndCrystal standing, boolean needBlock) {
         Rules rules = ctx.rules();
         int now = ctx.now();
-        int turnT = TurnModel.ticks(c.turn, TURN_TOLERANCE, rules.turnMaxSpeed(), rules.turnMinSpeed(), TURN_EASE);
+        double speed = TurnPace.sized(c.turn, rules.turnMinSpeed(), rules.turnMaxSpeed());
+        int turnT = TurnModel.ticks(c.turn, TURN_TOLERANCE, speed, rules.turnMinSpeed(), TURN_EASE);
         int answer = (int) Math.ceil(engine.latency.answer());
         int react = Math.max(0, rules.reactLow());
         int ready = now + turnT;
@@ -386,7 +398,7 @@ public final class SpotSearch {
         Timing tm = c.tm;
         Rules rules = ctx.rules();
         Protection p = protectionFor(c.t, rules);
-        Vec3 center = standing != null ? standing.position() : CrystalEngine.center(c.base);
+        Vec3 center = centerOf(c);
         float hp = c.t.hpTotal();
         HurtWindow w = window(c.t, rules);
         Kind k = effectiveKind(needBlock, standing);
@@ -419,7 +431,18 @@ public final class SpotSearch {
         boolean lethal = b > 0 && b >= hp;
         double eta = click + engine.latency.up() - ctx.now();
         return Scoring.score(b, hp, lethal && !p.totem(), lethal && p.totem(), 0, eta, lift, k, c.turn) - obsidianMargin(k, c.t, ctx.now())
-                - Scoring.CLEAR_WAIT_WEIGHT * c.tm.waited();
+                - Scoring.lateCost(b, hp, late(c, ctx, click), lift)
+                - Scoring.CLEAR_WAIT_WEIGHT * c.tm.waited() - crowdedCost(c);
+    }
+
+    /** Ticks between the first in which the opponent can be hurt in full again and a break clicked at {@code click}. */
+    private static int late(Cand c, SearchContext ctx, int click) {
+        return click - Math.max(ctx.now(), window(c.t, ctx.rules()).freeClickTick());
+    }
+
+    /** {@link Scoring#CROWDED_COST} for a crystal still to be placed right beside the opponent on the move. */
+    private double crowdedCost(Cand c) {
+        return c.standing == null && engine.crowded(c.base, c.t, c.tm.place()) ? Scoring.CROWDED_COST : 0;
     }
 
     /** Works out the candidate's timing and validity once; the bound and the exact rating both read them. */
@@ -429,6 +452,13 @@ public final class SpotSearch {
         c.needBlock = c.kind == Kind.OBSIDIAN && !PlaceRules.isBase(level.getBlockState(c.base));
         c.tm = timing(c, ctx, c.standing, c.needBlock);
         c.valid = validity(c, ctx, level, c.standing, c.needBlock, c.tm);
+        // here rather than with the ratings: it costs no rays, and no spot near the loot should use one up
+        if (c.valid == Reject.NONE && engine.spoilsLoot(centerOf(c), ctx.rules())) c.valid = Reject.LOOT;
+    }
+
+    /** Where this candidate's crystal stands, or will. */
+    private static Vec3 centerOf(Cand c) {
+        return c.standing != null ? c.standing.position() : CrystalEngine.center(c.base);
     }
 
     /** The entities a check of this candidate scans: its column's bucket, or the whole snapshot outside the grid. */
@@ -447,7 +477,8 @@ public final class SpotSearch {
         if (needBlock) {
             if (!PlaceRules.obsidianUnobstructed(c.base, ents, target, engine.extraBoxes(lift ? c.t : null, tm.obs()), 0)) return Reject.BLOCKED;
             if (!lift && engine.predict(c.t, tm.obs()).box().intersects(new AABB(c.base))) return Reject.BLOCKED;
-            if (!PlaceRules.crystalFits(level, c.base, ents, target, null, engine.extraBoxes(lift ? c.t : null, tm.place()), true)) return Reject.BLOCKED;
+            if (!PlaceRules.crystalFits(level, c.base, ents, target, underway(ctx),
+                    engine.extraBoxes(lift ? c.t : null, tm.place()), true)) return Reject.BLOCKED;
             // the crystal's own 2×2×2 box, wider than the column above it: standing on a neighbouring block is inside it
             if (!engine.targetClears(c.base, c.t, tm.place())) return Reject.BLOCKED;
             return Reject.NONE;
@@ -459,10 +490,19 @@ public final class SpotSearch {
         // (EndCrystalItem), so the opponent's body counts there at that click and not ten ticks on. Its own 2×2×2 box
         // is checked separately below, always over the boxes they may hold either side of the click.
         List<AABB> boxes = engine.extraBoxes(standing == null && lift ? c.t : null, placeTick);
-        if (!PlaceRules.crystalFits(level, c.base, ents, target, standing, boxes, false)) return Reject.BLOCKED;
+        EndCrystal own = standing != null ? standing : underway(ctx);
+        if (!PlaceRules.crystalFits(level, c.base, ents, target, own, boxes, false)) return Reject.BLOCKED;
         // a new crystal's own box must be free of the opponent too: beside the base is still inside the crystal
         if (standing == null && !engine.targetClears(c.base, c.t, placeTick)) return Reject.BLOCKED;
         return Reject.NONE;
+    }
+
+    /**
+     * The crystal standing on the spot being worked. It is broken before anything goes down elsewhere, so it is not in
+     * the way of a neighbouring base, although its box fills the columns of all eight.
+     */
+    private static @Nullable EndCrystal underway(SearchContext ctx) {
+        return ctx.current() == null ? null : ctx.current().standing();
     }
 
     /** The spot's first click: the block, the crystal, or the break of the one standing there. */
@@ -560,7 +600,7 @@ public final class SpotSearch {
         Timing tm = c.tm;
 
         Protection p = protectionFor(c.t, rules);
-        Vec3 center = standing != null ? standing.position() : CrystalEngine.center(c.base);
+        Vec3 center = centerOf(c);
         BlockPos extraSolid = needBlock ? c.base : null;
         BreakTiming bt = breakTiming(c.t, p, center, tm.earliestBreak(), rules, extraSolid);
         Blast blast = bt.blast();
@@ -571,7 +611,10 @@ public final class SpotSearch {
                     + String.format(java.util.Locale.ROOT, " dmg=%.1f f=%.1f fresh=%s feet=%.2f,%.2f,%.2f", blast.damage(), blast.f(), blast.fresh(),
                     tb.feet().x, tb.feet().y, tb.feet().z));
         }
-        if (blast.damage() < floor && !(rules.lethalOverride() && blast.lethal())) {
+        boolean weak = blast.damage() < floor && !(rules.lethalOverride() && blast.lethal());
+        Spot through = breach(c, ctx, p, center, extraSolid, floor);
+        if (weak && through != null) return new Rating(through, Reject.NONE);
+        if (weak) {
             boolean shielded = blast.f() == 0 && p.shieldUp() && !p.immune() && blast.damage() == 0
                     && p.difficulty() != net.minecraft.world.Difficulty.PEACEFUL;
             return new Rating(null, shielded ? Reject.SHIELDED : Reject.TOO_WEAK);
@@ -580,14 +623,62 @@ public final class SpotSearch {
         float taken = engine.selfDamage(center, eta, extraSolid);
         Reject self = engine.selfCheck(taken, rules, engine.targetThorns(c.t, now));
         if (self != Reject.NONE) return new Rating(null, self);
+        if (engine.hurtsFriend(center, eta, extraSolid, rules)) return new Rating(null, Reject.FRIEND);
 
         Kind k = effectiveKind(needBlock, standing);
         double score = Scoring.score(blast.damage(), c.t.hpTotal(), blast.kills(), blast.pops(), taken, eta, c.t.liftLive(now), k, c.turn)
-                - obsidianMargin(k, c.t, now) - Scoring.CLEAR_WAIT_WEIGHT * tm.waited();
+                - Scoring.lateCost(blast.damage(), c.t.hpTotal(), late(c, ctx, bt.clickTick()), c.t.liftLive(now))
+                - obsidianMargin(k, c.t, now) - Scoring.CLEAR_WAIT_WEIGHT * tm.waited() - crowdedCost(c);
         Spot s = new Spot(c.base, c.kind, c.t, standing, c.click, c.face, c.view, blast.damage(), taken, blast.lethal(),
-                blast.pops(), blast.kills(), bt.clickTick(), firstClick(tm, standing), score);
-        return new Rating(s, Reject.NONE);
+                blast.pops(), blast.kills(), bt.clickTick(), firstClick(tm, standing), score, false);
+        return new Rating(through != null && through.score() > score ? through : s, Reject.NONE);
     }
+
+    /**
+     * The spot as two blasts: one that breaks the blocks shielding the opponent, and the next crystal on the same base,
+     * which then reaches them. Null when nothing shields them from here, when what does is too strong to break, or when
+     * the second one wouldn't do {@code floor} either. Only for someone on the ground: in the air they are somewhere
+     * else by the second blast.
+     */
+    private @Nullable Spot breach(Cand c, SearchContext ctx, Protection p, Vec3 center, @Nullable BlockPos extraSolid,
+                                  float floor) {
+        if (ctx.mayBreach() == null || !ctx.mayBreach().test(c.base) || c.t.clearing(ctx.now())) return null;
+        int first = c.tm.earliestBreak(), now = ctx.now();
+        Body b1 = engine.predict(c.t, first);
+        if (b1.airborne()) return null;
+        double seen = engine.exposureCache().exposure(center, b1.box(), extraSolid);
+        if (seen > BREACH_BELOW) return null;
+        double after = engine.exposureCache().openedExposure(center, b1.box(), extraSolid);
+        if (after < seen + BREACH_GAIN) return null;
+        Rules rules = ctx.rules();
+        float hp = c.t.hpTotal();
+        HurtWindow w = window(c.t, rules);
+        Blast one = engine.calc().estimate(center, b1.feet(), b1.box(), p, w, first, hp, extraSolid);
+        int second = first + (int) Math.ceil(engine.latency.answer()) + Math.max(0, rules.reactLow());
+        // the weak first blast starts their hurt time, and the second then adds what it has over it
+        HurtWindow w2 = one.fresh() && one.damage() > 0 && rules.waitOutHurt()
+                ? new HurtWindow(first + 10, one.f()) : w;
+        Body b2 = engine.predict(c.t, second);
+        Blast two = engine.calc().estimate(center, b2.feet(), b2.box(), p, w2, second,
+                Math.max(0.5f, hp - one.damage()), extraSolid, true);
+        float dealt = one.damage() + two.damage();
+        if (dealt < floor && !(rules.lethalOverride() && two.lethal())) return null;
+        double eta = second + engine.latency.up() - now;
+        float taken = Math.max(engine.selfDamage(center, first + engine.latency.up() - now, extraSolid),
+                engine.openedSelfDamage(center, extraSolid));
+        if (engine.selfCheck(taken, rules, engine.targetThorns(c.t, now)) != Reject.NONE) return null;
+        if (engine.hurtsFriend(center, eta, extraSolid, rules)) return null;
+        Kind k = effectiveKind(c.needBlock, c.standing);
+        boolean lift = c.t.liftLive(now);
+        double score = Scoring.score(dealt, hp, two.kills(), two.pops(), taken, eta, lift, k, c.turn)
+                - Scoring.lateCost(dealt, hp, late(c, ctx, second), lift) - obsidianMargin(k, c.t, now)
+                - Scoring.CLEAR_WAIT_WEIGHT * c.tm.waited() - crowdedCost(c) - Scoring.BREACH_COST;
+        return new Spot(c.base, c.kind, c.t, c.standing, c.click, c.face, c.view, dealt, taken, two.lethal(),
+                two.pops(), two.kills(), first, firstClick(c.tm, c.standing), score, true);
+    }
+
+    /** Cover worth breaking: at most this share of the opponent is in the open now, and this much more after. */
+    static final double BREACH_BELOW = 0.7, BREACH_GAIN = 0.25;
 
     /**
      * The hurt window a spot is rated against. With Wait out hurt time off, none: every crystal is rated as if it
@@ -601,19 +692,41 @@ public final class SpotSearch {
     }
 
     /**
-     * Design §2.5: the blast of a break clicked at {@code earliestClick}, or, when Wait out hurt time is on and the click
-     * would land inside the opponent's hurt window (ending within 12 ticks) for less than 0.8 of what a fresh hit would
-     * do and isn't lethal, the blast clicked at the window's end instead.
+     * Design §2.5: the blast a spot is chosen for. That of a break clicked at {@code earliestClick}, or, when Wait out
+     * hurt time is on and the click would land inside the opponent's hurt window (ending within 12 ticks) for less than
+     * 0.8 of what a fresh hit would do and isn't lethal, the blast clicked at the window's end instead.
      */
     BreakTiming breakTiming(TargetTrack t, Protection p, Vec3 center, int earliestClick, Rules rules, @Nullable BlockPos extraSolid) {
         HurtWindow w = window(t, rules);
-        float hp = t.hpTotal();
-        Body b = engine.predict(t, earliestClick);
-        Blast now = engine.calc().estimate(center, b.feet(), b.box(), p, w, earliestClick, hp, extraSolid);
+        Blast now = blastAt(t, p, center, w, earliestClick, extraSolid);
         if (!rules.waitOutHurt() || now.fresh() || w.freeClickTick() - earliestClick > MAX_HOLD) return new BreakTiming(earliestClick, now);
-        Body bl = engine.predict(t, w.freeClickTick());
-        Blast later = engine.calc().estimate(center, bl.feet(), bl.box(), p, w, w.freeClickTick(), hp, extraSolid);
+        Blast later = blastAt(t, p, center, w, w.freeClickTick(), extraSolid);
         if (now.lethal() || now.damage() >= 0.8f * later.damage()) return new BreakTiming(earliestClick, now);
         return new BreakTiming(w.freeClickTick(), later);
+    }
+
+    /**
+     * The blast of breaking inside the opponent's hurt time at {@code click} and not holding for its end, when that is
+     * worth it ({@link BreakTiming#early}); null when it is better held, or has nothing to be held for.
+     */
+    @Nullable Blast early(TargetTrack t, Protection p, Vec3 center, int click, Rules rules,
+                          @Nullable BlockPos extraSolid) {
+        HurtWindow w = window(t, rules);
+        int free = w.freeClickTick();
+        if (!rules.waitOutHurt() || w.freshAt(click) || free - click > MAX_HOLD) return null;
+        Blast now = blastAt(t, p, center, w, click, extraSolid);
+        if (now.damage() < BreakTiming.WORTH) return null;
+        int answer = (int) Math.ceil(engine.latency.answer());
+        int late = BreakTiming.late(click, free, answer, Math.max(0, rules.reactLow()));
+        float held = blastAt(t, p, center, w, free, extraSolid).damage();
+        float next = late == 0 ? held : blastAt(t, p, center, w, free + late, extraSolid).damage();
+        float self = engine.selfDamage(center, click + engine.latency.up() - engine.now(), extraSolid);
+        return BreakTiming.early(now.damage(), held, next, late, self) ? now : null;
+    }
+
+    private Blast blastAt(TargetTrack t, Protection p, Vec3 center, HurtWindow w, int click,
+                          @Nullable BlockPos extraSolid) {
+        Body b = engine.predict(t, click);
+        return engine.calc().estimate(center, b.feet(), b.box(), p, w, click, t.hpTotal(), extraSolid);
     }
 }

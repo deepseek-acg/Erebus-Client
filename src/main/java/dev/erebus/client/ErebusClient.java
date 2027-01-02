@@ -2,12 +2,13 @@ package dev.erebus.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.erebus.client.gui.Menus;
+import dev.erebus.client.gui.style.StylePrompt;
 import dev.erebus.client.input.InputSim;
 import dev.erebus.client.module.Modules;
 import dev.erebus.client.module.world.MapModule;
 import dev.erebus.client.module.PreviewModules;
 import dev.erebus.client.module.WorldRender;
-import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelExtractionEvents;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -15,6 +16,9 @@ import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingContext;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
+import net.fabricmc.fabric.api.event.player.UseBlockCallback;
+import net.minecraft.world.InteractionResult;
+import dev.erebus.client.util.Attacks;
 import net.minecraft.client.KeyMapping;
 
 public final class ErebusClient implements ClientModInitializer {
@@ -39,10 +43,16 @@ public final class ErebusClient implements ClientModInitializer {
         KeyMapping sheet = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "key.erebus.open_bedwars_sheet", InputConstants.KEY_I, category), KeyMappingContext.IN_GAME);
         Erebus.setSheetKey(sheet);
+        KeyMapping quick = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.erebus.open_quick_panel", InputConstants.UNKNOWN.getValue(), category), KeyMappingContext.IN_GAME);
+        Erebus.setQuickKey(quick);
+        dev.erebus.client.gui.PauseButtons.register();
 
         HudElementRegistry.attachElementBefore(VanillaHudElements.CHAT, Erebus.id("hud"), Erebus.hud()::extractRenderState);
 
-        LevelRenderEvents.END_EXTRACTION.register(ctx -> {
+        // Not END_EXTRACTION: by then the game has already collected this frame's gizmos, so every box, line and ring
+        // would be drawn a frame late, where its player was the frame before
+        LevelExtractionEvents.AFTER_BLOCK_OUTLINE_EXTRACTION.register((ctx, hit) -> {
             // the camera's render state is extracted just before the level's, so it already holds this frame's
             // view rotation and projection for the screen projection of world labels
             var cam = ctx.levelState().cameraRenderState;
@@ -52,12 +62,19 @@ public final class ErebusClient implements ClientModInitializer {
             dev.erebus.client.module.basefinding.BaseFinds.render(wr);
         });
 
+        UseBlockCallback.EVENT.register((player, level, hand, hit) -> {
+            if (level.isClientSide()) Attacks.clicked(player, level, hand, hit);
+            return InteractionResult.PASS;
+        });
+
         ClientTickEvents.START_CLIENT_TICK.register(mc -> {
             // a module's inventory input still waiting for its sub-tick moment goes out before anything reads the
             // inventory again, however few frames there were since the last tick
             dev.erebus.client.input.Jitter.flush();
             // from here on, an attack click a macro or a module queues is counted as simulated, not the player's own
             InputSim.beginTick();
+            // which keys and buttons you hold, before any module asks
+            dev.erebus.client.input.PlayerKeys.tick();
             // held packets go out on their own if a hold ran out or the world was left
             dev.erebus.client.input.PacketGate.tick();
             dev.erebus.client.input.InboundGate.tick();
@@ -80,6 +97,8 @@ public final class ErebusClient implements ClientModInitializer {
             dev.erebus.client.macro.Macros.tick();
             // auto detect's set switch goes before the modules' tick, so a module turned on runs from this tick
             dev.erebus.client.sets.ModuleSets.tick();
+            // who died where and what they dropped, for the modules that keep blasts away from it
+            dev.erebus.client.module.combat.crystal.LootWatch.tick();
             // who is moving where, for a pearl whose key may be pressed this tick
             dev.erebus.client.module.combat.AutoPearl.watch();
             Erebus.modules().preTick();
@@ -89,8 +108,12 @@ public final class ErebusClient implements ClientModInitializer {
             dev.erebus.client.input.InboundGate.tickEnded();
             Erebus.hud().tick(mc);
             Erebus.modules().tick();
+            StylePrompt.tick(mc);
             while (menu.consumeClick()) {
                 if (mc.gui.screen() == null) Menus.open();
+            }
+            while (quick.consumeClick()) {
+                if (mc.gui.screen() == null) mc.gui.setScreen(new dev.erebus.client.gui.QuickPanelScreen());
             }
             while (map.consumeClick()) {
                 if (mc.gui.screen() == null) MapModule.openFullMap();

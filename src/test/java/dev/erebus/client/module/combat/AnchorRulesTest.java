@@ -111,4 +111,19 @@ class AnchorRulesTest {
         assertTrue(AnchorRules.trust(8) < AnchorRules.trust(3));
         assertTrue(AnchorRules.trust(60) >= 0.5);
     }
+
+    /** A held spam's anchor that slipped out from under the crosshair. */
+    @Test
+    void turnsToAnAnchorItCanSee() {
+        assertEquals(AnchorRules.Off.TURN, AnchorRules.off(true, 0, 0));
+        assertEquals(AnchorRules.Off.TURN, AnchorRules.off(true, AnchorRules.OFF_LIMIT + 1, 5));
+        assertEquals(AnchorRules.Off.LEAVE, AnchorRules.off(true, 0, AnchorRules.TURN_LIMIT));
+    }
+
+    @Test
+    void waitsAMomentForOneItCannot() {
+        assertEquals(AnchorRules.Off.WAIT, AnchorRules.off(false, 1, 0));
+        assertEquals(AnchorRules.Off.WAIT, AnchorRules.off(false, AnchorRules.OFF_LIMIT, 0));
+        assertEquals(AnchorRules.Off.LEAVE, AnchorRules.off(false, AnchorRules.OFF_LIMIT + 1, 0));
+    }
 }

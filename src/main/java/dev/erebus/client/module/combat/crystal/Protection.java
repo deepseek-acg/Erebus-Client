@@ -88,7 +88,11 @@ public record Protection(float armor, float toughness, int epf, int resistanceAm
      * a zero vector, an angle of exactly 90°, and a block.
      */
     public boolean shieldBlocks(Vec3 center, Vec3 feet) {
-        if (!shieldUp) return false;
+        return shieldUp && shieldFaces(headYaw, center, feet);
+    }
+
+    /** Whether a shield held at {@code headYaw} by someone at {@code feet} faces {@code center}, by that rule. */
+    public static boolean shieldFaces(float headYaw, Vec3 center, Vec3 feet) {
         double yaw = Math.toRadians(headYaw);
         double vx = -Math.sin(yaw), vz = Math.cos(yaw);
         double dx = center.x - feet.x, dz = center.z - feet.z;

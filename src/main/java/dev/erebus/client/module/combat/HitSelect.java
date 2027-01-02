@@ -17,9 +17,7 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.MaceItem;
-import net.minecraft.world.item.component.Weapon;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.Vec3;
 
@@ -277,7 +275,7 @@ public final class HitSelect extends Module {
         // with any charge (MC LivingEntity.java:1182 runs applyItemBlocking, whose blockUsingItem at :1314 disables the
         // shield, Player.java:725). Holding it for a window or a charge (the swap to the axe has just reset the charge)
         // left the shield up while Shield Breaker swapped back as if it had broken it.
-        if (ShieldBreaker.busyWith(le) && disablesShields(mc.player.getMainHandItem())) return null;
+        if (ShieldBreaker.busyWith(le) && Shields.disables(mc.player.getMainHandItem())) return null;
         // Auto Stun Slam's two hits: the axe disables the shield whatever its charge, and the blocked hit leaves a hurt
         // window with nothing taken, so the mace a tick later lands in full. Holding either would leave the shield up
         // for the smash.
@@ -356,15 +354,6 @@ public final class HitSelect extends Module {
         return moving && sprintComing && p.onGround() && mc.options.keyUp.isDown() && !p.isCrouching()
                 && !p.isUsingItem() && !p.isPassenger() && !p.isInWater() && !p.isFallFlying()
                 && p.getFoodData().getFoodLevel() > 6;
-    }
-
-    /**
-     * Whether a hit with this item disables a raised shield: its weapon component says how long for, the rule the game
-     * reads in getSecondsToDisableBlocking (MC LivingEntity.java:3821). Axes have it.
-     */
-    private static boolean disablesShields(ItemStack stack) {
-        Weapon weapon = stack.get(DataComponents.WEAPON);
-        return weapon != null && weapon.disableBlockingForSeconds() > 0;
     }
 
     /**

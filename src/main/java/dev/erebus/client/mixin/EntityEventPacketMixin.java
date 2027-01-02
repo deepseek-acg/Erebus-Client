@@ -1,5 +1,6 @@
 package dev.erebus.client.mixin;
 
+import dev.erebus.client.module.combat.crystal.LootWatch;
 import dev.erebus.client.util.Pops;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.network.protocol.game.ClientboundEntityEventPacket;
@@ -27,7 +28,10 @@ public abstract class EntityEventPacketMixin {
         Entity e = packet.getEntity(self.getLevel());
         if (!(e instanceof LivingEntity le)) return;
         if (packet.getEventId() == 35) Pops.popped(le);
-        else if (packet.getEventId() == 3 && e instanceof Player p) Pops.reset(p);
+        else if (packet.getEventId() == 3 && e instanceof Player p) {
+            Pops.reset(p);
+            LootWatch.died(p);
+        }
     }
 
     @Inject(method = "handleHurtAnimation", at = @At("RETURN"))

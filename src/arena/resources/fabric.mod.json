@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "id": "erebus-arena",
+  "version": "1",
+  "name": "Erebus arena",
+  "description": "Plays test matches between two Erebus clients. Never part of a release.",
+  "license": "All-Rights-Reserved",
+  "environment": "*",
+  "entrypoints": {
+    "server": [
+      "dev.erebus.arena.ArenaServer"
+    ],
+    "client": [
+      "dev.erebus.arena.client.ArenaClient"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "~26.4",
+    "java": ">=25",
+    "fabric-api": "*"
+  },
+  "mixins": [
+    "erebus-arena.mixins.json"
+  ]
+}

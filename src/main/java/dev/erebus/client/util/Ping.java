@@ -16,46 +16,59 @@ import net.minecraft.client.multiplayer.PlayerInfo;
  */
 public final class Ping {
     private static final Estimate EST = new Estimate();
+    /** The same, timed from when the packet left rather than from the click. */
+    private static final Estimate WIRE = new Estimate();
     private static final int RING = 64;
     private static final int[] seqs = new int[RING];
     private static final long[] sentAt = new long[RING];
+    /** When its packet really went out, 0 while it waits (FakeLag, Blink) or is unknown. */
+    private static final long[] leftAt = new long[RING];
     private static int head;
 
     private Ping() {
     }
 
     /** A prediction sequence the game has just started (its packet goes out now). */
-    public static void sent(int seq) {
+    public static synchronized void sent(int seq) {
         int i = head++ % RING;
         seqs[i] = seq;
+        leftAt[i] = 0;
         sentAt[i] = System.nanoTime();
+    }
+
+    /** The packet of this sequence goes out now. Packets that were held back leave on another thread. */
+    public static synchronized void left(int seq) {
+        for (int i = 0; i < RING; i++) if (sentAt[i] != 0 && seqs[i] == seq) leftAt[i] = System.nanoTime();
     }
 
     /**
      * The server has acknowledged every sequence up to {@code seq}. The newest one it covers is the sample: an older one
      * acknowledged in the same answer also waited for the newer.
      */
-    public static void acked(int seq) {
+    public static synchronized void acked(int seq) {
         long now = System.nanoTime();
         long best = -1;
+        long bestLeft = 0;
         int bestSeq = Integer.MIN_VALUE;
         for (int i = 0; i < RING; i++) {
             if (sentAt[i] == 0 || seqs[i] > seq) continue;
             if (seqs[i] > bestSeq) {
                 bestSeq = seqs[i];
                 best = sentAt[i];
+                bestLeft = leftAt[i];
             }
             sentAt[i] = 0;
         }
         if (best < 0) return;
         EST.sample((now - best) / 1e6);
+        if (bestLeft != 0) WIRE.sample((now - bestLeft) / 1e6);
     }
 
     /**
      * A new world (a join, a respawn into another dimension): its sequence numbers start over, so the ones still
      * waiting can't be matched to its answers. The estimate is kept; a new server's samples take over within a few.
      */
-    public static void newSequences() {
+    public static synchronized void newSequences() {
         java.util.Arrays.fill(sentAt, 0);
     }
 
@@ -83,6 +96,14 @@ public final class Ping {
     public static double lowMs() {
         if (measured()) return EST.low();
         return tabMs();
+    }
+
+    /**
+     * {@link #lowMs()} without the time packets of yours are held back here: what something sent right now takes. The
+     * others count that time, so under FakeLag they show its delay on top.
+     */
+    public static double wireLowMs() {
+        return WIRE.samples() > 0 ? WIRE.low() : tabMs();
     }
 
     /** {@link #ms()} in whole ticks, rounded up; {@code fallback} when nothing is known at all. */

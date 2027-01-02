@@ -21,9 +21,14 @@ final class TurnStep {
      * @param elapsed    seconds since it left rest
      * @param start      its angular distance when it began, degrees
      * @param speed      plain scale of the step, 0..1
+     * @param glide      the hand's own speed, for a turn that carries it on, or null for one that starts from rest
      */
     record Turn(MouseSim.Profile profile, HandTurn hand, boolean correcting, double elapsed, double start,
-                double speed) {
+                double speed, HandGlide glide) {
+        Turn(MouseSim.Profile profile, HandTurn hand, boolean correcting, double elapsed, double start,
+             double speed) {
+            this(profile, hand, correcting, elapsed, start, speed, null);
+        }
     }
 
     private double carryX;
@@ -88,12 +93,29 @@ final class TurnStep {
         double vl = Math.hypot(vx, vy);
         // the per-turn yaw/pitch asymmetry tilts a bowed path; it keeps the step's length
         double[] way = t.hand().warp(vx / vl, vy / vl);
+        double stepYaw = way[0] * move, stepPitch = way[1] * move;
+        if (t.glide() != null && dt > 0) {
+            double[] bent = t.glide().chase(stepYaw / dt, stepPitch / dt, dt, HandGlide.gain(top(t), t.start()));
+            stepYaw = bent[0];
+            stepPitch = bent[1];
+        }
         // a mouse reports whole counts: the fraction is kept for the next frame (see MouseCounts)
-        MouseCounts.Step whole = MouseCounts.step(way[0] * move / perCount + carryX, way[1] * move / perCount + carryY,
+        MouseCounts.Step whole = MouseCounts.step(stepYaw / perCount + carryX, stepPitch / perCount + carryY,
                 afterYaw, afterPitch, perCount, yaw);
         carryX = whole.carryX();
         carryY = whole.carryY();
         return new int[]{whole.x(), whole.y()};
+    }
+
+    /** The fastest this turn gets on its profile's ease law, degrees per second. */
+    private static double top(Turn t) {
+        MouseSim.Profile p = t.profile();
+        return Math.min(Math.max(p.ease() * t.start(), p.minSpeed()), most(p, t.start())) * t.speed();
+    }
+
+    /** The profile's top speed; a flowing turn's goes with how wide it is, as a hand's does. */
+    private static double most(MouseSim.Profile p, double start) {
+        return p.flow() ? TurnPace.sized(start, p.minSpeed(), p.maxSpeed()) : p.maxSpeed();
     }
 
     /**
@@ -106,6 +128,6 @@ final class TurnStep {
         double ease = t.correcting() || p.prompt() ? p.ease() : t.hand().ease(p.ease());
         double pace = p.prompt() ? 1 : t.hand().speed(t.elapsed(), noiseScale);
         double move = Math.max(dist * (1 - Math.exp(-ease * dt)), p.minSpeed() * dt);
-        return Math.min(Math.min(move, p.maxSpeed() * dt), dist) * t.speed() * pace;
+        return Math.min(Math.min(move, most(p, t.start()) * dt), dist) * t.speed() * pace;
     }
 }

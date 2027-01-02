@@ -1,5 +1,6 @@
 package dev.erebus.client.module.combat.crystal;
 
+import dev.erebus.client.module.combat.MaceMath;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.Holder;
 import net.minecraft.core.component.DataComponents;
@@ -86,13 +87,23 @@ public final class WeaponMath {
     /**
      * f of a hit now with the main hand: {@code attackDamage·(0.2 + g²·0.8)·(crit ? 1.5 : 1) + sharpnessBonus·g}, with
      * {@code g = getAttackStrengthScale(0.5f)} (MC Player.java:946-972). Player melee isn't scaled by difficulty.
+     *
+     * @param smashFall how far you fell for the smash this hit is, 0 when it isn't one
      */
-    public static float hitF(LocalPlayer p, boolean crit) {
+    public static float hitF(LocalPlayer p, boolean crit, double smashFall) {
         ItemStack main = p.getMainHandItem();
-        float g = p.getAttackStrengthScale(0.5f);
-        double f = attackDamage(main, p) * (0.2 + g * g * 0.8);
-        if (crit) f *= 1.5;
-        return (float) (f + sharpnessBonus(main, p) * g);
+        return f(attackDamage(main, p), p.getAttackStrengthScale(0.5f), crit, smashFall,
+                level(main, p, Enchantments.DENSITY), sharpnessBonus(main, p));
+    }
+
+    /** {@link #hitF} on plain values. The fall's bonus joins before the crit and doesn't care about the charge. */
+    static float f(double attackDamage, float charge, boolean crit, double smashFall, int density, double sharpness) {
+        return (float) (MaceMath.hit(smashFall, density, crit, charge, attackDamage) + sharpness * charge);
+    }
+
+    /** The Wind Burst level of a stack. */
+    public static int windBurst(ItemStack main, LocalPlayer p) {
+        return level(main, p, Enchantments.WIND_BURST);
     }
 
     /** The Knockback enchantment level of a stack, for {@link KnockbackPrior.Hit}. */

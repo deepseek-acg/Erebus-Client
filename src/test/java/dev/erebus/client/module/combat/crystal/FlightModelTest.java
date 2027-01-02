@@ -181,4 +181,18 @@ class FlightModelTest {
                 true);
         assertEquals(1.25 + 0.13, s.x(), 1e-9);
     }
+
+    @Test
+    void aSprintSmashKeepsThemUpUntilTheyCanBeHurtAgainAndAPlainOneDoesNot() {
+        // the two throws of someone in netherite, a tick into them
+        assertTrue(FlightModel.staysUp(0.4, 0.3136, 9));
+        assertFalse(FlightModel.staysUp(0.24, 0.1568, 9));
+        assertTrue(FlightModel.staysUp(0.24, 0.1568, 3));
+    }
+
+    @Test
+    void someoneComingDownIsOnTheGroundBeforeTheHitGetsThere() {
+        assertTrue(FlightModel.staysUp(0.2, -0.08, 1));
+        assertFalse(FlightModel.staysUp(0.2, -0.08, 3));
+    }
 }

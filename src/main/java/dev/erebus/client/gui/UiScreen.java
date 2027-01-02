@@ -4,10 +4,12 @@ import com.mojang.blaze3d.platform.InputConstants;
 
 import dev.erebus.client.gui.widget.Container;
 import dev.erebus.client.gui.widget.Widget;
+import dev.erebus.client.render.font.Text;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.input.MouseButtonInfo;
 import net.minecraft.network.chat.Component;
 
 /**
@@ -65,13 +67,27 @@ public abstract class UiScreen extends net.minecraft.client.gui.screens.Screen {
         return null;
     }
 
-    /** Whether this screen is drawn in Erebus Sans even when the theme's font option is off. */
-    protected boolean smoothFont() {
-        return false;
+    /** The font this screen is drawn in, whatever the theme's font option says. */
+    protected Text.Face face() {
+        return Text.Face.THEME;
+    }
+
+    private boolean preview;
+
+    /**
+     * Makes this screen a picture of itself, drawn inside another screen with {@link #extractRenderState} at the size
+     * it was initialized with: it never sees the mouse.
+     */
+    public void asPreview() {
+        preview = true;
+    }
+
+    public boolean isPreview() {
+        return preview;
     }
 
     private boolean inFont(java.util.function.BooleanSupplier run) {
-        return dev.erebus.client.render.font.Text.smooth(smoothFont(), run::getAsBoolean);
+        return Text.in(face(), run::getAsBoolean);
     }
 
     /** True for screens whose design space is the whole window at GUI scale (no fitting). */
@@ -98,6 +114,16 @@ public abstract class UiScreen extends net.minecraft.client.gui.screens.Screen {
         return null;
     }
 
+    /**
+     * Asks the game for typed text while this screen is open: 26.4 sends none otherwise, and typing searches the menus
+     * without a text field being picked first. The game stops it by itself when the screen goes.
+     */
+    @Override
+    public void added() {
+        super.added();
+        minecraft.textInputManager().startTextInput(this);
+    }
+
     @Override
     public void removed() {
         java.util.Map<String, Float> kept = keptScrolls();
@@ -122,6 +148,8 @@ public abstract class UiScreen extends net.minecraft.client.gui.screens.Screen {
         collectScrolls(root, scrolls);
         root.clear();
         root.bounds(0, 0, designWidth(), designHeight());
+        ui.areaW = designWidth();
+        ui.areaH = designHeight();
         build();
         if (!scrolls.isEmpty()) restoreScrolls(root, scrolls);
     }
@@ -175,8 +203,8 @@ public abstract class UiScreen extends net.minecraft.client.gui.screens.Screen {
     }
 
     private void draw(GuiGraphicsExtractor g) {
-        int mouseX = g.mouseX(), mouseY = g.mouseY();
-        float delta = g.partialTicks();
+        longPress();
+        int mouseX = preview ? -10000 : g.mouseX(), mouseY = preview ? -10000 : g.mouseY();
         ui.begin(g);
         dev.erebus.client.theme.Theme own = screenTheme();
         if (own != null) ui.theme = own;
@@ -247,8 +275,68 @@ public abstract class UiScreen extends net.minecraft.client.gui.screens.Screen {
         };
     }
 
+    /** The finger on the screen, in Touch mode. */
+    private final TouchPress touch = new TouchPress();
+    private MouseButtonEvent touched;
+    private boolean touchedTwice;
+
+    /** With Touch mode on a left press waits until it is a tap, a long press (right-click), a drag or a scroll. */
     @Override
-    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+    public final boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        if (!Touch.on() || widgetButton(event.button()) != 0) return onPress(event, doubleClick);
+        touch.down(event.x(), event.y(), System.currentTimeMillis());
+        touched = event;
+        touchedTwice = doubleClick;
+        return true;
+    }
+
+    @Override
+    public final boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
+        if (!touch.active() || widgetButton(event.button()) != 0) return onDrag(event, dx, dy);
+        switch (touch.move(event.x(), event.y(), this::dragsAt)) {
+            case GRAB -> {
+                onPress(touched, touchedTwice);
+                onDrag(event, event.x() - touch.x(), event.y() - touch.y());
+            }
+            case DRAG -> onDrag(event, dx, dy);
+            case SCROLL -> mouseScrolled(touch.x(), touch.y(), 0,
+                    touch.scrolled(event.y()) / frameScale() / dev.erebus.client.gui.widget.ScrollPanel.STEP);
+            default -> {
+            }
+        }
+        return true;
+    }
+
+    @Override
+    public final boolean mouseReleased(MouseButtonEvent event) {
+        if (!touch.active() || widgetButton(event.button()) != 0) return onRelease(event);
+        TouchPress.Up up = touch.up();
+        if (up == TouchPress.Up.TAP) onPress(touched, touchedTwice);
+        if (up != TouchPress.Up.NOTHING) onRelease(event);
+        return true;
+    }
+
+    /** A finger that has rested long enough is a right-click where it is. */
+    private void longPress() {
+        if (!touch.longPress(System.currentTimeMillis())) return;
+        MouseButtonEvent right = new MouseButtonEvent(touch.x(), touch.y(),
+                new MouseButtonInfo(InputConstants.MOUSE_BUTTON_RIGHT, 0));
+        onPress(right, false);
+        onRelease(right);
+    }
+
+    /**
+     * Whether a finger at a place of the window drags what is there, going mostly {@code sideways} or not. Everywhere
+     * else it scrolls.
+     */
+    protected boolean dragsAt(double x, double y, boolean sideways) {
+        double mx = toLocalX(x), my = toLocalY(y);
+        Widget pop = ui.popover();
+        return pop != null ? pop.contains(mx, my) && pop.drags(mx, my, sideways) : root.drags(mx, my, sideways);
+    }
+
+    /** A press of a mouse button, or what a finger did that counts as one. */
+    protected boolean onPress(MouseButtonEvent event, boolean doubleClick) {
         double mx = toLocalX(event.x());
         double my = toLocalY(event.y());
         int button = widgetButton(event.button());
@@ -266,8 +354,7 @@ public abstract class UiScreen extends net.minecraft.client.gui.screens.Screen {
         return inFont(() -> root.mouseClicked(ui, mx, my, button)) || super.mouseClicked(event, doubleClick);
     }
 
-    @Override
-    public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
+    protected boolean onDrag(MouseButtonEvent event, double dx, double dy) {
         Widget c = ui.captured();
         if (c != null) {
             c.mouseDragged(ui, toLocalX(event.x()), toLocalY(event.y()) + ui.capturedOffsetY(), widgetButton(event.button()));
@@ -276,8 +363,7 @@ public abstract class UiScreen extends net.minecraft.client.gui.screens.Screen {
         return super.mouseDragged(event, dx, dy);
     }
 
-    @Override
-    public boolean mouseReleased(MouseButtonEvent event) {
+    protected boolean onRelease(MouseButtonEvent event) {
         Widget c = ui.captured();
         if (c != null) {
             c.mouseReleased(ui, toLocalX(event.x()), toLocalY(event.y()) + ui.capturedOffsetY(), widgetButton(event.button()));

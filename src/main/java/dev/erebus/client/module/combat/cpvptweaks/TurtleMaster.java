@@ -7,11 +7,11 @@ import dev.erebus.client.input.InputSim;
 import dev.erebus.client.input.MouseSim;
 import dev.erebus.client.input.PlayerActs;
 import dev.erebus.client.input.SlotGuard;
-import dev.erebus.client.mixin.ContainerScreenAccess;
 import dev.erebus.client.module.combat.AutoPot;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.NumberSetting;
 import dev.erebus.client.setting.RangeSetting;
+import dev.erebus.client.util.Hovered;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
@@ -415,7 +415,7 @@ final class TurtleMaster extends CPvPSubmodule {
             abortInventory();
             return;
         }
-        Slot hovered = ((ContainerScreenAccess) screen).erebus$hoveredSlot();
+        Slot hovered = Hovered.slot(screen);
         boolean ok = hovered != null && hovered.container == mc.player.getInventory()
                 && hovered.getContainerSlot() == sourceIndex;
         if (ok) {

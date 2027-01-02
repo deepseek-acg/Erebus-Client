@@ -1,12 +1,10 @@
 package dev.erebus.client.module.blatant;
 
-import dev.erebus.client.input.InputSim;
 import dev.erebus.client.module.Category;
 import dev.erebus.client.module.Module;
 import dev.erebus.client.module.render.Freecam;
 import dev.erebus.client.setting.NumberSetting;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
 
 /**
@@ -16,29 +14,27 @@ import net.minecraft.world.phys.Vec3;
  * lava, ladders, elytra, vehicles and flight are left to the game, so the module only replaces ordinary running.
  */
 public final class Speed extends Module {
+    private static Speed instance;
+
     private NumberSetting speed;
 
     public Speed() {
         super("Speed", "Runs faster than the game allows. While you hold a movement key, your speed jumps to the value you set.", Category.BLATANT);
         speed = add(new NumberSetting("Speed", "How fast you move while holding a movement key, in blocks per second.", 25.0, 5, 150, 1).unit(" blocks/s"));
+        instance = this;
     }
 
-    @Override
-    public void onPreTick() {
-        LocalPlayer p = mc.player;
-        if (p == null || mc.level == null || mc.gui.screen() != null) return;
-        if (!p.isAlive() || p.isPassenger() || p.getAbilities().flying || p.isFallFlying() || p.isSpectator()) return;
-        if (p.isInWater() || p.isInLava() || p.onClimbable() || Freecam.active() != null) return;
-        double forward = (InputSim.heldPhysically(mc.options.keyUp) ? 1 : 0) - (InputSim.heldPhysically(mc.options.keyDown) ? 1 : 0);
-        double strafe = (InputSim.heldPhysically(mc.options.keyLeft) ? 1 : 0) - (InputSim.heldPhysically(mc.options.keyRight) ? 1 : 0);
-        double len = Math.hypot(forward, strafe);
-        if (len == 0) return;
-        forward /= len;
-        strafe /= len;
-        float yaw = (float) Math.toRadians(p.getYRot());
-        float sin = Mth.sin(yaw), cos = Mth.cos(yaw);
-        double v = speed.get() / 20.0; // blocks per second to blocks per tick
-        Vec3 d = p.getDeltaMovement();
-        p.setDeltaMovement((strafe * cos - forward * sin) * v, d.y, (forward * cos + strafe * sin) * v);
+    /**
+     * The step the player is about to take: at the set speed the way the movement keys point, or {@code step} as it is.
+     * Changed here, at the move itself, because the game adds its own acceleration to the velocity before it.
+     */
+    public static Vec3 step(LocalPlayer p, Vec3 step) {
+        Speed m = instance;
+        if (m == null || !m.isEnabled() || p != mc.player || mc.level == null || mc.gui.screen() != null) return step;
+        if (!p.isAlive() || p.isPassenger() || p.getAbilities().flying || p.isFallFlying()
+                || p.isSpectator()) return step;
+        if (p.isInWater() || p.isInLava() || p.onClimbable() || Freecam.active() != null) return step;
+        Vec3 way = Heading.held(p, m.speed.get() / 20.0); // blocks per second to blocks per tick
+        return way == null ? step : new Vec3(way.x, step.y, way.z);
     }
 }

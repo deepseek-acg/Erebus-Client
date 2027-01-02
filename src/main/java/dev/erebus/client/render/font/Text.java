@@ -18,24 +18,27 @@ public final class Text {
     private Text() {
     }
 
-    private static boolean smooth;
+    /** A font to draw in: the one picked on the Theme page, Erebus Sans or Minecraft's own. */
+    public enum Face { THEME, SANS, GAME }
+
+    private static Face face = Face.THEME;
 
     /**
-     * Runs {@code draw} with Erebus Sans whatever the theme's font option says, for a screen whose look depends on it.
-     * What is drawn outside of it, like the HUD behind that screen, keeps the player's choice.
+     * Runs {@code draw} in a font of its own whatever the theme's font option says, for a screen whose look depends on
+     * it. What is drawn outside of it, like the HUD behind that screen, keeps the player's choice.
      */
-    public static <T> T smooth(boolean on, java.util.function.Supplier<T> draw) {
-        boolean before = smooth;
-        smooth |= on;
+    public static <T> T in(Face font, java.util.function.Supplier<T> draw) {
+        Face before = face;
+        if (font != Face.THEME) face = font;
         try {
             return draw.get();
         } finally {
-            smooth = before;
+            face = before;
         }
     }
 
     public static boolean custom() {
-        return (smooth || Erebus.theme().customFont) && ErebusFont.available();
+        return (face == Face.SANS || face == Face.THEME && Erebus.theme().customFont) && ErebusFont.available();
     }
 
     private static Font mcFont() {

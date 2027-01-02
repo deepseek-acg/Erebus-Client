@@ -64,7 +64,8 @@ public final class CameraStyle {
      * The two ends of the module's speed range are kept exactly, so a recording can never make a module slower or
      * faster than it was set to; only the path between those ends changes. A {@link MouseSim.Profile#promptly() prompt}
      * turn has a deadline worked out from its own ease, so of the style it takes only what costs no time: the bow, and
-     * an ease quicker than its own, but no overshoot to come back from.
+     * an ease quicker than its own, but no overshoot to come back from. A {@link MouseSim.Profile#flowing() flowing}
+     * turn keeps its own ease too, unless the recorded one is quicker.
      */
     public static MouseSim.Profile shaped(MouseSim.Profile p) {
         return shaped(p, enabled());
@@ -78,8 +79,12 @@ public final class CameraStyle {
         // sooner closes the gap sooner. Clamped to the eases the modules already use, so a wild recording cannot turn a
         // turn into a snap.
         float ease = (float) clamp(0.9 / (Math.max(style.riseMs(), 1) / 1000.0 + 0.01), MIN_EASE, MAX_EASE);
-        if (p.prompt()) ease = Math.max(ease, p.ease());
-        float bend = (float) clamp(style.bendP50(), 0, MAX_CURVE);
+        // a flowing turn has its slow start from the hand's own speed (HandGlide): easing it out slower as well made it
+        // crawl at one flat speed to its end
+        if (p.prompt() || p.flow()) ease = Math.max(ease, p.ease());
+        // how strongly it bends is read off how wide the recorded arc is (a clean arc that wide has a slope of pi times
+        // it). The strongest single frame is mostly the hand's shake, which made nearly every recording bend at the cap
+        float bend = (float) clamp(Math.min(style.bendP50(), Math.PI * style.curveP50()), 0, MAX_CURVE);
         float peak = bend > 0
                 ? (float) clamp(style.bendAtP50(), TurnShape.MIN_CURVE_PEAK, TurnShape.MAX_CURVE_PEAK)
                 : TurnShape.DEFAULT_CURVE_PEAK;
@@ -87,7 +92,7 @@ public final class CameraStyle {
                 p.prompt() ? 0f : (float) clamp(style.overshootChance(), 0, 1),
                 p.prompt() ? 0f : (float) clamp(style.overshootP50(), 0, MAX_OVERSHOOT_DEG),
                 (float) clamp(style.overshootMin(), 0, 360), peak, correctionEase(ease, style, true),
-                p.prompt());
+                p.prompt(), p.flow());
     }
 
     /**

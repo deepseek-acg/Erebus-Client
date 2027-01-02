@@ -67,6 +67,7 @@ public final class HudManager {
         register(new dev.erebus.client.hud.elements.InventoryElement());
         register(new dev.erebus.client.hud.elements.InputsElement());
         register(new dev.erebus.client.hud.elements.BedwarsElement());
+        register(new dev.erebus.client.hud.elements.InputTestElement());
         register(new NotificationsElement()); // last, so toasts are drawn over the other elements
     }
 

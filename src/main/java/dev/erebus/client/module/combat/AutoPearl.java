@@ -278,7 +278,8 @@ public final class AutoPearl extends Module {
             return;
         }
         lastPos = mc.player.position();
-        originalSlot = InputSim.selectedSlot();
+        // start takes the hands from whoever has them: the slot to go back to is yours, not the one it borrowed
+        originalSlot = InputSim.slotToGiveBack(InputLock.heldByOther(this));
         if (mc.gui.screen() != null || Freecam.active() != null) {
             fail("close menus and freecam first");
             return;
@@ -529,7 +530,7 @@ public final class AutoPearl extends Module {
      * Whether what is under the crosshair would take the use click for itself: a chest, a door, a villager, a boat. A
      * player or a monster passes it on to the pearl.
      */
-    private static boolean clickTaken() {
+    public static boolean clickTaken() {
         HitResult look = Crosshair.current();
         if (look instanceof EntityHitResult e) {
             return !(e.getEntity() instanceof Player)

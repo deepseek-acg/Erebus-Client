@@ -8,6 +8,12 @@ public final class BlockHitMath {
     /** Ticks a 1.21 shield needs to come up before it can block. */
     public static final int SHIELD_RAISE_TICKS = 5;
 
+    /** Ticks the shield stays down for your own hit at most; after one that never came, ticks until it may again. */
+    public static final int MAKE_WAY_TICKS = 4, MAKE_WAY_PAUSE = 10;
+
+    /** How charged your weapon has to be for the shield to come down: past this a hit does nearly all its damage. */
+    private static final double MAKE_WAY_CHARGE = 0.95;
+
     private BlockHitMath() {
     }
 
@@ -56,6 +62,15 @@ public final class BlockHitMath {
     /** Whether a packet lag whose release time is {@code releaseAtNanos} has reached its time at {@code nowNanos}. */
     public static boolean lagDue(long releaseAtNanos, long nowNanos) {
         return nowNanos - releaseAtNanos >= 0;
+    }
+
+    /**
+     * Whether Predict's raised shield comes down for your own hit: you want to hit, your weapon is charged, and the
+     * last time it came down for one is over. An opponent with a sword is about to hit nearly all the time, so without
+     * this the shield would never come down and you would never hit back.
+     */
+    public static boolean makesWay(boolean wantsHit, double charge, int ticks, int nextTry) {
+        return wantsHit && charge >= MAKE_WAY_CHARGE && ticks >= nextTry;
     }
 
     /**

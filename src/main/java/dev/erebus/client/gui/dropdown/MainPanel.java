@@ -40,6 +40,7 @@ final class MainPanel extends DragPanel {
     /** Adds a row under the ones there are. */
     void row(DropItem item) {
         item.y = next;
+        item.height = DropItem.LOW;
         next = add(item).bottom();
     }
 
@@ -95,6 +96,11 @@ final class MainPanel extends DragPanel {
         small(ui, tag, tx + 4, y + 9, ui.theme.accent());
         ui.rect(x, y + foot, width, 1, lift(ui.theme));
         super.render(ui, mx, my);
+    }
+
+    @Override
+    public boolean drags(double mx, double my, boolean sideways) {
+        return contains(mx, my) && my >= y + foot || super.drags(mx, my, sideways);
     }
 
     @Override

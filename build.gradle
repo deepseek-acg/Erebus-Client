@@ -13,6 +13,15 @@ repositories {
     mavenCentral()
 }
 
+// The test arena for the crystal bot: a mod of its own that plays matches between two clients (tools/arena). Nothing in
+// it goes into the Erebus jar.
+sourceSets {
+    arena {
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
+    }
+}
+
 dependencies {
     minecraft "com.mojang:minecraft:${project.minecraft_version}"
     implementation "net.fabricmc:fabric-loader:${project.loader_version}"
@@ -21,6 +30,7 @@ dependencies {
     // unit tests for the crystal engine's pure logic (no game bootstrap)
     testImplementation "org.junit.jupiter:junit-jupiter:5.10.2"
     testRuntimeOnly "org.junit.platform:junit-platform-launcher"
+    testImplementation sourceSets.arena.output
 }
 
 test {
@@ -28,6 +38,14 @@ test {
 }
 
 loom {
+    mods {
+        erebus {
+            sourceSet sourceSets.main
+        }
+        'erebus-arena' {
+            sourceSet sourceSets.arena
+        }
+    }
     runs {
         client {
             // ./gradlew runClient -PpreviewModules  -> placeholder modules for UI work
@@ -48,7 +66,6 @@ processResources {
 tasks.withType(JavaCompile).configureEach {
     it.options.release = 25
     it.options.encoding = 'UTF-8'
-    it.options.compilerArgs += ['-Xmaxerrs', '5000']
 }
 
 java {
@@ -60,5 +77,21 @@ java {
 jar {
     from("LICENSE") {
         rename { "${it}_${project.base.archivesName.get()}" }
+    }
+}
+
+// What tools/arena/run.sh needs to start a server and two clients without a Gradle running for each of them.
+tasks.register('arenaFiles') {
+    dependsOn 'classes', 'arenaClasses', 'generateDLIConfig'
+    def files = sourceSets.arena.runtimeClasspath
+    def launch = file('.gradle/loom-cache/launch.cfg')
+    def out = layout.buildDirectory.dir('arena').get().asFile
+    inputs.files(files)
+    inputs.file(launch)
+    outputs.dir(out)
+    doLast {
+        out.mkdirs()
+        new File(out, 'classpath.txt').text = files.asPath
+        new File(out, 'launch.cfg').text = launch.text
     }
 }

@@ -12,11 +12,13 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Feeds {@link MouseSim}'s synthetic mouse counts (and the Aim Assist pull, HardLock's whole turn, Silent Aura's too) into the game's own
- * mouse handling, once per frame, sends your own movement to a held view ({@link dev.erebus.client.input.HeldView}),
- * holds the cursor still for a module that moved it in a screen ({@link CursorLock}), and keeps the player's clicks off
- * an inventory a module is working in ({@link dev.erebus.client.input.SlotGuard}). It is also where a module's
- * inventory input waiting for its sub-tick moment goes out ({@link dev.erebus.client.input.Jitter}).
+ * Feeds {@link MouseSim}'s synthetic mouse counts (and the Aim Assist pull, HardLock's whole turn, Silent Aura's too)
+ * into the game's own mouse handling, once per frame, sends your own movement to a held view
+ * ({@link dev.erebus.client.input.HeldView}), gives a camera held too long back to you
+ * ({@link dev.erebus.client.input.CameraGuard}), holds the cursor still for a module that moved it in a screen
+ * ({@link CursorLock}), and keeps the player's clicks off an inventory a module is working in
+ * ({@link dev.erebus.client.input.SlotGuard}). It is also where a module's inventory input waiting for its sub-tick
+ * moment goes out ({@link dev.erebus.client.input.Jitter}).
  */
 @Mixin(MouseHandler.class)
 public abstract class MouseHandlerMixin {
@@ -25,6 +27,13 @@ public abstract class MouseHandlerMixin {
         // while a module is working in a screen, the player's own mouse must not drag the cursor off the slot it
         // moved it to (the module's own moves follow the lock and pass through)
         if (CursorLock.hold(window, x, y)) ci.cancel();
+    }
+
+    // before anything can cancel the event: a release that is missed would leave the button held
+    @Inject(method = "onButton", at = @At("HEAD"))
+    private void erebus$followHeld(long window, net.minecraft.client.input.MouseButtonInfo button, int action,
+                                   CallbackInfo ci) {
+        dev.erebus.client.input.PlayerKeys.mouseSent(button.button(), action);
     }
 
     @Inject(method = "onButton", at = @At("HEAD"), cancellable = true)
@@ -79,7 +88,8 @@ public abstract class MouseHandlerMixin {
         // module's own cursor moves), and reading them as flicks made Crystal Aura give up its spot around an inventory
         net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
         boolean inGame = mc.gui.screen() == null && mc.mouseHandler.isMouseGrabbed();
-        if (inGame) MouseSim.noteUserMovement(accumulatedDX, accumulatedDY);
+        double handX = accumulatedDX, handY = accumulatedDY;
+        if (inGame) MouseSim.noteUserMovement(handX, handY);
         boolean heldView = dev.erebus.client.input.HeldView.engaged();
         if (heldView) {
             // a module holds your view: your movement turns the view (and, during the catch-up, your player too), and
@@ -94,6 +104,8 @@ public abstract class MouseHandlerMixin {
                 if (s != null) {
                     accumulatedDX += s[0];
                     accumulatedDY += s[1];
+                } else {
+                    erebus$glide(0, 0); // the held view took the player's own movement
                 }
                 return;
             }
@@ -119,6 +131,8 @@ public abstract class MouseHandlerMixin {
             if (a != null) {
                 accumulatedDX += a[0];
                 accumulatedDY += a[1];
+            } else {
+                erebus$glide(accumulatedDX, accumulatedDY);
             }
             return;
         }
@@ -132,6 +146,7 @@ public abstract class MouseHandlerMixin {
                 return;
             }
         }
+        if (inGame) dev.erebus.client.input.CameraGuard.watch(handX, handY);
         boolean held = MouseSim.holdingCamera();
         // the player's own counts for this frame go in too: the synthetic step is measured after them so the two never
         // overshoot each other
@@ -147,5 +162,15 @@ public abstract class MouseHandlerMixin {
         }
         accumulatedDX += d[0];
         accumulatedDY += d[1];
+    }
+
+    /** What the hand does between two turns of a module that is still working ({@link MouseSim#glide}). */
+    @org.spongepowered.asm.mixin.Unique
+    private void erebus$glide(double handX, double handY) {
+        double[] g = MouseSim.glideDelta(handX, handY);
+        if (g != null) {
+            accumulatedDX += g[0];
+            accumulatedDY += g[1];
+        }
     }
 }

@@ -1,5 +1,6 @@
 package dev.erebus.client.render.font;
 
+import dev.erebus.client.render.GuiElements;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -164,13 +165,13 @@ public final class ErebusFont {
             ScreenRectangle local = new ScreenRectangle((int) Math.floor(minX), (int) Math.floor(minY),
                     (int) Math.ceil(maxX - Math.floor(minX)) + 1, (int) Math.ceil(maxY - Math.floor(minY)) + 1);
             ScreenRectangle bounds = local.transformMaxBounds(pose);
-            ScreenRectangle scissor = dev.erebus.client.mixin.GuiGraphicsAccessor.scissor(g);
+            ScreenRectangle scissor = GuiElements.scissor(g);
             if (scissor != null) bounds = scissor.intersection(bounds);
             if (bounds != null) {
                 for (int p = 0; p < perPage.length; p++) {
                     if (counts[p] == 0) continue;
                     GlyphAtlas.Page page = atlas.pages.get(p);
-                    dev.erebus.client.mixin.GuiGraphicsAccessor.addElement(g, new TextRenderState(GuiPipeline.TEXTURED,
+                    GuiElements.add(g, new TextRenderState(GuiPipeline.TEXTURED,
                             TextureSetup.singleTexture(page.texture().textureView(), page.texture().sampler()),
                             pose, perPage[p], counts[p], scissor, bounds));
                 }

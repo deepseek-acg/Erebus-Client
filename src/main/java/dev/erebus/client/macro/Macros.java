@@ -6,12 +6,12 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import com.mojang.blaze3d.platform.InputConstants;
 import dev.erebus.client.Erebus;
 import dev.erebus.client.input.Crosshair;
 import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
 import dev.erebus.client.input.Jitter;
+import dev.erebus.client.input.PlayerKeys;
 import dev.erebus.client.module.Module;
 import dev.erebus.client.notify.Notifications;
 import dev.erebus.client.setting.BoolSetting;
@@ -700,7 +700,7 @@ public final class Macros {
         end(r);
         Macro m = r.macro;
         if (m.repeat && m.enabled && (m.trigger == null || m.trigger == Macro.Trigger.KEY) && m.key >= 0
-                && InputConstants.isKeyDown(m.key)) {
+                && PlayerKeys.keyDown(m.key)) {
             // again from the top, the next tick (never twice on one tick, so a step list without a wait is bounded too)
             RUNNING.add(new Run(m));
         }

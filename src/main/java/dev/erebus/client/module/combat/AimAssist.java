@@ -2,6 +2,7 @@ package dev.erebus.client.module.combat;
 
 import dev.erebus.client.module.combat.teams.Teams;
 import dev.erebus.client.input.InputLock;
+import dev.erebus.client.input.InputSim;
 import dev.erebus.client.input.Jitter;
 import dev.erebus.client.input.MouseSim;
 import dev.erebus.client.module.Category;
@@ -435,7 +436,9 @@ public final class AimAssist extends Module {
         // it is about to click, and its next stage has to turn back
         if (InputLock.heldByOther(this)) return InputLock.holderName() + " working";
         if (atBed()) return "at a bed"; // breaking or covering a bed comes first, whoever walks past
-        if (attackHeld.get() && !mc.options.keyAttack.isDown()) return "hold attack";
+        // your button, not only the game's key: Auto Clicker lets go of that for a tick at every swing at nothing
+        boolean attacking = mc.options.keyAttack.isDown() || InputSim.attackHeldPhysically();
+        if (attackHeld.get() && !attacking) return "hold attack";
         int proj = projectile();
         if (weaponsOnly.get() && proj == 0 && !Targets.weapon(mc.player.getMainHandItem())) return "no weapon";
         if (pauseEating.get() && mc.player.isUsingItem() && proj == 0) return "using an item";

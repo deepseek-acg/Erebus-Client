@@ -28,10 +28,15 @@ public final class NoFall extends Module {
         return "While you fall the server sees you standing on the ground, so fall crits and mace smashes do not land while NoFall is on.";
     }
 
-    /** Whether the movement packet being built for this player should claim they are on the ground. */
+    /**
+     * Whether the movement packet being built for this player should claim they are on the ground: NoFall's falls, and
+     * any height lost while Flight carries them, so its landings don't hurt.
+     */
     public static boolean spoofs(LocalPlayer p) {
+        if (p == null) return false;
+        if (Flight.carries(p)) return !p.onGround();
         NoFall m = instance;
-        if (m == null || !m.isEnabled() || p == null) return false;
+        if (m == null || !m.isEnabled()) return false;
         if (p.onGround() || p.getAbilities().flying || p.isFallFlying() || p.isPassenger() || p.isSpectator()) return false;
         if (p.isInWater() || p.isInLava() || p.onClimbable()) return false; // these end the fall themselves
         // only while actually falling or already carrying fall distance: a jump going up is left alone

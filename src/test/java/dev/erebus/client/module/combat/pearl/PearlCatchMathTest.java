@@ -2,6 +2,8 @@ package dev.erebus.client.module.combat.pearl;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -142,7 +144,7 @@ class PearlCatchMathTest {
         for (int k = 4; k <= 8; k++) {
             PearlCatchMath.Thrower[] self = ahead(pushed(0, 0.42, 0, k), HANDS_OFF, 4);
             PearlCatchMath.Throw t = plan(self, 4);
-            assertEquals(PearlCatchMath.FIRST_CHARGE, t.delay(), "tick " + k);
+            assertEquals(2, t.delay(), "tick " + k);
             assertTrue(t.chance() >= PearlCatchMath.SURE, "tick " + k + ": " + t.chance());
         }
     }
@@ -171,9 +173,106 @@ class PearlCatchMathTest {
     void theViewInHandIsThrownOnItsOwnBestDelay() {
         PearlCatchMath.Thrower[] self = ahead(pushed(0, 0.42, 0, 6), HANDS_OFF, 4);
         PearlCatchMath.Throw t = PearlCatchMath.throwNow(self, 0f, -90f, 4, PearlCatchMath.SURE, AIR);
-        assertEquals(PearlCatchMath.FIRST_CHARGE, t.delay());
+        assertEquals(2, t.delay());
         assertNull(PearlCatchMath.throwNow(self, 0f, -40f, 4, PearlCatchMath.SURE, AIR),
                 "a flat throw catches nothing");
+    }
+
+    private static final SelfMotion.Collide OPEN = SelfMotion.AIR;
+
+    /** What is thrown from here at once, for a thrower moving like this with no ground under them. */
+    private static PearlCatchMath.Throw falling(double vx, double vy, SelfMotion.Input in) {
+        SelfMotion.State s = new SelfMotion.State(0, 200, 0, vx * 0.91, (vy - 0.08) * 0.98, 0, false, vx, vy, 0);
+        PearlCatchMath.Thrower[] self = new PearlCatchMath.Thrower[4];
+        for (int k = 0; k < 4; k++) {
+            SelfMotion.State at = SelfMotion.after(s, in, OPEN, k);
+            self[k] = new PearlCatchMath.Thrower(at.x(), at.y() + 1.62, at.z(), at.mx(), at.my(), at.mz(), false);
+        }
+        return PearlCatchMath.throwAtOnce(self, 0f, 3, PearlCatchMath.wanted(3), true, AIR);
+    }
+
+    @Test
+    void aFallNeverKeepsAPressWaiting() {
+        // waiting for a surer throw while you fall is what made a press take a second
+        int waits = 0;
+        for (double start = 0.4; start > -3.2; start -= 0.1) {
+            double vy = start;
+            int waited = 0;
+            PearlCatchMath.Throw t = falling(0, vy, HANDS_OFF);
+            while ((t == null || t.chance() < PearlCatchMath.FAIR) && waited < 9) {
+                vy = (vy - 0.08) * 0.98;
+                waited++;
+                t = falling(0, vy, HANDS_OFF);
+            }
+            assertTrue(waited <= PearlCatchMath.PATIENCE + 1, "falling at " + start + " waits " + waited + " ticks");
+            if (waited > 0) waits++;
+        }
+        assertTrue(waits <= 3, "only in the gap around a block a tick, not for " + waits + " of the speeds");
+    }
+
+    @Test
+    void aPushAlongTheGroundStillHasAThrow() {
+        for (double v : new double[]{0.3, 0.5, 0.7, 0.9}) {
+            for (SelfMotion.Input in : List.of(HANDS_OFF, SPRINT)) {
+                SelfMotion.State s = new SelfMotion.State(0, 0, 0, 0, -0.0784, v * 0.546, true, 0, 0, v);
+                PearlCatchMath.Throw t = PearlCatchMath.throwAtOnce(ahead(s, in, 3), 0f, 3, PearlCatchMath.wanted(3),
+                        false, AIR);
+                assertNotNull(t, v + " blocks a tick");
+                assertTrue(t.chance() >= PearlCatchMath.MIN_CHANCE, v + " blocks a tick: " + t);
+            }
+        }
+    }
+
+    @Test
+    void aChargeThatMustWaitForTheServerIsNeverPlannedSooner() {
+        for (double vy = 0.4; vy > -1; vy -= 0.1) {
+            SelfMotion.State s = new SelfMotion.State(0, 64, 0, 0, vy, 0.28, false, 0, vy, 0.28);
+            PearlCatchMath.Throw t = PearlCatchMath.throwAtOnce(ahead(s, SPRINT, 3), 0f, PearlCatchMath.AFTER_SKIP, 3,
+                    PearlCatchMath.wanted(3), true, AIR);
+            if (t != null) assertEquals(3, t.delay(), "at " + vy);
+        }
+    }
+
+    @Test
+    void aFairCatchGoesOutWhenTheNextTicksAreWorse() {
+        assertTrue(PearlCatchMath.nothingBetter(chance(0.67), chance(0.54), null, chance(0.53)));
+        assertFalse(PearlCatchMath.nothingBetter(chance(0.67), chance(0.54), chance(0.9)));
+        assertFalse(PearlCatchMath.nothingBetter(chance(0.1), null, null), "hopeless is no catch to hurry for");
+        assertFalse(PearlCatchMath.nothingBetter(null, chance(0.5)));
+    }
+
+    private static PearlCatchMath.Plan chance(double chance) {
+        return new PearlCatchMath.Plan(0f, -90f, 12, 0, 0, 0, chance, 0);
+    }
+
+    @Test
+    void aStraightThrowThatIsLikelyIsNotTilted() {
+        PearlCatchMath.Thrower[] self = ahead(running(), SPRINT, 3);
+        assertEquals(plan(self, 3), PearlCatchMath.throwAtOnce(self, 0f, 3, PearlCatchMath.wanted(3), true, AIR));
+    }
+
+    @Test
+    void theViewInHandIsGoodWhenATiltedChargeWouldCatch() {
+        SelfMotion.State s = new SelfMotion.State(0, 0, 0, 0, -0.0784, 0.5 * 0.546, true, 0, 0, 0.5);
+        PearlCatchMath.Thrower[] self = ahead(s, HANDS_OFF, 3);
+        assertNull(PearlCatchMath.throwNow(self, 0f, -90f, 3, PearlCatchMath.wanted(3), AIR));
+        PearlCatchMath.Throw t = PearlCatchMath.viewAtOnce(self, 0f, -90f, 3, PearlCatchMath.wanted(3), AIR);
+        assertNotNull(t);
+        assertTrue(t.chance() >= PearlCatchMath.MIN_CHANCE, "" + t);
+    }
+
+    @Test
+    void aRoofLeavesNothingToThrow() {
+        PearlCatchMath.World roof = (fx, fy, fz, tx, ty, tz) -> fy < 3 && ty >= 3 ? (3 - fy) / (ty - fy) : -1;
+        SelfMotion.State still = new SelfMotion.State(0, 0, 0, 0, -0.0784, 0, true, 0, 0, 0);
+        assertNull(PearlCatchMath.throwAtOnce(ahead(still, HANDS_OFF, 3), 0f, 3, PearlCatchMath.wanted(3), true, roof));
+    }
+
+    @Test
+    void aPressIsNeverHeldBackForLong() {
+        assertEquals(PearlCatchMath.FAIR, PearlCatchMath.pearlFloor(0), 1e-9);
+        assertEquals(0, PearlCatchMath.pearlFloor(PearlCatchMath.PATIENCE), 1e-9);
+        assertTrue(PearlCatchMath.PATIENCE <= 3, "three ticks is the most a press may wait");
     }
 
     @Test
@@ -277,6 +376,44 @@ class PearlCatchMathTest {
         assertEquals(flight[6].y(), level.y(), 1e-9);
         // the gap is real: two ticks of a rising pearl is more than the charge's whole box
         assertTrue(flight[6].y() - flight[4].y() > 1.2);
+    }
+
+    @Test
+    void aPearlABlastPushedIsFlownOnForTheTicksItIsBehind() {
+        PearlCatchMath.Pearl launched = PearlCatchMath.Pearl.launch(0, 80, 0, 0, -90, 0, 0, 0, true);
+        PearlCatchMath.Pearl p = launched.step().step().step();
+        assertEquals(1, PearlCatchMath.behind(p, launched, 4));
+        // a crystal went off beside you: the pearl is faster and off to the side now, and on no point of its own path
+        PearlCatchMath.Pearl pushed = new PearlCatchMath.Pearl(p.x(), p.y(), p.z(),
+                p.vx() + 0.23, p.vy() + 0.5, p.vz() + 0.15);
+        assertEquals(PearlCatchMath.PUSHED, PearlCatchMath.behind(pushed, launched, 4));
+        // matched to the path it counted as just thrown, and was flown on four ticks instead of one
+        PearlCatchMath.Pearl slight = new PearlCatchMath.Pearl(p.x(), p.y(), p.z(),
+                p.vx() + 0.05, p.vy() + 0.21, p.vz() - 0.035);
+        assertEquals(PearlCatchMath.PUSHED, PearlCatchMath.behind(slight, launched, 4));
+    }
+
+    @Test
+    void thePearlsOwnSpreadIsNotAPush() {
+        double most = PearlCatchMath.SPREAD;
+        PearlCatchMath.Pearl launched = PearlCatchMath.Pearl.launch(0, 80, 0, 0, -90, 0, 0, 0, true);
+        for (int way = 0; way < 8; way++) {
+            PearlCatchMath.Pearl seen = new PearlCatchMath.Pearl(launched.x(), launched.y(), launched.z(),
+                    launched.vx() + ((way & 1) == 0 ? most : -most), launched.vy() + ((way & 2) == 0 ? most : -most),
+                    launched.vz() + ((way & 4) == 0 ? most : -most));
+            for (int k = 0; k <= 12; k++, seen = seen.step()) {
+                assertTrue(PearlCatchMath.behind(seen, launched, k + 2) >= 0, "way " + way + " tick " + k);
+            }
+        }
+    }
+
+    @Test
+    void aBlastPushesAPearlItReaches() {
+        PearlCatchMath.Pearl p = PearlCatchMath.Pearl.launch(0, 1.62, 0, 0, -90, 0, 0, 0, true);
+        for (int k = 0; k < 4; k++) p = p.step();
+        assertTrue(p.reachedBy(2, 0, 2, 12));
+        for (int k = 0; k < 6; k++) p = p.step();
+        assertFalse(p.reachedBy(2, 0, 2, 12));
     }
 
     @Test

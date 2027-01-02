@@ -1,5 +1,6 @@
 package dev.erebus.client.module.combat.backtrack;
 
+import net.minecraft.network.protocol.game.ClientboundAddEntityMotionPacket;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientboundBlockEventPacket;
 import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket;
@@ -48,6 +49,7 @@ public final class OwnMovement {
             return false;
         }
         if (packet instanceof ClientboundSetEntityMotionPacket motion) return motion.id() == self;
+        if (packet instanceof ClientboundAddEntityMotionPacket push) return push.id() == self; // an explosion's push
         if (packet instanceof ClientboundSetEntityDataPacket data) return data.id() == self || rocket.test(data.id());
         if (packet instanceof ClientboundUpdateAttributesPacket update) return update.getEntityId() == self;
         if (packet instanceof ClientboundUpdateMobEffectPacket effect) return effect.getEntityId() == self;

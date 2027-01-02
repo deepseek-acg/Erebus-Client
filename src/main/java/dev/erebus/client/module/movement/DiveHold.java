@@ -1,78 +1,91 @@
 package dev.erebus.client.module.movement;
 
 /**
- * Whether the player is going for a hit, which {@link AutoClutch} stands aside for. A mace or a spear dive is aimed
- * with the camera, and turning it down to a bucket throws the hit away, so a fall that is still being fought is left
- * to the player. A swing that hits nothing is a miss: the dive is over and the fall is the clutch's again.
+ * Whether a fall can still end in a mace smash, which {@link AutoClutch} stands aside for. A smash resets the fall, so
+ * a dive that gets there needs no saving, and one that can't is saved however hard the player is trying: what they look
+ * at and click on says what they want, not whether the fall gets there. So both are asked, and the fall decides.
  *
  * <p>Kept apart from the module, and without a game, so it is tested.
  */
 public final class DiveHold {
     /**
-     * Ticks a click with someone under the crosshair keeps the clutch off: the hit goes out on the server a ping later,
-     * and the smash that lands resets the fall only after that.
+     * The share of the steering left that a smash may still take, on top of the keys held now, and be the player's: half
+     * of it leaves them room to be a little late or a little off. Above it the catch only waits for its last moment.
      */
-    public static final int HIT_MEMORY = 15;
-    /**
-     * How long a mace or a spear held on someone keeps it off with no click at all. A dive clicks well within it; past
-     * it the player is only falling with a weapon in hand, and the fall is worth saving.
-     */
-    public static final int ATTEMPT_MEMORY = 20;
+    public static final double EASY = 0.5;
+    /** The fall a smash needs (MaceItem.canSmashAttack), and a little. */
+    private static final double SMASH_FALL = 1.51;
+    /** Ticks an opponent's walk is carried on for: past it they have turned, or stopped. */
+    private static final int WALK_TICKS = 20;
+    /** Ticks of a fall looked at: past the ground from any height you see. */
+    private static final int HORIZON = 200;
+    private static final double DRAG = 0.98;
 
     private DiveHold() {
     }
 
     /**
-     * What the player did about hitting, carried from tick to tick.
+     * A fall from here.
      *
-     * @param hit     ticks left of a click that had someone under the crosshair
-     * @param attempt ticks left of a mace or spear being held on someone, -1 when there is no such aim
-     * @param missed  the last click had nothing under the crosshair: the attempt is over for this fall
+     * @param x      the eye
+     * @param vx     the movement, blocks a tick
+     * @param fallen the fall distance the server has so far
+     * @param land   the eye's height when the feet are on the ground
+     * @param pushX  what the movement keys held now add each tick
      */
-    public record Hold(int hit, int attempt, boolean missed) {
-        /** Nothing done yet, on the ground. */
-        public static final Hold NONE = new Hold(0, -1, false);
+    public record Fall(double x, double y, double z, double vx, double vy, double vz, double gravity, double fallen,
+                       double land, double pushX, double pushZ) {
+    }
+
+    /** Someone to hit: the middle of their feet, half their width, their height, and their walk in blocks a tick. */
+    public record Mark(double x, double y, double z, double half, double height, double vx, double vz) {
+    }
+
+    /** Whether nothing solid is between an eye here and the opponent. */
+    public interface Sight {
+        boolean clear(double x, double y, double z);
     }
 
     /**
-     * One tick of the hold.
-     *
-     * @param airborne whether the player is off the ground
-     * @param inView   whether an opponent is in front of the crosshair, in a dive's aim
-     * @param clicked  whether an attack click went out this tick, the player's own or one a module made for them
-     * @param hit      whether that click had someone to hit: under the crosshair, or in the aim cone. A click is only a
-     *                 miss when there was neither, since a click is read a tick after the press and an aim that moved a
-     *                 little must not hand a dive that is still going to the clutch
-     * @param weapon   whether the player is armed for a fight: a melee weapon in hand, or a mace or spear in the hotbar
+     * How much of the steering left a smash on them takes: 0 when the fall passes in reach of them as it is going, 1
+     * when it needs every tick of steering there is, more when it can't get there. Infinity when no tick of it has them
+     * in reach at all: under the floor, behind a wall, above it, or before it has fallen far enough for a smash.
      */
-    public static Hold next(Hold prev, boolean airborne, boolean inView, boolean clicked, boolean hit, boolean weapon) {
-        if (!airborne) return Hold.NONE;
-        boolean missed = prev.missed();
-        int hold = Math.max(0, prev.hit() - 1);
-        if (clicked) {
-            missed = !hit;
-            hold = hit ? HIT_MEMORY : 0;
+    public static double effort(Fall f, Mark o, double reach, Sight sight) {
+        double x = f.x(), y = f.y(), z = f.z(), vx = f.vx() + f.pushX(), vy = f.vy(), vz = f.vz() + f.pushZ(), fallen = f.fallen();
+        double best = Double.POSITIVE_INFINITY, push = 0, steer = 0;
+        for (int t = 0; t < HORIZON && y > f.land() + 1.0E-3; t++) {
+            double gap = Math.max(0, Math.max(o.y() - y, y - o.y() - o.height()));
+            if (fallen > SMASH_FALL && gap < reach) {
+                int walked = Math.min(t, WALK_TICKS);
+                double dx = o.x() + o.vx() * walked - x, dz = o.z() + o.vz() * walked - z;
+                double side = Math.hypot(dx, dz);
+                double off = Math.max(0, side - Math.sqrt(reach * reach - gap * gap) - o.half());
+                double effort = off == 0 ? 0 : steer > 0 ? off / steer : Double.POSITIVE_INFINITY;
+                if (effort < best && sight.clear(side > 0 ? x + dx / side * off : x, y,
+                        side > 0 ? z + dz / side * off : z)) {
+                    best = effort;
+                }
+                if (best == 0) return 0;
+            }
+            x += vx;
+            y += vy;
+            z += vz;
+            if (vy < 0) fallen -= vy;
+            vx = vx * AIR_KEEP + f.pushX();
+            vz = vz * AIR_KEEP + f.pushZ();
+            vy = (vy - f.gravity()) * DRAG;
+            push += AIR_PUSH;
+            steer += push;
+            push *= AIR_KEEP;
         }
-        int attempt;
-        if (weapon && inView) {
-            // started (or still going): counted down to 0 and left there, so one aim can't hold the clutch off forever
-            attempt = prev.attempt() > 0 ? prev.attempt() - 1 : prev.attempt() == 0 ? 0 : ATTEMPT_MEMORY;
-            // a click is the player still at it: the fall stays theirs for another stretch of the dive
-            if (clicked && hit) attempt = ATTEMPT_MEMORY;
-        } else {
-            attempt = -1;
-        }
-        return new Hold(hold, attempt, missed);
+        return best;
     }
 
-    /**
-     * Whether the player is going for a hit right now, so the clutch must not take the hands or the camera. The attack
-     * key held with someone in the aim counts whatever the last swing did: that is a new attempt.
-     */
-    public static boolean attacking(Hold h, boolean keyDown, boolean inView) {
-        if (keyDown && inView) return true;
-        if (h.missed()) return false;
-        return h.hit() > 0 || h.attempt() > 0;
+    /** Whether the movement keys push ({@code px}, {@code pz}) at someone this far to the side, within 60 degrees. */
+    public static boolean towards(double px, double pz, double dx, double dz) {
+        double push = Math.hypot(px, pz), side = Math.hypot(dx, dz);
+        return push > 1.0E-6 && side > 1.0E-6 && (px * dx + pz * dz) / (push * side) >= 0.5;
     }
 
     /** What a tick of steering in the air adds to the sideways speed (Player.getFlyingSpeed, sprinting). */
@@ -100,20 +113,6 @@ public final class DiveHold {
      */
     public static boolean within(double side, int ticks) {
         return ticks > 0 && side <= steer(ticks) + STRIKE;
-    }
-
-    /** How far ahead an opponent can be and still be what a dive is going for. */
-    private static final double LOOK = 10;
-    /** The same in ticks of the fall, with the mace or the spear out: past what the quickest catch needs. */
-    private static final double LOOK_TICKS = 16;
-
-    /**
-     * How far ahead someone in the crosshair's cone counts as a dive, for a fall this fast (blocks a tick, down is
-     * positive). A long fall covers the ten blocks in three or four ticks, so the catch took the camera while the dive
-     * was still on its way down to them. Only with the weapon out: one in the hotbar may not be meant for them.
-     */
-    public static double look(double falling, boolean weaponOut) {
-        return weaponOut ? Math.max(LOOK, falling * LOOK_TICKS) : LOOK;
     }
 
     /** Ticks a catch needs besides its turn: for the slot key, a late frame, and a crouch the server has to hear of. */

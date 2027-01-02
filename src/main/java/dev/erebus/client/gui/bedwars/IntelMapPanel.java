@@ -762,6 +762,11 @@ public final class IntelMapPanel extends Widget {
     // ------------------------------------------------------------------------------------------------ input
 
     @Override
+    public boolean drags(double mx, double my, boolean sideways) {
+        return contains(mx, my);
+    }
+
+    @Override
     public boolean mouseClicked(Ui ui, double mx, double my, int button) {
         if (!contains(mx, my) || button != 0) return false;
         for (Chip c : chips) {

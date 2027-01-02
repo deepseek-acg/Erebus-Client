@@ -298,7 +298,7 @@ public final class AutoHitCrystal extends Module {
         }
         int slot = weaponSlot();
         if (slot < 0 || InputSim.selectedSlot() == slot) return;
-        if (originalSlot < 0) originalSlot = InputSim.selectedSlot();
+        if (originalSlot < 0) originalSlot = InputSim.slotToGiveBack(InputLock.heldByOther(this));
         InputSim.selectSlot(slot);
         ourSlot = slot;
     }
@@ -333,6 +333,7 @@ public final class AutoHitCrystal extends Module {
             resetIdle(); // landed, but nobody close enough: nothing to do and nothing to say
             return;
         }
+        boolean taken = InputLock.heldByOther(this);
         if (!InputLock.tryClaim(this)) {
             if (!CrystalAura.holdsHands()) {
                 undoPreSwap();
@@ -341,8 +342,9 @@ public final class AutoHitCrystal extends Module {
             }
             InputLock.take(this); // the next hit takes the hands back from Crystal Aura's chained hit
         }
-        // a weapon put in hand during the flight already recorded the slot you had: keep that record
-        if (originalSlot < 0) originalSlot = InputSim.selectedSlot();
+        // a weapon put in hand during the flight already recorded the slot you had: keep that record. Taken from
+        // Crystal Aura, its crystal is in hand, and the slot you had is the one to go back to
+        if (originalSlot < 0) originalSlot = InputSim.slotToGiveBack(taken);
         stage = Stage.ENGAGE;
         stageTick = ticks;
         landedTick = ticks;

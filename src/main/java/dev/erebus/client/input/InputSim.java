@@ -1,6 +1,7 @@
 package dev.erebus.client.input;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import dev.erebus.client.bot.Feet;
 import dev.erebus.client.mixin.KeyMappingAccess;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.minecraft.client.KeyMapping;
@@ -50,11 +51,7 @@ public final class InputSim {
     /** Starts a client tick: attack clicks simulated from here on are counted, so a module can tell them from the player's own. */
     public static void beginTick() {
         simulatedAttacks = 0;
-        // only here, between ticks: a pick's number key is handled later in the tick it was pressed in, so until then
-        // the slot in hand differs from the pick without the player having changed anything
-        int sel = selectedSlot();
-        if (sel >= 0 && sel != pickedSlot) pickInHand = false;
-        notePlayerSlot();
+        OWN_SLOT.tick(selectedSlot(), slotKeyQueued());
         HotbarUse.tick();
         int back = SLOT_RETURN.due(mc().gui.screen() != null, mc().player == null ? -1 : selectedSlot());
         if (back >= 0) selectSlot(back);
@@ -70,44 +67,56 @@ public final class InputSim {
         return click(mc().options.keyUse);
     }
 
+    /** Forgets the presses of a key the game hasn't handled yet. */
+    public static void dropClicks(KeyMapping mapping) {
+        ((KeyMappingAccess) mapping).erebus$setClickCount(0);
+    }
+
     /** Whether a use, attack or hotbar-slot press is queued for this tick and not handled yet. */
     public static boolean clickOrSlotQueued() {
         var o = mc().options;
         if (((KeyMappingAccess) o.keyUse).erebus$clickCount() != 0
                 || ((KeyMappingAccess) o.keyAttack).erebus$clickCount() != 0) return true;
-        for (KeyMapping k : o.keyHotbarSlots) {
+        return slotKeyQueued();
+    }
+
+    /** Whether a hotbar-slot press is queued for this tick and not handled yet. */
+    public static boolean slotKeyQueued() {
+        for (KeyMapping k : mc().options.keyHotbarSlots) {
             if (((KeyMappingAccess) k).erebus$clickCount() != 0) return true;
         }
         return false;
     }
 
-    /** The slot the simulated input picked last, and how many picks it has made: a module's own swap-back is not the
-     * player switching slots. */
-    private static int pickedSlot = -1;
+    /** Which slot is the player's own and which ones modules picked: a swap back is not the player switching slots. */
+    private static final OwnSlot OWN_SLOT = new OwnSlot();
+    /** How many hotbar picks the simulated input has made. */
     private static int pickCount;
-    /** The last slot the player had herself, not one a module picked for a click or a throw. */
-    private static int playerSlot = -1;
-    /**
-     * Whether the slot of the last pick has been in hand at every tick since. Once the player had another one it is
-     * theirs again, also when they come back to it: a swap back to their sword, then their own 3 and 1, leaves the 1
-     * as theirs, not the 3.
-     */
-    private static boolean pickInHand;
-
-    /** Notes the player's own slot when the current one did not come from a simulated pick. */
-    private static void notePlayerSlot() {
-        int sel = selectedSlot();
-        if (sel >= 0 && (sel != pickedSlot || !pickInHand)) playerSlot = sel;
-    }
 
     /**
      * The last hotbar slot the player had herself: what a catch that takes over from another module's picked slot (a
      * potion or an obsidian pick, say) puts back when it is done.
      */
     public static int playerSlot() {
-        notePlayerSlot();
+        return OWN_SLOT.slot(selectedSlot());
+    }
+
+    /**
+     * Whether another module, and not the player, is why the slot in hand isn't the one {@code who} picked
+     * ({@code ours}): it has the hands now, is giving them back this tick, or left its own pick in them. What
+     * {@code who} remembers of the player's slot still holds then.
+     */
+    public static boolean slotLent(Object who, int ours) {
         int sel = selectedSlot();
-        return playerSlot >= 0 ? playerSlot : sel;
+        return LentHand.lent(sel, ours, InputLock.heldByOther(who), slotKeyQueued(), OWN_SLOT.picked(sel));
+    }
+
+    /**
+     * The slot a module that is about to pick its own should give back afterwards. {@code taken} says whether it took
+     * the hands from another module: then that one's item is in them, and it is the player's own slot that counts.
+     */
+    public static int slotToGiveBack(boolean taken) {
+        return LentHand.giveBack(taken, slotKeyQueued(), selectedSlot(), playerSlot());
     }
 
     /**
@@ -121,12 +130,15 @@ public final class InputSim {
      */
     public static void selectSlot(int slot) {
         if (mc().player == null || mc().gui.screen() != null || mc().player.getInventory().getSelectedSlot() == slot) return;
-        notePlayerSlot();
+        int inHand = selectedSlot();
+        // The last pick wins. The game takes one press of each number key a tick, from 1 to 9, so a press still waiting
+        // (the same slot picked twice, or another module's) would be handled after this one, or a tick later, and put
+        // its item back in hand.
+        for (KeyMapping k : mc().options.keyHotbarSlots) dropClicks(k);
         if (mc().player.hasInfiniteMaterials() || !click(mc().options.keyHotbarSlots[slot])) {
             mc().player.getInventory().setSelectedSlot(slot);
         }
-        pickedSlot = slot;
-        pickInHand = true;
+        OWN_SLOT.pick(inHand, slot);
         pickCount++;
     }
 
@@ -152,10 +164,9 @@ public final class InputSim {
     public static boolean scrollTo(int slot) {
         if (mc().player == null || mc().gui.screen() != null || slot < 0 || slot > 8) return false;
         if (mc().player.getInventory().getSelectedSlot() == slot) return true;
-        notePlayerSlot();
+        int inHand = selectedSlot();
         mc().player.getInventory().setSelectedSlot(slot);
-        pickedSlot = slot;
-        pickInHand = true;
+        OWN_SLOT.pick(inHand, slot);
         pickCount++;
         return true;
     }
@@ -174,14 +185,14 @@ public final class InputSim {
 
     /** The slot of the last pick, -1 before any. */
     public static int pickedSlot() {
-        return pickedSlot;
+        return OWN_SLOT.lastPick();
     }
 
     public static int selectedSlot() {
         return mc().player == null ? -1 : mc().player.getInventory().getSelectedSlot();
     }
 
-    private static final KeyHold HOLD = new KeyHold();
+    private static final KeyHold HOLD = new KeyHold(Feet::keySet);
     private static final SlotReturn SLOT_RETURN = new SlotReturn();
 
     /** Holds a key or lets go of it for a module, with the game's toggle options on or off (see {@link KeyHold}). */
@@ -237,25 +248,10 @@ public final class InputSim {
         InputConstants.Key key = KeyMappingHelper.getBoundKeyOf(mapping);
         if (key == null || key.equals(InputConstants.UNKNOWN)) return false;
         if (key.getType() == InputConstants.Type.MOUSE) {
-            return mouseButtonDown(key.getValue());
+            return PlayerKeys.mouseDown(key.getValue());
         }
         if (key.getType() != InputConstants.Type.KEYBOARD) return mapping.isDown();
-        // keyboard keys are SDL scancodes now, and InputConstants.isKeyDown asks SDL for that key's state directly
-        return InputConstants.isKeyDown(key.getValue());
-    }
-
-    /** Whether a mouse button (InputConstants numbering: 1 left, 2 middle, 3 right, 4 and 5 extra) is down. */
-    private static boolean mouseButtonDown(int button) {
-        int mask = switch (button) {
-            case InputConstants.MOUSE_BUTTON_LEFT -> org.lwjgl.sdl.SDLMouse.SDL_BUTTON_LMASK;
-            case InputConstants.MOUSE_BUTTON_MIDDLE -> org.lwjgl.sdl.SDLMouse.SDL_BUTTON_MMASK;
-            case InputConstants.MOUSE_BUTTON_RIGHT -> org.lwjgl.sdl.SDLMouse.SDL_BUTTON_RMASK;
-            case InputConstants.MOUSE_BUTTON_4 -> org.lwjgl.sdl.SDLMouse.SDL_BUTTON_X1MASK;
-            case InputConstants.MOUSE_BUTTON_5 -> org.lwjgl.sdl.SDLMouse.SDL_BUTTON_X2MASK;
-            default -> 0;
-        };
-        if (mask == 0) return false;
-        return (org.lwjgl.sdl.SDLMouse.SDL_GetMouseState(null, null) & mask) != 0;
+        return PlayerKeys.keyDown(key.getValue());
     }
 
     // ---------------------------------------------------------------- inside screens (inventory)
@@ -307,7 +303,8 @@ public final class InputSim {
     /** Depth of {@link #pressInScreen}}'s presses being handled right now. */
     private static int simulating;
 
-    static boolean simulating() {
+    /** Whether the key being handled right now is a module's press rather than the player's. */
+    public static boolean simulating() {
         return simulating > 0;
     }
 

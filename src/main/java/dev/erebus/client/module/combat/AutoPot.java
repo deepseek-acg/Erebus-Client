@@ -22,6 +22,7 @@ import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.ModeSetting;
 import dev.erebus.client.setting.NumberSetting;
 import dev.erebus.client.setting.RangeSetting;
+import dev.erebus.client.util.Hovered;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
@@ -164,6 +165,8 @@ public final class AutoPot extends Module {
     private final List<int[]> moves = new ArrayList<>();
     private int[] move;
     private int originalSlot = -1;
+    /** The hands were taken from another module for this go, so the slot in them was that module's. */
+    private boolean handsTaken;
     /** The hotbar slot this module picked last, so a swap back never undoes the player's own pick. */
     private int ourSlot = -1;
     private boolean turned;
@@ -533,6 +536,7 @@ public final class AutoPot extends Module {
         }
         interruptUse = !stock && (interrupt.get() || urgent); // also for the deferred start a tick later
         // the hands: a free set is claimed; at low health they're taken from anyone but Auto Totem or a block clutch
+        handsTaken = InputLock.heldByOther(this);
         if (InputLock.tryClaim(this)) {
             if (clickQueued()) {
                 // a press queued earlier this tick (a swap back, or the player's click): let it be handled first
@@ -542,7 +546,7 @@ public final class AutoPot extends Module {
         } else {
             Object holder = InputLock.holder();
             if (!urgent || holder instanceof AutoTotem || holder instanceof BlockClutch
-                    || holder instanceof AntiVoid) {
+                    || holder instanceof AntiVoid || holder instanceof AutoPearlCatch) {
                 why = "waiting for " + InputLock.holderName();
                 return;
             }
@@ -643,7 +647,8 @@ public final class AutoPot extends Module {
 
     /** The slot to come back to after this go; none picked by us yet. */
     private void noteSlots() {
-        originalSlot = InputSim.selectedSlot();
+        originalSlot = InputSim.slotToGiveBack(handsTaken);
+        handsTaken = false;
         ourSlot = -1;
         pickOwed = false;
     }
@@ -939,7 +944,7 @@ public final class AutoPot extends Module {
             wait = 1;
             return;
         }
-        Slot hovered = ((ContainerScreenAccess) screen).erebus$hoveredSlot();
+        Slot hovered = Hovered.slot(screen);
         ItemStack there = hovered == null ? ItemStack.EMPTY : hovered.getItem();
         // still the slot picked, still a splash potion we throw: items can move while the inventory is open
         if (hovered == null || hovered.container != mc.player.getInventory() || hovered.getContainerSlot() != move[0]

@@ -149,6 +149,7 @@ public final class AutoPCrit extends Module {
         if (!falling() || !canCrit() || charge() <= CHARGED) return; // the game counts a crit above 0.9, not at it
         if (weaponsOnly.get() && !Targets.weapon(mc.player.getMainHandItem())) return;
         if (target() == null) return;
+        if (InputLock.holder() instanceof AutoPearlCatch) return; // it has a pearl in hand, not a weapon
         if (!InputSim.click(mc.options.keyAttack)) {
             reset(); // the attack key has no bind
             return;

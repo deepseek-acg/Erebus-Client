@@ -362,7 +362,8 @@ public final class MapModule extends Module {
             return ceilingSurface(n, wx, wz, top, minY, pos);
         }
         if (!ceiling) {
-            int y = chunk.getHeight(Heightmap.Types.WORLD_SURFACE, lx, lz) - 1;
+            // the chunk gives the top block itself, Level.getHeight the free space above it
+            int y = chunk.getHeight(Heightmap.Types.WORLD_SURFACE, lx, lz);
             // see through things with no map colour (glass, barriers...)
             for (int i = 0; i < 6 && y > minY; i++) {
                 pos.set(wx, y, wz);

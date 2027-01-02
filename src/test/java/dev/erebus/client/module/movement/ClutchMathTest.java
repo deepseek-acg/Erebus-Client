@@ -3,6 +3,7 @@ package dev.erebus.client.module.movement;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -17,7 +18,7 @@ class ClutchMathTest {
     /** A drop from rest counts exactly its height, the landing step included. */
     @Test
     void dropCountsItsHeight() {
-        ClutchMath.Landing l = ClutchMath.land(0.5, 20, 0.5, 0, 0, 0, G, HW, 0, false, GROUND, 200);
+        ClutchMath.Landing l = ClutchMath.land(0.5, 20, 0.5, 0, 0, 0, G, HW, 0, 0, 0, GROUND, 200);
         assertNotNull(l);
         assertEquals(0, l.y(), 1e-9);
         assertEquals(20, l.fall(), 1e-9);
@@ -29,10 +30,10 @@ class ClutchMathTest {
     /** What was already fallen adds on, and nothing below means no landing. */
     @Test
     void fallSoFarAddsAndVoidNeverLands() {
-        ClutchMath.Landing l = ClutchMath.land(0, 5, 0, 0, -1, 0, G, HW, 12, false, GROUND, 200);
+        ClutchMath.Landing l = ClutchMath.land(0, 5, 0, 0, -1, 0, G, HW, 12, 0, 0, GROUND, 200);
         assertNotNull(l);
         assertEquals(17, l.fall(), 1e-9);
-        assertNull(ClutchMath.land(0, 5, 0, 0, -1, 0, G, HW, 0, false, ClutchMath.Floor.NONE, 200));
+        assertNull(ClutchMath.land(0, 5, 0, 0, -1, 0, G, HW, 0, 0, 0, ClutchMath.Floor.NONE, 200));
     }
 
     /**
@@ -62,18 +63,22 @@ class ClutchMathTest {
     /** Rising first counts nothing until the way down. */
     @Test
     void jumpCountsOnlyTheWayDown() {
-        ClutchMath.Landing l = ClutchMath.land(0, 0.0001, 0, 0, 0.42, 0, G, HW, 0, false, GROUND, 200);
+        ClutchMath.Landing l = ClutchMath.land(0, 0.0001, 0, 0, 0.42, 0, G, HW, 0, 0, 0, GROUND, 200);
         assertNotNull(l);
         // a jump peaks about 1.25 up
         assertTrue(l.fall() > 1.2 && l.fall() < 1.3, "fall " + l.fall());
     }
 
-    /** A held key keeps the flat motion at the cruise speed; let go, it dies away. */
+    /** A held key speeds the drift up towards what the air lets it have; let go, the drift dies away. */
     @Test
-    void steeringKeepsDrift() {
-        ClutchMath.Landing held = ClutchMath.land(0, 20, 0, 0.29, 0, 0, G, HW, 0, true, GROUND, 200);
-        ClutchMath.Landing loose = ClutchMath.land(0, 20, 0, 0.29, 0, 0, G, HW, 0, false, GROUND, 200);
-        assertEquals(0.29 * 25, held.x(), 1e-6);
+    void aHeldKeyCarriesTheFallAlong() {
+        double push = 0.02548;
+        ClutchMath.Landing held = ClutchMath.land(0, 20, 0, 0, 0, 0, G, HW, 0, push, 0, GROUND, 200);
+        ClutchMath.Landing loose = ClutchMath.land(0, 20, 0, 0.29, 0, 0, G, HW, 0, 0, 0, GROUND, 200);
+        double way = 0;
+        for (int n = 1; n <= held.tick(); n++) way += push * (1 - Math.pow(0.91, n)) / 0.09;
+        assertEquals(way, held.x(), 1e-6);
+        assertEquals(push, held.at(1)[0], 1e-9, "the key pushes in the first tick already");
         assertTrue(loose.x() < 3.3, "loose " + loose.x()); // 0.29 / (1 - 0.91) at most
     }
 
@@ -95,12 +100,14 @@ class ClutchMathTest {
         assertEquals(10 * 0.2, ClutchMath.reduced(10, 28, -1), 1e-9); // capped at 20 points
         assertEquals(10 * 0.8, ClutchMath.reduced(10, 0, 0), 1e-9); // Resistance I
         assertEquals(0, ClutchMath.reduced(10, 0, 4), 1e-9); // Resistance V
+        assertEquals(1.0, ClutchMath.reduced(5, 20, -1), 1e-9); // a pearl in two Protection IV and Feather Falling IV
+        assertEquals(3.4, ClutchMath.reduced(5, 8, -1), 1e-9); // and without the Feather Falling
     }
 
     /** A fall that starts in reach clicks at once. */
     @Test
     void shortDropClicksNow() {
-        ClutchMath.Landing l = ClutchMath.land(0.5, 2.5, 0.5, 0, 0, 0, G, HW, 0, false, GROUND, 200);
+        ClutchMath.Landing l = ClutchMath.land(0.5, 2.5, 0.5, 0, 0, 0, G, HW, 0, 0, 0, GROUND, 200);
         assertEquals(0, ClutchMath.clickTick(l, 0.5, 0, 0.5, 0, REACH, new double[]{ClutchMath.STAND_EYE}));
     }
 
@@ -110,7 +117,7 @@ class ClutchMathTest {
      */
     @Test
     void crouchingReachesFurther() {
-        ClutchMath.Landing l = ClutchMath.land(0.5, 7.0, 0.5, 0, -3.92, 0, 0, HW, 30, false, GROUND, 200);
+        ClutchMath.Landing l = ClutchMath.land(0.5, 7.0, 0.5, 0, -3.92, 0, 0, HW, 30, 0, 0, GROUND, 200);
         assertNotNull(l);
         assertEquals(2, l.tick());
         assertEquals(-1, ClutchMath.clickTick(l, 0.5, 0, 0.5, 0, REACH, new double[]{ClutchMath.STAND_EYE}));
@@ -125,7 +132,7 @@ class ClutchMathTest {
     /** With the feet already inside the landing cell, a block has no room. */
     @Test
     void blockNeedsRoom() {
-        ClutchMath.Landing l = ClutchMath.land(0.5, 0.6, 0.5, 0, -0.5, 0, G, HW, 10, false, GROUND, 200);
+        ClutchMath.Landing l = ClutchMath.land(0.5, 0.6, 0.5, 0, -0.5, 0, G, HW, 10, 0, 0, GROUND, 200);
         assertEquals(0, ClutchMath.clickTick(l, 0.5, 0, 0.5, 0, REACH, new double[]{ClutchMath.STAND_EYE}));
         assertEquals(-1, ClutchMath.clickTick(l, 0.5, 0, 0.5, 1, REACH, new double[]{ClutchMath.STAND_EYE}));
     }
@@ -133,7 +140,7 @@ class ClutchMathTest {
     /** Ticks out of reach are skipped to the first one in reach. */
     @Test
     void longDropClicksWhenInReach() {
-        ClutchMath.Landing l = ClutchMath.land(0.5, 30, 0.5, 0, 0, 0, G, HW, 0, false, GROUND, 200);
+        ClutchMath.Landing l = ClutchMath.land(0.5, 30, 0.5, 0, 0, 0, G, HW, 0, 0, 0, GROUND, 200);
         int t = ClutchMath.clickTick(l, 0.5, 0, 0.5, 0, REACH, new double[]{ClutchMath.STAND_EYE});
         if (t >= 0) {
             double feet = l.at(t)[1];
@@ -146,7 +153,7 @@ class ClutchMathTest {
     @Test
     void pearlLandsFirst() {
         double vy = -3.92;
-        ClutchMath.Landing me = ClutchMath.land(0.5, 40, 0.5, 0, vy, 0, G, HW, 50, false, GROUND, 200);
+        ClutchMath.Landing me = ClutchMath.land(0.5, 40, 0.5, 0, vy, 0, G, HW, 50, 0, 0, GROUND, 200);
         double[] p = ClutchMath.pearl(0.5, 40 + ClutchMath.STAND_EYE, 0.5, 0, vy, 0, 90, 0, GROUND, 200);
         assertNotNull(p);
         assertTrue(p[0] <= me.tick() - 2, "pearl " + p[0] + " me " + me.tick());
@@ -159,7 +166,7 @@ class ClutchMathTest {
     @Test
     void pearlTooLate() {
         double vy = -3.92;
-        ClutchMath.Landing me = ClutchMath.land(0.5, 8, 0.5, 0, vy, 0, G, HW, 50, false, GROUND, 200);
+        ClutchMath.Landing me = ClutchMath.land(0.5, 8, 0.5, 0, vy, 0, G, HW, 50, 0, 0, GROUND, 200);
         double[] p = ClutchMath.pearl(0.5, 8 + ClutchMath.STAND_EYE, 0.5, 0, vy, 0, 90, 0, GROUND, 200);
         assertTrue(p[0] > me.tick() - 2);
     }
@@ -193,7 +200,7 @@ class ClutchMathTest {
     /** A 20-block drop: a charge thrown down bursts on the ground with your feet still in the air and in its reach. */
     @Test
     void windCatchesATwentyBlockDrop() {
-        ClutchMath.Landing l = ClutchMath.land(0.5, 20, 0.5, 0, 0, 0, G, HW, 0, false, GROUND, 200);
+        ClutchMath.Landing l = ClutchMath.land(0.5, 20, 0.5, 0, 0, 0, G, HW, 0, 0, 0, GROUND, 200);
         java.util.List<ClutchMath.Burst> bursts = allBursts(l, 0, 0, 0);
         assertTrue(!bursts.isEmpty());
         for (ClutchMath.Burst b : bursts) {
@@ -204,12 +211,12 @@ class ClutchMathTest {
         // of yours reaching the server early (ahead) or late (behind)
         assertTrue(bursts.stream().noneMatch(b -> b.ahead() || b.behind()));
         // 1.2 higher they are at 2.43 and 0.92, both in reach: a burst on the first also catches the next
-        ClutchMath.Landing higher = ClutchMath.land(0.5, 21.2, 0.5, 0, 0, 0, G, HW, 0, false, GROUND, 200);
+        ClutchMath.Landing higher = ClutchMath.land(0.5, 21.2, 0.5, 0, 0, 0, G, HW, 0, 0, 0, GROUND, 200);
         java.util.List<ClutchMath.Burst> two = allBursts(higher, 0, 0, 0);
         assertTrue(two.stream().anyMatch(ClutchMath.Burst::ahead));
         assertTrue(two.stream().noneMatch(ClutchMath.Burst::sure)); // the tick before is at 3.8
         // from 10 up the last three are at 2.44, 1.42 and 0.33: a burst on the middle one is sure either way
-        ClutchMath.Landing slow = ClutchMath.land(0.5, 10, 0.5, 0, 0, 0, G, HW, 0, false, GROUND, 200);
+        ClutchMath.Landing slow = ClutchMath.land(0.5, 10, 0.5, 0, 0, 0, G, HW, 0, 0, 0, GROUND, 200);
         assertTrue(allBursts(slow, 0, 0, 0).stream().anyMatch(ClutchMath.Burst::sure));
     }
 
@@ -220,8 +227,8 @@ class ClutchMathTest {
     @Test
     void windAtFullSpeedNeedsALowLastTick() {
         double vy = -3.92; // (v - 0.08) * 0.98 = v: terminal
-        ClutchMath.Landing low = ClutchMath.land(0.5, 1.5 + 3.92 * 5, 0.5, 0, vy, 0, G, HW, 0, false, GROUND, 200);
-        ClutchMath.Landing high = ClutchMath.land(0.5, 3.5 + 3.92 * 5, 0.5, 0, vy, 0, G, HW, 0, false, GROUND, 200);
+        ClutchMath.Landing low = ClutchMath.land(0.5, 1.5 + 3.92 * 5, 0.5, 0, vy, 0, G, HW, 0, 0, 0, GROUND, 200);
+        ClutchMath.Landing high = ClutchMath.land(0.5, 3.5 + 3.92 * 5, 0.5, 0, vy, 0, G, HW, 0, 0, 0, GROUND, 200);
         assertEquals(1.5, low.at(low.tick() - 1)[1], 1e-6);
         assertEquals(3.5, high.at(high.tick() - 1)[1], 1e-6);
         java.util.List<ClutchMath.Burst> caught = allBursts(low, 0, vy, 0);
@@ -230,15 +237,26 @@ class ClutchMathTest {
         assertTrue(allBursts(high, 0, vy, 0).isEmpty());
     }
 
+    @Test
+    void aBurstCloseUnderTheFeetBeatsOneAtTheEdge() {
+        ClutchMath.Burst close = new ClutchMath.Burst(2, 0, 0.25, 0, 0.8, false, false, 1);
+        ClutchMath.Burst edge = new ClutchMath.Burst(2, 1.5, 0.25, 0, 2.2, true, false, 1);
+        assertTrue(close.solid());
+        assertFalse(edge.solid(), "a small knock takes the feet out of it");
+        assertTrue(close.score() < edge.score());
+        // of two equally close ones, the one that forgives a late move
+        assertTrue(new ClutchMath.Burst(2, 0, 0.25, 0, 0.8, true, false, 1).score() < close.score());
+    }
+
     /** No burst after the landing move, none thrown upwards, and none from a charge you fall into. */
     @Test
     void windRefusesWhatCantWork() {
-        ClutchMath.Landing l = ClutchMath.land(0.5, 20, 0.5, 0, 0, 0, G, HW, 0, false, GROUND, 200);
+        ClutchMath.Landing l = ClutchMath.land(0.5, 20, 0.5, 0, 0, 0, G, HW, 0, 0, 0, GROUND, 200);
         assertNull(ClutchMath.wind(l, l.tick() - 1, 0, -2, 0, ClutchMath.STAND_EYE, 90, 0, HW, GROUND)); // lands first
         assertNull(ClutchMath.wind(l, 0, 0, 0, 0, ClutchMath.STAND_EYE, -90, 0, HW, GROUND));           // goes up
         assertNull(ClutchMath.wind(l, l.tick(), 0, 0, 0, ClutchMath.STAND_EYE, 90, 0, HW, GROUND));
         // from rest 100 up, a charge straight down at 1.5 a tick is soon overtaken: you fall faster than that
-        ClutchMath.Landing tall = ClutchMath.land(0.5, 100, 0.5, 0, 0, 0, G, HW, 0, false, GROUND, 200);
+        ClutchMath.Landing tall = ClutchMath.land(0.5, 100, 0.5, 0, 0, 0, G, HW, 0, 0, 0, GROUND, 200);
         assertNull(ClutchMath.wind(tall, 0, 0, 0, 0, ClutchMath.STAND_EYE, 90, 0, HW, GROUND));
     }
 

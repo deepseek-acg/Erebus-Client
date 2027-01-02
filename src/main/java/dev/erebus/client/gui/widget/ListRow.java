@@ -1,6 +1,7 @@
 package dev.erebus.client.gui.widget;
 
 import com.mojang.blaze3d.platform.cursor.CursorTypes;
+import dev.erebus.client.gui.Touch;
 import dev.erebus.client.gui.Ui;
 import dev.erebus.client.render.font.Icon;
 import dev.erebus.client.theme.Theme;
@@ -131,8 +132,9 @@ public final class ListRow extends Widget {
     }
 
     private boolean overSwitch(double mx, double my) {
-        return card() && enabled != null && onSecondary != null
-                && mx >= switchX() && mx < switchX() + Switch.W && my >= switchY() && my < switchY() + Switch.H;
+        int more = Touch.size(0, 8);
+        return card() && enabled != null && onSecondary != null && mx >= switchX() - more / 2
+                && mx < switchX() + Switch.W + more && my >= switchY() - more && my < switchY() + Switch.H + more;
     }
 
     private static final int STAR = 9;
@@ -148,7 +150,7 @@ public final class ListRow extends Widget {
     /** Draws the star when it has one to draw, and returns where the space left of it ends. */
     private int star(Ui ui, int mx, int my, int rightX) {
         boolean fav = favorite != null && favorite.getAsBoolean();
-        if (favorite == null || !fav && !contains(mx, my)) return rightX;
+        if (favorite == null || !fav && !Touch.on() && !contains(mx, my)) return rightX; // a finger never hovers
         boolean hot = overStar(mx, my);
         if (hot) ui.tooltip(favorite, fav ? "Remove from Favorites" : "Add to Favorites");
         ui.icon(fav ? Icon.STAR : Icon.STAR_OUTLINE, starX(), y + (height - STAR) / 2f, STAR,

@@ -84,6 +84,13 @@ class ClickerMathTest {
     }
 
     @Test
+    void aSwingAtAirLetsGoInTheSameTick() {
+        assertTrue(ClickerMath.tap(Aim.NOTHING));  // held down, the next ticks could not attack whoever comes into view
+        assertFalse(ClickerMath.tap(Aim.ENTITY));  // a hit starts no lockout
+        assertFalse(ClickerMath.tap(Aim.BLOCK));   // the held key breaks the block
+    }
+
+    @Test
     void aClickHeldForSomeoneArrivingIsNotSpentOnAir() {
         assertEquals(Action.HOLD, ClickerMath.action(Aim.NOTHING, false, true));
         assertEquals(Action.CLICK, ClickerMath.action(Aim.ENTITY, false, true)); // they arrived: out it goes

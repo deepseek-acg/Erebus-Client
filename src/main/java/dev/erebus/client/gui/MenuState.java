@@ -3,6 +3,7 @@ package dev.erebus.client.gui;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
 
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -13,7 +14,8 @@ import java.util.function.UnaryOperator;
 
 /**
  * How the player arranged the menus, saved in menu.json: the favorite modules, and which of the dropdown menu's panels
- * are open, where they were dragged and which are folded. Modules are kept by {@link dev.erebus.client.module.Module#name}.
+ * are open, where they were dragged and which are folded. Panels of the other menus have the menu's name and a colon
+ * before their id. Modules are kept by {@link dev.erebus.client.module.Module#name}.
  */
 public final class MenuState {
     /** Where a dropdown panel was dragged, in the menu's own units. */
@@ -26,6 +28,8 @@ public final class MenuState {
     private static final Set<String> FOLDED = new LinkedHashSet<>();
     /** The dropdown menu's open panels, in the order they were opened. A new menu starts with the first category. */
     private static final Set<String> OPEN = new LinkedHashSet<>(Set.of("combat"));
+    /** Whether the player has picked a menu, so they aren't asked to. */
+    private static boolean picked;
 
     private MenuState() {
     }
@@ -48,12 +52,31 @@ public final class MenuState {
     }
 
     public static boolean moved() {
-        return !SPOTS.isEmpty();
+        return SPOTS.keySet().stream().anyMatch(id -> id.indexOf(':') < 0);
     }
 
     /** Puts every dropdown panel back in its own place. */
     public static void tidy() {
-        SPOTS.clear();
+        SPOTS.keySet().removeIf(id -> id.indexOf(':') < 0);
+    }
+
+    /** Whether a panel of this menu was dragged. */
+    public static boolean moved(String menu) {
+        return SPOTS.keySet().stream().anyMatch(id -> id.startsWith(menu + ":"));
+    }
+
+    /** Puts every panel of this menu back in its own place. */
+    public static void tidy(String menu) {
+        SPOTS.keySet().removeIf(id -> id.startsWith(menu + ":"));
+    }
+
+    public static boolean picked() {
+        return picked;
+    }
+
+    /** The player picked a menu. */
+    public static void pick() {
+        picked = true;
     }
 
     public static boolean folded(String id) {
@@ -86,6 +109,7 @@ public final class MenuState {
             panels.add(id, p);
         });
         o.add("panels", panels);
+        o.addProperty("picked", picked);
         return o;
     }
 
@@ -104,6 +128,7 @@ public final class MenuState {
         OPEN.clear();
         if (o.has("open")) strings(o.get("open"), OPEN);
         else OPEN.add("combat"); // saved before panels could be closed
+        picked = o.get("picked") instanceof JsonPrimitive p && p.isBoolean() && p.getAsBoolean();
         if (!(o.get("panels") instanceof JsonObject panels)) return;
         for (Map.Entry<String, JsonElement> e : panels.entrySet()) {
             if (e.getValue() instanceof JsonObject p && number(p.get("x")) && number(p.get("y"))) {

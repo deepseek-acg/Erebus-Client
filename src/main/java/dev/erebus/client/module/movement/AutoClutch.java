@@ -20,27 +20,22 @@ import it.unimi.dsi.fastutil.longs.Long2DoubleOpenHashMap;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.core.Holder;
-import net.minecraft.core.registries.Registries;
 import net.minecraft.network.protocol.game.ClientboundExplodePacket;
-import net.minecraft.resources.ResourceKey;
-import net.minecraft.tags.ItemTags;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.tags.FluidTags;
+import net.minecraft.tags.ItemTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.attribute.EnvironmentAttributes;
-import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
-import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownEnderpearl;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.item.enchantment.Enchantment;
-import net.minecraft.world.item.enchantment.EnchantmentHelper;
-import net.minecraft.world.item.enchantment.Enchantments;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.HayBlock;
@@ -49,7 +44,6 @@ import net.minecraft.world.level.block.PowderSnowBlock;
 import net.minecraft.world.level.block.SlimeBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.FluidState;
-import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
@@ -95,14 +89,12 @@ import java.util.concurrent.ThreadLocalRandom;
  * (visible, as it must be), and a use click when the crosshair is on the block. Afterwards it picks the water back up,
  * goes back to your slot and turns the view back.
  *
- * <p>A dive is left to you ({@link DiveHold}): with Leave attacks on and a mace or a spear in the hotbar, an opponent
- * close in front of the crosshair holds the clutch off, and so does an attack click with someone under it. A swing
- * that hits nothing is a miss and hands the fall back at once, so a missed dive still gets saved; a plan that has
- * already begun is given back to your aim. Without a mace or a spear no hit can save the fall, so a sword or axe
- * fight never holds it off, and a fall a hit knocked you into is not a dive either: it is saved unless the mace or the
- * spear is in your hand. High over someone after a smash, a Wind Burst bounce or a caught pearl you often look
- * elsewhere and hold something else: while the fall can still be steered onto an opponent, the catch waits until its
- * turn only just fits ({@link #someoneBelow}, {@link #spare}).
+ * <p>A dive is left to you, as long as the fall really gets there ({@link DiveHold}). Every tick it asks how much of the
+ * steering left a smash on someone below would take. When the keys you hold bring you into reach and you are going for
+ * them (a mace or a spear out, looking their way, steering at them, or Auto Mace on them), it keeps out entirely. When
+ * they can still be reached but you aren't going for them, the catch waits until its turn only just fits
+ * ({@link #spare}). When they can't be reached, or there is no mace in the hotbar to do it with, the fall is saved as
+ * if nobody was there, whatever you look at or click on.
  *
  * <p>Two things change the fall the server counts without the client hearing of it, and both are followed here:
  * <ul>
@@ -170,24 +162,27 @@ public final class AutoClutch extends Module {
      * 0.0172 on each axis (Projectile.shoot), 0.026 a tick at its speed, and the charge keeps that error all the way.
      */
     private static final double WIND_SPREAD = 0.03;
+    /** How far away a dive is looked for. */
+    private static final double DIVE_LOOK = 64;
+    /** Ticks before the click from which attack clicks are kept from the game. */
+    private static final int ATTACK_LEAD = 3;
+    /** Degrees of turn that count as much as 0.1 blocks of room in a wind charge's reach. */
+    private static final double WIND_TURN = 30;
     /** How long to wait at most on one plan. */
     private static final int TIMEOUT = 120;
-    /** How far off the crosshair an opponent may be and still be the hit a dive is going for, in degrees. */
-    private static final double DIVE_CONE = 30;
+    /** How far off the crosshair an opponent may be and still be who the player is looking at, in degrees. */
+    private static final double LOOKING_AT = 45;
+    /** Ticks past the ping a hit's answer is waited for before the fall is the clutch's again. */
+    private static final int HIT_SLACK = 3;
 
     private static AutoClutch instance;
     /** What this tick's fall was left to (a smash, Block Clutch), for the module list; null for nothing. */
     private String heldOff;
-    /** Whether the player is going for a hit this tick, so the fall is theirs (see {@link DiveHold}). */
-    private boolean attacking;
-    private DiveHold.Hold diveHold = DiveHold.Hold.NONE;
+    /** Ticks left to wait for the server's answer to a click on someone: a smash that landed has reset the fall. */
+    private int hitWait;
     /** The attack clicks seen so far: the player's own, and those a module made for them. */
     private int seenAttacks;
     private int seenClicks;
-    /** The player's tick count at the last damage from something (an attacker, a shot, a blast): -1 for none. */
-    private int hitAt = -1;
-    /** This fall was started or changed by a hit's knockback: it is not a dive, so Leave attacks does not hold it. */
-    private boolean knockedFall;
     /** The player's tick count at the last attack click seen: -1 for none. */
     private int swungAt = -1;
     /** This catch waited for its last moment ({@link #spare}): its turn has to be a quick one. */
@@ -200,8 +195,6 @@ public final class AutoClutch extends Module {
     private static final int ANSWER_SLACK = 8;
     /** A wind charge's blast has a radius of 1.2, Wind Burst's 3.5. */
     private static final float CHARGE_RADIUS = 2;
-    /** Ticks after a hit's damage that the motion the server sends counts as its knockback. */
-    private static final int HIT_WINDOW = 15;
 
     private final NumberSetting minDamage;
     private final BoolSetting lethal;
@@ -215,7 +208,6 @@ public final class AutoClutch extends Module {
     private final BoolSetting pickUp;
     private final BoolSetting crouch;
     private final BoolSetting maceDives;
-    private final BoolSetting leaveAttacks;
     private final RangeSetting turnSpeed;
     private final BoolSetting lookBack;
     private final BoolSetting swapBack;
@@ -231,6 +223,10 @@ public final class AutoClutch extends Module {
     private boolean sneaking;
     private int sneakTicks;
     private boolean useHeldBack;
+    /** The attack key is held up: a click on a block starts breaking it, and the game drops the use click after it. */
+    private boolean attackHeldBack;
+    /** The movement keys are held up for a wind charge's throw. */
+    private boolean steerHeldBack;
     /** Whether the pickup is holding the jump key to get the eye out of a source it is inside. */
     private boolean jumpHeldBack;
     private int clicks;
@@ -256,10 +252,8 @@ public final class AutoClutch extends Module {
                 2, 0.5, 20, 0.5).unit(" hearts"));
         lethal = add(new BoolSetting("Always save lethal falls", "Always save falls that would kill you, even below "
                 + "Min damage or while another module is busy. Never interrupts Auto Totem.", true));
-        maceDives = add(new BoolSetting("Leave mace dives", "Don't clutch while you or Auto Mace can still land a "
-                + "mace smash. Still saves you if you miss and there's time left.", true));
-        leaveAttacks = add(new BoolSetting("Leave attacks", "Don't clutch while you're diving at someone with a mace "
-                + "or spear. Still saves you if you miss.", true));
+        maceDives = add(new BoolSetting("Leave mace dives", "Don't clutch while you're going for a mace smash your fall "
+                + "can still reach. Falls that can't reach anyone are always saved.", true));
 
         group("Resources");
         water = add(new BoolSetting("Water bucket", "Place water where you land, except where water evaporates, like the "
@@ -285,7 +279,7 @@ public final class AutoClutch extends Module {
                 + "and slows down as it lines up.", 150, 1800, 30, 3600, 10).unit("°/s").logScale());
         lookBack = add(new BoolSetting("Look back", "Return to your original view afterwards.", true));
         swapBack = add(new BoolSetting("Swap back", "Return to your original hotbar slot afterwards.", true));
-        advanced("Leave mace dives", "Leave attacks", "Pearl at", "Crouch for reach");
+        advanced("Leave mace dives", "Pearl at", "Crouch for reach");
     }
 
     @Override
@@ -296,12 +290,10 @@ public final class AutoClutch extends Module {
     @Override
     protected void onEnable() {
         reset();
-        hitAt = -1;
         swungAt = -1;
-        knockedFall = false;
         fallOffset = 0;
         impactY = Double.NaN;
-        diveHold = DiveHold.Hold.NONE;
+        hitWait = 0;
         seenAttacks = PlayerActs.attacks();
         seenClicks = InputSim.attackCount();
     }
@@ -309,8 +301,7 @@ public final class AutoClutch extends Module {
     @Override
     protected void onDisable() {
         if (phase != Phase.IDLE) finish(true);
-        diveHold = DiveHold.Hold.NONE;
-        attacking = false;
+        hitWait = 0;
         InputLock.release(this);
     }
 
@@ -342,11 +333,8 @@ public final class AutoClutch extends Module {
             // (MaceItem.calculateImpactPosition, Player.causeFallDamage)
             if (Double.isNaN(m.impactY) || m.impactY > hitY) m.impactY = hitY;
             m.impactGrace = 40;
-            m.knockedFall = false; // whatever hit you before, this fall is one you made
-            return; // your own smash, not a knock
+            m.hitWait = 0;
         }
-        int since = p.tickCount - m.hitAt;
-        if (m.hitAt >= 0 && since >= 0 && since <= HIT_WINDOW) m.knockedFall = true;
     }
 
     /** Whether an attack went out lately enough that a motion arriving now can be the server's answer to it. */
@@ -366,18 +354,6 @@ public final class AutoClutch extends Module {
     }
 
     /**
-     * The player took damage. Only damage from something (an attacker, an arrow, a blast) makes the motion the server
-     * sends after it a knock: it sends one after fall damage too.
-     */
-    public static void hurt(net.minecraft.world.damagesource.DamageSource source) {
-        AutoClutch m = instance;
-        if (m == null || !m.isEnabled() || mc.player == null || source == null) return;
-        if (source.getEntity() != null || source.getDirectEntity() != null || source.getSourcePosition() != null) {
-            m.hitAt = mc.player.tickCount;
-        }
-    }
-
-    /**
      * An explosion pushed the player. A wind charge's sets the height the next landing's fall is capped at
      * (ServerPlayer.onExplosionHit, Player.causeFallDamage): the server's position at the blast, which is the client's
      * from about a ping ago. A blast pushes you up, so the lowest point over that time is where it hit.
@@ -389,11 +365,6 @@ public final class AutoClutch extends Module {
         // up and ends the cap the smash just set, so the fall from up there counts in full
         boolean gust = packet.explosionSound().map(h -> h.value() == SoundEvents.WIND_CHARGE_BURST.value()).orElse(false);
         boolean charge = gust && packet.radius() < CHARGE_RADIUS;
-        boolean bounce = gust && !charge && m.swungLately(mc.player);
-        // a blast that hurt you (a crystal, an anchor) sends its damage first: its push is a knock, not a dive
-        int since = mc.player.tickCount - m.hitAt;
-        if (bounce) m.knockedFall = false;
-        else if (m.hitAt >= 0 && since >= 0 && since <= HIT_WINDOW) m.knockedFall = true;
         if (!charge) {
             m.impactY = Double.NaN;
             m.impactGrace = 0;
@@ -429,7 +400,6 @@ public final class AutoClutch extends Module {
         m.fallOffset = p.fallDistance;
         m.impactY = Double.NaN;
         m.impactGrace = 0;
-        m.knockedFall = false;
     }
 
     /**
@@ -460,7 +430,7 @@ public final class AutoClutch extends Module {
         recentAt = (recentAt + 1) % recentY.length;
         if (p.fallDistance < fallOffset) fallOffset = 0; // the client reset it too (landed, water...)
         boolean down = p.onGround() || p.isInWater() || p.isInLava() || p.onClimbable() || p.isPassenger();
-        trackDiveHold(p, down);
+        trackClicks(p, down);
         // How the server ends a blast's cap (Player.causeFallDamage, tryResetCurrentImpulseContext and the 40-tick grace
         // of setIgnoreFallDamageFromCurrentImpulse, the reset on the ground in ServerGamePacketListenerImpl.handleMovePlayer):
         // a landing at or above the blast, or one that hurts anyway, ends it; on the ground it lasts out the grace.
@@ -506,7 +476,12 @@ public final class AutoClutch extends Module {
             // not yet: the camera stays yours until the turn has to start
             rushed = false;
             int wait = next.kind() == Kind.PEARL ? next.landing().tick() - PEARL_LEAD : next.clickIn() - TURN_LEAD;
-            if (wait <= 0 && leaveAttacks.get() && armedForAFight(p) && someoneBelow(p, next.landing())) {
+            Dive dive = maceDives.get() ? dive(p, next.landing()) : Dive.NONE;
+            if (dive == Dive.ON) {
+                why = heldOff = "mace dive";
+                return;
+            }
+            if (wait <= 0 && dive == Dive.POSSIBLE) {
                 wait = spare(p, next);
                 rushed = true;
                 if (wait > 0) heldOff = "dive";
@@ -515,8 +490,9 @@ public final class AutoClutch extends Module {
                 why = heldOff != null ? heldOff : next.kind().label + " in " + wait;
                 return;
             }
+            boolean taken = InputLock.heldByOther(this);
             if (!claim(next)) return;
-            arm(p);
+            arm(p, taken);
         }
         plan = next;
         why = String.format(Locale.ROOT, "%s, %.1f♥", next.kind().label, next.damage() / 2);
@@ -540,11 +516,12 @@ public final class AutoClutch extends Module {
         return false;
     }
 
-    private void arm(LocalPlayer p) {
+    /** Starts on a plan. {@code taken} says whether the hands came from another module, with its item in them. */
+    private void arm(LocalPlayer p, boolean taken) {
         phase = Phase.ARMED;
         ticks = 0;
         clicks = 0;
-        originalSlot = InputSim.selectedSlot();
+        originalSlot = InputSim.slotToGiveBack(taken);
         ourSlot = -1;
         startYaw = p.getYRot();
         startPitch = p.getXRot();
@@ -562,6 +539,17 @@ public final class AutoClutch extends Module {
             }
             if (p.isUsingItem()) return;
         }
+        if (pl.clickIn() <= ATTACK_LEAD) {
+            // an attack click on a block starts breaking it, and the game drops the use click that comes after it
+            // (Minecraft.startUseItem): spamming attack on the way down lost the save
+            if (mc.options.keyAttack.isDown()) {
+                InputSim.setKey(mc.options.keyAttack, false);
+                attackHeldBack = true;
+            }
+            while (mc.options.keyAttack.consumeClick()) {
+                // dropped
+            }
+        }
         if (InputSim.selectedSlot() != pl.slot()) {
             InputSim.selectSlot(pl.slot());
             ourSlot = pl.slot();
@@ -576,6 +564,17 @@ public final class AutoClutch extends Module {
             sneaking = false;
         }
         if (sneaking) sneakTicks++;
+
+        // a throw turns the camera, and with a movement key held that turns the way you drift, and with it the throw that
+        // would catch you: the camera chased it round in circles and nothing was thrown. The drift dies away instead
+        if (pl.kind() == Kind.WIND) {
+            for (var key : steering()) {
+                if (key.isDown()) {
+                    InputSim.setKey(key, false);
+                    steerHeldBack = true;
+                }
+            }
+        }
 
         aimAt(p, pl);
         keepAim();
@@ -717,21 +716,10 @@ public final class AutoClutch extends Module {
         if (p.isCreative() || p.isSpectator() || p.getAbilities().mayfly || p.getAbilities().invulnerable) return false;
         if (p.isFallFlying() || p.hasEffect(MobEffects.SLOW_FALLING) || p.hasEffect(MobEffects.LEVITATION)) return false;
         if (mc.gui.screen() != null || Freecam.active() != null) return false;
-        // going for a hit: the dive is aimed with the camera, and the turn down to a bucket throws it away. A swing that
-        // hits nothing is a miss, and {@link DiveHold} hands the fall back to the clutch from that tick. This also ends a
-        // plan already begun (the arms are up, nothing clicked): the aim comes back to the player, and the fall is theirs
-        if (attacking) {
-            heldOff = "attack";
-            return false;
-        }
-        // a smash that lands resets the fall on the server (see motion), and the turn down for the clutch would throw the
-        // dive away: a fall that may still smash someone is left to the mace, even one that would hurt. If the chance
-        // goes (they move off, the hit misses), the next tick plans the clutch as usual, while there is time for one.
-        // Only before the clutch has the camera: its own turn down can bring someone into Auto Mace's aim cone, and
-        // standing down for that threw away a clutch begun for a fall nobody was under
-        if (phase == Phase.IDLE && maceDives.get()
-                && (p.getMainHandItem().is(Items.MACE) && playerBelow(p) || AutoMace.smashPossible())) {
-            heldOff = "mace dive";
+        // a click on someone is on its way: if it was a smash the fall is gone, and the server says so a ping later. This
+        // also ends a plan already begun (the slot is the mace again, nothing clicked): the aim comes back to the player
+        if (hitWait > 0) {
+            heldOff = "hit";
             return false;
         }
         // Block Clutch is catching the fall on blocks at the bridge's height: wait. If it can't (no time, no blocks),
@@ -744,45 +732,86 @@ public final class AutoClutch extends Module {
     }
 
     /**
-     * Follows the player's clicks and aim, for {@link DiveHold}: a fall they are still fighting is left to them. A click
-     * is the player's own ({@link PlayerActs}) or one a module made for them (Trigger Bot, Auto Clicker, Auto Mace): both
-     * count as a hit when someone is under the crosshair or in the aim cone, and a miss only when there was neither.
+     * Follows the attack clicks, the player's own ({@link PlayerActs}) and those a module made for them (Trigger Bot,
+     * Auto Clicker, Auto Mace). One on someone under the crosshair that can be a smash holds the clutch off until the
+     * server has answered it. Once the clutch has the hands, only one with the mace or the spear back in hand does.
      */
-    private void trackDiveHold(LocalPlayer p, boolean down) {
+    private void trackClicks(LocalPlayer p, boolean down) {
         int attacks = PlayerActs.attacks(), clicks = InputSim.attackCount();
         boolean clicked = attacks != seenAttacks || clicks != seenClicks;
         seenAttacks = attacks;
         seenClicks = clicks;
         if (clicked) swungAt = p.tickCount;
-        // nothing to plan on the ground, and no raycast worth making: the hold is cleared and the counts stay current,
-        // so a click just before take-off is not counted again in the air
-        // Once the clutch turns the camera, who comes into view is its doing: counted as the player's aim, a catch
-        // begun beside an opponent was given up halfway down. From then on only a hit with the weapon in hand counts
-        boolean ours = phase != Phase.IDLE;
-        boolean inView = !down && !ours && opponentAhead(p);
-        boolean hit = inView || clicked && !down && aimed(p) && (!ours || diveWeapon(p.getMainHandItem()));
-        boolean armed = armedForAFight(p);
-        diveHold = DiveHold.next(diveHold, !down, inView, clicked, hit, !down && armed);
-        if (down) knockedFall = false;
-        // Only a dive is left alone: a mace or a spear in the hotbar is the only way a hit saves the fall the clutch
-        // would. A fight with a sword or an axe kept the attack key down and the crosshair on the opponent, and a
-        // knock off a ledge in that fight was never saved. A knock also ends the hold, unless the mace or the spear is
-        // in hand: the hit threw you off, it is not a dive you chose
-        attacking = leaveAttacks.get() && !down && armed && (!knockedFall || diveWeapon(p.getMainHandItem()))
-                && DiveHold.attacking(diveHold, mc.options.keyAttack.isDown(), inView);
+        if (hitWait > 0) hitWait--;
+        if (down) hitWait = 0;
+        else if (clicked && maceDives.get() && slotOf(p, Items.MACE) >= 0 && p.fallDistance - fallOffset > 1.5 && aimed(p)
+                && (phase == Phase.IDLE || diveWeapon(p.getMainHandItem()))) {
+            hitWait = pingTicks() + HIT_SLACK;
+        }
     }
 
-    /**
-     * Whether a dive can still be made: a mace or a spear in the hotbar (the spear-mace dive holds a spear, jabs, and
-     * changes to a mace on the way down). A sword, an axe or a trident cannot reset the fall the clutch would save, so
-     * an aim with one does not hold the clutch off.
-     */
-    private static boolean armedForAFight(LocalPlayer p) {
-        for (int i = 0; i < 9; i++) {
-            ItemStack s = p.getInventory().getItem(i);
-            if (diveWeapon(s)) return true;
+    /** What a fall has to do with a mace smash. */
+    private enum Dive {
+        /** Nobody it can reach: the fall is the clutch's. */
+        NONE,
+        /** Someone could still be reached, but the player isn't going for them, or only just can: the last moment. */
+        POSSIBLE,
+        /** On its way to someone the player is going for: theirs. */
+        ON
+    }
+
+    /** Whether this fall can still be a smash on someone ({@link DiveHold#effort}), and whether the player wants it. */
+    private Dive dive(LocalPlayer p, ClutchMath.Landing l) {
+        // a spear in hand changes to the mace on the way down, but without one nothing resets the fall
+        if (slotOf(p, Items.MACE) < 0) return Dive.NONE;
+        Vec3 eye = p.getEyePosition(), v = p.getDeltaMovement(), push = AutoMace.keyPush();
+        double land = l.y() + p.getEyeHeight();
+        double fallen = Math.max(0, p.fallDistance - fallOffset);
+        boolean byModule = AutoMace.smashPossible();
+        Dive dive = Dive.NONE;
+        for (Entity e : mc.level.entitiesForRendering()) {
+            if (!(e instanceof LivingEntity o) || o == p || !o.isAlive() || o.getY() >= p.getY()
+                    || p.distanceToSqr(o) > DIVE_LOOK * DIVE_LOOK || !opponent(o)) {
+                continue;
+            }
+            DiveHold.Mark mark = new DiveHold.Mark(o.getX(), o.getY(), o.getZ(), o.getBbWidth() / 2, o.getBbHeight(),
+                    o.getX() - o.xo, o.getZ() - o.zo);
+            DiveHold.Sight sight = (x, y, z) -> clear(p, new Vec3(x, y, z), o);
+            double reach = p.entityInteractionRange();
+            if (DiveHold.effort(new DiveHold.Fall(eye.x, eye.y, eye.z, v.x, v.y, v.z, p.getGravity(), fallen, land, 0, 0),
+                    mark, reach, sight) > 1) {
+                continue;
+            }
+            dive = Dive.POSSIBLE;
+            if ((byModule || wants(p, o, push)) && DiveHold.effort(new DiveHold.Fall(eye.x, eye.y, eye.z, v.x, v.y, v.z,
+                    p.getGravity(), fallen, land, push.x, push.z), mark, reach, sight) <= DiveHold.EASY) {
+                return Dive.ON;
+            }
         }
-        return false;
+        return dive;
+    }
+
+    /** Someone a smash may be meant for: a player who isn't a friend or on the team, or what Auto Mace goes for. */
+    private static boolean opponent(LivingEntity o) {
+        if (o instanceof Player q && !q.isSpectator() && !q.isCreative() && !TriggerBot.spared(q)) return true;
+        return AutoMace.goesFor(o);
+    }
+
+    /** Whether the player is going for them: the weapon out, looking their way, or steering at them. */
+    private static boolean wants(LocalPlayer p, LivingEntity o, Vec3 push) {
+        if (diveWeapon(p.getMainHandItem())) return true;
+        Vec3 to = o.getBoundingBox().getCenter().subtract(p.getEyePosition());
+        if (Math.toDegrees(Math.acos(Math.clamp(to.normalize().dot(p.getViewVector(1f)), -1, 1))) <= LOOKING_AT) return true;
+        return DiveHold.towards(push.x, push.z, to.x, to.z);
+    }
+
+    /** Whether no block is between an eye here and the nearest point of them. */
+    private static boolean clear(LocalPlayer p, Vec3 eye, LivingEntity o) {
+        var box = o.getBoundingBox();
+        Vec3 near = new Vec3(Math.clamp(eye.x, box.minX, box.maxX), Math.clamp(eye.y, box.minY, box.maxY),
+                Math.clamp(eye.z, box.minZ, box.maxZ));
+        return mc.level.clip(new ClipContext(eye, near, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, p)).getType()
+                == HitResult.Type.MISS;
     }
 
     private static boolean diveWeapon(ItemStack s) {
@@ -799,34 +828,7 @@ public final class AutoClutch extends Module {
         return p.distanceTo(o) <= p.entityInteractionRange() + 0.5;
     }
 
-    /**
-     * Whether an opponent is close in front of the crosshair: the hit a dive is going for, even while the aim moves a
-     * little off them on the way down.
-     */
-    private static boolean opponentAhead(LocalPlayer p) {
-        Vec3 view = p.getViewVector(1f);
-        Vec3 eye = p.getEyePosition();
-        double look = DiveHold.look(-p.getDeltaMovement().y, diveWeapon(p.getMainHandItem()));
-        for (Player o : mc.level.players()) {
-            if (o == p || !o.isAlive() || o.isSpectator() || o.isCreative()) continue;
-            Vec3 to = o.getBoundingBox().getCenter().subtract(eye);
-            double d = to.length();
-            if (d < 1.0E-3 || d > look) continue;
-            if (Math.toDegrees(Math.acos(Math.clamp(to.scale(1 / d).dot(view), -1, 1))) > DIVE_CONE) continue;
-            return true;
-        }
-        return false;
-    }
-
-    /**
-     * Whether this fall could still be steered onto an opponent: after a smash, a Wind Burst bounce or a caught pearl
-     * the player is above someone and about to dive again, looking anywhere. The catch then leaves the camera to them
-     * until its last moment ({@link #spare}).
-     */
-    private boolean someoneBelow(LocalPlayer p, ClutchMath.Landing l) {
-        return someoneBelow(p, l::at, l.tick(), l.y());
-    }
-
+    /** Whether a fall along this path could still be steered onto an opponent, wherever the player looks. */
     private static boolean someoneBelow(LocalPlayer p, java.util.function.IntFunction<double[]> at, int land,
                                         double landY) {
         for (Player o : mc.level.players()) {
@@ -874,21 +876,16 @@ public final class AutoClutch extends Module {
         return cost != null && now != null && cost <= now + 1 && cost < next.damage() ? 1 : 0;
     }
 
-    private boolean playerBelow(LocalPlayer p) {
-        for (Player o : mc.level.players()) {
-            if (o == p || !o.isAlive() || o.isSpectator()) continue;
-            double dx = o.getX() - p.getX(), dz = o.getZ() - p.getZ();
-            if (dx * dx + dz * dz < 16 && o.getY() < p.getY()) return true;
-        }
-        return false;
+    /** Where this fall goes and lands with this much added to its speed by the movement keys each tick. */
+    private ClutchMath.Landing forecast(LocalPlayer p, Vec3 push) {
+        Vec3 v = p.getDeltaMovement();
+        return ClutchMath.land(p.getX(), p.getY(), p.getZ(), v.x, v.y, v.z, p.getGravity(), p.getBbWidth() / 2,
+                Math.max(0, p.fallDistance - fallOffset), push.x, push.z, this::floor, 200);
     }
 
     private Plan plan(LocalPlayer p) {
-        Vec3 v = p.getDeltaMovement();
-        boolean steering = p.input.getMoveVector().lengthSquared() > 0;
-        double fallSoFar = Math.max(0, p.fallDistance - fallOffset);
-        ClutchMath.Landing l = ClutchMath.land(p.getX(), p.getY(), p.getZ(), v.x, v.y, v.z, p.getGravity(),
-                p.getBbWidth() / 2, fallSoFar, steering, this::floor, 200);
+        Vec3 push = AutoMace.keyPush();
+        ClutchMath.Landing l = forecast(p, push);
         if (l == null) return null;
         BlockPos ground = groundAt(l);
         double fall = l.fall();
@@ -937,11 +934,12 @@ public final class AutoClutch extends Module {
             if (s != null) return s;
         }
         // A wind charge has one tick to catch you on most falls (past about 12 blocks), and misses whenever the server
-        // gets one of your moves a tick early or late, which lag and slow frames do; a pearl doesn't mind. So when the
-        // fall would kill you it goes first only if it catches you a tick either side too, and is the last resort
-        // otherwise. A fall you would live through gets any that can work: a miss costs the fall, not your life.
+        // gets one of your moves a tick early or late, which lag and slow frames do; a pearl doesn't mind. One at the
+        // edge of its reach also misses for the smallest knock on the way. So it goes first only when it bursts close
+        // under you, and, when the fall would kill you, catches you a tick either side too. Otherwise it is what's left
+        // when nothing else can work.
         if (wind.get()) {
-            Plan w = windPlan(p, l, ground, dmg, dies, hp, dies);
+            Plan w = windPlan(p, l, ground, dmg, dies, hp, true);
             if (w != null) return w;
         }
         // hay and honey take 80% off a fall one block shorter: only worth it if that brings it under the line
@@ -958,7 +956,7 @@ public final class AutoClutch extends Module {
             Plan pp = pearlPlan(p, l, dmg, dies, hp);
             if (pp != null) return pp;
         }
-        return wind.get() && dies ? windPlan(p, l, ground, dmg, dies, hp, false) : null;
+        return wind.get() ? windPlan(p, l, ground, dmg, dies, hp, false) : null;
     }
 
     private Plan clickPlan(LocalPlayer p, Kind kind, int slot, ClutchMath.Landing l, double tx, double ty, double tz,
@@ -996,39 +994,66 @@ public final class AutoClutch extends Module {
     }
 
     /**
-     * A wind charge thrown in the last {@link #WIND_LOOK} ticks that bursts on the ground with your feet still in its
-     * reach: the earliest tick there is one, so a throw that doesn't go out still has later ticks. With {@code sure}
-     * only a burst that catches you a tick either side too, since the server can get your moves a tick early or late;
-     * otherwise those first, then one that still catches you a move further on (two of your moves bunched into one
-     * server tick, by the network or a slow frame, is what misses most), then a move back, then any. Then the throw
-     * with the most room inside its reach, then the least turn.
+     * The best wind charge throw in the last {@link #WIND_LOOK} ticks that bursts on the ground with your feet still in
+     * its reach ({@link ClutchMath.Burst#score}: close under you first, then one that still catches you when the server
+     * gets a move early or late), with a far turn counting against it. With {@code firm} only one that bursts close under you
+     * ({@link ClutchMath.Burst#solid}), and that catches you a tick either side too when the fall would kill you.
      */
-    private Plan windPlan(LocalPlayer p, ClutchMath.Landing l, BlockPos ground, double dmg, boolean dies, double hp,
-                          boolean sure) {
+    private Plan windPlan(LocalPlayer p, ClutchMath.Landing held, BlockPos ground, double dmg, boolean dies, double hp,
+                          boolean firm) {
         int slot = slotOf(p, Items.WIND_CHARGE);
         if (slot < 0 || p.getCooldowns().isOnCooldown(p.getInventory().getItem(slot))) return null;
+        // the movement keys are held up for the throw (see act), so this is the fall without them, also while a finger
+        // is still on one
+        ClutchMath.Landing l = AutoMace.keyPush().equals(Vec3.ZERO) ? held : forecast(p, Vec3.ZERO);
+        if (l == null) return null;
         ClutchMath.Floor below = cachedFloor();
         double mult = multiplier(ground, l.y(), sneaking || InputSim.sneakHeldPhysically());
         float yaw0 = p.getYRot(), pitch0 = p.getXRot();
+        // Once the camera is on its way to a throw, that throw stays: several are about as good, and picking afresh each
+        // tick turned it from one side to the other until the last tick had gone by with no throw at all
+        Plan now = plan;
+        // other throws are quarter turns from the one under way, not from a view that is still moving towards it: each new
+        // one was another quarter turn off then, and the camera never got to any
+        float base = yaw0;
+        if (phase == Phase.ARMED && now != null && now.kind() == Kind.WIND && now.slot() == slot) {
+            base = now.yaw();
+            int i = l.tick() - (now.landing().tick() - now.clickIn());
+            // on its tick, the view the camera has: it only has to work, not to be the one planned
+            boolean due = i <= 0;
+            if (due) i = 0;
+            float yaw = due ? yaw0 : now.yaw(), pitch = due ? pitch0 : now.pitch();
+            ClutchMath.Burst b = i >= l.tick() - 1 ? null : windBurst(p, l, i, pitch, yaw, below, dmg, hp, mult, 0.05);
+            // safe a tick either way was for choosing it: that comes and goes with a hair of speed
+            if (b != null && (!firm || b.solid())) {
+                return new Plan(Kind.WIND, slot, i, b.x(), b.y(), b.z(), l, dmg, dies, yaw, pitch);
+            }
+        }
+        Plan best = null;
+        double bestScore = Double.MAX_VALUE;
         for (int i = Math.max(0, l.tick() - WIND_LOOK); i < l.tick() - 1; i++) {
-            Plan best = null;
-            double bestScore = Double.MAX_VALUE;
-            for (int pitch = 90; pitch >= 40; pitch -= 2) {
-                for (int k = 0; k < (pitch >= 88 ? 1 : 4); k++) {
-                    float yaw = yaw0 + 90f * k;
-                    ClutchMath.Burst b = windBurst(p, l, i, pitch, yaw, below, dmg, hp, mult, 0);
-                    if (b == null || sure && !b.sure()) continue;
-                    double score = (b.sure() ? 0 : b.ahead() ? 100 : b.behind() ? 200 : 300) + Math.round(b.distance() * 10)
-                            + Math.abs(pitch - pitch0) / 1000.0 + k / 10000.0;
-                    if (score < bestScore) {
-                        bestScore = score;
-                        best = new Plan(Kind.WIND, slot, i, b.x(), b.y(), b.z(), l, dmg, dies, yaw, pitch);
+            for (int k = 0; k < 4; k++) {
+                float yaw = base + 90f * k;
+                // steepest first; only a throw whose neighbours two degrees either way work too: the steepest that just
+                // clears your own body missed it by a few hundredths of a degree of camera, and then wasn't thrown
+                ClutchMath.Burst steeper = null, b = null;
+                for (int pitch = 90; pitch >= 38; pitch -= 2) {
+                    ClutchMath.Burst flatter = windBurst(p, l, i, pitch, yaw, below, dmg, hp, mult, 0);
+                    int at = pitch + 2;
+                    if (b != null && flatter != null && (steeper != null || at == 90)
+                            && !(firm && (!b.solid() || dies && !b.sure()))) {
+                        double score = b.score() + Math.hypot(at - pitch0, Mth.wrapDegrees(yaw - yaw0)) / WIND_TURN;
+                        if (score < bestScore) {
+                            bestScore = score;
+                            best = new Plan(Kind.WIND, slot, i, b.x(), b.y(), b.z(), l, dmg, dies, yaw, at);
+                        }
                     }
+                    steeper = b;
+                    b = flatter;
                 }
             }
-            if (best != null) return best;
         }
-        return null;
+        return best;
     }
 
     /**
@@ -1073,7 +1098,7 @@ public final class AutoClutch extends Module {
         if (hit == null || hit[0] > landsIn - PEARL_MARGIN) return null;
         BlockPos at = BlockPos.containing(hit[1], hit[4] - 1.0E-4, hit[3]);
         double after = damage(hit[2] - hit[4], multiplier(at, hit[4], sneaking || InputSim.sneakHeldPhysically()));
-        return reducedHit(ClutchMath.PEARL_DAMAGE) + after;
+        return FallHit.reduced(mc.player, ClutchMath.PEARL_DAMAGE) + after;
     }
 
     // =====================================================================================================
@@ -1110,11 +1135,24 @@ public final class AutoClutch extends Module {
                 d.overshootDeg(), d.overshootMin()).promptly();
     }
 
+    private static net.minecraft.client.KeyMapping[] steering() {
+        var o = mc.options;
+        return new net.minecraft.client.KeyMapping[]{o.keyUp, o.keyDown, o.keyLeft, o.keyRight};
+    }
+
     /** Done or called off: crouch and use key as the player holds them, slot and view back, the hands let go. */
     private void finish(boolean giveBack) {
         if (sneaking) {
             InputSim.sneak(InputSim.sneakHeldPhysically());
             sneaking = false;
+        }
+        if (steerHeldBack) {
+            steerHeldBack = false;
+            for (var key : steering()) InputSim.handBack(key);
+        }
+        if (attackHeldBack) {
+            attackHeldBack = false;
+            InputSim.handBack(mc.options.keyAttack);
         }
         if (useHeldBack) {
             useHeldBack = false;
@@ -1307,35 +1345,7 @@ public final class AutoClutch extends Module {
         LocalPlayer p = mc.player;
         int raw = ClutchMath.rawDamage(fall, p.getAttributeValue(Attributes.SAFE_FALL_DISTANCE), blockMultiplier,
                 p.getAttributeValue(Attributes.FALL_DAMAGE_MULTIPLIER));
-        return reducedHit(raw);
-    }
-
-    /** A fall-type hit (a fall or a pearl) after Protection, Feather Falling and Resistance. */
-    private double reducedHit(double raw) {
-        LocalPlayer p = mc.player;
-        MobEffectInstance res = p.getEffect(MobEffects.RESISTANCE);
-        return ClutchMath.reduced(raw, protection(p), res == null ? -1 : res.getAmplifier());
-    }
-
-    /** Protection levels on all armour plus 3 per Feather Falling level on the boots. */
-    private int protection(LocalPlayer p) {
-        int points = 0;
-        for (EquipmentSlot slot : new EquipmentSlot[]{EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET}) {
-            ItemStack s = p.getItemBySlot(slot);
-            if (s.isEmpty()) continue;
-            points += level(Enchantments.PROTECTION, s);
-            if (slot == EquipmentSlot.FEET) points += 3 * level(Enchantments.FEATHER_FALLING, s);
-        }
-        return points;
-    }
-
-    private int level(ResourceKey<Enchantment> key, ItemStack s) {
-        try {
-            Holder<Enchantment> h = mc.level.registryAccess().lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(key);
-            return EnchantmentHelper.getItemEnchantmentLevel(h, s);
-        } catch (RuntimeException e) { // a datapack without it
-            return 0;
-        }
+        return FallHit.reduced(mc.player, raw);
     }
 
     /** The tab list's ping in whole ticks, at most 10. */

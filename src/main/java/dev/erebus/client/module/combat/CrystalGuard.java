@@ -144,6 +144,8 @@ public final class CrystalGuard extends Module {
     private float startYaw, startPitch;
     private boolean viewSaved;
     private boolean holding;
+    /** The hands were taken from another module, so the slot in them was that module's. */
+    private boolean taken;
     private int lastDanger = -1000;
     private boolean warned;
     /** The hotbar slot this module picked last (0-8), so a swap back never undoes the player's own pick. */
@@ -324,13 +326,14 @@ public final class CrystalGuard extends Module {
         seenPlayer = mc.player;
         ticks++;
         track();
-        if (ourSlot >= 0 && InputSim.selectedSlot() != ourSlot) {
+        if (ourSlot >= 0 && InputSim.selectedSlot() != ourSlot && !InputSim.slotLent(this, ourSlot)) {
             // the player picked a slot themselves: the hand is theirs, and what they held before means nothing now
             ourSlot = -1;
             originalSlot = -1;
         }
         if (holding && InputLock.lost(this)) { // something the player triggered took the hands: drop what we were doing
             holding = false;
+            taken = false;
             stopShield();
             resetWall();
             stopOwnTurn(); // whoever has the hands now may have started a turn of their own already
@@ -501,8 +504,10 @@ public final class CrystalGuard extends Module {
                 Object holder = InputLock.holder();
                 if (takeOver.get() && deadlyCrystal(hp) && !(holder instanceof BlockClutch)
                         && !(holder instanceof AntiVoid) && !(holder instanceof AutoClutch)
-                        && !(holder instanceof AutoTotem)) { // those are saving you already
+                        && !(holder instanceof AutoTotem) && !(holder instanceof AutoPearlCatch)) { // those are saving
+                    // you already, or taking you away from it
                     InputLock.take(this);
+                    taken = true;
                 } else {
                     info = "waiting: " + InputLock.holderName() + " has control";
                     return false;
@@ -527,6 +532,7 @@ public final class CrystalGuard extends Module {
     private void releaseHands() {
         if (holding) InputLock.release(this);
         holding = false;
+        taken = false;
     }
 
     private void giveBack() {
@@ -547,7 +553,7 @@ public final class CrystalGuard extends Module {
     }
 
     private void saveState() {
-        if (originalSlot < 0) originalSlot = InputSim.selectedSlot();
+        if (originalSlot < 0) originalSlot = InputSim.slotToGiveBack(taken);
         if (!viewSaved) {
             startYaw = mc.player.getYRot();
             startPitch = mc.player.getXRot();

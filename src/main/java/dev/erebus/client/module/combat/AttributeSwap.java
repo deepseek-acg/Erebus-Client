@@ -1,10 +1,10 @@
 package dev.erebus.client.module.combat;
 
-import com.mojang.blaze3d.platform.InputConstants;
 import dev.erebus.client.input.InputLock;
 import dev.erebus.client.input.InputSim;
 import dev.erebus.client.input.Jitter;
 import dev.erebus.client.input.MouseSim;
+import dev.erebus.client.input.PlayerKeys;
 import dev.erebus.client.mixin.KeyMappingAccess;
 import dev.erebus.client.mixin.MinecraftAccess;
 import dev.erebus.client.module.Category;
@@ -104,7 +104,7 @@ public final class AttributeSwap extends Module {
         slotSetting = add(new NumberSetting("Slot", "The hotbar slot to swap to.", 1, 1, 9, 1)
                 .visibleWhen(() -> swapTo.is(SLOT)));
         holdKey = add(new KeybindSetting("Only while holding", "Only swap while this key is held. The module's own keybind "
-                + "still toggles it.", KeybindSetting.NONE));
+                + "still toggles it.", KeybindSetting.NONE).hold());
         backAfter = add(new NumberSetting("Swap back after", "Ticks after the hit before returning to your previous "
                 + "slot.", 1, 1, 10, 1).unit(" ticks"));
 
@@ -300,7 +300,7 @@ public final class AttributeSwap extends Module {
     /** Whether the hold key allows a swap: no key set, or the key is down right now. */
     private boolean holdKeyOk() {
         int key = holdKey.get();
-        return key < 0 || InputConstants.isKeyDown(key);
+        return key < 0 || PlayerKeys.holding(key);
     }
 
     /** Whether the hands, the screen and the view are free to swap right now. */

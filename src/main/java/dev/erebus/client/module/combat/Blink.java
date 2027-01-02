@@ -12,6 +12,7 @@ import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.ColorSetting;
 import dev.erebus.client.setting.ModeSetting;
 import dev.erebus.client.setting.NumberSetting;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.RemotePlayer;
 import net.minecraft.gizmos.GizmoStyle;
 import net.minecraft.gizmos.Gizmos;
@@ -44,11 +45,10 @@ import java.util.UUID;
  *   blinking from there.</li>
  * </ul>
  *
- * <p>Everything held goes out in order when Blink is turned off. A server teleport, respawn, world change or
- * disconnect drops the held packets (the gate does that, so nothing about the old place goes out after a teleport);
- * Blink then starts again from where you are. Leaving the world turns Blink off. Keepalive replies are never held, so
- * a long blink cannot time the connection out, but the server may still set you back once it receives a long path at
- * once.
+ * <p>Everything held goes out in order when Blink is turned off, and also at a server teleport, respawn or world change
+ * (the gate does that; the server ignores the movement in it then); Blink then starts again from where you are. A
+ * disconnect drops it. Leaving the world turns Blink off. Keepalive replies are never held, so a long blink cannot time
+ * the connection out, but Grim allows about a second: held longer, it flags TimerLimit and sets you back.
  *
  * <p>Hidden until the terminal command <code>unlock</code>, like the other packet modules.
  */
@@ -81,7 +81,8 @@ public final class Blink extends Module {
                 + "still see them. Bi-directional: you stop seeing them move as well.",
                 "Outgoing Only", "Outgoing Only", "Bi-directional"));
         type = add(new ModeSetting("Type", "All: holds every packet. Movement Only: only holds your movement, so your "
-                + "hits come from your old position. Anticheats will flag that.", "All", "All", "Movement Only"));
+                + "hits come from your old position. Anticheats will flag that, and some kick for it.",
+                "All", "All", "Movement Only"));
         group("Visuals");
         breadcrumbs = add(new BoolSetting("Breadcrumbs", "Draw the path from where you were when Blink started to "
                 + "where you are now.", true));
@@ -91,7 +92,7 @@ public final class Blink extends Module {
                 + "when Blink started.", true));
         group("Auto Send");
         autoSend = add(new BoolSetting("Auto Send", "Let every held packet go once Send Threshold packets are "
-                + "waiting, then keep blinking.", false));
+                + "waiting, then keep blinking. Anticheats can flag a blink longer than about a second.", false));
         sendThreshold = add(new NumberSetting("Send Threshold", "How many outgoing packets must be waiting before "
                 + "Auto Send lets them go.", 60, 2, 1000, 1).unit(" packets").visibleWhen(autoSend::get));
     }
@@ -129,7 +130,7 @@ public final class Blink extends Module {
             return;
         }
         if (PacketGate.resetGeneration() != gateGeneration) {
-            // The gate dropped the held packets (teleport, respawn, world change): blink on from here.
+            // The gate let the held packets go (teleport, respawn, world change): blink on from here.
             startSegment();
         }
         if (autoSend.get() && BlinkMath.shouldSend(PacketGate.pending(), sendThreshold.get())) {
@@ -198,12 +199,7 @@ public final class Blink extends Module {
         if (mc.player == null || mc.level == null) return;
         GameProfile profile = new GameProfile(UUID.randomUUID(), mc.player.getGameProfile().name());
         PlayerSkin skin = mc.player.getSkin();
-        RemotePlayer copy = new RemotePlayer(mc.level, profile) {
-            @Override
-            public PlayerSkin getSkin() {
-                return skin;
-            }
-        };
+        RemotePlayer copy = new Copy(mc.level, profile, skin);
         copy.setId(FAKE_ID);
         copy.snapTo(at.x, at.y, at.z, mc.player.getYRot(), mc.player.getXRot());
         copy.setYHeadRot(mc.player.getYHeadRot());
@@ -214,6 +210,46 @@ public final class Blink extends Module {
         }
         mc.level.addEntity(copy);
         fake = copy;
+    }
+
+    /**
+     * The copy is only there to be looked at. As a normal player it was in the way: your crosshair landed on it, so
+     * hits went to an id the server doesn't know, and it pushed you aside, a move the server never sees a reason for.
+     */
+    private static final class Copy extends RemotePlayer {
+        private final PlayerSkin skin;
+
+        Copy(ClientLevel level, GameProfile profile, PlayerSkin skin) {
+            super(level, profile);
+            this.skin = skin;
+        }
+
+        @Override
+        public PlayerSkin getSkin() {
+            return skin;
+        }
+
+        /** The crosshair goes through it, to whoever is behind. */
+        @Override
+        public boolean isPickable() {
+            return false;
+        }
+
+        /** Not an opponent: the modules skip whoever isn't alive. */
+        @Override
+        public boolean isAlive() {
+            return false;
+        }
+
+        /** It stands still, and pushing you is part of a player's tick. */
+        @Override
+        public void tick() {
+        }
+    }
+
+    /** Whether this is Blink's copy of you rather than a player, for whatever lists the players around you. */
+    public static boolean isCopy(Entity e) {
+        return e instanceof Copy;
     }
 
     private void removeFake() {

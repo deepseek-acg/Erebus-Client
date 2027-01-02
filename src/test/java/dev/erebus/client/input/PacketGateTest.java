@@ -8,6 +8,7 @@ import net.minecraft.network.protocol.common.ServerboundPongPacket;
 import net.minecraft.network.protocol.common.ServerboundResourcePackPacket;
 import net.minecraft.network.protocol.cookie.ServerboundCookieResponsePacket;
 import net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket;
+import net.minecraft.network.protocol.game.ServerboundAttackPacket;
 import net.minecraft.network.protocol.game.ServerboundClientTickEndPacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
@@ -62,9 +63,6 @@ class PacketGateTest {
         assertTrue(PacketGate.busy());
         PacketGate.release(owner);
         assertFalse(PacketGate.busy());
-        PacketGate.holdActionOnly(owner, 1_000_000_000L);
-        assertTrue(PacketGate.busy());
-        PacketGate.release(owner);
         PacketGate.setDelay(owner, () -> 1_000_000_000L);
         assertTrue(PacketGate.busy());
         assertTrue(PacketGate.submit(swing(InteractionHand.MAIN_HAND), null, sender));
@@ -168,6 +166,29 @@ class PacketGateTest {
     }
 
     @Test
+    void anAttackWaitsBehindTheDelayedStream() {
+        long[] now = {0L};
+        PacketGate.setClockForTests(() -> now[0]);
+        PacketGate.setDelay(new Object(), () -> 100_000_000L);
+        Packet<?> step = movement();
+        Packet<?> attack = new ServerboundAttackPacket(5);
+        assertTrue(PacketGate.submit(step, null, sender));
+        assertTrue(PacketGate.submit(attack, null, sender), "an attack must not overtake the steps before it");
+        PacketGate.releaseDelayed();
+        assertEquals(List.of(step, attack), sent);
+    }
+
+    @Test
+    void anAttackEndsAHoldThatAsksForIt() {
+        Packet<?> held = movement();
+        Packet<?> attack = new ServerboundAttackPacket(5);
+        PacketGate.hold(new Object(), 1_000_000_000L, true);
+        assertTrue(PacketGate.submit(held, null, sender));
+        assertTrue(PacketGate.submit(attack, null, sender));
+        assertEquals(List.of(held, attack), sent);
+    }
+
+    @Test
     void playRepliesAreDelayedInOrderWithGameplayPackets() {
         long[] now = {0L};
         PacketGate.setClockForTests(() -> now[0]);
@@ -188,7 +209,7 @@ class PacketGateTest {
     }
 
     @Test
-    void resetPreservingRepliesSendsQueuedRepliesInOrderAndDropsGameplay() {
+    void resetSendingSendsEverythingInOrder() {
         long[] now = {0L};
         PacketGate.setClockForTests(() -> now[0]);
         Object owner = new Object();
@@ -209,12 +230,24 @@ class PacketGateTest {
         assertTrue(PacketGate.submit(resourcePack, null, sender));
         assertTrue(PacketGate.submit(keepAlive, null, sender));
         assertEquals(6, PacketGate.pending());
-        PacketGate.resetPreservingReplies();
-        assertEquals(List.of(pong, cookie, resourcePack, keepAlive), sent);
+        PacketGate.resetSending();
+        assertEquals(List.of(first, pong, cookie, second, resourcePack, keepAlive), sent);
         assertEquals(0, PacketGate.pending());
         // the reset cleared the delay source too, so a later packet passes like any other
         assertFalse(PacketGate.submit(swing(InteractionHand.OFF_HAND), null, sender));
-        assertEquals(4, sent.size());
+        assertEquals(6, sent.size());
+    }
+
+    /** A teleport ends a blink: a lost slot or stop-using packet would leave the server with the old state for good. */
+    @Test
+    void resetSendingSendsWhatAHoldKeepsBack() {
+        Object owner = new Object();
+        Packet<?> action = action();
+        PacketGate.hold(owner, 1_000_000_000L, false, PacketGate.Scope.ALL);
+        assertTrue(PacketGate.submit(action, null, sender));
+        PacketGate.resetSending();
+        assertEquals(List.of(action), sent);
+        assertFalse(PacketGate.busy());
     }
 
     @Test
@@ -358,7 +391,7 @@ class PacketGateTest {
     }
 
     @Test
-    void resetPreservingRepliesKeepsWireOrderWithReentrantSender() {
+    void resetSendingKeepsWireOrderWithReentrantSender() {
         long[] now = {0L};
         PacketGate.setClockForTests(() -> now[0]);
         List<Packet<?>> wire = new ArrayList<>();
@@ -377,189 +410,30 @@ class PacketGateTest {
         assertTrue(PacketGate.submit(second, null, reentrant[0]));
         assertTrue(PacketGate.submit(keepAlive, null, reentrant[0]));
         assertEquals(4, PacketGate.pending());
-        PacketGate.resetPreservingReplies();
-        assertEquals(List.of(pong, keepAlive), wire);
+        PacketGate.resetSending();
+        assertEquals(List.of(first, pong, second, keepAlive), wire);
         assertEquals(0, PacketGate.pending());
         // the reset cleared the delay source and ended flushing, so a later packet passes to the game
         Packet<?> later = swing(InteractionHand.MAIN_HAND);
         assertFalse(PacketGate.submit(later, null, reentrant[0]));
-        assertEquals(List.of(pong, keepAlive), wire);
+        assertEquals(List.of(first, pong, second, keepAlive), wire);
     }
 
+    /** Block Hit's Lag: a hit that overtook the held release would reach the server behind a raised shield. */
     @Test
-    void actionOnlyHoldKeepsActionsButLetsMovementAndOtherPacketsPass() {
+    void nothingOvertakesAHeldAction() {
         Object owner = new Object();
-        Packet<?> action = action();
-        PacketGate.holdActionOnly(owner, 1_000_000_000L);
+        Packet<?> release = action();
         Packet<?> swing = swing(InteractionHand.MAIN_HAND);
-        assertFalse(PacketGate.submit(swing, null, sender)); // no use waiting: a swing on its own passes
-        assertTrue(PacketGate.submit(action, null, sender));
-        assertFalse(PacketGate.submit(movement(), null, sender));
-        assertFalse(PacketGate.submit(ServerboundClientTickEndPacket.INSTANCE, null, sender));
-        assertFalse(PacketGate.submit(new ServerboundKeepAlivePacket(1L), null, sender));
-        assertEquals(1, PacketGate.pending());
-        assertEquals(0, sent.size());
-        PacketGate.release(owner);
-        assertEquals(List.of(action), sent);
-        assertEquals(0, PacketGate.pending());
-    }
-
-    @Test
-    void swingWaitsBehindTheUseItBelongsTo() {
-        // the game sends a block's use and then its swing; NoCheatPlus counts swings between blocks, so a swing let
-        // through ahead of its held use flags BLOCKPLACE_NOSWING
-        Object owner = new Object();
-        Packet<?> use = action();
-        Packet<?> swing = swing(InteractionHand.MAIN_HAND);
-        PacketGate.holdActionOnly(owner, 1_000_000_000L);
-        assertTrue(PacketGate.submit(use, null, sender));
+        Packet<?> move = movement();
+        PacketGate.hold(owner, 1_000_000_000L, false, PacketGate.Scope.ALL);
+        assertTrue(PacketGate.submit(release, null, sender));
         assertTrue(PacketGate.submit(swing, null, sender));
-        assertFalse(PacketGate.submit(movement(), null, sender));
-        assertEquals(2, PacketGate.pending());
+        assertTrue(PacketGate.submit(move, null, sender));
+        assertTrue(PacketGate.submit(ServerboundClientTickEndPacket.INSTANCE, null, sender));
+        assertEquals(0, sent.size());
         PacketGate.release(owner);
-        assertEquals(List.of(use, swing), sent);
-        assertEquals(0, PacketGate.pending());
-    }
-
-    @Test
-    void actionOnlyHoldExpiresAtDeadline() {
-        long[] now = {0L};
-        PacketGate.setClockForTests(() -> now[0]);
-        Object owner = new Object();
-        Packet<?> action = action();
-        PacketGate.holdActionOnly(owner, 50_000_000L);
-        assertTrue(PacketGate.submit(action, null, sender));
-        now[0] = 49_999_999L;
-        assertFalse(PacketGate.submit(movement(), null, sender));
-        assertEquals(0, sent.size());
-        assertEquals(1, PacketGate.pending());
-        now[0] = 50_000_000L;
-        assertFalse(PacketGate.submit(movement(), null, sender));
-        assertEquals(List.of(action), sent);
-        assertEquals(0, PacketGate.pending());
-    }
-
-    @Test
-    void actionOnlyHoldRefreshExtendsDeadline() {
-        long[] now = {0L};
-        PacketGate.setClockForTests(() -> now[0]);
-        Object owner = new Object();
-        Packet<?> action = action();
-        PacketGate.holdActionOnly(owner, 50_000_000L);
-        assertTrue(PacketGate.submit(action, null, sender));
-        now[0] = 40_000_000L;
-        PacketGate.holdActionOnly(owner, 50_000_000L);
-        now[0] = 60_000_000L;
-        assertFalse(PacketGate.submit(movement(), null, sender));
-        assertEquals(0, sent.size());
-        now[0] = 90_000_000L;
-        assertFalse(PacketGate.submit(movement(), null, sender));
-        assertEquals(List.of(action), sent);
-        assertEquals(0, PacketGate.pending());
-    }
-
-    @Test
-    void actionOnlyHoldDoesNotBlockOlderDelayedHead() {
-        long[] now = {0L};
-        PacketGate.setClockForTests(() -> now[0]);
-        Object delayer = new Object();
-        Object owner = new Object();
-        PacketGate.setDelay(delayer, () -> 100_000_000L);
-        Packet<?> move = movement();
-        assertTrue(PacketGate.submit(move, null, sender));
-        now[0] = 20_000_000L;
-        PacketGate.holdActionOnly(owner, 1_000_000_000L);
-        Packet<?> action = action();
-        assertTrue(PacketGate.submit(action, null, sender));
-        now[0] = 100_000_000L;
-        assertFalse(PacketGate.submit(passThrough(5), null, sender));
-        assertEquals(List.of(move), sent);
-        assertEquals(1, PacketGate.pending());
-        now[0] = 120_000_000L;
-        PacketGate.release(owner);
-        assertEquals(List.of(move, action), sent);
-        assertEquals(0, PacketGate.pending());
-    }
-
-    @Test
-    void heldActionDoesNotBlockLaterDelayedMovement() {
-        long[] now = {0L};
-        PacketGate.setClockForTests(() -> now[0]);
-        Object delayer = new Object();
-        Object owner = new Object();
-        PacketGate.setDelay(delayer, () -> 100_000_000L);
-        PacketGate.holdActionOnly(owner, 200_000_000L);
-        Packet<?> action = action();
-        Packet<?> move = movement();
-        assertTrue(PacketGate.submit(action, null, sender));
-        now[0] = 10_000_000L;
-        assertTrue(PacketGate.submit(move, null, sender));
-        now[0] = 110_000_000L;
-        assertFalse(PacketGate.submit(passThrough(6), null, sender));
-        assertEquals(List.of(move), sent);
-        assertEquals(1, PacketGate.pending());
-        now[0] = 199_999_999L;
-        assertFalse(PacketGate.submit(passThrough(6), null, sender));
-        assertEquals(List.of(move), sent);
-        assertEquals(1, PacketGate.pending());
-        now[0] = 200_000_000L;
-        assertFalse(PacketGate.submit(passThrough(6), null, sender));
-        assertEquals(List.of(move, action), sent);
-        assertEquals(0, PacketGate.pending());
-    }
-
-    @Test
-    void fullHoldStillBlocksMovementDuringActionOnlyHold() {
-        Object actionOwner = new Object();
-        Object fullOwner = new Object();
-        PacketGate.holdActionOnly(actionOwner, 1_000_000_000L);
-        PacketGate.hold(fullOwner, 1_000_000_000L, false);
-        Packet<?> action = action();
-        Packet<?> move = movement();
-        assertTrue(PacketGate.submit(action, null, sender));
-        assertTrue(PacketGate.submit(move, null, sender));
-        assertEquals(2, PacketGate.pending());
-        PacketGate.release(actionOwner);
-        assertEquals(0, sent.size());
-        assertEquals(2, PacketGate.pending());
-        PacketGate.release(fullOwner);
-        assertEquals(List.of(action, move), sent);
-        assertEquals(0, PacketGate.pending());
-    }
-
-    @Test
-    void resetClearsActionOnlyHoldAndChangesGeneration() {
-        long before = PacketGate.resetGeneration();
-        Object owner = new Object();
-        PacketGate.holdActionOnly(owner, 1_000_000_000L);
-        assertTrue(PacketGate.submit(action(), null, sender));
-        PacketGate.reset();
-        assertTrue(PacketGate.resetGeneration() > before);
-        assertEquals(0, PacketGate.pending());
-        assertEquals(0, sent.size());
-        assertFalse(PacketGate.submit(action(), null, sender));
-        assertEquals(0, sent.size());
-        long mid = PacketGate.resetGeneration();
-        PacketGate.resetPreservingReplies();
-        assertTrue(PacketGate.resetGeneration() > mid);
-    }
-
-    @Test
-    void actionHoldDeadlineFlushesOnSchedulerWithoutAnotherSend() throws Exception {
-        CountDownLatch done = new CountDownLatch(1);
-        List<Packet<?>> wire = new CopyOnWriteArrayList<>();
-        PacketGate.Sender async = (packet, listener) -> {
-            wire.add(packet);
-            done.countDown();
-        };
-        Object owner = new Object();
-        Packet<?> action = action();
-        PacketGate.holdActionOnly(owner, 300_000_000L);
-        assertTrue(PacketGate.submit(action, null, async));
-        assertEquals(1, PacketGate.pending());
-        assertTrue(done.await(2, TimeUnit.SECONDS));
-        assertEquals(List.of(action), wire);
-        assertEquals(0, PacketGate.pending());
+        assertEquals(List.of(release, swing, move, ServerboundClientTickEndPacket.INSTANCE), sent);
     }
 
     @Test

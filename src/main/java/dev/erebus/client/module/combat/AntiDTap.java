@@ -22,6 +22,7 @@ import dev.erebus.client.setting.NumberSetting;
 import dev.erebus.client.setting.RangeSetting;
 import dev.erebus.client.setting.TextSetting;
 import dev.erebus.client.util.ExplosionDamage;
+import dev.erebus.client.util.Hovered;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
@@ -73,8 +74,6 @@ public final class AntiDTap extends Module {
     private static final double BLAST_RADIUS = 12;
     /** How far around you bases are searched for. */
     private static final int SCAN_RADIUS = 6;
-    /** Nobody else this close: safe to open the inventory and move a totem. */
-    private static final double SAFE_RADIUS = 12;
     /** Ticks between restocking attempts, so a failed swap isn't retried every tick. */
     private static final int STOCK_COOLDOWN = 20;
 
@@ -92,7 +91,6 @@ public final class AntiDTap extends Module {
     // totem
     private final NumberSetting slotSetting;
     private final BoolSetting stock;
-    private final BoolSetting stockOnlySafe;
     // trigger
     private final NumberSetting dangerDamage;
     private final NumberSetting opponentReach;
@@ -145,17 +143,19 @@ public final class AntiDTap extends Module {
     private float lastHp = -1;
     private long seenPopAt;
 
+    /** The one Anti D-Tap, for Auto Totem to fill its slot too. */
+    private static AntiDTap instance;
+
     public AntiDTap() {
         super("Anti D-Tap",
                 "Switches to a totem in your hotbar when a crystal is about to hurt you, which helps you "
-                + "survive double taps. Restocks the slot when it's safe.",
+                + "survive double taps. Restocks the slot when you aren't attacking.",
                 Category.COMBAT);
         group("Totem");
         slotSetting = add(new NumberSetting("Totem slot", "The hotbar slot your totem goes in.", 9, 1, 9, 1));
-        stock = add(new BoolSetting("Keep it stocked", "Refill the slot with a totem from your inventory. Turn this "
-                + "off if Auto Totem already does it for you.", true));
-        stockOnlySafe = add(new BoolSetting("Only when safe", "Only refill while you're standing still with nobody "
-                + "within 12 blocks and no crystals around.", true).visibleWhen(stock::get));
+        stock = add(new BoolSetting("Keep it stocked", "Refill the slot with a totem from your inventory when you "
+                + "aren't attacking and have no good spot to crystal. Auto Totem also refills it along with your "
+                + "offhand.", true));
 
         group("Trigger");
         dangerDamage = add(new NumberSetting("Danger damage", "How much damage a crystal has to deal before you "
@@ -184,6 +184,7 @@ public final class AntiDTap extends Module {
         cursorTime = add(new NumberSetting("Cursor time", "Time for the cursor to reach the totem, in milliseconds.", 80, 0, 400, 10).unit(" ms"));
         closePause = add(new RangeSetting("Close pause", "Pause after pressing the hotbar key before closing the inventory.", 40, 110, 0, 500, 5).unit(" ms"));
         advanced("Danger damage", "Opponent reach", "Switch back after", "Open pause", "Cursor time", "Close pause");
+        instance = this;
     }
 
     @Override
@@ -295,8 +296,8 @@ public final class AntiDTap extends Module {
         why = null;
 
         if (stockPhase != Stock.IDLE) {
-            if (threat.any()) {
-                // never work in the inventory while a crystal could land: close what we opened now
+            if (threat.any() || AutoTotem.needsInventory()) {
+                // never work in the inventory while a crystal could land, or keep your offhand waiting: close it now
                 abortStock();
                 if (mc.gui.screen() != null) return; // the player's own inventory: it has to close before a switch
                 // an inventory this module opened is closed: go on to protect in the same tick
@@ -611,12 +612,13 @@ public final class AntiDTap extends Module {
 
         // the hands: a free set is claimed; one that could kill you may be taken from another module
         boolean lethal = threat.damage() >= hp;
-        if (InputLock.heldByOther(this)) {
+        boolean taken = InputLock.heldByOther(this);
+        if (taken) {
             Object holder = InputLock.holder();
             // Auto Totem's swap, Auto Pot's heal, Block Clutch's catch and Anti Void's throw are survival too, and
-            // finish quickly: never take from them
+            // finish quickly: never take from them. So does a pearl catch, which takes you away from the crystal
             if (!lethal || !takeOver.get() || holder instanceof AutoTotem || holder instanceof AutoPot
-                    || holder instanceof BlockClutch || holder instanceof AntiVoid) {
+                    || holder instanceof BlockClutch || holder instanceof AntiVoid || holder instanceof AutoPearlCatch) {
                 why = "waiting: " + InputLock.holderName();
                 return;
             }
@@ -635,9 +637,11 @@ public final class AntiDTap extends Module {
         // The hotbar key is only queued here: in survival the game changes the slot later in this tick. Record the
         // hold now and let holdTick confirm it next tick; checking selectedSlot() here would always fail. The original
         // slot is read first because selectSlot's fallback (an unbound key) changes it at once.
-        int selected = InputSim.selectedSlot();
+        // Taken from another module, the slot in hand is the one it borrowed (Crystal Aura's crystal, say): going back
+        // to that would leave you without the sword you had.
+        int original = InputSim.slotToGiveBack(taken);
         InputSim.selectSlot(slot);
-        hold.queueSwitch(selected, slot);
+        hold.queueSwitch(original, slot);
         holdTicks = Math.max(0, Jitter.ticks(PotMath.gaussianIn(holdAfter.low(), holdAfter.high(), gauss())));
         reacting = false;
         yielded = false;
@@ -746,7 +750,15 @@ public final class AntiDTap extends Module {
     // Restocking
     // =====================================================================================================
 
-    /** Moves a totem into the chosen slot from the inventory when it's missing and it's safe. */
+    /** The hotbar slot (0-8) that Keep it stocked wants a totem in right now, or -1. */
+    static int slotToStock() {
+        AntiDTap d = instance;
+        if (d == null || !d.isEnabled() || !d.stock.get() || mc.player == null) return SpareTotem.NONE;
+        int slot = TapMath.hotbarIndex(d.slotSetting.intValue());
+        return mc.player.getInventory().getItem(slot).is(Items.TOTEM_OF_UNDYING) ? SpareTotem.NONE : slot;
+    }
+
+    /** Moves a totem into the chosen slot from the inventory when it's missing and that interrupts nothing. */
     private void maybeStock() {
         if (!stock.get() || mc.player == null || ticks < stockPauseUntil) return;
         int slot = TapMath.hotbarIndex(slotSetting.intValue());
@@ -756,17 +768,13 @@ public final class AntiDTap extends Module {
         if (Freecam.active() != null) return;
         if (mc.gui.screen() != null && !(mc.gui.screen() instanceof InventoryScreen)) return;
         if (mc.gui.screen() instanceof InventoryScreen && !mc.player.containerMenu.getCarried().isEmpty()) return;
-        if (stockOnlySafe.get()) {
-            if (!mc.player.onGround() || mc.player.getDeltaMovement().horizontalDistanceSqr() > 1e-4) return;
-            for (Player p : mc.level.players()) {
-                if (p != mc.player && !p.isSpectator() && p.distanceTo(mc.player) < SAFE_RADIUS) return;
-            }
-        }
         int source = findTotem(9, 36); // never steal from another hotbar slot or the offhand
         if (source < 0) {
             why = "no spare totem";
             return;
         }
+        // Auto Totem opening the inventory for your offhand brings this one along
+        if (AutoTotem.needsInventory() || !SpareTotem.mayRefill()) return;
         if (!InputLock.tryClaim(this)) return;
         startStock(source);
     }
@@ -852,7 +860,7 @@ public final class AntiDTap extends Module {
 
     private void pressStock() {
         var screen = (InventoryScreen) mc.gui.screen();
-        Slot hovered = ((ContainerScreenAccess) screen).erebus$hoveredSlot();
+        Slot hovered = Hovered.slot(screen);
         // the slot has to still be the one picked, and still hold a totem: the server can move items, and pressing
         // on whatever is there now would swap the wrong item into the hotbar
         if (hovered == null || hovered.container != mc.player.getInventory() || hovered.getContainerSlot() != stockIndex

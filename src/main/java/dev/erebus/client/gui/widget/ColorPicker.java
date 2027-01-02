@@ -120,6 +120,11 @@ public final class ColorPicker extends Container {
     }
 
     @Override
+    public boolean drags(double mx, double my, boolean sideways) {
+        return contains(mx, my);
+    }
+
+    @Override
     public boolean mouseClicked(Ui ui, double mx, double my, int button) {
         if (!contains(mx, my)) return false;
         if (super.mouseClicked(ui, mx, my, button)) return true;

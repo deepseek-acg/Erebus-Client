@@ -456,11 +456,12 @@ public final class MacroEditorScreen extends UiScreen {
             case KEY -> {
                 if (pw >= 120) {
                     pane.add(caption(px, py, pw - 100, w("Key", "The key")));
-                    pane.add(new KeybindButton(px + pw - 96, py - 3, 96, 18, () -> macro.key, k -> macro.key = k));
+                    pane.add(new KeybindButton(px + pw - 96, py - 3, 96, 18, macro, () -> macro.key,
+                            k -> macro.key = k));
                     py += 24;
                 } else { // a narrow pane: the key goes under its label rather than off the panel
                     pane.add(caption(px, py, pw, "Key"));
-                    pane.add(new KeybindButton(px, py + 13, pw, 18, () -> macro.key, k -> macro.key = k));
+                    pane.add(new KeybindButton(px, py + 13, pw, 18, macro, () -> macro.key, k -> macro.key = k));
                     py += 36;
                 }
                 // a key a vanilla control uses does both (L runs the macro and opens advancements), so say so

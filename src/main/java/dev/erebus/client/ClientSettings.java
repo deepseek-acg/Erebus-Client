@@ -1,5 +1,6 @@
 package dev.erebus.client;
 
+import dev.erebus.client.gui.style.MenuStyle;
 import dev.erebus.client.module.combat.Friends;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.ModeSetting;
@@ -25,14 +26,21 @@ public final class ClientSettings {
      */
     public final BoolSetting advancedMode = new BoolSetting("Advanced mode", "For the nerds", false);
 
-    /** Whether the menu key opens the dropdown menu instead of the dashboard window. */
-    public final ModeSetting menuStyle = new ModeSetting("Menu style", "Dropdown: a list of categories that open as "
-            + "panels you can drag around, with settings under each module. Window: one window with pages and a "
-            + "settings pane.", "Dropdown", "Dropdown", "Window").formerDefault(6, "Window");
-    /** Whether the dropdown menu keeps its own look or takes the player's theme. */
-    public final ModeSetting menuColors = new ModeSetting("Menu colors", "Colors of the dropdown menu. Classic: dark "
-            + "gray with green. Theme: the colors, corners and font from Theme.", "Classic", "Classic",
-            "Theme");
+    /** Which of the menus the menu key opens (see {@link MenuStyle}). */
+    public final ModeSetting menuStyle = new ModeSetting("Menu style", "Which menu opens. Each one is laid out in its "
+            + "own way. Change menu, in any of them, shows what they look like.", MenuStyle.DEFAULT.label,
+            MenuStyle.labels()).renamed("Dropdown", MenuStyle.VAPE.label)
+            .formerDefault(6, MenuStyle.WINDOW.label);
+    /** Whether the menu keeps its own look or takes the player's theme. */
+    public final ModeSetting menuColors = new ModeSetting("Menu colors", "Own: the colors and font the menu was made "
+            + "with. Theme: the colors, corners and font from Theme.", "Own", "Own", "Theme")
+            .renamed("Classic", "Own");
+    /** Whether the menus are used with a finger (see {@link dev.erebus.client.gui.Touch}). */
+    public final BoolSetting touchMode = new BoolSetting("Touch mode", "Menus for a touchscreen: bigger rows and "
+            + "switches, hold for a right-click, drag to scroll, and buttons on the pause screen that open the menu "
+            + "without a key.", false);
+    public final BoolSetting tapToHold = new BoolSetting("Tap to hold", "Tap a hold key, such as Only while holding, "
+            + "once to hold it and again to let go. It also lets go when you die.", false);
     public final BoolSetting compactList = new BoolSetting("Compact module list",
             "Use slimmer rows in the window's module lists, so more modules fit without scrolling.", false);
     public final NumberSetting uiScale = new NumberSetting("Menu scale",
@@ -66,7 +74,7 @@ public final class ClientSettings {
 
     {
         jitterSpread.visibleWhen(timingJitter::get).advanced();
-        menuColors.visibleWhen(() -> menuStyle.is("Dropdown"));
+        menuColors.visibleWhen(() -> !menuStyle.is(MenuStyle.WINDOW.label));
     }
 
     // ---- World tags: the labels floating over finds, spots, players and waypoints
@@ -143,6 +151,11 @@ public final class ClientSettings {
                 rememberPage, betterVisuals, hudApart);
     }
 
+    /** For playing on a phone or tablet. */
+    public List<Setting<?>> touchSettings() {
+        return List.of(touchMode, tapToHold);
+    }
+
     public List<Setting<?>> messageSettings() {
         return List.of(messagesInChat);
     }
@@ -169,6 +182,7 @@ public final class ClientSettings {
     /** Everything that's saved. */
     public List<Setting<?>> all() {
         List<Setting<?>> l = new java.util.ArrayList<>(interfaceSettings());
+        l.addAll(touchSettings());
         l.addAll(messageSettings());
         l.addAll(cameraSettings());
         l.addAll(timingSettings());

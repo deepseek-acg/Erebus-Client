@@ -1,5 +1,6 @@
 package dev.erebus.client.mixin;
 
+import dev.erebus.client.bot.OurHit;
 import dev.erebus.client.module.combat.AnchorAura;
 import dev.erebus.client.module.combat.WTap;
 import dev.erebus.client.util.CrystalEvents;
@@ -30,6 +31,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * the vanilla attack path has finished, send included, so it means the attack really was sent. The converse doesn't
  * hold: a Fabric {@code AttackEntityCallback} from another mod can cancel the method at the send (sending the packet
  * itself first on SUCCESS), and then the way out never runs.
+ * The bot's {@link OurHit} only notes the attack, before and after.
  */
 @Mixin(MultiPlayerGameMode.class)
 public abstract class AttackMixin {
@@ -51,6 +53,7 @@ public abstract class AttackMixin {
         AnchorAura.playerAttacked(player, target);
         dev.erebus.client.module.player.AutoTool.attacked(player);
         CrystalEvents.attackStart(player, target);
+        OurHit.before(player, target);
     }
 
     @Inject(method = "piercingAttack", at = @At("HEAD"))
@@ -76,12 +79,14 @@ public abstract class AttackMixin {
         dev.erebus.client.module.combat.HitFlick.attacked(player, target);
         dev.erebus.client.module.combat.SilentAura.attacked(player, target);
         dev.erebus.client.module.combat.cpvptweaks.CPvPTweaks.attacked(player, target);
+        dev.erebus.client.util.Attacks.hit(target);
         dev.erebus.client.macro.Macros.attacked(target);
     }
 
     @Inject(method = "attack", at = @At("TAIL"))
     private void erebus$attacked(Player player, Entity target, CallbackInfo ci) {
         CrystalEvents.attackSent(player, target);
+        OurHit.sent(player);
         dev.erebus.client.module.combat.AutoStunSlam.attackSent(player, target);
         dev.erebus.client.module.combat.AutoPot.attacked(player, target);
         dev.erebus.client.module.combat.trap.FightLog.attacked(player, target);
@@ -92,7 +97,10 @@ public abstract class AttackMixin {
         dev.erebus.client.module.combat.SilentAura.attacked(player, target);
         dev.erebus.client.module.combat.cpvptweaks.CPvPTweaks.attacked(player, target);
         // the attack has gone out: macros triggered by your hits run on the next tick
-        if (player == net.minecraft.client.Minecraft.getInstance().player) dev.erebus.client.macro.Macros.attacked(target);
+        if (player == net.minecraft.client.Minecraft.getInstance().player) {
+            dev.erebus.client.util.Attacks.hit(target);
+            dev.erebus.client.macro.Macros.attacked(target);
+        }
         // last, so every hook above sees the world as it was when you attacked: a held knockback hold ends here
         dev.erebus.client.module.combat.KnockbackDelay.afterAttack();
     }

@@ -15,12 +15,24 @@ public final class KeybindSetting extends Setting<Integer> {
      */
     public static final int SDL_KEYS_SINCE = 8;
 
+    private boolean hold;
+
     public KeybindSetting(String name, String description, int defaultValue) {
         super(name, description, defaultValue);
     }
 
     public KeybindSetting(String name, int defaultValue) {
         this(name, "", defaultValue);
+    }
+
+    /** Marks a key that works only while it is held, which Tap to hold turns into a switch. */
+    public KeybindSetting hold() {
+        hold = true;
+        return this;
+    }
+
+    public boolean isHold() {
+        return hold;
     }
 
     public boolean isBound() {

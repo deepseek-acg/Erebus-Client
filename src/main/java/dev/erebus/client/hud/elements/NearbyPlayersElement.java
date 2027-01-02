@@ -2,6 +2,7 @@ package dev.erebus.client.hud.elements;
 
 import dev.erebus.client.gui.Ui;
 import dev.erebus.client.hud.TextHudElement;
+import dev.erebus.client.module.combat.Blink;
 import dev.erebus.client.setting.BoolSetting;
 import dev.erebus.client.setting.NumberSetting;
 import dev.erebus.client.theme.Theme;
@@ -32,7 +33,7 @@ public final class NearbyPlayersElement extends TextHudElement {
         LocalPlayer self = ui.mc.player;
         if (self != null && ui.mc.level != null) {
             for (AbstractClientPlayer p : ui.mc.level.players()) {
-                if (p == self) continue;
+                if (p == self || Blink.isCopy(p)) continue;
                 entries.add(new Entry(p.getName().getString(), Math.round(self.distanceTo(p)), p.getHealth() + p.getAbsorptionAmount()));
             }
             entries.sort(Comparator.comparingInt(Entry::dist));

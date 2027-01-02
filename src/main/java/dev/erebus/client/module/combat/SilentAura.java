@@ -1,7 +1,6 @@
 package dev.erebus.client.module.combat;
 
 import dev.erebus.client.module.combat.teams.Teams;
-import dev.erebus.client.Erebus;
 import dev.erebus.client.LegacyMode;
 import dev.erebus.client.input.HeldView;
 import dev.erebus.client.input.InputLock;
@@ -173,6 +172,11 @@ public final class SilentAura extends Module {
     private long breakStartedAt;
     private long breakDelayNanos;
 
+    /** Whether it is on, so hits may come from it without you holding attack. */
+    public static boolean running() {
+        return instance != null && instance.isEnabled();
+    }
+
     public SilentAura() {
         super("Silent Aura", "Attacks opponents all around you without moving your screen. Think of it as Aim Assist, "
                 + "Trigger Bot and Auto Clicker in one.", Category.COMBAT);
@@ -260,8 +264,8 @@ public final class SilentAura extends Module {
         add(shotKnobs.hitBackFirst);
         selectFirstHit = add(new BoolSetting("Select first hit", "Wait until the target has hit you before attacking "
                 + "them.", false).visibleWhen(() -> !clickMode.is("CPS")));
-        shieldCheck = add(new BoolSetting("Shield check", "Don't attack players who are shielding, unless Shield "
-                + "Breaker or Auto Stun Slam can break the shield first.", false)
+        shieldCheck = add(new BoolSetting("Shield check", "Don't hit a shield raised at you, unless you're holding an "
+                + "axe, or Shield Breaker or Auto Stun Slam can break it first.", false)
                 .visibleWhen(() -> !clickMode.is("CPS")));
         ignoreActivationClick = add(new BoolSetting("Ignore activation click", "Ignore the click that activates the "
                 + "aura, unless you're already aiming at the target and your attack is ready.",
@@ -760,7 +764,7 @@ public final class SilentAura extends Module {
             return false;
         }
         if (trigger) {
-            if (shieldBlocked(t)) {
+            if (shieldCheck.get() && Shields.wastes(t)) {
                 why = "shield";
                 return false;
             }
@@ -794,28 +798,6 @@ public final class SilentAura extends Module {
     private boolean selectFirstBlocked(LivingEntity t) {
         if (!selectFirstHit.get()) return false;
         return !SilentAuraMath.selectFirstReady(t.getId(), lastHitterId, ticks - lastHitterTick, FIRST_HIT_WINDOW);
-    }
-
-    private boolean shieldBlocked(LivingEntity t) {
-        if (!shieldCheck.get() || !(t instanceof Player p)) return false;
-        if (!p.isUsingItem() || !p.getUseItem().has(DataComponents.BLOCKS_ATTACKS)) return false;
-        return !shieldBypass(t);
-    }
-
-    /** Shield Breaker with an axe, a stun slam, or an Auto Mace smash with an axe can take the shield down first. */
-    private boolean shieldBypass(LivingEntity t) {
-        var modules = Erebus.modules();
-        ShieldBreaker breaker = modules == null ? null : modules.get(ShieldBreaker.class);
-        if (breaker != null && breaker.isEnabled() && hasAxeInHotbar()) return true;
-        if (AutoStunSlam.handles(t)) return true;
-        return AutoMace.smashComing() && hasAxeInHotbar();
-    }
-
-    private boolean hasAxeInHotbar() {
-        for (int i = 0; i < 9; i++) {
-            if (mc.player.getInventory().getItem(i).is(ItemTags.AXES)) return true;
-        }
-        return false;
     }
 
     private boolean maceSmash() {
