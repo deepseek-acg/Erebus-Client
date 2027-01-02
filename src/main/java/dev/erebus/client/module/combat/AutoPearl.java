@@ -278,7 +278,8 @@ public final class AutoPearl extends Module {
             return;
         }
         lastPos = mc.player.position();
-        originalSlot = InputSim.selectedSlot();
+        // start takes the hands from whoever has them: the slot to go back to is yours, not the one it borrowed
+        originalSlot = InputSim.slotToGiveBack(InputLock.heldByOther(this));
         if (mc.gui.screen() != null || Freecam.active() != null) {
             fail("close menus and freecam first");
             return;

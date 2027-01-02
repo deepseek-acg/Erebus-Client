@@ -51,11 +51,7 @@ public final class InputSim {
     /** Starts a client tick: attack clicks simulated from here on are counted, so a module can tell them from the player's own. */
     public static void beginTick() {
         simulatedAttacks = 0;
-        // only here, between ticks: a pick's number key is handled later in the tick it was pressed in, so until then
-        // the slot in hand differs from the pick without the player having changed anything
-        int sel = selectedSlot();
-        if (sel >= 0 && sel != pickedSlot) pickInHand = false;
-        notePlayerSlot();
+        OWN_SLOT.tick(selectedSlot(), slotKeyQueued());
         HotbarUse.tick();
         int back = SLOT_RETURN.due(mc().gui.screen() != null, mc().player == null ? -1 : selectedSlot());
         if (back >= 0) selectSlot(back);
@@ -87,33 +83,17 @@ public final class InputSim {
         return false;
     }
 
-    /** The slot the simulated input picked last, and how many picks it has made: a module's own swap-back is not the
-     * player switching slots. */
-    private static int pickedSlot = -1;
+    /** Which slot is the player's own and which ones modules picked: a swap back is not the player switching slots. */
+    private static final OwnSlot OWN_SLOT = new OwnSlot();
+    /** How many hotbar picks the simulated input has made. */
     private static int pickCount;
-    /** The last slot the player had herself, not one a module picked for a click or a throw. */
-    private static int playerSlot = -1;
-    /**
-     * Whether the slot of the last pick has been in hand at every tick since. Once the player had another one it is
-     * theirs again, also when they come back to it: a swap back to their sword, then their own 3 and 1, leaves the 1
-     * as theirs, not the 3.
-     */
-    private static boolean pickInHand;
-
-    /** Notes the player's own slot when the current one did not come from a simulated pick. */
-    private static void notePlayerSlot() {
-        int sel = selectedSlot();
-        if (sel >= 0 && (sel != pickedSlot || !pickInHand)) playerSlot = sel;
-    }
 
     /**
      * The last hotbar slot the player had herself: what a catch that takes over from another module's picked slot (a
      * potion or an obsidian pick, say) puts back when it is done.
      */
     public static int playerSlot() {
-        notePlayerSlot();
-        int sel = selectedSlot();
-        return playerSlot >= 0 ? playerSlot : sel;
+        return OWN_SLOT.slot(selectedSlot());
     }
 
     /**
@@ -123,7 +103,7 @@ public final class InputSim {
      */
     public static boolean slotLent(Object who, int ours) {
         int sel = selectedSlot();
-        return LentHand.lent(sel, ours, InputLock.heldByOther(who), slotKeyQueued(), pickInHand && sel == pickedSlot);
+        return LentHand.lent(sel, ours, InputLock.heldByOther(who), slotKeyQueued(), OWN_SLOT.picked(sel));
     }
 
     /**
@@ -145,12 +125,11 @@ public final class InputSim {
      */
     public static void selectSlot(int slot) {
         if (mc().player == null || mc().gui.screen() != null || mc().player.getInventory().getSelectedSlot() == slot) return;
-        notePlayerSlot();
+        int inHand = selectedSlot();
         if (mc().player.hasInfiniteMaterials() || !click(mc().options.keyHotbarSlots[slot])) {
             mc().player.getInventory().setSelectedSlot(slot);
         }
-        pickedSlot = slot;
-        pickInHand = true;
+        OWN_SLOT.pick(inHand, slot);
         pickCount++;
     }
 
@@ -176,10 +155,9 @@ public final class InputSim {
     public static boolean scrollTo(int slot) {
         if (mc().player == null || mc().gui.screen() != null || slot < 0 || slot > 8) return false;
         if (mc().player.getInventory().getSelectedSlot() == slot) return true;
-        notePlayerSlot();
+        int inHand = selectedSlot();
         mc().player.getInventory().setSelectedSlot(slot);
-        pickedSlot = slot;
-        pickInHand = true;
+        OWN_SLOT.pick(inHand, slot);
         pickCount++;
         return true;
     }
@@ -198,7 +176,7 @@ public final class InputSim {
 
     /** The slot of the last pick, -1 before any. */
     public static int pickedSlot() {
-        return pickedSlot;
+        return OWN_SLOT.lastPick();
     }
 
     public static int selectedSlot() {

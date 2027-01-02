@@ -640,8 +640,9 @@ public abstract class AnchorSequence extends Module implements Debuggable {
             abort(why);
             return false;
         }
-        // in a streak of sequences, keep what the player had before the first one
-        if (!restorePending) originalSlot = InputSim.selectedSlot();
+        // in a streak of sequences, keep what the player had before the first one. Your press takes the hands from
+        // whoever has them (below): then it's your slot that counts, not the one they borrowed
+        if (!restorePending) originalSlot = InputSim.slotToGiveBack(InputLock.heldByOther(this));
         // a press not decided yet has not turned the camera, so its retry starts from where the player looks now
         if (!restorePending || press() == KeyPress.Kind.UNDECIDED) {
             lookBackForfeited = false;

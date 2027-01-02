@@ -490,8 +490,9 @@ public final class AutoClutch extends Module {
                 why = heldOff != null ? heldOff : next.kind().label + " in " + wait;
                 return;
             }
+            boolean taken = InputLock.heldByOther(this);
             if (!claim(next)) return;
-            arm(p);
+            arm(p, taken);
         }
         plan = next;
         why = String.format(Locale.ROOT, "%s, %.1f♥", next.kind().label, next.damage() / 2);
@@ -515,11 +516,12 @@ public final class AutoClutch extends Module {
         return false;
     }
 
-    private void arm(LocalPlayer p) {
+    /** Starts on a plan. {@code taken} says whether the hands came from another module, with its item in them. */
+    private void arm(LocalPlayer p, boolean taken) {
         phase = Phase.ARMED;
         ticks = 0;
         clicks = 0;
-        originalSlot = InputSim.selectedSlot();
+        originalSlot = InputSim.slotToGiveBack(taken);
         ourSlot = -1;
         startYaw = p.getYRot();
         startPitch = p.getXRot();

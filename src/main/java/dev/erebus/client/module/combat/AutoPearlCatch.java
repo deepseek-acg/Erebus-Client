@@ -225,8 +225,10 @@ public final class AutoPearlCatch extends Module {
             return;
         }
         // the catch overrides Auto Shield: a shield it had up comes down now, before your slot is taken note of
+        boolean taken = InputLock.heldByOther(this);
         boolean shieldLowered = AutoShield.yieldToCatch();
-        originalSlot = InputSim.selectedSlot();
+        // the hands are taken from whoever has them: back to your slot afterwards, not to the one it borrowed
+        originalSlot = InputSim.slotToGiveBack(taken);
         if (mc.gui.screen() != null || Freecam.active() != null) {
             fail("close menus and freecam first");
             return;
