@@ -38,4 +38,26 @@ public final class MealPlan {
     static boolean stop(int ticks, double nearest, boolean handsLost, boolean screenOpen) {
         return handsLost || screenOpen || ticks > LIMIT || nearest <= CLOSE && APPLE - ticks > NEARLY;
     }
+
+    /**
+     * Whether an attack of the player's is still to go out after the meal it ended. The game drops a click only while
+     * an item is in use: before eating has begun, or once the apple is eaten, it handles the press by itself.
+     *
+     * @param pressed   they pressed attack
+     * @param usingItem an item is in use on this very tick
+     */
+    static boolean owesHit(boolean pressed, boolean usingItem) {
+        return pressed && usingItem;
+    }
+
+    /**
+     * Whether the owed attack goes out a tick later. If not it is forgotten: it would land with what somebody else has
+     * put in hand, or is about to.
+     *
+     * @param handsTaken  a module has the hands
+     * @param pressQueued a click or slot key is still to be read
+     */
+    static boolean sendsHit(boolean handsTaken, boolean pressQueued) {
+        return !handsTaken && !pressQueued;
+    }
 }

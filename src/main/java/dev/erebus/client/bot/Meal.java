@@ -16,8 +16,8 @@ import net.minecraft.world.item.Items;
  * <p>It has to tick after the modules, for the reason {@link Toss} has. A module that takes the hands meanwhile keeps
  * them and the hotbar, and the meal is over.
  *
- * <p>The player comes first: a slot they pick stands, and an attack of theirs ends the meal and goes out a tick later,
- * as the game drops clicks made while an item is in use.
+ * <p>The player comes first: a slot they pick stands, and an attack of theirs ends the meal. If the game drops that
+ * click, as it does while an item is in use, it goes out a tick later, unless somebody else has the hands by then.
  */
 public final class Meal {
     /** Ticks the game may take to begin eating once the key is down: four between two uses without a click. */
@@ -85,7 +85,9 @@ public final class Meal {
             case EATING -> eat(nearest);
             case OWES_HIT -> {
                 stage = Stage.IDLE;
-                InputSim.click(mc.options.keyAttack);
+                if (MealPlan.sendsHit(InputLock.holder() != null, InputSim.clickOrSlotQueued())) {
+                    InputSim.click(mc.options.keyAttack);
+                }
             }
             case OWES_SWORD -> settle();
             case IDLE -> {
@@ -104,7 +106,7 @@ public final class Meal {
             end(false, YOURS);
         } else if (!lost && player.attacked()) {
             end(true, YOURS);
-            stage = Stage.OWES_HIT;
+            if (MealPlan.owesHit(player.attacked(), eating)) stage = Stage.OWES_HIT;
         } else if (p == null || MealPlan.stop(ticks, nearest, lost, mc.gui.screen() != null)
                 || !eating && (begun || ticks > SLOW_START)) {
             end(true, AFTER);

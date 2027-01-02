@@ -59,4 +59,24 @@ class MealPlanTest {
         assertFalse(MealPlan.stop(50, 12, false, false));
         assertTrue(MealPlan.stop(51, 12, false, false));
     }
+
+    /** Whether the apple is eaten on that very tick or eating hasn't begun yet: no item is in use either way. */
+    @Test
+    void aPressTheGameHandlesItselfOwesNothing() {
+        assertFalse(MealPlan.owesHit(true, false));
+    }
+
+    @Test
+    void aPressInTheMiddleIsSent() {
+        assertTrue(MealPlan.owesHit(true, true), "the game drops it");
+        assertTrue(MealPlan.sendsHit(false, false));
+        assertFalse(MealPlan.owesHit(false, true), "no press, no hit");
+    }
+
+    @Test
+    void noHitWithSomebodyElsesItem() {
+        assertFalse(MealPlan.sendsHit(true, false), "another module has the hands");
+        assertFalse(MealPlan.sendsHit(false, true), "a slot key goes first, and a click of its own is enough");
+        assertFalse(MealPlan.sendsHit(true, true));
+    }
 }
