@@ -10,7 +10,7 @@ Turn on Crystal Aura with Manual override and fight by hand: it records by itsel
 
 **Newest: Crystal Aura's camera turns more like a hand** (has everything from the jars below, except the recorder and the smash jars' hit):
 
-- [`erebus-1.1.0-camera-mc1.21.11.jar`](erebus-1.1.0-camera-mc1.21.11.jar) for Minecraft 1.21.11
+- [`erebus-1.1.0-softturn-mc1.21.11.jar`](erebus-1.1.0-softturn-mc1.21.11.jar) for Minecraft 1.21.11
 
 Turns speed up evenly instead of starting near full speed. With Camera style on Recorded they wobble less and Crystal Aura no longer slows down; you don't have to record again.
 
