@@ -41,6 +41,7 @@ shares from before, and those of every fighter against it, can't be compared wit
 - Flat ground, 49 by 49 blocks, put back completely before each match.
 - Netherite armor with two pieces of Blast Protection IV, so blasts push nobody, and a full crystal kit, 3 totems, Hard
   difficulty, 45 ms of delay each way. Until 2027-01-01 it had one such piece, so older results aren't comparable.
+  Since 2027-01-02 the boots have Feather Falling IV: a pearl's landing takes 1 half heart with it instead of 3.4.
 - The first death ends it. After 2 minutes it is a draw.
 - The two fighters swap clients and sides on a fixed schedule, so neither gets the better one more often.
 - If a player drops out, the match doesn't count and is played again. If they stay away for 30 seconds, or it happens

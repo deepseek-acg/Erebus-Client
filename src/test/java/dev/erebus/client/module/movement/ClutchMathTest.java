@@ -95,6 +95,8 @@ class ClutchMathTest {
         assertEquals(10 * 0.2, ClutchMath.reduced(10, 28, -1), 1e-9); // capped at 20 points
         assertEquals(10 * 0.8, ClutchMath.reduced(10, 0, 0), 1e-9); // Resistance I
         assertEquals(0, ClutchMath.reduced(10, 0, 4), 1e-9); // Resistance V
+        assertEquals(1.0, ClutchMath.reduced(5, 20, -1), 1e-9); // a pearl in two Protection IV and Feather Falling IV
+        assertEquals(3.4, ClutchMath.reduced(5, 8, -1), 1e-9); // and without the Feather Falling
     }
 
     /** A fall that starts in reach clicks at once. */

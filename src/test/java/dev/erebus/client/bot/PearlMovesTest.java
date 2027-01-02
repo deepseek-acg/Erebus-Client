@@ -21,10 +21,11 @@ class PearlMovesTest {
         Vec3 me = Vec3.ZERO, velocity = Vec3.ZERO, foe = Vec3.ZERO, foeVelocity = Vec3.ZERO;
         boolean onGround = true, foeArmed = true;
         int lead = 3, hurtLeft = 0, cooldown = 0;
+        double cost = 3.4;
 
         PearlMoves.Scene scene() {
-            return new PearlMoves.Scene(myCharge, foeCharge, foeArmed, me, velocity, onGround, 0, health, foe,
-                    foeVelocity, lead, hurtLeft, cooldown);
+            return new PearlMoves.Scene(myCharge, foeCharge, foeArmed, me, velocity, onGround, 0, health, cost,
+                    foe, foeVelocity, lead, hurtLeft, cooldown);
         }
     }
 
@@ -276,6 +277,26 @@ class PearlMovesTest {
         f.health = 9.3f;
         assertNull(choose(f));
         f.health = 9.5f;
+        assertEquals(PearlMoves.Why.CLOSE, why(f));
+    }
+
+    @Test
+    void aCheapLandingIsAllowedLower() {
+        Fight f = far();
+        f.health = 7.5f;
+        f.cost = 1.0;
+        assertEquals(PearlMoves.Why.CLOSE, why(f));
+        f.cost = 3.4;
+        assertNull(choose(f));
+    }
+
+    @Test
+    void healthIsKept() {
+        Fight f = far();
+        f.cost = 1.0;
+        f.health = 7.0f;
+        assertNull(choose(f));
+        f.health = 7.1f;
         assertEquals(PearlMoves.Why.CLOSE, why(f));
     }
 

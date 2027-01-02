@@ -188,7 +188,8 @@ This is built **before** the Brain, because without it nobody can say whether a 
 - Two real clients on one local server, each through a proxy that adds ping. It is Minecraft's own 26.4 server with a
   small test-only mod, not Paper: an anticheat isn't needed to compare two bots. Both clients go through a proxy, or the
   match isn't fair.
-- Same kit, with two pieces of Blast Protection IV as usual in crystal PvP (one until 2027-01-01) and few totems to
+- Same kit, with two pieces of Blast Protection IV as usual in crystal PvP (one until 2027-01-01), Feather Falling IV
+  on the boots since 2027-01-02 (a pearl's landing takes 1 half heart with it instead of 3.4) and few totems to
   keep matches short, a flat arena of blocks that crystals can break, reset for every match, sides swapped evenly, a
   time limit.
 - Recorded for each: winner, time, pops on both sides, damage dealt and taken, self damage, and every plan change.

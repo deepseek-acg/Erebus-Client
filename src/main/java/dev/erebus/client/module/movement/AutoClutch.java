@@ -20,27 +20,19 @@ import it.unimi.dsi.fastutil.longs.Long2DoubleOpenHashMap;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.core.Holder;
-import net.minecraft.core.registries.Registries;
 import net.minecraft.network.protocol.game.ClientboundExplodePacket;
-import net.minecraft.resources.ResourceKey;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.attribute.EnvironmentAttributes;
-import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
-import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownEnderpearl;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.item.enchantment.Enchantment;
-import net.minecraft.world.item.enchantment.EnchantmentHelper;
-import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.HayBlock;
@@ -1074,7 +1066,7 @@ public final class AutoClutch extends Module {
         if (hit == null || hit[0] > landsIn - PEARL_MARGIN) return null;
         BlockPos at = BlockPos.containing(hit[1], hit[4] - 1.0E-4, hit[3]);
         double after = damage(hit[2] - hit[4], multiplier(at, hit[4], sneaking || InputSim.sneakHeldPhysically()));
-        return reducedHit(ClutchMath.PEARL_DAMAGE) + after;
+        return FallHit.reduced(mc.player, ClutchMath.PEARL_DAMAGE) + after;
     }
 
     // =====================================================================================================
@@ -1308,35 +1300,7 @@ public final class AutoClutch extends Module {
         LocalPlayer p = mc.player;
         int raw = ClutchMath.rawDamage(fall, p.getAttributeValue(Attributes.SAFE_FALL_DISTANCE), blockMultiplier,
                 p.getAttributeValue(Attributes.FALL_DAMAGE_MULTIPLIER));
-        return reducedHit(raw);
-    }
-
-    /** A fall-type hit (a fall or a pearl) after Protection, Feather Falling and Resistance. */
-    private double reducedHit(double raw) {
-        LocalPlayer p = mc.player;
-        MobEffectInstance res = p.getEffect(MobEffects.RESISTANCE);
-        return ClutchMath.reduced(raw, protection(p), res == null ? -1 : res.getAmplifier());
-    }
-
-    /** Protection levels on all armour plus 3 per Feather Falling level on the boots. */
-    private int protection(LocalPlayer p) {
-        int points = 0;
-        for (EquipmentSlot slot : new EquipmentSlot[]{EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET}) {
-            ItemStack s = p.getItemBySlot(slot);
-            if (s.isEmpty()) continue;
-            points += level(Enchantments.PROTECTION, s);
-            if (slot == EquipmentSlot.FEET) points += 3 * level(Enchantments.FEATHER_FALLING, s);
-        }
-        return points;
-    }
-
-    private int level(ResourceKey<Enchantment> key, ItemStack s) {
-        try {
-            Holder<Enchantment> h = mc.level.registryAccess().lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(key);
-            return EnchantmentHelper.getItemEnchantmentLevel(h, s);
-        } catch (RuntimeException e) { // a datapack without it
-            return 0;
-        }
+        return FallHit.reduced(mc.player, raw);
     }
 
     /** The tab list's ping in whole ticks, at most 10. */

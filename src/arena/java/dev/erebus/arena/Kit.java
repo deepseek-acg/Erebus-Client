@@ -27,6 +27,8 @@ final class Kit {
         // two pieces of Blast Protection IV, the usual kit: each takes 60% off a blast's push, two take all of it
         armor(p, EquipmentSlot.LEGS, Items.NETHERITE_LEGGINGS, Enchantments.BLAST_PROTECTION);
         armor(p, EquipmentSlot.FEET, Items.NETHERITE_BOOTS, Enchantments.BLAST_PROTECTION);
+        // every usual kit has it, and a pearl's landing is fall damage: 1 half heart with it, 3.4 without
+        enchant(p, p.getItemBySlot(EquipmentSlot.FEET), Enchantments.FEATHER_FALLING, 4);
         ItemStack sword = new ItemStack(Items.NETHERITE_SWORD);
         enchant(p, sword, Enchantments.SHARPNESS, 5);
         enchant(p, sword, Enchantments.KNOCKBACK, 1);

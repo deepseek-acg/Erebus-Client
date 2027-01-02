@@ -19,8 +19,6 @@ public final class PearlMoves {
      * Out of reach there is nothing to hit.
      */
     private static final float SPENT = 0.35f;
-    /** Half hearts a landing takes in the usual kit; nothing while hurt time from a harder hit still runs. */
-    private static final double COST = 3.4;
     /** A landing never leaves this little health or less. */
     private static final double KEPT = 6;
     /** A spot with this many half hearts more waiting than here is never taken. */
@@ -69,6 +67,7 @@ public final class PearlMoves {
      * @param velocity    how far we move a tick
      * @param floor       the height of the ground under us
      * @param health      ours, in half hearts
+     * @param cost        half hearts a landing takes off us now, outside hurt time
      * @param foe         their feet
      * @param foeVelocity how far they move a tick
      * @param lead        ticks of turning and ping before a pearl leaves
@@ -76,8 +75,8 @@ public final class PearlMoves {
      * @param cooldown    ticks before a pearl can be thrown again
      */
     public record Scene(float myCharge, float foeCharge, boolean foeArmed, Vec3 me, Vec3 velocity, boolean onGround,
-                        double floor, float health, Vec3 foe, Vec3 foeVelocity, int lead, int hurtLeft,
-                        int cooldown) {
+                        double floor, float health, double cost, Vec3 foe, Vec3 foeVelocity, int lead,
+                        int hurtLeft, int cooldown) {
     }
 
     /** What only the world can tell. */
@@ -177,7 +176,7 @@ public final class PearlMoves {
     }
 
     private static boolean healthAllows(Scene s, Throw toss) {
-        double cost = s.hurtLeft() > landing(s, toss) ? 0 : COST;
+        double cost = s.hurtLeft() > landing(s, toss) ? 0 : s.cost();
         return s.health() - cost > KEPT;
     }
 

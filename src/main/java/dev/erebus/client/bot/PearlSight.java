@@ -10,6 +10,7 @@ import dev.erebus.client.module.combat.pearl.LandingSpot;
 import dev.erebus.client.module.combat.pearl.PearlAim;
 import dev.erebus.client.module.combat.pearl.PearlAim.Throw;
 import dev.erebus.client.module.combat.pearl.PearlPhysics;
+import dev.erebus.client.module.movement.FallHit;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.client.player.LocalPlayer;
@@ -96,8 +97,8 @@ public final class PearlSight implements PearlMoves.Ask {
         // with a throw under way the pearl is in hand, and its charge says nothing about the sword
         scene = new PearlMoves.Scene(gone > 0 ? 0 : us.charge(), them.charge(),
                 Targets.weapon(foe.getMainHandItem()), us.feet(), us.velocity(), us.onGround(), floor(p),
-                us.health() + us.absorption(), them.feet(), them.velocity(),
-                Math.max(0, TURN - gone) + (int) Math.round(ping), hurtLeft, cooldown(p));
+                us.health() + us.absorption(), FallHit.reduced(p, PearlPhysics.LANDING_DAMAGE), them.feet(),
+                them.velocity(), Math.max(0, TURN - gone) + (int) Math.round(ping), hurtLeft, cooldown(p));
         air.begin(them);
         return scene;
     }
